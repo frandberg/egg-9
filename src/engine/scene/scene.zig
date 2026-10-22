@@ -29,7 +29,8 @@ pub const Hierarchy = @import("hierarchy.zig").Hierarchy;
 pub const BrokenParent = @import("hierarchy.zig").BrokenParent;
 pub const findUntransformed = @import("hierarchy.zig").findUntransformed;
 
-/// Prefab instances made whole. See `prefab.zig`.
+/// The prefabs a scene's instances name, each loaded and parsed once, its failure kept too — what
+/// `resolveInstances` makes instances whole from. See `Prefabs.zig`.
 pub const Prefabs = @import("Prefabs.zig");
 pub const parsePrefab = prefab.parsePrefab;
 pub const resolve = prefab.resolve;

@@ -138,7 +138,7 @@ pub fn draw(self: *LightPass, light: PointLight) !void {
     try self.lights.append(self.allocator, light);
 }
 
-/// Drops this frame's lights unrendered — an unlit frame, or one with no area.
+/// Drops this frame's lights without rendering them, as `render` does after drawing them.
 pub fn discard(self: *LightPass) void {
     self.lights.clearRetainingCapacity();
 }

@@ -1,3 +1,8 @@
+//! Tiled, parallax-scrolled layers behind the scene, and the scene's clear. Each layer is a
+//! full-screen triangle whose fragment shader maps the pixel back to the world and into the layer's
+//! tiles (`src/engine/CLAUDE.md`, the background pass). Immediate, like `SpritePass`: `draw` records a
+//! layer, `render` draws them in the order recorded — back first — and forgets them.
+
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
@@ -5,17 +10,12 @@ const core = @import("core");
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
-const CommandBuffer = rendering.CommandBuffer;
 const OrthographicCamera = @import("../camera/camera.zig").Orthographic;
 const SceneImages = @import("SceneImages.zig");
 const fullscreen = @import("fullscreen.zig");
 
 const BackgroundPass = @This();
 
-/// Tiled, parallax-scrolled layers behind the scene, and the scene's clear. Each layer is a
-/// full-screen triangle whose fragment shader maps the pixel back to the world and into the layer's
-/// tiles (`src/engine/CLAUDE.md`, the background pass). Immediate, like `SpritePass`: `draw` records a
-/// layer, `render` draws them in the order recorded — back first — and forgets them.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 /// `Desc.clear_color`.
@@ -35,7 +35,7 @@ layers: std.ArrayList(Layer) = .empty,
 pub const Desc = struct {
     /// What the scene's colour is cleared to before the layers, or `null` to keep it. This pass runs
     /// first, so in `Renderer2D` this is the scene's clear — what shows where no layer covers.
-    clear_color: ?rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
+    clear_color: ?rendering.RenderPass.ColorClearValue,
 };
 
 /// One background layer: a texture repeated across the world on a grid of `tile_size`, behind every
@@ -129,7 +129,7 @@ pub fn deinit(self: *BackgroundPass) void {
     self.gpu.destroySampler(self.linear_sampler);
 }
 
-/// Drops this frame's layers without rendering them — a frame skipped because the output has no area.
+/// Drops this frame's layers without rendering them, as `render` does after drawing them.
 pub fn discard(self: *BackgroundPass) void {
     self.layers.clearRetainingCapacity();
 }
@@ -142,7 +142,7 @@ pub fn draw(self: *BackgroundPass, layer: Layer) !void {
 /// Clears `scene`'s colour and draws this frame's layers, back first.
 pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, scene: SceneImages) !void {
     // Every path: a layer surviving into the next frame would draw twice, then keep accumulating.
-    defer self.layers.clearRetainingCapacity();
+    defer self.discard();
 
     // Nothing to clear and nothing to draw: no pass at all, rather than an empty one.
     if (self.clear_color == null and self.layers.items.len == 0) return;
@@ -173,7 +173,7 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
             .offset = .{ layer.offset.x, layer.offset.y },
             .tile_size = .{ layer.tile_size.x, layer.tile_size.y },
             .parallax = .{ layer.parallax.x, layer.parallax.y },
-            .tint = .{ layer.tint.r, layer.tint.g, layer.tint.b, layer.tint.a },
+            .tint = layer.tint.toArray(),
             .texture_index = try self.gpu.textureIndex(layer.texture),
             .flags = if (layer.repeat_y) PushConstants.repeat_y_bit else 0,
             .sampler_index = switch (layer.filter) {

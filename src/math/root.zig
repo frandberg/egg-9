@@ -1,20 +1,19 @@
-const std = @import("std");
-
+/// Vectors of any length and element type (`Vector.Vec`) and the operations on them.
 pub const Vector = @import("vector.zig");
+/// Column-major matrices of any size and element type (`Matrix.Mat`) and the operations on them.
 pub const Matrix = @import("matrix.zig");
 // Private: `Transform2D`, `rotate` and the geometry types are exported flat below, and a public
 // file namespace would be a second spelling of each.
 const Transform = @import("transform.zig");
 const Geometry = @import("geometry.zig");
 
-pub const Vec = Vector.Vec;
-pub const Mat = Matrix.Mat;
-
 pub const Vec2f = Vector.Vec2(f32);
 pub const Vec3f = Vector.Vec3(f32);
 pub const Vec4f = Vector.Vec4(f32);
 
-pub const Mat4f = Matrix.Mat4f;
+pub const Mat2f = Matrix.Mat(2, 2, f32);
+pub const Mat3f = Matrix.Mat(3, 3, f32);
+pub const Mat4f = Matrix.Mat(4, 4, f32);
 
 pub const Dimension = Geometry.Dimension;
 pub const Transform2D = Transform.Transform2D;

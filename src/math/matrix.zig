@@ -1,20 +1,14 @@
 const std = @import("std");
-const assert = std.debug.assert;
 const Vector = @import("vector.zig");
 
 const testing = std.testing;
 const expectEql = testing.expectEqual;
-const expectApproxEql = testing.expectApproxEqRel;
 
 /// A column-major matrix: `column_count` columns, each a `@Vector(row_count, T)`. Every operation in
 /// this file takes that layout, from 2 to 4 rows and columns.
 pub fn Mat(comptime row_count: comptime_int, column_count: comptime_int, comptime T: type) type {
     return [column_count]@Vector(row_count, T);
 }
-
-pub const Mat2f = Mat(2, 2, f32);
-pub const Mat3f = Mat(3, 3, f32);
-pub const Mat4f = Mat(4, 4, f32);
 
 pub fn identity(comptime N: comptime_int, comptime T: type) Mat(N, N, T) {
     var result: Mat(N, N, T) = undefined;

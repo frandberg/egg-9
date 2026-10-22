@@ -7,7 +7,7 @@
 //! - **the lower modules an app uses** — `math` (vectors, `Transform2D`, `Color`, `Grid`) and `utils`
 //!   forwarded whole, and the part of `asset` an app reads — so an app imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
-//!   `InputState`, `Assets`;
+//!   `InputState`, `Assets`, `boundary`;
 //! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `entities`, `scene`,
 //!   `physics`.
 //!
@@ -43,7 +43,6 @@ pub const asset = struct {
     pub const Tilemap = asset_module.Tilemap;
     /// A baked font: its glyphs in a distance-field page, their advances and kerning, its metrics.
     pub const FontLayout = asset_module.FontLayout;
-    pub const MetaData = asset_module.MetaData;
 };
 
 pub const WindowSystem = Core.WindowSystem;

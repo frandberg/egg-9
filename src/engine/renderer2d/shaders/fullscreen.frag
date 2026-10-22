@@ -30,9 +30,9 @@ layout(push_constant) uniform Params {
   float bloom_intensity;
 } params;
 
-// The scene target is linear 16-bit float, so this is where scene-referred values become
-// display-referred: exposed, tonemapped, then encoded. Blending is off on this pipeline, so alpha is
-// written through rather than composited.
+// The scene is linear — 16-bit float unless `Renderer2D.Options.formats` asks otherwise — so this is
+// where scene-referred values become display-referred: exposed, tonemapped, then encoded. Blending is
+// off on this pipeline, so alpha is written through rather than composited.
 void main() {
   vec4 color = texture(sampler2D(u_textures[params.source_index], u_samplers[params.sampler_index]), v_texcoord);
   if (params.lit != 0u) {

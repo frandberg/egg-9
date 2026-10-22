@@ -170,7 +170,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **The draw buffer is scratch, not storage.** `draws` lives on the renderer only to keep its
     capacity across frames, exactly as `order` does. Nothing holds an index into it past a frame — no
     generations, no free list, no staleness rules.
-  - `render` **`defer`s the reset**, so every path clears including its early returns and errors. A
+  - `render` **`defer`s `discard`**, so every path clears including its early returns and errors. A
     recorded draw surviving into the next frame is replayed and then accumulates: a slow leak and a
     scene that never clears. `test "draws do not survive a frame that failed"` drives it through
     `render`'s error path, with a one-method fake `Frame` that refuses to vend a command buffer.

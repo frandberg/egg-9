@@ -215,7 +215,7 @@ fn findDeepest(world: *const TestWorld, placed: physics.Placed) ?f32 {
     var deepest: ?f32 = null;
     var it = world.iterator();
     while (it.next()) |entry| {
-        const theirs = physics.Placed.place(entry.value.collider, entry.value.position, entry.value.rotation);
+        const theirs = entry.value.placed();
         const overlap = narrow.collide(placed, theirs) orelse continue;
         if (overlap.depth > tolerance and (deepest == null or overlap.depth > deepest.?)) deepest = overlap.depth;
     }

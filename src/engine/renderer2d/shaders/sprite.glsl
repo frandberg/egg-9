@@ -1,5 +1,6 @@
 // A sprite quad's colour: what both of the sprite pass's fragment shaders compute, one onto a single
-// colour attachment (`batch.frag`), one onto the scene's colour and its unlit mask (`batch_lit.frag`).
+// colour attachment (`batch.frag`), one onto the scene's colour, its unlit mask and its normal buffer
+// (`batch_lit.frag`).
 
 layout(location = 0) in vec2 v_tex_coords;
 layout(location = 1) in flat uint v_tex_index;

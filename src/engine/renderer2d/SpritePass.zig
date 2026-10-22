@@ -70,10 +70,10 @@ pub const Desc = struct {
     /// A quad costs 80 B (`@sizeOf(GpuQuad)`), and the buffer is one allocation per frame slot
     /// (`VulkanConfig.max_frames_in_flight`): 1024 quads is 240 KB at the default depth of 3, 100k
     /// quads 24 MB.
-    max_quads: u32 = 1024,
+    max_quads: u32,
     /// What the colour attachment is cleared to, or `null` to keep what an earlier pass drew there —
     /// a background, say. Depth is always cleared: this is the pass that uses it.
-    clear_color: ?rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
+    clear_color: ?rendering.RenderPass.ColorClearValue,
 };
 
 allocator: std.mem.Allocator,
@@ -330,12 +330,9 @@ pub fn draw(self: *SpritePass, quad: Quad) !void {
     });
 }
 
-/// Drops this frame's draws without rendering them — a frame skipped because the output has no area.
+/// Drops this frame's draws without rendering them — what `render` does after drawing them, and a
+/// frame that never reached this pass's `render` does instead.
 pub fn discard(self: *SpritePass) void {
-    self.reset();
-}
-
-fn reset(self: *SpritePass) void {
     self.draws.clearRetainingCapacity();
     // Indices into `draws`, meaningless once it is cleared.
     self.order.clearRetainingCapacity();
@@ -372,7 +369,7 @@ fn computeDrawOrder(
 pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera, target: Target) !void {
     // Every path, the early returns and errors included: a draw surviving into the next frame is
     // drawn again and accumulates — a slow leak, and a scene that never clears.
-    defer self.reset();
+    defer self.discard();
 
     // Hoisted: `items` recomputes a column's slice on every call.
     const target_size = target.size;
@@ -464,7 +461,6 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQua
         .origin = .{ .x = 0, .y = 0 },
         .size = .{ .width = 1, .height = 1 },
     };
-    const tint = quad_data.tint;
     return .{
         .axes = .{ matrix[0][0], matrix[0][1], matrix[1][0], matrix[1][1] },
         .origin = .{ matrix[3][0], matrix[3][1], matrix[3][2] },
@@ -475,7 +471,7 @@ fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQua
             (if (quad_data.unlit) GpuQuad.unlit_bit else 0) |
             (if (quad_data.source_rotated) GpuQuad.rotated_bit else 0),
         .source = .{ source.origin.x, source.origin.y, source.size.width, source.size.height },
-        .tint = .{ tint.r, tint.g, tint.b, tint.a },
+        .tint = quad_data.tint.toArray(),
         .normal_index = normal_index orelse GpuQuad.no_normal_map,
         .field_range = switch (quad_data.coverage) {
             .texture => 0,
@@ -548,7 +544,7 @@ fn createPipeline(
     return gpu.createGraphicsPipeline(desc);
 }
 
-/// A renderer with no GPU behind it: `draw`, `reset` and `computeDrawOrder` touch only the allocator
+/// A renderer with no GPU behind it: `draw`, `discard` and `computeDrawOrder` touch only the allocator
 /// and the columns, so the ordering and culling are testable this way. Torn down by
 /// `testRendererDeinit`, since `deinit` would destroy handles never created.
 fn testRenderer(allocator: std.mem.Allocator) SpritePass {
@@ -731,7 +727,7 @@ test "draws do not survive a frame that failed" {
     try renderer.draw(testQuad(0.5));
     try std.testing.expectEqual(@as(usize, 2), renderer.draws.len);
 
-    // Through `render` itself, on its error path: catches a reset that is not a `defer`, which
+    // Through `render` itself, on its error path: catches a discard that is not a `defer`, which
     // would let a failed frame's draws be drawn again by the next.
     const camera_for_test = OrthographicCamera.init(.{ .projection = .{ .fixed_scale = 1.0 } });
     try std.testing.expectError(

@@ -7,7 +7,7 @@ const Vec = Vector.Vec;
 
 const Vec2f = Vec(2, f32);
 const Vec3f = Vec(3, f32);
-const Mat4f = Matrix.Mat4f;
+const Mat4f = Matrix.Mat(4, 4, f32);
 const AABB2f = Geometry.AABB2(f32);
 
 /// `v` turned anticlockwise by `angle` radians about the origin.

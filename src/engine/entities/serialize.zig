@@ -32,7 +32,6 @@
 
 const std = @import("std");
 const utils = @import("utils");
-const entities = @import("entities.zig");
 
 const EntityUuid = @import("asset").EntityUuid;
 
@@ -74,8 +73,8 @@ pub const Diagnostics = struct {
 pub fn unsupportedReason(comptime T: type, comptime path: []const u8) ?[]const u8 {
     @setEvalBranchQuota(100_000);
     if (comptime isLiveOnly(T)) return path ++ ": " ++ @typeName(T) ++ " cannot be saved in a scene — " ++ T.live_only;
-    if (comptime isBoundedString(T)) return null;
-    if (comptime isBoundedArray(T)) return unsupportedReason(T.Element, path ++ "[]");
+    if (comptime utils.isBoundedString(T)) return null;
+    if (comptime utils.isBoundedArray(T)) return unsupportedReason(T.Element, path ++ "[]");
     const writes = std.meta.hasFn(T, "jsonStringify");
     const reads = std.meta.hasFn(T, "jsonParseFromValue");
     // The writer keys on one hook and the reader on the other, so a type with only one would be
@@ -137,7 +136,7 @@ pub fn writeValue(
     if (comptime isLiveOnly(T)) refuse(T, path);
     // Before the `jsonStringify` check, and the containers deliberately have none: their elements are
     // walked here, so every rule above applies inside one too.
-    if (comptime isBoundedString(T)) {
+    if (comptime utils.isBoundedString(T)) {
         const text = value.text();
         // A JSON string must be UTF-8, and a `BoundedString` is a byte buffer the app can fill with
         // anything. Loading needs no check: `std.json` has already validated what it read.
@@ -147,7 +146,7 @@ pub fn writeValue(
         }
         return jws.write(text);
     }
-    if (comptime isBoundedArray(T)) {
+    if (comptime utils.isBoundedArray(T)) {
         try jws.beginArray();
         for (value.constSlice()) |element| try writeValue(T.Element, path ++ "[]", element, jws, diagnostics);
         try jws.endArray();
@@ -221,13 +220,13 @@ pub fn readValue(
     if (comptime isLiveOnly(T)) refuse(T, path);
     errdefer Diagnostics.note(diagnostics, path);
 
-    if (comptime isBoundedString(T)) {
+    if (comptime utils.isBoundedString(T)) {
         return switch (json) {
             .string => |text| try T.fromText(text),
             else => error.UnexpectedToken,
         };
     }
-    if (comptime isBoundedArray(T)) {
+    if (comptime utils.isBoundedArray(T)) {
         const items = switch (json) {
             .array => |array| array.items,
             else => return error.UnexpectedToken,
@@ -324,9 +323,6 @@ pub fn readValue(
         else => refuse(T, path),
     }
 }
-
-pub const isBoundedArray = utils.isBoundedArray;
-pub const isBoundedString = utils.isBoundedString;
 
 fn pointerUnsupported(comptime T: type, comptime path: []const u8) []const u8 {
     return path ++ ": " ++ @typeName(T) ++ " cannot be saved in a scene — for owned data use BoundedString(N) or " ++

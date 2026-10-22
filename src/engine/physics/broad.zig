@@ -16,28 +16,16 @@ pub const Pair = struct {
 /// Sort-and-sweep over the bodies' bounds on x, carrying the sort order from one call to the next
 /// (`src/engine/CLAUDE.md`, the broad phase).
 ///
-/// - The order is **kept between calls** and repaired with an insertion sort, near-linear on the
-///   nearly sorted order bodies that barely move leave. It gives up after `16 × n` element moves and
-///   does a full sort, so a frame where everything teleports costs a sort, not a quadratic.
-/// - Keys and slots sort **together, contiguously**, so the sort never chases an index into `bounds`
-///   per comparison. The sweep reads `bounds` through each entry's slot, which is the faster layout:
-///   copying the bounds into sorted order first is slower. Measure before changing it.
-/// - Pairs come out ordered by **counting sort on `a`** plus an insertion pass over the tiny per-`a`
-///   runs, not a comparison sort.
+/// The carried order is repaired with an insertion sort, falling back to a full sort after `16 × n`
+/// element moves. It is only a hint: every key is recomputed from the current `bounds`, so after
+/// moves, or a remove and an add that shifted every index, the pairs are still the true ones, and
+/// nothing needs invalidating. A different count of bounds rebuilds it.
 ///
-/// **The carried order is only a hint, so it can never be wrong.** It is a permutation of the slots
-/// `0..n-1`, and every key is recomputed from the current `bounds` before sorting, so whatever bodies
-/// the slots now hold — after moves, or after a remove and an add that shifted every index — the sort
-/// still produces the true order. A stale hint costs insertion moves, never a wrong pair, and needs
-/// no invalidation on add or remove. The one requirement is that the permutation covers exactly
-/// `0..n-1`, which holds while the count is unchanged; a different count rebuilds it.
+/// **Deterministic.** Pairs come out sorted by `(a, b)` slot — the same bounds give the same pairs in
+/// the same order however they are arranged in space, and whether the order was carried or rebuilt.
 ///
-/// **Deterministic.** Pairs are emitted sorted by `(a, b)` slot, whatever the sweep order — the same
-/// bodies give the same pairs in the same order however they are arranged in space, and whether the
-/// order was carried or rebuilt.
-///
-/// Inclusive on touching edges, like `AABB2.overlaps`: the broad phase never drops a pair the narrow
-/// phase would accept, and the narrow phase makes the strict call.
+/// Inclusive on touching edges, like `AABB2.overlaps`: it never drops a pair the narrow phase would
+/// accept, and the narrow phase makes the strict call.
 pub const SweepAndPrune = struct {
     /// Slots sorted by `min.x`, with the key beside each so the sort compares contiguous memory.
     entries: std.ArrayList(Entry) = .empty,
@@ -68,6 +56,8 @@ pub const SweepAndPrune = struct {
         }
 
         self.raw.clearRetainingCapacity();
+        // `bounds` read through each entry's slot, not copied into sorted order first, which is
+        // slower (`src/engine/CLAUDE.md`, the broad phase).
         const entries = self.entries.items;
         for (entries, 0..) |entry_p, p| {
             const box = bounds[entry_p.slot];

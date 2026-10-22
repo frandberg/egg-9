@@ -7,7 +7,6 @@
 
 const std = @import("std");
 const utils = @import("utils");
-const serialize = @import("serialize.zig");
 const EntityUuid = @import("asset").EntityUuid;
 
 /// Whether two authored values hold the same data.
@@ -17,8 +16,8 @@ const EntityUuid = @import("asset").EntityUuid;
 /// change would see one where there was none. Containers compare their live items only, and the walk goes inside
 /// them, so a string in a list is compared as a string too.
 pub fn eql(comptime T: type, a: T, b: T) bool {
-    if (comptime serialize.isBoundedString(T)) return a.eql(b);
-    if (comptime serialize.isBoundedArray(T)) {
+    if (comptime utils.isBoundedString(T)) return a.eql(b);
+    if (comptime utils.isBoundedArray(T)) {
         if (a.len != b.len) return false;
         for (a.constSlice(), b.constSlice()) |x, y| if (!eql(T.Element, x, y)) return false;
         return true;
@@ -50,7 +49,7 @@ pub fn eql(comptime T: type, a: T, b: T) bool {
                 inline else => |payload, tag| return eql(@TypeOf(payload), payload, @field(b, @tagName(tag))),
             }
         },
-        else => @compileError("scene.eql: " ++ @typeName(T) ++ " is not a value a scene can hold"),
+        else => @compileError("entities.eql: " ++ @typeName(T) ++ " is not a value a scene can hold"),
     }
 }
 
@@ -63,8 +62,8 @@ pub fn remapEntityUuids(comptime T: type, value: *T, renamed: *const std.AutoHas
         if (renamed.get(value.*)) |copy| value.* = copy;
         return;
     }
-    if (comptime serialize.isBoundedString(T)) return;
-    if (comptime serialize.isBoundedArray(T)) {
+    if (comptime utils.isBoundedString(T)) return;
+    if (comptime utils.isBoundedArray(T)) {
         for (value.slice()) |*item| remapEntityUuids(T.Element, item, renamed);
         return;
     }
@@ -81,7 +80,7 @@ pub fn remapEntityUuids(comptime T: type, value: *T, renamed: *const std.AutoHas
         .@"union" => switch (value.*) {
             inline else => |*payload| remapEntityUuids(@TypeOf(payload.*), payload, renamed),
         },
-        else => @compileError("scene.remapEntityUuids: " ++ @typeName(T) ++ " is not a value a scene can hold"),
+        else => @compileError("Store.insertCopies: " ++ @typeName(T) ++ " is not a value a scene can hold"),
     }
 }
 

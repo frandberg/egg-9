@@ -149,8 +149,8 @@ pub const Placed = union(enum) {
                 .max = .{ .x = circle.center.x + circle.radius, .y = circle.center.y + circle.radius },
             },
             .box => |box| {
-                const half_x = @abs(box.axes[0].x) * box.half_extents.x + @abs(box.axes[1].x) * box.half_extents.y;
-                const half_y = @abs(box.axes[0].y) * box.half_extents.x + @abs(box.axes[1].y) * box.half_extents.y;
+                const half_x = box.reachAlong(.{ .x = 1, .y = 0 });
+                const half_y = box.reachAlong(.{ .x = 0, .y = 1 });
                 return .{
                     .min = .{ .x = box.center.x - half_x, .y = box.center.y - half_y },
                     .max = .{ .x = box.center.x + half_x, .y = box.center.y + half_y },

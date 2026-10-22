@@ -5,9 +5,6 @@ const rotate = @import("transform.zig").rotate;
 const Vec3 = Vector.Vec3;
 
 const Vec2f = Vec2(f32);
-const Vec2i = Vec2(i32);
-
-const assert = std.debug.assert;
 
 pub const Dimension = enum {
     @"2d",
@@ -71,6 +68,14 @@ pub fn AABB2(comptime T: type) type {
                 .max = .{ .x = @max(self.max.x, point.x), .y = @max(self.max.y, point.y) },
             };
         }
+
+        /// The box grown to hold all of `other` too. Merging `empty` changes nothing.
+        pub fn merge(self: @This(), other: @This()) @This() {
+            return .{
+                .min = .{ .x = @min(self.min.x, other.min.x), .y = @min(self.min.y, other.min.y) },
+                .max = .{ .x = @max(self.max.x, other.max.x), .y = @max(self.max.y, other.max.y) },
+            };
+        }
     };
 }
 
@@ -120,40 +125,6 @@ pub fn outlineCircle(center: Vec2f, radius: f32, points: []Vec2f) []Vec2f {
     return points;
 }
 
-pub fn quad2FromRect(rect: Rect(f32, f32)) Quad2D {
-    return .{
-        .{ .x = rect.origin.x, .y = rect.origin.y },
-        .{ .x = rect.origin.x + rect.size.width, .y = rect.origin.y },
-        .{ .x = rect.origin.x + rect.size.width, .y = rect.origin.y + rect.size.height },
-        .{ .x = rect.origin.x, .y = rect.origin.y + rect.size.height },
-    };
-}
-
-pub fn quad2FromAABB(aabb: AABB2(f32)) Quad2D {
-    return .{
-        .{ .x = aabb.min.x, .y = aabb.min.y },
-        .{ .x = aabb.max.x, .y = aabb.min.y },
-        .{ .x = aabb.max.x, .y = aabb.max.y },
-        .{ .x = aabb.min.x, .y = aabb.max.y },
-    };
-}
-
-pub fn aabb2FromQuad(quad: Quad2D) AABB2(f32) {
-    var result: AABB2(f32) = .{
-        .min = .{ .x = quad[0].x, .y = quad[0].y },
-        .max = .{ .x = quad[0].x, .y = quad[0].y },
-    };
-
-    for (quad[1..]) |point| {
-        result.min.x = @min(result.min.x, point.x);
-        result.min.y = @min(result.min.y, point.y);
-        result.max.x = @max(result.max.x, point.x);
-        result.max.y = @max(result.max.y, point.y);
-    }
-
-    return result;
-}
-
 fn isNumericType(comptime T: type) bool {
     const info = @typeInfo(T);
     return info == .int or info == .float;
@@ -166,6 +137,18 @@ test "a box gathered point by point holds every point and nothing more" {
     try std.testing.expect(!box.isEmpty());
     try std.testing.expectEqual(Vec2f{ .x = -3, .y = -2 }, box.min);
     try std.testing.expectEqual(Vec2f{ .x = 1, .y = 4 }, box.max);
+}
+
+test "two boxes merge into exactly the box around both, and an empty one adds nothing" {
+    const left: AABB2(f32) = .{ .min = .{ .x = -4, .y = 1 }, .max = .{ .x = -2, .y = 5 } };
+    const right: AABB2(f32) = .{ .min = .{ .x = 3, .y = -1 }, .max = .{ .x = 6, .y = 2 } };
+    const both = left.merge(right);
+    try std.testing.expectEqual(Vec2f{ .x = -4, .y = -1 }, both.min);
+    try std.testing.expectEqual(Vec2f{ .x = 6, .y = 5 }, both.max);
+    // Catches a merge through `extend` by the other's corners, which an empty box's infinities
+    // stretch to cover everything.
+    try std.testing.expectEqual(left, left.merge(AABB2(f32).empty));
+    try std.testing.expectEqual(left, AABB2(f32).empty.merge(left));
 }
 
 test "a box contains what is inside it and on its edges, and nothing past them" {

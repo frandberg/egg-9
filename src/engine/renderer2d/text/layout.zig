@@ -111,7 +111,7 @@ fn measureLineWidth(font: Font, codepoints: *std.unicode.Utf8Iterator) f32 {
 pub fn measureBounds(font: Font, string: []const u8, alignment: Alignment) !math.AABB2f {
     var layout = try Layout.init(font, string, alignment);
     var bounds = math.AABB2f.empty;
-    while (layout.next()) |glyph| bounds = bounds.extend(glyph.plane.min).extend(glyph.plane.max);
+    while (layout.next()) |glyph| bounds = bounds.merge(glyph.plane);
     return bounds;
 }
 

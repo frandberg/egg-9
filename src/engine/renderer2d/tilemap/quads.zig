@@ -8,7 +8,6 @@ const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
 const sprites = @import("../sprite/sprites.zig");
 
-const Tilemap = @import("Tilemap.zig");
 const Map = asset.Tilemap;
 
 /// The `Renderer2D.Quad.sort_order` of every tile: below the default 0, so a map is the backdrop to

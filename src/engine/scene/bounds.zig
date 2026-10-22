@@ -20,22 +20,18 @@ pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy
     var drawn = authored.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |entity| {
         const quad = sprites.resolve(assets, entity.sprite.ref, entity.sprite.placeAt(placed.world(entity.uuid))) catch continue;
-        bounds = include(bounds, quad.transform.bounds());
+        bounds = bounds.merge(quad.transform.bounds());
     }
     var maps = authored.constQuery(&.{ .transform, .tilemap });
     while (maps.next()) |entity| {
         const map = assets.loadTilemap(entity.tilemap.map) catch continue;
-        bounds = include(bounds, placed.world(entity.uuid).grid(map.cell_size).bounds(map.width, map.height).bounds());
+        bounds = bounds.merge(placed.world(entity.uuid).grid(map.cell_size).bounds(map.width, map.height).bounds());
     }
     var written = authored.constQuery(&.{ .transform, .text });
     while (written.next()) |entity| {
         const font = assets.loadFont(entity.text.font) catch continue;
         const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placeAt(placed.world(entity.uuid))) catch continue;
-        if (covered) |rectangle| bounds = include(bounds, rectangle.bounds());
+        if (covered) |rectangle| bounds = bounds.merge(rectangle.bounds());
     }
     return bounds;
-}
-
-fn include(bounds: math.AABB2f, box: math.AABB2f) math.AABB2f {
-    return bounds.extend(box.min).extend(box.max);
 }

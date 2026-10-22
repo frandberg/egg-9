@@ -1,3 +1,9 @@
+//! Turns the scene into the output: the scene's linear colour multiplied by the light image where the
+//! unlit mask lets it, bloom added, exposed and tonemapped, then encoded for the output's format, over
+//! the whole of it — a full-screen triangle. At the environment's defaults (unlit, no bloom, exposure
+//! 1, no tonemap) it is exactly a copy with an encode. One pipeline per output format, built the first
+//! time the format is seen.
+
 const std = @import("std");
 const core = @import("core");
 
@@ -12,11 +18,6 @@ const fullscreen = @import("fullscreen.zig");
 
 const PostPass = @This();
 
-/// Turns the scene into the output: the scene's linear colour multiplied by the light image where the
-/// unlit mask lets it, bloom added, exposed and tonemapped, then encoded for the output's format, over
-/// the whole of it — a full-screen triangle. At the environment's defaults (unlit, no bloom, exposure
-/// 1, no tonemap) it is exactly a copy with an encode. One pipeline per output format, built the first
-/// time the format is seen.
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 /// Clamped and linear: one texel to one pixel samples texel centres, where linear and nearest agree,

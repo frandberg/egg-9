@@ -74,7 +74,7 @@ void main() {
   // Undoing a clockwise rotation is a shift of which corner samples where, not a change to the rect:
   // each sprite corner landed one position clockwise in the page, so each reads the corner one
   // position anticlockwise. The direction is a convention this engine picks — see
-  // `asset.atlas.Frame.rotated`.
+  // `asset.AtlasLayout.Frame.rotated`.
   bool rotated = (quad.texture_and_flags & rotated_bit) != 0u;
   uint sample_corner = rotated ? (corner + 3u) % 4u : corner;
 

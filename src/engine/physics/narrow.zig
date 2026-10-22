@@ -65,7 +65,7 @@ pub fn measureSeparationCulled(a: Placed, b: Placed, margin: f32, internal_a: Fa
 
 /// The face of `box` whose outward normal is `normal`, or `null` if `normal` is not one of its face
 /// normals (a rotated pair, or a corner direction).
-pub fn faceAlong(box_shape: Placed, normal: Vec2f) ?u2 {
+fn faceAlong(box_shape: Placed, normal: Vec2f) ?u2 {
     const box = box_shape.box;
     for (box.axes, 0..) |axis, index| {
         const along = dot(normal, axis);
@@ -97,7 +97,7 @@ fn circleCircle(center_a: Vec2f, radius_a: f32, center_b: Vec2f, radius_b: f32, 
     return .{ .normal = normal, .depth = reach - distance };
 }
 
-/// Circle first, box second; `collide` flips the result for the other order.
+/// Circle first, box second; `measureSeparationCulled` flips the result for the other order.
 fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32, internal: Faces) ?Manifold {
     const box = box_shape.box;
     // Into the box's frame, where it is axis-aligned.
@@ -170,8 +170,6 @@ fn boxBox(a_shape: Placed, b_shape: Placed, margin: f32, internal_a: Faces, inte
     }
     return best_external orelse best;
 }
-
-const Collider = shapes.Collider;
 
 const fixtures = @import("fixtures.zig");
 const testCircle = fixtures.placedCircle;

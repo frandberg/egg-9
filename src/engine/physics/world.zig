@@ -416,8 +416,8 @@ pub fn World(comptime User: type) type {
             for (0..2) |axis_index| {
                 const axis = box.axes[axis_index];
                 const across = box.axes[1 - axis_index];
-                const reach_along = other.half_extents.x * @abs(dot(other.axes[0], axis)) + other.half_extents.y * @abs(dot(other.axes[1], axis));
-                const reach_across = other.half_extents.x * @abs(dot(other.axes[0], across)) + other.half_extents.y * @abs(dot(other.axes[1], across));
+                const reach_along = other.reachAlong(axis);
+                const reach_across = other.reachAlong(across);
                 const along = dot(between, axis);
                 if (@abs(@abs(along) - (half[axis_index] + reach_along)) > tolerance) continue;
                 if (@abs(dot(between, across)) + half[1 - axis_index] > reach_across + tolerance) continue;
@@ -686,19 +686,16 @@ pub fn World(comptime User: type) type {
                     const surface = scale(manifold.normal, -1);
 
                     // Walked or jumped into from the side or below: hand it the mover's speed along
-                    // the normal, and let the next `step` move it, where its own contacts — the ground
-                    // under it — can refuse what goes into them. Never when standing on it, and never
-                    // by position, which squeezes a crate between two infinite masses into the floor.
+                    // the normal for the next `step` to move it by — never its position, and never
+                    // when standing on it (`src/engine/CLAUDE.md`, `moveAndSlide`).
                     const pushing = other.kind == .dynamic and surface.y < floor_cos;
                     if (pushing) {
                         const along = dot(velocity, manifold.normal);
                         const theirs_along = dot(other.velocity, manifold.normal);
                         if (along > theirs_along) other.velocity = Vector.add(other.velocity, scale(manifold.normal, along - theirs_along));
                     }
-                    // Velocity is removed only by what cannot move. A body being pushed keeps the
-                    // mover's speed into it — removed, the mover re-accelerates from zero every step and
-                    // pushes at a crawl two crates' friction can stop. It is still held back by
-                    // position, so it advances exactly as fast as what it pushes.
+                    // Velocity is removed only by what cannot move: a body being pushed keeps the
+                    // mover's speed into it, and position alone holds the mover back.
                     if (!pushing) {
                         const into_motion = dot(remaining, manifold.normal);
                         if (into_motion > 0) remaining = sub(remaining, scale(manifold.normal, into_motion));
@@ -806,8 +803,7 @@ pub fn World(comptime User: type) type {
                 const body = entry.value;
                 if (!filter.admits(entry.handle, body.layer, body.sensor)) continue;
                 const bounds = body.placed().bounds();
-                if (bounds.min.x > rect.max.x or bounds.max.x < rect.min.x) continue;
-                if (bounds.min.y > rect.max.y or bounds.max.y < rect.min.y) continue;
+                if (!bounds.overlaps(rect)) continue;
                 try hits.append(allocator, entry.handle);
             }
         }

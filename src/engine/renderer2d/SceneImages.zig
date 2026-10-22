@@ -1,3 +1,8 @@
+//! The images a 2D frame is drawn into before the post pass turns it into the output: linear colour,
+//! depth, the unlit mask and the normal buffer, owned by `Renderer2D` and handed to each pass by value
+//! for the frame it draws. The pipelines are built against the formats, which never change, so a
+//! resize replaces the images and nothing else.
+
 const math = @import("math");
 const core = @import("core");
 
@@ -8,10 +13,6 @@ const SceneImages = @This();
 const mask_format = @import("SpritePass.zig").mask_format;
 const normals_format = @import("SpritePass.zig").normals_format;
 
-/// The images a 2D frame is drawn into before the post pass turns it into the output: linear colour,
-/// depth, the unlit mask and the normal buffer, owned by `Renderer2D` and handed to each pass by value
-/// for the frame it draws. The pipelines are built against the formats, which never change, so a
-/// resize replaces the images and nothing else.
 color: Gpu.OffscreenTarget.Handle,
 depth: ?Gpu.OffscreenTarget.Handle,
 /// Where an unlit quad is on top (`SpritePass.mask_format`), which the post pass leaves out of the

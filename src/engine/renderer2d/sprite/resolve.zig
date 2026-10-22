@@ -63,8 +63,8 @@ pub fn lookupAnimation(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimatio
 
 fn resolveSprite(atlas: core.Assets.Atlas, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
     var quad = makeQuad(atlas.page, atlas.pixels_per_unit, sprite, placement);
-    // The atlas's own filter (`atlas.MetaData.filter`), and its normal page, laid out as the page
-    // is, so the sprite is lit by it where its colour is.
+    // The atlas's own filter (`asset.AtlasLayout.MetaData.filter`), and its normal page, laid out as
+    // the page is, so the sprite is lit by it where its colour is.
     quad.filter = atlas.filter;
     quad.normal_map = atlas.normal_page;
     return quad;
@@ -84,8 +84,8 @@ pub const Placement = struct {
 };
 
 /// The quad that draws `sprite` from `page` at `placement`, at `pixels_per_unit` — its atlas's
-/// `atlas.MetaData.pixels_per_unit`. The pure half of `resolve`, which also sets the atlas's filter
-/// and normal map.
+/// `asset.AtlasLayout.MetaData.pixels_per_unit`. The pure half of `resolve`, which also sets the
+/// atlas's filter and normal map.
 ///
 /// Sized from the sprite's **untrimmed** pixel size, then moved through `Atlas.Sprite.transform`,
 /// which applies the trim offset and the flip between image y-down and world y-up.

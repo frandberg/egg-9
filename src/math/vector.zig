@@ -1,5 +1,4 @@
 const std = @import("std");
-const assert = std.debug.assert;
 /// A struct's field types, in declaration order.
 fn fieldTypes(comptime T: type) []const type {
     return @typeInfo(T).@"struct".field_types;
