@@ -394,18 +394,40 @@ game will load. Prefabs are loaded once through the editor's assets — from the
 to load is logged once, and its instances drawn as their own components (`.keep_own`, where a game's
 load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and reverting a component.
 
+- **An instance's entities are edited like the instance** — the entities its prefab's definitions make
+  under it, nested prefabs' too (`src/engine/CLAUDE.md`, `scene/`). They are in `resolved` only, under
+  uuids derived from the instance, and the resolution's origins (`Document.resolution`) say what their
+  prefabs give each. Each entity's **own** components are on an authored entity of the scene
+  (`instances.findOwn`): the entity itself, or, for an instance's entity, its **override entry**, made
+  the first time one of its components is overridden or added to, and removed once it overrides
+  nothing. Overrides, Revert, Apply, "Add component" and the gizmo all go through it, so an instance's
+  light is recoloured or moved as the instance is.
+  - **Its place in the tree is its prefab's**: Delete, Cut, Copy, Duplicate, Rename, New child, Move to
+    the top, a drag of its row and a drop onto it are refused for one (`Document.hasInstanceEntitySelected`,
+    `refuseInstanceEntity`), named in the Hierarchy by its definition, in the instance colour.
+  - **A click takes the whole first**: the outermost instance, then, clicked again, the entity under it
+    (`Document.findPicked`); a box selects instances, once each.
+  - **Override entries go where their instance goes** — copied, duplicated and deleted with it
+    (`instances.appendEntriesOf`) — and are never selected, listed or moved: paste leaves them out of
+    the selection and out of its offset, since an entry's transform is its entity's, relative to where
+    the prefab hangs it.
+  - **Apply offers each prefab on the entity's way down** (`Document.findApplyTargets`): "Apply to lamp"
+    writes an override entry into the lamp over its torch's flame, "Apply to torch" the flame's
+    definition in the torch — where each prefab defines the entity.
+
 - **Rebuilt every frame rather than patched**: a scene of a few hundred entities is a few hundred
   plain copies, and a cache would have to know every way the scene and the prefabs change.
 - **Placed from the Assets panel's Prefabs**, dropped as `{ transform, prefab }`, tagged after the
   prefab (`tags.free`). A duplicate or a paste keeps its prefab.
-- **The inspector shows what the prefab gives under "From <prefab>"**, read-only, each with "Override",
-  which copies it into the instance (whole: `scene.resolve`'s rule); an own component the prefab also
-  has carries "Revert to prefab". Only while every selected entity is an instance of one prefab. "Add
+- **The inspector shows what the prefabs give under "From <prefab>"**, read-only, each with
+  "Override", which copies it into the entity's own (whole: `scene.resolve`'s rule); an own component
+  the prefabs also give carries "Revert to prefab" and an Apply per prefab. Only while every selected
+  entity has prefabs giving it values; "Edit prefab" there opens the one defining the primary. "Add
   component" offers neither `prefab` — an instance is made by placing — nor what the prefab gives,
   which is "Override". The `prefab` field is a registry picker.
-- **An override is applied to its prefab** ("Apply to prefab", beside "Revert to prefab", with one
-  instance selected; `Document.applyToPrefab`): the component written into the prefab's source file,
-  which keeps its uuid and every other component, and the instance's override dropped, now equal to
+- **An override is applied to its prefab** ("Apply to <prefab>", beside "Revert to prefab", with one
+  entity selected; `Document.applyToPrefab`): the component written into the prefab's source file,
+  which keeps its uuids and every other component, and the instance's override dropped, now equal to
   what it inherits — so every instance without an override of its own follows, at once and in play,
   since prefabs are served from source. What is written is checked by the rules a prefab's load
   applies (`engine.scene.parsePrefab`). **The file is not the history's**: an undo brings the override

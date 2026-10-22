@@ -10,6 +10,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Document = @import("../document/Document.zig");
+const instances = @import("../document/instances.zig");
 const payload_kinds = @import("../ui/payload_kinds.zig");
 const panels = @import("../ui/panels.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
@@ -176,7 +177,8 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     imgui.gizmo.setRect(.{ .x = rect.min.x, .y = rect.min.y }, .{ .x = rect.size.x, .y = rect.size.y });
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const primary = document.selection.primary orelse return;
-    if (!document.scene.has(primary, .transform)) return;
+    // An entity with a transform of its own, or an instance's entity, whose override of it a drag makes.
+    if (!document.scene.has(primary, .transform) and !instances.isInstanceEntity(&document.scene, &document.resolution, primary)) return;
     // The handles are where the entity is drawn: in the world, its parent's placement and its own.
     const world_before = document.hierarchy.world(primary);
 
@@ -207,7 +209,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     // so it is left alone here — the primary included, whose drag then carries the ancestor.
     for (document.selection.uuids()) |uuid| {
         if (document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
-        const own = document.scene.get(uuid, .transform) orelse continue;
+        const own = (document.findOwnTransform(uuid) catch continue) orelse continue;
         const before = document.hierarchy.world(uuid);
         const after = if (uuid.eql(primary)) world_after else gizmo.carry(operation, world_before, world_after, before);
         const parent = if (document.hierarchy.parent(uuid)) |above| document.hierarchy.world(above) else null;
@@ -392,10 +394,11 @@ fn selectInput(self: *SceneView, document: *Document, owned: *engine.AssetSet, m
         document.selection.setMany(allocator, boxed, modified) catch {};
         return;
     }
-    const hit = self.pick(document, owned, drag.start) orelse {
+    const picked = self.pick(document, owned, drag.start) orelse {
         if (!modified) document.selection.clear();
         return;
     };
+    const hit = document.findPicked(picked);
     (if (io.key_ctrl or io.key_super)
         document.selection.toggle(allocator, hit)
     else if (io.key_shift)
@@ -414,7 +417,12 @@ fn findInBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: 
     while (entities.next()) |item| {
         const drawn = self.drawing.measureBounds(drawnOf(document), owned, item.uuid) orelse continue;
         const centre = self.toScreen(.{ .x = drawn.translation.x, .y = drawn.translation.y });
-        if (box.contains(.{ .x = centre.x, .y = centre.y })) try found.append(self.allocator, item.uuid);
+        if (!box.contains(.{ .x = centre.x, .y = centre.y })) continue;
+        // An instance's entity is boxed as its instance, once.
+        const whole = if (document.resolution.origins.get(item.uuid)) |origin| origin.instance else item.uuid;
+        for (found.items) |already| {
+            if (already.eql(whole)) break;
+        } else try found.append(self.allocator, whole);
     }
     return found.toOwnedSlice(self.allocator);
 }

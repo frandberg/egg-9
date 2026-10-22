@@ -6,6 +6,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Document = @import("../document/Document.zig");
+const instances = @import("../document/instances.zig");
 const tags = @import("../document/tags.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const panels = @import("../ui/panels.zig");
@@ -132,8 +133,10 @@ fn drawRow(self: *Hierarchy, frame: *Frame, uuid: EntityUuid) !void {
     const children = try sortedChildren(allocator, document, uuid);
     defer allocator.free(children);
     const selected = document.selection.contains(uuid);
-    // A prefab's one entity has no tag: it is the prefab.
-    const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else if (document.kind == .prefab) document.findName() else "(untagged)";
+    // An instance's entity has no tag of its own: it is named by its definition. A prefab's root has
+    // none either: it is the prefab.
+    const made = instances.isInstanceEntity(&document.scene, &document.resolution, uuid);
+    const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else if (made) document.findInstanceEntityName(uuid) orelse "(an entity of its prefab)" else if (document.kind == .prefab) document.findName() else "(untagged)";
 
     // The uuid's bytes are the row's id: its tag may change under a rename, and two rows' tags may
     // read alike while one is being retagged.
@@ -151,7 +154,7 @@ fn drawRow(self: *Hierarchy, frame: *Frame, uuid: EntityUuid) !void {
         .draw_lines_to_nodes = true,
         .nav_left_jumps_to_parent = true,
     };
-    const instance = document.scene.has(uuid, .prefab);
+    const instance = document.scene.has(uuid, .prefab) or made;
     // Filtering, a row shown only for a match below it is dimmed.
     const context_only = frame.shown != null and std.ascii.findIgnoreCase(tag, std.mem.sliceTo(&self.filter, 0)) == null;
     const is_renaming = if (self.renaming) |renamed| renamed.eql(uuid) else false;
@@ -166,12 +169,13 @@ fn drawRow(self: *Hierarchy, frame: *Frame, uuid: EntityUuid) !void {
         if (opened) _ = self.collapsed.remove(uuid) else try self.collapsed.put(allocator, uuid, {});
     }
     if (ig.isItemClicked() and !ig.isItemToggledOpen()) frame.clicked = uuid;
-    if (ig.isItemHovered(.{}) and ig.isMouseDoubleClicked(.left) and !ig.isItemToggledOpen()) self.beginRename(uuid, document);
+    // Its prefab names an instance's entity: it is not renamed or dragged elsewhere here.
+    if (!made and ig.isItemHovered(.{}) and ig.isMouseDoubleClicked(.left) and !ig.isItemToggledOpen()) self.beginRename(uuid, document);
     if (self.scroll_to) |target| if (target.eql(uuid)) {
         ig.setScrollHereY(0.5);
         self.scroll_to = null;
     };
-    offerDrag(document, uuid, tag);
+    if (!made) offerDrag(document, uuid, tag);
     acceptDrop(frame, uuid);
     if (ig.beginPopupContextItem()) {
         defer ig.endPopup();

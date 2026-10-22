@@ -1,15 +1,15 @@
 //! Prefab instances as the editor shows and edits them. The scene being edited keeps each instance as
-//! authored — its prefab, its place and its overrides — which is what is saved, diffed for undo and
-//! copied. What is drawn, picked and outlined is `Document.resolved`: every instance made whole by the
-//! engine's own resolution (`engine.scene.resolveInstances`, keeping an instance whose prefab cannot be
-//! had as its own components), so the editor shows what the game will load.
+//! authored — its prefab, its place and its overrides — and the overrides of its entities as override
+//! entries (`engine.scene.InstanceEntity`), which is what is saved, diffed for undo and copied. What is
+//! drawn, picked and outlined is `Document.resolved`: every instance made whole by the engine's own
+//! resolution (`engine.scene.resolveInstances`), with the entities its prefab's definitions make under
+//! it, so the editor shows what the game will load.
 //!
-//! Overrides are whole components, as the engine's rule takes them: `override` copies one of the
-//! prefab's into the instance, which then keeps it whatever the prefab does; `revert` drops it, and
-//! the prefab's shows again.
-//!
-//! The prefabs come through the engine's cache (`engine.scene.Prefabs`), loaded once each through the
-//! editor's assets, which read them from their source files (`assets/SourceAssets.zig`).
+//! **Every entity a prefab gave values to is edited alike** — an instance or an entity under one: what
+//! its prefabs give it is its `Origin`'s `inherited`, and its own components are on its **own** authored
+//! entity — the instance itself, or its override entry, made the first time one of its components is
+//! overridden. `override` copies a component from what is inherited into its own, which then keeps it
+//! whatever the prefab does; `revert` drops it, and an entry left with nothing to override goes too.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -19,57 +19,120 @@ const Scene = engine.scene.Scene;
 const Entity = engine.scene.Scene.Entity;
 const EntityUuid = engine.asset.EntityUuid;
 const PrefabHandle = engine.asset.PrefabHandle;
-const Prefabs = engine.scene.Prefabs;
+const Resolution = engine.scene.Resolution;
 
-/// Whether `component` on the instance `uuid` comes from its prefab: the prefab has one and the
-/// instance does not. What the inspector shows read-only, with "Override".
-pub fn isFromPrefab(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, comptime component: Scene.Component) bool {
-    const prefab = findPrefab(scene, prefabs, uuid) orelse return false;
-    return @field(prefab, @tagName(component)) != null and !scene.has(uuid, component);
+/// Whether `component` on `uuid` comes from its prefabs: they give one and its own entity has none.
+/// What the inspector shows read-only, with "Override".
+pub fn isFromPrefab(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid, comptime component: Scene.Component) bool {
+    const origin = resolution.origins.get(uuid) orelse return false;
+    if (@field(origin.inherited, @tagName(component)) == null) return false;
+    const own = findOwn(scene, resolution, uuid) orelse return true;
+    return !scene.has(own, component);
 }
 
-/// Whether the instance `uuid`'s own `component` overrides one its prefab has. What the inspector marks
-/// with "Revert to prefab".
-pub fn isOverride(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid, comptime component: Scene.Component) bool {
-    const prefab = findPrefab(scene, prefabs, uuid) orelse return false;
-    return @field(prefab, @tagName(component)) != null and scene.has(uuid, component);
+/// Whether `uuid`'s own `component` overrides one its prefabs give. What the inspector marks with
+/// "Revert" and "Apply".
+pub fn isOverride(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid, comptime component: Scene.Component) bool {
+    const origin = resolution.origins.get(uuid) orelse return false;
+    if (@field(origin.inherited, @tagName(component)) == null) return false;
+    const own = findOwn(scene, resolution, uuid) orelse return false;
+    return scene.has(own, component);
 }
 
-/// For each of `uuids` whose `component` comes from its prefab, the prefab's copied into it: an
-/// override, which it keeps whatever the prefab later holds.
-pub fn override(scene: *Scene, prefabs: *Prefabs, uuids: []const EntityUuid, comptime component: Scene.Component) !void {
+/// For each of `uuids` whose `component` comes from its prefabs, theirs copied into its own entity —
+/// its override entry made first, under a fresh uuid, if it has none: an override, which it keeps
+/// whatever the prefabs later hold.
+pub fn override(scene: *Scene, resolution: *Resolution, random: std.Random, uuids: []const EntityUuid, comptime component: Scene.Component) !void {
     for (uuids) |uuid| {
-        if (!isFromPrefab(scene, prefabs, uuid, component)) continue;
-        const prefab = findPrefab(scene, prefabs, uuid).?;
-        try scene.add(uuid, component, @field(prefab, @tagName(component)).?);
+        if (!isFromPrefab(scene, resolution, uuid, component)) continue;
+        const inherited = @field(resolution.origins.get(uuid).?.inherited, @tagName(component)).?;
+        try scene.add(try ensureOwn(scene, resolution, random, uuid), component, inherited);
     }
 }
 
-/// For each of `uuids` whose own `component` overrides its prefab's, the override dropped, so the
-/// prefab's shows again. A component the prefab does not have is the instance's alone, and stays.
-pub fn revert(scene: *Scene, prefabs: *Prefabs, uuids: []const EntityUuid, comptime component: Scene.Component) void {
+/// For each of `uuids` whose own `component` overrides its prefabs', the override dropped, so theirs
+/// shows again; an override entry left overriding nothing is removed. A component its prefabs do not
+/// give is its own alone, and stays.
+pub fn revert(scene: *Scene, resolution: *Resolution, uuids: []const EntityUuid, comptime component: Scene.Component) void {
     for (uuids) |uuid| {
-        if (isOverride(scene, prefabs, uuid, component)) _ = scene.remove(uuid, component);
+        if (!isOverride(scene, resolution, uuid, component)) continue;
+        const own = findOwn(scene, resolution, uuid).?;
+        _ = scene.remove(own, component);
+        if (isEmptyEntry(scene, own)) {
+            _ = scene.destroy(own);
+            resolution.origins.getPtr(uuid).?.entry = null;
+        }
     }
 }
 
-/// The prefab `uuid` is an instance of, or `null` for an entity that is none, or one whose prefab
-/// cannot be had.
-pub fn findPrefab(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid) ?Entity {
-    const entity = scene.entity(uuid) orelse return null;
-    const prefab = prefabs.get(entity.prefab orelse return null) catch return null;
-    return prefab.rootDefinition();
+/// The authored entity holding `uuid`'s own components: `uuid` itself when the scene has it — an
+/// entity, or an instance — or the override entry of an instance's entity, `null` while it has none.
+pub fn findOwn(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid) ?EntityUuid {
+    if (scene.contains(uuid)) return uuid;
+    const origin = resolution.origins.get(uuid) orelse return null;
+    return origin.entry;
 }
 
-/// One prefab, a map drawn and collided, served as a file to the cache a test's `prefabs` is — so the
-/// engine's own loading and parsing are what the tests go through.
+/// Whether `uuid` is an entity an instance made, rather than one the scene holds: its definition's, its
+/// place in the tree its prefab's.
+pub fn isInstanceEntity(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid) bool {
+    return !scene.contains(uuid) and resolution.origins.contains(uuid);
+}
+
+/// `component` removed from `uuid`'s own entity, whether its prefabs give one or not — an override
+/// entry left overriding nothing removed with it.
+pub fn removeOwn(scene: *Scene, resolution: *Resolution, uuid: EntityUuid, comptime component: Scene.Component) void {
+    const own = findOwn(scene, resolution, uuid) orelse return;
+    _ = scene.remove(own, component);
+    if (isEmptyEntry(scene, own)) {
+        _ = scene.destroy(own);
+        if (resolution.origins.getPtr(uuid)) |origin| origin.entry = null;
+    }
+}
+
+/// `uuid`'s own entity, its override entry made if it has none: where a component added to an
+/// instance's entity goes.
+pub fn ensureOwn(scene: *Scene, resolution: *Resolution, random: std.Random, uuid: EntityUuid) !EntityUuid {
+    if (findOwn(scene, resolution, uuid)) |own| return own;
+    const origin = resolution.origins.getPtr(uuid).?;
+    const entry = try scene.create(random, .{ .instance_entity = .{ .instance = origin.instance, .path = origin.path } });
+    origin.entry = entry;
+    return entry;
+}
+
+/// Whether `uuid` is an override entry overriding nothing.
+fn isEmptyEntry(scene: *const Scene, uuid: EntityUuid) bool {
+    const entity = scene.entity(uuid) orelse return false;
+    const entry = entity.instance_entity orelse return false;
+    return engine.entities.eql(Entity, entity, .{ .instance_entity = entry });
+}
+
+/// The override entries of the instances `instances` in `scene`, appended to `out`: what goes with an
+/// instance wherever it goes — copied with it, deleted with it.
+pub fn appendEntriesOf(allocator: std.mem.Allocator, scene: *const Scene, instances: []const EntityUuid, out: *std.ArrayList(EntityUuid)) !void {
+    var entries = scene.constQuery(&.{.instance_entity});
+    while (entries.next()) |entry| {
+        for (instances) |instance| {
+            if (!entry.instance_entity.instance.eql(instance)) continue;
+            try out.append(allocator, entry.uuid);
+            break;
+        }
+    }
+}
+
+/// A prefab of a map drawn and collided, with a `light` definition under its root, served as a file to
+/// the cache — so the engine's own loading and resolution are what the tests go through.
 const OnePrefab = struct {
     const handle: PrefabHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
     const map: engine.asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_0000000000a1);
+    const light: EntityUuid = .fromInt(0x00000000_0000_4000_8000_0000000000c3);
     const file =
-        \\{"format":"egg9.scene","version":2,"entities":[{"uuid":"00000000-0000-4000-8000-0000000000c1","components":{
-        \\  "tilemap":{"map":"00000000-0000-4000-8000-0000000000a1"},
-        \\  "tilemap_collider":{"map":"00000000-0000-4000-8000-0000000000a1"}}}]}
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-0000000000c2","components":{
+        \\    "tilemap":{"map":"00000000-0000-4000-8000-0000000000a1"},
+        \\    "tilemap_collider":{"map":"00000000-0000-4000-8000-0000000000a1"}}},
+        \\  {"uuid":"00000000-0000-4000-8000-0000000000c3","components":{"tag":"light","parent":"00000000-0000-4000-8000-0000000000c2",
+        \\    "light":{"color":{"r":1,"g":1,"b":1,"a":1},"intensity":1,"kind":{"point":{"radius":3,"falloff":2,"height":1}}}}}]}
     ;
     const vtab = assets_overlay.fake(struct {
         pub fn loadPrefab(_: *anyopaque, wanted: PrefabHandle) anyerror!void {
@@ -82,7 +145,7 @@ const OnePrefab = struct {
     });
     var context: u8 = 0;
 
-    fn prefabs() Prefabs {
+    fn prefabs() engine.scene.Prefabs {
         return .init(std.testing.allocator, .{ .ctx = &context, .vtab = &vtab });
     }
 };
@@ -91,34 +154,88 @@ fn testUuid(n: u8) EntityUuid {
     return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
 }
 
+/// A scene of an instance of `OnePrefab` and an entity that is none, resolved.
+const Fixture = struct {
+    prefabs: engine.scene.Prefabs,
+    authored: Scene,
+    resolved: Scene,
+    resolution: Resolution = .{},
+
+    fn init(self: *Fixture) !void {
+        self.* = .{ .prefabs = OnePrefab.prefabs(), .authored = .init(std.testing.allocator), .resolved = .init(std.testing.allocator) };
+        try self.authored.put(testUuid(1), .{ .prefab = OnePrefab.handle });
+        try self.authored.put(testUuid(2), .{});
+        try self.resolve();
+    }
+
+    fn resolve(self: *Fixture) !void {
+        try engine.scene.resolveInstances(&self.resolved, &self.authored, &self.prefabs, .keep_own, &self.resolution);
+    }
+
+    fn deinit(self: *Fixture) void {
+        self.resolution.deinit(std.testing.allocator);
+        self.resolved.deinit();
+        self.authored.deinit();
+        self.prefabs.deinit();
+    }
+};
+
 test "an override copies the prefab's component in, and a revert drops it again" {
-    var prefabs = OnePrefab.prefabs();
-    defer prefabs.deinit();
-    var authored: Scene = .init(std.testing.allocator);
-    defer authored.deinit();
-    try authored.put(testUuid(1), .{ .prefab = OnePrefab.handle });
-    try authored.put(testUuid(2), .{});
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
     const both = [_]EntityUuid{ testUuid(1), testUuid(2) };
+    var prng: std.Random.DefaultPrng = .init(1);
 
-    try std.testing.expect(isFromPrefab(&authored, &prefabs, testUuid(1), .tilemap));
-    try override(&authored, &prefabs, &both, .tilemap);
-    try std.testing.expect(authored.get(testUuid(1), .tilemap).?.map.eql(OnePrefab.map));
-    try std.testing.expect(isOverride(&authored, &prefabs, testUuid(1), .tilemap));
+    try std.testing.expect(isFromPrefab(&fixture.authored, &fixture.resolution, testUuid(1), .tilemap));
+    try override(&fixture.authored, &fixture.resolution, prng.random(), &both, .tilemap);
+    try std.testing.expect(fixture.authored.get(testUuid(1), .tilemap).?.map.eql(OnePrefab.map));
+    try std.testing.expect(isOverride(&fixture.authored, &fixture.resolution, testUuid(1), .tilemap));
     // Not an instance: nothing to override from.
-    try std.testing.expect(!authored.has(testUuid(2), .tilemap));
+    try std.testing.expect(!fixture.authored.has(testUuid(2), .tilemap));
 
-    revert(&authored, &prefabs, &both, .tilemap);
-    try std.testing.expect(!authored.has(testUuid(1), .tilemap));
-    try std.testing.expect(isFromPrefab(&authored, &prefabs, testUuid(1), .tilemap));
+    revert(&fixture.authored, &fixture.resolution, &both, .tilemap);
+    try std.testing.expect(!fixture.authored.has(testUuid(1), .tilemap));
+    try std.testing.expect(isFromPrefab(&fixture.authored, &fixture.resolution, testUuid(1), .tilemap));
+}
+
+test "an entity under an instance is overridden through an entry made for it, removed once it overrides nothing" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var prng: std.Random.DefaultPrng = .init(1);
+    const light = engine.scene.deriveInstanceEntity(testUuid(1), OnePrefab.light);
+    try std.testing.expect(isInstanceEntity(&fixture.authored, &fixture.resolution, light));
+    try std.testing.expect(isFromPrefab(&fixture.authored, &fixture.resolution, light, .light));
+    try std.testing.expectEqual(@as(?EntityUuid, null), findOwn(&fixture.authored, &fixture.resolution, light));
+
+    try override(&fixture.authored, &fixture.resolution, prng.random(), &.{light}, .light);
+    const entry = findOwn(&fixture.authored, &fixture.resolution, light).?;
+    try std.testing.expect(fixture.authored.get(entry, .instance_entity).?.deriveEntity().eql(light));
+    fixture.authored.get(entry, .light).?.intensity = 4;
+    // Resolved again, the entity has the override, and the entry is still its own.
+    try fixture.resolve();
+    try std.testing.expectEqual(@as(f32, 4), fixture.resolved.get(light, .light).?.intensity);
+    try std.testing.expect(isOverride(&fixture.authored, &fixture.resolution, light, .light));
+    // Copied and deleted with its instance.
+    var entries: std.ArrayList(EntityUuid) = .empty;
+    defer entries.deinit(std.testing.allocator);
+    try appendEntriesOf(std.testing.allocator, &fixture.authored, &.{testUuid(1)}, &entries);
+    try std.testing.expectEqual(1, entries.items.len);
+
+    revert(&fixture.authored, &fixture.resolution, &.{light}, .light);
+    try std.testing.expect(!fixture.authored.contains(entry));
+    try fixture.resolve();
+    try std.testing.expectEqual(@as(f32, 1), fixture.resolved.get(light, .light).?.intensity);
 }
 
 test "a component the prefab does not have is the instance's own, and a revert keeps it" {
-    var prefabs = OnePrefab.prefabs();
-    defer prefabs.deinit();
-    var authored: Scene = .init(std.testing.allocator);
-    defer authored.deinit();
-    try authored.put(testUuid(1), .{ .prefab = OnePrefab.handle, .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0 } } });
-    try std.testing.expect(!isOverride(&authored, &prefabs, testUuid(1), .transform));
-    revert(&authored, &prefabs, &.{testUuid(1)}, .transform);
-    try std.testing.expect(authored.has(testUuid(1), .transform));
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    try fixture.authored.set(testUuid(1), .transform, .{ .position = .{ .x = 1, .y = 0, .z = 0 } });
+    try fixture.resolve();
+    try std.testing.expect(!isOverride(&fixture.authored, &fixture.resolution, testUuid(1), .transform));
+    revert(&fixture.authored, &fixture.resolution, &.{testUuid(1)}, .transform);
+    try std.testing.expect(fixture.authored.has(testUuid(1), .transform));
 }

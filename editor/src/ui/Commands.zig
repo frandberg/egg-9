@@ -278,17 +278,21 @@ pub fn runAsked(self: *Commands, app: *Application) !void {
 fn find(app: *Application, id: Id) State {
     const document = app.editing();
     const selected = document.selection.count() > 0;
+    const made = document.hasInstanceEntitySelected();
     const playing = app.play.playing();
     const label = spec(id).label;
     return switch (id) {
         .revert => .{ .enabled = document.history.isDirty(), .label = label },
         .undo => .{ .enabled = document.history.canUndo(), .label = label },
         .redo => .{ .enabled = document.history.canRedo(), .label = label },
-        .cut, .copy, .duplicate, .delete, .frame_selection => .{ .enabled = selected, .label = label },
-        .new_child, .rename => .{ .enabled = document.selection.count() == 1, .label = label },
-        // One entity, not already an instance: a prefab of a prefab is a nested one, not built.
-        .save_as_prefab => .{ .enabled = document.selection.count() == 1 and !document.scene.has(document.selection.primary.?, .prefab), .label = label },
-        .unparent => .{ .enabled = hasParented(app), .label = label },
+        .frame_selection => .{ .enabled = selected, .label = label },
+        // An instance's entities are its prefab's: copied, moved or deleted only with their instance.
+        .cut, .copy, .duplicate, .delete => .{ .enabled = selected and !made, .label = label },
+        .new_child, .rename => .{ .enabled = document.selection.count() == 1 and !made, .label = label },
+        // One entity, not already an instance: a prefab whose root is another's instance is a variant,
+        // not built.
+        .save_as_prefab => .{ .enabled = document.selection.count() == 1 and !made and !document.scene.has(document.selection.primary.?, .prefab), .label = label },
+        .unparent => .{ .enabled = !made and hasParented(app), .label = label },
         .play => .{ .enabled = true, .label = if (playing) "Stop" else "Play", .checked = playing },
         .pause => .{ .enabled = playing, .label = if (app.play.paused) "Resume" else "Pause", .checked = app.play.paused },
         .step => .{ .enabled = app.play.paused, .label = label },

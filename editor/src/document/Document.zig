@@ -57,6 +57,12 @@ resolved: Scene,
 hierarchy: Hierarchy,
 /// The prefabs the scene's instances name, parsed once each; one that cannot be had is logged once.
 prefabs: engine.scene.Prefabs,
+/// Where each entity of `resolved` a prefab gave values to came from — its instance, its path, what
+/// its prefabs give it, its override entry — rebuilt with it: what `instances` overrides, reverts and
+/// applies by.
+resolution: engine.scene.Resolution = .{},
+/// The override entries that name no entity, each warned of once.
+warned_stale: std.AutoHashMapUnmanaged(EntityUuid, void) = .empty,
 selection: Selection = .{},
 /// Every change to the scene, for undo and redo, and whether it differs from what was saved.
 history: History,
@@ -124,7 +130,11 @@ pub fn init(
 /// before any panel, so what is drawn, picked and outlined is never older than the frame. An edit later
 /// in the frame shows in the next.
 pub fn refreshView(self: *Document) !void {
-    try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own, null);
+    try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own, &self.resolution);
+    for (self.resolution.stale.items) |stale| {
+        if ((try self.warned_stale.fetchPut(self.allocator, stale.entry, {})) != null) continue;
+        log.warn("override entry {f} names no entity of its instance — its prefab changed since; it is kept, and does nothing", .{stale.entry});
+    }
     // A prefab has no place: it is drawn, framed and picked at the world's origin, which is never saved.
     if (self.kind == .prefab) for (self.resolved.uuids()) |uuid| {
         if (!self.resolved.has(uuid, .transform)) try self.resolved.set(uuid, .transform, .{ .position = .{ .x = 0, .y = 0, .z = 0 } });
@@ -132,6 +142,9 @@ pub fn refreshView(self: *Document) !void {
     const hierarchy = try Hierarchy.build(self.allocator, &self.resolved, .as_root);
     self.hierarchy.deinit();
     self.hierarchy = hierarchy;
+    // What the scene lost — a delete, an undo, a revert — goes from the selection; an instance's
+    // entity stays while its instance makes it.
+    self.selection.prune(&self.resolved);
 }
 
 pub fn deinit(self: *Document) void {
@@ -141,6 +154,8 @@ pub fn deinit(self: *Document) void {
     self.history.deinit();
     self.hierarchy.deinit();
     self.resolved.deinit();
+    self.resolution.deinit(self.allocator);
+    self.warned_stale.deinit(self.allocator);
     self.prefabs.deinit();
     self.scene.deinit();
     self.allocator.free(self.scene_path);
@@ -150,6 +165,7 @@ pub fn deinit(self: *Document) void {
 /// tagged that (`tags.free`), since a tag is one entity's.
 pub fn add(self: *Document, entity: Entity, label: []const u8) !void {
     if (try self.refuseInPrefab("add an entity")) return;
+    if (entity.parent) |parent| if (try self.refuseInstanceEntity(parent, "add an entity under")) return;
     var tagged = entity;
     tagged.tag = tags.free(&self.scene, label, null);
     const uuid = try self.scene.create(self.prng.random(), tagged);
@@ -173,10 +189,76 @@ fn refuseInPrefab(self: *Document, comptime action: []const u8) !bool {
     return true;
 }
 
-/// The selection with every descendant of each selected entity: what a copy carries and a delete
-/// takes, since a child goes where its parent goes. Caller owns it.
+/// Whether `action` on `uuid` is refused because an instance made it, saying so in the status line:
+/// where an instance's entity is, and whether it exists, is its prefab's. Commands that would are off
+/// on one already; this is for a drag or a drop, which are not commands.
+fn refuseInstanceEntity(self: *Document, uuid: EntityUuid, comptime action: []const u8) !bool {
+    if (!instances.isInstanceEntity(&self.scene, &self.resolution, uuid)) return false;
+    self.status.set("cannot " ++ action ++ " an entity its prefab makes: edit the prefab", .{});
+    return true;
+}
+
+/// Whether any selected entity is one an instance made — not the scene's to copy, delete or move.
+pub fn hasInstanceEntitySelected(self: *const Document) bool {
+    for (self.selection.uuids()) |uuid| if (instances.isInstanceEntity(&self.scene, &self.resolution, uuid)) return true;
+    return false;
+}
+
+/// The selected entities the scene holds, with every descendant of each and the override entries of
+/// every instance among them: what a copy carries and a delete takes, since a child goes where its
+/// parent goes and an instance's overrides go with it. An instance's own entities are its prefab's,
+/// never the scene's to take. Caller owns it.
 fn collectSelectedWithDescendants(self: *Document) ![]EntityUuid {
-    return parenting.collectWithDescendants(self.allocator, &self.scene, self.selection.uuids());
+    var authored: std.ArrayList(EntityUuid) = .empty;
+    defer authored.deinit(self.allocator);
+    for (self.selection.uuids()) |uuid| if (self.scene.contains(uuid)) try authored.append(self.allocator, uuid);
+    const taken = try parenting.collectWithDescendants(self.allocator, &self.scene, authored.items);
+    defer self.allocator.free(taken);
+    var all: std.ArrayList(EntityUuid) = .empty;
+    errdefer all.deinit(self.allocator);
+    try all.appendSlice(self.allocator, taken);
+    try instances.appendEntriesOf(self.allocator, &self.scene, taken, &all);
+    return all.toOwnedSlice(self.allocator);
+}
+
+/// What a click on `hit` selects: an entity an instance made selects its instance — the scene's
+/// outermost — unless that instance, or one of its entities, is selected already, when it is the entity
+/// itself: a first click takes the whole, a second the part, as in other editors.
+pub fn findPicked(self: *const Document, hit: EntityUuid) EntityUuid {
+    const origin = self.resolution.origins.get(hit) orelse return hit;
+    if (!instances.isInstanceEntity(&self.scene, &self.resolution, hit)) return hit;
+    for (self.selection.uuids()) |selected| {
+        if (selected.eql(origin.instance)) return hit;
+        if (self.resolution.origins.get(selected)) |other| if (other.instance.eql(origin.instance)) return hit;
+    }
+    return origin.instance;
+}
+
+/// `uuid`'s own transform, to move it by: an entity's own, or an instance's entity's override of its
+/// transform — made from what its prefab gives the first time it is moved. `null` for an entity with
+/// none, such as a prefab's root.
+pub fn findOwnTransform(self: *Document, uuid: EntityUuid) !?*engine.entities.Transform {
+    if (instances.isInstanceEntity(&self.scene, &self.resolution, uuid)) {
+        if (instances.isFromPrefab(&self.scene, &self.resolution, uuid, .transform)) {
+            try instances.override(&self.scene, &self.resolution, self.prng.random(), &.{uuid}, .transform);
+        }
+    }
+    return self.scene.get(instances.findOwn(&self.scene, &self.resolution, uuid) orelse return null, .transform);
+}
+
+/// What an entity an instance made is called: its definition's name in the prefab that defines it.
+/// `null` for any other, or one whose prefab cannot be had.
+pub fn findInstanceEntityName(self: *Document, uuid: EntityUuid) ?[]const u8 {
+    const origin = self.resolution.origins.get(uuid) orelse return null;
+    const path = origin.path.constSlice();
+    if (path.len == 0) return null;
+    var handle = (self.scene.constGet(origin.instance, .prefab) orelse return null).*;
+    for (path, 0..) |definition, depth| {
+        const prefab = self.prefabs.get(handle) catch return null;
+        if (depth == path.len - 1) return if (prefab.file.constGet(definition, .tag)) |tag| tag.text() else null;
+        handle = (prefab.file.constGet(definition, .prefab) orelse return null).*;
+    }
+    return null;
 }
 
 /// An asset an entity is made from: what is dropped from the Assets panel.
@@ -210,6 +292,7 @@ pub fn copySelection(self: *Document) !void {
     if (self.selection.count() == 0) return;
     const copied = try self.collectSelectedWithDescendants();
     defer self.allocator.free(copied);
+    if (copied.len == 0) return;
     const text = try clipboard.writeFragment(self.allocator, &self.scene, copied);
     defer self.allocator.free(text);
     self.system_clipboard.setText(text);
@@ -252,13 +335,19 @@ fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) 
     // A copy is tagged as its original, so numbered past it: a tag is one entity's.
     tags.freeCopies(&self.scene, copies);
     try parenting.settleCopies(self.allocator, &self.scene, copies, copy_offset);
-    try self.selection.setMany(self.allocator, copies, false);
-    self.status.set(verb ++ " {d} entities", .{copies.len});
+    // The copies' override entries came with their instances, and are not entities to select.
+    var entities: std.ArrayList(EntityUuid) = .empty;
+    defer entities.deinit(self.allocator);
+    for (copies) |uuid| if (!self.scene.has(uuid, .instance_entity)) try entities.append(self.allocator, uuid);
+    try self.selection.setMany(self.allocator, entities.items, false);
+    self.status.set(verb ++ " {d} entities", .{entities.items.len});
 }
 
 /// Make `parent` the parent of each of `uuids` — `null`, the world — each kept where it is in the
 /// world (`parenting.reparent`). A parent below one of them is refused, with the reason in the status.
 pub fn reparent(self: *Document, uuids: []const EntityUuid, parent: ?EntityUuid) !void {
+    if (parent) |above| if (try self.refuseInstanceEntity(above, "move anything under")) return;
+    for (uuids) |uuid| if (try self.refuseInstanceEntity(uuid, "move")) return;
     const moved = parenting.reparent(self.allocator, &self.scene, uuids, parent) catch |err| switch (err) {
         error.ParentCycle => {
             self.status.set("cannot parent an entity under itself or its own child", .{});
@@ -272,8 +361,12 @@ pub fn reparent(self: *Document, uuids: []const EntityUuid, parent: ?EntityUuid)
     } else self.status.set("moved {d} to the top", .{moved});
 }
 
+/// Every entity the scene holds — not its override entries, which are not entities.
 pub fn selectAll(self: *Document) !void {
-    try self.selection.setMany(self.allocator, self.scene.uuids(), false);
+    var entities: std.ArrayList(EntityUuid) = .empty;
+    defer entities.deinit(self.allocator);
+    for (self.scene.uuids()) |uuid| if (!self.scene.has(uuid, .instance_entity)) try entities.append(self.allocator, uuid);
+    try self.selection.setMany(self.allocator, entities.items, false);
 }
 
 /// Every selected entity and its descendants: a child goes with its parent.
@@ -287,13 +380,11 @@ pub fn deleteSelection(self: *Document) !void {
 pub fn undo(self: *Document) !void {
     try self.endStroke();
     try self.history.undo(&self.scene, &self.tile_edits);
-    self.selection.prune(&self.scene);
 }
 
 pub fn redo(self: *Document) !void {
     try self.endStroke();
     try self.history.redo(&self.scene, &self.tile_edits);
-    self.selection.prune(&self.scene);
 }
 
 pub fn save(self: *Document) !void {
@@ -365,17 +456,61 @@ fn savePrefab(self: *Document) !void {
     self.status.set("saved {s}", .{self.findName()});
 }
 
-/// The instance `uuid`'s own `component` written into its prefab's source file, and its override
-/// dropped, now equal to what it inherits: every instance that does not override `component` follows,
-/// with no build (`SourceAssets` serves the file). The file keeps its uuid and every other component,
-/// so its diff is this one. Dropping the override is a scene edit, one undo step; the file is not the
-/// history's, so an undo brings the override back and the prefab keeps what was applied. A prefab
-/// that cannot be read or written is a sentence in the status line, and nothing changes.
-pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scene.Component) !void {
-    const handle = (self.scene.get(uuid, .prefab) orelse return).*;
-    const value = (self.scene.get(uuid, component) orelse return).*;
-    const entry = RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, handle) orelse {
-        self.status.set("cannot apply: the registry has no prefab {f}", .{handle});
+/// Where in which prefab an override can be applied: what defines the entity at that level.
+pub const ApplyTarget = struct {
+    prefab: engine.asset.PrefabHandle,
+    place: union(enum) {
+        /// The prefab's root: what an instance's own components override.
+        root,
+        /// A definition of the prefab: the entity it makes.
+        definition: EntityUuid,
+        /// An override entry of the prefab, over an entity of one of its nested instances.
+        entry: engine.scene.InstanceEntity,
+    },
+};
+
+pub const ApplyTargets = engine.utils.BoundedArray(ApplyTarget, engine.scene.InstanceEntity.max_depth + 1);
+
+/// Every prefab `uuid`'s values come from, outermost first, with where in each an override of it would
+/// go: an instance's own prefab's root; for an entity under an instance, an override entry in each
+/// prefab on its way down that nests the next, then its definition in the prefab defining it — and,
+/// for an entity that is itself a nested instance, that prefab's root. Empty for an entity no prefab
+/// gave values to, and cut short at a prefab that cannot be had.
+pub fn findApplyTargets(self: *Document, uuid: EntityUuid) ApplyTargets {
+    var targets: ApplyTargets = .{};
+    const origin = self.resolution.origins.get(uuid) orelse return targets;
+    var handle = (self.scene.constGet(origin.instance, .prefab) orelse return targets).*;
+    const path = origin.path.constSlice();
+    if (path.len == 0) {
+        targets.append(.{ .prefab = handle, .place = .root }) catch {};
+        return targets;
+    }
+    for (path, 0..) |definition, depth| {
+        const prefab = self.prefabs.get(handle) catch return targets;
+        if (depth == path.len - 1) {
+            targets.append(.{ .prefab = handle, .place = .{ .definition = definition } }) catch return targets;
+            if (prefab.file.constGet(definition, .prefab)) |inner| targets.append(.{ .prefab = inner.*, .place = .root }) catch {};
+            return targets;
+        }
+        const below = engine.scene.InstanceEntity.Path.fromSlice(path[depth + 1 ..]) catch return targets;
+        targets.append(.{ .prefab = handle, .place = .{ .entry = .{ .instance = definition, .path = below } } }) catch return targets;
+        handle = (prefab.file.constGet(definition, .prefab) orelse return targets).*;
+    }
+    return targets;
+}
+
+/// `uuid`'s own `component` written into the prefab `target` names, where it defines the entity, and
+/// the override dropped, now equal to what it inherits: everything made from that prefab that does not
+/// override `component` follows, with no build (`SourceAssets` serves the file). The file keeps its
+/// uuids and every other component, so its diff is this one. Dropping the override is a scene edit,
+/// one undo step; the file is not the history's, so an undo brings the override back and the prefab
+/// keeps what was applied. A prefab that cannot be read or written is a sentence in the status line,
+/// and nothing changes.
+pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scene.Component, target: ApplyTarget) !void {
+    const own = instances.findOwn(&self.scene, &self.resolution, uuid) orelse return;
+    const value = (self.scene.get(own, component) orelse return).*;
+    const entry = RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, target.prefab) orelse {
+        self.status.set("cannot apply: the registry has no prefab {f}", .{target.prefab});
         return;
     };
     const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
@@ -385,19 +520,36 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
         return;
     };
     defer file.deinit();
-    // The instance's own components override its prefab's root: the applied one goes there.
     const root = engine.scene.checkPrefab(&file) catch |err| {
         self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
         return;
     };
-    try file.set(root, component, value);
+    switch (target.place) {
+        .root => try file.set(root, component, value),
+        .definition => |definition| {
+            if (!file.contains(definition)) {
+                self.status.set("cannot apply to {s}: it no longer defines this entity", .{entry.name});
+                return;
+            }
+            try file.set(definition, component, value);
+        },
+        .entry => |overridden| {
+            const existing = findEntry(&file, overridden);
+            if (existing) |found| try file.set(found, component, value) else {
+                var made: Entity = .{ .instance_entity = overridden };
+                @field(made, @tagName(component)) = value;
+                _ = try file.create(self.prng.random(), made);
+            }
+        },
+    }
     if (!try self.writePrefab(path, &file)) return;
-    self.prefabs.forget(handle);
-    instances.revert(&self.scene, &self.prefabs, &.{uuid}, component);
+    self.prefabs.forget(target.prefab);
+    instances.revert(&self.scene, &self.resolution, &.{uuid}, component);
 
+    if (target.place != .root) return self.status.set("applied {t} to {s}", .{ component, entry.name });
     var following: usize = 0;
     var keeping: usize = 0;
-    var others = engine.scene.findInstances(&self.scene, handle);
+    var others = engine.scene.findInstances(&self.scene, target.prefab);
     while (others.next()) |other| {
         if (other.eql(uuid)) continue;
         if (self.scene.has(other, component)) keeping += 1 else following += 1;
@@ -405,7 +557,23 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
     self.status.set("applied {t} to {s}: {d} other instances follow, {d} keep their own", .{ component, entry.name, following, keeping });
 }
 
-/// `file`, a prefab's one entity, written to `path` — checked first by the rules a prefab's load
+/// `file`'s override entry over the same entity as `overridden`, if it has one.
+fn findEntry(file: *const Scene, overridden: engine.scene.InstanceEntity) ?EntityUuid {
+    var entries = file.constQuery(&.{.instance_entity});
+    while (entries.next()) |entry| {
+        const named = entry.instance_entity.*;
+        if (named.instance.eql(overridden.instance) and isSamePath(named.path.constSlice(), overridden.path.constSlice())) return entry.uuid;
+    }
+    return null;
+}
+
+fn isSamePath(a: []const EntityUuid, b: []const EntityUuid) bool {
+    if (a.len != b.len) return false;
+    for (a, b) |left, right| if (!left.eql(right)) return false;
+    return true;
+}
+
+/// `file`, a prefab's definitions, written to `path` — checked first by the rules a prefab's load
 /// applies (`engine.scene.parsePrefab`), so nothing a load would refuse is written. Whether it was; the
 /// reason it was not is in the status line.
 fn writePrefab(self: *Document, path: []const u8, file: *const Scene) !bool {
@@ -458,7 +626,6 @@ pub fn revert(self: *Document) !void {
     };
     self.scene.deinit();
     self.scene = reloaded;
-    self.selection.prune(&self.scene);
     // The painted maps back to their sources, too: a revert is of everything unsaved.
     try self.endStroke();
     for (self.tile_edits.maps.keys()) |handle| self.seedTiles(handle);
@@ -625,7 +792,7 @@ const PrefabFixture = struct {
     status: Status,
     document: Document,
 
-    const SourceAssets = @import("../assets/SourceAssets.zig");
+    pub const SourceAssets = @import("../assets/SourceAssets.zig");
     const prefab: engine.asset.PrefabHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
     const definition: EntityUuid = .fromInt(0x00000000_0000_4000_8000_0000000000d1);
     const inner = @import("../assets/assets_overlay.zig").fake(struct {});
@@ -717,7 +884,7 @@ test "a component applied to its prefab is written there, and every instance but
     const document = &fixture.document;
 
     try document.history.begin(&document.scene);
-    try document.applyToPrefab(testUuid(1), .light);
+    try document.applyToPrefab(testUuid(1), .light, .{ .prefab = PrefabFixture.prefab, .place = .root });
     try document.history.commit(&document.scene);
 
     // The file: the applied light, the shape as it was, the same uuid.
@@ -756,7 +923,7 @@ test "a prefab file that breaks a prefab's rules is not applied to, and nothing 
     const before = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, fixture.prefab_path, std.testing.allocator, .unlimited);
     defer std.testing.allocator.free(before);
 
-    try fixture.document.applyToPrefab(testUuid(1), .light);
+    try fixture.document.applyToPrefab(testUuid(1), .light, .{ .prefab = PrefabFixture.prefab, .place = .root });
     try std.testing.expect(std.mem.startsWith(u8, fixture.status.message.text(), "cannot apply to lamp"));
     try std.testing.expectEqual(@as(f32, 3), fixture.document.scene.get(testUuid(1), .light).?.intensity);
     const after = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, fixture.prefab_path, std.testing.allocator, .unlimited);
@@ -830,4 +997,175 @@ test "a prefab is one entity: nothing is added to it, and it is not saved with n
     const after = try fixture.readPrefabBytes();
     defer std.testing.allocator.free(after);
     try std.testing.expectEqualStrings(before, after);
+}
+
+/// A project in a temporary directory of a lamp prefab — a root, a `light` under it, and a `torch`
+/// under it that is the torch prefab, whose root has a shape and a `flame` under it — and a scene of one
+/// lamp, served as the editor serves them.
+const TreeFixture = struct {
+    tmp: std.testing.TmpDir,
+    directory: []u8,
+    registry_index: RegistryIndex,
+    sources: PrefabFixture.SourceAssets,
+    status: Status,
+    document: Document,
+
+    const lamp: engine.asset.PrefabHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
+    const torch: engine.asset.PrefabHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c2);
+    const light: EntityUuid = .fromInt(0x00000000_0000_4000_8000_0000000000d2);
+    const torch_in_lamp: EntityUuid = .fromInt(0x00000000_0000_4000_8000_0000000000d3);
+    const flame: EntityUuid = .fromInt(0x00000000_0000_4000_8000_0000000000e2);
+    const instance = testUuid(1);
+
+    fn init(self: *TreeFixture) !void {
+        const allocator = std.testing.allocator;
+        self.tmp = std.testing.tmpDir(.{});
+        errdefer self.tmp.cleanup();
+        self.directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &self.tmp.sub_path });
+        errdefer allocator.free(self.directory);
+        {
+            var file: Scene = .init(allocator);
+            defer file.deinit();
+            try file.put(testUuid(0xd1), .{});
+            try file.put(light, .{ .tag = try .fromText("light"), .parent = testUuid(0xd1), .transform = .{ .position = .{ .x = 0, .y = 1, .z = 0 } }, .light = .{ .intensity = 1 } });
+            try file.put(torch_in_lamp, .{ .tag = try .fromText("torch"), .parent = testUuid(0xd1), .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0 } }, .prefab = torch });
+            try writeTestScene(self.tmp.dir, "lamp.json", &file);
+        }
+        {
+            var file: Scene = .init(allocator);
+            defer file.deinit();
+            try file.put(testUuid(0xe1), .{ .shape = .{} });
+            try file.put(flame, .{ .tag = try .fromText("flame"), .parent = testUuid(0xe1), .transform = .{ .position = .{ .x = 0, .y = 0.5, .z = 0 } }, .light = .{ .intensity = 2 } });
+            try writeTestScene(self.tmp.dir, "torch.json", &file);
+        }
+        {
+            var file: Scene = .init(allocator);
+            defer file.deinit();
+            try file.put(instance, .{ .tag = try .fromText("lamp_1"), .transform = .{ .position = .{ .x = 10, .y = 0, .z = 0 } }, .prefab = lamp });
+            try writeTestScene(self.tmp.dir, "level.json", &file);
+        }
+        self.registry_index = try .parse(allocator, self.directory,
+            \\[{"name": "lamp", "uuid": "00000000-0000-4000-8000-0000000000c1", "source_path": "lamp.json", "metadata": {"prefab": {}}},
+            \\ {"name": "torch", "uuid": "00000000-0000-4000-8000-0000000000c2", "source_path": "torch.json", "metadata": {"prefab": {}}}]
+        );
+        errdefer self.registry_index.deinit();
+        self.sources = .init(allocator, std.testing.io, .{ .ctx = undefined, .vtab = &PrefabFixture.inner }, &self.registry_index);
+        errdefer self.sources.deinit();
+        self.status = .{};
+        const level = try std.fs.path.join(allocator, &.{ self.directory, "level.json" });
+        defer allocator.free(level);
+        try self.document.init(allocator, std.testing.io, undefined, self.sources.assets(), &self.registry_index, &self.status, level, .scene);
+    }
+
+    fn deinit(self: *TreeFixture) void {
+        self.document.deinit();
+        self.sources.deinit();
+        self.registry_index.deinit();
+        std.testing.allocator.free(self.directory);
+        self.tmp.cleanup();
+    }
+
+    fn readFile(self: *const TreeFixture, name: []const u8) !Scene {
+        const path = try std.fs.path.join(std.testing.allocator, &.{ self.directory, name });
+        defer std.testing.allocator.free(path);
+        return readScene(std.testing.allocator, std.testing.io, path);
+    }
+
+    fn countEntries(self: *const TreeFixture) usize {
+        var count: usize = 0;
+        var entries = self.document.scene.constQuery(&.{.instance_entity});
+        while (entries.next()) |_| count += 1;
+        return count;
+    }
+};
+
+test "an instance's entity is moved through an override entry, made once, carried with its instance and gone with it" {
+    var fixture: TreeFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const light = engine.scene.deriveInstanceEntity(TreeFixture.instance, TreeFixture.light);
+    try std.testing.expectEqualStrings("light", document.findInstanceEntityName(light).?);
+
+    (try document.findOwnTransform(light)).?.position.x = 5;
+    try std.testing.expectEqual(@as(?*engine.entities.Transform, (try document.findOwnTransform(light)).?), (try document.findOwnTransform(light)).?);
+    try std.testing.expectEqual(1, fixture.countEntries());
+    try document.refreshView();
+    try std.testing.expectEqual(@as(f32, 5), document.resolved.get(light, .transform).?.position.x);
+    // Only what was moved is overridden: the light's light is still its prefab's.
+    try std.testing.expect(instances.isFromPrefab(&document.scene, &document.resolution, light, .light));
+
+    // Duplicated, the copy's light is moved alike.
+    try document.selection.set(document.allocator, TreeFixture.instance);
+    try document.duplicateSelection();
+    try std.testing.expectEqual(2, fixture.countEntries());
+    try document.refreshView();
+    var lamps = engine.scene.findInstances(&document.scene, TreeFixture.lamp);
+    while (lamps.next()) |lamp| {
+        try std.testing.expectEqual(@as(f32, 5), document.resolved.get(engine.scene.deriveInstanceEntity(lamp, TreeFixture.light), .transform).?.position.x);
+    }
+    // The selection is the copy, not its entry.
+    try std.testing.expectEqual(1, document.selection.count());
+
+    // Deleted, the original takes its entry with it.
+    try document.selection.set(document.allocator, TreeFixture.instance);
+    try document.deleteSelection();
+    try std.testing.expectEqual(1, fixture.countEntries());
+}
+
+test "a click takes an instance first and its entity second, and an instance's entity is not moved elsewhere" {
+    var fixture: TreeFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const light = engine.scene.deriveInstanceEntity(TreeFixture.instance, TreeFixture.light);
+    try std.testing.expect(document.findPicked(light).eql(TreeFixture.instance));
+    try document.selection.set(document.allocator, TreeFixture.instance);
+    try std.testing.expect(document.findPicked(light).eql(light));
+
+    try document.selection.set(document.allocator, light);
+    try std.testing.expect(document.hasInstanceEntitySelected());
+    try document.reparent(&.{light}, null);
+    try std.testing.expect(std.mem.startsWith(u8, fixture.status.message.text(), "cannot move"));
+    try document.addAsset(.{ .prefab = TreeFixture.torch }, "torch", .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, light);
+    try std.testing.expectEqual(1, document.scene.count());
+}
+
+test "Apply offers every prefab on an entity's way down, and writes each where it defines the entity" {
+    var fixture: TreeFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const torch = engine.scene.deriveInstanceEntity(TreeFixture.instance, TreeFixture.torch_in_lamp);
+    const flame = engine.scene.deriveInstanceEntity(torch, TreeFixture.flame);
+
+    // The flame: an entry in the lamp, over its torch's flame, or the flame's definition in the torch.
+    const targets = document.findApplyTargets(flame);
+    try std.testing.expectEqual(2, targets.len);
+    try std.testing.expect(targets.constSlice()[0].prefab.eql(TreeFixture.lamp));
+    try std.testing.expect(targets.constSlice()[0].place == .entry);
+    try std.testing.expect(targets.constSlice()[1].prefab.eql(TreeFixture.torch));
+    try std.testing.expect(targets.constSlice()[1].place.definition.eql(TreeFixture.flame));
+    // The torch itself: its definition in the lamp, or the torch's root.
+    const torch_targets = document.findApplyTargets(torch);
+    try std.testing.expectEqual(2, torch_targets.len);
+    try std.testing.expect(torch_targets.constSlice()[1].place == .root);
+
+    try instances.override(&document.scene, &document.resolution, document.prng.random(), &.{flame}, .light);
+    document.scene.get(instances.findOwn(&document.scene, &document.resolution, flame).?, .light).?.intensity = 9;
+    try document.applyToPrefab(flame, .light, targets.constSlice()[0]);
+    // The lamp holds it, as an override entry of its torch's flame; the scene's override is gone.
+    var lamp = try fixture.readFile("lamp.json");
+    defer lamp.deinit();
+    var lamp_entries = lamp.constQuery(&.{.instance_entity});
+    const written = lamp_entries.next().?;
+    try std.testing.expect(written.instance_entity.instance.eql(TreeFixture.torch_in_lamp));
+    try std.testing.expectEqual(@as(f32, 9), lamp.get(written.uuid, .light).?.intensity);
+    try std.testing.expectEqual(0, fixture.countEntries());
+    try document.refreshView();
+    try std.testing.expectEqual(@as(f32, 9), document.resolved.get(flame, .light).?.intensity);
+    // The torch's own definition is untouched.
+    var torch_file = try fixture.readFile("torch.json");
+    defer torch_file.deinit();
+    try std.testing.expectEqual(@as(f32, 2), torch_file.get(TreeFixture.flame, .light).?.intensity);
 }

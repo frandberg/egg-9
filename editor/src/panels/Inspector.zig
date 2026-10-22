@@ -44,14 +44,17 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.textWrapped("Click something in the viewport, or pick it in the Hierarchy. Its components are edited here.");
         return null;
     };
-    if (!document.scene.contains(primary)) return null;
-    // Which entity: its tag, the name everything else calls it by, with its uuid on hover — or, in a
-    // prefab, the prefab, which has no tag.
+    if (!document.scene.contains(primary) and !document.resolved.contains(primary)) return null;
+    const made = instances.isInstanceEntity(&document.scene, &document.resolution, primary);
+    // Which entity: its tag, the name everything else calls it by, with its uuid on hover — an
+    // instance's entity its definition's name; in a prefab, the root is the prefab.
     var text: [96]u8 = undefined;
-    const named: [:0]const u8 = switch (document.kind) {
-        .scene => std.fmt.bufPrintSentinel(&text, icons.entity ++ "  {s}", .{if (document.scene.get(primary, .tag)) |t| t.text() else "(untagged)"}, 0),
-        .prefab => std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  Prefab {s}", .{document.findName()}, 0),
-    } catch "?";
+    const named: [:0]const u8 = if (made)
+        std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  {s}", .{document.findInstanceEntityName(primary) orelse "(an entity of its prefab)"}, 0) catch "?"
+    else if (document.kind == .prefab and !document.scene.has(primary, .parent))
+        std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  Prefab {s}", .{document.findName()}, 0) catch "?"
+    else
+        std.fmt.bufPrintSentinel(&text, icons.entity ++ "  {s}", .{if (document.scene.get(primary, .tag)) |t| t.text() else "(untagged)"}, 0) catch "?";
     ig.text("%s", named.ptr);
     var uuid_text: [40]u8 = undefined;
     ig.setItemTooltip("%s", (std.fmt.bufPrintSentinel(&uuid_text, "{f}", .{primary}, 0) catch unreachable).ptr);
@@ -59,8 +62,11 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.sameLine();
         ig.textDisabled("and %d more", @as(c_int, @intCast(document.selection.count() - 1)));
     }
-    // A prefab has no parent: where an instance is placed is the instance's.
-    if (document.kind == .scene) pickParent(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
+    // A prefab's root has no parent — where an instance is placed is the instance's — and where an
+    // instance's entity hangs is its prefab's.
+    if (made) {
+        ig.textDisabled("Made by its instance from the prefab: values can be overridden here, its place in the tree is the prefab's.");
+    } else if (document.kind == .scene or document.scene.has(primary, .parent)) pickParent(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
 
     var widgets: Widgets = .{
         .registry_index = registry_index,
@@ -84,13 +90,14 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         // uuid would not.
         // Nor what makes an override entry one: which entity it overrides is not a value to edit.
         if (component != .parent and component != .instance_entity and selectionHas(document, component) == .all) {
-            const value = document.scene.get(primary, component).?;
+            // Each entity's own components: the entity's, or an instance's entity's override entry's.
+            const value = document.scene.get(ownOf(document, primary).?, component).?;
             ig.pushID(name);
             defer ig.popID();
             var keep = true;
             // Every entity of a scene has a tag and a transform, so neither header has a close button.
             const header = comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name);
-            const expanded = if (component == .tag or component == .transform)
+            const expanded = if (component == .tag or (component == .transform and !made))
                 ig.collapsingHeader(header, .{ .default_open = true })
             else
                 ig.collapsingHeaderBoolPtr(header, &keep, .{ .default_open = true });
@@ -103,7 +110,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                 if (inspector.editFields(T, value) and component != .tag) {
                     for (document.selection.uuids()) |uuid| {
                         if (uuid.eql(primary)) continue;
-                        copyChanged(T, &before, value, document.scene.get(uuid, component).?);
+                        copyChanged(T, &before, value, document.scene.get(ownOf(document, uuid).?, component).?);
                     }
                 }
                 if (component == .tag) warnOfTag(document, primary, value.text());
@@ -112,38 +119,46 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                 // Last, since either removes what `value` points at.
                 if (isAllOverride(document, component)) {
                     const reverting = ig.smallButton("Revert to prefab");
-                    // One instance's value: which of several would become the prefab's is not a
-                    // question to guess at.
-                    var applying = false;
+                    // One entity's value: which of several would become the prefab's is not a question
+                    // to guess at. One button per prefab its value could go to, outermost first.
+                    var applying: ?Document.ApplyTarget = null;
                     if (document.selection.count() == 1) {
-                        ig.sameLine();
-                        applying = ig.smallButton("Apply to prefab");
-                        ig.setItemTooltip("Write this component into the prefab's file: every instance that does not override it follows");
+                        const targets = document.findApplyTargets(primary);
+                        for (targets.constSlice(), 0..) |target, index| {
+                            ig.sameLine();
+                            ig.pushIDInt(@intCast(index));
+                            defer ig.popID();
+                            var label: [80]u8 = undefined;
+                            const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, target.prefab)) |entry| entry.name else "its prefab";
+                            const button: [:0]const u8 = std.fmt.bufPrintSentinel(&label, "Apply to {s}", .{prefab_name}, 0) catch "Apply";
+                            if (ig.smallButton(button.ptr)) applying = target;
+                            ig.setItemTooltip("Write this component into that prefab's file: everything made from it that does not override it follows");
+                        }
                     }
                     if (reverting) {
-                        instances.revert(&document.scene, &document.prefabs, document.selection.uuids(), component);
-                    } else if (applying) {
-                        document.applyToPrefab(primary, component) catch |err| document.status.set("cannot apply {s}: {t}", .{ name, err });
+                        instances.revert(&document.scene, &document.resolution, document.selection.uuids(), component);
+                    } else if (applying) |target| {
+                        document.applyToPrefab(primary, component, target) catch |err| document.status.set("cannot apply {s}: {t}", .{ name, err });
                     }
                 }
             }
             if (!keep) for (document.selection.uuids()) |uuid| {
-                _ = document.scene.remove(uuid, component);
+                instances.removeOwn(&document.scene, &document.resolution, uuid, component);
             };
         }
     }
 
-    // What the prefab gives: shown as the game will see it, read-only, each with "Override" to make it
-    // the instance's own. Only while every selected entity is an instance of one prefab, which is what
-    // they would all be overridden from.
-    if (findSharedPrefab(document)) |prefab_handle| if (document.prefabs.get(prefab_handle) catch null) |had| {
-        const prefab = had.rootDefinition();
+    // What its prefabs give: shown as the game will see it, read-only, each with "Override" to make it
+    // its own. Only while every selected entity has prefabs giving it values, which is what each would
+    // be overridden from — each its own; the primary's are shown.
+    if (findDefiningPrefab(document)) |prefab_handle| if (document.resolution.origins.get(primary)) |origin| {
+        const prefab = origin.inherited;
         var title: [64:0]u8 = undefined;
         const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
         const heading: [:0]const u8 = std.fmt.bufPrintSentinel(&title, "From {s}", .{prefab_name}, 0) catch "From its prefab";
         ig.separatorText(heading.ptr);
         if (ig.smallButton(icons.prefab ++ "  Edit prefab")) request = .{ .edit_prefab = prefab_handle };
-        ig.setItemTooltip("Open the prefab over the scene: every instance follows when it is saved");
+        ig.setItemTooltip("Open the prefab that defines it, over the scene: everything made from it follows when it is saved");
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
             if (comptime component != .tag and component != .prefab and component != .instance_entity) {
@@ -157,7 +172,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                         ig.endDisabled();
                     }
                     if (ig.smallButton("Override")) {
-                        instances.override(&document.scene, &document.prefabs, document.selection.uuids(), component) catch |err| {
+                        instances.override(&document.scene, &document.resolution, document.prng.random(), document.selection.uuids(), component) catch |err| {
                             document.status.set("cannot override {s}: {t}", .{ name, err });
                         };
                     }
@@ -187,8 +202,13 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                 ig.selectable(comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name)))
             {
                 for (document.selection.uuids()) |uuid| {
-                    if (document.scene.has(uuid, component)) continue;
-                    document.scene.add(uuid, component, engine.entities.makeDefault(T)) catch |err| {
+                    // An instance's entity takes it in its override entry, made if need be.
+                    const own = instances.ensureOwn(&document.scene, &document.resolution, document.prng.random(), uuid) catch |err| {
+                        document.status.set("cannot add {s}: {t}", .{ name, err });
+                        break;
+                    };
+                    if (document.scene.has(own, component)) continue;
+                    document.scene.add(own, component, engine.entities.makeDefault(T)) catch |err| {
                         document.status.set("cannot add {s}: {t}", .{ name, err });
                         break;
                     };
@@ -238,19 +258,21 @@ fn showHeaderMenu(self: *Inspector, comptime T: type, comptime component: Scene.
     // A tag is one entity's: never reset, pasted or removed across a selection.
     const shared = component != .tag;
     if (ig.menuItemEx("Reset to defaults", null, false, shared)) {
-        for (document.selection.uuids()) |uuid| if (document.scene.get(uuid, component)) |value| {
+        for (document.selection.uuids()) |uuid| if (findOwnValue(document, uuid, component)) |value| {
             value.* = engine.entities.makeDefault(T);
         };
     }
-    if (ig.menuItemEx("Copy values", null, false, true)) @field(self.copied, name) = document.scene.get(primary, component).?.*;
+    if (ig.menuItemEx("Copy values", null, false, true)) @field(self.copied, name) = findOwnValue(document, primary, component).?.*;
     if (ig.menuItemEx("Paste values", null, false, shared and @field(self.copied, name) != null)) {
-        for (document.selection.uuids()) |uuid| if (document.scene.get(uuid, component)) |value| {
+        for (document.selection.uuids()) |uuid| if (findOwnValue(document, uuid, component)) |value| {
             value.* = @field(self.copied, name).?;
         };
     }
     ig.separator();
-    // Every entity has a tag and a transform: neither is removed.
-    if (ig.menuItemEx("Remove", null, false, component != .tag and component != .transform)) keep.* = false;
+    // Every entity has a tag and a transform: neither is removed — but an override of an instance's
+    // entity's transform is, which reverts it.
+    const removable = component != .tag and (component != .transform or instances.isInstanceEntity(&document.scene, &document.resolution, primary));
+    if (ig.menuItemEx("Remove", null, false, removable)) keep.* = false;
 }
 
 /// A component's glyph in its header and in "Add component".
@@ -291,6 +313,8 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
     if (ig.selectableEx(none, current == null, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), null);
     for (document.scene.uuids()) |uuid| {
         if (document.selection.contains(uuid) or document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
+        // Override entries are not entities.
+        if (document.scene.has(uuid, .instance_entity)) continue;
         var label: [64]u8 = undefined;
         const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "(untagged)";
         const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ tag, uuid }, 0) catch continue;
@@ -313,22 +337,37 @@ fn warnOfTag(document: *Document, primary: engine.asset.EntityUuid, tag: []const
     ig.textColored(theme.error_text, "%s", why.ptr);
 }
 
-/// The prefab every selected entity is an instance of, or `null` when they are not all of one.
-fn findSharedPrefab(document: *Document) ?engine.asset.PrefabHandle {
-    var shared: ?engine.asset.PrefabHandle = null;
-    for (document.selection.uuids()) |uuid| {
-        const handle = (document.scene.get(uuid, .prefab) orelse return null).*;
-        if (shared) |first| if (!first.eql(handle)) return null;
-        shared = handle;
-    }
-    return shared;
+/// The prefab that defines the primary — an instance's own, or, for an instance's entity, the one its
+/// definition is in — when every selected entity has prefabs giving it values; `null` otherwise.
+fn findDefiningPrefab(document: *Document) ?engine.asset.PrefabHandle {
+    for (document.selection.uuids()) |uuid| if (!document.resolution.origins.contains(uuid)) return null;
+    const targets = document.findApplyTargets(document.selection.primary orelse return null);
+    var defining: ?engine.asset.PrefabHandle = null;
+    for (targets.constSlice()) |target| switch (target.place) {
+        .root, .definition => {
+            defining = target.prefab;
+            break;
+        },
+        .entry => {},
+    };
+    return defining;
+}
+
+/// The authored entity holding `uuid`'s own components: itself, or an instance's entity's override
+/// entry — `null` while it has none.
+fn ownOf(document: *Document, uuid: engine.asset.EntityUuid) ?engine.asset.EntityUuid {
+    return instances.findOwn(&document.scene, &document.resolution, uuid);
+}
+
+fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: Scene.Component) ?*Scene.Type(component) {
+    return document.scene.get(ownOf(document, uuid) orelse return null, component);
 }
 
 /// Whether `component` comes from the prefab on every selected entity.
 fn isAllFromPrefab(document: *Document, comptime component: Scene.Component) bool {
     if (document.selection.count() == 0) return false;
     for (document.selection.uuids()) |uuid| {
-        if (!instances.isFromPrefab(&document.scene, &document.prefabs, uuid, component)) return false;
+        if (!instances.isFromPrefab(&document.scene, &document.resolution, uuid, component)) return false;
     }
     return true;
 }
@@ -337,16 +376,16 @@ fn isAllFromPrefab(document: *Document, comptime component: Scene.Component) boo
 fn isAllOverride(document: *Document, comptime component: Scene.Component) bool {
     if (document.selection.count() == 0) return false;
     for (document.selection.uuids()) |uuid| {
-        if (!instances.isOverride(&document.scene, &document.prefabs, uuid, component)) return false;
+        if (!instances.isOverride(&document.scene, &document.resolution, uuid, component)) return false;
     }
     return true;
 }
 
-/// Whether every selected entity has `component`, some do, or none.
+/// Whether every selected entity has `component` of its own, some do, or none.
 fn selectionHas(document: *Document, comptime component: Scene.Component) enum { all, some, none } {
     var with: usize = 0;
     for (document.selection.uuids()) |uuid| {
-        if (document.scene.has(uuid, component)) with += 1;
+        if (findOwnValue(document, uuid, component) != null) with += 1;
     }
     if (with == 0) return .none;
     return if (with == document.selection.count()) .all else .some;
