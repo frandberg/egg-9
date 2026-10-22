@@ -65,7 +65,9 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // A prefab's root has no parent — where an instance is placed is the instance's — and where an
     // instance's entity hangs is its prefab's.
     if (made) {
-        ig.textDisabled("Made by its instance from the prefab: values can be overridden here, its place in the tree is the prefab's.");
+        ig.pushStyleColorImVec4(.text, ig.getStyle().?.colors[@backingInt(ig.Col.text_disabled)]);
+        ig.textWrapped("Made by its instance from the prefab: values can be overridden here, its place in the tree is the prefab's.");
+        ig.popStyleColor();
     } else if (document.kind == .scene or document.scene.has(primary, .parent)) pickParent(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
 
     var widgets: Widgets = .{
@@ -161,7 +163,9 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.setItemTooltip("Open the prefab that defines it, over the scene: everything made from it follows when it is saved");
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
-            if (comptime component != .tag and component != .prefab and component != .instance_entity) {
+            // Not where it hangs: an instance's entity's parent is its prefab's structure, never a value
+            // to override.
+            if (comptime component != .tag and component != .prefab and component != .instance_entity and component != .parent) {
                 if (isAllFromPrefab(document, component)) {
                     ig.pushID("from_prefab_" ++ name);
                     defer ig.popID();
@@ -300,7 +304,7 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
     var preview_buffer: [engine.entities.Tag.capacity:0]u8 = undefined;
     const current = document.scene.get(primary, .parent);
     const preview: [:0]const u8 = if (current) |above|
-        (if (document.scene.get(above.*, .tag)) |tag| imgui.c_string.terminate(&preview_buffer, tag.text()) else "(an entity the scene lacks)")
+        (if (document.scene.contains(above.*)) imgui.c_string.terminate(&preview_buffer, findLabel(document, above.*)) else "(an entity the scene lacks)")
     else
         none;
     // Label first, as every field below is, the list filling the rest of the row.
@@ -317,11 +321,17 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
         // Override entries are not entities.
         if (document.scene.has(uuid, .instance_entity)) continue;
         var label: [64]u8 = undefined;
-        const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "(untagged)";
-        const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ tag, uuid }, 0) catch continue;
+        const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ findLabel(document, uuid), uuid }, 0) catch continue;
         const chosen = if (current) |above| above.eql(uuid) else false;
         if (ig.selectableEx(text, chosen, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), uuid);
     }
+}
+
+/// What the parent picker calls an entity: its tag, or — a prefab's root, which has none — the prefab.
+fn findLabel(document: *Document, uuid: engine.asset.EntityUuid) []const u8 {
+    if (document.scene.get(uuid, .tag)) |tag| return tag.text();
+    if (document.findPrefabRoot()) |root| if (root.eql(uuid)) return document.findName();
+    return "(untagged)";
 }
 
 /// Under a tag another entity has, or an empty one, say so: the scene will not save until it is

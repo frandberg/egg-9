@@ -24,6 +24,7 @@ const Resolution = engine.scene.Resolution;
 /// Whether `component` on `uuid` comes from its prefabs: they give one and its own entity has none.
 /// What the inspector shows read-only, with "Override".
 pub fn isFromPrefab(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid, comptime component: Scene.Component) bool {
+    if (comptime isStructure(component)) return false;
     const origin = resolution.origins.get(uuid) orelse return false;
     if (@field(origin.inherited, @tagName(component)) == null) return false;
     const own = findOwn(scene, resolution, uuid) orelse return true;
@@ -33,6 +34,7 @@ pub fn isFromPrefab(scene: *const Scene, resolution: *const Resolution, uuid: En
 /// Whether `uuid`'s own `component` overrides one its prefabs give. What the inspector marks with
 /// "Revert" and "Apply".
 pub fn isOverride(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid, comptime component: Scene.Component) bool {
+    if (comptime isStructure(component)) return false;
     const origin = resolution.origins.get(uuid) orelse return false;
     if (@field(origin.inherited, @tagName(component)) == null) return false;
     const own = findOwn(scene, resolution, uuid) orelse return false;
@@ -63,6 +65,12 @@ pub fn revert(scene: *Scene, resolution: *Resolution, uuids: []const EntityUuid,
             resolution.origins.getPtr(uuid).?.entry = null;
         }
     }
+}
+
+/// Whether `component` is structure rather than a value: which entity it is, where it hangs, what it
+/// is made from — never overridden (`engine.scene.checkOverrides`).
+fn isStructure(comptime component: Scene.Component) bool {
+    return component == .tag or component == .parent or component == .prefab or component == .instance_entity;
 }
 
 /// The authored entity holding `uuid`'s own components: `uuid` itself when the scene has it — an
@@ -227,6 +235,18 @@ test "an entity under an instance is overridden through an entry made for it, re
     try std.testing.expect(!fixture.authored.contains(entry));
     try fixture.resolve();
     try std.testing.expectEqual(@as(f32, 1), fixture.resolved.get(light, .light).?.intensity);
+}
+
+test "where an instance's entity hangs is never overridden, though its prefab gives it a parent" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var prng: std.Random.DefaultPrng = .init(1);
+    const light = engine.scene.deriveInstanceEntity(testUuid(1), OnePrefab.light);
+    try std.testing.expect(fixture.resolution.origins.get(light).?.inherited.parent != null);
+    try std.testing.expect(!isFromPrefab(&fixture.authored, &fixture.resolution, light, .parent));
+    try override(&fixture.authored, &fixture.resolution, prng.random(), &.{light}, .parent);
+    try std.testing.expectEqual(@as(?EntityUuid, null), findOwn(&fixture.authored, &fixture.resolution, light));
 }
 
 test "a component the prefab does not have is the instance's own, and a revert keeps it" {
