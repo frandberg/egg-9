@@ -186,7 +186,7 @@ pub fn tilemap(self: Assets, handle: TilemapHandle) ?*const asset.Tilemap {
     return self.vtab.tilemap(self.ctx, handle);
 }
 
-/// Reads a prefab file — a scene file of one entity. Counted, like `loadScene`, and works without a
+/// Reads a prefab file — a scene file of definitions. Counted, like `loadScene`, and works without a
 /// GPU. Bytes only, as a scene's: `engine.scene` parses them.
 pub fn loadPrefab(self: Assets, handle: asset.PrefabHandle) !void {
     return self.vtab.loadPrefab(self.ctx, handle) catch |err| return boundary.receive(Error, err);

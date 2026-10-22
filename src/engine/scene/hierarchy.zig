@@ -29,11 +29,12 @@ pub const BrokenParent = enum {
 };
 
 /// The first entity of `authored`, in uuid order, with no transform: every entity of a scene is
-/// somewhere, so each has one, as each has a tag. `null` when none lacks one. A prefab's entity has
-/// none — an instance is where its own transform says — and is never asked about. A load refuses a
-/// scene holding one (`loadAsset`); a tool checks before saving.
+/// somewhere, so each has one, as each has a tag. `null` when none lacks one. An override entry is
+/// not an entity of its own and needs none (`InstanceEntity`); a prefab's root has none — an instance
+/// is where its own transform says — and is never asked about. A load refuses a scene holding one
+/// (`loadAsset`); a tool checks before saving.
 pub fn findUntransformed(authored: *const Scene) ?EntityUuid {
-    for (authored.uuids()) |uuid| if (!authored.has(uuid, .transform)) return uuid;
+    for (authored.uuids()) |uuid| if (!authored.has(uuid, .transform) and !authored.has(uuid, .instance_entity)) return uuid;
     return null;
 }
 

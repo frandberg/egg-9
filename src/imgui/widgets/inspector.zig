@@ -116,6 +116,19 @@ pub fn Inspector(comptime Overrides: type) type {
                 row(label orelse "Value");
                 return self.widget(T, value);
             }
+            // Its live items, each edited in place, as an array's are; how many there are is the
+            // value's own.
+            if (comptime utils.isBoundedArray(T)) {
+                if (!beginGroup(label)) return false;
+                defer endGroup(label);
+                var changed = false;
+                for (value.slice(), 0..) |*element, index| {
+                    var text: [24]u8 = undefined;
+                    const element_label = std.fmt.bufPrintSentinel(&text, "{d}", .{index}, 0) catch unreachable;
+                    changed = self.field(@TypeOf(element.*), element_label, element) or changed;
+                }
+                return changed;
+            }
 
             switch (@typeInfo(T)) {
                 .optional => |info| {
@@ -296,6 +309,9 @@ fn beginTable() bool {
 /// `gravity_scale` reads "Gravity scale".
 pub fn title(comptime field_name: []const u8) [:0]const u8 {
     comptime {
+        // A loop over the name, inside whatever comptime evaluation asks — a walk over every component
+        // shares one budget — so room for this name's characters is made here.
+        @setEvalBranchQuota(1000 + 2 * field_name.len);
         var text: [field_name.len:0]u8 = undefined;
         for (field_name, 0..) |char, index| text[index] = if (char == '_') ' ' else char;
         if (text.len > 0) text[0] = std.ascii.toUpper(text[0]);

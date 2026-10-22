@@ -68,6 +68,35 @@ test "a scene loads with each prefab instance made whole, its own components kep
     try testing.expectEqual(null, manager.prefabBytes(fixtures.coin));
 }
 
+test "a scene loads with a nested prefab's entities under its instance, each file's override applied, and every file unloaded" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    var level = try engine.scene.loadAsset(testing.allocator, manager.assets(), fixtures.lamps);
+    defer level.deinit();
+    // The lamp, its torch and the torch's flame; the scene's override entry is not an entity.
+    try testing.expectEqual(@as(usize, 3), level.count());
+    const lamp = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000021");
+    const torch = engine.scene.deriveInstanceEntity(lamp, try asset.EntityUuid.parse("00000000-0000-4000-8000-0000000000e1"));
+    const flame = engine.scene.deriveInstanceEntity(torch, try asset.EntityUuid.parse("00000000-0000-4000-8000-0000000000f1"));
+    try testing.expect(level.get(torch, .parent).?.eql(lamp));
+    try testing.expect(level.get(torch, .prefab).?.eql(fixtures.torch));
+    try testing.expect(level.has(torch, .shape));
+    try testing.expect(level.get(flame, .parent).?.eql(torch));
+    // The scene's override, whole: its colour and its intensity over the lamp's 5 and the torch's 2.
+    const light = level.get(flame, .light).?;
+    try testing.expectEqual(@as(f32, 7), light.intensity);
+    try testing.expectEqual(@as(f32, 0), light.color.g);
+    try testing.expectEqual(null, manager.prefabBytes(fixtures.lamp));
+    try testing.expectEqual(null, manager.prefabBytes(fixtures.torch));
+    try testing.expectEqual(null, manager.sceneBytes(fixtures.lamps));
+}
+
 test "two sets share a map: it outlives the set that goes first, and goes with the other" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

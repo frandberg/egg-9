@@ -124,7 +124,7 @@ pub fn init(
 /// before any panel, so what is drawn, picked and outlined is never older than the frame. An edit later
 /// in the frame shows in the next.
 pub fn refreshView(self: *Document) !void {
-    try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own);
+    try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own, null);
     // A prefab has no place: it is drawn, framed and picked at the world's origin, which is never saved.
     if (self.kind == .prefab) for (self.resolved.uuids()) |uuid| {
         if (!self.resolved.has(uuid, .transform)) try self.resolved.set(uuid, .transform, .{ .position = .{ .x = 0, .y = 0, .z = 0 } });
@@ -385,11 +385,12 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
         return;
     };
     defer file.deinit();
-    if (file.count() != 1) {
-        self.status.set("cannot apply to {s}: {t}", .{ entry.name, error.PrefabNotOneEntity });
+    // The instance's own components override its prefab's root: the applied one goes there.
+    const root = engine.scene.checkPrefab(&file) catch |err| {
+        self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
         return;
-    }
-    try file.set(file.uuids()[0], component, value);
+    };
+    try file.set(root, component, value);
     if (!try self.writePrefab(path, &file)) return;
     self.prefabs.forget(handle);
     instances.revert(&self.scene, &self.prefabs, &.{uuid}, component);
@@ -415,13 +416,14 @@ fn writePrefab(self: *Document, path: []const u8, file: *const Scene) !bool {
         self.status.set("cannot write {s}: {t} {f}", .{ std.fs.path.basename(path), err, diagnostics });
         return false;
     };
-    _ = engine.scene.parsePrefab(self.allocator, out.written(), null) catch |err| switch (err) {
+    var checked = engine.scene.parsePrefab(self.allocator, out.written(), null) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => {
             self.status.set("cannot write {s}: {t}", .{ std.fs.path.basename(path), err });
             return false;
         },
     };
+    checked.deinit();
     utils.file.writeAtomically(self.io, path, out.written()) catch |err| {
         self.status.set("cannot write {s}: {t}", .{ std.fs.path.basename(path), err });
         return false;
@@ -744,7 +746,7 @@ test "a component applied to its prefab is written there, and every instance but
     try std.testing.expectEqual(@as(f32, 3), file.get(PrefabFixture.definition, .light).?.intensity);
 }
 
-test "a prefab file that is not one entity is not applied to, and nothing changes" {
+test "a prefab file that breaks a prefab's rules is not applied to, and nothing changes" {
     var two = try PrefabFixture.lamp();
     defer two.deinit();
     try two.put(testUuid(9), .{ .shape = .{} });

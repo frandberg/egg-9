@@ -58,10 +58,11 @@ pub fn findTagOwner(authored: *const Scene, tag: []const u8, except: ?asset.Enti
 }
 
 /// The first entity of `authored`, in uuid order, with no tag: every entity of a scene has one, since
-/// a tag is what code and an editor know it by. `null` when none lacks one. A scene file holding one
-/// fails the build (`asset.scene.readEntityTags`) and a load (`loadAsset`); a tool checks before saving.
+/// a tag is what code and an editor know it by. `null` when none lacks one. An override entry is not an
+/// entity of its own and has none (`InstanceEntity`). A scene file holding one fails the build
+/// (`asset.scene.readEntityTags`) and a load (`loadAsset`); a tool checks before saving.
 pub fn findUntagged(authored: *const Scene) ?asset.EntityUuid {
-    for (authored.uuids()) |uuid| if (!authored.has(uuid, .tag)) return uuid;
+    for (authored.uuids()) |uuid| if (!authored.has(uuid, .tag) and !authored.has(uuid, .instance_entity)) return uuid;
     return null;
 }
 

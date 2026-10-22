@@ -79,8 +79,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     tilemap, a baked font — each naming its failures its own way (`NotATilemapFile`, …). `readEntityTags` reads the envelope and each
     entity's uuid and `tag` — nothing else — for the build to generate a constant per entity, refusing
     an empty tag (`error.EmptyTag`) and an entity with none (`error.UntaggedEntity`): every entity of a
-    scene has a tag, since it is what code and an editor know the entity by. A prefab's entity has
-    none, and is never read here. `findTagConflicts` is the one statement of the rule that a tag is
+    scene has a tag, since it is what code and an editor know the entity by. An override entry is not
+    an entity and has none; a prefab is not a scene, and is never read here. `findTagConflicts` is the one statement of the rule that a tag is
     one entity's, returning every shared tag with every entity using it — values, not an error, which
     carries no payload — and `engine.scene` applies it to a scene in memory. The key `tag_component`
     is checked against the engine's component at compile time.
@@ -91,12 +91,13 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **`EntityUuid` is here too** (`handle.zig`, beside the asset handles): an authored entity's
     identity is the scene format's vocabulary, as an asset's `Uuid` is the registry's, and the
     generated entity names import only this module.
-- **A prefab is a scene file holding exactly one entity**, registered as a kind of its own
+- **A prefab is a scene file holding a tree of definitions** — a root and the definitions under it,
+  nested instances and their override entries among them — registered as a kind of its own
   (`asset-reg -- add --prefab=prefabs/coin.json`), copied as authored to `prefabs/`, and read as bytes
   (`Assets.loadPrefab`/`prefabBytes`). The format is the scene's, so there is nothing here to parse or
   check, and nothing new for the serializer, the clipboard or an inspector to learn; `engine.scene`
-  reads it, and refuses a file of more or fewer than one entity. Its uuid identifies the definition
-  only. The loader reads both kinds through one function (`readSceneFile`). A kind of its own rather
+  reads it and keeps its rules (`checkPrefab`). Its uuids identify definitions only: an instance's
+  entities are made from them, under uuids of their own. The loader reads both kinds through one function (`readSceneFile`). A kind of its own rather
   than a scene with a flag, so an entity can name it by a typed handle (`PrefabHandle`) and the
   registry lists prefabs apart from levels.
 

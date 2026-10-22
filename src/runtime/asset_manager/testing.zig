@@ -14,7 +14,7 @@ pub const scene_bytes =
     \\]}
 ;
 
-/// A scene file of one entity, as a prefab is: a map drawn and collided, in the engine's components.
+/// A prefab of one definition, its root: a map drawn and collided, in the engine's components.
 pub const prefab_bytes =
     \\{"format":"egg9.scene","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000002","components":{
@@ -86,6 +86,64 @@ pub fn rebuildArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, s
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/prefabs/coin.json", .data = prefab_bytes });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
 }
+
+/// A prefab of two definitions: a root with a shape, and a `flame` under it, a light.
+pub const torch_bytes =
+    \\{"format":"egg9.scene","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-0000000000f0","components":{"shape":{"kind":{"rectangle":{"size":{"x":1,"y":1}}},"color":{"r":1,"g":1,"b":1,"a":1},"outline":null,"unlit":false}}},
+    \\  {"uuid":"00000000-0000-4000-8000-0000000000f1","components":{"tag":"flame","parent":"00000000-0000-4000-8000-0000000000f0",
+    \\    "transform":{"position":{"x":0,"y":0.5,"z":0}},"light":{"color":{"r":1,"g":1,"b":1,"a":1},"intensity":2,"kind":{"point":{"radius":3,"falloff":2,"height":1}}}}}
+    \\]}
+;
+
+/// A prefab nesting the torch: a root, and a `torch` under it that is the torch, its flame overridden.
+pub const lamp_bytes =
+    \\{"format":"egg9.scene","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-0000000000e0","components":{}},
+    \\  {"uuid":"00000000-0000-4000-8000-0000000000e1","components":{"tag":"torch","parent":"00000000-0000-4000-8000-0000000000e0",
+    \\    "prefab":"4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b","transform":{"position":{"x":1,"y":0,"z":0}}}},
+    \\  {"uuid":"00000000-0000-4000-8000-0000000000e2","components":{
+    \\    "instance_entity":{"instance":"00000000-0000-4000-8000-0000000000e1","path":["00000000-0000-4000-8000-0000000000f1"]},
+    \\    "light":{"color":{"r":1,"g":1,"b":1,"a":1},"intensity":5,"kind":{"point":{"radius":3,"falloff":2,"height":1}}}}}
+    \\]}
+;
+
+/// A scene of one lamp, the scene overriding its torch's flame's colour over the lamp's override.
+pub const lamps_bytes =
+    \\{"format":"egg9.scene","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000021","components":{"tag":"lamp","prefab":"5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c",
+    \\    "transform":{"position":{"x":10,"y":0,"z":0}}}},
+    \\  {"uuid":"00000000-0000-4000-8000-000000000022","components":{
+    \\    "instance_entity":{"instance":"00000000-0000-4000-8000-000000000021","path":["00000000-0000-4000-8000-0000000000e1","00000000-0000-4000-8000-0000000000f1"]},
+    \\    "light":{"color":{"r":1,"g":0,"b":0,"a":1},"intensity":7,"kind":{"point":{"radius":3,"falloff":2,"height":1}}}}}
+    \\]}
+;
+
+const nested_registry_json =
+    \\[{"name":"torch","uuid":"4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b","source_path":"prefabs/torch.json","metadata":{"prefab":{}}},
+    \\ {"name":"lamp","uuid":"5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c","source_path":"prefabs/lamp.json","metadata":{"prefab":{}}},
+    \\ {"name":"lamps","uuid":"6a7b8c9d-0e1f-4a2b-9c3d-4e5f6a7b8c9d","source_path":"scenes/lamps.json","metadata":{"scene":{}}}]
+;
+
+/// An artifact root of a scene of a nested prefab's instance: the lamp, nesting the torch. Returns its
+/// path, as `makeArtifactRoot` does.
+pub fn makeNestedArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]const u8 {
+    const registry = try asset.Registry.parse(arena, nested_registry_json);
+    const manifest = try asset.Manifest.fromRegistry(arena, registry, null);
+    var manifest_out: std.Io.Writer.Allocating = .init(arena);
+    try manifest.write(&manifest_out.writer);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
+    try tmp.dir.createDirPath(std.testing.io, "prefabs");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "prefabs/torch.json", .data = torch_bytes });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "prefabs/lamp.json", .data = lamp_bytes });
+    try tmp.dir.createDirPath(std.testing.io, "scenes");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/lamps.json", .data = lamps_bytes });
+    return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+}
+
+pub const torch: asset.PrefabHandle = .fromInt(0x4e5f6a7b_8c9d_4e0f_9a1b_2c3d4e5f6a7b);
+pub const lamp: asset.PrefabHandle = .fromInt(0x5f6a7b8c_9d0e_4f1a_8b2c_3d4e5f6a7b8c);
+pub const lamps: asset.SceneHandle = .fromInt(0x6a7b8c9d_0e1f_4a2b_9c3d_4e5f6a7b8c9d);
 
 pub const demo: asset.SceneHandle = .fromInt(0x8a6f2c1e_3b4d_4e5f_9a0b_1c2d3e4f5a6b);
 

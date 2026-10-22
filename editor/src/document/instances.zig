@@ -57,7 +57,8 @@ pub fn revert(scene: *Scene, prefabs: *Prefabs, uuids: []const EntityUuid, compt
 /// cannot be had.
 pub fn findPrefab(scene: *const Scene, prefabs: *Prefabs, uuid: EntityUuid) ?Entity {
     const entity = scene.entity(uuid) orelse return null;
-    return prefabs.get(entity.prefab orelse return null) catch null;
+    const prefab = prefabs.get(entity.prefab orelse return null) catch return null;
+    return prefab.rootDefinition();
 }
 
 /// One prefab, a map drawn and collided, served as a file to the cache a test's `prefabs` is — so the

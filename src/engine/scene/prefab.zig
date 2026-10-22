@@ -1,40 +1,126 @@
-//! Prefab instances made whole: a prefab is one entity's components without a place, an instance an
-//! entity naming it, with its place and whole-component overrides. `resolve` is the rule,
-//! `resolveInstances` applies it to a scene through a cache of prefabs (`Prefabs`).
+//! Prefab instances made whole. A prefab is a tree of **definitions** without a place — a root and the
+//! definitions under it, any of which may itself be an instance of another prefab — and an instance is
+//! an entity naming one, with its place and whole-component overrides. Resolving an instance merges its
+//! prefab's root into it (`resolve`) and puts one entity under it for each definition below the root,
+//! each under a uuid derived from the instance and the definition (`deriveInstanceEntity`), a nested
+//! instance resolved in turn; then the file's override entries (`InstanceEntity`) are applied over
+//! what the prefabs gave. `resolveInstances` does it for a scene, through a cache of prefabs
+//! (`Prefabs`).
 
 const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
+const utils = @import("utils");
 const entities = @import("../entities/entities.zig");
 const scene = @import("scene.zig");
 
 const Scene = scene.Scene;
 const Entity = scene.Scene.Entity;
+const EntityUuid = asset.EntityUuid;
 const Prefabs = @import("Prefabs.zig");
+const InstanceEntity = @import("InstanceEntity.zig");
 
-/// A prefab file's one entity: a scene file holding exactly one (else `error.PrefabNotOneEntity`),
-/// which names no prefab itself (`error.NestedPrefab`: nested prefabs are not supported, and are
-/// refused rather than half-resolved) and no parent (`error.ParentedPrefab`: where an instance is
-/// placed is the instance's own). What `Prefabs` keeps.
-pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*entities.Diagnostics) !Entity {
+/// A prefab as its file holds it: the definitions, the nested instances among them and their override
+/// entries, all checked (`checkPrefab`). What `Prefabs` keeps.
+pub const Prefab = struct {
+    file: Scene,
+    /// The definition no other is under: what an instance's own components override.
+    root: EntityUuid,
+
+    pub fn deinit(self: *Prefab) void {
+        self.file.deinit();
+    }
+
+    /// The root's components.
+    pub fn rootDefinition(self: *const Prefab) Entity {
+        return self.file.entity(self.root).?;
+    }
+};
+
+/// A prefab file, parsed and checked (`checkPrefab`). The caller owns it.
+pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*entities.Diagnostics) !Prefab {
     var file = try Scene.parse(allocator, bytes, diagnostics);
-    defer file.deinit();
-    if (file.count() != 1) return error.PrefabNotOneEntity;
-    const prefab = file.entity(file.uuids()[0]).?;
-    if (prefab.prefab != null) return error.NestedPrefab;
-    if (prefab.parent != null) return error.ParentedPrefab;
-    return prefab;
+    errdefer file.deinit();
+    const root = try checkPrefab(&file);
+    return .{ .file = file, .root = root };
+}
+
+/// A prefab file's rules, and its root. Exactly one definition has no parent — the root
+/// (`error.PrefabWithoutRoot`, `error.PrefabRoots`) — and it has no tag, transform or prefab: an
+/// instance supplies its own tag and place (`error.TaggedPrefabRoot`, `error.PlacedPrefabRoot`), and a
+/// root that is another prefab's instance would be a variant, which is not built
+/// (`error.PrefabVariant`). Every other definition hangs from a definition of the file without a cycle
+/// (`error.UnknownParent`, `error.ParentCycle`) and has a tag — its name in the prefab, what code finds
+/// an instance's entity by — that no other definition shares (`error.UntaggedDefinition`,
+/// `error.SharedDefinitionName`). Override entries keep their own rules (`checkOverrides`).
+pub fn checkPrefab(file: *const Scene) !EntityUuid {
+    try checkOverrides(file);
+    var root: ?EntityUuid = null;
+    for (file.uuids()) |uuid| {
+        if (isEntry(file, uuid) or file.has(uuid, .parent)) continue;
+        if (root != null) return error.PrefabRoots;
+        root = uuid;
+    }
+    const found = root orelse return error.PrefabWithoutRoot;
+    const top = file.entity(found).?;
+    if (top.prefab != null) return error.PrefabVariant;
+    if (top.tag != null) return error.TaggedPrefabRoot;
+    if (top.transform != null) return error.PlacedPrefabRoot;
+    for (file.uuids(), 0..) |uuid, index| {
+        if (isEntry(file, uuid) or uuid.eql(found)) continue;
+        const name = (file.constGet(uuid, .tag) orelse return error.UntaggedDefinition).text();
+        for (file.uuids()[index + 1 ..]) |other| {
+            if (isEntry(file, other)) continue;
+            if (file.constGet(other, .tag)) |other_name| if (std.mem.eql(u8, name, other_name.text())) return error.SharedDefinitionName;
+        }
+        // Up through definitions of the file, never more steps than there are: a cycle comes back.
+        var at = uuid;
+        var steps: usize = 0;
+        while (file.constGet(at, .parent)) |above| : (steps += 1) {
+            if (steps > file.count()) return error.ParentCycle;
+            if (!file.contains(above.*) or isEntry(file, above.*)) return error.UnknownParent;
+            at = above.*;
+        }
+    }
+    return found;
+}
+
+/// The rules of a file's override entries, a scene's or a prefab's: each overrides an entity of an
+/// instance, so it names one by a path at least one definition long (`error.EmptyOverridePath`), and
+/// has no tag, parent or prefab — which entity it is, where it hangs and what it is made from are its
+/// prefab's (`error.OverrideWithStructure`). That its instance and path still name an entity is
+/// resolution's to find out: a prefab edited since is not the file's fault (`Resolution.stale`).
+pub fn checkOverrides(file: *const Scene) !void {
+    var entries = file.constQuery(&.{.instance_entity});
+    while (entries.next()) |entry| {
+        if (entry.instance_entity.path.len == 0) return error.EmptyOverridePath;
+        const whole = file.entity(entry.uuid).?;
+        if (whole.tag != null or whole.parent != null or whole.prefab != null) return error.OverrideWithStructure;
+    }
+}
+
+fn isEntry(file: *const Scene, uuid: EntityUuid) bool {
+    return file.has(uuid, .instance_entity);
+}
+
+/// The uuid of the entity the definition `definition` makes in the instance `instance`: the same on
+/// every load, distinct per instance. With the names the build generates for a prefab's definitions,
+/// what a game finds an instance's entity by: `deriveInstanceEntity(coin_3, asset_names.coin_entities.glow)`.
+/// Nested, apply it once per prefab on the way down.
+pub fn deriveInstanceEntity(instance: EntityUuid, definition: EntityUuid) EntityUuid {
+    return EntityUuid.derive(instance, definition);
 }
 
 /// An instance of `prefab` made whole: each component is the instance's own when it has one — an
 /// override, whole — and the prefab's otherwise. The one statement of the rule, which
-/// `resolveInstances` applies.
+/// `resolveInstances` applies to an instance and its prefab's root, and to an entity of an instance and
+/// its override entry.
 ///
 /// **It completes authored data and spawns nothing**: the result is an `Entity`, what a scene file
 /// could have held written out. What it becomes live is the app's.
 ///
-/// `tag`, `prefab` and `parent` are never the prefab's: a tag is one entity's, an instance names its
-/// prefab itself, and where it is placed is its own.
+/// `tag`, `prefab`, `parent` and `instance_entity` are never the prefab's: a tag is one entity's, an
+/// instance names its prefab itself, where it is placed is its own, and an override entry is a file's.
 pub fn resolve(prefab: Entity, instance: Entity) Entity {
     var whole = instance;
     inline for (@typeInfo(Entity).@"struct".field_names) |name| {
@@ -44,38 +130,191 @@ pub fn resolve(prefab: Entity, instance: Entity) Entity {
     return whole;
 }
 
-fn isInstancesOwn(comptime name: []const u8) bool {
-    return std.mem.eql(u8, name, "tag") or std.mem.eql(u8, name, "prefab") or std.mem.eql(u8, name, "parent");
+/// `entity` with each component `entry` has put over its own, whole: an override entry applied. Which
+/// entity it is, where it hangs and what it is made from stay `entity`'s (`checkOverrides`).
+fn override(entity: Entity, entry: Entity) Entity {
+    var overridden = entity;
+    inline for (@typeInfo(Entity).@"struct".field_names) |name| {
+        if (comptime isInstancesOwn(name)) continue;
+        if (@field(entry, name)) |value| @field(overridden, name) = value;
+    }
+    return overridden;
 }
 
-/// What `resolveInstances` does with an instance whose prefab cannot be had.
+fn isInstancesOwn(comptime name: []const u8) bool {
+    return std.mem.eql(u8, name, "tag") or std.mem.eql(u8, name, "prefab") or std.mem.eql(u8, name, "parent") or std.mem.eql(u8, name, "instance_entity");
+}
+
+/// What `resolveInstances` does with an instance whose prefab cannot be had — or includes itself
+/// (`error.PrefabCycle`), or nests deeper than `InstanceEntity.max_depth` (`error.PrefabTooDeep`).
 pub const MissingPrefab = enum {
     /// Fail with the prefab's error: a scene loaded to be played is whole or not at all.
     fail,
-    /// Keep the instance as its own components: a scene being edited is drawn whatever else is wrong.
+    /// Keep the instance as its own components, with nothing under it: a scene being edited is drawn
+    /// whatever else is wrong.
     keep_own,
 };
 
-/// Every entity of `from`, each instance made whole from its prefab (`resolve`), into `into`, which is
-/// emptied first and keeps its memory. The prefabs come through `prefabs`, so each is loaded once
-/// however many instances name it, and however often this runs.
-pub fn resolveInstances(into: *Scene, from: *const Scene, prefabs: *Prefabs, missing: MissingPrefab) !void {
-    into.clearRetainingCapacity();
-    for (from.uuids()) |uuid| {
-        var entity = from.entity(uuid).?;
-        if (entity.prefab) |handle| {
-            if (prefabs.get(handle)) |prefab| {
-                entity = resolve(prefab, entity);
-            } else |err| switch (missing) {
-                .fail => return err,
-                .keep_own => if (err == error.OutOfMemory) return err,
-            }
-        }
-        try into.put(uuid, entity);
+/// Where an entity a prefab gave values to came from, in the file resolved.
+pub const Origin = struct {
+    /// The instance it belongs to: an entity of the file.
+    instance: EntityUuid,
+    /// The definitions from the instance's prefab down to it; empty for the instance itself.
+    path: InstanceEntity.Path,
+    /// What its prefabs give it, before the file's own components and overrides: for an instance, its
+    /// prefab's root; for an entity under one, everything the prefabs on its path made of it.
+    inherited: Entity = .{},
+    /// The file's override entry for it, if it has one; an instance's own are on the instance.
+    entry: ?EntityUuid = null,
+};
+
+/// What a resolution found besides the scene: where each entity a prefab gave values to came from,
+/// and the override entries that no longer fit an entity — a prefab edited since — skipped. A game
+/// passes none; an editor shows, overrides, reverts and applies by it.
+pub const Resolution = struct {
+    origins: std.AutoArrayHashMapUnmanaged(EntityUuid, Origin) = .empty,
+    stale: std.ArrayList(Stale) = .empty,
+
+    /// An override entry that names no entity, and which file holds it: the scene resolved (`null`),
+    /// or a prefab nested in it.
+    pub const Stale = struct { prefab: ?asset.PrefabHandle, entry: EntityUuid };
+
+    pub fn deinit(self: *Resolution, allocator: std.mem.Allocator) void {
+        self.origins.deinit(allocator);
+        self.stale.deinit(allocator);
     }
+
+    pub fn clearRetainingCapacity(self: *Resolution) void {
+        self.origins.clearRetainingCapacity();
+        self.stale.clearRetainingCapacity();
+    }
+};
+
+/// Every entity of `from` into `into`, which is emptied first and keeps its memory: each instance made
+/// whole from its prefab's root, with an entity under it for each definition below the root — nested
+/// instances in turn — and then `from`'s override entries applied, which are not put themselves. So a
+/// file's override beats a prefab's, which beats the one it nests. The prefabs come through `prefabs`,
+/// so each is loaded once however many instances name it, and however often this runs. `resolution`,
+/// if given, is filled with where each entity came from and the entries that fit nothing.
+pub fn resolveInstances(into: *Scene, from: *const Scene, prefabs: *Prefabs, missing: MissingPrefab, resolution: ?*Resolution) !void {
+    into.clearRetainingCapacity();
+    if (resolution) |found| found.clearRetainingCapacity();
+    var expansion: Expansion = .{ .into = into, .prefabs = prefabs, .missing = missing, .resolution = resolution };
+    for (from.uuids()) |uuid| {
+        const entity = from.entity(uuid).?;
+        if (entity.instance_entity != null) continue;
+        try expansion.place(uuid, entity, .{ .instance = uuid, .path = .{} });
+    }
+    // What the prefabs give, before the file's own overrides: what an editor reverts to.
+    if (resolution) |found| for (found.origins.keys(), found.origins.values()) |uuid, *origin| {
+        if (origin.path.len > 0) origin.inherited = into.entity(uuid).?;
+    };
+    try expansion.applyOverrides(from, null, null);
 }
 
-/// The instances of `prefab` in `of`, by uuid: how a game finds every coin without naming each.
+/// One resolution's walk: the prefabs being expanded, outermost first, so one that includes itself is
+/// found.
+const Expansion = struct {
+    into: *Scene,
+    prefabs: *Prefabs,
+    missing: MissingPrefab,
+    resolution: ?*Resolution,
+    expanding: utils.BoundedArray(asset.PrefabHandle, InstanceEntity.max_depth) = .{},
+
+    /// Put `entity` under `uuid` — made whole if it is an instance, with its prefab's definitions placed
+    /// under it — `source` saying where in the file resolved it came from.
+    fn place(self: *Expansion, uuid: EntityUuid, entity: Entity, source: Origin) anyerror!void {
+        const handle = entity.prefab orelse {
+            try self.into.put(uuid, entity);
+            try self.record(uuid, source, entity);
+            return;
+        };
+        const prefab = self.findPrefab(handle) catch |err| switch (self.missing) {
+            .fail => return err,
+            .keep_own => {
+                if (err == error.OutOfMemory) return err;
+                try self.into.put(uuid, entity);
+                try self.record(uuid, source, entity);
+                return;
+            },
+        };
+        try self.into.put(uuid, resolve(prefab.rootDefinition(), entity));
+        try self.record(uuid, source, prefab.rootDefinition());
+        // Room is `findPrefab`'s to have checked.
+        self.expanding.append(handle) catch unreachable;
+        defer self.expanding.len -= 1;
+        for (prefab.file.uuids()) |definition| {
+            if (definition.eql(prefab.root) or isEntry(&prefab.file, definition)) continue;
+            var below = prefab.file.entity(definition).?;
+            below.tag = null;
+            const above = below.parent.?;
+            below.parent = if (above.eql(prefab.root)) uuid else deriveInstanceEntity(uuid, above);
+            var path = source.path;
+            path.append(definition) catch return error.PrefabTooDeep;
+            try self.place(deriveInstanceEntity(uuid, definition), below, .{ .instance = source.instance, .path = path });
+        }
+        try self.applyOverrides(&prefab.file, uuid, handle);
+    }
+
+    /// The prefab `handle`, refusing one already being expanded — it would include itself — or one
+    /// nested past the deepest a path holds.
+    fn findPrefab(self: *Expansion, handle: asset.PrefabHandle) !*const Prefab {
+        for (self.expanding.constSlice()) |outer| if (outer.eql(handle)) return error.PrefabCycle;
+        if (self.expanding.len == InstanceEntity.max_depth) return error.PrefabTooDeep;
+        return self.prefabs.get(handle);
+    }
+
+    /// `file`'s override entries applied over what is placed: the scene's own (`instance` null), or a
+    /// prefab's, placed as the instance `instance` of `prefab`, whose entries name its definitions.
+    fn applyOverrides(self: *Expansion, file: *const Scene, instance: ?EntityUuid, prefab: ?asset.PrefabHandle) !void {
+        var entries = file.constQuery(&.{.instance_entity});
+        while (entries.next()) |entry| {
+            const named = entry.instance_entity.*;
+            const owner = if (instance) |placed| deriveInstanceEntity(placed, named.instance) else named.instance;
+            const target = InstanceEntity.derivePath(owner, named.path.constSlice());
+            const current = self.into.entity(target) orelse {
+                if (self.resolution) |found| try found.stale.append(self.into.allocator, .{ .prefab = prefab, .entry = entry.uuid });
+                continue;
+            };
+            try self.into.replace(target, override(current, file.entity(entry.uuid).?));
+            if (instance == null) if (self.resolution) |found| if (found.origins.getPtr(target)) |origin| {
+                origin.entry = entry.uuid;
+            };
+        }
+    }
+
+    /// Where `uuid` came from, for an entity a prefab gave values to: an instance, or an entity under
+    /// one. `inherited` is an instance's prefab root; for an entity under one it is filled in once every
+    /// prefab has been applied (`resolveInstances`).
+    fn record(self: *Expansion, uuid: EntityUuid, source: Origin, inherited: Entity) !void {
+        const found = self.resolution orelse return;
+        if (source.path.len == 0 and !self.into.has(uuid, .prefab)) return;
+        var origin = source;
+        origin.inherited = inherited;
+        try found.origins.put(self.into.allocator, uuid, origin);
+    }
+};
+
+/// Whether `outer` is `inner` or includes it, at any depth: what placing an instance of `inner` among
+/// `outer`'s definitions would make a prefab that includes itself. A prefab that cannot be had includes
+/// nothing.
+pub fn includesPrefab(prefabs: *Prefabs, outer: asset.PrefabHandle, inner: asset.PrefabHandle) !bool {
+    return includesWithin(prefabs, outer, inner, InstanceEntity.max_depth);
+}
+
+fn includesWithin(prefabs: *Prefabs, outer: asset.PrefabHandle, inner: asset.PrefabHandle, depth: usize) !bool {
+    if (outer.eql(inner)) return true;
+    if (depth == 0) return false;
+    const prefab = prefabs.get(outer) catch |err| return if (err == error.OutOfMemory) err else false;
+    var nested = prefab.file.constQuery(&.{.prefab});
+    while (nested.next()) |definition| {
+        if (try includesWithin(prefabs, definition.prefab.*, inner, depth - 1)) return true;
+    }
+    return false;
+}
+
+/// The instances of `prefab` in `of`, by uuid: how a game finds every coin without naming each. In a
+/// resolved scene, the instances nested in other prefabs' instances too.
 pub fn findInstances(of: *const Scene, prefab: asset.PrefabHandle) Instances {
     return .{ .walk = of.constQuery(&.{.prefab}), .prefab = prefab };
 }
@@ -128,34 +367,65 @@ test "an instance takes what it lacks from its prefab, keeps its own, and never 
     try std.testing.expect(whole.prefab.?.eql(testPrefab(1)));
 }
 
-test "a prefab file holds exactly one entity, which names no prefab and no parent" {
-    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
-    defer arena.deinit();
-    const one =
-        \\{"format":"egg9.scene","version":2,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tag":"coin"}}
-        \\]}
-    ;
-    try std.testing.expectEqualStrings("coin", (try parsePrefab(std.testing.allocator, one, null)).tag.?.text());
-    const two =
-        \\{"format":"egg9.scene","version":2,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{}},
-        \\  {"uuid":"00000000-0000-4000-8000-000000000002","components":{}}
-        \\]}
-    ;
-    try std.testing.expectError(error.PrefabNotOneEntity, parsePrefab(std.testing.allocator, two, null));
-    const nested =
-        \\{"format":"egg9.scene","version":2,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"prefab":"00000000-0000-4000-8000-000000000003"}}
-        \\]}
-    ;
-    try std.testing.expectError(error.NestedPrefab, parsePrefab(std.testing.allocator, nested, null));
-    const parented =
-        \\{"format":"egg9.scene","version":2,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"parent":"00000000-0000-4000-8000-000000000003"}}
-        \\]}
-    ;
-    try std.testing.expectError(error.ParentedPrefab, parsePrefab(std.testing.allocator, parented, null));
+/// A prefab file's bytes, from a scene of definitions written as a tool writes one.
+fn testFile(file: *const Scene) ![]u8 {
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    errdefer out.deinit();
+    try file.save(&out.writer, null);
+    return out.toOwnedSlice();
+}
+
+fn expectRefused(expected: anyerror, file: *const Scene) !void {
+    const bytes = try testFile(file);
+    defer std.testing.allocator.free(bytes);
+    try std.testing.expectError(expected, parsePrefab(std.testing.allocator, bytes, null));
+}
+
+test "a prefab file is one tree of named definitions under a root with no tag, place or prefab" {
+    var file: Scene = .init(std.testing.allocator);
+    defer file.deinit();
+    try file.put(testUuid(1), .{ .shape = .{} });
+    try file.put(testUuid(2), .{ .tag = try .fromText("light"), .parent = testUuid(1), .light = .{} });
+    try file.put(testUuid(3), .{ .tag = try .fromText("flame"), .parent = testUuid(2) });
+    {
+        const bytes = try testFile(&file);
+        defer std.testing.allocator.free(bytes);
+        var prefab = try parsePrefab(std.testing.allocator, bytes, null);
+        defer prefab.deinit();
+        try std.testing.expect(prefab.root.eql(testUuid(1)));
+        try std.testing.expect(prefab.rootDefinition().shape != null);
+        try std.testing.expectEqual(3, prefab.file.count());
+    }
+    // Each rule broken alone, on a copy of the good file.
+    const Case = struct { expected: anyerror, uuid: u8, entity: Entity };
+    const cases = [_]Case{
+        .{ .expected = error.PrefabRoots, .uuid = 4, .entity = .{ .tag = try .fromText("loose") } },
+        .{ .expected = error.TaggedPrefabRoot, .uuid = 1, .entity = .{ .tag = try .fromText("lamp"), .shape = .{} } },
+        .{ .expected = error.PlacedPrefabRoot, .uuid = 1, .entity = .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } } },
+        .{ .expected = error.PrefabVariant, .uuid = 1, .entity = .{ .prefab = testPrefab(9) } },
+        .{ .expected = error.UntaggedDefinition, .uuid = 3, .entity = .{ .parent = testUuid(2) } },
+        .{ .expected = error.SharedDefinitionName, .uuid = 3, .entity = .{ .tag = try .fromText("light"), .parent = testUuid(2) } },
+        .{ .expected = error.UnknownParent, .uuid = 3, .entity = .{ .tag = try .fromText("flame"), .parent = testUuid(8) } },
+        .{ .expected = error.OverrideWithStructure, .uuid = 5, .entity = .{ .tag = try .fromText("entry"), .instance_entity = .{ .instance = testUuid(2), .path = try .fromSlice(&.{testUuid(3)}) } } },
+        .{ .expected = error.EmptyOverridePath, .uuid = 5, .entity = .{ .instance_entity = .{ .instance = testUuid(2), .path = .{} } } },
+    };
+    for (cases) |case| {
+        var broken: Scene = .init(std.testing.allocator);
+        defer broken.deinit();
+        for (file.uuids()) |uuid| try broken.put(uuid, file.entity(uuid).?);
+        if (broken.contains(testUuid(case.uuid))) try broken.replace(testUuid(case.uuid), case.entity) else try broken.put(testUuid(case.uuid), case.entity);
+        try expectRefused(case.expected, &broken);
+    }
+    // Two definitions each other's parent: they never reach the root.
+    var looped: Scene = .init(std.testing.allocator);
+    defer looped.deinit();
+    try looped.put(testUuid(1), .{});
+    try looped.put(testUuid(2), .{ .tag = try .fromText("a"), .parent = testUuid(3) });
+    try looped.put(testUuid(3), .{ .tag = try .fromText("b"), .parent = testUuid(2) });
+    try expectRefused(error.ParentCycle, &looped);
+    var empty: Scene = .init(std.testing.allocator);
+    defer empty.deinit();
+    try expectRefused(error.PrefabWithoutRoot, &empty);
 }
 
 test "the instances of one prefab are found, and only those" {
@@ -171,19 +441,25 @@ test "the instances of one prefab are found, and only those" {
     try std.testing.expectEqual(@as(?asset.EntityUuid, null), coins.next());
 }
 
-/// An `Assets` serving one prefab file, `coin`, and counting every load asked of it; every other
-/// prefab fails to load. Nothing else is asked of it.
-const TestPrefabAssets = struct {
-    const coin = testPrefab(1);
-    const coin_file =
-        \\{"format":"egg9.scene","version":2,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-0000000000c1","components":{"transform":{"position":{"x":9,"y":9,"z":9}},"tilemap":{"map":"00000000-0000-4000-8000-0000000000a1"}}}
-        \\]}
-    ;
+/// An `Assets` serving prefab files by handle, counting every load asked of it and what is held;
+/// every other prefab fails to load. Nothing else is asked of it.
+const TestLibrary = struct {
+    files: std.AutoArrayHashMapUnmanaged(asset.PrefabHandle, []u8) = .empty,
     loads: u32 = 0,
-    loaded: u32 = 0,
+    held: u32 = 0,
 
-    fn assets(self: *TestPrefabAssets) core.Assets {
+    fn deinit(self: *TestLibrary) void {
+        for (self.files.values()) |bytes| std.testing.allocator.free(bytes);
+        self.files.deinit(std.testing.allocator);
+    }
+
+    fn add(self: *TestLibrary, handle: asset.PrefabHandle, file: *const Scene) !void {
+        const bytes = try testFile(file);
+        errdefer std.testing.allocator.free(bytes);
+        try self.files.put(std.testing.allocator, handle, bytes);
+    }
+
+    fn assets(self: *TestLibrary) core.Assets {
         return .{ .ctx = self, .vtab = &vtab };
     }
 
@@ -195,68 +471,80 @@ const TestPrefabAssets = struct {
         break :blk table;
     };
 
-    fn from(ctx: *anyopaque) *TestPrefabAssets {
+    fn from(ctx: *anyopaque) *TestLibrary {
         return @ptrCast(@alignCast(ctx));
     }
     fn loadPrefab(ctx: *anyopaque, handle: asset.PrefabHandle) core.Assets.Error!void {
         from(ctx).loads += 1;
-        if (!handle.eql(coin)) return error.AssetNotFound;
-        from(ctx).loaded += 1;
+        if (!from(ctx).files.contains(handle)) return error.AssetNotFound;
+        from(ctx).held += 1;
     }
     fn prefabBytes(ctx: *anyopaque, handle: asset.PrefabHandle) ?[]const u8 {
-        return if (handle.eql(coin) and from(ctx).loaded > 0) coin_file else null;
+        return if (from(ctx).held > 0) from(ctx).files.get(handle) else null;
     }
     fn unload(ctx: *anyopaque, handle: asset.Handle) void {
-        if (handle == .prefab and handle.prefab.eql(coin)) from(ctx).loaded -= 1;
+        if (handle == .prefab and from(ctx).files.contains(handle.prefab)) from(ctx).held -= 1;
     }
 };
 
+/// The coin: a root with a map, and nothing under it.
+fn addCoin(library: *TestLibrary) !asset.PrefabHandle {
+    var file: Scene = .init(std.testing.allocator);
+    defer file.deinit();
+    try file.put(testUuid(0xc1), .{ .tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a1) } });
+    try library.add(testPrefab(1), &file);
+    return testPrefab(1);
+}
+
 test "each prefab is loaded once however many instances name it, and unloaded after" {
-    var served: TestPrefabAssets = .{};
-    var prefabs: Prefabs = .init(std.testing.allocator, served.assets());
+    var library: TestLibrary = .{};
+    defer library.deinit();
+    const coin = try addCoin(&library);
+    var prefabs: Prefabs = .init(std.testing.allocator, library.assets());
     defer prefabs.deinit();
     var authored: Scene = .init(std.testing.allocator);
     defer authored.deinit();
-    try authored.put(testUuid(1), .{ .prefab = TestPrefabAssets.coin });
-    try authored.put(testUuid(2), .{ .prefab = TestPrefabAssets.coin, .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0 } } });
+    try authored.put(testUuid(1), .{ .prefab = coin });
+    try authored.put(testUuid(2), .{ .prefab = coin, .tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000b2) } });
     try authored.put(testUuid(3), .{});
     var whole: Scene = .init(std.testing.allocator);
     defer whole.deinit();
 
-    try resolveInstances(&whole, &authored, &prefabs, .fail);
-    try resolveInstances(&whole, &authored, &prefabs, .fail);
-    try std.testing.expectEqual(@as(u32, 1), served.loads);
-    try std.testing.expectEqual(@as(u32, 0), served.loaded);
+    try resolveInstances(&whole, &authored, &prefabs, .fail, null);
+    try resolveInstances(&whole, &authored, &prefabs, .fail, null);
+    try std.testing.expectEqual(@as(u32, 1), library.loads);
+    try std.testing.expectEqual(@as(u32, 0), library.held);
     try std.testing.expectEqual(@as(usize, 3), whole.count());
-    try std.testing.expectEqual(@as(f32, 9), whole.entity(testUuid(1)).?.transform.?.position.x);
-    try std.testing.expectEqual(@as(f32, 1), whole.entity(testUuid(2)).?.transform.?.position.x);
-    try std.testing.expect(whole.entity(testUuid(2)).?.tilemap != null);
+    try std.testing.expect(whole.entity(testUuid(1)).?.tilemap.?.map.eql(.fromInt(0x00000000_0000_4000_8000_0000000000a1)));
+    try std.testing.expect(whole.entity(testUuid(2)).?.tilemap.?.map.eql(.fromInt(0x00000000_0000_4000_8000_0000000000b2)));
     try std.testing.expect(whole.entity(testUuid(3)).?.tilemap == null);
 
     // Forgotten — its file changed — it is loaded again at the next ask, and only then.
-    prefabs.forget(TestPrefabAssets.coin);
-    try resolveInstances(&whole, &authored, &prefabs, .fail);
-    try resolveInstances(&whole, &authored, &prefabs, .fail);
-    try std.testing.expectEqual(@as(u32, 2), served.loads);
+    prefabs.forget(coin);
+    try resolveInstances(&whole, &authored, &prefabs, .fail, null);
+    try resolveInstances(&whole, &authored, &prefabs, .fail, null);
+    try std.testing.expectEqual(@as(u32, 2), library.loads);
 }
 
 test "a prefab that cannot be had fails the resolution, or leaves the instance its own" {
-    var served: TestPrefabAssets = .{};
-    var prefabs: Prefabs = .init(std.testing.allocator, served.assets());
+    var library: TestLibrary = .{};
+    defer library.deinit();
+    const coin = try addCoin(&library);
+    var prefabs: Prefabs = .init(std.testing.allocator, library.assets());
     defer prefabs.deinit();
     var authored: Scene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{ .prefab = testPrefab(2), .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0 } } });
-    try authored.put(testUuid(2), .{ .prefab = TestPrefabAssets.coin });
+    try authored.put(testUuid(2), .{ .prefab = coin });
     var whole: Scene = .init(std.testing.allocator);
     defer whole.deinit();
 
-    try std.testing.expectError(error.AssetNotFound, resolveInstances(&whole, &authored, &prefabs, .fail));
+    try std.testing.expectError(error.AssetNotFound, resolveInstances(&whole, &authored, &prefabs, .fail, null));
     // Asked again, the same error, and the file is not asked for again.
     try std.testing.expectError(error.AssetNotFound, prefabs.get(testPrefab(2)));
-    try std.testing.expectEqual(@as(u32, 1), served.loads);
+    try std.testing.expectEqual(@as(u32, 1), library.loads);
 
-    try resolveInstances(&whole, &authored, &prefabs, .keep_own);
+    try resolveInstances(&whole, &authored, &prefabs, .keep_own, null);
     try std.testing.expectEqual(@as(usize, 2), whole.count());
     const kept = whole.entity(testUuid(1)).?;
     try std.testing.expectEqual(@as(f32, 1), kept.transform.?.position.x);
@@ -266,17 +554,177 @@ test "a prefab that cannot be had fails the resolution, or leaves the instance i
 }
 
 test "running out of memory while loading a prefab is not kept as the prefab's answer" {
-    var served: TestPrefabAssets = .{};
-    // The first allocation is the cache's entry; the second, the parse's, fails.
+    var library: TestLibrary = .{};
+    defer library.deinit();
+    const coin = try addCoin(&library);
+    // The first allocation is the cache's entry; the second, the prefab's, fails.
     var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = 1 });
-    var prefabs: Prefabs = .init(failing.allocator(), served.assets());
+    var prefabs: Prefabs = .init(failing.allocator(), library.assets());
     defer prefabs.deinit();
 
-    try std.testing.expectError(error.OutOfMemory, prefabs.get(TestPrefabAssets.coin));
+    try std.testing.expectError(error.OutOfMemory, prefabs.get(coin));
     // Asked again with memory to spare, the prefab is loaded and had; a kept failure would answer
     // `OutOfMemory` again without reading the file.
     failing.fail_index = std.math.maxInt(usize);
-    const coin = try prefabs.get(TestPrefabAssets.coin);
-    try std.testing.expect(coin.tilemap != null);
-    try std.testing.expectEqual(@as(u32, 2), served.loads);
+    const had = try prefabs.get(coin);
+    try std.testing.expect(had.rootDefinition().tilemap != null);
+    try std.testing.expectEqual(@as(u32, 2), library.loads);
+}
+
+/// The torch: a root with a shape, and a `flame` under it, a light of 2. The lamp: a root, a `light`
+/// of 1 under it, and a `torch` under it that is the torch, placed, whose flame the lamp overrides to 5.
+/// And a prefab that includes itself.
+const Library = struct {
+    const torch = testPrefab(2);
+    const lamp = testPrefab(3);
+    const loop = testPrefab(4);
+    const flame = testUuid(0xf1);
+    const light = testUuid(0xb1);
+    const torch_in_lamp = testUuid(0xb2);
+
+    fn fill(library: *TestLibrary) !void {
+        var torch_file: Scene = .init(std.testing.allocator);
+        defer torch_file.deinit();
+        try torch_file.put(testUuid(0xf0), .{ .shape = .{} });
+        try torch_file.put(flame, .{ .tag = try .fromText("flame"), .parent = testUuid(0xf0), .transform = .{ .position = .{ .x = 0, .y = 0.5, .z = 0 } }, .light = .{ .intensity = 2 } });
+        try library.add(torch, &torch_file);
+
+        var lamp_file: Scene = .init(std.testing.allocator);
+        defer lamp_file.deinit();
+        try lamp_file.put(testUuid(0xb0), .{});
+        try lamp_file.put(light, .{ .tag = try .fromText("light"), .parent = testUuid(0xb0), .transform = .{ .position = .{ .x = 0, .y = 1, .z = 0 } }, .light = .{ .intensity = 1 } });
+        try lamp_file.put(torch_in_lamp, .{ .tag = try .fromText("torch"), .parent = testUuid(0xb0), .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0 } }, .prefab = torch });
+        try lamp_file.put(testUuid(0xb3), .{ .instance_entity = .{ .instance = torch_in_lamp, .path = try .fromSlice(&.{flame}) }, .light = .{ .intensity = 5 } });
+        try library.add(lamp, &lamp_file);
+
+        var loop_file: Scene = .init(std.testing.allocator);
+        defer loop_file.deinit();
+        try loop_file.put(testUuid(0xd0), .{});
+        try loop_file.put(testUuid(0xd1), .{ .tag = try .fromText("again"), .parent = testUuid(0xd0), .prefab = loop });
+        try library.add(loop, &loop_file);
+    }
+};
+
+test "an instance's entities are its prefab's definitions under it, nested prefabs too, each under a uuid of its own" {
+    var library: TestLibrary = .{};
+    defer library.deinit();
+    try Library.fill(&library);
+    var prefabs: Prefabs = .init(std.testing.allocator, library.assets());
+    defer prefabs.deinit();
+    var authored: Scene = .init(std.testing.allocator);
+    defer authored.deinit();
+    const a = testUuid(1);
+    const b = testUuid(2);
+    try authored.put(a, .{ .tag = try .fromText("lamp_1"), .transform = .{ .position = .{ .x = 10, .y = 0, .z = 0 } }, .prefab = Library.lamp });
+    try authored.put(b, .{ .tag = try .fromText("lamp_2"), .transform = .{ .position = .{ .x = 20, .y = 0, .z = 0 } }, .prefab = Library.lamp });
+    var whole: Scene = .init(std.testing.allocator);
+    defer whole.deinit();
+    try resolveInstances(&whole, &authored, &prefabs, .fail, null);
+
+    // Two instances, each with its light, its torch and the torch's flame.
+    try std.testing.expectEqual(8, whole.count());
+    const a_light = deriveInstanceEntity(a, Library.light);
+    const a_torch = deriveInstanceEntity(a, Library.torch_in_lamp);
+    const a_flame = deriveInstanceEntity(a_torch, Library.flame);
+    try std.testing.expect(whole.get(a_light, .parent).?.eql(a));
+    try std.testing.expect(whole.get(a_torch, .parent).?.eql(a));
+    try std.testing.expect(whole.get(a_flame, .parent).?.eql(a_torch));
+    // No tag of their own: a definition's name repeats in every instance.
+    try std.testing.expect(!whole.has(a_light, .tag));
+    // The nested torch is the torch: its root's shape, still naming its prefab.
+    try std.testing.expect(whole.has(a_torch, .shape));
+    try std.testing.expect(whole.get(a_torch, .prefab).?.eql(Library.torch));
+    // The lamp's override of its torch's flame beats the torch's own light.
+    try std.testing.expectEqual(@as(f32, 5), whole.get(a_flame, .light).?.intensity);
+    try std.testing.expectEqual(@as(f32, 1), whole.get(a_light, .light).?.intensity);
+    // The other instance's are others, and the same on every resolution.
+    const b_light = deriveInstanceEntity(b, Library.light);
+    try std.testing.expect(!b_light.eql(a_light));
+    try std.testing.expect(whole.contains(b_light));
+    var again: Scene = .init(std.testing.allocator);
+    defer again.deinit();
+    try resolveInstances(&again, &authored, &prefabs, .fail, null);
+    for (whole.uuids(), again.uuids()) |first, second| try std.testing.expect(first.eql(second));
+    // A tree a game can place.
+    var placed = try @import("hierarchy.zig").Hierarchy.build(std.testing.allocator, &whole, .fail);
+    defer placed.deinit();
+    try std.testing.expectEqual(@as(f32, 11), placed.world(a_torch).position.x);
+}
+
+test "a file's override beats its prefab's, and one that fits nothing is skipped and reported" {
+    var library: TestLibrary = .{};
+    defer library.deinit();
+    try Library.fill(&library);
+    var prefabs: Prefabs = .init(std.testing.allocator, library.assets());
+    defer prefabs.deinit();
+    var authored: Scene = .init(std.testing.allocator);
+    defer authored.deinit();
+    const a = testUuid(1);
+    try authored.put(a, .{ .tag = try .fromText("lamp_1"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .prefab = Library.lamp });
+    // The scene's: the lamp's light, and the flame of the lamp's torch, over the lamp's own override.
+    try authored.put(testUuid(5), .{ .instance_entity = .{ .instance = a, .path = try .fromSlice(&.{Library.light}) }, .light = .{ .intensity = 9 } });
+    try authored.put(testUuid(6), .{ .instance_entity = .{ .instance = a, .path = try .fromSlice(&.{ Library.torch_in_lamp, Library.flame }) }, .light = .{ .intensity = 7 } });
+    // A definition the lamp no longer has.
+    try authored.put(testUuid(7), .{ .instance_entity = .{ .instance = a, .path = try .fromSlice(&.{testUuid(0xee)}) }, .light = .{} });
+    var whole: Scene = .init(std.testing.allocator);
+    defer whole.deinit();
+    var resolution: Resolution = .{};
+    defer resolution.deinit(std.testing.allocator);
+    try resolveInstances(&whole, &authored, &prefabs, .fail, &resolution);
+
+    const light = deriveInstanceEntity(a, Library.light);
+    const flame = deriveInstanceEntity(deriveInstanceEntity(a, Library.torch_in_lamp), Library.flame);
+    try std.testing.expectEqual(@as(f32, 9), whole.get(light, .light).?.intensity);
+    try std.testing.expectEqual(@as(f32, 7), whole.get(flame, .light).?.intensity);
+    // Entries are not entities.
+    try std.testing.expect(!whole.contains(testUuid(5)));
+    // Where each came from: the instance, the path, what the prefabs gave and the entry.
+    const origin = resolution.origins.get(flame).?;
+    try std.testing.expect(origin.instance.eql(a));
+    try std.testing.expectEqual(2, origin.path.len);
+    try std.testing.expectEqual(@as(f32, 5), origin.inherited.light.?.intensity);
+    try std.testing.expect(origin.entry.?.eql(testUuid(6)));
+    try std.testing.expect(resolution.origins.get(a).?.inherited.light == null);
+    try std.testing.expectEqual(1, resolution.stale.items.len);
+    try std.testing.expect(resolution.stale.items[0].entry.eql(testUuid(7)));
+
+    // Copied with its entries, the copy's entities are overridden alike.
+    var fragment: Scene = .init(std.testing.allocator);
+    defer fragment.deinit();
+    for (authored.uuids()) |uuid| try fragment.put(uuid, authored.entity(uuid).?);
+    var prng: std.Random.DefaultPrng = .init(3);
+    const copies = try authored.insertCopies(prng.random(), &fragment);
+    defer std.testing.allocator.free(copies);
+    try std.testing.expectEqual(2, findInstanceCount(&authored, Library.lamp));
+    try resolveInstances(&whole, &authored, &prefabs, .fail, null);
+    var instances = findInstances(&authored, Library.lamp);
+    while (instances.next()) |instance| {
+        try std.testing.expectEqual(@as(f32, 9), whole.get(deriveInstanceEntity(instance, Library.light), .light).?.intensity);
+    }
+}
+
+test "a prefab that includes itself is refused, or its instance kept as its own" {
+    var library: TestLibrary = .{};
+    defer library.deinit();
+    try Library.fill(&library);
+    var prefabs: Prefabs = .init(std.testing.allocator, library.assets());
+    defer prefabs.deinit();
+    var authored: Scene = .init(std.testing.allocator);
+    defer authored.deinit();
+    try authored.put(testUuid(1), .{ .prefab = Library.loop });
+    var whole: Scene = .init(std.testing.allocator);
+    defer whole.deinit();
+    try std.testing.expectError(error.PrefabCycle, resolveInstances(&whole, &authored, &prefabs, .fail, null));
+    try resolveInstances(&whole, &authored, &prefabs, .keep_own, null);
+    // The instance, its one definition, and that one kept as its own: nothing more.
+    try std.testing.expectEqual(2, whole.count());
+    try std.testing.expect(try includesPrefab(&prefabs, Library.lamp, Library.torch));
+    try std.testing.expect(!try includesPrefab(&prefabs, Library.torch, Library.lamp));
+}
+
+fn findInstanceCount(of: *const Scene, prefab: asset.PrefabHandle) usize {
+    var count: usize = 0;
+    var instances = findInstances(of, prefab);
+    while (instances.next()) |_| count += 1;
+    return count;
 }

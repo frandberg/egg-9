@@ -1,6 +1,6 @@
-//! The prefabs a scene's instances name, each loaded, parsed and unloaded once, and kept as its one
-//! entity: what `scene.resolveInstances` makes instances whole from, whether it runs once at load or
-//! every frame over a scene being edited.
+//! The prefabs a scene's instances name, each loaded, parsed and unloaded once, and kept as its
+//! definitions (`scene.Prefab`): what `scene.resolveInstances` makes instances whole from, whether it
+//! runs once at load or every frame over a scene being edited.
 //!
 //! **A failure is kept too** — the prefab's own, not running out of memory — as the error it was,
 //! and logged once — at the first ask, with where in the file it failed. Whoever asks again gets the
@@ -13,7 +13,7 @@ const asset = @import("asset");
 const entities = @import("../entities/entities.zig");
 const scene = @import("scene.zig");
 
-const Entity = scene.Scene.Entity;
+const Prefab = @import("prefab.zig").Prefab;
 const PrefabHandle = asset.PrefabHandle;
 const log = std.log.scoped(.engine);
 
@@ -21,21 +21,23 @@ const Prefabs = @This();
 
 allocator: std.mem.Allocator,
 assets: core.Assets,
-/// Each prefab asked for: its entity, or why it could not be had.
-loaded: std.AutoArrayHashMapUnmanaged(PrefabHandle, anyerror!Entity) = .empty,
+/// Each prefab asked for: its definitions — one allocation each, so a prefab stays where it is while
+/// another is asked for, as a nested one is mid-resolution — or why it could not be had.
+loaded: std.AutoArrayHashMapUnmanaged(PrefabHandle, anyerror!*Prefab) = .empty,
 
 pub fn init(allocator: std.mem.Allocator, assets: core.Assets) Prefabs {
     return .{ .allocator = allocator, .assets = assets };
 }
 
 pub fn deinit(self: *Prefabs) void {
+    self.forgetAll();
     self.loaded.deinit(self.allocator);
 }
 
-/// The prefab `handle`'s one entity, loaded the first time it is asked for. A prefab that cannot be
+/// The prefab `handle`, loaded the first time it is asked for, valid until it is forgotten. A prefab that cannot be
 /// loaded or parsed fails with its error every time, and is logged the first. Running out of memory
 /// says nothing of the prefab, so it is not kept: the next `get` loads it again.
-pub fn get(self: *Prefabs, handle: PrefabHandle) !Entity {
+pub fn get(self: *Prefabs, handle: PrefabHandle) !*const Prefab {
     const slot = try self.loaded.getOrPut(self.allocator, handle);
     if (!slot.found_existing) {
         var diagnostics: entities.Diagnostics = .{};
@@ -54,19 +56,30 @@ pub fn get(self: *Prefabs, handle: PrefabHandle) !Entity {
 /// The prefab `handle` changed — its file was written, or it came to exist: the next `get` loads it
 /// again rather than answering what was kept, an entity or a failure.
 pub fn forget(self: *Prefabs, handle: PrefabHandle) void {
-    _ = self.loaded.swapRemove(handle);
+    const kept = self.loaded.fetchSwapRemove(handle) orelse return;
+    self.free(kept.value);
 }
 
 /// Every prefab changed — the assets were reloaded (`Assets.revision`): each is loaded again the next
 /// time it is asked for.
 pub fn forgetAll(self: *Prefabs) void {
+    for (self.loaded.values()) |kept| self.free(kept);
     self.loaded.clearRetainingCapacity();
 }
 
-/// Load, parse and unload the prefab file: the scene keeps nothing pointing into it.
-fn load(self: *Prefabs, handle: PrefabHandle, diagnostics: *entities.Diagnostics) !Entity {
+fn free(self: *Prefabs, kept: anyerror!*Prefab) void {
+    const prefab = kept catch return;
+    prefab.deinit();
+    self.allocator.destroy(prefab);
+}
+
+/// Load, parse and unload the prefab file: the prefab keeps nothing pointing into it.
+fn load(self: *Prefabs, handle: PrefabHandle, diagnostics: *entities.Diagnostics) !*Prefab {
     try self.assets.loadPrefab(handle);
     defer self.assets.unload(.{ .prefab = handle });
     const bytes = self.assets.prefabBytes(handle) orelse return error.AssetNotLoaded;
-    return scene.parsePrefab(self.allocator, bytes, diagnostics);
+    const prefab = try self.allocator.create(Prefab);
+    errdefer self.allocator.destroy(prefab);
+    prefab.* = try scene.parsePrefab(self.allocator, bytes, diagnostics);
+    return prefab;
 }

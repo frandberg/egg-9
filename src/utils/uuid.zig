@@ -16,15 +16,21 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
 
         /// A fresh random uuid, its version and variant bits set.
         pub fn generate(random: std.Random) Self {
-            var value = random.int(u128);
+            return .{ .value = markV4(random.int(u128)) };
+        }
 
-            value &= ~(@as(u128, 0xf) << 76);
-            value |= @as(u128, 0x4) << 76;
-
-            value &= ~(@as(u128, 0x3) << 62);
-            value |= @as(u128, 0x2) << 62;
-
-            return .{ .value = value };
+        /// The uuid of `part` within `base`: the same for the same pair, in that order, on every call
+        /// and every machine, and as unlikely to equal another pair's as two random uuids are to
+        /// collide — `base` and `part` hashed together (BLAKE3), the version and variant bits set as
+        /// `generate`'s. What names each of several things made from one, with nothing stored: an
+        /// instance's entity, from the instance and its definition.
+        pub fn derive(base: Self, part: Self) Self {
+            var input: [32]u8 = undefined;
+            std.mem.writeInt(u128, input[0..16], base.value, .little);
+            std.mem.writeInt(u128, input[16..32], part.value, .little);
+            var digest: [16]u8 = undefined;
+            std.crypto.hash.Blake3.hash(&input, &digest, .{});
+            return .{ .value = markV4(std.mem.readInt(u128, &digest, .little)) };
         }
 
         /// `value` as a uuid; asserts it is a version-4 one.
@@ -123,6 +129,16 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
     };
 }
 
+/// `value` with the version-4 and RFC 4122 variant bits set, the rest kept.
+fn markV4(value: u128) u128 {
+    var marked = value;
+    marked &= ~(@as(u128, 0xf) << 76);
+    marked |= @as(u128, 0x4) << 76;
+    marked &= ~(@as(u128, 0x3) << 62);
+    marked |= @as(u128, 0x2) << 62;
+    return marked;
+}
+
 fn isV4(value: u128) bool {
     const version = (value >> 76) & 0xf;
     const variant = (value >> 62) & 0x3;
@@ -209,4 +225,25 @@ test "uuid generation sets v4 version and rfc variant bits" {
 
     try std.testing.expectEqual(@as(u128, 4), (id.value >> 76) & 0xf);
     try std.testing.expectEqual(@as(u128, 2), (id.value >> 62) & 0x3);
+}
+
+test "a derived uuid is the same for the same pair, another for another pair or the other order, and a v4 one" {
+    const TestId = Uuid(.uuid_test);
+    const a = try TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61c");
+    const b = try TestId.parse("1f1096c5-414c-4628-b188-986cee32b05c");
+    try std.testing.expect(TestId.derive(a, b).eql(TestId.derive(a, b)));
+    try std.testing.expect(!TestId.derive(a, b).eql(TestId.derive(b, a)));
+    try std.testing.expect(isV4(TestId.derive(a, b).value));
+    // Neither of its inputs, and distinct across a sweep of pairs sharing a base, as an instance's
+    // entities do — a sequential `part` included, which a weak mix would fold together.
+    var seen: std.AutoHashMapUnmanaged(u128, void) = .empty;
+    defer seen.deinit(std.testing.allocator);
+    var prng = std.Random.DefaultPrng.init(7);
+    for (0..512) |n| {
+        const part: TestId = if (n % 2 == 0) .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n)) else .generate(prng.random());
+        const derived = TestId.derive(a, part);
+        try std.testing.expect(!derived.eql(a) and !derived.eql(part));
+        try seen.put(std.testing.allocator, derived.value, {});
+    }
+    try std.testing.expectEqual(512, seen.count());
 }

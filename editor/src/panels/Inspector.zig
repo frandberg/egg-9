@@ -82,7 +82,8 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         const component = @field(Scene.Component, name);
         // The parent is the picker above: setting it keeps the entity where it is, which editing the
         // uuid would not.
-        if (component != .parent and selectionHas(document, component) == .all) {
+        // Nor what makes an override entry one: which entity it overrides is not a value to edit.
+        if (component != .parent and component != .instance_entity and selectionHas(document, component) == .all) {
             const value = document.scene.get(primary, component).?;
             ig.pushID(name);
             defer ig.popID();
@@ -135,7 +136,8 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // What the prefab gives: shown as the game will see it, read-only, each with "Override" to make it
     // the instance's own. Only while every selected entity is an instance of one prefab, which is what
     // they would all be overridden from.
-    if (findSharedPrefab(document)) |prefab_handle| if (document.prefabs.get(prefab_handle) catch null) |prefab| {
+    if (findSharedPrefab(document)) |prefab_handle| if (document.prefabs.get(prefab_handle) catch null) |had| {
+        const prefab = had.rootDefinition();
         var title: [64:0]u8 = undefined;
         const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
         const heading: [:0]const u8 = std.fmt.bufPrintSentinel(&title, "From {s}", .{prefab_name}, 0) catch "From its prefab";
@@ -144,7 +146,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.setItemTooltip("Open the prefab over the scene: every instance follows when it is saved");
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
-            if (comptime component != .tag and component != .prefab) {
+            if (comptime component != .tag and component != .prefab and component != .instance_entity) {
                 if (isAllFromPrefab(document, component)) {
                     ig.pushID("from_prefab_" ++ name);
                     defer ig.popID();
@@ -180,7 +182,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
             // placing a prefab; nor `parent`, which is the picker's; nor a tag or a transform, which
             // every entity has.
-            if (component != .prefab and component != .parent and component != .tag and component != .transform and selectionHas(document, component) != .all and !isAllFromPrefab(document, component) and
+            if (component != .prefab and component != .parent and component != .tag and component != .transform and component != .instance_entity and selectionHas(document, component) != .all and !isAllFromPrefab(document, component) and
                 (filter.len == 0 or std.ascii.findIgnoreCase(comptime imgui.inspector.title(name), filter) != null) and
                 ig.selectable(comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name)))
             {
@@ -253,6 +255,8 @@ fn showHeaderMenu(self: *Inspector, comptime T: type, comptime component: Scene.
 
 /// A component's glyph in its header and in "Add component".
 fn componentIcon(comptime name: []const u8) [:0]const u8 {
+    // Compared by name at compile time, inside a walk over every component that shares one budget.
+    @setEvalBranchQuota(10_000);
     const pairs = .{
         .{ "tag", icons.tag },                    .{ "transform", icons.transform },
         .{ "sprite", icons.sprite },              .{ "animation", icons.animation },

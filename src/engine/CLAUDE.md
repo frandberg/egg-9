@@ -1264,12 +1264,38 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 - **App data that differs per entity is app code keyed by tag** — the saw's spin speed in the
   platformer example. A kind of entity the app knows without naming each one is a prefab's
   instances, below.
-- **A prefab is one entity's components without a place, as an asset** (`src/assets/CLAUDE.md`: a
-  scene file of exactly one entity, `parsePrefab`). **An instance is an entity naming it**
-  (`prefab: asset.PrefabHandle`), with its place and its overrides.
+- **A prefab is a tree of definitions without a place, as an asset** (`src/assets/CLAUDE.md`: a
+  scene file, `parsePrefab`, `checkPrefab`): a **root** — no tag, transform, parent or prefab — and
+  **definitions** under it, each with a parent in the file and a tag, its name in the prefab. Nothing in
+  a prefab is an entity: **an instance is an entity naming it** (`prefab: asset.PrefabHandle`), with
+  its place and its overrides, and resolving it puts the entities its definitions make under it. The
+  words stay apart in code and docs: *definitions* in a prefab, *entities* in a scene.
+  - **An instance's entities are made, never stored**: the one a definition `d` makes in an instance
+    `i` has the uuid `Uuid.derive(i, d)` (`deriveInstanceEntity`) — the same on every load and every
+    frame, distinct per instance — its parent mapped the same way, and no tag, since a definition's
+    name repeats in every instance. A game finds one through its instance: `Hierarchy.children`, or
+    `deriveInstanceEntity` with the definition's uuid. Not a uuid stored per instance entity, which
+    would put every prefab edit's new definitions into every scene file.
+  - **Nesting: a definition may be an instance of another prefab**, resolved in turn beneath it, its
+    own components overriding that prefab's root — so a torch edited once changes every lamp's torch.
+    A prefab that includes itself is `error.PrefabCycle`, deeper than `InstanceEntity.max_depth` is
+    `error.PrefabTooDeep`, and a root naming a prefab would be a variant, not built
+    (`error.PrefabVariant`).
+  - **Overrides of an instance's entities are override entries** (`scene/InstanceEntity.zig`): an
+    authored entity of the file holding the instance — a scene, or a prefab nesting one — naming the
+    instance and the definitions down to the entity, with the components it overrides, whole. They
+    refer only to authored uuids, so `insertCopies` copies them with their instance and nothing
+    special; they have no tag, parent or prefab, since an entity's place in the tree is its prefab's
+    (`checkOverrides`), and so there are no structural overrides — no entity added, removed or
+    reparented in one instance. Each file's entries are applied after everything its prefabs made, so
+    a scene's beats a prefab's, which beats the one it nests. One that names nothing — its prefab
+    edited since — is skipped and reported (`Resolution.stale`), a warning at load, never an error:
+    a prefab edit does not break a level.
+  - **`Resolution` is what a tool needs beside the scene**: for each entity a prefab gave values to,
+    its instance, its path, what the prefabs gave it (`inherited`) and its entry. A game passes none.
   - **Overrides are whole components.** Each component is the instance's own if it has one, else the
-    prefab's — except `tag`, being one entity's, `parent`, being where the instance is, and `prefab`
-    itself. `resolve(prefab, instance)` is the one statement of the rule, which loading applies and
+    prefab's root's — except `tag`, being one entity's, `parent`, being where the instance is, and
+    `prefab` itself. `resolve(prefab, instance)` is the one statement of the rule, which loading applies and
     the editor draws with. Not per-field overrides (one tint on one coin, the rest following the
     prefab), which is what Unity does at the cost of diffing against the prefab on save and field
     paths in the file. Whole components are simple to save and to explain; a changed sprite field
@@ -1279,18 +1305,18 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     Nothing is spawned: `resolve` completes authored data, and what an entity becomes is the app's
     world-building. Named `resolve`, not `instantiate`, because nothing live is made. The alternative
     — the app merging instances itself — would have every app write the same merge.
-  - **One resolution, `resolveInstances(into, from, *Prefabs, missing)`, for a scene loaded once and a
-    scene redrawn every frame**, so a load and an editor's view cannot differ over a prefab that fails.
-    `Prefabs` is the cache: each prefab loaded, parsed and unloaded once, and a failure kept as its
-    error and logged once; `forget` drops one whose file changed, and `forgetAll` every one after a
+  - **One resolution, `resolveInstances(into, from, *Prefabs, missing, resolution)`, for a scene loaded
+    once and a scene redrawn every frame**, so a load and an editor's view cannot differ over a prefab
+    that fails. `Prefabs` is the cache: each prefab loaded, parsed and unloaded once — one allocation
+    each, so a prefab stays put while a nested one is asked for — and a failure kept as its error and
+    logged once; `forget` drops one whose file changed, and `forgetAll` every one after a
     reload, so the next ask loads it again. `missing` says what a prefab that cannot be had means —
     `.fail` for a load, `.keep_own` for an editor drawing a scene whatever else is wrong.
-  - **Nested prefabs are refused** (`error.NestedPrefab`), as is a prefab file of more or fewer than
-    one entity (`error.PrefabNotOneEntity`): an explicit failure rather than half a resolution. Not
-    built: nested prefabs, prefabs of several entities and per-field overrides (the README's
-    Roadmap).
+  - **Not built**: variants (a prefab whose root is another's instance), structural overrides and
+    per-field overrides (the README's Roadmap).
   - End to end against the real manager in `tests/assets/asset_set.zig`: two instances, one
-    overriding, every file unloaded after.
+    overriding, every file unloaded after; and a nested prefab's entities under its instance, a
+    prefab's override and the scene's applied.
 
 ## Live entities: `SlotMap`
 
