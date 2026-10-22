@@ -286,7 +286,7 @@ pub fn Manager(comptime config: Config) type {
         };
 
         /// Decode an image artifact, make its mip levels, and stage the upload of all of them in one
-        /// write. Shared by `loadTexture`, `loadAtlas` and `loadFont` — a page is an ordinary image, it
+        /// write. Shared by `readTexture`, `readAtlas` and `readFont` — a page is an ordinary image, it
         /// just belongs to the atlas or the font rather than to an asset of its own.
         ///
         /// **A distance page is `r8_unorm`**, one byte a texel read as it was written: a distance is

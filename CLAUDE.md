@@ -435,10 +435,10 @@ made, and add a line here with it.
     artifacts, and there is deliberately no separate asset step. Naming three keeps the header's claim
     true, and the compiler enforces it — `assets.createArtifacts` is *"struct 'build.assets' has no
     member named 'createArtifacts'"*.
-  - **Each pipeline helper takes the one tool it uses**, not the `Tools` bundle: `registryCommand`,
+  - **Each pipeline helper takes only the tools it uses**, not the `Tools` bundle: `registryCommand`,
     `createManifest` and `assetNames` take the `asset_registry` compile step, `createArtifacts` takes
-    the shader compiler — not the bundle, which would declare a dependency on both binaries in every
-    signature. `Tools` is what `Tools.get(dep)` hands a consumer and what `AssetInfo` carries. Modules
+    the shader compiler and the baker — not the bundle, which would declare a dependency on every
+    binary in every signature. `Tools` is what `Tools.get(dep)` hands a consumer and what `AssetInfo` carries. Modules
     and artifacts travel the other route — `dep.module("egg-9")`, `dep.module("asset")`,
     `dep.artifact("mr_glsl")`.
   - **The `b` you are handed is the caller's.** An exported function that does `b.path("src/…")` or

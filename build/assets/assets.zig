@@ -1,3 +1,12 @@
+//! The asset build graph: a registry's artifacts, its manifest, its generated names and its
+//! `asset-reg` command.
+//!
+//! Its `pub` declarations have two audiences. A project's build sees `Tools`, `registryCommand` and
+//! `assetNames`, which `build.zig`'s `assets` namespace re-exports and which are supported downstream.
+//! `artifact_names`, `manifest_file_name`, `createArtifacts` and `createManifest` are `pub` only
+//! because `app/install.zig` and `internal/modules.zig` import this file by relative path and Zig has
+//! no friend visibility; `build.zig` does not re-export them.
+
 const std = @import("std");
 
 // By relative path: build.zig's own compilation has no named modules, only files whose imports are
@@ -9,22 +18,12 @@ const shaders = @import("../internal/shaders.zig");
 /// A registry entry minus its identity: the shape `readRegistry` gives the build.
 const AssetSpec = format.AssetSpec;
 
-/// Registry and atlas-layout files are small; this is a sanity bound, not a real limit. Shared with
-/// `asset_registry`, which bounds reads of the same `registry.json` at make time — `format/` is pure
-/// `std`, so both sides can see one constant.
-const max_source_bytes = format.max_source_bytes;
-
-// ---------------------------------------------------------------------------------------------
-// Internal to the build: `install.zig` and `internal/modules.zig` reach these by relative import.
-// They are `pub` only because Zig has no friend visibility, and `build.zig` deliberately does not
-// re-export them — see its `assets` namespace for what a consumer actually gets.
-// ---------------------------------------------------------------------------------------------
-
 /// The names the pipeline's executables are installed under.
 ///
-/// Shared between where they are created (`internal/modules.zig`) and where a consumer looks them
-/// up (`Tools.get`). A name changed on one side breaks only consumers: `Dependency.artifact` panics
-/// on it at their build time, and nothing in this repository calls `Tools.get`.
+/// Shared between where they are created (`internal/modules.zig`) and where a project looks them up
+/// (`Tools.get`, which `project.zig`'s `Engine.fromDependency` calls). A name changed on one side
+/// breaks every project: `Dependency.artifact` panics on it at configure time, listing the
+/// dependency's artifacts.
 pub const artifact_names = struct {
     pub const shader_compiler = "mr_glsl";
     pub const asset_registry = "asset_registry";
@@ -35,7 +34,7 @@ pub const artifact_names = struct {
 /// file to reach it.
 pub const manifest_file_name = format.manifest_file_name;
 
-/// The build-time executables the asset pipeline drives. Each function below takes the one tool it
+/// The build-time executables the asset pipeline drives. Each function below takes only the tools it
 /// uses, not this bundle.
 pub const Tools = struct {
     shader_compiler: *std.Build.Step.Compile,
@@ -69,10 +68,6 @@ pub const Tools = struct {
 fn anchor(registry_path: []const u8) []const u8 {
     return std.fs.path.dirname(registry_path) orelse ".";
 }
-
-// ---------------------------------------------------------------------------------------------
-// The consumer surface: re-exported by `build.zig` and supported downstream.
-// ---------------------------------------------------------------------------------------------
 
 /// A step that runs the registry tool on `registry_path` with whatever follows `--` on the command
 /// line:
@@ -116,7 +111,7 @@ fn readRegistry(b: *std.Build, registry_path: []const u8) []const AssetSpec {
     // Zig 0.17 caches the configure phase, so a file read here must be declared, or an edit to it
     // leaves a stale artifact graph — `asset-reg -- add` would appear to do nothing.
     b.dependOnFileContents(b.path(registry_path));
-    const bytes = b.root.root_dir.handle.readFileAlloc(io, registry_path, b.allocator, .limited(max_source_bytes)) catch |err| {
+    const bytes = b.root.root_dir.handle.readFileAlloc(io, registry_path, b.allocator, .limited(format.max_source_bytes)) catch |err| {
         std.debug.panic("failed to read asset registry '{s}': {t}", .{ registry_path, err });
     };
     return std.json.parseFromSliceLeaky([]AssetSpec, b.allocator, bytes, .{
@@ -133,7 +128,7 @@ fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []cons
     const path = b.pathJoin(&.{ anchor(registry_path), source_path });
     const io = b.graph.io;
     b.dependOnFileContents(b.path(path));
-    const bytes = b.root.root_dir.handle.readFileAlloc(io, path, b.allocator, .limited(max_source_bytes)) catch |err| {
+    const bytes = b.root.root_dir.handle.readFileAlloc(io, path, b.allocator, .limited(format.max_source_bytes)) catch |err| {
         std.debug.panic("failed to read atlas layout '{s}': {t}", .{ path, err });
     };
     return format.AtlasLayout.parse(b.allocator, bytes) catch |err| {
@@ -149,7 +144,7 @@ fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []cons
 fn checkTilemap(b: *std.Build, registry_path: []const u8, source_path: []const u8) void {
     const path = b.pathJoin(&.{ anchor(registry_path), source_path });
     b.dependOnFileContents(b.path(path));
-    const bytes = b.root.root_dir.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(max_source_bytes)) catch |err| {
+    const bytes = b.root.root_dir.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(format.max_source_bytes)) catch |err| {
         std.debug.panic("failed to read tilemap '{s}': {t}", .{ path, err });
     };
     _ = format.Tilemap.parse(b.allocator, bytes) catch |err| {

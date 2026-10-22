@@ -4,9 +4,9 @@ const std = @import("std");
 
 /// A ring of the newest `capacity` log lines, each cut to `line_bytes`.
 ///
-/// **Locked, because logging is not confined to the frame's thread** — the transfer path logs from
-/// wherever an upload completes — and a `logFn` has no context, so the buffer it feeds is global
-/// (as the editor's `log_sink.zig` keeps one). A `logFn` is handed no `Io` of its own, so pass
+/// **Locked, because logging is not confined to one thread** — a GPU backend logs from wherever an
+/// upload completes. A `logFn` has no context, so the buffer it feeds is a global of the program's,
+/// declared beside its `logFn`. A `logFn` is handed no `Io` of its own, so pass
 /// `std.Options.debug_io`, the one the standard `defaultLog` locks stderr with.
 pub fn LogBuffer(comptime capacity: usize) type {
     return struct {

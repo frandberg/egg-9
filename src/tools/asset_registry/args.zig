@@ -168,9 +168,8 @@ pub fn changeFlagList() []const u8 {
 /// flag was not given keeps its current value rather than reverting to the struct default.
 ///
 /// That distinction is the whole point of `set`. Rebuilding the metadata from defaults would mean
-/// `set --name=post --entry-point=main_ps` silently resetting the shader's `stage` to its default,
-/// the same kind of trap as an unstated `color_space` — which the tool spends effort surfacing
-/// elsewhere.
+/// `set --name=post --stage=fragment` silently resetting the shader's `entry_point` to `"main"`, the
+/// same kind of trap as an unstated `color_space` — which the tool spends effort surfacing elsewhere.
 pub fn metaDataPatch(
     comptime kind: Kind,
     allocator: std.mem.Allocator,

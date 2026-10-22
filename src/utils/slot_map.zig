@@ -19,8 +19,9 @@ pub fn SlotHandle(comptime tag: @EnumLiteral()) type {
         index: u32,
         generation: u32,
 
-        /// Means something only to the map in this process that issued it, so a scene refuses to hold
-        /// one, with this as the reason (`engine.entities`' serializer reads the declaration).
+        /// Why a handle means nothing outside this process — only the map that issued it knows it — as
+        /// a sentence: the reason a serializer that refuses live-only types gives, by reading this
+        /// declaration.
         pub const live_only = "a handle into one process's SlotMap(." ++ @tagName(tag) ++ ", …); authored data refers to " ++
             "entities by EntityUuid and to assets by asset handle; in-play state belongs in the game's live entity type";
 

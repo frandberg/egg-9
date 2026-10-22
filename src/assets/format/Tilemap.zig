@@ -291,7 +291,7 @@ test "a clone shares nothing with what it was copied from" {
     try std.testing.expectEqualStrings(test_tilemap, out.written());
 }
 
-test "a tilemap written before one-way tiles and cell sizes reads them as solid whole cells, a unit wide" {
+test "a tilemap leaving out one_way, inset and cell_size reads them as whole solid cells, a unit wide" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const map = try parse(arena_state.allocator(),

@@ -9,8 +9,8 @@ pub fn DistinctInt(comptime tag: @EnumLiteral(), IntT: type) type {
     return struct {
         value: IntT,
 
-        /// Minted fresh by this process, so a scene refuses to hold one, with this as the reason
-        /// (`engine.entities`' serializer reads the declaration).
+        /// Why a value means nothing outside this process — it is minted fresh by it — as a sentence:
+        /// the reason a serializer that refuses live-only types gives, by reading this declaration.
         pub const live_only = "a " ++ @tagName(tag) ++ " handle minted by this process, meaningless in a file; " ++
             "authored data names an asset by its asset handle";
 

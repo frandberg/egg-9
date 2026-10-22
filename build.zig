@@ -141,9 +141,9 @@ const examples = [_][]const u8{"examples/platformer"};
 /// imports it — which is why `registry_ops` needs its own line below even though `asset_registry` imports
 /// it. Miss that and the step builds, reports success and runs nothing.
 fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestRoots) *std.Build.Step {
-    const test_step = b.step("test", "Run unit tests (asset formats and registry ops, the asset pipeline on its fixtures, uuids, atlas rects, CLI flags, maths, draw order and culling, scenes, physics, the asset manager, the ImGui integration)");
+    const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, a Windows DLL's debug info, the ImGui integration and the editor");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
-    // `utils`: the bounded containers, the slot map, uuids, steps and the log ring.
+    // `utils`: the bounded containers, the slot map, uuids, steps, the log ring and PE debug records.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.utils })).step);
     // `core` for what in it is logic rather than interface: the atlas's pixels-to-texcoords conversion
     // (where its rotation and trim conventions live), texel and mip chain sizes, and the input fold.
@@ -166,7 +166,8 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     // `math` for `Vector`/`Matrix`/`Transform`. Its own root, since `engine` merely imports it (the
     // trap above), and it needs the `test {}` block in `math/root.zig` too: a step alone collects zero.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.math })).step);
-    // `application` for `Hosted` and `check`: an app initialised where it lives, its declaration checked.
+    // `application`: `Hosted` and `check`, events mapped to canvases, steps in hertz, a game behind its
+    // library api and its state layout, and each platform's settings directory.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.application })).step);
     // The asset manager, headless: everything that does not upload works without a GPU, so this needs
     // no device and belongs in `test` rather than beside the device steps below.
@@ -213,7 +214,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     // Benchmarks: run on demand, never part of `test`. Timed code is the engine module as configured,
     // so run with `--release=fast`; the benchmark refuses to run otherwise.
     const bench_physics = b.addExecutable(.{ .name = "bench-physics", .root_module = roots.bench_physics });
-    const bench_physics_step = b.step("bench-physics", "Time World.findContacts on static and moving worlds (use --release=fast)");
+    const bench_physics_step = b.step("bench-physics", "Time World.findContacts on static and moving worlds, World.step at 1, 4 and 8 sub-steps, castRay and castShape (use --release=fast)");
     bench_physics_step.dependOn(&b.addRunArtifact(bench_physics).step);
 
     return test_step;

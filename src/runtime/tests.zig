@@ -1,6 +1,7 @@
-//! The runtime's own tests: what runs without an app or a window — the asset manager headless, and the
-//! pure pieces the run loop keeps. A root of its own because the `runtime` module is a per-app
-//! template that needs `install_options` and an `app`, which a test has neither of.
+//! The runtime's own tests: what runs without an app or a window — the asset manager headless, its mip
+//! levels and its byte conversion. It names every file that compiles without an app, so a test
+//! written in any of them runs. A root of its own because the `runtime` module is a per-app template
+//! that needs `install_options` and an `app`, which a test has neither of.
 
 test {
     _ = @import("asset_manager/manager.zig");

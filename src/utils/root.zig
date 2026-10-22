@@ -24,8 +24,9 @@ pub const SlotHandle = @import("slot_map.zig").SlotHandle;
 
 /// The newest lines a program logged, in a locked ring a `logFn` can feed. See `log_buffer.zig`.
 pub const LogBuffer = @import("log_buffer.zig").LogBuffer;
-/// A dynamic library opened by path, its symbols looked up: the Vulkan loader's, and a game library the
-/// editor loads. `std.DynLib` everywhere but Windows, which `std.DynLib` does not support.
+/// A dynamic library opened by path, its symbols looked up: the Vulkan loader, or a game built as
+/// a library for a host to load. `std.DynLib`, and on Windows, which it does not support, the OS
+/// loader.
 pub const DynamicLibrary = @import("DynamicLibrary.zig");
 /// An allocator over another that remembers what it handed out, so its owner can count what is left
 /// and free it all at once — memory lent to code whose life the owner ends.

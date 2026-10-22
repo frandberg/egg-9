@@ -4,8 +4,9 @@ const std = @import("std");
 const shaders = @import("shaders.zig");
 const asset_pipeline = @import("../assets/assets.zig");
 
-/// The engine's build products: the modules an app links against, plus the shader compiler that
-/// both the engine's own shaders and an app's asset pipeline go through.
+/// The engine's build products: the modules an app links against, the build tools the asset pipeline
+/// and the project generator run, the modules only a test step reads, and this repository's test and
+/// benchmark roots.
 ///
 /// Only what has a reader — a module is added here when something needs it. `runtime` is absent:
 /// `App.create` resolves it by name, the same way a consumer would.
@@ -47,8 +48,8 @@ pub const Modules = struct {
 pub const TestRoots = struct {
     /// `src/runtime/` under its own module instance, rooted at `tests.zig`, so its headless tests can
     /// run: the real `runtime` module is a per-app template that needs `install_options` and an `app`,
-    /// neither of which a test has. Covers what works without a GPU or a window — the asset manager's
-    /// scenes, tilemaps and manifest, and the pure pieces the run loop keeps.
+    /// neither of which a test has. Covers what works without a GPU or a window: the asset manager's
+    /// scenes, tilemaps, prefabs, manifest and reloads, mip levels and the byte conversion.
     runtime: *std.Build.Module,
     /// `tests/assets/pipeline.zig`: the asset pipeline end to end on fixtures of its own
     /// (`tests/assets/`) — the real `createArtifacts` and `createManifest` over a registry that is no

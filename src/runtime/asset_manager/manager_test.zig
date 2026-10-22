@@ -1,8 +1,9 @@
 //! The asset manager against a real artifact root on disk, headless.
 //!
 //! `Manager(.{})` has no GPU, which is what makes it testable at all: every operation that does not
-//! upload — shaders, scenes, `unload`, the manifest itself — works without one, and those are the
-//! paths here. The manifest is written with `asset.Manifest`'s own `write`, from a parsed registry,
+//! upload works without one, and the paths here are those — scenes, prefabs and tilemaps, their
+//! counting and `unload`, a reload, another root, the manifest itself — and a texture's, an atlas's
+//! and a font's refusal without a GPU. The manifest is written with `asset.Manifest`'s own `write`, from a parsed registry,
 //! so this test cannot drift from either format.
 
 const std = @import("std");
