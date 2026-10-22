@@ -38,12 +38,17 @@ At the root:
     could have it; the fingerprint Zig checks; placeholders filled or refused; egg-9's path from the
     project; a new project's sources parsed, its scene and its registry read back;
   - **`math`, `utils`**: vectors, matrices, transforms and their composition, the one rotation, the
-    grid, boxes, colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring;
+    grid, boxes, colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
+    an atomic write, the tracking allocator's count and its free of what was left, and a PE image's
+    debug record read and cut to a bare name — on hand-made images, and on a DLL the build
+    cross-compiles for Windows (`tests/windows/`);
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
     sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
     interface's set, the
     input fold's edges and focus rules; an app initialised where it lives, its declaration checked,
-    each platform's settings directory;
+    each platform's settings directory, a game behind its library api — started in the host's memory,
+    its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
+    anywhere the state reaches;
   - **`engine`**: the sprite pass's draw order, quad packing and view culling, the camera and its
     controllers, collision, dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
@@ -72,7 +77,7 @@ At the root:
     that serve them, the play session, carrying an edit across a selection, the registry index, text's
     drawing cache, the commands the Project menu runs and the level of a build's line.
 
-  Scoped to those on purpose: it stays runnable while the rest of the tree is mid-refactor. Add
+  What it leaves out needs a device or a window: the next two steps and the smoke tests. Add
   roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
   they gain tests. **A module needs a `test { _ = @import(...); }` block in its `root.zig`** naming
   the files with tests — without it the test binary builds, reports success and runs nothing.
@@ -92,7 +97,11 @@ At the root:
   tables (index assignment and reuse, a full table, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
   limit query, texture uploads (a mip chain in one write, staging offsets aligned, a chain the texture
-  cannot hold refused), the frame-scoped-write rejections, validation-clean offscreen frames, and the driver asked for the messages the log shows. Never part of `test`. See
+  cannot hold refused, a second write refused), the frame-scoped-write rejections, validation-clean
+  offscreen frames, a cancelled frame and a refused render pass leaving their targets' layouts as
+  they were, stencil targets refused at creation, and the driver asked for the messages the log
+  shows. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
+  see. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
   static and a moving world, `World.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
@@ -103,7 +112,8 @@ At the root:
   through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; text in the fixtures' baked Inter against `references/text.png` and its own probes; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
-  image at depth 3 and an app image's nearest filter. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+  image at depth 3 and an app image's filter, nearest and linear; and a frame that fails drawing
+  nothing it recorded in the next. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
   one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).
 - `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
@@ -124,7 +134,7 @@ In a project (an example, or one `new-project` made):
 - `zig build run` — build and run the game; `zig build install` installs it and its assets, into
   `<install-root>/Resources/<app>/Assets/` for a `.default` build (per app, so two apps in one
   `zig-out` do not overwrite each other's manifest) and `Resources/Assets/` inside a packaged one. For
-  a `.default` build that is `manifest.json` alone beside the executable; the artifacts stay in the
+  a `.default` build that is `manifest.json` alone in that directory; the artifacts stay in the
   build cache and the manifest names them absolutely. For `portable`/`dist` the artifacts are installed
   beside it. Asset *sources* are not installed for any kind, and there is no separate "build the
   assets" step — installing is what produces them.
@@ -187,6 +197,9 @@ automated coverage; those are verified by building and smoke-testing the platfor
   `src/engine/`, whose module is backend-agnostic and cannot import `vulkan_api` — a file there that
   its own module cannot compile is a trap for whoever next tidies the engine's test block. `src/`
   stays modules only.
+  - **Recorded exception: a test of one module on an artifact the build makes** lives there too —
+    `tests/windows/debug_info.zig`, `utils.pe` on a DLL cross-compiled for Windows. Its input is a
+    build step's output, which only a test root of the build's (`TestRoots`) can be handed.
 
 The rules that come with it:
 
@@ -194,7 +207,7 @@ The rules that come with it:
   entries, so a fake is a compile error after every interface change; a fake must mint and keep
   handles the way the backend does before a second call means anything; and the subtle parts — which `destroy*` calls stall, which writes need a frame slot — are
   invisible to a fake by construction. A fake verifies agreement with the fake. The real device is
-  reachable headless (`presentation = false`, no `wsi_api`), so there is no reason to.
+  reachable headless (`presentation = false`, `wsi = null`), so there is no reason to.
   - **The exception: fake an interface of about one method when the subject is the *caller's*
     control flow.** `Frame` is one method, and `renderer2d/SpritePass.zig`'s `testFrame` is what lets
     `"draws do not survive a frame that failed"` drive `render`'s error path with no device.
@@ -485,7 +498,7 @@ made, and add a line here with it.
     by its wrappers in the caller's binary: a game loaded into the editor as a library is a second
     binary with counters of its own, whose handles would collide with the editor's in the one
     backend's maps (`src/core/CLAUDE.md`). A `logFn` has no context, so a log sink is global (the
-    editor's `log_sink.zig`); a signal handler has none either (`runtime/shutdown.zig`); and ImGui's
+    editor's `log_sink.zig`); a signal handler has none either (`runtime/platform/shutdown.zig`); and ImGui's
     context is ImGui's (one `Gui` per process).
 - `Runtime` owns the main loop and the canvases the app declares: it makes their windows and surfaces,
   calls the app's `on*` callbacks and knows no game types. Scene and game data belong to whoever uses
@@ -556,7 +569,7 @@ made, and add a line here with it.
   payload is `QuadData`, not a name like "appearance": it holds `transform`, and is not only about
   looks.
 - File and struct casing: **PascalCase** for types and for files whose struct has fields/members
-  (`App.zig`, `Manager.zig`); **snake_case** for files and structs that act as namespaces
+  (`App.zig`, `Document.zig`); **snake_case** for files and structs that act as namespaces
   (`modules.zig`, `install.zig`, `assets.zig`, `shaders.zig`). A quick check: if the file has
   top-level fields, it is a type.
 - **Functions are named as verbs**: what they do — `findTagConflicts`, `loadAsset`,

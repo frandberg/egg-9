@@ -6,18 +6,10 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
 
 ## Working from here
 
-- **The root build is the engine's alone; the game, its editor and its export are built here.** From
-  `examples/platformer/`:
-  - `zig build run` — build and run the game: a 960×540 window titled "Platformer".
-  - `zig build editor` — the editor, built from this checkout, on the platformer's scenes: the one
-    opened last, or `project.zon`'s `first_scene` the first time.
-  - `zig build export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
-    `portable` elsewhere), compiled into the runtime.
-  - `zig build asset-reg -- <command>` — edit `assets/registry.json` (`add`, `set`, `remove`, `list`;
-    root `CLAUDE.md`, `### Build & run`). The asset graph is read at configure time, so an added asset
-    is seen by the next build.
-  - `zig build install` (`-Dkind=portable|dist`) and `zig build game-library`, the game as a dynamic
-    library for the editor to load and reload.
+- **The root build is the engine's alone; the game, its editor and its export are built here**, from
+  `examples/platformer/`, with the steps every project has (root `CLAUDE.md`, `### Build & run`, in a
+  project). `zig build run` opens a 960×540 window titled "Platformer"; `zig build editor` opens the
+  editor on the platformer, at the scene opened last or `project.zon`'s `first_scene`.
 - **A smoke test runs the installed binary, not `zig build run`**, and interrupts it within seconds:
   the command is the root `CLAUDE.md`'s, `### Verifying changes`.
 
@@ -41,9 +33,7 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     rendering and presentation, and the `.main` canvas as a 960×540 window titled "Platformer", as
     `app_desc` for the runtime. Nothing else is the program's, which is the point: the editor runs the
     same game on its own platform, in a panel it sizes itself.
-  - **`asset_names` is a module of its own**, imported by the game, not an anonymous import on each
-    module that wants it: two anonymous imports of one generated file are two modules with one root
-    file, a compile error in any compilation reaching both.
+  - **`asset_names` is a module of its own**, imported by the game (`build/CLAUDE.md` has why).
 - **The game is only engine calls plus game logic, and that is the check this example exists for.**
   Every engine feature is exercised here through the surface any game uses. Anything an app would
   otherwise write as plumbing — the window, surface and renderer chain, asset ownership, sprite
@@ -123,7 +113,7 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
   - **No `onSceneLoad` callback.** The game asks for the scene and has it on the next line, because
     loading a scene is synchronous; a callback fired from inside that call would hand back what it just
     asked for. A load callback belongs with *asynchronous* scene requests, where only the host knows
-    when a load finishes — the root `CLAUDE.md`'s Next.
+    when a load finishes — the README's Roadmap, streaming.
   - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
     re-exported in another order.
   - **One spawn pass, then a link.** Each drawn entity is placed where the level's hierarchy puts it

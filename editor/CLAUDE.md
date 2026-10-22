@@ -540,6 +540,11 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   which is not an item; an `invisibleButton` there would keep every handle dead. A click on a handle is
   not a pick (`gizmo.isOver`), and the gesture ends when the handle is let go (`gizmo.isUsing`) as well
   as when no widget is held — ImGuizmo is not an ImGui item, so `isAnyItemActive` cannot see it.
+- **A move snaps to the grid, not by the step** (`gizmo.snap`). ImGuizmo's own snapping counts steps
+  from where the drag began, so an entity at 0.3 moves to 0.8 and 1.3 — never onto a line the grid
+  draws. A move is handed to ImGuizmo unsnapped and its answer put on the grid, on the axes it moved:
+  a drag along X leaves Y where it was, on a line or not. Turns and stretches use ImGuizmo's
+  snapping, which counts degrees and factors from the start, which is what a step of those means.
 - **The grid is drawn at the snapping step, and thinned by doubling** as the view zooms out
   (`grid.findLineGap`: lines at least ten points apart), so every line shown is one a move can land
   on. The lines through the origin are in the axis colours. G toggles it.
@@ -723,8 +728,8 @@ middle button still pans. Painting is inside the map: it does not grow.
   later opens the first time. Written when one is closed or shown again, and when a scene is opened.
   The viewport is the scene and cannot be closed.
 - **Everything is remembered in the user's settings directory** (`application.Context.userConfigDir` —
-  Application Support, `%APPDATA%`, XDG), never beside the binary: a signed macOS bundle must not write
-  into itself, and an install directory is a build product. No directory, no memory — with a warning,
+  Application Support, `%APPDATA%`, XDG), never beside the binary (`src/application/CLAUDE.md` has
+  why). No directory, no memory — with a warning,
   rather than a file in whatever the working directory happens to be.
 
 ## The Log, the status line, and asking first

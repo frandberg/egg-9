@@ -146,7 +146,6 @@
     }
   ],
   "meta": {
-    "app": "sandbox/tools/art.zig",
     "version": "1",
     "image": "platformer.png",
     "format": "RGBA8888",

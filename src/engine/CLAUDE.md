@@ -313,32 +313,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   from the 1024 default by growth, with no validation complaints. Budget it — a quad is 80 B and the
   buffer is *dynamic*, so 100k quads is 24 MB at a frame depth of 3. It never shrinks: a scene that
   peaked once will peak again, and shrinking means another device stall.
-  - **Seven `destroy*` calls wait for device idle; two do not, and the split is Vulkan's rule.**
-    Anything a submitted command still refers to must outlive it, and with no deferred-destruction
-    queue the only way to know is to wait: `destroyBuffer`, `destroyTexture`,
-    `destroyOffscreenTarget`, `destroySurface`, `destroyPipeline`, `destroySampler` and
-    `destroyShaderDataSetPool`. Only `destroyPipelineLayout` and `destroyShaderDataLayout` do not — a
-    layout is consumed at *recording*, and nothing refers to it at execution. Documented on
-    `core/gpu/Context.zig` so a consumer can see it without reading the backend.
-    - **A pipeline, a sampler and a pool must wait too**, though nothing seems to read through them
-      after recording: the validation layer says otherwise (`VUID-vkDestroyPipeline-pipeline-00765`
-      and its sampler and pool twins), and on MoltenVK a pipeline destroyed under a pending frame
-      loses the device ("Invalid Resource"). A teardown that happens to destroy a buffer or texture
-      first — which stalls — hides it; the golden test's hand-built chain, torn down straight after a
-      submit, does not.
-    - **`destroyTexture` is where the wait matters most, and nothing else catches it.** Its assert
-      covers only an *open* write and `hasPendingBatch` only an *unsubmitted* transfer batch; neither
-      covers a submitted-but-unfinished copy, or an in-flight frame whose bindless descriptor still
-      names the view. **Validation cannot see it either** — `PARTIALLY_BOUND` and `UPDATE_AFTER_BIND`
-      exist precisely to stop the validator checking stale table elements, so an unloaded-then-sampled
-      texture produces no diagnostic at all.
-    - All of them are affordable only because every caller is teardown, a load error path, an
-      explicit `unload` or a resize — never a frame. **Eviction is what breaks that**: a streaming
-      engine unloads constantly and a device stall per eviction is pathological, so the arrangement
-      becomes a deferred-destruction queue keyed on frame completion when streaming lands (root
-      `CLAUDE.md`, Next).
-    - A failed wait is logged and the destroy proceeds: giving up on the wait and returning would leak
-      what was asked to be destroyed, strictly worse than continuing without it.
+  - **Growing destroys the old buffer, which waits for the device** — affordable because a scene
+    grows its peak once. Which destroys wait and why is `src/core/CLAUDE.md`'s (destroying resources)
+    and `src/vulkan/CLAUDE.md`'s.
 - **View culling lives in `render`, is unconditional, and is narrow-phase.** It runs in the same walk
   that builds `order`, before the sort, so what is offscreen costs nothing to order either — and
   before the capacity check, so offscreen quads never force a grow.
@@ -513,7 +490,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   curves.
 - **Screen-space text is the same text on the screen layer** (`Placement.layer = .screen`, the
   renderer's section): placed in the output's pixels, so a HUD needs nothing of its own.
-- **Not built**: the root `CLAUDE.md`'s Next lists it, once.
+- **Not built**: the README's Roadmap lists it, once (Text).
 
 ## Light: `renderer2d/light/`
 
@@ -569,7 +546,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   (`Assets.Atlas.normal_page`, `src/assets/CLAUDE.md`), so every sprite and tile of the atlas has its
   normals with no per-sprite data.
   - **A normal buffer, written like the mask**: the scene's fourth image (`SceneImages.normals`,
-    `rgba8_unorm`), the lit sprite pipeline's third attachment under the colour's alpha blend — `rg`
+    `.r8g8b8a8_unorm`), the lit sprite pipeline's third attachment under the colour's alpha blend — `rg`
     the pixel's normal in the world, `b` a weight, 1 for a normal-mapped quad and 0 for one lit flat,
     `a` the coverage that drives the blend. The top surface wins and a translucent edge mixes, as for
     the mask; a flat quad in front covers a normal-mapped one with weight 0. Text, solid quads, lines
@@ -1278,7 +1255,7 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   - **Nested prefabs are refused** (`error.NestedPrefab`), as is a prefab file of more or fewer than
     one entity (`error.PrefabNotOneEntity`): an explicit failure rather than half a resolution. Not
     built: nested prefabs, prefabs of several entities, per-field overrides, and editing a prefab in
-    place (root `CLAUDE.md`, Next).
+    place (the README's Roadmap).
   - End to end against the real manager in `tests/assets/asset_set.zig`: two instances, one
     overriding, every file unloaded after.
 

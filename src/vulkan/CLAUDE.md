@@ -211,6 +211,17 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   layout is the exception, since nothing reads through it after recording. A destroy that finds an unsubmitted upload batch
   submits it first (`backend.zig`), and a buffer or texture with an open write is refused with a
   logged error.
+  - **A pipeline, a sampler and a pool wait too**, though nothing seems to read through them after
+    recording: the validation layer says otherwise (`VUID-vkDestroyPipeline-pipeline-00765` and its
+    sampler and pool twins). A teardown that happens to destroy a buffer or texture first — which
+    stalls — hides it; the golden test's hand-built chain, torn down straight after a submit, does not.
+  - **`destroyTexture` is where the wait matters most, and nothing else catches it.** Its assert covers
+    only an *open* write and `hasPendingBatch` only an *unsubmitted* batch; neither covers a submitted
+    copy still running, or an in-flight frame whose bindless descriptor names the view. **Validation
+    cannot see it either**: `PARTIALLY_BOUND` and `UPDATE_AFTER_BIND` exist to stop the validator
+    checking stale table elements, so a texture unloaded and then sampled produces no diagnostic.
+  - A failed wait is logged and the destroy proceeds: returning would leak what was asked to be
+    destroyed, strictly worse than continuing without the wait.
   - This is affordable because every caller is teardown, a resize, a load error path or `unload` —
     never a frame. **Eviction is what breaks it**: a streaming engine unloads constantly, and a device
     stall per eviction is pathological. That is when every stalling `destroy*` becomes a

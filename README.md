@@ -70,9 +70,11 @@ my-game/
   build.zig.zon        egg-9, by path
   project.zon          the game's name, bundle identifier, registry and first scene
   src/root.zig         the program: the game on its platform, and its window
+  src/game/root.zig    the game's module: exports Game
   src/game/Game.zig    the game: its declaration and callbacks
   assets/registry.json every asset the game uses
   assets/scenes/       scenes, edited in the editor
+  .gitignore           the build's outputs
 ```
 
 In a project:
@@ -82,10 +84,11 @@ In a project:
 | `zig build run` | build and run the game |
 | `zig build editor` | build and open the editor |
 | `zig build export --prefix <dir>` | package the game to ship (a `.app` with MoltenVK on macOS) |
-| `zig build asset-reg -- add --texture=textures/hero.png` | register an asset (`list`, `set`, `remove` too) |
+| `zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb` | register an asset (`list`, `set`, `remove` too) |
 | `zig build game-library` | build the game as a library, which the editor reloads |
 
-From the editor, **Project → Build** (Ctrl+B), **Run** (Ctrl+R) and **Export** do the same.
+From the editor, **Project → Build** (Ctrl+B, Cmd+B on macOS), **Run** (Ctrl+R, Cmd+R) and **Export**
+do the same.
 
 ## The example
 
@@ -126,7 +129,8 @@ In the order the pieces unblock each other:
 1. **Rendering on its own thread.** Uploads already run apart from frames; what remains is
    per-thread transfer command pools and how an app's update and render hand off.
 2. **Streaming and eviction** — deciding when to load and unload, with destruction deferred to frame
-   completion rather than a device stall.
+   completion rather than a device stall, and scenes requested asynchronously, a callback saying when
+   one has loaded.
 3. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
    one-shots, music and positioned sound for games.
 
@@ -147,7 +151,8 @@ Then, per area, as a game needs them:
 
 - Only run on macOS so far.
 - No audio yet.
-- Folders in the editor's Export and New project dialogs are typed in; there is no file picker.
+- Folders in the editor's Export, New project and Open project dialogs are typed in; there is no file
+  picker.
 - Reloading the game's code keeps a playing game's state only while the state's layout is unchanged;
   a field added or retyped starts play again.
 

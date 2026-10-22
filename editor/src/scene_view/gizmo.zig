@@ -1,15 +1,7 @@
 //! What a gizmo drag does beyond ImGuizmo's own conventions (`imgui.gizmo.compose`/`apply`): which
-//! handles the editor shows, putting a move on the grid, and carrying the rest of a selection.
-//!
-//! **A move snaps to the grid, not by the step.** ImGuizmo's own snapping counts steps from where the
-//! drag began, so an entity at 0.3 moves to 0.8 and 1.3 — never onto a line the grid draws. A move is
-//! handed to ImGuizmo unsnapped and its answer put on the grid here (`snap`), on the axes it moved: a
-//! drag along X leaves Y where it was, on a line or not. Turns and stretches use ImGuizmo's snapping,
-//! which counts degrees and factors from the start, which is what a step of those means.
-//!
-//! **A drag is in the world; what it writes is relative to the parent.** The handles sit where the
-//! entity is drawn, so the drag, the grid and carrying the selection all work on world placements
-//! (`entities.WorldTransform`), and `localize` turns the answer back into the entity's own transform.
+//! handles the editor shows, putting a move on the grid (`snap`), carrying the rest of a selection
+//! (`carry`), and writing a drag in the world back relative to the parent (`localize`). Why each is
+//! shaped so is `editor/CLAUDE.md`'s (the gizmo and the grid).
 
 const std = @import("std");
 const engine = @import("egg-9");
