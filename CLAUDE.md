@@ -146,7 +146,7 @@ In a project (an example, or one `new-project` made):
   the project and plays its game from `game-library`.
 - `zig build export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
   `portable` elsewhere), compiled into the runtime.
-- `zig build game-library` — the game as a dynamic library, which its editor loads and reloads.
+- `zig build game-library` — the game as a dynamic library, which the editor loads and reloads.
 - `zig build asset-reg -- <command>` — edit the project's `assets/registry.json` through
   `asset_registry`:
 

@@ -98,7 +98,7 @@ by relative path.
   - The manifest goes in for *every* kind, because otherwise the ordinary `zig build run` workflow
     has nothing to load. This is the *only* place assets get built; a project's `build.zig` does not
     install an asset directory of its own, and shouldn't. Each *app* does get its own
-    `createArtifacts` call through `App.install` — a project's game, its export and its editor share
+    `createArtifacts` call through `App.install` — a project's game and its export share
     one registry, so identical graphs are configured — and that is harmless: a `WriteFile`
     directory's path is its content digest, so all resolve to the same cached directory and the
     copies run once. The cost is configure-time reading, below.

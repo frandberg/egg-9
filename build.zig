@@ -11,7 +11,7 @@ const editor_build = @import("editor/build.zig");
 
 /// An application built on the engine, and how it is installed.
 pub const App = @import("build/app/App.zig");
-/// A project — a game made with egg-9 — and everything built from it: the app, its export, its editor.
+/// A project — a game made with egg-9 — and everything built from it: the app, its export, the editor run on it.
 pub const project = @import("build/project/project.zig");
 /// The asset pipeline, as a project's `build.zig` sees it: the tools (`Tools.get`), the
 /// `asset-reg` command (`registryCommand`) and the generated asset names (`assetNames`). Artifacts

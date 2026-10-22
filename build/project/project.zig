@@ -169,7 +169,7 @@ pub fn add(b: *std.Build, options: Options) Added {
         }),
     });
     const library_install = b.addInstallArtifact(library, .{});
-    b.step("game-library", b.fmt("Build {s} as a library for its editor to load", .{description.name})).dependOn(&library_install.step);
+    b.step("game-library", b.fmt("Build {s} as a library for the editor to load", .{description.name})).dependOn(&library_install.step);
 
     // The editor, the same for every project, run on this one: its game and its library installed first,
     // where the editor reads them (`asset.Project.findInstalled`).

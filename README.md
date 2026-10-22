@@ -35,8 +35,8 @@ there is to learn here.
   own code without saving; build, run and export the project; and keep it open while you change the
   game's code — it reloads the game when it is rebuilt, and a game being played carries on where it
   was on its new code, unless its state's layout changed.
-- **Projects** — a generator for new ones; each builds its game, its editor, and a packaged app to
-  ship.
+- **Projects** — a generator for new ones; each builds its game, a packaged app to ship, and runs
+  the editor on itself.
 
 ## Requirements
 
@@ -55,7 +55,7 @@ cd egg-9
 zig build new-project -- ../my-game --name=MyGame
 cd ../my-game
 zig build run        # the game: an empty window
-zig build editor     # its editor
+zig build editor     # the editor, on this project
 ```
 
 Or from the editor: `zig build editor` in egg-9 opens on a welcome when no project has been opened
