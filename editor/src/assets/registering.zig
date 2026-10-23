@@ -14,7 +14,7 @@ const utils = @import("utils");
 const RegistryIndex = @import("RegistryIndex.zig");
 const Status = @import("../ui/Status.zig");
 
-const Scene = engine.scene.Scene;
+const SceneData = engine.scene.SceneData;
 
 /// Register the file at `source_path` — relative to the registry's directory — in the registry at
 /// `registry_path`, as an asset of what `metadata` says, named `name` (or after its file). Its handle,
@@ -54,7 +54,7 @@ pub fn createFile(
     source_buffer: []u8,
     kind: Kind,
     name: []const u8,
-    file: *const Scene,
+    file: *const SceneData,
 ) ?struct { handle: asset.Handle, source: []const u8, stem: []const u8 } {
     var stem_buffer: [64]u8 = undefined;
     const stem = makeFileStem(&stem_buffer, name);
@@ -80,7 +80,7 @@ pub fn createFile(
 
 /// `scene` written as a scene file at `source_path`, as `registry_index`'s registry names a source — a
 /// file that is already there is refused, never overwritten. Its directory is made if it is missing.
-pub fn writeNewScene(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, source_path: []const u8, scene: *const Scene) !void {
+pub fn writeNewScene(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, source_path: []const u8, scene: *const SceneData) !void {
     const path = try registry_index.sourcePath(allocator, source_path);
     defer allocator.free(path);
     if (std.Io.Dir.cwd().access(io, path, .{})) |_| return error.PathAlreadyExists else |_| {}

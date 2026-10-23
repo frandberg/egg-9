@@ -1,7 +1,7 @@
 //! **Authored** entities and how they are stored and saved: a uuid plus components, at most one of
 //! each type, keyed by uuid, in the JSON format a scene file holds. Generic over the component set and
 //! what the file holds one of beside them (`Store(Components, Settings)`); a scene's are
-//! `engine.scene`'s (`scene.Scene = Store(scene.Components, scene.Settings)`). The components every system consumes, `Transform` and `Tag`, are here.
+//! `engine.scene`'s (`scene.SceneData = Store(scene.Components, scene.Settings)`). The components every system consumes, `Transform` and `Tag`, are here.
 //!
 //! This is the authored side only, and it is **not a runtime ECS**. There are two kinds of entity,
 //! and this namespace knows only the first:
@@ -17,8 +17,8 @@
 //! built from a loaded scene" test in `store_test.zig` is the pattern.
 //!
 //! A scene reaches an app as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes:
-//! `engine.scene.loadAsset` is the one-call path, which also resolves prefab instances, and
-//! `Store.parse` the primitive under it.
+//! `engine.scene.load` is the one-call path, which also resolves prefab instances and runs the scene,
+//! and `Store.parse` the primitive under it.
 
 /// Where an entity is, which way it turns and how large it is, relative to its parent. See `Transform.zig`.
 pub const Transform = @import("Transform.zig");

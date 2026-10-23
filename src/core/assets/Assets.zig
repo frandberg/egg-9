@@ -18,6 +18,12 @@
 //! **Textures, atlases and fonts need a GPU.** Without one their loads fail with `error.NeedsGpu` and
 //! their accessors return `null`. Shaders, scenes, tilemaps and prefabs load without one.
 //!
+//! **Every kind is found and kept here, and decoded here when its types are below the engine.** A
+//! texture, an atlas, a font and a tilemap come back decoded; a scene and a prefab come back as their
+//! file's bytes, because what their fields are — the engine's components — is the engine's, which this
+//! service cannot name. The engine parses them (`engine.scene.load`), as a shader's code is the
+//! device's to compile.
+//!
 //! **What is loaded is replaced only by a reload**, which an app asks for by declaring
 //! `reload_assets` and sees through `revision`: a build changes an artifact, the runtime reads it
 //! again, and the revision moves. Otherwise a loaded asset never changes while it is loaded.
@@ -150,20 +156,19 @@ pub fn shaderCode(self: Assets, handle: ShaderHandle) ?Gpu.Pipeline.ShaderCode {
 
 /// Reads a scene file. Counted, like `loadTexture`, and works without a GPU — it touches none.
 ///
-/// Bytes only: parsing them into authored entities is `engine.scene.Scene.parse` (or
-/// `engine.scene.loadAsset`, which loads and parses), because the components a scene holds are the
-/// engine's, and `core` cannot see `engine`.
+/// Bytes only, because the components a scene holds are the engine's: `engine.scene.load` loads,
+/// parses and runs a scene, and `engine.scene.SceneData.parse` reads the bytes into its data alone.
 pub fn loadScene(self: Assets, handle: SceneHandle) !void {
     return self.vtab.loadScene(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
 /// A loaded scene file's bytes, or `null` if it isn't loaded. Never loads and never fails.
-/// Valid until the asset is unloaded; `Scene.parse` copies everything it needs, so an app can
+/// Valid until the asset is unloaded; `SceneData.parse` copies everything it needs, so an app can
 /// unload straight after parsing.
 ///
 /// Bytes rather than a reader: an accessor that may be called any number of times must not
 /// hand out a shared, stateful cursor. Wrap them in `std.Io.Reader.fixed`, or call
-/// `Scene.parse`.
+/// `SceneData.parse`.
 pub fn sceneBytes(self: Assets, handle: SceneHandle) ?[]const u8 {
     return self.vtab.sceneBytes(self.ctx, handle);
 }

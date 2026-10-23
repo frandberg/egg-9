@@ -1,51 +1,54 @@
-//! Loading a scene asset: what an app builds its live world from.
+//! Loading a scene asset: its file's bytes read into scene data, checked, every prefab instance made
+//! whole, and the scene built from it.
 
 const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
 const entities = @import("../entities/entities.zig");
-const scene = @import("scene.zig");
+const scene = @import("scenes.zig");
 
-const Scene = scene.Scene;
+const SceneData = scene.SceneData;
 const Prefabs = @import("Prefabs.zig");
 const prefab = @import("prefab.zig");
 const tags = @import("tags.zig");
 const hierarchy = @import("hierarchy.zig");
 const Hierarchy = hierarchy.Hierarchy;
+const Scene = @import("Scene.zig");
 
 const log = std.log.scoped(.engine);
 
-/// Load the scene `handle` and make each prefab instance in it whole (`resolveInstances`), loading
-/// each prefab it names once. What an app builds its live world from: entities as complete as if every
-/// component were written on each, still naming their prefab (`findInstances`), each instance with an
-/// entity under it for each of its prefab's entities below the root (`deriveInstanceEntity`), and
-/// the scene's override entries applied, not kept. Nothing is spawned — the scene is authored data, and
-/// what each entity becomes is the app's.
+/// The scene asset `handle`, loaded and running: its data read, checked and every prefab instance made
+/// whole, then built (`Scene.init`). Every file is unloaded on every path; what the scene draws stays
+/// loaded until `Scene.deinit`.
 ///
 /// A scene that cannot be placed fails here rather than in the app: an entity without a tag
-/// (`error.UntaggedEntity`, `findUntagged`) or without a transform (`error.UntransformedEntity`,
-/// `findUntransformed`), a parent naming nothing (`error.UnknownParent`) or a cycle of parents
-/// (`error.ParentCycle`), or an override entry with a tag, parent or prefab of its own
-/// (`checkOverrides`), or a starting camera that is no camera (`error.UnknownCamera`, `Settings.check`,
-/// once instances are made whole). Where each is placed is the app's to ask, of a `Hierarchy`. An override entry
-/// that names no entity of its instance is skipped with a warning.
+/// (`error.UntaggedEntity`) or a transform (`error.UntransformedEntity`), a parent naming nothing
+/// (`error.UnknownParent`) or a cycle of parents (`error.ParentCycle`), an override entry with a tag,
+/// parent or prefab of its own (`checkOverrides`), a starting camera that is no camera
+/// (`error.UnknownCamera`), a prefab that cannot be loaded or parsed, includes itself
+/// (`error.PrefabCycle`) or nests too deep (`error.PrefabTooDeep`), and the loader's and
+/// `SceneData.parse`'s own errors. Each is logged with what it is about — the field and entity, or the
+/// prefab and where in it. An override entry that names no entity of its instance is skipped with a
+/// warning.
+pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !Scene {
+    const data = try loadData(allocator, assets, handle);
+    return Scene.init(allocator, assets, data);
+}
+
+/// The scene asset `handle`'s data, each prefab instance in it made whole (`resolveInstances`), each
+/// prefab it names loaded once: entities as complete as if every component were written on each,
+/// still naming their prefab (`findInstances`), each instance with an entity under it for each of its
+/// prefab's entities below the root (`deriveInstanceEntity`), and the scene's override entries
+/// applied, not kept. Nothing is spawned: what the entities become is `Scene.init`'s.
 ///
-/// A prefab that cannot be loaded or parsed fails the load too (`parsePrefab`'s errors, or the
-/// loader's), as does one that includes itself (`error.PrefabCycle`) or nests too deep
-/// (`error.PrefabTooDeep`), as do the loader's and `Scene.parse`'s own errors, and `error.AssetNotLoaded` for bytes
-/// missing after the load.
-///
-/// A failure is logged with what it is about — the field and entity for a scene, the prefab and where
-/// in it for a prefab (`Prefabs`) — since a bare `error.MissingField` is useless in a real file. Every
-/// file is unloaded on every path: the scene keeps nothing pointing into them. An app that wants the
-/// bytes kept calls `Scene.parse` itself.
-pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !Scene {
+/// Every file is unloaded on every path: the data keeps nothing pointing into them.
+fn loadData(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !SceneData {
     try assets.loadScene(handle);
     defer assets.unload(.{ .scene = handle });
     const bytes = assets.sceneBytes(handle) orelse return error.AssetNotLoaded;
 
     var diagnostics: entities.Diagnostics = .{};
-    var authored = Scene.parse(allocator, bytes, &diagnostics) catch |err| {
+    var authored = SceneData.parse(allocator, bytes, &diagnostics) catch |err| {
         log.err("scene {f}: {t} {f}", .{ handle, err, diagnostics });
         return err;
     };
@@ -69,7 +72,7 @@ pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asse
     placed.deinit();
     var prefabs: Prefabs = .init(allocator, assets);
     defer prefabs.deinit();
-    var whole: Scene = .init(allocator);
+    var whole: SceneData = .init(allocator);
     errdefer whole.deinit();
     var resolution: prefab.Resolution = .{};
     defer resolution.deinit(allocator);

@@ -39,7 +39,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         const Self = @This();
 
         pub const GameApi = application.library.GameApi;
-        pub const Scene = engine.scene.Scene;
+        pub const SceneData = engine.scene.SceneData;
         /// What its host is handed, and lends the game from.
         pub const HostContext = application.Context(host);
 
@@ -108,7 +108,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             assets: engine.Assets,
             primary: ?*imgui.Viewport,
             format: engine.Gpu.Format.Color,
-            authored: *const Scene,
+            authored: *const SceneData,
             scene: ?engine.asset.SceneHandle,
             diagnostics: *engine.entities.Diagnostics,
         ) !void {
@@ -355,7 +355,7 @@ fn testHostContext(environ: *const std.process.Environ.Map) TestSession.HostCont
 const step_time: std.Io.Duration = .fromNanoseconds(16_666_667);
 
 test "paused, the game does not update; a step updates it exactly once" {
-    var authored = TestSession.Scene.init(std.testing.allocator);
+    var authored = TestSession.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
@@ -376,7 +376,7 @@ test "paused, the game does not update; a step updates it exactly once" {
 }
 
 test "a scene that cannot be saved does not play, and says where" {
-    var authored = TestSession.Scene.init(std.testing.allocator);
+    var authored = TestSession.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     var prng = std.Random.DefaultPrng.init(1);
     _ = try authored.create(prng.random(), .{ .tag = try .fromText("\xff") });
@@ -399,7 +399,7 @@ test "a game stepped at another rate than its host is refused" {
             return .none;
         }
     };
-    var authored = TestSession.Scene.init(std.testing.allocator);
+    var authored = TestSession.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
@@ -424,7 +424,7 @@ const Starting = struct {
 };
 
 test "a game starting on a scene starts on the one being edited, and is refused one the registry lacks" {
-    var authored = TestSession.Scene.init(std.testing.allocator);
+    var authored = TestSession.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
@@ -465,7 +465,7 @@ test "what a game leaves allocated is counted when it stops, and freed with its 
             return .none;
         }
     };
-    var authored = TestSession.Scene.init(std.testing.allocator);
+    var authored = TestSession.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
@@ -539,7 +539,7 @@ const SwapDrawing = struct {
 };
 
 test "a rebuilt game of the same layout plays on from where it was, reloaded once" {
-    var authored = TestSession.Scene.init(std.testing.allocator);
+    var authored = TestSession.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
@@ -559,7 +559,7 @@ test "a rebuilt game of the same layout plays on from where it was, reloaded onc
 }
 
 test "a rebuilt game whose state or declaration changed is refused, and plays on as it was" {
-    var authored = TestSession.Scene.init(std.testing.allocator);
+    var authored = TestSession.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();

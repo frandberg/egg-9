@@ -60,8 +60,8 @@ camera: cameras.SceneCamera,
 
 test "a shape of either kind, filled or outlined, is saved and read back as it was" {
     const std = @import("std");
-    const Scene = @import("scene.zig").Scene;
-    var authored: Scene = .init(std.testing.allocator);
+    const SceneData = @import("scenes.zig").SceneData;
+    var authored: SceneData = .init(std.testing.allocator);
     defer authored.deinit();
     const box = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000001");
     const ring = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000002");
@@ -79,9 +79,9 @@ test "a shape of either kind, filled or outlined, is saved and read back as it w
     var written: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer written.deinit();
     try authored.save(&written.writer, null);
-    var loaded = try Scene.parse(std.testing.allocator, written.written(), null);
+    var loaded = try SceneData.parse(std.testing.allocator, written.written(), null);
     defer loaded.deinit();
     for ([_]asset.EntityUuid{ box, ring }) |uuid| {
-        try std.testing.expect(entities.eql(Scene.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
+        try std.testing.expect(entities.eql(SceneData.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
     }
 }

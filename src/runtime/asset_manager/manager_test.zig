@@ -40,7 +40,7 @@ test "a scene asset is read on load, and resident until its last unload" {
     try testing.expectEqual(first, manager.sceneBytes(demo).?.ptr);
 
     // One unload gives back one reference; the other load still holds the bytes, and the last frees
-    // them. That what the loader hands back is what `Scene.parse` reads is the engine's half, in
+    // them. That what the loader hands back is what `SceneData.parse` reads is the engine's half, in
     // `tests/assets/asset_set.zig`.
     manager.unload(.{ .scene = demo });
     try testing.expectEqual(first, manager.sceneBytes(demo).?.ptr);

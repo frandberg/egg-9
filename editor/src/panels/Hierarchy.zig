@@ -17,7 +17,7 @@ const Commands = @import("../ui/Commands.zig");
 
 const ig = imgui.ig;
 const EntityUuid = engine.asset.EntityUuid;
-const Scene = engine.scene.Scene;
+const SceneData = engine.scene.SceneData;
 
 const Hierarchy = @This();
 
@@ -292,7 +292,7 @@ fn sortedChildren(allocator: std.mem.Allocator, document: *const Document, paren
         if (document.hierarchy.parent(uuid) == null) try list.append(allocator, uuid);
     }
     std.mem.sort(EntityUuid, list.items, &document.scene, struct {
-        fn lessThan(scene: *const Scene, a: EntityUuid, b: EntityUuid) bool {
+        fn lessThan(scene: *const SceneData, a: EntityUuid, b: EntityUuid) bool {
             const a_tag = if (scene.constGet(a, .tag)) |t| t.text() else "";
             const b_tag = if (scene.constGet(b, .tag)) |t| t.text() else "";
             return isNaturallyBefore(a_tag, b_tag, a.value < b.value);

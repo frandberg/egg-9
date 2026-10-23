@@ -5,7 +5,7 @@
 //! (`SourceAssets`).
 //!
 //! **Served, not handed.** A game is handed only the handle of the scene it starts on — the edited
-//! one's — and loads its scenes itself (`Scene.loadAsset`), as any asset; the editor decides what that
+//! one's — and loads its scenes itself (`engine.scene.load`), as any asset; the editor decides what that
 //! load sees, as it does for the maps it paints. So the scene it starts on plays with its edits, and
 //! one it goes on to plays as its file holds it.
 //!

@@ -14,23 +14,24 @@ pub const scene_bytes =
     \\]}
 ;
 
-/// A prefab of one entity, its root: a map drawn and collided, in the engine's components.
+/// A prefab of one entity, its root: a map collided and a light, in the engine's components — nothing a
+/// manager with no GPU cannot load.
 pub const prefab_bytes =
     \\{"format":"egg9.scene","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000002","components":{
-    \\    "tilemap":{"map":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d"},
-    \\    "tilemap_collider":{"map":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d"}}}
+    \\    "tilemap_collider":{"map":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d"},
+    \\    "light":{"intensity":2}}}
     \\]}
 ;
 
-/// A scene of two instances of that prefab: one taking everything from it, one overriding its map.
+/// A scene of two instances of that prefab: one taking everything from it, one overriding its light.
 pub const placed_bytes =
     \\{"format":"egg9.scene","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000011","components":{"tag":"first",
     \\    "prefab":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","transform":{"position":{"x":1,"y":0,"z":0}}}},
     \\  {"uuid":"00000000-0000-4000-8000-000000000012","components":{"tag":"second",
     \\    "prefab":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","transform":{"position":{"x":2,"y":0,"z":0}},
-    \\    "tilemap":{"map":"00000000-0000-4000-8000-0000000000b2"}}}
+    \\    "light":{"intensity":5}}}
     \\]}
 ;
 

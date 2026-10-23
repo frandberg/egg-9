@@ -11,7 +11,7 @@ const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
 const entities = @import("../entities/entities.zig");
-const scene = @import("scene.zig");
+const scene = @import("scenes.zig");
 
 const Prefab = @import("prefab.zig").Prefab;
 const PrefabHandle = asset.PrefabHandle;

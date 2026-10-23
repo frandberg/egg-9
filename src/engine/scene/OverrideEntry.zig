@@ -7,10 +7,10 @@
 const std = @import("std");
 const asset = @import("asset");
 const utils = @import("utils");
-const scene = @import("scene.zig");
+const scene = @import("scenes.zig");
 const prefab = @import("prefab.zig");
 
-const Scene = scene.Scene;
+const SceneData = scene.SceneData;
 const EntityUuid = asset.EntityUuid;
 const PrefabEntityUuid = asset.PrefabEntityUuid;
 
@@ -26,7 +26,7 @@ path: Path,
 pub const Path = utils.BoundedArray(PrefabEntityUuid, max_depth);
 
 /// Whether `uuid` is an override entry of `file`, not an entity of its own.
-pub fn isOverrideEntry(file: *const Scene, uuid: EntityUuid) bool {
+pub fn isOverrideEntry(file: *const SceneData, uuid: EntityUuid) bool {
     return file.has(uuid, .override_entry);
 }
 
@@ -34,12 +34,12 @@ pub fn isOverrideEntry(file: *const Scene, uuid: EntityUuid) bool {
 /// least one prefab entity long (`error.EmptyOverridePath`), and holds only components an override may
 /// replace (`scene.isOverridable`) — no tag, parent or prefab (`error.OverrideWithStructure`). Whether
 /// its instance and path name an entity is resolution's to find out (`Resolution.stale`).
-pub fn checkOverrides(file: *const Scene) !void {
+pub fn checkOverrides(file: *const SceneData) !void {
     var entries = file.constQuery(&.{.override_entry});
     while (entries.next()) |entry| {
         if (entry.override_entry.path.len == 0) return error.EmptyOverridePath;
         const whole = file.entity(entry.uuid).?;
-        inline for (comptime std.enums.values(Scene.Component)) |component| {
+        inline for (comptime std.enums.values(SceneData.Component)) |component| {
             if (comptime component == .override_entry or prefab.isOverridable(component)) continue;
             if (@field(whole, @tagName(component)) != null) return error.OverrideWithStructure;
         }

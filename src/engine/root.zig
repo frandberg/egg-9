@@ -102,9 +102,10 @@ pub const renderer2d = struct {
 /// generic over the component set, with the components every system consumes, `Transform` and `Tag`.
 /// The storage under `scene`.
 pub const entities = @import("entities/entities.zig");
-/// Scenes as an app uses them: `scene.Scene` holds the engine's components and nothing else, each
-/// entity found by its tag; loading one, resolving its prefab instances, and its hierarchy.
-pub const scene = @import("scene/scene.zig");
+/// Scenes as an app uses them: `scene.load` and the running `scene.Scene` it returns; `scene.SceneData`,
+/// what a scene is made from — the engine's components and nothing else, each entity found by its tag;
+/// prefab instances resolved, and the hierarchy.
+pub const scene = @import("scene/scenes.zig");
 /// 2D physics: colliders, a `World` of bodies, their contacts, dynamics and casts, and the components
 /// it consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
@@ -139,5 +140,5 @@ test {
     _ = @import("entities/entities.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics/physics.zig");
-    _ = @import("scene/scene.zig");
+    _ = @import("scene/scenes.zig");
 }

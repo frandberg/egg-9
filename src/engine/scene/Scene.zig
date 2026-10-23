@@ -1,7 +1,7 @@
-//! A scene staged: everything it draws and simulates, built once from it and kept — the common case
-//! of turning a loaded scene into a running world, which every app would otherwise write the same way.
-//! Opt-in, as `Renderer2D` is: an app that wants another shape builds its live world itself, from the
-//! same pieces.
+//! A scene running: its data and everything it draws and simulates, built once from it and kept — the
+//! common case of turning a scene asset into a live world, which every app would otherwise write the
+//! same way. An app has one from `scene.load`. Opt-in, as `Renderer2D` is: an app that wants another shape builds its live world itself
+//! from a scene's data (`SceneData`), with the same pieces.
 //!
 //! **What it builds**: for each entity that draws or collides, an `Actor` — its sprite's quad, its
 //! animation playing, its light, its body — whatever else it has; the scene's tiles, text and shapes,
@@ -12,13 +12,13 @@
 //! with `bounds` to keep it inside).
 //!
 //! A frame: the app's own logic, `update` (the physics stepped, what it moved carried to what is
-//! drawn, animations advanced), then `draw` and `Renderer2D.render` with `camera`.
+//! drawn, animations advanced), what the app draws itself, then `render`.
 
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 const asset = @import("asset");
-const scenes = @import("scene.zig");
+const scenes = @import("scenes.zig");
 const Hierarchy = @import("hierarchy.zig").Hierarchy;
 const AssetSet = @import("../assets/AssetSet.zig");
 const Renderer2D = @import("../renderer2d/Renderer2D.zig");
@@ -28,18 +28,19 @@ const texts = @import("../renderer2d/text/texts.zig");
 const shapes = @import("../renderer2d/shape/shapes.zig");
 const background = @import("../renderer2d/background.zig");
 const physics = @import("../physics/physics.zig");
+const rendering = core.rendering;
 const cameras = @import("../camera/camera.zig");
 const measureDrawnBounds = @import("bounds.zig").measureDrawnBounds;
 
 const EntityUuid = asset.EntityUuid;
 const Quad = Renderer2D.Quad;
 
-const Stage = @This();
+const Scene = @This();
 
-/// The physics world a stage simulates: its bodies' users are the entities they are.
+/// The physics world a scene simulates: its bodies' users are the entities they are.
 pub const Physics = physics.World(EntityUuid);
 
-/// One entity of the scene on the stage: what it draws and how it moves now.
+/// One entity of the scene, live: what it draws and how it moves now.
 pub const Actor = struct {
     /// Where it is in the world, kept with what moves it.
     position: math.Vec2f,
@@ -60,9 +61,9 @@ pub const Animated = struct {
 };
 
 allocator: std.mem.Allocator,
-/// The scene staged, every prefab instance made whole: what the app queries by tag or by prefab.
-scene: scenes.Scene,
-/// Where each entity of `scene` was placed when staged, and which is whose.
+/// The scene's data, every prefab instance made whole: what the app queries by tag or by prefab.
+data: scenes.SceneData,
+/// Where each entity of `data` was placed when the scene was built, and which is whose.
 placed: Hierarchy,
 /// Everything the scene's drawing loaded, given back by `deinit`.
 owned: AssetSet,
@@ -81,23 +82,17 @@ camera_entity: ?EntityUuid,
 /// The box around everything the scene draws: what a camera keeping to the level keeps inside.
 bounds: math.AABB2f,
 
-/// The scene asset `handle`, loaded (`loadAsset`) and staged.
-pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !Stage {
-    const loaded = try scenes.loadAsset(allocator, assets, handle);
-    return init(allocator, assets, loaded);
-}
-
-/// `staged`, a scene whose instances are whole, staged: it is the stage's from here, freed by
+/// `data`, a scene's data whose instances are whole, running: it is the scene's from here, freed by
 /// `deinit` — and on a failure. What it draws loads through `assets`; a sprite, tilemap, text or
-/// backdrop that cannot fails the staging with its error, as `sprite.resolve` and the others do.
-pub fn init(allocator: std.mem.Allocator, assets: core.Assets, staged: scenes.Scene) !Stage {
-    var owned_scene = staged;
-    errdefer owned_scene.deinit();
-    var placed = try Hierarchy.build(allocator, &owned_scene, .fail);
+/// backdrop that cannot fails it with its error, as `sprite.resolve` and the others do.
+pub fn init(allocator: std.mem.Allocator, assets: core.Assets, data: scenes.SceneData) !Scene {
+    var owned_data = data;
+    errdefer owned_data.deinit();
+    var placed = try Hierarchy.build(allocator, &owned_data, .fail);
     errdefer placed.deinit();
-    var self: Stage = .{
+    var self: Scene = .{
         .allocator = allocator,
-        .scene = owned_scene,
+        .data = owned_data,
         .placed = placed,
         .owned = .init(allocator, assets),
         .world = .init(allocator),
@@ -110,24 +105,24 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, staged: scenes.Sc
         self.releaseBuilt();
         self.owned.deinit();
     }
-    self.world.gravity = owned_scene.settings.gravity;
+    self.world.gravity = owned_data.settings.gravity;
     try self.build();
-    self.bounds = measureDrawnBounds(&self.scene, &self.placed, &self.owned);
+    self.bounds = measureDrawnBounds(&self.data, &self.placed, &self.owned);
     const default_camera: cameras.SceneCamera = .{};
     self.camera = default_camera.placeAt(.fromTransform2D(.identity));
-    if (owned_scene.settings.camera) |entity| self.use(entity);
+    if (owned_data.settings.camera) |entity| self.use(entity);
     return self;
 }
 
-pub fn deinit(self: *Stage) void {
+pub fn deinit(self: *Scene) void {
     self.world.deinit();
     self.releaseBuilt();
     self.owned.deinit();
     self.placed.deinit();
-    self.scene.deinit();
+    self.data.deinit();
 }
 
-fn releaseBuilt(self: *Stage) void {
+fn releaseBuilt(self: *Scene) void {
     for (self.map_bodies.values()) |handles| self.allocator.free(handles);
     self.map_bodies.deinit(self.allocator);
     self.actors.deinit(self.allocator);
@@ -135,12 +130,12 @@ fn releaseBuilt(self: *Stage) void {
     self.backdrops.deinit(self.allocator);
 }
 
-/// Every entity's actor and every fixed quad, in uuid order: a body added in that order, so a stage of
-/// one scene is the same world every time.
-fn build(self: *Stage) !void {
+/// Every entity's actor and every fixed quad, in uuid order: a body added in that order, so a scene
+/// built twice is the same world both times.
+fn build(self: *Scene) !void {
     const allocator = self.allocator;
-    for (self.scene.uuids()) |uuid| {
-        const entity = self.scene.entity(uuid).?;
+    for (self.data.uuids()) |uuid| {
+        const entity = self.data.entity(uuid).?;
         if (entity.transform == null) continue;
         const world = self.placed.world(uuid);
         var actor: Actor = .{ .position = world.xy() };
@@ -184,7 +179,7 @@ fn build(self: *Stage) !void {
         }
     }
     // After every body, as a world built body by body adds them: the maps' merged cells.
-    var colliders = self.scene.constQuery(&.{ .transform, .tilemap_collider });
+    var colliders = self.data.constQuery(&.{ .transform, .tilemap_collider });
     while (colliders.next()) |entity| {
         const collider = entity.tilemap_collider.*;
         const map = try self.owned.loadTilemap(collider.map);
@@ -192,15 +187,15 @@ fn build(self: *Stage) !void {
         errdefer allocator.free(handles);
         try self.map_bodies.put(allocator, entity.uuid, handles);
     }
-    for (self.scene.settings.backdrops.constSlice()) |backdrop| {
+    for (self.data.settings.backdrops.constSlice()) |backdrop| {
         try self.backdrops.append(allocator, try background.resolve(&self.owned, backdrop.texture, backdrop.placement));
     }
 }
 
 /// The view switched to the camera `entity` is — an entity of the scene with a `camera`, which the
 /// view then moves with. Nothing happens for one without.
-pub fn use(self: *Stage, entity: EntityUuid) void {
-    const camera = self.scene.constGet(entity, .camera) orelse return;
+pub fn use(self: *Scene, entity: EntityUuid) void {
+    const camera = self.data.constGet(entity, .camera) orelse return;
     const actor = self.actors.get(entity) orelse return;
     var world = self.placed.world(entity);
     world.position.x = actor.position.x;
@@ -212,7 +207,7 @@ pub fn use(self: *Stage, entity: EntityUuid) void {
 /// One step: the physics stepped by `dt`, each body it moves carrying its entity's sprite, animation
 /// and light — and its descendants', and the camera if it is one of them — then every animation
 /// advanced and its frame drawn. The step's contacts, valid until the next `update`.
-pub fn update(self: *Stage, dt: f32) ![]const Physics.Contact {
+pub fn update(self: *Scene, dt: f32) ![]const Physics.Contact {
     const contacts = try self.world.step(dt);
     for (self.actors.keys(), self.actors.values()) |uuid, actor| {
         const body = self.world.get(actor.body orelse continue) orelse continue;
@@ -237,7 +232,7 @@ pub fn update(self: *Stage, dt: f32) ![]const Physics.Contact {
 }
 
 /// `uuid`'s actor, and the camera if it is that entity, moved by `by`.
-fn shift(self: *Stage, uuid: EntityUuid, by: math.Vec2f) void {
+fn shift(self: *Scene, uuid: EntityUuid, by: math.Vec2f) void {
     const actor = self.actors.getPtr(uuid) orelse return;
     actor.position.x += by.x;
     actor.position.y += by.y;
@@ -261,12 +256,19 @@ fn shift(self: *Stage, uuid: EntityUuid, by: math.Vec2f) void {
     };
 }
 
-/// Everything the stage draws handed to `renderer`, and the scene's environment and clear colour set
-/// on it: the backdrops, what never moves, and every actor's quad and light. Then the app's own, and
-/// `renderer.render` with `camera`.
-pub fn draw(self: *const Stage, renderer: *Renderer2D) !void {
-    renderer.environment = self.scene.settings.environment;
-    renderer.clear_color = self.scene.settings.clear_color;
+/// The scene drawn and rendered to `target` through `camera` (`draw`, then `Renderer2D.render`), with
+/// whatever the app drew into `renderer` this frame: the last scene call of the frame.
+pub fn render(self: *const Scene, frame: rendering.Frame, renderer: *Renderer2D, target: rendering.RenderTarget) !void {
+    try self.draw(renderer);
+    try renderer.render(frame, self.camera, target);
+}
+
+/// Everything the scene draws handed to `renderer`, and its environment and clear colour set on it:
+/// the backdrops, what never moves, and every actor's quad and light. The step under `render`, for an
+/// app composing a frame itself — two scenes in one frame, or a camera of its own.
+pub fn draw(self: *const Scene, renderer: *Renderer2D) !void {
+    renderer.environment = self.data.settings.environment;
+    renderer.clear_color = self.data.settings.clear_color;
     for (self.backdrops.items) |layer| try renderer.drawBackground(layer);
     for (self.fixed.items) |quad| try renderer.draw(quad);
     for (self.actors.values()) |actor| {
@@ -275,33 +277,33 @@ pub fn draw(self: *const Stage, renderer: *Renderer2D) !void {
     }
 }
 
-/// The actor `uuid` is on the stage, to change what it draws — its quad, its animation's placement —
+/// The actor `uuid` is, to change what it draws — its quad, its animation's placement —
 /// or `null` for an entity that neither draws nor collides, or was removed.
-pub fn find(self: *Stage, uuid: EntityUuid) ?*Actor {
+pub fn find(self: *Scene, uuid: EntityUuid) ?*Actor {
     return self.actors.getPtr(uuid);
 }
 
 /// `uuid`'s sprite playing `animation` — an index in its atlas, as an `<atlas>_animations` constant
 /// names it — from its start unless it already plays it; started on a sprite that played none.
 /// Nothing for an entity with no sprite.
-pub fn play(self: *Stage, uuid: EntityUuid, animation: u32) void {
+pub fn play(self: *Scene, uuid: EntityUuid, animation: u32) void {
     const actor = self.actors.getPtr(uuid) orelse return;
     if (actor.animation) |*animated| return animated.playback.play(animation);
-    const sprite = self.scene.constGet(uuid, .sprite) orelse return;
+    const sprite = self.data.constGet(uuid, .sprite) orelse return;
     var placement = sprite.placeAt(self.placed.world(uuid));
     placement.position.x = actor.position.x;
     placement.position.y = actor.position.y;
     actor.animation = .{ .playback = .{ .animation = animation }, .atlas = sprite.ref.atlas, .placement = placement };
 }
 
-/// `uuid` off the stage, and everything placed under it: their sprites, lights and bodies. The scene
-/// is unchanged.
-pub fn remove(self: *Stage, uuid: EntityUuid) void {
+/// `uuid` taken out of the live world, and everything placed under it: their sprites, lights and
+/// bodies. The data is unchanged.
+pub fn remove(self: *Scene, uuid: EntityUuid) void {
     for (self.placed.descendants(uuid)) |below| self.removeOne(below);
     self.removeOne(uuid);
 }
 
-fn removeOne(self: *Stage, uuid: EntityUuid) void {
+fn removeOne(self: *Scene, uuid: EntityUuid) void {
     // Ordered, so what is drawn stays in uuid order: the order equal-depth quads tie by.
     if (self.actors.fetchOrderedRemove(uuid)) |removed| {
         if (removed.value.body) |body| self.world.remove(body);
@@ -321,10 +323,10 @@ fn at(x: f32, y: f32) @import("../entities/entities.zig").Transform {
 }
 
 /// A crate that falls, a light placed under it, a lamp that is only a light, and two cameras, the
-/// second under the crate — nothing a test without a device cannot stage: no sprite, map, text or
+/// second under the crate — nothing a test without a device cannot build: no sprite, map, text or
 /// backdrop, so nothing is loaded.
-fn stageTestScene() !Stage {
-    var authored = scenes.Scene.init(std.testing.allocator);
+fn initTestScene() !Scene {
+    var authored = scenes.SceneData.init(std.testing.allocator);
     errdefer authored.deinit();
     try authored.put(testUuid(1), .{ .tag = try .fromText("crate"), .transform = at(0, 5), .body = .{ .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.5, .y = 0.5 } } } }, .kind = .dynamic } });
     try authored.put(testUuid(2), .{ .tag = try .fromText("glow"), .parent = testUuid(1), .transform = at(0, 1), .light = .{} });
@@ -337,33 +339,33 @@ fn stageTestScene() !Stage {
     return init(std.testing.allocator, .{ .ctx = &context, .vtab = undefined }, authored);
 }
 
-test "a light, a body and a camera are staged on entities with no sprite, the view the settings' camera" {
-    var stage = try stageTestScene();
-    defer stage.deinit();
-    try std.testing.expect(stage.find(testUuid(3)).?.light != null);
-    try std.testing.expect(stage.find(testUuid(1)).?.body != null);
-    try std.testing.expectEqual(@as(f32, 2), stage.camera.transform().translation.x);
-    try std.testing.expectEqual(@as(f32, 48), stage.camera.projection.fixed_scale);
-    try std.testing.expectEqual(@as(f32, -10), stage.world.gravity.y);
+test "a light, a body and a camera are live on entities with no sprite, the view the settings' camera" {
+    var scene = try initTestScene();
+    defer scene.deinit();
+    try std.testing.expect(scene.find(testUuid(3)).?.light != null);
+    try std.testing.expect(scene.find(testUuid(1)).?.body != null);
+    try std.testing.expectEqual(@as(f32, 2), scene.camera.transform().translation.x);
+    try std.testing.expectEqual(@as(f32, 48), scene.camera.projection.fixed_scale);
+    try std.testing.expectEqual(@as(f32, -10), scene.world.gravity.y);
 }
 
 test "a body the physics moves carries what is under it, a camera too, and is removed with it" {
-    var stage = try stageTestScene();
-    defer stage.deinit();
-    stage.use(testUuid(5));
-    const glow_before = stage.find(testUuid(2)).?.light.?.position;
-    _ = try stage.update(0.1);
-    const crate = stage.find(testUuid(1)).?;
+    var scene = try initTestScene();
+    defer scene.deinit();
+    scene.use(testUuid(5));
+    const glow_before = scene.find(testUuid(2)).?.light.?.position;
+    _ = try scene.update(0.1);
+    const crate = scene.find(testUuid(1)).?;
     const fell = 5 - crate.position.y;
     try std.testing.expect(fell > 0);
     // The glow, a light with no body of its own, moved as its crate did.
-    try std.testing.expectApproxEqAbs(glow_before.y - fell, stage.find(testUuid(2)).?.light.?.position.y, 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, 5) - fell, stage.camera.transform().translation.y, 1e-5);
+    try std.testing.expectApproxEqAbs(glow_before.y - fell, scene.find(testUuid(2)).?.light.?.position.y, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 5) - fell, scene.camera.transform().translation.y, 1e-5);
     // The lamp, under nothing, stayed.
-    try std.testing.expectEqual(@as(f32, 0), stage.find(testUuid(3)).?.light.?.position.y);
+    try std.testing.expectEqual(@as(f32, 0), scene.find(testUuid(3)).?.light.?.position.y);
 
-    stage.remove(testUuid(1));
-    try std.testing.expectEqual(@as(?*Actor, null), stage.find(testUuid(1)));
-    try std.testing.expectEqual(@as(?*Actor, null), stage.find(testUuid(2)));
-    try std.testing.expectEqual(@as(u32, 0), stage.world.count());
+    scene.remove(testUuid(1));
+    try std.testing.expectEqual(@as(?*Actor, null), scene.find(testUuid(1)));
+    try std.testing.expectEqual(@as(?*Actor, null), scene.find(testUuid(2)));
+    try std.testing.expectEqual(@as(u32, 0), scene.world.count());
 }

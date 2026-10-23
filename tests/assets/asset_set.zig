@@ -41,7 +41,7 @@ test "what the manager hands back is what Store.parse reads, and the store outli
     try testing.expectEqual(@as(u8, 7), level.all(.health).values[0].hp);
 }
 
-test "a scene loads with each prefab instance made whole, its own components kept, and every file unloaded" {
+test "a scene loads with each prefab instance made whole, its own components kept, and every file but what it uses unloaded" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
@@ -51,21 +51,29 @@ test "a scene loads with each prefab instance made whole, its own components kep
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var level = try engine.scene.loadAsset(testing.allocator, manager.assets(), fixtures.placed);
-    defer level.deinit();
+    var scene = try engine.scene.load(testing.allocator, manager.assets(), fixtures.placed);
+    defer scene.deinit();
+    const level = &scene.data;
 
-    const plain = level.entity(try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000011")).?;
-    const overriding = level.entity(try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000012")).?;
+    const first = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000011");
+    const second = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000012");
+    const plain = level.entity(first).?;
+    const overriding = level.entity(second).?;
     // Everything the prefab has, on the one that overrides nothing.
-    try testing.expect(plain.tilemap.?.map.eql(ground));
+    try testing.expectEqual(@as(f32, 2), plain.light.?.intensity);
     try testing.expect(plain.tilemap_collider.?.map.eql(ground));
-    // Its own map kept on the other, the collider still the prefab's.
-    try testing.expect(overriding.tilemap.?.map.eql(try asset.TilemapHandle.parse("00000000-0000-4000-8000-0000000000b2")));
+    // Its own light kept on the other, the collider still the prefab's.
+    try testing.expectEqual(@as(f32, 5), overriding.light.?.intensity);
     try testing.expect(overriding.tilemap_collider.?.map.eql(ground));
-    // Both still say what they are instances of, and nothing stays loaded.
+    // Both still say what they are instances of.
     try testing.expect(plain.prefab.?.eql(fixtures.coin));
+    // Live as authored: each casts its own light, and the map's cells collide once per instance.
+    try testing.expectEqual(@as(f32, 5), scene.find(second).?.light.?.intensity);
+    try testing.expectEqual(@as(usize, 2), scene.map_bodies.count());
+    // The files are gone; the map the colliders were built from is the scene's until it goes.
     try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
     try testing.expectEqual(null, manager.prefabBytes(fixtures.coin));
+    try testing.expect(manager.tilemap(ground) != null);
 }
 
 test "a scene loads with a nested prefab's entities under its instance, each file's override applied, and every file unloaded" {
@@ -77,14 +85,15 @@ test "a scene loads with a nested prefab's entities under its instance, each fil
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var level = try engine.scene.loadAsset(testing.allocator, manager.assets(), fixtures.lamps);
-    defer level.deinit();
+    var scene = try engine.scene.load(testing.allocator, manager.assets(), fixtures.lamps);
+    defer scene.deinit();
+    const level = &scene.data;
     // The lamp, its torch and the torch's flame; the scene's override entry is not an entity.
     try testing.expectEqual(@as(usize, 3), level.count());
     const lamp = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000021");
     // Found as a game finds them, through each instance and the prefab entity, checked.
-    const torch = try engine.scene.findInstanceEntity(&level, lamp, .{ .prefab = fixtures.lamp, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000e1") });
-    const flame = try engine.scene.findInstanceEntity(&level, torch, .{ .prefab = fixtures.torch, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000f1") });
+    const torch = try engine.scene.findInstanceEntity(level, lamp, .{ .prefab = fixtures.lamp, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000e1") });
+    const flame = try engine.scene.findInstanceEntity(level, torch, .{ .prefab = fixtures.torch, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000f1") });
     try testing.expect(level.get(torch, .parent).?.eql(lamp));
     try testing.expect(level.get(torch, .prefab).?.eql(fixtures.torch));
     try testing.expect(level.has(torch, .shape));
@@ -181,7 +190,7 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
     var set: engine.AssetSet = .init(testing.allocator, manager.assets());
     defer set.deinit();
 
-    var level: engine.scene.Scene = .init(testing.allocator);
+    var level: engine.scene.SceneData = .init(testing.allocator);
     defer level.deinit();
     {
         var placed = try engine.scene.Hierarchy.build(testing.allocator, &level, .fail);

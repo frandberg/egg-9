@@ -10,7 +10,7 @@ const std = @import("std");
 const math = @import("math");
 const utils = @import("utils");
 const asset = @import("asset");
-const scene = @import("scene.zig");
+const scene = @import("scenes.zig");
 const Environment = @import("../renderer2d/light/Environment.zig");
 const background = @import("../renderer2d/background.zig");
 
@@ -31,14 +31,14 @@ gravity: math.Vec2f = .{ .x = 0, .y = -9.8 },
 camera: ?asset.EntityUuid = null,
 
 /// The rules settings keep against their scene: the starting camera names an entity of it with a
-/// `camera` component (`error.UnknownCamera`). What a load checks (`loadAsset`), and a tool before
+/// `camera` component (`error.UnknownCamera`). What a load checks (`scene.load`), and a tool before
 /// saving.
-pub fn check(self: Settings, of: *const scene.Scene) !void {
+pub fn check(self: Settings, of: *const scene.SceneData) !void {
     if (self.camera) |uuid| if (!of.has(uuid, .camera)) return error.UnknownCamera;
 }
 
 test "a starting camera names an entity with a camera, or nothing" {
-    var authored = scene.Scene.init(std.testing.allocator);
+    var authored = scene.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     const view: asset.EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000001);
     const other: asset.EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000002);
@@ -50,7 +50,7 @@ test "a starting camera names an entity with a camera, or nothing" {
     try std.testing.expectError(error.UnknownCamera, (Settings{ .camera = .fromInt(0x00000000_0000_4000_8000_000000000009) }).check(&authored));
 }
 
-fn saveScene(authored: *const scene.Scene) ![]u8 {
+fn saveScene(authored: *const scene.SceneData) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     errdefer out.deinit();
     try authored.save(&out.writer, null);
@@ -58,7 +58,7 @@ fn saveScene(authored: *const scene.Scene) ![]u8 {
 }
 
 test "a scene's settings are written before its entities, read back as they were, and to the same bytes" {
-    var authored = scene.Scene.init(std.testing.allocator);
+    var authored = scene.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     const view: asset.EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000001);
     try authored.put(view, .{ .camera = .{ .projection = .{ .fixed_scale = 48 } } });
@@ -73,7 +73,7 @@ test "a scene's settings are written before its entities, read back as they were
     defer std.testing.allocator.free(bytes);
     try std.testing.expect(std.mem.indexOf(u8, bytes, "\"settings\"").? < std.mem.indexOf(u8, bytes, "\"entities\"").?);
 
-    var read = try scene.Scene.parse(std.testing.allocator, bytes, null);
+    var read = try scene.SceneData.parse(std.testing.allocator, bytes, null);
     defer read.deinit();
     try std.testing.expectEqual(@as(f32, 2), read.settings.environment.exposure);
     try std.testing.expectEqual(@as(f32, -30), read.settings.gravity.y);
@@ -85,13 +85,13 @@ test "a scene's settings are written before its entities, read back as they were
 }
 
 test "a scene that sets nothing writes no settings, and reads every default" {
-    var authored = scene.Scene.init(std.testing.allocator);
+    var authored = scene.SceneData.init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("origin") });
     const bytes = try saveScene(&authored);
     defer std.testing.allocator.free(bytes);
     try std.testing.expect(std.mem.indexOf(u8, bytes, "settings") == null);
-    var read = try scene.Scene.parse(std.testing.allocator, bytes, null);
+    var read = try scene.SceneData.parse(std.testing.allocator, bytes, null);
     defer read.deinit();
     try std.testing.expectEqual(@as(?asset.EntityUuid, null), read.settings.camera);
     try std.testing.expectEqual(@as(f32, -9.8), read.settings.gravity.y);

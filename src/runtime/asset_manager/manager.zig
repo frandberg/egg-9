@@ -72,7 +72,7 @@ const Loaded = union(asset.Kind) {
     shader: Gpu.Pipeline.ShaderCode,
     atlas: LoadedAtlas,
     /// The scene file as authored, owned by the manager's allocator. Kept resident until `unload`
-    /// like shader code: `Scene.parse` copies everything out, so an app done with the bytes unloads
+    /// like shader code: `SceneData.parse` copies everything out, so an app done with the bytes unloads
     /// them, and one that wants to parse them again keeps them.
     scene: []const u8,
     tilemap: LoadedTilemap,
@@ -558,7 +558,7 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Reads a scene file's bytes. Counted, like `loadTexture`, and works without a GPU. Parsing them is the
-        /// engine's job (`engine.scene.Scene.parse`), since the components a scene holds are the
+        /// engine's job (`engine.scene.SceneData.parse`), since the components a scene holds are the
         /// engine's — and `core`, and so this loader, cannot see it.
         pub fn loadScene(self: *Self, handle: asset.SceneHandle) !void {
             try self.loadCounted(.{ .scene = handle });

@@ -10,10 +10,10 @@
 //!
 //! **Stacked as a game stacks them.** Which of two things at one depth is on top is the renderer's key
 //! (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below a sprite), then submission
-//! order, and each kind is walked in scene order — uuid order, which every `Scene` is kept in, as a
+//! order, and each kind is walked in scene order — uuid order, which every `SceneData` is kept in, as a
 //! game walking its scene does.
 //!
-//! Over the engine's scene (`engine.scene.Scene`): `Sprite`, `Tilemap`, `Text` and `Shape` are drawn,
+//! Over the engine's scene (`engine.scene.SceneData`): `Sprite`, `Tilemap`, `Text` and `Shape` are drawn,
 //! `Light`s cast, `BodyDesc` and `TilemapCollider` outlined and collided, each placed where its hierarchy puts
 //! it in the world (`Drawn`). Assets come from an `AssetSet` the caller passes in on each call.
 
@@ -38,14 +38,14 @@ const TilemapCollider = physics.tilemap.TilemapCollider;
 const Text = texts.Text;
 const PointLight = Renderer2D.PointLight;
 
-const Scene = engine.scene.Scene;
+const SceneData = engine.scene.SceneData;
 const Hierarchy = engine.scene.Hierarchy;
 const WorldTransform = entities.WorldTransform;
-const TileQuery = Scene.ConstQuery(&.{ .transform, .tilemap });
-const SpriteQuery = Scene.ConstQuery(&.{ .transform, .sprite });
-const TextQuery = Scene.ConstQuery(&.{ .transform, .text });
-const ShapeQuery = Scene.ConstQuery(&.{ .transform, .shape });
-const LightQuery = Scene.ConstQuery(&.{ .transform, .light });
+const TileQuery = SceneData.ConstQuery(&.{ .transform, .tilemap });
+const SpriteQuery = SceneData.ConstQuery(&.{ .transform, .sprite });
+const TextQuery = SceneData.ConstQuery(&.{ .transform, .text });
+const ShapeQuery = SceneData.ConstQuery(&.{ .transform, .shape });
+const LightQuery = SceneData.ConstQuery(&.{ .transform, .light });
 
 const SceneDrawing = @This();
 
@@ -114,7 +114,7 @@ pub const Refused = struct {
 /// A scene as drawn: its entities, each where its hierarchy places it in the world — the scene as
 /// the game will load it (`Document.resolved`) and that scene's `Document.hierarchy`.
 pub const Drawn = struct {
-    scene: *const Scene,
+    scene: *const SceneData,
     hierarchy: *const Hierarchy,
 };
 
@@ -269,7 +269,7 @@ pub fn resolveSprite(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
 }
 
 /// `failure`, kept as `entity`'s sprite's answer until its components change.
-fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene.Entity, failure: anyerror) anyerror {
+fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: SceneData.Entity, failure: anyerror) anyerror {
     self.refused.put(self.allocator, uuid, .{ .sprite = entity.sprite.?, .animation = entity.animation, .failure = failure }) catch return error.OutOfMemory;
     return failure;
 }
@@ -509,7 +509,7 @@ test "a sprite is picked over a tilemap at its depth, whichever is walked later"
 }
 
 test "each kind is walked in uuid order" {
-    var authored = Scene.init(std.testing.allocator);
+    var authored = SceneData.init(std.testing.allocator);
     defer authored.deinit();
     const transform: entities.Transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } };
     const drawn: Sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = .{} } };
@@ -564,7 +564,7 @@ test "a shape is picked and bounded by its rectangle, where its parent puts it, 
     const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {});
     var owned = AssetSet.init(std.testing.allocator, .{ .ctx = undefined, .vtab = &vtab });
     defer owned.deinit();
-    var authored = Scene.init(std.testing.allocator);
+    var authored = SceneData.init(std.testing.allocator);
     defer authored.deinit();
     // A circle of radius 1 at (3, 0), by a parent scaled 2 there: radius 2, its square 4 across.
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 } } });
@@ -592,7 +592,7 @@ test "a shape is picked and bounded by its rectangle, where its parent puts it, 
 }
 
 test "a light is picked by its handle where it is in the world, over what is drawn, and the nearest of two" {
-    var authored = Scene.init(std.testing.allocator);
+    var authored = SceneData.init(std.testing.allocator);
     defer authored.deinit();
     // The nearer first in walk order, so the later one would win a tie.
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0.1, .y = 0, .z = 0.2 } }, .light = .{} });
@@ -612,7 +612,7 @@ test "a light is picked by its handle where it is in the world, over what is dra
 }
 
 test "a text's cache goes when its entity or component does, and only then" {
-    var authored = Scene.init(std.testing.allocator);
+    var authored = SceneData.init(std.testing.allocator);
     defer authored.deinit();
     const written: Text = .{ .font = .fromInt(0x00000000_0000_4000_8000_0000000000a3), .string = try .fromText("sign") };
     const transform: entities.Transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
@@ -653,7 +653,7 @@ test "a sprite that cannot be resolved is asked again only once it changes or th
     var missing: Missing = .{};
     var owned = AssetSet.init(std.testing.allocator, .{ .ctx = &missing, .vtab = &vtab });
     defer owned.deinit();
-    var authored = Scene.init(std.testing.allocator);
+    var authored = SceneData.init(std.testing.allocator);
     defer authored.deinit();
     const sprite: Sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("crate") } };
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .sprite = sprite });
@@ -678,7 +678,7 @@ test "a sprite that cannot be resolved is asked again only once it changes or th
 }
 
 test "a tilemap's cache goes when its entity or component does, and only then" {
-    var authored = Scene.init(std.testing.allocator);
+    var authored = SceneData.init(std.testing.allocator);
     defer authored.deinit();
     const map: Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a2) };
     const collider: TilemapCollider = .{ .map = map.map };
