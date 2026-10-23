@@ -120,6 +120,9 @@ any app may import it.
     splits with its brightest channel at 1; the intensity being edited is kept in ImGui's state
     storage while the colour is the one it made, or a darker pick reads back as less intensity and
     a drag in the square collapses it.
+  - **A list (`BoundedArray`) is its items, each removable, and an Add below its capacity** — the
+    element's `makeDefault` — so a list a component gains, an animator's states or transitions, needs
+    no UI written for it.
   - **Collision layers are hex, by their type, `physics.Layers`** — wherever one is, in the body
     panel or by reflection in any component.
   - **An override can draw some of a value's fields and hand the rest back** (`editOtherFields`,

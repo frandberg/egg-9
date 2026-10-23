@@ -655,10 +655,15 @@ middle button still pans. Painting is inside the map: it does not grow.
 - **Animated sprites play in the edit view**, on the view's own clock (`SceneDrawing.clock`, advanced
   each frame): a sprite with an `animation` is drawn as it shows at that time
   (`SceneDrawing.resolveSprite`: a `Playback` started by `renderer2d.sprite.lookupAnimation` and
-  advanced by the clock), so a scene being edited moves as it will in play. No live state is kept: the
-  time is all a frame needs. The inspector's `animation` panel picks a frame tag of the entity's sprite
-  atlas — `Widgets.sprite_atlas`, the drawn sprite's, so an instance's is its prefab's — and previews it
-  playing at its speed.
+  advanced by the clock), so a scene being edited moves as it will in play — its animator's first
+  state, since nothing sets its parameters while editing. No live state is kept: the time is all a
+  frame needs.
+  - **The animator is edited in the inspector** (`panels/widgets.zig`): its states, parameters and
+    transitions by reflection, each list's items added and removed there (`src/imgui/CLAUDE.md`); a
+    state's animation picked among the frame tags of the entity's sprite atlas —
+    `Widgets.sprite_atlas`, the drawn sprite's, so an instance's is its prefab's — a transition's states
+    among the animator's own ("Any" for none), and a condition's parameter among its parameters. A
+    preview plays its first state at its speed.
 - **The edit view shows the scene's settings as the game does**: its clear colour and backdrops behind
   it (`background.resolve`, as a running `scene.Scene` resolves them; a texture not built yet draws
   nothing until it is), and **each camera entity's view as a frame** — what it shows at the viewport's size, which is
@@ -682,6 +687,14 @@ middle button still pans. Painting is inside the map: it does not grow.
 - **Shapes are drawn as the game draws them** (`renderer2d.shape.draw`, `src/engine/CLAUDE.md`), made
   afresh each frame — four quads at most, nothing worth a cache — and outlined, picked and framed by
   their rectangle. A shape is added from "Add component" on any entity; it has no asset to drag.
+- **What is on the screen layer is shown as the game shows it** — an entity with a `screen_anchor`,
+  and what is under it: drawn over the viewport at its corner and the UI's content scale, whatever the
+  edit camera does, as the game playing in the viewport draws it. Where it shows is its pixels seen
+  through the camera (`SceneDrawing.findPlacement`), and that is what it is picked, outlined, framed,
+  boxed and dragged by, as a world placement is; a drag is written back in points from its anchor
+  (`findOwnPlacement`). It is picked over the world, being drawn over it, and the grid does not snap
+  it. Not drawn inside the starting camera's frame: that frame shows the world at the viewport's size,
+  and a HUD in it would zoom with the edit view, which play never does.
 - **Text is drawn, picked and placed like any other drawable** (`renderer2d.text`,
   `src/engine/CLAUDE.md`). A text that cannot be drawn (a font the build has not baked) says why under
   the inspector. The Assets panel lists the registry's fonts; one dropped on the viewport is
@@ -693,8 +706,8 @@ middle button still pans. Painting is inside the map: it does not grow.
 - **With nothing selected in a scene, it is the Scene panel**: the scene's settings
   (`engine.scene.Settings`), a header each — the starting camera, picked among the entities with a
   `camera`; the environment, the clear colour and gravity by reflection; the backdrops, farthest first,
-  each a texture picker (`RegistryIndex.textures`) and its placement, with Add and Remove, since
-  reflection edits a list's items but not how many there are. Edits go to the authored settings inside
+  each a texture picker (`RegistryIndex.textures`) and its placement, with Add and Remove of its own:
+  a backdrop added takes the registry's first texture, where reflection's Add would name none. Edits go to the authored settings inside
   the frame's history session, so each is one undo step. A prefab has no settings, and no panel.
 
 - **One collapsing header per component, through `imgui_integration.inspector`** (`src/imgui/CLAUDE.md`):

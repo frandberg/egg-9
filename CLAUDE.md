@@ -62,8 +62,13 @@ At the root:
     hierarchy's world placements, order and broken parents, and the recipe for following a moving
     parent; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
-    each frame resolved; a scene running — lights, bodies and cameras on entities without sprites, a
-    falling body carrying its child and a camera, a removal taking both; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
+    each frame resolved, an animator's transitions — first match, from any state, after a finish —
+    and its parameters by name and kind; a scene's settings applied, its entities spawned into its
+    systems with their ids, a turning body turning what is under it and a bodied grandchild moving
+    once, a removal taking descendants; the screen layer — an entity on it by its anchor or an
+    ancestor's, what it refuses, a placement in points put in pixels and back; a kinematic body
+    turning by its angular velocity, a dynamic one refused, a contact's other side; a text's shadow
+    first and offset; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps and prefabs headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept —
@@ -81,7 +86,7 @@ At the root:
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
     written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
     the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
-    prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, and the tile caches, tile edits and the overlays
+    prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the play session — a game started on the scene being edited, refused one the
     registry lacks — carrying an edit across a selection, the registry index, text's
     drawing cache, the commands the Game and File menus run on a project and the level of a build's line.
@@ -118,7 +123,7 @@ At the root:
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
   `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
-  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling
+  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a text's shadow under it on the screen layer; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's filter, nearest and linear; and a frame that fails drawing
@@ -718,9 +723,12 @@ live`).
   prefabs are trees of entities, nested in each other, an instance's entities made under it at
   load — found by the prefab's, typed apart (`asset.PrefabEntity`) — and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
-  is what components are placed by. Live entities are the app's — a running `scene.Scene` for the
-  common case (`scene.load`: everything a scene draws and collides, kept and moved by uuid, rendered
-  through its camera), or the app's own from its `SceneData` (`utils.SlotMap`).
+  is what components are placed by. Live entities are the app's, in a layout of its own: a running
+  `scene.Scene(Id)` holds the systems they draw and collide in, each keeping its data behind a handle
+  (the physics world, and the renderer's sprite, animator, light, text, shape and tilemap stores), and
+  spawning a scene hands the app each entity's handles — or `scene.Entities`, opt-in, keeps them for
+  it. Sprites animate by an animator (states, transitions on parameters the app sets); an entity with
+  a screen anchor is on the screen layer, a HUD in the scene.
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
 - **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `World` of circles and boxes, sort-and-sweep

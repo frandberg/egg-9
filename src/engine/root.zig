@@ -102,7 +102,8 @@ pub const renderer2d = struct {
 /// generic over the component set, with the components every system consumes, `Transform` and `Tag`.
 /// The storage under `scene`.
 pub const entities = @import("entities/entities.zig");
-/// Scenes as an app uses them: `scene.load` and the running `scene.Scene` it returns; `scene.SceneData`,
+/// Scenes as an app uses them: `scene.load` and the running `scene.Scene(Id)` it returns — the systems
+/// its entities are spawned into — and `scene.Entities`, an app's entities ready-made; `scene.SceneData`,
 /// what a scene is made from — the engine's components and nothing else, each entity found by its tag;
 /// prefab instances resolved, and the hierarchy.
 pub const scene = @import("scene/scenes.zig");

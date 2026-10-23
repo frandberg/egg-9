@@ -98,8 +98,8 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
 - **The level holds the engine's components only; what an entity means is the game's.** A scene holds
   `engine.scene.Components` and nothing a game defines (`src/engine/CLAUDE.md`, `scene/`).
   - **One-offs by tag:** the player and the saw are the constants the build generates from their tags
-    (`asset_names.level_entities.player`, `saw`, which the game reads as `tagged`), and the saw turns
-    at `saw_spin_speed`, a constant in game code.
+    (`asset_names.level_entities.player`, `saw`, which the game reads as `tagged`). The saw turns by
+    its body's `angular_velocity`, data in the level.
   - **Kinds by prefab:** the five coins and four crates are instances of `prefabs/coin.json` and
     `prefabs/crate.json`, their sprite and body there once — and the coin's `animation` and `light`, and
     its `glow`, an entity under its root, so every coin spins, lights and glows with no game code,
@@ -110,13 +110,13 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     means nothing.
 - **The level is a scene: `assets/scenes/level.json`, which the game starts on and loads** — an asset
   like any other; the editor serves its unsaved edits under the same handle while it plays. **The
-  engine runs it** (`engine.scene.load`, an `engine.scene.Scene`): every sprite, animation, light,
-  tile, text, shape and body, the backdrops, the environment and the starting camera, kept and drawn
-  by entity, and rendered through its camera. What `Game.zig` adds is what the level means — roles by
-  tag or prefab (`findRole`, over `level.data`), the player's movement and animation, the saw's spin,
-  coins taken with `level.remove`, the camera's following, the HUD and the debug view, drawn before
-  the level renders — with no live store of its own: contacts name entity uuids. A shape placed in
-  the editor is drawn in play with nothing of the game's.
+  engine runs it** (`engine.scene.load`, a `Scene` of the engine's systems — every sprite, animator,
+  light, tile, text, shape and body, the backdrops, the environment and the starting camera — rendered
+  through its camera), **and the game keeps its entities in `engine.scene.Entities`**, each holding
+  its role, spawned from the level with a hook (`findRole`, by tag or prefab). What `Game.zig` adds is
+  what the level means — the roles, the player's movement and what its animator is told, coins taken
+  with `entities.remove`, the camera's following, the debug view. Contacts name the game's entity ids.
+  A shape placed in the editor is drawn in play with nothing of the game's.
 - **Its settings are the level's**: the dusk environment, the sky's clear colour (its own top colour,
   so the sky has no visible top edge), gravity of 30 — which the player's own falling reads too — the
   three backdrops, and the `camera` entity at the player's start, named the starting camera.
@@ -128,8 +128,9 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     synchronous, so the game has its scene on the next line (`src/application/CLAUDE.md`).
   - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
     re-exported in another order.
-  - **Taking a coin takes what is placed under it**: `level.remove` removes an entity with its
-    descendants, the coin's glow.
+  - **Taking a coin takes what is placed under it**: `entities.remove` removes an entity with its
+    descendants, the coin's glow — inside the contact loop, since removing a body leaves the step's
+    contacts as they were, and a second contact with a coin taken removes nothing.
   - **`level.json` is in exactly the shape `SceneData.save` produces** — every field present, components in
     declaration order, sorted by uuid, no trailing newline — so an editor's first save is a no-op diff.
     Edit it with the editor; a hand edit keeps that shape.
@@ -175,7 +176,7 @@ page, so the whole level is one bound texture and one draw.
   the game's own scale — where to look that it stays sharp at the starting zoom and zoomed either way,
   which a distance field is for. Its glyphs are built once when the level loads, as tiles are, and
   the level's `bounds` count it.
-- **The `saw`, spinning at 3 rad/s with a box collider**: its contacts exercise a *rotating* box
+- **The `saw`, turning at 3 rad/s by its kinematic body's `angular_velocity`**: its contacts exercise a *rotating* box
   against the player's circle, and the normal arrow visibly turns with it. It also keeps the bytes the
   renderer writes changing every frame, so a write race between frame slots shows rather than being
   masked by identical data.
@@ -183,8 +184,9 @@ page, so the whole level is one bound texture and one draw.
   the scene's environment (a blueish ambient of 0.3/0.32/0.48, ACES, bloom above 0.9 at 0.4), a warm
   `light` on every coin through its prefab, a lantern on the player and a red light on the saw, the
   coins' glows and the sign `unlit`. The level sets its environment on the renderer and draws each
-  entity's light, following it as it moves; the coin counter is on the screen layer, past the light. Every light is at the default height, one unit. **How it
-  looks is for a person to judge**: no test pins it.
+  entity's light, following it as it moves; the coin counter is on the screen layer, past the light.
+  Every light is at the default height, one unit. **How it looks is for a person to judge**: no test
+  pins it.
 
 ## How it plays
 
@@ -193,9 +195,11 @@ page, so the whole level is one bound texture and one draw.
   `body` component carries the physics — collider, kind, sensor, one-way — and the game's `Role`,
   given by tag or prefab, says what touching a thing does: `player`, `coin` or `hazard`. How a thing
   moves is data; what touching it means is game logic in `handleContacts`.
-- **The player animates by state**: its playback in the level, started at load (`level.play`) and
-  switched to `jump`, `run` or `idle` each update (`platformer_animations`, so renaming a tag breaks
-  the build); the level draws the frame showing, as it does every animated sprite.
+- **The player animates by its animator**, in the level: states `idle`, `run` and `jump` (frame tags
+  of the atlas), parameters `grounded` and `speed`, and transitions — to `jump` from any state when
+  `grounded` is unset, to `run` when it is set and `speed` is above 0.5, to `idle` when set and below.
+  The game only tells it `grounded` and `speed` each update; which clip is which is the level's, edited
+  in the inspector. It faces the way it runs by its entity's x scale (`entities.place`).
 - **The player is kinematic and its movement is game code** over one engine call, `moveAndSlide`:
   acceleration on the ground and less in the air, the level's gravity applied by the game, **coyote
   time** and a
@@ -204,16 +208,17 @@ page, so the whole level is one bound texture and one draw.
   the engine is built around: the world says where the player can go and whether it landed; how a jump
   feels is the game's.
 - **Crates are dynamic**: they fall and stack, can be stood on without moving, and are pushed by
-  walking or jumping into their side. **Coins** are sensors, collected on touch (body and sprite
-  removed after the contact loop, never during it), and a glow placed under a coin goes with it. **The
-  saw** is a kinematic sensor whose spin turns its box collider; touching it, or falling out of the
-  level, respawns.
+  walking or jumping into their side; what draws them follows their bodies (`entities.syncBodies`).
+  **Coins** are sensors, collected on touch, and a glow placed under a coin goes with it. **The saw**
+  is a kinematic sensor whose spin turns its box collider; touching it, or falling out of the level,
+  respawns.
 - **At rest with no input**, the player stands on the floor at exactly its authored height, the crates
   rest one slop deep, and the stacked crate holds two slops up.
-- **A coin counter in the top-left corner** ("Coins 2/5"), written in `inter` on the screen layer
-  (`text.draw` with `Placement.layer = .screen`), placed by `renderer2d.screen.locate` and scaled by
-  the canvas's content scale, with a shadow farther behind it. It keeps to the corner whatever the
-  camera does and however the window or the editor's viewport is sized.
+- **A coin counter in the top-left corner** ("Coins 2/5"): the level's `coin_counter`, a text in
+  `inter` with a shadow, anchored to the top-left (`screen_anchor`) 16 points in and an ascent down,
+  22 points to the em — so it keeps to the corner whatever the camera does and however the window or
+  the editor's viewport is sized, at the same size on a dense display. The game sets its string
+  (`TextSet.setString`) at load and on each coin.
 - **The camera follows the player** — the game's, through the engine's `camera.Follow` on
   `level.camera` — bounded by the level's extent (`level.bounds`) plus open sky above; `camera.PanZoom`
   zooms it.

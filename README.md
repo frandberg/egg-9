@@ -16,8 +16,9 @@ there is to learn here.
 
 - **Rendering** — depth-sorted sprites with per-quad filtering, view culling and growing capacity;
   tiled parallax backgrounds; tilemaps; lines; rectangles and circles, filled or outlined, their
-  edges smooth at any size; a screen layer for HUDs in the output's pixels;
-  sprite animation from Aseprite frame tags.
+  edges smooth at any size; a screen layer for HUDs, anchored to the output's corners and scaled
+  with the display; text with shadows; sprites animated by an animator — Aseprite frame tags as
+  states, transitions on parameters your game sets.
 - **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
   and Reinhard or ACES tonemapping. Off by default, and exact when off.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
@@ -29,8 +30,9 @@ there is to learn here.
   saved as readable JSON, beside settings a scene has one of — its environment, clear colour,
   backdrops, gravity and starting camera; tags that name entities for your code, checked at build
   time; prefabs of several entities, nested in each other, with per-component overrides on any entity
-  of an instance; parents. A scene is loaded in one call and rendered in another — everything it
-  draws and collides, kept and moved by entity — and your game adds what its things mean.
+  of an instance; parents; a HUD as screen entities anchored to a corner. A scene is loaded and
+  spawned into the engine's systems in a call each, your game keeping its entities as it likes, and
+  rendered in another — and your game adds what its things mean.
 - **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs and fonts, built
   into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
   rename breaks the build instead of the game.
