@@ -26,6 +26,9 @@ layer: Layers = .{ .bits = 1 },
 mask: Layers = .all,
 gravity_scale: f32 = 1,
 linear_damping: f32 = 0,
+/// Radians per second, anticlockwise, that `step` turns a kinematic body by: a saw, a turning
+/// platform. A kinematic body's only; `World.addFromDesc` refuses it on any other.
+angular_velocity: f32 = 0,
 
 /// Where this body's collider is for an entity at `position`, turned by `rotation` and scaled by
 /// `scale`: the collider `World.addFromDesc` makes, placed, without a world — for anything that

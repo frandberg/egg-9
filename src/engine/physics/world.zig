@@ -21,7 +21,8 @@ pub const Kind = enum {
     /// Moved only as the app says, never by contacts: its mass is infinite by kind, so it pushes
     /// dynamic bodies and is never pushed. Two ways to move one:
     /// - **set its `velocity`**, and `step` moves it — a moving platform, a door. The solver knows
-    ///   where it is going, so what it carries or shoves moves with it;
+    ///   where it is going, so what it carries or shoves moves with it. Its `angular_velocity` turns it
+    ///   the same way — a saw;
     /// - **move it yourself** — `World.moveAndSlide` for a character, or `setTransform` to teleport.
     ///   `moveAndSlide` leaves `velocity` at zero, since the motion has already happened.
     /// A player is usually this, because physically correct motion feels wrong to play; the game owns
@@ -49,7 +50,9 @@ pub const BodyHandle = utils.SlotHandle(.body);
 /// `one_way` and the layer masks.
 ///
 /// **Bodies do not rotate under dynamics.** A dynamic body has linear velocity only; its rotation is
-/// whatever the app sets.
+/// whatever the app sets. A kinematic body turns by its `angular_velocity`, as the app's instruction,
+/// and contacts treat that turn as they treat an app's `setTransform`: the turn within one step is not
+/// part of what they predict, and a body standing on a turning one is not carried round.
 ///
 /// **The world keeps its own copy of each body's position and shape**, and the app writes positions
 /// in (`setTransform`) each frame from whatever owns them. `User` is what comes back with a contact
@@ -80,6 +83,9 @@ pub fn World(comptime User: type) type {
             /// Fraction of velocity lost per second, applied as `1 / (1 + damping·dt)` so it is stable
             /// at any step.
             linear_damping: f32 = 0,
+            /// Radians per second, anticlockwise: what `step` turns a kinematic body by. Nothing
+            /// else turns by it — a dynamic body does not rotate.
+            angular_velocity: f32 = 0,
             /// Reports contacts but is never pushed and never pushes. Pickups, triggers, hazards.
             sensor: bool = false,
             /// Blocks only from its top side — local +y, so it turns with the body — and only what is
@@ -120,6 +126,15 @@ pub fn World(comptime User: type) type {
 
         const Bodies = utils.SlotMap(.body, Body);
 
+        /// Whether two users are the same: by their `eql` where the type has one — an entity handle, a
+        /// uuid — else by value.
+        fn isSameUser(a: User, b: User) bool {
+            return switch (@typeInfo(User)) {
+                .@"struct", .@"union", .@"enum", .@"opaque" => if (@hasDecl(User, "eql")) a.eql(b) else std.meta.eql(a, b),
+                else => std.meta.eql(a, b),
+            };
+        }
+
         /// Two bodies that overlap, with `a` the lower handle index.
         pub const Contact = struct {
             a: BodyHandle,
@@ -142,6 +157,14 @@ pub fn World(comptime User: type) type {
             /// enough that it could meet within the step. An app reacting to touches filters on this.
             pub fn isTouching(self: Contact) bool {
                 return self.depth > 0;
+            }
+
+            /// The other side of a contact `user` is one side of, or `null` for a contact not
+            /// involving it: what an app asks of every contact to learn what its player touched.
+            pub fn other(self: Contact, user: User) ?User {
+                if (isSameUser(self.users[0], user)) return self.users[1];
+                if (isSameUser(self.users[1], user)) return self.users[0];
+                return null;
             }
         };
 
@@ -275,7 +298,9 @@ pub fn World(comptime User: type) type {
         /// A body from its authored description, placed where its entity is and scaled as it is — the
         /// collider through `Collider.scaled`. The scale is applied here, once: a body keeps the shape
         /// it was made with, and `setTransform` moves and turns it without rescaling.
+        /// `error.TurningBodyNotKinematic` for an `angular_velocity` on a body that is not kinematic.
         pub fn addFromDesc(self: *Self, desc: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f, user: User) !BodyHandle {
+            if (desc.angular_velocity != 0 and desc.kind != .kinematic) return error.TurningBodyNotKinematic;
             var body: Body = .{ .collider = desc.collider, .position = position, .rotation = rotation, .user = user };
             inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| @field(body, name) = @field(desc, name);
             body.collider = desc.collider.scaled(entity_scale);
@@ -519,6 +544,7 @@ pub fn World(comptime User: type) type {
                     const body = entry.value;
                     if (body.kind == .static) continue;
                     body.position = Vector.add(body.position, scale(body.velocity, h));
+                    if (body.kind == .kinematic) body.rotation += body.angular_velocity * h;
                 }
 
                 self.solveContacts(h, false);
@@ -958,13 +984,14 @@ test "a body from a description carries every authored field, and its placement 
     // Every field away from its default, so a field `addFromDesc` forgot shows up as the default.
     const desc = BodyDesc{
         .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 0.5 } } } },
-        .kind = .dynamic,
+        .kind = .kinematic,
         .sensor = true,
         .one_way = true,
         .layer = .{ .bits = 4 },
         .mask = .{ .bits = 6 },
         .gravity_scale = 0.5,
         .linear_damping = 3,
+        .angular_velocity = 2,
     };
     const body = world.get(try world.addFromDesc(desc, .{ .x = 1, .y = -2 }, 0.25, .{ .x = 1, .y = 1 }, 77)).?;
     inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| {
@@ -978,6 +1005,42 @@ test "a body from a description carries every authored field, and its placement 
     const big = world.get(try world.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0, .{ .x = 2, .y = -1 }, 78)).?;
     try std.testing.expectEqual(Vec2f{ .x = 4, .y = 0.5 }, big.collider.shape.box.half_extents);
     try std.testing.expectEqual(Vec2f{ .x = 2, .y = 0.5 }, desc.collider.shape.box.half_extents);
+}
+
+test "a kinematic body turns by its angular velocity, however many sub-steps a step has" {
+    for ([_]u32{ 1, 4, 8 }) |substeps| {
+        var world = TestWorld.init(std.testing.allocator);
+        defer world.deinit();
+        world.substeps = substeps;
+        const desc = BodyDesc{ .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 0.25 } } } }, .kind = .kinematic, .angular_velocity = 3 };
+        const saw = try world.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0.5, .{ .x = 1, .y = 1 }, 1);
+        _ = try world.step(0.1);
+        // 0.5 to start, plus 3 rad/s for 0.1 s; the position is untouched.
+        try std.testing.expectApproxEqAbs(@as(f32, 0.8), world.get(saw).?.rotation, 1e-5);
+        try std.testing.expectEqual(Vec2f{ .x = 0, .y = 0 }, world.get(saw).?.position);
+    }
+}
+
+test "only a kinematic body may turn by an angular velocity" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    const collider: shapes.Collider = .{ .shape = .{ .circle = .{ .radius = 1 } } };
+    for ([_]Kind{ .dynamic, .static }) |kind| {
+        try std.testing.expectError(error.TurningBodyNotKinematic, world.addFromDesc(.{ .collider = collider, .kind = kind, .angular_velocity = 1 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1));
+    }
+    try std.testing.expectEqual(@as(u32, 0), world.count());
+}
+
+test "a contact's other side is the user it does not name, either way round" {
+    var world = TestWorld.init(std.testing.allocator);
+    defer world.deinit();
+    _ = try world.add(circleBody(0, 0, 1, 10));
+    _ = try world.add(circleBody(1.5, 0, 1, 20));
+    const contacts = try world.findContacts();
+    try std.testing.expectEqual(@as(usize, 1), contacts.len);
+    try std.testing.expectEqual(@as(?u32, 20), contacts[0].other(10));
+    try std.testing.expectEqual(@as(?u32, 10), contacts[0].other(20));
+    try std.testing.expectEqual(@as(?u32, null), contacts[0].other(30));
 }
 
 test "a description placed is where the body made from it collides" {
