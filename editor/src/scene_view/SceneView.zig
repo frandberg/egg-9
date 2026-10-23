@@ -374,7 +374,7 @@ fn drawCameraOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *cons
         const extent = view.visibleExtent(self.viewport.size);
         const placed = view.transform();
         const frame: math.Transform2D = .{
-            .translation = placed.translation,
+            .position = placed.position,
             .rotation = placed.rotation,
             .scale = .{ .x = extent.width * placed.scale.x, .y = extent.height * placed.scale.y },
         };
@@ -455,7 +455,7 @@ fn findInBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: 
     var entities = SceneDrawing.walk(self.drawnOf(document));
     while (entities.next()) |item| {
         const drawn = self.drawing.measureBounds(self.drawnOf(document), owned, item.uuid) orelse continue;
-        const centre = self.toScreen(.{ .x = drawn.translation.x, .y = drawn.translation.y });
+        const centre = self.toScreen(.{ .x = drawn.position.x, .y = drawn.position.y });
         if (!box.contains(.{ .x = centre.x, .y = centre.y })) continue;
         // An instance's entity is boxed as its instance, once.
         const whole = if (document.resolution.origins.get(item.uuid)) |origin| origin.instance else item.uuid;
@@ -486,7 +486,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
     const map = document.tile_edits.get(target.tilemap.map) orelse return false;
     const io = ig.getIO().?;
     const world = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
-    const cells = target.world.grid(map.current().cell_size);
+    const cells: math.Grid = .{ .placement = target.world, .pitch = map.current().cell_size };
     const cell = cells.cellAt(world, map.current().width, map.current().height);
     const erasing = ig.isMouseDown(.right) or io.key_shift;
 
@@ -510,7 +510,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
 }
 
 /// The tilemap the brush paints: the primary selection's, while painting is on and it can be painted.
-fn findPaintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, world: engine.entities.WorldTransform } {
+fn findPaintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, world: math.Transform2D } {
     if (!self.brush.painting) return null;
     const primary = document.selection.primary orelse return null;
     // The map as drawn — an instance's may be its prefab's — where it is drawn in the world.

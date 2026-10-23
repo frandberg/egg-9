@@ -67,7 +67,7 @@ pub fn makeQuads(placement: Placement, buffer: *[max_quads]Renderer2D.Quad) []co
                 const centre = math.rotate(side[0], transform.rotation);
                 quad.* = solid;
                 quad.transform = .{
-                    .translation = .{ .x = transform.translation.x + centre.x, .y = transform.translation.y + centre.y, .z = transform.translation.z },
+                    .position = .{ .x = transform.position.x + centre.x, .y = transform.position.y + centre.y, .z = transform.position.z },
                     .rotation = transform.rotation,
                     .scale = side[1],
                 };
@@ -85,7 +85,7 @@ pub fn draw(renderer: *Renderer2D, placement: Placement) !void {
 
 test "a filled rectangle is one solid quad, the placement's own" {
     const placement = Placement{
-        .transform = .{ .translation = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.5, .scale = .{ .x = 3, .y = -2 } },
+        .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.5, .scale = .{ .x = 3, .y = -2 } },
         .color = .{ .r = 0.5, .g = 0.25, .b = 1, .a = 1 },
         .sort_order = 2,
         .unlit = true,
@@ -106,14 +106,14 @@ test "an outlined rectangle's sides cover the band inside its edge once, and not
     // rectangle's own frame, off every edge, are sorted by where they are — in the band, in the hole,
     // outside — and each counted against the quads that contain it.
     const placement = Placement{
-        .transform = .{ .translation = .{ .x = 2, .y = -1, .z = 0.25 }, .rotation = 0.7, .scale = .{ .x = -4, .y = 2.5 } },
+        .transform = .{ .position = .{ .x = 2, .y = -1, .z = 0.25 }, .rotation = 0.7, .scale = .{ .x = -4, .y = 2.5 } },
         .outline = 0.5,
     };
     var buffer: [max_quads]Renderer2D.Quad = undefined;
     const quads = makeQuads(placement, &buffer);
     try std.testing.expectEqual(4, quads.len);
     for (quads) |quad| {
-        try std.testing.expectEqual(@as(f32, 0.25), quad.transform.translation.z);
+        try std.testing.expectEqual(@as(f32, 0.25), quad.transform.position.z);
         try std.testing.expectEqual(@as(?@import("core").Gpu.Texture.Handle, null), quad.texture);
     }
     var in_band: usize = 0;
@@ -126,7 +126,7 @@ test "an outlined rectangle's sides cover the band inside its edge once, and not
             const local = math.Vec2f{ .x = -2.5 + 0.05 * @as(f32, @floatFromInt(steps[0])) + 0.013, .y = -1.5 + 0.05 * @as(f32, @floatFromInt(steps[1])) + 0.017 };
             const inside = @abs(local.x) < 2 and @abs(local.y) < 1.25;
             const in_hole = @abs(local.x) < 1.5 and @abs(local.y) < 0.75;
-            const point = placement.transform.translation;
+            const point = placement.transform.position;
             const world = math.rotate(local, placement.transform.rotation);
             const at = math.Vec2f{ .x = point.x + world.x, .y = point.y + world.y };
             var covered: usize = 0;
@@ -147,7 +147,7 @@ test "an outlined rectangle's sides cover the band inside its edge once, and not
 
 test "a stroke as wide as half the narrower side fills the shape" {
     var buffer: [max_quads]Renderer2D.Quad = undefined;
-    const box = makeQuads(.{ .transform = .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 4, .y = 1 } }, .outline = 0.5 }, &buffer);
+    const box = makeQuads(.{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 4, .y = 1 } }, .outline = 0.5 }, &buffer);
     try std.testing.expectEqual(1, box.len);
     try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 1 }, box[0].transform.scale);
     const disc = makeQuads(.{ .form = .ellipse, .outline = 0.75 }, &buffer);
@@ -159,7 +159,7 @@ test "a stroke as wide as half the narrower side fills the shape" {
 
 test "an ellipse is one quad cut to it, its hole leaving a stroke as wide as asked at its narrow ends" {
     var buffer: [max_quads]Renderer2D.Quad = undefined;
-    const transform = math.Transform2D{ .translation = .{ .x = 1, .y = 1, .z = 0.5 }, .rotation = 1, .scale = .{ .x = 2, .y = 2 } };
+    const transform = math.Transform2D{ .position = .{ .x = 1, .y = 1, .z = 0.5 }, .rotation = 1, .scale = .{ .x = 2, .y = 2 } };
     const filled = makeQuads(.{ .transform = transform, .form = .ellipse }, &buffer);
     try std.testing.expectEqual(1, filled.len);
     try std.testing.expectEqual(transform, filled[0].transform);
@@ -169,6 +169,6 @@ test "an ellipse is one quad cut to it, its hole leaving a stroke as wide as ask
     try std.testing.expectApproxEqAbs(@as(f32, 0.75), ring[0].coverage.ellipse.hole, 1e-6);
     // An ellipse 4 by 2 (mirrored, which changes nothing): the hole leaves 0.25 at the ends of the
     // shorter axis, 1 · (1 − 0.75).
-    const wide = makeQuads(.{ .transform = .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -4, .y = 2 } }, .form = .ellipse, .outline = 0.25 }, &buffer);
+    const wide = makeQuads(.{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -4, .y = 2 } }, .form = .ellipse, .outline = 0.25 }, &buffer);
     try std.testing.expectApproxEqAbs(@as(f32, 0.75), wide[0].coverage.ellipse.hole, 1e-6);
 }

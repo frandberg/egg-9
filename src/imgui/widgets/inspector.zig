@@ -8,8 +8,8 @@
 //! are a compile error, and a float must be `f32`.
 //!
 //! **A type's widget comes from its type alone** — a `math.Color` gets an RGBA picker because it is a
-//! `Color`, an `entities.Transform` its position, angle in degrees and scale because it is a
-//! `Transform`, a `physics.Layers` hex because it is `Layers` — never from what a field is called.
+//! `Color`, a `math.Transform2D` its position, angle in degrees and scale because it is a
+//! `Transform2D`, a `physics.Layers` hex because it is `Layers` — never from what a field is called.
 //! `math.Vec2f`/`Vec3f`/`Vec4f` are drag fields, one per axis, each behind an X/Y/Z/W button that
 //! puts it back to zero. A field has no range, tooltip or visibility of its own; an app that wants one
 //! draws that field itself (`Inspector`, `editOtherFields`).
@@ -25,7 +25,6 @@ const engine = @import("egg-9");
 const ig = @import("dear_imgui");
 const c_string = @import("c_string.zig");
 
-const Transform = engine.entities.Transform;
 const BodyDesc = engine.physics.BodyDesc;
 
 /// An inspector whose widgets for some types are the app's own — a sprite picker that knows the
@@ -110,7 +109,7 @@ pub fn Inspector(comptime Overrides: type) type {
             defer if (label != null) ig.popID();
 
             if (comptime isOverridden(T)) return self.overrides.edit(T, label, value);
-            if (T == Transform) return editTransform(label, value);
+            if (T == math.Transform2D) return editTransform(label, value);
             if (T == BodyDesc) return editBody(label, value);
             if (comptime isOneWidget(T)) {
                 row(label orelse "Value");
@@ -348,7 +347,7 @@ fn titleOfTag(tag: anytype) [*:0]const u8 {
 /// Position as coloured X/Y/Z, the angle in degrees, scale as X/Y — where reflection would show
 /// radians and three anonymous floats. Each axis button puts that axis back: 0 for position, 1 for
 /// scale.
-fn editTransform(label: ?[:0]const u8, transform: *Transform) bool {
+fn editTransform(label: ?[:0]const u8, transform: *math.Transform2D) bool {
     if (!beginGroup(label)) return false;
     defer endGroup(label);
     var changed = false;

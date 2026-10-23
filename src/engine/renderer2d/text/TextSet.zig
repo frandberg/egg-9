@@ -4,12 +4,12 @@
 //! the screen layer.
 
 const std = @import("std");
+const math = @import("math");
 const utils = @import("utils");
 const core = @import("core");
 
 const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const screen = @import("../screen/screen.zig");
 const Text = @import("Text.zig");
 const layout = @import("layout.zig");
@@ -25,7 +25,7 @@ pub const Handle = utils.SlotHandle(.text);
 pub const Entry = struct {
     text: Text,
     /// Where it is: the entity's world placement, or its placement in points on the screen layer.
-    transform: WorldTransform,
+    transform: math.Transform2D,
     space: screen.Space = .world,
 };
 
@@ -42,7 +42,7 @@ pub fn deinit(self: *TextSet) void {
 /// `text` added at `transform`, its font loaded into `assets` if it was not. Codepoints the font lacks
 /// are logged once here, rather than every frame they are drawn. Errors: the font's load, and
 /// `error.InvalidUtf8`.
-pub fn add(self: *TextSet, assets: *AssetSet, text: Text, transform: WorldTransform, space: screen.Space) !Handle {
+pub fn add(self: *TextSet, assets: *AssetSet, text: Text, transform: math.Transform2D, space: screen.Space) !Handle {
     try warnMissing(try assets.loadFont(text.font), text);
     return self.entries.create(.{ .text = text, .transform = transform, .space = space });
 }
@@ -58,7 +58,7 @@ pub fn get(self: *const TextSet, handle: Handle) ?*Entry {
 }
 
 /// The text moved, turned or scaled to `transform`. Nothing for a removed one.
-pub fn setTransform(self: *TextSet, handle: Handle, transform: WorldTransform) void {
+pub fn setTransform(self: *TextSet, handle: Handle, transform: math.Transform2D) void {
     if (self.entries.get(handle)) |entry| entry.transform = transform;
 }
 

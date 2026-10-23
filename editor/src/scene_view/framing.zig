@@ -19,8 +19,8 @@ const margin: f32 = 1.25;
 pub fn frame(camera: *Orthographic, size: math.Size2Du, bounds: math.AABB2f, zoom: Zoom, range: ?[2]f32) void {
     if (bounds.isEmpty() or size.width == 0 or size.height == 0) return;
     var transform = camera.transform();
-    transform.translation.x = (bounds.min.x + bounds.max.x) / 2;
-    transform.translation.y = (bounds.min.y + bounds.max.y) / 2;
+    transform.position.x = (bounds.min.x + bounds.max.x) / 2;
+    transform.position.y = (bounds.min.y + bounds.max.y) / 2;
     camera.setTransform(transform);
     const extent = camera.visibleExtent(size);
     const needed = @max((bounds.max.x - bounds.min.x) / extent.width, (bounds.max.y - bounds.min.y) / extent.height) * margin;
@@ -61,7 +61,7 @@ test "framing a selection only ever zooms out" {
     var camera = testCamera();
     frame(&camera, test_size, box(2, 1, 2.5, 1.5), .out_only, null);
     try std.testing.expectEqual(@as(f32, 64), camera.zoomScalar());
-    try std.testing.expectEqual(@as(f32, 2.25), camera.transform().translation.x);
+    try std.testing.expectEqual(@as(f32, 2.25), camera.transform().position.x);
 
     frame(&camera, test_size, box(-40, -3, 60, 9), .out_only, null);
     try expectContains(camera.worldBounds(test_size), box(-40, -3, 60, 9));
@@ -71,7 +71,7 @@ test "nothing to frame leaves the view alone, and the range holds" {
     var camera = testCamera();
     frame(&camera, test_size, math.AABB2f.empty, .fit, null);
     try std.testing.expectEqual(@as(f32, 64), camera.zoomScalar());
-    try std.testing.expectEqual(@as(f32, 0), camera.transform().translation.x);
+    try std.testing.expectEqual(@as(f32, 0), camera.transform().position.x);
 
     frame(&camera, test_size, box(0, 0, 0.01, 0.01), .fit, .{ 2, 512 });
     try std.testing.expectEqual(@as(f32, 512), camera.zoomScalar());

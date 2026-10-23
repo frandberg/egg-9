@@ -440,7 +440,7 @@ test "a screen quad lands on the output's pixels whatever the camera does, encod
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 3.0 } });
-    camera.setTransform(.{ .translation = .{ .x = 500, .y = -300, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    camera.setTransform(.{ .position = .{ .x = 500, .y = -300, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
     const tint = engine.math.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
 
     for ([_]Gpu.Format.Color{ .r8g8b8a8_srgb, .r8g8b8a8_unorm }) |format| {
@@ -632,8 +632,8 @@ test "a normal-mapped quad is lit by how squarely it faces each light, turned an
         flat_in_front: bool = false,
         probes: []const Probe,
     };
-    const flipped = math.Transform2D{ .translation = .{ .x = -8, .y = 0, .z = 0.5 }, .scale = .{ .x = -16, .y = 16 }, .rotation = 0 };
-    const turned = math.Transform2D{ .translation = .{ .x = -8, .y = 0, .z = 0.5 }, .scale = .{ .x = 16, .y = 16 }, .rotation = std.math.pi };
+    const flipped = math.Transform2D{ .position = .{ .x = -8, .y = 0, .z = 0.5 }, .scale = .{ .x = -16, .y = 16 }, .rotation = 0 };
+    const turned = math.Transform2D{ .position = .{ .x = -8, .y = 0, .z = 0.5 }, .scale = .{ .x = 16, .y = 16 }, .rotation = std.math.pi };
     const cases = [_]Case{
         .{ .what = "lit from the left", .light_x = -16, .transform = quad(-8, 0, 0.5, 16), .normal_map = leaning_left, .probes = &.{
             .{ .column = 7, .row = 7, .rgba = .{ 222, 222, 222, 255 }, .what = "facing the light" },
@@ -740,7 +740,7 @@ test "text is written in a baked font, each glyph where the layout puts it" {
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
     const placement: engine.renderer2d.text.Placement = .{
-        .transform = .{ .translation = .{ .x = -56, .y = -12, .z = 0.5 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } },
+        .transform = .{ .position = .{ .x = -56, .y = -12, .z = 0.5 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } },
         .size = 40,
     };
     try std.testing.expectEqual(@as(usize, 0), try engine.renderer2d.text.draw(&renderer, font, "egg-9", placement));
@@ -796,7 +796,7 @@ test "a text's shadow is written under it, on the screen layer" {
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     defer renderer.deinit();
     const placement: engine.renderer2d.text.Placement = .{
-        .transform = .{ .translation = .{ .x = 20, .y = 20, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } },
+        .transform = .{ .position = .{ .x = 20, .y = 20, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } },
         .size = 80,
         .layer = .screen,
         .shadow = .{ .offset = .{ .x = 0, .y = -0.05 }, .color = .{ .r = 0, .g = 0, .b = 0, .a = 1 } },
@@ -881,7 +881,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
     defer gpu.destroyBuffer(readback);
 
     var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
-    camera.setTransform(.{ .translation = .{ .x = 4, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    camera.setTransform(.{ .position = .{ .x = 4, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 
     try renderer.drawBackground(.{ .texture = quadrants, .tile_size = .{ .x = 8, .y = 8 } });
     try renderer.drawBackground(.{
@@ -1091,7 +1091,7 @@ const Fixtures = struct {
 };
 
 fn quad(x: f32, y: f32, z: f32, side: f32) math.Transform2D {
-    return .{ .translation = .{ .x = x, .y = y, .z = z }, .scale = .{ .x = side, .y = side }, .rotation = 0 };
+    return .{ .position = .{ .x = x, .y = y, .z = z }, .scale = .{ .x = side, .y = side }, .rotation = 0 };
 }
 
 /// Every quad in pixel units: a quad centred on (x, y) with side s covers columns `x + 32 - s/2`

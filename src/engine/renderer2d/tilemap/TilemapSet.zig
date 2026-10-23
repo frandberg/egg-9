@@ -3,12 +3,12 @@
 //! frame. Tiles are the world's, never the screen layer's.
 
 const std = @import("std");
+const math = @import("math");
 const asset = @import("asset");
 const utils = @import("utils");
 
 const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const Tilemap = @import("Tilemap.zig");
 const tile_quads = @import("quads.zig");
 
@@ -19,7 +19,7 @@ pub const Handle = utils.SlotHandle(.tilemap);
 
 pub const Entry = struct {
     tilemap: Tilemap,
-    transform: WorldTransform,
+    transform: math.Transform2D,
     /// Its tiles where it is, one per filled cell (`tilemap.buildQuads`).
     quads: []Renderer2D.Quad,
 };
@@ -39,7 +39,7 @@ pub fn deinit(self: *TilemapSet) void {
 
 /// `tilemap` added at `transform`, its map and the atlases its palette names loaded into `assets` if
 /// they were not. Errors as `tilemap.buildQuads`'s.
-pub fn add(self: *TilemapSet, assets: *AssetSet, tilemap: Tilemap, transform: WorldTransform) !Handle {
+pub fn add(self: *TilemapSet, assets: *AssetSet, tilemap: Tilemap, transform: math.Transform2D) !Handle {
     const built = try self.build(assets, tilemap, transform);
     errdefer self.allocator.free(built);
     return self.entries.create(.{ .tilemap = tilemap, .transform = transform, .quads = built });
@@ -61,7 +61,7 @@ pub fn get(self: *const TilemapSet, handle: Handle) ?*const Entry {
 
 /// The tilemap moved, turned or scaled to `transform`, its tiles built again where it now is. Nothing
 /// for a removed one; on an error the map stays where it was.
-pub fn setTransform(self: *TilemapSet, assets: *AssetSet, handle: Handle, transform: WorldTransform) !void {
+pub fn setTransform(self: *TilemapSet, assets: *AssetSet, handle: Handle, transform: math.Transform2D) !void {
     const entry = self.entries.get(handle) orelse return;
     const built = try self.build(assets, entry.tilemap, transform);
     self.allocator.free(entry.quads);
@@ -75,7 +75,7 @@ pub fn draw(self: *const TilemapSet, renderer: *Renderer2D) !void {
     while (it.next()) |entry| for (entry.value.quads) |quad| try renderer.draw(quad);
 }
 
-fn build(self: *const TilemapSet, assets: *AssetSet, tilemap: Tilemap, transform: WorldTransform) ![]Renderer2D.Quad {
+fn build(self: *const TilemapSet, assets: *AssetSet, tilemap: Tilemap, transform: math.Transform2D) ![]Renderer2D.Quad {
     const map = try assets.loadTilemap(tilemap.map);
-    return tile_quads.buildQuads(self.allocator, assets, map, transform.grid(map.cell_size));
+    return tile_quads.buildQuads(self.allocator, assets, map, .{ .placement = transform, .pitch = map.cell_size });
 }

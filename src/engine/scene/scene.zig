@@ -37,7 +37,6 @@ const entities = @import("../entities/entities.zig");
 
 const EntityUuid = asset.EntityUuid;
 const SceneData = scenes.SceneData;
-const WorldTransform = entities.WorldTransform;
 const rendering = core.rendering;
 
 /// A scene running for an app that calls its entities `Id` — a generational handle, an index, a
@@ -73,7 +72,7 @@ pub fn Scene(comptime Id: type) type {
             /// parent here, and whatever else it gives a meaning to.
             components: SceneData.Entity,
             /// Where its hierarchy places it: in the world, or in points from its anchor on the screen.
-            transform: WorldTransform,
+            transform: math.Transform2D,
             space: screen.Space,
         };
 
@@ -135,7 +134,7 @@ pub fn Scene(comptime Id: type) type {
                 try self.backdrops.append(allocator, try background.resolve(&self.assets, backdrop.texture, backdrop.placement));
             }
             const default_camera: cameras.SceneCamera = .{};
-            self.camera = default_camera.placeAt(.fromTransform2D(.identity));
+            self.camera = default_camera.placeAt(.identity);
             if (settings.camera) |entity| if (self.data.constGet(entity, .camera)) |camera| {
                 self.camera = camera.placeAt(self.placed.world(entity));
             };
@@ -216,7 +215,7 @@ pub fn Scene(comptime Id: type) type {
             }
             if (components.tilemap_collider) |collider| {
                 const map = try self.assets.loadTilemap(collider.map);
-                const bodies = try physics.tilemap.addBodies(Id, self.allocator, &self.world, map, collider, transform.grid(map.cell_size), id);
+                const bodies = try physics.tilemap.addBodies(Id, self.allocator, &self.world, map, collider, .{ .placement = transform, .pitch = map.cell_size }, id);
                 errdefer {
                     for (bodies) |body| self.world.remove(body);
                     self.allocator.free(bodies);
@@ -229,8 +228,8 @@ pub fn Scene(comptime Id: type) type {
         /// Every instance of an entity moved, turned or scaled to `transform` — its body moved and
         /// turned, never rescaled (`World.setTransform`). A tilemap collider's bodies stay where they
         /// were made. Errors: a tilemap's tiles built again where it now is.
-        pub fn place(self: *Self, instance: Instance, transform: WorldTransform) !void {
-            if (instance.body) |body| self.world.setTransform(body, transform.transform2D());
+        pub fn place(self: *Self, instance: Instance, transform: math.Transform2D) !void {
+            if (instance.body) |body| self.world.setTransform(body, transform);
             if (instance.sprite) |sprite| self.sprites.setTransform(sprite, transform);
             if (instance.light) |light| self.lights.setTransform(light, transform);
             if (instance.text) |text| self.texts.setTransform(text, transform);
@@ -296,7 +295,7 @@ fn testUuid(n: u8) EntityUuid {
     return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
 }
 
-fn at(x: f32, y: f32) entities.Transform {
+fn at(x: f32, y: f32) math.Transform2D {
     return .{ .position = .{ .x = x, .y = y, .z = 0 } };
 }
 
@@ -319,7 +318,7 @@ fn initTestScene() !Scene(u32) {
 test "a scene's settings apply when it loads, and its entities are in its systems only once spawned" {
     var scene = try initTestScene();
     defer scene.deinit();
-    try std.testing.expectEqual(@as(f32, 2), scene.camera.transform().translation.x);
+    try std.testing.expectEqual(@as(f32, 2), scene.camera.transform().position.x);
     try std.testing.expectEqual(@as(f32, 48), scene.camera.projection.fixed_scale);
     try std.testing.expectEqual(@as(f32, -10), scene.world.gravity.y);
     try std.testing.expectEqual(@as(u32, 0), scene.world.count());
@@ -351,7 +350,7 @@ test "a step moves the bodies and turns the turning ones, and an entity placed m
     try std.testing.expect(scene.world.get(instances[0].body.?).?.position.y < 5);
     try std.testing.expectApproxEqAbs(@as(f32, 0.2), scene.world.get(instances[4].body.?).?.rotation, 1e-5);
 
-    const moved: WorldTransform = .{ .position = .{ .x = 7, .y = 1, .z = 0 }, .rotation = 0.5, .scale = .{ .x = 1, .y = 1 } };
+    const moved: math.Transform2D = .{ .position = .{ .x = 7, .y = 1, .z = 0 }, .rotation = 0.5, .scale = .{ .x = 1, .y = 1 } };
     try scene.place(instances[1], moved);
     try std.testing.expectEqual(moved, scene.lights.get(instances[1].light.?).?.transform);
 }

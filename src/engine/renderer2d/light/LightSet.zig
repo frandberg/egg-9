@@ -3,10 +3,10 @@
 //! (`setTransform`). Lights are the world's: the screen layer is never lit.
 
 const std = @import("std");
+const math = @import("math");
 const utils = @import("utils");
 
 const Renderer2D = @import("../Renderer2D.zig");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const Light = @import("Light.zig");
 
 const LightSet = @This();
@@ -16,7 +16,7 @@ pub const Handle = utils.SlotHandle(.light);
 
 pub const Entry = struct {
     light: Light,
-    transform: WorldTransform,
+    transform: math.Transform2D,
 };
 
 entries: utils.SlotMap(.light, Entry),
@@ -30,7 +30,7 @@ pub fn deinit(self: *LightSet) void {
 }
 
 /// `light` added at `transform`.
-pub fn add(self: *LightSet, light: Light, transform: WorldTransform) !Handle {
+pub fn add(self: *LightSet, light: Light, transform: math.Transform2D) !Handle {
     return self.entries.create(.{ .light = light, .transform = transform });
 }
 
@@ -45,7 +45,7 @@ pub fn get(self: *const LightSet, handle: Handle) ?*Entry {
 }
 
 /// The light moved to `transform`. Nothing for a removed one.
-pub fn setTransform(self: *LightSet, handle: Handle, transform: WorldTransform) void {
+pub fn setTransform(self: *LightSet, handle: Handle, transform: math.Transform2D) void {
     if (self.entries.get(handle)) |entry| entry.transform = transform;
 }
 

@@ -15,7 +15,6 @@ const scene = @import("scenes.zig");
 
 const SceneData = scene.SceneData;
 const EntityUuid = asset.EntityUuid;
-const WorldTransform = entities.WorldTransform;
 
 /// What building a hierarchy does with a parent that names no entity of the scene, or a chain of
 /// parents that comes back to where it started.
@@ -54,7 +53,7 @@ pub const Hierarchy = struct {
 
     const Node = struct {
         parent: ?EntityUuid,
-        world: WorldTransform,
+        world: math.Transform2D,
         /// Where it is in `order`; its descendants are the `descendant_count` after it.
         index: usize,
         descendant_count: usize,
@@ -167,11 +166,11 @@ pub const Hierarchy = struct {
             node.index = placed;
             self.order[placed] = uuid;
             placed += 1;
-            const local = if (authored.constGet(uuid, .transform)) |transform| transform.transform2D() else math.Transform2D.identity;
+            const local = if (authored.constGet(uuid, .transform)) |transform| transform.* else math.Transform2D.identity;
             node.world = if (node.parent) |above|
-                .fromTransform2D(self.nodes.get(above).?.world.transform2D().compose(local))
+                self.nodes.get(above).?.world.compose(local)
             else
-                .fromTransform2D(local);
+                local;
             var i = node.children.len;
             while (i > 0) {
                 i -= 1;
@@ -201,8 +200,8 @@ pub const Hierarchy = struct {
     /// up — position, turn, scale and depth. The world's origin for an entity the hierarchy was not
     /// built with. Composed by `math.Transform2D.compose`, which is exact unless a non-uniformly
     /// scaled parent has a child turned by other than a quarter; then the skew is dropped.
-    pub fn world(self: *const Hierarchy, uuid: EntityUuid) WorldTransform {
-        const node = self.nodes.get(uuid) orelse return .fromTransform2D(math.Transform2D.identity);
+    pub fn world(self: *const Hierarchy, uuid: EntityUuid) math.Transform2D {
+        const node = self.nodes.get(uuid) orelse return math.Transform2D.identity;
         return node.world;
     }
 
@@ -388,9 +387,9 @@ test "a live world follows a moving parent: the recipe" {
     for (placed.order) |uuid| {
         const parent = if (placed.parent(uuid)) |above| handles.get(above).? else null;
         const handle = try world.create(.{
-            .local = authored.constGet(uuid, .transform).?.transform2D(),
+            .local = authored.constGet(uuid, .transform).?.*,
             .parent = parent,
-            .world = placed.world(uuid).transform2D(),
+            .world = placed.world(uuid),
         });
         try handles.put(std.testing.allocator, uuid, handle);
         try order.append(std.testing.allocator, handle);
@@ -398,7 +397,7 @@ test "a live world follows a moving parent: the recipe" {
 
     // The root moves, turned a quarter; its children follow when placed again.
     const root = world.get(handles.get(testUuid(1)).?).?;
-    root.world.translation.x = 5;
+    root.world.position.x = 5;
     root.world.rotation = std.math.pi / 2.0;
     for (order.items) |handle| {
         const live = world.get(handle).?;
@@ -406,10 +405,10 @@ test "a live world follows a moving parent: the recipe" {
         live.world = parent.world.compose(live.local);
     }
     const child = world.get(handles.get(testUuid(2)).?).?.world;
-    try std.testing.expectApproxEqAbs(@as(f32, 5), child.translation.x, 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, 1), child.translation.y, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 5), child.position.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), child.position.y, 1e-5);
     // The grandchild, 1 up its parent's turned y: 1 to the left of it.
     const grandchild = world.get(handles.get(testUuid(3)).?).?.world;
-    try std.testing.expectApproxEqAbs(@as(f32, 4), grandchild.translation.x, 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, 1), grandchild.translation.y, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 4), grandchild.position.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), grandchild.position.y, 1e-5);
 }

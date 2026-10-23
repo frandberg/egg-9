@@ -10,7 +10,6 @@
 const std = @import("std");
 const math = @import("math");
 const Orthographic = @import("../../camera/Orthographic.zig");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 
 /// The component that puts an entity, and everything under it, on the screen layer. See
 /// `ScreenAnchor.zig`.
@@ -30,7 +29,7 @@ pub const Space = union(enum) {
 
     /// Where a placement in this space is drawn on `view`: a world placement as it is; a screen one
     /// through `place`.
-    pub fn place(self: Space, placement: WorldTransform, view: View) WorldTransform {
+    pub fn place(self: Space, placement: math.Transform2D, view: View) math.Transform2D {
         return switch (self) {
             .world => placement,
             .screen => |anchor| screen.place(placement, anchor, view),
@@ -77,14 +76,14 @@ pub fn locate(size: math.Size2Du, anchor: Anchor, offset: math.Vec2f) math.Vec2f
 pub fn makeCamera(size: math.Size2Du) Orthographic {
     const centre = locate(size, .center, .{ .x = 0, .y = 0 });
     var view = Orthographic.init(.{ .projection = .{ .fixed_scale = 1 } });
-    view.setTransform(.{ .translation = .{ .x = centre.x, .y = centre.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    view.setTransform(.{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
     return view;
 }
 
 /// Where a placement in points from `anchor` is in `view`'s pixels: its position scaled by the content
 /// scale and offset from the anchor, y up; its scale multiplied by the content scale, so a text's size
 /// and a sprite's art are points too; its turn and depth as they are.
-pub fn place(placement: WorldTransform, anchor: Anchor, view: View) WorldTransform {
+pub fn place(placement: math.Transform2D, anchor: Anchor, view: View) math.Transform2D {
     const scale = view.content_scale;
     const at = locate(view.size, anchor, .{ .x = placement.position.x * scale, .y = placement.position.y * scale });
     return .{
@@ -96,7 +95,7 @@ pub fn place(placement: WorldTransform, anchor: Anchor, view: View) WorldTransfo
 
 /// Where a placement in `view`'s pixels is in points from `anchor`: `place` undone — what a tool
 /// dragging something on the screen layer writes back.
-pub fn convertToPoints(pixels: WorldTransform, anchor: Anchor, view: View) WorldTransform {
+pub fn convertToPoints(pixels: math.Transform2D, anchor: Anchor, view: View) math.Transform2D {
     const scale = view.content_scale;
     const origin = locate(view.size, anchor, .{ .x = 0, .y = 0 });
     return .{
@@ -108,7 +107,7 @@ pub fn convertToPoints(pixels: WorldTransform, anchor: Anchor, view: View) World
 
 test "a placement in points is put in pixels from its anchor, scaled by the content scale" {
     const view: View = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 };
-    const placement: WorldTransform = .{ .position = .{ .x = 16, .y = -10, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = 1, .y = -1 } };
+    const placement: math.Transform2D = .{ .position = .{ .x = 16, .y = -10, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = 1, .y = -1 } };
     // 16 points right and 10 down from the top-left corner: 32 pixels in, 20 down from 600.
     const top_left = place(placement, .top_left, view);
     try std.testing.expectEqual(math.Vec3f{ .x = 32, .y = 580, .z = 0.5 }, top_left.position);

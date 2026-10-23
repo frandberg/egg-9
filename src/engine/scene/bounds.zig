@@ -28,7 +28,8 @@ pub fn measureDrawnBounds(authored: *const scene.SceneData, placed: *const Hiera
     var maps = authored.constQuery(&.{ .transform, .tilemap });
     while (maps.next()) |entity| {
         const map = assets.loadTilemap(entity.tilemap.map) catch continue;
-        bounds = bounds.merge(placed.world(entity.uuid).grid(map.cell_size).bounds(map.width, map.height).bounds());
+        const cells: math.Grid = .{ .placement = placed.world(entity.uuid), .pitch = map.cell_size };
+        bounds = bounds.merge(cells.bounds(map.width, map.height).bounds());
     }
     var written = authored.constQuery(&.{ .transform, .text });
     while (written.next()) |entity| {

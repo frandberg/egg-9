@@ -13,7 +13,6 @@ const scene_type = @import("scene.zig");
 const entities = @import("../entities/entities.zig");
 
 const EntityUuid = asset.EntityUuid;
-const WorldTransform = entities.WorldTransform;
 
 /// Live entities, each holding `Data` of the app's own beside what the engine needs of it.
 pub fn Entities(comptime Data: type) type {
@@ -31,7 +30,7 @@ pub fn Entities(comptime Data: type) type {
             uuid: ?EntityUuid,
             tag: ?entities.Tag,
             /// Where it is: in the world, or in points from its anchor on the screen layer.
-            transform: WorldTransform,
+            transform: math.Transform2D,
             /// Where it is relative to its parent — its transform's own, without one.
             local: math.Transform2D,
             parent: ?Id,
@@ -64,7 +63,7 @@ pub fn Entities(comptime Data: type) type {
                 const id = self.uuids.get(authored.uuid).?;
                 const data: Data = if (@TypeOf(hook) == @TypeOf(null)) {} else try hook(context, authored);
                 const parent = if (authored.components.parent) |uuid| self.uuids.get(uuid) else null;
-                const local = if (authored.components.transform) |transform| transform.transform2D() else authored.transform.transform2D();
+                const local = if (authored.components.transform) |transform| transform else authored.transform;
                 const entity = self.entries.get(id).?;
                 entity.* = .{ .uuid = authored.uuid, .tag = authored.components.tag, .transform = authored.transform, .local = local, .parent = parent, .instance = .{}, .data = data };
                 entity.instance = try scene.instantiate(authored, id);
@@ -98,22 +97,22 @@ pub fn Entities(comptime Data: type) type {
 
         /// `id` moved, turned or scaled to `transform`, with everything under it, each keeping its
         /// place relative to its parent; every one's instances follow (`Scene.place`).
-        pub fn place(self: *Self, scene: *Scene, id: Id, transform: WorldTransform) !void {
+        pub fn place(self: *Self, scene: *Scene, id: Id, transform: math.Transform2D) !void {
             const entity = self.entries.get(id) orelse return;
             entity.transform = transform;
-            entity.local = if (entity.parent) |parent| (self.entries.get(parent) orelse entity).transform.transform2D().localize(transform.transform2D()) else transform.transform2D();
+            entity.local = if (entity.parent) |parent| (self.entries.get(parent) orelse entity).transform.localize(transform) else transform;
             try scene.place(entity.instance, transform);
             try self.placeChildren(scene, id);
         }
 
         fn placeChildren(self: *Self, scene: *Scene, parent: Id) !void {
-            const placed = (self.entries.get(parent) orelse return).transform.transform2D();
+            const placed = (self.entries.get(parent) orelse return).transform;
             var it = self.entries.iterator();
             while (it.next()) |entry| {
                 const child = entry.value;
                 const of = child.parent orelse continue;
                 if (!of.eql(parent)) continue;
-                child.transform = .fromTransform2D(placed.compose(child.local));
+                child.transform = placed.compose(child.local);
                 try scene.place(child.instance, child.transform);
                 try self.placeChildren(scene, entry.handle);
             }
@@ -157,7 +156,7 @@ fn testUuid(n: u8) EntityUuid {
     return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
 }
 
-fn at(x: f32, y: f32) entities.Transform {
+fn at(x: f32, y: f32) math.Transform2D {
     return .{ .position = .{ .x = x, .y = y, .z = 0 } };
 }
 

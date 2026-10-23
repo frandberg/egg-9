@@ -82,7 +82,7 @@ pub const TileBody = struct {
 /// where a plank's collider is (a debug outline, a query before the world exists). Caller owns the
 /// slice.
 ///
-/// `cells` is where the map lies: `entities.WorldTransform.grid(map.cell_size)` for an entity's.
+/// `cells` is where the map lies: `math.Grid{ .placement = world, .pitch = map.cell_size }` for an entity placed at `world`.
 pub fn describeBodies(allocator: std.mem.Allocator, map: *const Map, component: TilemapCollider, cells: math.Grid) ![]TileBody {
     const rects = try mergeSolidCells(allocator, map);
     defer allocator.free(rects);
@@ -287,7 +287,7 @@ test "bodies sit on their cells under a moved and turned map" {
     // One 2×1 run on the top row and a lone cell below its right end.
     const map = testMap(&.{ "##", ".#" });
     const cells = math.Grid{
-        .placement = .{ .translation = .{ .x = 10, .y = 5, .z = 0.5 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } },
+        .placement = .{ .position = .{ .x = 10, .y = 5, .z = 0.5 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } },
         .pitch = 2,
     };
     const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, cells, 42);
@@ -316,7 +316,7 @@ test "a scaled map grows its bodies with the scale" {
 
     // One 2×1 run, on a map stretched 2× across and 3× up.
     const map = testMap(&.{"##"});
-    const cells = math.Grid{ .placement = .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 3 }, .rotation = 0 } };
+    const cells = math.Grid{ .placement = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 3 }, .rotation = 0 } };
 
     const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, cells, 1);
     defer std.testing.allocator.free(handles);

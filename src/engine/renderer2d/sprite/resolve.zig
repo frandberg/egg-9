@@ -95,7 +95,7 @@ pub const Placement = struct {
 // Sizing from the trimmed rect would stretch trimmed content over bounds it no longer spans.
 pub fn makeQuad(page: core.Gpu.Texture.Handle, pixels_per_unit: f32, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
     const bounds = math.Transform2D{
-        .translation = placement.position,
+        .position = placement.position,
         .rotation = placement.rotation,
         .scale = .{
             .x = @as(f32, @floatFromInt(sprite.size.width)) / pixels_per_unit * placement.scale.x,
@@ -128,9 +128,9 @@ test "a sprite is sized from its untrimmed pixels, with the trim offset applied"
     try std.testing.expectApproxEqAbs(@as(f32, 0.2), quad.transform.scale.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 0.14), quad.transform.scale.y, 1e-6);
     // 4px of margin above and 12px below puts the content 4px *above* centre in world space.
-    try std.testing.expectApproxEqAbs(@as(f32, 1), quad.transform.translation.x, 1e-6);
-    try std.testing.expectApproxEqAbs(@as(f32, 2.04), quad.transform.translation.y, 1e-6);
-    try std.testing.expectEqual(@as(f32, 0.5), quad.transform.translation.z);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), quad.transform.position.x, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.04), quad.transform.position.y, 1e-6);
+    try std.testing.expectEqual(@as(f32, 0.5), quad.transform.position.z);
     try std.testing.expectEqual(page, quad.texture);
     try std.testing.expectEqual(sprite.uv, quad.source.?);
 }
@@ -148,7 +148,7 @@ test "a scaled placement scales the quad, and a flip mirrors the trim offset" {
     try std.testing.expectApproxEqAbs(@as(f32, 0.4), quad.transform.scale.x, 1e-6);
     // Flipped vertically: drawn upside down, and its content now 4px *below* centre.
     try std.testing.expectApproxEqAbs(@as(f32, -0.14), quad.transform.scale.y, 1e-6);
-    try std.testing.expectApproxEqAbs(@as(f32, 1.96), quad.transform.translation.y, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 1.96), quad.transform.position.y, 1e-6);
 }
 
 test "a rotated sprite passes its rotation flag and the placement's tint through" {

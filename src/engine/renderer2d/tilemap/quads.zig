@@ -20,7 +20,7 @@ pub const backdrop_sort_order: i16 = -1;
 /// resolved once through `assets` — loading its atlas if needed, and logging an unknown name once
 /// rather than once per cell. The caller owns the slice; it is live data to keep and `draw` each frame.
 ///
-/// `cells` is where the map lies: `entities.WorldTransform.grid(map.cell_size)` for an entity's.
+/// `cells` is where the map lies: `math.Grid{ .placement = world, .pitch = map.cell_size }` for an entity placed at `world`.
 /// Errors: a malformed atlas uuid in the map, a sprite name longer than a `SpriteRef` holds, and
 /// `sprite.resolve`'s.
 pub fn buildQuads(
@@ -61,13 +61,13 @@ fn tileQuads(allocator: std.mem.Allocator, palette: []const Renderer2D.Quad, map
 /// trim offset, which turns with the map like everything else.
 fn placeTile(base: Renderer2D.Quad, cells: math.Grid, x: u32, y: u32) Renderer2D.Quad {
     const centre = cells.cellToWorld(@floatFromInt(x), @floatFromInt(y));
-    const offset = base.transform.translation;
+    const offset = base.transform.position;
     const turned = math.rotate(.{ .x = offset.x, .y = offset.y }, cells.placement.rotation);
     var quad = base;
-    quad.transform.translation = .{
+    quad.transform.position = .{
         .x = centre.x + turned.x,
         .y = centre.y + turned.y,
-        .z = cells.placement.translation.z + offset.z,
+        .z = cells.placement.position.z + offset.z,
     };
     quad.transform.rotation = base.transform.rotation + cells.placement.rotation;
     return quad;
@@ -84,7 +84,7 @@ test "a map's tiles are one per filled cell, behind what stands at their depth" 
     };
     var palette: [2]Renderer2D.Quad = undefined;
     for (&palette) |*quad| quad.* = .{ .transform = .identity, .texture = .next() };
-    const quads = try tileQuads(std.testing.allocator, &palette, &map, .{ .placement = .{ .translation = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 } });
+    const quads = try tileQuads(std.testing.allocator, &palette, &map, .{ .placement = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 } });
     defer std.testing.allocator.free(quads);
 
     try std.testing.expectEqual(@as(usize, 3), quads.len);
@@ -95,15 +95,15 @@ test "a map's tiles are one per filled cell, behind what stands at their depth" 
 
 test "a tile is placed on its cell, its trim offset turning with the map" {
     const base = Renderer2D.Quad{
-        .transform = .{ .translation = .{ .x = 0.25, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 },
+        .transform = .{ .position = .{ .x = 0.25, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 },
         .texture = .next(),
     };
-    const cells = math.Grid{ .placement = .{ .translation = .{ .x = 1, .y = 2, .z = 0.4 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } } };
+    const cells = math.Grid{ .placement = .{ .position = .{ .x = 1, .y = 2, .z = 0.4 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } } };
     const quad = placeTile(base, cells, 3, 1);
     // Cell (3, 1) is 3 right and 1 down locally; turned a quarter: 1 right and 3 up. The offset
     // (0.25, 0) turns to (0, 0.25).
-    try std.testing.expectApproxEqAbs(@as(f32, 2), quad.transform.translation.x, 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, 5.25), quad.transform.translation.y, 1e-5);
-    try std.testing.expectEqual(@as(f32, 0.4), quad.transform.translation.z);
+    try std.testing.expectApproxEqAbs(@as(f32, 2), quad.transform.position.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 5.25), quad.transform.position.y, 1e-5);
+    try std.testing.expectEqual(@as(f32, 0.4), quad.transform.position.z);
     try std.testing.expectEqual(cells.placement.rotation, quad.transform.rotation);
 }

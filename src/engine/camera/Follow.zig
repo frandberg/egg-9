@@ -1,6 +1,6 @@
 //! A camera controller that follows a point — a platformer's player — with a dead zone, smoothing
 //! and optional level bounds. Call `update` once a frame with the point to follow; it moves the
-//! camera's translation and leaves its rotation, scale and projection alone. Every field has a
+//! camera's position and leaves its rotation, scale and projection alone. Every field has a
 //! default, so `.{}` is a working controller.
 //!
 //! Smoothing closes `1 - exp(-rate·dt)` of the gap per update, so the camera follows at the same
@@ -30,7 +30,7 @@ bounds: ?math.AABB2f = null,
 /// is exact for an unrotated, unscaled camera.
 pub fn update(self: Follow, camera: *Orthographic, target: math.Vec2f, target_size: math.Size2Du, dt: f32) void {
     var transform = camera.transform();
-    const centre = math.Vec2f{ .x = transform.translation.x, .y = transform.translation.y };
+    const centre = math.Vec2f{ .x = transform.position.x, .y = transform.position.y };
 
     // Where the camera must be for the target to sit on the dead zone's edge, per axis; unchanged
     // while the target is inside it.
@@ -50,8 +50,8 @@ pub fn update(self: Follow, camera: *Orthographic, target: math.Vec2f, target_si
         next.y = clampAxis(next.y, extent.height * 0.5, bounds.min.y, bounds.max.y);
     }
 
-    transform.translation.x = next.x;
-    transform.translation.y = next.y;
+    transform.position.x = next.x;
+    transform.position.y = next.y;
     camera.setTransform(transform);
 }
 
@@ -78,7 +78,7 @@ fn testCamera() Orthographic {
 const test_size = math.Size2Du{ .width = 200, .height = 100 };
 
 fn position(camera: Orthographic) math.Vec2f {
-    return .{ .x = camera.transform().translation.x, .y = camera.transform().translation.y };
+    return .{ .x = camera.transform().position.x, .y = camera.transform().position.y };
 }
 
 test "a target inside the dead zone does not move the camera" {

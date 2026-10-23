@@ -60,7 +60,7 @@ pub fn bounds(self: Grid, width: u32, height: u32) Transform2D {
     const centre = self.cellToWorld((w - 1) / 2, (h - 1) / 2);
     const space = self.cellSpace();
     return .{
-        .translation = .{ .x = centre.x, .y = centre.y, .z = self.placement.translation.z },
+        .position = .{ .x = centre.x, .y = centre.y, .z = self.placement.position.z },
         .rotation = self.placement.rotation,
         .scale = .{ .x = w * space.scale.x, .y = h * space.scale.y },
     };
@@ -73,13 +73,13 @@ test "rows count down and a cell is a pitch wide" {
 }
 
 test "a stretched grid spreads its cells with the stretch" {
-    const grid = Grid{ .placement = .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 3 }, .rotation = 0 } };
+    const grid = Grid{ .placement = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 3 }, .rotation = 0 } };
     try std.testing.expectEqual(Vec2f{ .x = 2, .y = -3 }, grid.cellToWorld(1, 1));
 }
 
 test "a world point maps back to its cell under a moved, turned, stretched and mirrored grid" {
     const grid = Grid{
-        .placement = .{ .translation = .{ .x = 3, .y = -2, .z = 0 }, .rotation = 0.7, .scale = .{ .x = -1.5, .y = 2 } },
+        .placement = .{ .position = .{ .x = 3, .y = -2, .z = 0 }, .rotation = 0.7, .scale = .{ .x = -1.5, .y = 2 } },
         .pitch = 0.5,
     };
     const point = grid.cellToWorld(4, 2);
@@ -95,11 +95,11 @@ test "a world point maps back to its cell under a moved, turned, stretched and m
 
 test "a grid's bounds are its outer cells' outer corners" {
     const grid = Grid{
-        .placement = .{ .translation = .{ .x = 1, .y = 1, .z = 0.3 }, .rotation = 0.4, .scale = .{ .x = 2, .y = 1 } },
+        .placement = .{ .position = .{ .x = 1, .y = 1, .z = 0.3 }, .rotation = 0.4, .scale = .{ .x = 2, .y = 1 } },
         .pitch = 0.5,
     };
     const extent = grid.bounds(3, 2);
-    try std.testing.expectEqual(@as(f32, 0.3), extent.translation.z);
+    try std.testing.expectEqual(@as(f32, 0.3), extent.position.z);
     // The unit quad's corners, from bottom-left anticlockwise, against the corners of cells (0, 1),
     // (2, 1), (2, 0) and (0, 0): rows count down, so the bottom row is row 1.
     const expected = [4]Vec2f{

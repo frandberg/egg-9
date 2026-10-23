@@ -8,6 +8,7 @@
 //! Field order is the order components are written in a file, so it is the file's diff order too.
 
 const asset = @import("asset");
+const math = @import("math");
 const entities = @import("../entities/entities.zig");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const tilemaps = @import("../renderer2d/tilemap/tilemaps.zig");
@@ -37,7 +38,7 @@ prefab: asset.PrefabHandle,
 /// makes from its prefab, applied when the scene is loaded (`OverrideEntry`).
 override_entry: OverrideEntry,
 /// Where it is: `z` is depth, farther is larger, and `Renderer2D` draws farthest first.
-transform: entities.Transform,
+transform: math.Transform2D,
 /// What it looks like: a sprite of an atlas, placed by the transform.
 sprite: sprites.Sprite,
 /// Its sprite's animator: the frame tags it plays, and when it goes from one to another.

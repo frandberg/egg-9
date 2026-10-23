@@ -56,8 +56,8 @@ pub const Sprite = struct {
         var result = base;
         result.scale.x = base.scale.x * self.local.size.width;
         result.scale.y = base.scale.y * self.local.size.height;
-        result.translation.x = centre.x;
-        result.translation.y = centre.y;
+        result.position.x = centre.x;
+        result.position.y = centre.y;
         return result;
     }
 
@@ -255,13 +255,13 @@ test "an untrimmed, unrotated sprite maps straight onto its page rect" {
 
     // Nothing was trimmed, so the content fills its bounds and the transform is the one it was given.
     const base: math.Transform2D = .{
-        .translation = .{ .x = 0.25, .y = -0.5, .z = 0.1 },
+        .position = .{ .x = 0.25, .y = -0.5, .z = 0.1 },
         .rotation = 0,
         .scale = .{ .x = 0.3, .y = 0.3 },
     };
     const placed = plain.transform(base);
-    try expectApprox(base.translation.x, placed.translation.x);
-    try expectApprox(base.translation.y, placed.translation.y);
+    try expectApprox(base.position.x, placed.position.x);
+    try expectApprox(base.position.y, placed.position.y);
     try expectApprox(base.scale.x, placed.scale.x);
     try expectApprox(base.scale.y, placed.scale.y);
 }
@@ -299,18 +299,18 @@ test "a trimmed sprite keeps its untrimmed bounds and offsets its content upward
     try std.testing.expectEqual(plain.size, trimmed.size);
 
     const base: math.Transform2D = .{
-        .translation = .{ .x = 0, .y = 0, .z = 0 },
+        .position = .{ .x = 0, .y = 0, .z = 0 },
         .rotation = 0,
         .scale = .{ .x = 0.3, .y = 0.3 },
     };
     const placed = trimmed.transform(base);
 
     // Content is 20 wide with 5px margins either side, so it stays horizontally centred.
-    try expectApprox(0.0, placed.translation.x);
+    try expectApprox(0.0, placed.position.x);
     // Vertically it has 4px above and 12px below, so it sits *above* centre. `spriteSourceSize.y`
     // counts downward from the sprite's top while world +y is up — get that flip backwards and this
     // is -0.04 instead, which is the whole reason this expectation is signed.
-    try expectApprox(0.04, placed.translation.y);
+    try expectApprox(0.04, placed.position.y);
 
     try expectApprox(0.3 * 20.0 / 30.0, placed.scale.x);
     try expectApprox(0.3 * 14.0 / 30.0, placed.scale.y);

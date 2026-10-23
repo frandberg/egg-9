@@ -1,10 +1,9 @@
 //! The engine's shape component: a rectangle or a circle in one colour, filled or outlined, drawn at
-//! the entity's world placement (`entities.WorldTransform`) — its centre the entity's position, turned
+//! the entity's world placement (`scene.Hierarchy.world`) — its centre the entity's position, turned
 //! with it. What the shape is, with its size, is its variant of `kind`.
 
 const std = @import("std");
 const math = @import("math");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const Placement = @import("quads.zig").Placement;
 
 /// What shape it is, with its size.
@@ -39,14 +38,14 @@ pub const Outline = struct {
 /// Where `shape.draw` and `shape.makeQuads` should draw this shape for an entity placed at `world`:
 /// a rectangle stretched by the scale per axis, mirrored by its sign; a circle, and every stroke,
 /// scaled by the larger of its axes — a circle stays round.
-pub fn placeAt(self: @This(), world: WorldTransform) Placement {
+pub fn placeAt(self: @This(), world: math.Transform2D) Placement {
     const larger = @max(@abs(world.scale.x), @abs(world.scale.y));
     const scale: math.Vec2f = switch (self.kind) {
         .rectangle => |rectangle| .{ .x = rectangle.size.x * world.scale.x, .y = rectangle.size.y * world.scale.y },
         .circle => |circle| .{ .x = 2 * circle.radius * larger, .y = 2 * circle.radius * larger },
     };
     return .{
-        .transform = .{ .translation = world.position, .rotation = world.rotation, .scale = scale },
+        .transform = .{ .position = world.position, .rotation = world.rotation, .scale = scale },
         .form = switch (self.kind) {
             .rectangle => .rectangle,
             .circle => .ellipse,
@@ -58,10 +57,10 @@ pub fn placeAt(self: @This(), world: WorldTransform) Placement {
 }
 
 test "a rectangle is stretched per axis and mirrored by its entity, a circle scaled by the larger axis" {
-    const world = WorldTransform{ .position = .{ .x = 3, .y = 4, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -2, .y = 3 } };
+    const world = math.Transform2D{ .position = .{ .x = 3, .y = 4, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -2, .y = 3 } };
     const rectangle: @This() = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 1.5, .y = 0.5 } } }, .outline = .{ .width = 0.1 } };
     const box = rectangle.placeAt(world);
-    try std.testing.expectEqual(math.Vec3f{ .x = 3, .y = 4, .z = 0.5 }, box.transform.translation);
+    try std.testing.expectEqual(math.Vec3f{ .x = 3, .y = 4, .z = 0.5 }, box.transform.position);
     try std.testing.expectEqual(@as(f32, 0.25), box.transform.rotation);
     try std.testing.expectEqual(math.Vec2f{ .x = -3, .y = 1.5 }, box.transform.scale);
     try std.testing.expectEqual(.rectangle, box.form);

@@ -60,7 +60,7 @@ pub fn init(desc: Desc) Orthographic {
     return camera;
 }
 
-/// Place the camera: `translation` is the world point at the view's centre, `rotation` turns the
+/// Place the camera: `position` is the world point at the view's centre, `rotation` turns the
 /// view, and a `scale` above 1 shows more of the world (zooms out).
 pub fn setTransform(self: *Orthographic, new_transform: math.Transform2D) void {
     self.transform_value = new_transform;
@@ -261,7 +261,7 @@ test "world bounds follow the camera's position" {
     const camera = Orthographic.init(.{
         .projection = .{ .fit_height = 2.0 },
         .transform = .{
-            .translation = .{ .x = 10.0, .y = -4.0, .z = 0.0 },
+            .position = .{ .x = 10.0, .y = -4.0, .z = 0.0 },
             .scale = .{ .x = 1.0, .y = 1.0 },
             .rotation = 0.0,
         },
@@ -280,7 +280,7 @@ test "world bounds grow to contain a rotated view" {
     const camera = Orthographic.init(.{
         .projection = .{ .fit_height = 2.0 },
         .transform = .{
-            .translation = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
+            .position = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
             .scale = .{ .x = 1.0, .y = 1.0 },
             // 45 degrees, where a 2x2 square's axis-aligned bound is widest.
             .rotation = std.math.pi / 4.0,
@@ -300,7 +300,7 @@ test "world bounds include the camera's own scale" {
     const camera = Orthographic.init(.{
         .projection = .{ .fit_height = 2.0 },
         .transform = .{
-            .translation = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
+            .position = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
             .scale = .{ .x = 2.0, .y = 2.0 },
             .rotation = 0.0,
         },
@@ -322,7 +322,7 @@ test "world bounds reach exactly the view edges when unrotated" {
     const camera = Orthographic.init(.{
         .projection = .{ .fixed_scale = 300.0 },
         .transform = .{
-            .translation = .{ .x = 1.5, .y = -0.25, .z = 0.0 },
+            .position = .{ .x = 1.5, .y = -0.25, .z = 0.0 },
             .scale = .{ .x = 1.0, .y = 1.0 },
             .rotation = 0.0,
         },
@@ -347,7 +347,7 @@ test "world bounds contain the whole view when rotated" {
     const camera = Orthographic.init(.{
         .projection = .{ .fit_width = 3.0 },
         .transform = .{
-            .translation = .{ .x = -2.0, .y = 1.0, .z = 0.0 },
+            .position = .{ .x = -2.0, .y = 1.0, .z = 0.0 },
             .scale = .{ .x = 1.0, .y = 1.0 },
             .rotation = 0.9,
         },
@@ -387,16 +387,16 @@ test "world bounds contain the whole view when rotated" {
 
 test "the camera reports back the transform it was given" {
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100.0 } });
-    try std.testing.expectEqual(@as(f32, 0.0), camera.transform().translation.x);
+    try std.testing.expectEqual(@as(f32, 0.0), camera.transform().position.x);
 
     // A pan amends the current transform, so it must read back exactly what was set.
     var panned = camera.transform();
-    panned.translation.x += 3.0;
-    panned.translation.y -= 1.5;
+    panned.position.x += 3.0;
+    panned.position.y -= 1.5;
     camera.setTransform(panned);
 
-    try std.testing.expectEqual(@as(f32, 3.0), camera.transform().translation.x);
-    try std.testing.expectEqual(@as(f32, -1.5), camera.transform().translation.y);
+    try std.testing.expectEqual(@as(f32, 3.0), camera.transform().position.x);
+    try std.testing.expectEqual(@as(f32, -1.5), camera.transform().position.y);
     // And the derived matrices followed it.
     try std.testing.expectEqual(@as(f32, 3.0), camera.worldMatrix()[3][0]);
 }
@@ -430,7 +430,7 @@ test "pixelToWorld inverts the matrix the shader projects with" {
     // `viewProjectionMatrix` rather than against a re-derivation of the same arithmetic.
     const camera = Orthographic.init(.{
         .projection = .{ .fixed_scale = 120 },
-        .transform = .{ .translation = .{ .x = 3, .y = -2, .z = 0 }, .rotation = 0.7, .scale = .{ .x = 1.5, .y = 1.5 } },
+        .transform = .{ .position = .{ .x = 3, .y = -2, .z = 0 }, .rotation = 0.7, .scale = .{ .x = 1.5, .y = 1.5 } },
     });
     const size = math.Size2Du{ .width = 640, .height = 360 };
     const view_projection = camera.viewProjectionMatrix(size);
@@ -455,7 +455,7 @@ test "the top-left pixel is up and to the left of the camera" {
 test "worldToPixel and pixelToWorld are inverses" {
     const camera = Orthographic.init(.{
         .projection = .{ .fit_width = 5 },
-        .transform = .{ .translation = .{ .x = -1, .y = 4, .z = 0 }, .rotation = -1.2, .scale = .{ .x = 0.5, .y = 0.5 } },
+        .transform = .{ .position = .{ .x = -1, .y = 4, .z = 0 }, .rotation = -1.2, .scale = .{ .x = 0.5, .y = 0.5 } },
     });
     const size = math.Size2Du{ .width = 300, .height = 500 };
     const pixel = math.Vec2f{ .x = 37, .y = 410 };
@@ -467,7 +467,7 @@ test "worldToPixel and pixelToWorld are inverses" {
 test "the NDC map sends the corners to the camera's visible rectangle" {
     // An unrotated camera at (3, -2), 10 px per unit on a 200 x 100 target: 20 x 10 units visible.
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 10 } });
-    camera.setTransform(.{ .translation = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    camera.setTransform(.{ .position = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
     const size = math.Size2Du{ .width = 200, .height = 100 };
     const map = camera.ndcToWorld(size);
 
@@ -485,7 +485,7 @@ test "the NDC map sends the corners to the camera's visible rectangle" {
 
 test "the NDC map inverts the projection the shader draws with, turned and stretched" {
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 40 } });
-    camera.setTransform(.{ .translation = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1.5, .y = 0.5 }, .rotation = 0.6 });
+    camera.setTransform(.{ .position = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1.5, .y = 0.5 }, .rotation = 0.6 });
     const size = math.Size2Du{ .width = 320, .height = 180 };
     const map = camera.ndcToWorld(size);
     // Each NDC point mapped to the world and back through `viewProjectionMatrix` — the shader's own

@@ -9,6 +9,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const math = engine.math;
 const TileEdits = @import("TileEdits.zig");
 
 const EntityUuid = engine.asset.EntityUuid;
@@ -205,7 +206,7 @@ fn restore(scene: *SceneData, uuid: EntityUuid, value: ?Entity) !void {
     if (scene.contains(uuid)) try scene.replace(uuid, entity) else try scene.put(uuid, entity);
 }
 
-fn at(x: f32) engine.entities.Transform {
+fn at(x: f32) math.Transform2D {
     return .{ .position = .{ .x = x, .y = 0, .z = 0 } };
 }
 

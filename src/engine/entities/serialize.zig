@@ -362,9 +362,6 @@ test "a live handle is refused by its declaration, wherever it sits" {
     try expectRefused(struct { body: ?utils.SlotHandle(.body) }, &.{ "components.body:", "SlotMap(.body" });
     try expectRefused(struct { textures: utils.BoundedArray(utils.DistinctInt(.texture, u32), 2) }, &.{ "components.textures[]:", "texture handle" });
     try expectRefused(struct { mine: MarkedLive }, &.{ "components.mine:", "a test's live type" });
-    // A world placement is computed from authored transforms; a component holding one would save
-    // where a child was rather than where it is relative to its parent.
-    try expectRefused(struct { at: @import("WorldTransform.zig") }, &.{ "components.at:", "relative to its parent" });
 }
 
 test "pointers and slices are refused, saying what to use instead" {

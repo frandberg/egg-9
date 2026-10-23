@@ -65,7 +65,7 @@ fn lineQuad(from: Vec2f, to: Vec2f, style: Style, color: math.Color) Renderer2D.
     const dy = to.y - from.y;
     return .{
         .transform = .{
-            .translation = .{ .x = (from.x + to.x) / 2, .y = (from.y + to.y) / 2, .z = style.z },
+            .position = .{ .x = (from.x + to.x) / 2, .y = (from.y + to.y) / 2, .z = style.z },
             .scale = .{ .x = std.math.hypot(dx, dy), .y = style.width },
             .rotation = std.math.atan2(dy, dx),
         },
@@ -78,9 +78,9 @@ fn lineQuad(from: Vec2f, to: Vec2f, style: Style, color: math.Color) Renderer2D.
 
 test "a line's quad is centred between its ends, as long as the line, at its angle" {
     const quad = lineQuad(.{ .x = 1, .y = 1 }, .{ .x = 4, .y = 5 }, .{ .width = 0.1, .z = 0.2 }, .white);
-    try std.testing.expectEqual(@as(f32, 2.5), quad.transform.translation.x);
-    try std.testing.expectEqual(@as(f32, 3), quad.transform.translation.y);
-    try std.testing.expectEqual(@as(f32, 0.2), quad.transform.translation.z);
+    try std.testing.expectEqual(@as(f32, 2.5), quad.transform.position.x);
+    try std.testing.expectEqual(@as(f32, 3), quad.transform.position.y);
+    try std.testing.expectEqual(@as(f32, 0.2), quad.transform.position.z);
     try std.testing.expectEqual(@as(f32, 5), quad.transform.scale.x);
     try std.testing.expectEqual(@as(f32, 0.1), quad.transform.scale.y);
     // atan2(4, 3), so the quad's local +x runs from `from` to `to`.

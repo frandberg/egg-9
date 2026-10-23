@@ -39,7 +39,7 @@ fn testUuid(n: u8) asset.EntityUuid {
 test "an entity is on the screen by its own anchor or an ancestor's, else in the world" {
     var authored: SceneData = .init(std.testing.allocator);
     defer authored.deinit();
-    const at: @import("../entities/entities.zig").Transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
+    const at: @import("math").Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
     try authored.put(testUuid(1), .{ .tag = try .fromText("hud"), .transform = at, .screen_anchor = .{ .anchor = .bottom_right } });
     try authored.put(testUuid(2), .{ .tag = try .fromText("score"), .parent = testUuid(1), .transform = at });
     try authored.put(testUuid(3), .{ .tag = try .fromText("crate"), .transform = at });

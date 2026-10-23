@@ -7,7 +7,7 @@
 //! `Renderer2D.draw` each frame.
 //!
 //! Cell `(x, y)` is column `x` of row `y`, row 0 at the top — the file's order — placed by the map's
-//! grid: an entity's is `entities.WorldTransform.grid(map.cell_size)`, whose scale stretches the grid
+//! grid: an entity's is its world placement and the map's `cell_size`, whose scale stretches the grid
 //! and its tiles alike, and a negative one mirrors the map.
 
 /// The component: which map an entity draws.

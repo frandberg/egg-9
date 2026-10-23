@@ -601,7 +601,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   axes or, with "Local", the entity's own. A drag of the primary carries the rest of the selection with
   it, moved by as much or turned and stretched about the primary's position (`gizmo.carry`).
 - **It works on world placements and writes back relative to the parent.** The handles sit where the
-  entity is drawn (`imgui.gizmo.compose`/`apply` take a `WorldTransform`), and `gizmo.localize` writes
+  entity is drawn (`imgui.gizmo.compose`/`apply` take a world placement), and `gizmo.localize` writes
   the answer back as the entity's own transform: only the parts the drag changed — position, turn or
   scale, compared in the world — so an untouched field keeps its exact value instead of a rounding from
   the world and back. A selected entity whose ancestor is selected is left to move with it
@@ -711,7 +711,7 @@ middle button still pans. Painting is inside the map: it does not grow.
   the frame's history session, so each is one undo step. A prefab has no settings, and no panel.
 
 - **One collapsing header per component, through `imgui_integration.inspector`** (`src/imgui/CLAUDE.md`):
-  the integration's panels for `Transform` (X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection
+  the integration's panels for the transform (`math.Transform2D`: X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection
   for the rest, so a new component or field is editable with no editor change. Closing a header removes
   the component; "Add component", with a filter, lists the absent ones and fills a new one with
   `engine.entities.makeDefault`, each asset it names but leaves unset — the zero handle — taking the

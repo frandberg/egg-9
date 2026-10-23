@@ -3,10 +3,10 @@
 //! app moves one with its entity (`setTransform`).
 
 const std = @import("std");
+const math = @import("math");
 const utils = @import("utils");
 
 const Renderer2D = @import("../Renderer2D.zig");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const screen = @import("../screen/screen.zig");
 const Shape = @import("Shape.zig");
 const quads = @import("quads.zig");
@@ -19,7 +19,7 @@ pub const Handle = utils.SlotHandle(.shape);
 pub const Entry = struct {
     shape: Shape,
     /// Where it is: the entity's world placement, or its placement in points on the screen layer.
-    transform: WorldTransform,
+    transform: math.Transform2D,
     space: screen.Space = .world,
 };
 
@@ -34,7 +34,7 @@ pub fn deinit(self: *ShapeSet) void {
 }
 
 /// `shape` added at `transform`.
-pub fn add(self: *ShapeSet, shape: Shape, transform: WorldTransform, space: screen.Space) !Handle {
+pub fn add(self: *ShapeSet, shape: Shape, transform: math.Transform2D, space: screen.Space) !Handle {
     return self.entries.create(.{ .shape = shape, .transform = transform, .space = space });
 }
 
@@ -49,7 +49,7 @@ pub fn get(self: *const ShapeSet, handle: Handle) ?*Entry {
 }
 
 /// The shape moved, turned or scaled to `transform`. Nothing for a removed one.
-pub fn setTransform(self: *ShapeSet, handle: Handle, transform: WorldTransform) void {
+pub fn setTransform(self: *ShapeSet, handle: Handle, transform: math.Transform2D) void {
     if (self.entries.get(handle)) |entry| entry.transform = transform;
 }
 

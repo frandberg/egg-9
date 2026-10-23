@@ -1,11 +1,10 @@
 //! The engine's text component: what an authored entity writes, in which font, how large. Where it is
-//! written, turned and scaled comes from the entity's world placement (`entities.WorldTransform`),
+//! written, turned and scaled comes from the entity's world placement (`scene.Hierarchy.world`),
 //! whose position is the first line's baseline at the alignment's anchor.
 
 const math = @import("math");
 const asset = @import("asset");
 const utils = @import("utils");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const layout = @import("layout.zig");
 const Placement = @import("quads.zig").Placement;
 
@@ -26,9 +25,9 @@ shadow: ?Shadow = null,
 pub const Shadow = @import("quads.zig").Shadow;
 
 /// Where `text.draw` and `text.buildQuads` should write this text for an entity placed at `world`.
-pub fn placeAt(self: @This(), world: WorldTransform) Placement {
+pub fn placeAt(self: @This(), world: math.Transform2D) Placement {
     return .{
-        .transform = world.transform2D(),
+        .transform = world,
         .size = self.size,
         .color = self.color,
         .alignment = self.alignment,

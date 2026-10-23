@@ -313,7 +313,7 @@ const Fat = struct {
     nested: struct { a: u8, b: struct { c: bool } },
 };
 
-const FatComponents = struct { fat: Fat, place: entities.Transform };
+const FatComponents = struct { fat: Fat, place: math.Transform2D };
 
 test "every supported field kind survives a round trip" {
     var authored = entities.Store(FatComponents, void).init(testing.allocator);
@@ -327,14 +327,14 @@ test "every supported field kind survives a round trip" {
         .precise = 0.1,
         .alive = true,
         .team = .blue,
-        .transform = .{ .translation = .{ .x = 1.25, .y = -2, .z = 0.5 }, .scale = .{ .x = 3, .y = 4 }, .rotation = 0.3 },
+        .transform = .{ .position = .{ .x = 1.25, .y = -2, .z = 0.5 }, .scale = .{ .x = 3, .y = 4 }, .rotation = 0.3 },
         .texture = try asset.TextureHandle.parse("11111111-2222-4333-8444-555555555555"),
         .no_texture = null,
         .target = uuid(7),
         .waypoints = .{ .{ .x = 1, .y = 2 }, .{ .x = 3, .y = 4 }, .{ .x = 5, .y = 6 } },
         .nested = .{ .a = 9, .b = .{ .c = true } },
     };
-    const place = entities.Transform{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25 };
+    const place = math.Transform2D{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25 };
     try authored.put(uuid(8), .{ .fat = original, .place = place });
 
     const written = try saveToString(FatComponents, &authored);
@@ -395,7 +395,7 @@ test "a file from an older or newer version of the components still loads" {
 }
 
 test "a transform saved before scale existed loads at scale one" {
-    const Placed = struct { place: entities.Transform };
+    const Placed = struct { place: math.Transform2D };
     var authored = try loadFromString(Placed,
         \\{"format":"egg9.scene","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"place":{"position":{"x":1,"y":2,"z":0.5},"rotation":0}}}

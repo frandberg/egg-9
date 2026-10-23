@@ -8,7 +8,6 @@ const core = @import("core");
 
 const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const Text = @import("Text.zig");
 const layout = @import("layout.zig");
 
@@ -39,8 +38,8 @@ pub const Placement = struct {
     fn shadowed(self: Placement, shadow: Shadow) Placement {
         const at = self.transform.apply(.{ .x = shadow.offset.x * self.size, .y = shadow.offset.y * self.size });
         var moved = self;
-        moved.transform.translation.x = at.x;
-        moved.transform.translation.y = at.y;
+        moved.transform.position.x = at.x;
+        moved.transform.position.y = at.y;
         moved.color = shadow.color;
         moved.shadow = null;
         return moved;
@@ -64,7 +63,7 @@ pub fn makeQuad(font: core.Assets.Font, glyph: layout.Glyph, placement: Placemen
     const world = placement.transform.apply(centre);
     return .{
         .transform = .{
-            .translation = .{ .x = world.x, .y = world.y, .z = placement.transform.translation.z },
+            .position = .{ .x = world.x, .y = world.y, .z = placement.transform.position.z },
             .rotation = placement.transform.rotation,
             .scale = .{
                 .x = (glyph.plane.max.x - glyph.plane.min.x) * placement.size * placement.transform.scale.x,
@@ -100,7 +99,7 @@ pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, p
 /// The quads that draw `text` for an entity placed at `world`, its font loaded into `set` if it was
 /// not — live data, owned by the caller in `allocator`, kept and drawn each frame as a tilemap's are.
 /// Codepoints the font lacks are logged once here, rather than every frame they are drawn.
-pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, world: WorldTransform) ![]Renderer2D.Quad {
+pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, world: math.Transform2D) ![]Renderer2D.Quad {
     return writeQuads(allocator, try set.loadFont(text.font), text, text.placeAt(world));
 }
 
@@ -126,14 +125,14 @@ test "a shadow is the text's quads again, first, moved by its offset in ems and 
     const shadow: Shadow = .{ .offset = .{ .x = 0.5, .y = -0.25 }, .color = .{ .r = 0, .g = 0, .b = 0, .a = 0.5 } };
     const text: Text = .{ .font = .fromInt(0x00000000_0000_4000_8000_000000000001), .string = try .fromText("AV"), .size = 2, .shadow = shadow };
     // Turned a quarter anticlockwise: the offset, (1, -0.5) at size 2 in the text's frame, is (0.5, 1).
-    const world: WorldTransform = .{ .position = .{ .x = 10, .y = 20, .z = 0.3 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } };
+    const world: math.Transform2D = .{ .position = .{ .x = 10, .y = 20, .z = 0.3 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } };
     const quads = try writeQuads(std.testing.allocator, font, text, text.placeAt(world));
     defer std.testing.allocator.free(quads);
     try std.testing.expectEqual(@as(usize, 4), quads.len);
     for (quads[0..2], quads[2..4]) |behind, glyph| {
-        try std.testing.expectApproxEqAbs(glyph.transform.translation.x + 0.5, behind.transform.translation.x, 1e-5);
-        try std.testing.expectApproxEqAbs(glyph.transform.translation.y + 1, behind.transform.translation.y, 1e-5);
-        try std.testing.expectEqual(glyph.transform.translation.z, behind.transform.translation.z);
+        try std.testing.expectApproxEqAbs(glyph.transform.position.x + 0.5, behind.transform.position.x, 1e-5);
+        try std.testing.expectApproxEqAbs(glyph.transform.position.y + 1, behind.transform.position.y, 1e-5);
+        try std.testing.expectEqual(glyph.transform.position.z, behind.transform.position.z);
         try std.testing.expectEqual(shadow.color, behind.tint);
         try std.testing.expectEqual(math.Color.white, glyph.tint);
     }
@@ -156,14 +155,14 @@ test "a glyph's quad is its plane, sized by the em and placed, turned and scaled
     // The second A: plane (0.5, 0)..(1.0, 0.7) em.
     const glyph = laid.next().?;
     const quad = makeQuad(font, glyph, .{
-        .transform = .{ .translation = .{ .x = 10, .y = 20, .z = 0.3 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 2 } },
+        .transform = .{ .position = .{ .x = 10, .y = 20, .z = 0.3 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 2 } },
         .size = 2,
     });
     // Centre (0.75, 0.35) em is (1.5, 0.7) at size 2; scaled (1.5, 1.4), turned a quarter
     // anticlockwise (-1.4, 1.5), moved to (8.6, 21.5).
-    try std.testing.expectApproxEqAbs(@as(f32, 8.6), quad.transform.translation.x, 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, 21.5), quad.transform.translation.y, 1e-5);
-    try std.testing.expectEqual(@as(f32, 0.3), quad.transform.translation.z);
+    try std.testing.expectApproxEqAbs(@as(f32, 8.6), quad.transform.position.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 21.5), quad.transform.position.y, 1e-5);
+    try std.testing.expectEqual(@as(f32, 0.3), quad.transform.position.z);
     // 0.5 x 0.7 em, at size 2, scaled 1 x 2.
     try std.testing.expectApproxEqAbs(@as(f32, 1.0), quad.transform.scale.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 2.8), quad.transform.scale.y, 1e-6);
@@ -176,13 +175,13 @@ test "a mirrored transform mirrors where each glyph goes, not only how it is dra
     const font = layout.testing.font();
     var laid = try layout.Layout.init(font, "AA", .left);
     _ = laid.next().?;
-    const quad = makeQuad(font, laid.next().?, .{ .transform = .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -1, .y = 1 } } });
-    try std.testing.expectApproxEqAbs(@as(f32, -0.75), quad.transform.translation.x, 1e-6);
+    const quad = makeQuad(font, laid.next().?, .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -1, .y = 1 } } });
+    try std.testing.expectApproxEqAbs(@as(f32, -0.75), quad.transform.position.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, -0.5), quad.transform.scale.x, 1e-6);
 }
 
 test "the rectangle a text covers is its glyphs', placed, and nothing for nothing drawn" {
-    const covered = (try measureBounds(layout.testing.font(), "AV", .{ .transform = .{ .translation = .{ .x = 1, .y = 1, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } }, .size = 2 })).?;
+    const covered = (try measureBounds(layout.testing.font(), "AV", .{ .transform = .{ .position = .{ .x = 1, .y = 1, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } }, .size = 2 })).?;
     const bounds = covered.bounds();
     // "AV" covers (0, 0)..(0.9, 0.7) em: at size 2 from (1, 1), (1, 1)..(2.8, 2.4).
     try std.testing.expectApproxEqAbs(@as(f32, 1), bounds.min.x, 1e-5);

@@ -316,7 +316,7 @@ pub fn findPicked(self: *const Document, hit: EntityUuid) EntityUuid {
 /// `uuid`'s own transform, to move it by: an entity's own, or an instance's entity's override of its
 /// transform — made from what its prefab gives the first time it is moved. `null` for an entity with
 /// none, such as a prefab's root.
-pub fn ensureOwnTransform(self: *Document, uuid: EntityUuid) !?*engine.entities.Transform {
+pub fn ensureOwnTransform(self: *Document, uuid: EntityUuid) !?*math.Transform2D {
     if (instances.isInstanceEntity(&self.scene, &self.resolution, uuid)) {
         if (instances.isFromPrefab(&self.scene, &self.resolution, uuid, .transform)) {
             try instances.override(&self.scene, &self.resolution, self.prng.random(), &.{uuid}, .transform);
@@ -361,7 +361,7 @@ pub const Asset = union(enum) {
 /// a map is usually drawn and collided, and taking the collider off scenery is one click. A prefab
 /// makes an instance, its place its own and everything else the prefab's until overridden; a font,
 /// words to edit.
-pub fn addAsset(self: *Document, asset: Asset, label: []const u8, transform: engine.entities.Transform, parent: ?EntityUuid) !void {
+pub fn addAsset(self: *Document, asset: Asset, label: []const u8, transform: math.Transform2D, parent: ?EntityUuid) !void {
     var entity: Entity = .{ .transform = transform, .parent = parent };
     switch (asset) {
         .sprite => |ref| entity.sprite = .{ .ref = ref },

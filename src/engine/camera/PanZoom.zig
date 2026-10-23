@@ -64,8 +64,8 @@ pub fn update(self: PanZoom, camera: *Orthographic, input: core.Input, dt: f32) 
 pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void {
     if (intent.pan.x != 0 or intent.pan.y != 0) {
         var panned = camera.transform();
-        panned.translation.x += intent.pan.x * self.pan_speed * dt;
-        panned.translation.y += intent.pan.y * self.pan_speed * dt;
+        panned.position.x += intent.pan.x * self.pan_speed * dt;
+        panned.position.y += intent.pan.y * self.pan_speed * dt;
         camera.setTransform(panned);
     }
     const pivoted = if (intent.pivot) |pivot| camera.pixelToWorld(pivot.pixel, pivot.target_size) else null;
@@ -83,8 +83,8 @@ pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void
     if (intent.pivot) |pivot| {
         const drifted = camera.pixelToWorld(pivot.pixel, pivot.target_size);
         var moved = camera.transform();
-        moved.translation.x += pivoted.?.x - drifted.x;
-        moved.translation.y += pivoted.?.y - drifted.y;
+        moved.position.x += pivoted.?.x - drifted.x;
+        moved.position.y += pivoted.?.y - drifted.y;
         camera.setTransform(moved);
     }
 }
@@ -95,8 +95,8 @@ pub fn drag(camera: *Orthographic, from: math.Vec2f, to: math.Vec2f, target_size
     const grabbed = camera.pixelToWorld(from, target_size);
     const now = camera.pixelToWorld(to, target_size);
     var moved = camera.transform();
-    moved.translation.x += grabbed.x - now.x;
-    moved.translation.y += grabbed.y - now.y;
+    moved.position.x += grabbed.x - now.x;
+    moved.position.y += grabbed.y - now.y;
     camera.setTransform(moved);
 }
 
@@ -106,18 +106,18 @@ test "panning moves the camera by speed times time, in the pressed direction" {
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100 } });
     const controller: PanZoom = .{ .pan_speed = 4 };
     controller.apply(&camera, .{ .pan = .{ .x = 1, .y = -1 } }, 0.5);
-    try std.testing.expectApproxEqAbs(@as(f32, 2), camera.transform().translation.x, 1e-6);
-    try std.testing.expectApproxEqAbs(@as(f32, -2), camera.transform().translation.y, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 2), camera.transform().position.x, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, -2), camera.transform().position.y, 1e-6);
 }
 
 test "panning amends the camera's transform rather than replacing it" {
     var camera = Orthographic.init(.{
         .projection = .{ .fixed_scale = 100 },
-        .transform = .{ .translation = .{ .x = 3, .y = 0, .z = 0 }, .rotation = 0.5, .scale = .{ .x = 2, .y = 2 } },
+        .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 }, .rotation = 0.5, .scale = .{ .x = 2, .y = 2 } },
     });
     const controller: PanZoom = .{ .pan_speed = 1 };
     controller.apply(&camera, .{ .pan = .{ .x = 1, .y = 0 } }, 1);
-    try std.testing.expectApproxEqAbs(@as(f32, 4), camera.transform().translation.x, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 4), camera.transform().position.x, 1e-6);
     try std.testing.expectEqual(@as(f32, 0.5), camera.transform().rotation);
     try std.testing.expectEqual(@as(f32, 2), camera.transform().scale.x);
 }
@@ -159,7 +159,7 @@ test "zooming about a pivot keeps the world point under it in place" {
 }
 
 test "dragging carries the world point under the cursor along with it" {
-    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 50 }, .transform = .{ .translation = .{ .x = 2, .y = 1, .z = 0 }, .rotation = 0.3, .scale = .{ .x = 1, .y = 1 } } });
+    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 50 }, .transform = .{ .position = .{ .x = 2, .y = 1, .z = 0 }, .rotation = 0.3, .scale = .{ .x = 1, .y = 1 } } });
     const size = math.Size2Du{ .width = 640, .height = 480 };
     const from = math.Vec2f{ .x = 100, .y = 400 };
     const to = math.Vec2f{ .x = 350, .y = 120 };

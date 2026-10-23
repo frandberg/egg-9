@@ -7,12 +7,12 @@
 //! means, stay with the app.
 
 const std = @import("std");
+const math = @import("math");
 const asset = @import("asset");
 const utils = @import("utils");
 
 const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const screen = @import("../screen/screen.zig");
 const Sprite = @import("Sprite.zig");
 const resolution = @import("resolve.zig");
@@ -29,7 +29,7 @@ pub const Entry = struct {
     /// Its tint and whether it is lit.
     sprite: Sprite,
     /// Where it is: the entity's world placement, or its placement in points on the screen layer.
-    transform: WorldTransform,
+    transform: math.Transform2D,
     space: screen.Space = .world,
 };
 
@@ -45,7 +45,7 @@ pub fn deinit(self: *SpriteSet) void {
 
 /// `sprite` added at `transform`, its atlas loaded into `assets` if it was not. Errors as
 /// `sprite.lookup`'s — a name the atlas lacks is `error.UnknownAtlasSprite`, logged with the name.
-pub fn add(self: *SpriteSet, assets: *AssetSet, sprite: Sprite, transform: WorldTransform, space: screen.Space) !Handle {
+pub fn add(self: *SpriteSet, assets: *AssetSet, sprite: Sprite, transform: math.Transform2D, space: screen.Space) !Handle {
     const found = try resolution.lookup(assets, sprite.ref);
     return self.entries.create(.{ .atlas = sprite.ref.atlas, .frame = found.index, .sprite = sprite, .transform = transform, .space = space });
 }
@@ -61,7 +61,7 @@ pub fn get(self: *const SpriteSet, handle: Handle) ?*Entry {
 }
 
 /// The sprite moved, turned or scaled to `transform`. Nothing for a removed one.
-pub fn setTransform(self: *SpriteSet, handle: Handle, transform: WorldTransform) void {
+pub fn setTransform(self: *SpriteSet, handle: Handle, transform: math.Transform2D) void {
     if (self.entries.get(handle)) |entry| entry.transform = transform;
 }
 

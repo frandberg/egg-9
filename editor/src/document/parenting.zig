@@ -47,9 +47,9 @@ pub fn reparent(allocator: std.mem.Allocator, scene: *SceneData, uuids: []const 
         if (current == null and parent == null) continue;
         if (current != null and parent != null and current.?.eql(parent.?)) continue;
         if (scene.get(uuid, .transform)) |transform| {
-            const world = placed.world(uuid).transform2D();
-            const local = if (parent) |above| placed.world(above).transform2D().localize(world) else world;
-            transform.* = .{ .position = local.translation, .rotation = local.rotation, .scale = local.scale };
+            const world = placed.world(uuid);
+            const local = if (parent) |above| placed.world(above).localize(world) else world;
+            transform.* = .{ .position = local.position, .rotation = local.rotation, .scale = local.scale };
         }
         if (parent) |above| try scene.set(uuid, .parent, above) else _ = scene.remove(uuid, .parent);
         moved += 1;
@@ -76,7 +76,7 @@ pub fn settleCopies(allocator: std.mem.Allocator, scene: *SceneData, copies: []c
         const transform = scene.get(uuid, .transform) orelse continue;
         const world = placed.world(uuid);
         const shifted = math.Vec2f{ .x = world.position.x + offset.x, .y = world.position.y + offset.y };
-        const local = if (parent) |above| placed.world(above).transform2D().applyInverse(shifted) else shifted;
+        const local = if (parent) |above| placed.world(above).applyInverse(shifted) else shifted;
         transform.position.x = local.x;
         transform.position.y = local.y;
     }

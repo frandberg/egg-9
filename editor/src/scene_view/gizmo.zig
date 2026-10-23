@@ -9,8 +9,6 @@ const imgui = @import("imgui_integration");
 const grid = @import("grid.zig");
 
 const math = engine.math;
-const Transform = engine.entities.Transform;
-const WorldTransform = engine.entities.WorldTransform;
 
 /// The handles the editor shows: W, E, R.
 pub const Operation = enum {
@@ -28,7 +26,7 @@ pub const Operation = enum {
 };
 
 /// `after` — a move's answer from `gizmo.apply` — with the axes it moved put on the grid of `step`.
-pub fn snap(before: WorldTransform, after: WorldTransform, step: f32) WorldTransform {
+pub fn snap(before: math.Transform2D, after: math.Transform2D, step: f32) math.Transform2D {
     var snapped = after;
     if (after.position.x != before.position.x) snapped.position.x = grid.snap(after.position.x, step);
     if (after.position.y != before.position.y) snapped.position.y = grid.snap(after.position.y, step);
@@ -38,7 +36,7 @@ pub fn snap(before: WorldTransform, after: WorldTransform, step: f32) WorldTrans
 /// What a drag of the primary does to another selected entity: moved by the same amount, or turned
 /// and stretched about the primary's position — so a selection moves, turns and scales as one piece.
 /// The same fields as `gizmo.apply`, and never z. All three are where each is in the world.
-pub fn carry(operation: Operation, primary_before: WorldTransform, primary_after: WorldTransform, other: WorldTransform) WorldTransform {
+pub fn carry(operation: Operation, primary_before: math.Transform2D, primary_after: math.Transform2D, other: math.Transform2D) math.Transform2D {
     var after = other;
     const pivot = primary_before.xy();
     const offset = math.Vec2f{ .x = other.position.x - pivot.x, .y = other.position.y - pivot.y };
@@ -77,11 +75,8 @@ pub fn carry(operation: Operation, primary_before: WorldTransform, primary_after
 /// drag changed is written — position, turn or scale, each compared in the world — so the rest of
 /// `local_before` keeps its exact value rather than gaining a rounding from going to the world and
 /// back; and never z, which a 2D handle does not move.
-pub fn localize(local_before: Transform, world_before: WorldTransform, world_after: WorldTransform, parent: ?WorldTransform) Transform {
-    const local_after: Transform = if (parent) |above| local: {
-        const placed = above.transform2D().localize(world_after.transform2D());
-        break :local .{ .position = placed.translation, .rotation = placed.rotation, .scale = placed.scale };
-    } else .{ .position = world_after.position, .rotation = world_after.rotation, .scale = world_after.scale };
+pub fn localize(local_before: math.Transform2D, world_before: math.Transform2D, world_after: math.Transform2D, parent: ?math.Transform2D) math.Transform2D {
+    const local_after = if (parent) |above| above.localize(world_after) else world_after;
     var after = local_before;
     if (world_after.position.x != world_before.position.x or world_after.position.y != world_before.position.y) {
         after.position.x = local_after.position.x;
@@ -99,7 +94,7 @@ fn ratio(after: f32, before: f32) f32 {
 const tolerance = 1e-5;
 
 test "a move snaps the axes it moved to the grid, and leaves the others" {
-    const before = WorldTransform.fromRoot(.{ .position = .{ .x = 0.3, .y = 0.3, .z = 0 } });
+    const before: math.Transform2D = .{ .position = .{ .x = 0.3, .y = 0.3, .z = 0 } };
     var moved = before;
     moved.position.x = 1.13;
     const after = snap(before, moved, 0.5);
@@ -107,10 +102,10 @@ test "a move snaps the axes it moved to the grid, and leaves the others" {
 }
 
 test "the rest of a selection turns about the primary" {
-    const primary = WorldTransform.fromRoot(.{ .position = .{ .x = 1, .y = 1, .z = 0 } });
+    const primary: math.Transform2D = .{ .position = .{ .x = 1, .y = 1, .z = 0 } };
     var turned_primary = primary;
     turned_primary.rotation = std.math.pi / 2.0;
-    const other = WorldTransform.fromRoot(.{ .position = .{ .x = 3, .y = 1, .z = 0.7 }, .rotation = 0.1 });
+    const other: math.Transform2D = .{ .position = .{ .x = 3, .y = 1, .z = 0.7 }, .rotation = 0.1 };
     const after = carry(.rotate, primary, turned_primary, other);
     // Two to the right of the pivot, a quarter turn on: two above it.
     try std.testing.expectApproxEqAbs(@as(f32, 1), after.position.x, tolerance);
@@ -122,10 +117,10 @@ test "the rest of a selection turns about the primary" {
 test "the rest of a selection stretches along the primary's axes" {
     // The primary turned a quarter, so its x axis is the world's y; doubling it doubles the others'
     // distance along world y and their own x scale.
-    const primary = WorldTransform.fromRoot(.{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi / 2.0 });
+    const primary: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi / 2.0 };
     var stretched = primary;
     stretched.scale.x = 2;
-    const other = WorldTransform.fromRoot(.{ .position = .{ .x = 1, .y = 1, .z = 0 }, .scale = .{ .x = -1, .y = 1 } });
+    const other: math.Transform2D = .{ .position = .{ .x = 1, .y = 1, .z = 0 }, .scale = .{ .x = -1, .y = 1 } };
     const after = carry(.scale, primary, stretched, other);
     try std.testing.expectApproxEqAbs(@as(f32, 1), after.position.x, tolerance);
     try std.testing.expectApproxEqAbs(@as(f32, 2), after.position.y, tolerance);
@@ -134,9 +129,9 @@ test "the rest of a selection stretches along the primary's axes" {
 
 test "a drag of a child writes its own transform, relative to its parent, and only what it changed" {
     // The parent at (10, 0), turned a quarter and twice the size: a child 1 along its x is at (10, 2).
-    const parent = WorldTransform.fromRoot(.{ .position = .{ .x = 10, .y = 0, .z = 0.5 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 2, .y = 2 } });
-    const local = Transform{ .position = .{ .x = 1, .y = 0, .z = 0.25 }, .rotation = 0.3, .scale = .{ .x = 1.5, .y = 1 } };
-    const world_before = WorldTransform.fromTransform2D(parent.transform2D().compose(local.transform2D()));
+    const parent: math.Transform2D = .{ .position = .{ .x = 10, .y = 0, .z = 0.5 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 2, .y = 2 } };
+    const local = math.Transform2D{ .position = .{ .x = 1, .y = 0, .z = 0.25 }, .rotation = 0.3, .scale = .{ .x = 1.5, .y = 1 } };
+    const world_before = parent.compose(local);
     // Moved 2 to the right in the world: 1 down the parent's y, at its size.
     var world_after = world_before;
     world_after.position.x += 2;
@@ -148,7 +143,7 @@ test "a drag of a child writes its own transform, relative to its parent, and on
     try std.testing.expectEqual(local.scale, after.scale);
     try std.testing.expectEqual(local.position.z, after.position.z);
     // A root's is the world's, exactly.
-    const root = localize(local, WorldTransform.fromRoot(local), .fromRoot(.{ .position = .{ .x = 4, .y = 0, .z = 0.25 }, .rotation = 0.3, .scale = .{ .x = 1.5, .y = 1 } }), null);
+    const root = localize(local, local, .{ .position = .{ .x = 4, .y = 0, .z = 0.25 }, .rotation = 0.3, .scale = .{ .x = 1.5, .y = 1 } }, null);
     try std.testing.expectEqual(@as(f32, 4), root.position.x);
     try std.testing.expectEqual(@as(f32, 0), root.position.y);
 }

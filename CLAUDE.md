@@ -350,10 +350,11 @@ piece of work is done and where new work goes. Every rule below protects that.
 
 - **A component belongs to the system that consumes it.** The sprite and the tilemap are the
   renderer's (`renderer2d/sprite/`, `renderer2d/tilemap/`); the body description is physics'.
-  `entities/` holds only what every system consumes — `Transform`, `Tag`.
+  `entities/` holds only what every system consumes and is the engine's own — `Tag`; the transform
+  every system places by is the math vocabulary's, a `math.Transform2D`.
 - **A component two systems consume is two components**, one per system, each holding what its system
   needs — as an entity has a `Sprite` for the renderer and a `BodyDesc` for physics, both placed by its
-  `Transform`. What both need comes from a lower layer (the transform, the asset), never from each
+  transform. What both need comes from a lower layer (the transform, the asset), never from each
   other, and the component never moves up a level.
 
 **How subsystems meet**
@@ -510,6 +511,11 @@ made, and add a line here with it.
   - **The platformer is a use case of the engine, nothing more.** Nothing is written for it alone: no
     tools of its own, no engine API shaped to its level. A feature it needs scaffolding for is a
     missing engine API (`examples/platformer/CLAUDE.md`).
+- **The engine exposes few types.** A value whose meaning is the using system's is the math
+  vocabulary — a `math.Transform2D` is an entity's transform, its world placement and a quad's
+  rectangle alike — and the parameter's name and doc say which; never a wrapper type that exists only
+  to carry a meaning. Every type a user meets is one more to learn, convert to and from, and keep in
+  step: a type earns its place by holding something no existing one does.
 - Ownership stays explicit; no hidden global state, no engine-wide scene graph.
   - **The exceptions are named, and each is forced.** Handle minting (`utils.DistinctInt`) keeps one
     counter per handle type: identity, not state anyone reads, and atomic, since handles are minted on
@@ -623,8 +629,8 @@ made, and add a line here with it.
   nothing owns an entity, and nothing walks the scene each frame on the engine's behalf. Where each
   entity is in the world is computed from the scene by whoever needs it (`scene.Hierarchy`) — an app
   when it builds its live world, an editor when it draws — and a component is placed by that
-  computed `WorldTransform`, never the authored transform, so a child placed from the wrong one is a
-  compile error. What a node tree would add — ownership, a per-frame update order, transforms kept
+  computed world placement, never the authored transform (both a `math.Transform2D`; the parameter
+  says which). What a node tree would add — ownership, a per-frame update order, transforms kept
   in step behind the app's back — is what this keeps out (`src/engine/CLAUDE.md`, `scene/`).
 - **An app's step is `application.hertz(60)`**, never `fromSeconds(1 / 60)`, which is `0`
   (`src/application/CLAUDE.md`).

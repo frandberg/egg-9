@@ -98,10 +98,10 @@ pub const Matrix = [16]f32;
 /// - **turns past a full circle.** The angle read back is in (−π, π], so 7 rad would come back as
 ///   0.72; the drag's *change* is added instead.
 /// Depth is the entity's draw order, not something a 2D handle moves.
-pub fn compose(transform: engine.entities.WorldTransform) Matrix {
+pub fn compose(transform: math.Transform2D) Matrix {
     // The entity's own matrix (`Transform2D.mat4`, column-major as ImGuizmo's is), with the scale's
     // magnitudes.
-    var magnitudes = transform.transform2D();
+    var magnitudes = transform;
     magnitudes.scale = .{ .x = @abs(transform.scale.x), .y = @abs(transform.scale.y) };
     const columns = magnitudes.mat4();
     var flat: Matrix = undefined;
@@ -113,7 +113,7 @@ pub fn compose(transform: engine.entities.WorldTransform) Matrix {
 
 /// `before` with what `operation` changed between the matrix it was handed (`compose`) and the one it
 /// returned: x and y for a move, the rotation by the turn, the scale's magnitudes with their signs.
-pub fn apply(operation: Operation, before: engine.entities.WorldTransform, handed: Matrix, returned: Matrix) engine.entities.WorldTransform {
+pub fn apply(operation: Operation, before: math.Transform2D, handed: Matrix, returned: Matrix) math.Transform2D {
     var after = before;
     if (operation.translate_x or operation.translate_y) {
         if (returned[12] != handed[12]) after.position.x = returned[12];
@@ -215,7 +215,7 @@ fn imguizmoScreen(view: Matrices, world: math.Vec3f, rect_size: math.Vec2f) math
 
 test "ImGuizmo sees each world point where the engine draws it, under a turned and zoomed camera" {
     var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 40 } });
-    camera.setTransform(.{ .translation = .{ .x = 3, .y = -1, .z = 0 }, .rotation = 0.4, .scale = .{ .x = 1.5, .y = 1.5 } });
+    camera.setTransform(.{ .position = .{ .x = 3, .y = -1, .z = 0 }, .rotation = 0.4, .scale = .{ .x = 1.5, .y = 1.5 } });
     const size = math.Size2Du{ .width = 800, .height = 600 };
     const view = matrices(camera, size);
     for ([_]math.Vec3f{ .{ .x = 3, .y = -1, .z = 0 }, .{ .x = 7, .y = 2, .z = 0.5 }, .{ .x = -2, .y = -4, .z = 1 } }) |point| {
@@ -247,7 +247,7 @@ fn turnedBy(matrix: Matrix, angle: f32) Matrix {
 const tolerance = 1e-5;
 
 test "ImGuizmo is handed a flip's magnitudes, so it sees the entity's own turn" {
-    const flipped = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = -2 } });
+    const flipped: math.Transform2D = .{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = -2 } };
     var upright = flipped;
     upright.scale = .{ .x = 1, .y = 2 };
     // A negative scale in the matrix is a half turn to ImGuizmo, whose handles would then point away.
@@ -260,7 +260,7 @@ test "ImGuizmo is handed a flip's magnitudes, so it sees the entity's own turn" 
 }
 
 test "a flip survives a turn" {
-    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = 2 } });
+    const before: math.Transform2D = .{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -1, .y = 2 } };
     const handed = compose(before);
     const after = apply(.rotate, before, handed, turnedBy(handed, 0.5));
     try std.testing.expectApproxEqAbs(@as(f32, 0.75), after.rotation, tolerance);
@@ -269,7 +269,7 @@ test "a flip survives a turn" {
 }
 
 test "a stretch keeps the sign of a flip" {
-    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = -2, .y = 1 } });
+    const before: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = -2, .y = 1 } };
     const handed = compose(before);
     var returned = handed;
     // The x axis made half as long again.
@@ -284,7 +284,7 @@ test "a stretch keeps the sign of a flip" {
 test "a stretch along one axis leaves the other exactly as it was" {
     // A turned axis's length read back from the matrix is the scale give or take a rounding: an
     // untouched axis written back from it drifts a little with every drag.
-    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = 1, .y = 3.7 } });
+    const before: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 0.3, .scale = .{ .x = 1, .y = 3.7 } };
     const handed = compose(before);
     try std.testing.expect(axisLength(handed, 1) != before.scale.y);
     var returned = handed;
@@ -295,14 +295,14 @@ test "a stretch along one axis leaves the other exactly as it was" {
 }
 
 test "a turn continues past a full circle rather than wrapping" {
-    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 7 });
+    const before: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = 7 };
     const handed = compose(before);
     const after = apply(.rotate, before, handed, turnedBy(handed, 0.1));
     try std.testing.expectApproxEqAbs(@as(f32, 7.1), after.rotation, tolerance);
 }
 
 test "a move writes x and y, never depth" {
-    const before = engine.entities.WorldTransform.fromRoot(.{ .position = .{ .x = 1, .y = 1, .z = 0.4 } });
+    const before: math.Transform2D = .{ .position = .{ .x = 1, .y = 1, .z = 0.4 } };
     var returned = compose(before);
     returned[12] = 3;
     returned[13] = -2;

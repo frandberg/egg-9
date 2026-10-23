@@ -353,7 +353,7 @@ fn run(app: *Application, id: Id) !void {
         .frame_selection => app.view.frameSelection(document, &app.owned),
         // Where the view is looking, so it is seen; a child at its parent's origin.
         .new_entity => {
-            const centre = app.view.camera.transform().translation;
+            const centre = app.view.camera.transform().position;
             try document.add(.{ .transform = .{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 } } }, "entity");
         },
         .new_child => try document.add(.{ .parent = document.selection.primary.?, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } }, "entity"),

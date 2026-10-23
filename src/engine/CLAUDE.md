@@ -202,7 +202,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     thread. Neither is true today, and the extraction is mechanical — move two fields and `draw` into
     a struct and have `render` take it.
 - **Quads are drawn farthest first, by a stable sort, with no knob.** The depth is
-  `transform.translation.z`, extracted by `draw` into the `sort_key` column — *derived* rather than
+  `transform.position.z`, extracted by `draw` into the `sort_key` column — *derived* rather than
   supplied, because it must agree with what the depth test sees: `batch.vert` gives every local
   corner `z = 0` and adds the quad's `origin`, which `packQuad` takes from column 3 of
   `Transform2D.mat4` — `Mat4f` is `[column_count]@Vector(row_count, T)` — so a quad's vertices all
@@ -730,7 +730,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   so it is the editor's (`editor/src/scene_view/SceneDrawing.zig`), as is drawing an animated sprite
   at a time with no live state (`SceneDrawing.resolveSprite`). The pieces any host shares are here,
   per component — `sprite` resolution, `tilemap.buildQuads`, `physics.tilemap.describeBodies`,
-  `WorldTransform.grid`, `BodyDesc.placeAt`, `Transform2D.contains`.
+  `math.Grid`, `BodyDesc.placeAt`, `Transform2D.contains`.
 - **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
   dependent, and overshooting once it passes 1) instead of `1 − exp(−rate·dt)`, and bounds that
@@ -1025,7 +1025,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   which a tile brush writes. Inline in the scene, hundreds of cells would bury every other change in a
   diff, and two scenes sharing a ground would hold two copies.
   - The entity's world placement puts the **centre of the top-left cell**: its grid is
-    `WorldTransform.grid(map.cell_size)`, cell `(x, y)` at `(x, -y) · cell_size`, scaled and turned with
+    `math.Grid{ .placement = world, .pitch = map.cell_size }`, cell `(x, y)` at `(x, -y) · cell_size`, scaled and turned with
     it — row 0 at the top, the file's order. The scale stretches the grid, its tiles (each palette
     entry is resolved at the map's scale) and its bodies alike. Both halves take that `math.Grid` rather
     than a transform, so physics names no scene type.
@@ -1070,8 +1070,8 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 `entities.Store(Components, Settings)` holds them for a component set given as a struct type — field name for the key on disk and in every
 call (`get(id, .transform)`), field type for the component. **The set a scene asset holds is the
 engine's, `scene.Components`** (`scene/`, below); `entities/` is the storage and the format, generic
-so its rules are tested on sets of their own (`store_test.zig`), and below the systems — the renderer
-imports `Transform` from here, and `scene/` names the renderer's components. "Entities" here are
+so its rules are tested on sets of their own (`store_test.zig`), and below the systems, none of which
+imports it — `scene/` names the systems' components. "Entities" here are
 always **authored** ones; there are two kinds, and `engine.entities` knows only the first:
 
 - **Authored** — the components: plain data, what a level file holds and what an editor edits.
@@ -1135,10 +1135,10 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   `eql` compares live contents only and walks into containers, since `BoundedArray.eql` compares its
   items byte-wise too.
 - **The engine's standard components each belong to the system that consumes them** (root
-  `CLAUDE.md`, Structure) — `entities/` holds only what every system consumes. They are:
-  `entities.Transform` (`position` with `z` as depth, `rotation`, and `scale` per axis — applied to
-  what the entity draws and collides with, negative to flip; a file without it loads at `{1, 1}`),
-  `entities.Tag` (what code finds the entity by — see `scene/`), `renderer2d.sprite.Sprite` (a
+  `CLAUDE.md`, Structure) — `entities/` holds only what every system consumes. They are: the
+  `transform`, a `math.Transform2D` (`position` with `z` as depth, `rotation`, and `scale` per axis —
+  applied to what the entity draws and collides with, negative to flip; a file without it loads at
+  `{1, 1}`), `entities.Tag` (what code finds the entity by — see `scene/`), `renderer2d.sprite.Sprite` (a
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
   `pixels_per_unit`, the entity's `scale` on top of it), `renderer2d.sprite.SpriteAnimation`,
   `physics.BodyDesc` (physics' section), a tilemap's two — `renderer2d.tilemap.Tilemap` and
@@ -1150,19 +1150,21 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     choice about one entity, which an editor's scale handle has to land in. It flips with sign: a
     sprite mirrors, its trim offset with it (`Atlas.Sprite.transform` scales the offset by the base's
     signed scale), and a tilemap mirrors its grid.
-- **Components are placed by `entities.WorldTransform`, never by the authored `Transform`.** A
-  `Transform` is relative to the entity's parent, or to the world when it has none. Where it is in the
-  world is computed from it and never stored, as `WorldTransform` (marked `live_only`, so a component
-  holding one is a compile error). Every component's `placeAt` takes one: `Sprite`, `Text`, `Shape`,
-  `Light`, and a tilemap's grid (`WorldTransform.grid`). So an authored transform handed to a placement is a
-  compile error, not a child drawn at its offset from the world's origin.
-  - **A type, not a flag on `Transform`.** Whether a transform is relative to a parent is what the
-    entity's parent says. A `local`/`world` flag beside it would be a second statement of that, able
-    to disagree with the first: a "local" transform on an entity with no parent.
+- **Components are placed by their entity's world placement, never by its own `transform`.** An
+  entity's `transform` is relative to its parent, or to the world when it has none; where that puts it
+  in the world is computed (`scene.Hierarchy.world`) and never stored. Both are `math.Transform2D`:
+  every component's `placeAt(world)` — `Sprite`, `Text`, `Shape`, `Light`, `SceneCamera` — and a
+  tilemap's `math.Grid` take the world one, and the parameter's name and doc say so.
+  - **One type, not one per meaning.** A `WorldTransform` beside the authored one would make handing a
+    child's own transform to `placeAt` a compile error — but the mistake shows itself the first time
+    it runs, a child drawn at its offset from the world's origin, and the type costs a copied struct
+    and a conversion at every boundary. What a value is relative to is said by whoever holds it, as
+    Godot's `transform` and `global_transform`, both `Transform2D`, do (root `CLAUDE.md`, Design
+    principles: the engine exposes few types).
   - **Physics keeps its own vocabulary.** `BodyDesc.placeAt` and `World.addFromDesc` take a position,
     a turn and a scale, because a body is placed anywhere: a merged rectangle of tiles, a projectile.
-    Physics knows nothing of entities. Whoever adds an entity's body reads them from its
-    `WorldTransform`.
+    Physics knows nothing of entities. Whoever adds an entity's body reads them from its world
+    placement.
 - **A scene reaches the app as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
   turned into components with `scene.SceneData.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
@@ -1189,7 +1191,7 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 - **A live handle in authored data is a compile error, by the handle's own declaration.** A type with
   `pub const live_only` — the sentence saying why — is refused wherever it sits, JSON hooks or not:
   `SlotHandle` declares it (live entities, physics bodies), `DistinctInt` too (every GPU and window
-  handle), `WorldTransform`, and an app may mark its own types. `components.aim.owner:
+  handle), and an app may mark its own types. `components.aim.owner:
   slot_map.SlotHandle(.entity) cannot be saved in a scene — a handle into one process's
   SlotMap(.entity, …); authored data refers to entities by EntityUuid…`. Without it a handle would
   serialize silently as `{ index, generation }`. A declaration on the type, not a list of handle
@@ -1279,7 +1281,7 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
   what it means: a coin is a transform, a sprite and a body, and what touching it does is game code —
   like an ECS, where the engine's data is general and the logic is the app's.
 - **The set names every system's components, so it sits above them**, a directory of its own — not
-  in `entities/`, which the renderer imports for `Transform`, nor at the root, which re-exports and does
+  in `entities/`, below the systems, nor at the root, which re-exports and does
   not define. Each component still lives with the system that consumes it.
 - **An entity's tag is what the app finds it by**, as it finds assets, and what an editor lists it
   by: unique within its scene, never empty, and on every entity of a scene (`entities.Tag`). The build
@@ -1310,7 +1312,7 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
   - **A relation, not a scene graph.** The root `CLAUDE.md`'s "avoid scene-graph complexity" is kept:
     nothing owns an entity, nothing traverses the scene each frame on the engine's behalf, and a
     scene holds only each child's one uuid. `scene.Hierarchy` is computed from it by whoever needs
-    world placements: each entity's `WorldTransform`, its children, a parent-first order (each
+    world placements: each entity's, its children, a parent-first order (each
     entity's descendants the run after it), `isAncestor`. An app builds one when it builds its live
     world, an editor each frame.
   - **The parent is on the child — one uuid, and the children derived.** A children list on the

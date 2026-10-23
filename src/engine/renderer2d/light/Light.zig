@@ -9,7 +9,6 @@
 
 const std = @import("std");
 const math = @import("math");
-const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
 const PointLight = @import("../Renderer2D.zig").PointLight;
 
 /// Linear colour, multiplied by `intensity`.
@@ -36,7 +35,7 @@ pub const Point = struct {
 
 /// The light this component casts for an entity placed at `world`: at its position, a point light's
 /// radius and height scaled by the larger of its scale's axes — a point light is round.
-pub fn placeAt(self: @This(), world: WorldTransform) PointLight {
+pub fn placeAt(self: @This(), world: math.Transform2D) PointLight {
     return switch (self.kind) {
         .point => |point| point: {
             const scale = @max(@abs(world.scale.x), @abs(world.scale.y));

@@ -20,19 +20,24 @@ pub fn rotate(v: Vec2f, angle: f32) Vec2f {
     return .{ .x = v.x * c - v.y * s, .y = v.x * s + v.y * c };
 }
 
-/// A 2D placement: scaled, then turned anticlockwise by `rotation` radians, then moved by
-/// `translation`, whose `z` is depth. Places the unit quad, corners at `(±0.5, ±0.5)`, that sprites
-/// and other quads are drawn from.
+/// A 2D placement: scaled, then turned anticlockwise by `rotation` radians, then moved to `position`,
+/// whose `z` is depth — farther is larger. Places the unit quad, corners at `(±0.5, ±0.5)`, that
+/// sprites and other quads are drawn from, and an entity: its `transform` component, relative to its
+/// parent, and where that puts it in the world (`scene.Hierarchy.world`). What a value is relative to
+/// is said by whoever holds it.
 pub const Transform2D = struct {
-    translation: Vec3f,
-    scale: Vec2f,
-    rotation: f32,
+    position: Vec3f,
+    /// Radians, anticlockwise.
+    rotation: f32 = 0,
+    /// Per axis, in its own frame; negative flips.
+    scale: Vec2f = .{ .x = 1, .y = 1 },
 
-    pub const identity = Transform2D{
-        .translation = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
-        .scale = .{ .x = 1.0, .y = 1.0 },
-        .rotation = 0.0,
-    };
+    pub const identity = Transform2D{ .position = .{ .x = 0.0, .y = 0.0, .z = 0.0 } };
+
+    /// Its position without depth.
+    pub fn xy(self: Transform2D) Vec2f {
+        return .{ .x = self.position.x, .y = self.position.y };
+    }
 
     /// This placement as a column-major 4×4 matrix — the one a shader places the unit quad with.
     pub fn mat4(self: Transform2D) Mat4f {
@@ -43,7 +48,7 @@ pub const Transform2D = struct {
             .{ c * self.scale.x, s * self.scale.x, 0.0, 0.0 },
             .{ -s * self.scale.y, c * self.scale.y, 0.0, 0.0 },
             .{ 0.0, 0.0, 1.0, 0.0 },
-            .{ self.translation.x, self.translation.y, self.translation.z, 1.0 },
+            .{ self.position.x, self.position.y, self.position.z, 1.0 },
         };
     }
 
@@ -51,12 +56,12 @@ pub const Transform2D = struct {
     /// `mat4` does to a point, without the z. The unit quad's corners are local `(±0.5, ±0.5)`.
     pub fn apply(self: Transform2D, local: Vec2f) Vec2f {
         const turned = rotate(.{ .x = local.x * self.scale.x, .y = local.y * self.scale.y }, self.rotation);
-        return .{ .x = self.translation.x + turned.x, .y = self.translation.y + turned.y };
+        return .{ .x = self.position.x + turned.x, .y = self.position.y + turned.y };
     }
 
     /// A world point into this transform's local space: `apply` undone. A zero scale has no inverse.
     pub fn applyInverse(self: Transform2D, world: Vec2f) Vec2f {
-        const turned_back = rotate(.{ .x = world.x - self.translation.x, .y = world.y - self.translation.y }, -self.rotation);
+        const turned_back = rotate(.{ .x = world.x - self.position.x, .y = world.y - self.position.y }, -self.rotation);
         return .{ .x = turned_back.x / self.scale.x, .y = turned_back.y / self.scale.y };
     }
 
@@ -77,9 +82,9 @@ pub const Transform2D = struct {
         // The child's axes, scaled, through the parent's linear part, read back in the result's turn.
         const x_axis = rotate(self.applyLinear(rotate(.{ .x = local.scale.x, .y = 0 }, local.rotation)), -rotation);
         const y_axis = rotate(self.applyLinear(rotate(.{ .x = 0, .y = local.scale.y }, local.rotation)), -rotation);
-        const position = self.apply(.{ .x = local.translation.x, .y = local.translation.y });
+        const position = self.apply(.{ .x = local.position.x, .y = local.position.y });
         return .{
-            .translation = .{ .x = position.x, .y = position.y, .z = self.translation.z + local.translation.z },
+            .position = .{ .x = position.x, .y = position.y, .z = self.position.z + local.position.z },
             .rotation = rotation,
             .scale = .{ .x = x_axis.x, .y = y_axis.y },
         };
@@ -92,9 +97,9 @@ pub const Transform2D = struct {
         const rotation = if (self.isMirrored()) self.rotation - world.rotation else world.rotation - self.rotation;
         const x_axis = rotate(self.applyLinearInverse(rotate(.{ .x = world.scale.x, .y = 0 }, world.rotation)), -rotation);
         const y_axis = rotate(self.applyLinearInverse(rotate(.{ .x = 0, .y = world.scale.y }, world.rotation)), -rotation);
-        const position = self.applyInverse(.{ .x = world.translation.x, .y = world.translation.y });
+        const position = self.applyInverse(.{ .x = world.position.x, .y = world.position.y });
         return .{
-            .translation = .{ .x = position.x, .y = position.y, .z = world.translation.z - self.translation.z },
+            .position = .{ .x = position.x, .y = position.y, .z = world.position.z - self.position.z },
             .rotation = rotation,
             .scale = .{ .x = x_axis.x, .y = y_axis.y },
         };
@@ -135,8 +140,8 @@ pub const Transform2D = struct {
         const half_x = (cos_abs * scale_x + sin_abs * scale_y) * 0.5;
         const half_y = (sin_abs * scale_x + cos_abs * scale_y) * 0.5;
         return .{
-            .min = .{ .x = self.translation.x - half_x, .y = self.translation.y - half_y },
-            .max = .{ .x = self.translation.x + half_x, .y = self.translation.y + half_y },
+            .min = .{ .x = self.position.x - half_x, .y = self.position.y - half_y },
+            .max = .{ .x = self.position.x + half_x, .y = self.position.y + half_y },
         };
     }
 
@@ -145,7 +150,7 @@ pub const Transform2D = struct {
     pub fn contains(self: Transform2D, point: Vec2f) bool {
         // Turned back, then measured against the half-extents rather than divided by the scale: a
         // negative scale (a flip) covers the same area as a positive one, and a zero one nothing.
-        const local = rotate(.{ .x = point.x - self.translation.x, .y = point.y - self.translation.y }, -self.rotation);
+        const local = rotate(.{ .x = point.x - self.position.x, .y = point.y - self.position.y }, -self.rotation);
         return @abs(local.x) <= @abs(self.scale.x) * 0.5 and @abs(local.y) <= @abs(self.scale.y) * 0.5 and
             self.scale.x != 0 and self.scale.y != 0;
     }
@@ -162,9 +167,9 @@ pub const Transform2D = struct {
             .{ s * inv_scale_x, c * inv_scale_y, 0.0, 0.0 },
             .{ 0.0, 0.0, 1.0, 0.0 },
             .{
-                -(self.translation.x * c + self.translation.y * s) * inv_scale_x,
-                (self.translation.x * s - self.translation.y * c) * inv_scale_y,
-                -self.translation.z,
+                -(self.position.x * c + self.position.y * s) * inv_scale_x,
+                (self.position.x * s - self.position.y * c) * inv_scale_y,
+                -self.position.z,
                 1.0,
             },
         };
@@ -183,9 +188,9 @@ test "a quarter turn is anticlockwise and exact to rounding" {
 
 test "apply then applyInverse is the identity, flipped and stretched too" {
     const transforms = [_]Transform2D{
-        .{ .translation = .{ .x = 3, .y = -2, .z = 0.5 }, .scale = .{ .x = 2, .y = 0.5 }, .rotation = 0.7 },
-        .{ .translation = .{ .x = -1, .y = 4, .z = 0 }, .scale = .{ .x = -1.5, .y = 3 }, .rotation = -2.1 },
-        .{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = -1, .y = -1 }, .rotation = std.math.pi / 3.0 },
+        .{ .position = .{ .x = 3, .y = -2, .z = 0.5 }, .scale = .{ .x = 2, .y = 0.5 }, .rotation = 0.7 },
+        .{ .position = .{ .x = -1, .y = 4, .z = 0 }, .scale = .{ .x = -1.5, .y = 3 }, .rotation = -2.1 },
+        .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = -1, .y = -1 }, .rotation = std.math.pi / 3.0 },
     };
     const points = [_]Vec2f{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = -0.5 }, .{ .x = -3, .y = 7.25 } };
     for (transforms) |transform| {
@@ -216,9 +221,9 @@ fn applyEach(transforms: []const Transform2D, point: Vec2f) Vec2f {
 
 fn expectSamePlacement(expected: Transform2D, actual: Transform2D) !void {
     const tolerance = 1e-4;
-    try std.testing.expectApproxEqAbs(expected.translation.x, actual.translation.x, tolerance);
-    try std.testing.expectApproxEqAbs(expected.translation.y, actual.translation.y, tolerance);
-    try std.testing.expectApproxEqAbs(expected.translation.z, actual.translation.z, tolerance);
+    try std.testing.expectApproxEqAbs(expected.position.x, actual.position.x, tolerance);
+    try std.testing.expectApproxEqAbs(expected.position.y, actual.position.y, tolerance);
+    try std.testing.expectApproxEqAbs(expected.position.z, actual.position.z, tolerance);
     try std.testing.expectApproxEqAbs(expected.rotation, actual.rotation, tolerance);
     try std.testing.expectApproxEqAbs(expected.scale.x, actual.scale.x, tolerance);
     try std.testing.expectApproxEqAbs(expected.scale.y, actual.scale.y, tolerance);
@@ -230,16 +235,16 @@ test "a composed transform puts a point where the child then the parent put it" 
     // its stretch, which multiplying the scales per axis gets wrong.
     const pairs = [_][2]Transform2D{
         .{
-            .{ .translation = .{ .x = 3, .y = -2, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 }, .rotation = 0.7 },
-            .{ .translation = .{ .x = 1, .y = 0.5, .z = 0.25 }, .scale = .{ .x = 0.5, .y = 3 }, .rotation = -1.1 },
+            .{ .position = .{ .x = 3, .y = -2, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 }, .rotation = 0.7 },
+            .{ .position = .{ .x = 1, .y = 0.5, .z = 0.25 }, .scale = .{ .x = 0.5, .y = 3 }, .rotation = -1.1 },
         },
         .{
-            .{ .translation = .{ .x = -1, .y = 4, .z = 0 }, .scale = .{ .x = -1.5, .y = 1.5 }, .rotation = 0.4 },
-            .{ .translation = .{ .x = 2, .y = -1, .z = 0.1 }, .scale = .{ .x = 1, .y = -2 }, .rotation = 2.3 },
+            .{ .position = .{ .x = -1, .y = 4, .z = 0 }, .scale = .{ .x = -1.5, .y = 1.5 }, .rotation = 0.4 },
+            .{ .position = .{ .x = 2, .y = -1, .z = 0.1 }, .scale = .{ .x = 1, .y = -2 }, .rotation = 2.3 },
         },
         .{
-            .{ .translation = .{ .x = 0, .y = 1, .z = 0 }, .scale = .{ .x = 2, .y = 0.5 }, .rotation = 0.3 },
-            .{ .translation = .{ .x = 1, .y = 1, .z = 0 }, .scale = .{ .x = 1, .y = 3 }, .rotation = std.math.pi / 2.0 },
+            .{ .position = .{ .x = 0, .y = 1, .z = 0 }, .scale = .{ .x = 2, .y = 0.5 }, .rotation = 0.3 },
+            .{ .position = .{ .x = 1, .y = 1, .z = 0 }, .scale = .{ .x = 1, .y = 3 }, .rotation = std.math.pi / 2.0 },
         },
     };
     const points = [_]Vec2f{ .{ .x = 0, .y = 0 }, .{ .x = 0.5, .y = -0.5 }, .{ .x = -3, .y = 7.25 } };
@@ -252,27 +257,27 @@ test "a composed transform puts a point where the child then the parent put it" 
             try std.testing.expectApproxEqAbs(expected.y, actual.y, 1e-4);
         }
         // Depth adds.
-        try std.testing.expectApproxEqAbs(pair[0].translation.z + pair[1].translation.z, composed.translation.z, 1e-6);
+        try std.testing.expectApproxEqAbs(pair[0].position.z + pair[1].position.z, composed.position.z, 1e-6);
     }
 }
 
 test "composition nests: three levels place a point as each does in turn" {
     const chain = [_]Transform2D{
-        .{ .translation = .{ .x = 5, .y = 0, .z = 1 }, .scale = .{ .x = -2, .y = 2 }, .rotation = 0.5 },
-        .{ .translation = .{ .x = 0, .y = 2, .z = -0.5 }, .scale = .{ .x = 0.5, .y = 0.5 }, .rotation = -1.2 },
-        .{ .translation = .{ .x = 1, .y = 0, .z = 0.25 }, .scale = .{ .x = 1, .y = -1 }, .rotation = 3.0 },
+        .{ .position = .{ .x = 5, .y = 0, .z = 1 }, .scale = .{ .x = -2, .y = 2 }, .rotation = 0.5 },
+        .{ .position = .{ .x = 0, .y = 2, .z = -0.5 }, .scale = .{ .x = 0.5, .y = 0.5 }, .rotation = -1.2 },
+        .{ .position = .{ .x = 1, .y = 0, .z = 0.25 }, .scale = .{ .x = 1, .y = -1 }, .rotation = 3.0 },
     };
     const composed = chain[0].compose(chain[1]).compose(chain[2]);
     const point = Vec2f{ .x = 0.5, .y = 0.5 };
     const expected = applyEach(&chain, point);
     try std.testing.expectApproxEqAbs(expected.x, composed.apply(point).x, 1e-4);
     try std.testing.expectApproxEqAbs(expected.y, composed.apply(point).y, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.75), composed.translation.z, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.75), composed.position.z, 1e-6);
 }
 
 test "a turn past a full circle survives composing, and runs the other way under a mirror" {
-    const parent = Transform2D{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0.5 };
-    const local = Transform2D{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 7.0 };
+    const parent = Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0.5 };
+    const local = Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 7.0 };
     try std.testing.expectApproxEqAbs(@as(f32, 7.5), parent.compose(local).rotation, 1e-6);
     var mirror = parent;
     mirror.scale.x = -1;
@@ -281,11 +286,11 @@ test "a turn past a full circle survives composing, and runs the other way under
 
 test "localize undoes compose, and compose undoes localize" {
     const parents = [_]Transform2D{
-        .{ .translation = .{ .x = 3, .y = -2, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 }, .rotation = 0.7 },
-        .{ .translation = .{ .x = -1, .y = 4, .z = 0 }, .scale = .{ .x = -1.5, .y = 1.5 }, .rotation = 0.4 },
-        .{ .translation = .{ .x = 0, .y = 1, .z = 0.2 }, .scale = .{ .x = 2, .y = 0.5 }, .rotation = 0.3 },
+        .{ .position = .{ .x = 3, .y = -2, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 }, .rotation = 0.7 },
+        .{ .position = .{ .x = -1, .y = 4, .z = 0 }, .scale = .{ .x = -1.5, .y = 1.5 }, .rotation = 0.4 },
+        .{ .position = .{ .x = 0, .y = 1, .z = 0.2 }, .scale = .{ .x = 2, .y = 0.5 }, .rotation = 0.3 },
     };
-    const local = Transform2D{ .translation = .{ .x = 1, .y = 1, .z = 0.1 }, .scale = .{ .x = 1, .y = -3 }, .rotation = std.math.pi / 2.0 };
+    const local = Transform2D{ .position = .{ .x = 1, .y = 1, .z = 0.1 }, .scale = .{ .x = 1, .y = -3 }, .rotation = std.math.pi / 2.0 };
     for (parents) |parent| {
         try expectSamePlacement(local, parent.localize(parent.compose(local)));
         const world = parent.compose(local);
@@ -295,7 +300,7 @@ test "localize undoes compose, and compose undoes localize" {
 
 test "a turned quad's bounds contain its corners" {
     const transform = Transform2D{
-        .translation = .{ .x = 3.0, .y = -2.0, .z = 0.0 },
+        .position = .{ .x = 3.0, .y = -2.0, .z = 0.0 },
         .scale = .{ .x = 2.0, .y = 0.5 },
         .rotation = 0.7,
     };
@@ -324,8 +329,8 @@ test "a quad's bounds are the tight box around its corners" {
     // would satisfy it. Turned *and* stretched unevenly, and flipped, because a square is where a
     // wrong formula is most likely to look right.
     for ([_]Transform2D{
-        .{ .translation = .{ .x = 3.0, .y = -2.0, .z = 0.0 }, .scale = .{ .x = 2.0, .y = 0.5 }, .rotation = std.math.pi / 6.0 },
-        .{ .translation = .{ .x = -1.0, .y = 1.0, .z = 0.0 }, .scale = .{ .x = -2.0, .y = 0.5 }, .rotation = 2.0 },
+        .{ .position = .{ .x = 3.0, .y = -2.0, .z = 0.0 }, .scale = .{ .x = 2.0, .y = 0.5 }, .rotation = std.math.pi / 6.0 },
+        .{ .position = .{ .x = -1.0, .y = 1.0, .z = 0.0 }, .scale = .{ .x = -2.0, .y = 0.5 }, .rotation = 2.0 },
     }) |transform| {
         const box = transform.bounds();
         const matrix = transform.mat4();
@@ -351,7 +356,7 @@ test "a quad's bounds are the tight box around its corners" {
 
 test "a transform's corners are where its matrix puts the unit quad's" {
     const transform = Transform2D{
-        .translation = .{ .x = 1, .y = -2, .z = 0.5 },
+        .position = .{ .x = 1, .y = -2, .z = 0.5 },
         .scale = .{ .x = 2, .y = -0.5 },
         .rotation = 0.6,
     };
@@ -368,18 +373,18 @@ test "a transform's corners are where its matrix puts the unit quad's" {
 test "a turned quad contains its own area, not its bounding box's corners" {
     // A unit square turned 45° is the diamond |x| + |y| <= 0.707: (0.6, 0.3) is inside its bounding
     // box (half-width 0.707) and outside the diamond; (0.3, 0.3) is inside both.
-    const diamond = Transform2D{ .translation = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi / 4.0, .scale = .{ .x = 1, .y = 1 } };
+    const diamond = Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi / 4.0, .scale = .{ .x = 1, .y = 1 } };
     try std.testing.expect(diamond.contains(.{ .x = 0.3, .y = 0.3 }));
     try std.testing.expect(!diamond.contains(.{ .x = 0.6, .y = 0.3 }));
     // Flipped, it covers the same place.
-    const flipped = Transform2D{ .translation = .{ .x = 2, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -2, .y = 1 } };
+    const flipped = Transform2D{ .position = .{ .x = 2, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -2, .y = 1 } };
     try std.testing.expect(flipped.contains(.{ .x = 2.9, .y = 0.4 }));
     try std.testing.expect(!flipped.contains(.{ .x = 3.1, .y = 0 }));
 }
 
 test "Transform2D inverseMat4" {
     const transform = Transform2D{
-        .translation = .{ .x = 10.0, .y = 20.0, .z = 30.0 },
+        .position = .{ .x = 10.0, .y = 20.0, .z = 30.0 },
         .scale = .{ .x = 2.0, .y = 4.0 },
         .rotation = 0.25,
     };

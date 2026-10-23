@@ -336,12 +336,12 @@ pub fn World(comptime User: type) type {
         }
 
         /// Move a body to where its owner now is. Takes a `Transform2D` because that is what an app's
-        /// sprites already hold; only the translation's xy and the rotation are used — a quad's scale is
+        /// sprites already hold; only the position's xy and the rotation are used — a quad's scale is
         /// its drawn size, not the collider's, and the entity's own scale was applied when the body was
         /// made (`addFromDesc`).
         pub fn setTransform(self: *Self, handle: BodyHandle, transform: math.Transform2D) void {
             const body = self.get(handle) orelse return;
-            body.position = .{ .x = transform.translation.x, .y = transform.translation.y };
+            body.position = .{ .x = transform.position.x, .y = transform.position.y };
             body.rotation = transform.rotation;
         }
 
@@ -1081,13 +1081,13 @@ test "a moved or removed body stops colliding, and its stale handle misses" {
     const b = try world.add(circleBody(1, 0, 1, 2));
     try std.testing.expectEqual(@as(usize, 1), (try world.findContacts()).len);
 
-    world.setTransform(b, .{ .translation = .{ .x = 5, .y = 0, .z = 0.7 }, .rotation = 0, .scale = .{ .x = 9, .y = 9 } });
+    world.setTransform(b, .{ .position = .{ .x = 5, .y = 0, .z = 0.7 }, .rotation = 0, .scale = .{ .x = 9, .y = 9 } });
     try std.testing.expectEqual(@as(usize, 0), (try world.findContacts()).len);
     // A transform's scale is the sprite's, not the collider's: a 9x sprite does not grow the circle
     // into `a`.
     try std.testing.expectEqual(@as(f32, 5), world.get(b).?.position.x);
 
-    world.setTransform(b, .{ .translation = .{ .x = 1, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
+    world.setTransform(b, .{ .position = .{ .x = 1, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
     world.remove(a);
     try std.testing.expectEqual(@as(usize, 0), (try world.findContacts()).len);
     try std.testing.expectEqual(@as(?*TestWorld.Body, null), world.get(a));
@@ -1106,7 +1106,7 @@ test "contacts come out in the same order however the bodies are arranged" {
     try std.testing.expectEqual(@as(usize, 5), before.len);
     for (before, &first) |contact, *users| users.* = contact.users;
 
-    for (handles, 0..) |h, i| world.setTransform(h, .{ .translation = .{ .x = -@as(f32, @floatFromInt(i)), .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
+    for (handles, 0..) |h, i| world.setTransform(h, .{ .position = .{ .x = -@as(f32, @floatFromInt(i)), .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
     const after = try world.findContacts();
     try std.testing.expectEqual(@as(usize, 5), after.len);
     for (after, first) |contact, users| try std.testing.expectEqual(users, contact.users);

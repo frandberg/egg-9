@@ -108,7 +108,7 @@ any app may import it.
     already says what the value is: a `math.Color` is a colour, a `Vec4f` four floats whatever it is
     called. `classify` is the one classifier for these.
   - **The engine's components have panels of their own**, recognised by type like the colour:
-    `entities.Transform` and `physics.BodyDesc`. Not reflection, because it shows the rotation in
+    the transform (`math.Transform2D`) and `physics.BodyDesc`. Not reflection, because it shows the rotation in
     radians, the shape as a union with a zero-sized payload on every switch, and a full mask as
     4294967295. Switching a body's shape keeps its size (a circle becomes the box around it).
   - **A colour is edited as a colour and an intensity** (`editColor`): the colour in 0..1, picked

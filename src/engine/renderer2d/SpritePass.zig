@@ -106,7 +106,7 @@ order: std.ArrayList(u32) = .empty,
 /// value and copied, so the caller keeps nothing of the renderer's once the call returns.
 ///
 /// The quad is the unit square, `-0.5..0.5` on each axis, placed by `transform` in world units (y
-/// up) — or, on the screen layer, in the output's pixels. Its depth is `transform.translation.z`.
+/// up) — or, on the screen layer, in the output's pixels. Its depth is `transform.position.z`.
 pub const Quad = struct {
     /// Places the unit square: its translation is the quad's centre and its depth, its scale the
     /// quad's size, its rotation in radians anticlockwise. A negative scale mirrors the quad.
@@ -332,7 +332,7 @@ pub fn draw(self: *SpritePass, quad: Quad) !void {
     try self.draws.append(self.allocator, .{
         // The depth is the translation's z, not a separate key: `batch.vert` lands every vertex of
         // the quad on exactly that z, so the sort agrees with the depth test.
-        .sort_key = .{ .depth = quad.transform.translation.z, .sort_order = quad.sort_order },
+        .sort_key = .{ .depth = quad.transform.position.z, .sort_order = quad.sort_order },
         .texture = quad.texture,
         .normal_map = quad.normal_map,
         .quad_data = .{
@@ -597,7 +597,7 @@ fn testQuad(depth: f32) Quad {
 fn testQuadAt(x: f32, y: f32, depth: f32) Quad {
     return .{
         .transform = .{
-            .translation = .{ .x = x, .y = y, .z = depth },
+            .position = .{ .x = x, .y = y, .z = depth },
             .scale = .{ .x = 1.0, .y = 1.0 },
             .rotation = 0.0,
         },
@@ -762,7 +762,7 @@ test "draws do not survive a frame that failed" {
 
 test "a packed quad carries the transform's linear part and translation as the shader reads them" {
     const quad = packQuad(.{
-        .transform = .{ .translation = .{ .x = 1, .y = 2, .z = 0.25 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 3, .y = 5 } },
+        .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0.25 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 3, .y = 5 } },
         .source = null,
         .source_rotated = false,
         .tint = .white,

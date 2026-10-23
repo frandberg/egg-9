@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const math = engine.math;
 const imgui = @import("imgui_integration");
 const Document = @import("../document/Document.zig");
 const instances = @import("../document/instances.zig");
@@ -249,7 +250,7 @@ fn applyDrop(frame: *Frame) !void {
             try document.reparent(moved, drop.onto);
         },
         .asset => |*asset| {
-            const at: engine.entities.Transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
+            const at: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
             try document.addAsset(asset.*, payload_kinds.findLabel(asset, frame.registry_index), at, drop.onto);
         },
     }
