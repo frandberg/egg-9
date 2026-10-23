@@ -116,16 +116,33 @@ pub fn Inspector(comptime Overrides: type) type {
                 row(label orelse "Value");
                 return self.widget(T, value);
             }
-            // Its live items, each edited in place, as an array's are; how many there are is the
-            // value's own.
+            // Its live items, each edited in place and removable, and one more added — its default
+            // (`makeDefault`) — while there is room.
             if (comptime utils.isBoundedArray(T)) {
                 if (!beginGroup(label)) return false;
                 defer endGroup(label);
                 var changed = false;
-                for (value.slice(), 0..) |*element, index| {
+                var index: usize = 0;
+                while (index < value.len) {
                     var text: [24]u8 = undefined;
                     const element_label = std.fmt.bufPrintSentinel(&text, "{d}", .{index}, 0) catch unreachable;
-                    changed = self.field(@TypeOf(element.*), element_label, element) or changed;
+                    changed = self.field(T.Element, element_label, &value.slice()[index]) or changed;
+                    row("");
+                    ig.pushIDInt(@intCast(index));
+                    defer ig.popID();
+                    if (ig.smallButton("Remove")) {
+                        _ = value.orderedRemove(index);
+                        changed = true;
+                        continue;
+                    }
+                    index += 1;
+                }
+                row("");
+                ig.beginDisabled(value.len >= T.capacity);
+                defer ig.endDisabled();
+                if (ig.smallButton("Add")) {
+                    value.append(engine.entities.makeDefault(T.Element)) catch unreachable;
+                    changed = true;
                 }
                 return changed;
             }
@@ -738,6 +755,12 @@ test "the built-in panels and reflection draw every engine component without an 
     var value = engine.entities.makeDefault(Everything);
     // The body's other shape, so both of its panel's branches are drawn.
     value.components.body.collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
+    // Lists with items, nested two deep, so each item's row and its Remove button are drawn too.
+    const animation = &value.components.animation;
+    try animation.states.append(.{ .name = try .fromText("idle") });
+    var transition: engine.renderer2d.sprite.SpriteAnimation.Transition = .{ .to = try .fromText("idle") };
+    try transition.when.append(.{ .parameter = try .fromText("grounded"), .is = .{ .above = 0.5 } });
+    try animation.transitions.append(transition);
     try testFrame(struct {
         fn draw(v: *Everything) void {
             _ = editFields(Everything, v);

@@ -16,11 +16,14 @@ elapsed: f32 = 0,
 speed: f32 = 1,
 playing: bool = true,
 
-/// What a `SpriteAnimation` component starts playing, its name found in `atlas` — `null` for a name the
-/// atlas lacks.
+/// What a `SpriteAnimation` component starts playing — its first state, found in `atlas` — with no
+/// transition taken: an animator's start, as a preview shows it. `null` for no state, or a first state
+/// the atlas lacks.
 pub fn fromComponent(atlas: Atlas, component: SpriteAnimation) ?Playback {
-    const index = atlas.findAnimation(component.name.text()) orelse return null;
-    return .{ .animation = index, .speed = component.speed, .playing = component.playing };
+    if (component.states.len == 0) return null;
+    const start = component.states.constSlice()[0];
+    const index = atlas.findAnimation(start.name.text()) orelse return null;
+    return .{ .animation = index, .speed = start.speed, .playing = component.playing };
 }
 
 /// Moves the clock on by `dt` seconds, at `speed`, while playing.

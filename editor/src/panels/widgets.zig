@@ -25,6 +25,8 @@ const math = engine.math;
 
 const name_capacity = @FieldType(engine.renderer2d.sprite.SpriteRef, "name").capacity;
 
+const SpriteAnimation = engine.renderer2d.sprite.SpriteAnimation;
+
 pub const Widgets = struct {
     const Self = @This();
 
@@ -38,12 +40,16 @@ pub const Widgets = struct {
     tile_edits: *const TileEdits,
     /// The atlas of the entity's sprite, which its animation is named in; `null` with no sprite.
     sprite_atlas: ?engine.asset.AtlasHandle = null,
+    /// The animator being drawn, whose states and parameters its transitions and conditions pick
+    /// from; set while its panel is.
+    animation: ?*const SpriteAnimation = null,
 
     pub fn handles(comptime T: type) bool {
         return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
             T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider or
             T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.TextureHandle or
-            T == engine.renderer2d.sprite.SpriteAnimation;
+            T == SpriteAnimation or T == SpriteAnimation.State or T == SpriteAnimation.Transition or
+            T == SpriteAnimation.Condition;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -62,7 +68,10 @@ pub const Widgets = struct {
             engine.renderer2d.sprite.SpriteRef => self.editSpriteRef(value),
             engine.renderer2d.tilemap.Tilemap => self.editTilemap(value),
             engine.physics.tilemap.TilemapCollider => self.editTilemapCollider(value),
-            engine.renderer2d.sprite.SpriteAnimation => self.editSpriteAnimation(value),
+            SpriteAnimation => self.editSpriteAnimation(value),
+            SpriteAnimation.State => self.editAnimationState(value),
+            SpriteAnimation.Transition => self.editAnimationTransition(value),
+            SpriteAnimation.Condition => self.editAnimationCondition(value),
             else => comptime unreachable,
         };
     }
@@ -114,30 +123,15 @@ pub const Widgets = struct {
         return changed;
     }
 
-    /// An animation, picked from the frame tags of its sprite's atlas, then its speed and whether it
-    /// plays; a preview playing it as the edit view does.
-    fn editSpriteAnimation(self: *Self, value: *engine.renderer2d.sprite.SpriteAnimation) bool {
-        var changed = false;
-        inspector.row("Animation");
+    /// An animator: its states, parameters and transitions by reflection — each state's animation
+    /// picked from the frame tags of its sprite's atlas, each transition's states and each condition's
+    /// parameter from the animator's own — then a preview of its first state, playing as the edit view
+    /// plays it.
+    fn editSpriteAnimation(self: *Self, value: *SpriteAnimation) bool {
+        self.animation = value;
+        defer self.animation = null;
+        const changed = inspector.editOtherFields(SpriteAnimation, value, &.{});
         const atlas = if (self.sprite_atlas) |handle| self.loadListedAtlas(handle) else null;
-        var name_text: [name_capacity:0]u8 = undefined;
-        ig.beginDisabled(atlas == null);
-        if (ig.beginCombo("##animation", imgui.c_string.terminate(&name_text, value.name.text()), .{})) {
-            defer ig.endCombo();
-            if (atlas) |loaded| for (loaded.layout.meta.frameTags, 0..) |tag, index| {
-                ig.pushIDInt(@intCast(index));
-                defer ig.popID();
-                var tag_text: [name_capacity:0]u8 = undefined;
-                const selected = std.mem.eql(u8, tag.name, value.name.text());
-                if (ig.selectableEx(imgui.c_string.terminate(&tag_text, tag.name), selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                    value.name.set(tag.name) catch {};
-                    changed = true;
-                }
-            };
-        }
-        ig.endDisabled();
-        if (atlas == null) ig.setItemTooltip("Give the entity a sprite: an animation plays its atlas's frame tags");
-        changed = inspector.editOtherFields(engine.renderer2d.sprite.SpriteAnimation, value, &.{"name"}) or changed;
         if (atlas) |loaded| if (engine.renderer2d.sprite.Playback.fromComponent(loaded, value.*)) |start| {
             inspector.row("Preview");
             // Started and advanced by the time the UI has run, as the edit view plays it by its clock.
@@ -146,6 +140,56 @@ pub const Widgets = struct {
             self.drawThumbnail(loaded, playback.findFrame(loaded).?.index, 4 * ig.getFrameHeight());
         };
         return changed;
+    }
+
+    /// A state: its animation picked from the frame tags of the sprite's atlas, then its speed.
+    fn editAnimationState(self: *Self, value: *SpriteAnimation.State) bool {
+        const atlas = if (self.sprite_atlas) |handle| self.loadListedAtlas(handle) else null;
+        var tags: [64][]const u8 = undefined;
+        var count: usize = 0;
+        if (atlas) |loaded| for (loaded.layout.meta.frameTags) |tag| {
+            if (count == tags.len) break;
+            tags[count] = tag.name;
+            count += 1;
+        };
+        ig.beginDisabled(atlas == null);
+        var changed = pickName("Animation", &value.name, tags[0..count], null);
+        ig.endDisabled();
+        if (atlas == null) ig.setItemTooltip("Give the entity a sprite: an animation plays its atlas's frame tags");
+        changed = inspector.editOtherFields(SpriteAnimation.State, value, &.{"name"}) or changed;
+        return changed;
+    }
+
+    /// A transition: the state it goes from (or any) and to, picked from the animator's states, then
+    /// its conditions and whether it waits for the animation to finish.
+    fn editAnimationTransition(self: *Self, value: *SpriteAnimation.Transition) bool {
+        var names: [SpriteAnimation.max_states][]const u8 = undefined;
+        const states = self.collectNames(.states, &names);
+        var changed = false;
+        var from = value.from orelse SpriteAnimation.Name{};
+        if (pickName("From", &from, states, "Any")) {
+            value.from = if (from.text().len == 0) null else from;
+            changed = true;
+        }
+        changed = pickName("To", &value.to, states, null) or changed;
+        changed = inspector.editOtherFields(SpriteAnimation.Transition, value, &.{ "from", "to" }) or changed;
+        return changed;
+    }
+
+    /// A condition: the parameter it tests, picked from the animator's parameters, then the test.
+    fn editAnimationCondition(self: *Self, value: *SpriteAnimation.Condition) bool {
+        var names: [SpriteAnimation.max_parameters][]const u8 = undefined;
+        var changed = pickName("Parameter", &value.parameter, self.collectNames(.parameters, &names), null);
+        changed = inspector.editOtherFields(SpriteAnimation.Condition, value, &.{"parameter"}) or changed;
+        return changed;
+    }
+
+    /// The names of the animator's states or parameters, into `buffer`.
+    fn collectNames(self: *const Self, comptime list: enum { states, parameters }, buffer: [][]const u8) []const []const u8 {
+        const animation = self.animation orelse return buffer[0..0];
+        const items = @field(animation, @tagName(list)).constSlice();
+        for (items, buffer[0..items.len]) |*item, *name| name.* = item.name.text();
+        return buffer[0..items.len];
     }
 
     /// The sprite combo's list: a filter field, then every sprite whose name holds what is typed,
@@ -297,4 +341,32 @@ fn findPreview(comptime Entry: type, entries: []const Entry, handle: @FieldType(
     if (RegistryIndex.find(Entry, entries, handle)) |entry| return entry.name;
     if (handle.value == 0) return "none";
     return std.fmt.bufPrintSentinel(buffer, "{f}", .{handle}, 0) catch unreachable;
+}
+
+/// A name picked among `names` as the field `label`, with `none` — written as an empty name — first
+/// when there is one. Returns whether it changed.
+fn pickName(label: [:0]const u8, value: *SpriteAnimation.Name, names: []const []const u8, none: ?[:0]const u8) bool {
+    ig.pushID(label);
+    defer ig.popID();
+    inspector.row(label);
+    var preview: [name_capacity:0]u8 = undefined;
+    const shown: [:0]const u8 = if (value.text().len == 0) (none orelse "") else imgui.c_string.terminate(&preview, value.text());
+    if (!ig.beginCombo("##name", shown, .{})) return false;
+    defer ig.endCombo();
+    var changed = false;
+    if (none) |text| if (ig.selectableEx(text, value.text().len == 0, .{}, .{ .x = 0, .y = 0 }) and value.text().len != 0) {
+        value.* = .{};
+        changed = true;
+    };
+    for (names, 0..) |name, index| {
+        ig.pushIDInt(@intCast(index));
+        defer ig.popID();
+        var text: [name_capacity:0]u8 = undefined;
+        const selected = std.mem.eql(u8, name, value.text());
+        if (ig.selectableEx(imgui.c_string.terminate(&text, name), selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
+            value.set(name) catch {};
+            changed = true;
+        }
+    }
+    return changed;
 }

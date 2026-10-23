@@ -51,13 +51,15 @@ pub fn resolveFrame(atlas: core.Assets.Atlas, index: u32, placement: Placement) 
     return resolveSprite(atlas, atlas.sprite(index) orelse return null, placement);
 }
 
-/// The `Playback` that starts `animation` — a component naming one of `ref`'s atlas's animations — the
-/// atlas loaded into `set` if it was not. `error.UnknownAtlasAnimation` for a name the atlas lacks,
-/// logged with the name as `lookup` logs a sprite's.
+/// The `Playback` `animation` starts with — its first state, one of `ref`'s atlas's animations — the
+/// atlas loaded into `set` if it was not: what shows before anything moves it on, as an editor previews
+/// it. `error.UnknownAtlasAnimation` for no state, or a first state the atlas lacks, logged with the
+/// name as `lookup` logs a sprite's.
 pub fn lookupAnimation(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimation) !Playback {
     const atlas = try set.loadAtlas(ref.atlas);
     return Playback.fromComponent(atlas, animation) orelse {
-        log.err("atlas {f} has no animation named '{s}'", .{ ref.atlas, animation.name.text() });
+        const start = if (animation.states.len > 0) animation.states.constSlice()[0].name.text() else "";
+        log.err("atlas {f} has no animation named '{s}'", .{ ref.atlas, start });
         return error.UnknownAtlasAnimation;
     };
 }
