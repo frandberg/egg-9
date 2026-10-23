@@ -58,6 +58,10 @@ pub const OverrideEntry = @import("OverrideEntry.zig");
 pub const isOverrideEntry = OverrideEntry.isOverrideEntry;
 pub const checkOverrides = OverrideEntry.checkOverrides;
 
+/// A scene staged: everything it draws and simulates, kept, moved and removed by entity. See
+/// `Stage.zig`.
+pub const Stage = @import("Stage.zig");
+
 /// The box around what a scene draws. See `bounds.zig`.
 pub const measureDrawnBounds = @import("bounds.zig").measureDrawnBounds;
 
@@ -71,4 +75,5 @@ test {
     _ = @import("load.zig");
     _ = @import("bounds.zig");
     _ = @import("Settings.zig");
+    _ = @import("Stage.zig");
 }

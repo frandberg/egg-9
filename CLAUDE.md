@@ -62,7 +62,8 @@ At the root:
     hierarchy's world placements, order and broken parents, and the recipe for following a moving
     parent; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
-    each frame resolved; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
+    each frame resolved; a scene staged — lights, bodies and cameras on entities without sprites, a
+    falling body carrying its child and a camera, a removal taking both; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps and prefabs headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept —
@@ -716,7 +717,8 @@ live`).
   prefabs are trees of entities, nested in each other, an instance's entities made under it at
   load — found by the prefab's, typed apart (`asset.PrefabEntity`) — and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
-  is what components are placed by. Live entities are the app's (`utils.SlotMap`).
+  is what components are placed by. Live entities are the app's — `scene.Stage` for the common case
+  (everything a scene draws and collides, kept and moved by uuid), or the app's own (`utils.SlotMap`).
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
 - **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `World` of circles and boxes, sort-and-sweep

@@ -616,7 +616,10 @@ The platformer example is the check on these: its `game/Game.zig` is meant to be
 game logic, and each of these is code that would otherwise be plumbing there
 (`examples/platformer/CLAUDE.md`). The rule that admits one: **it is the same code in every app, and
 getting it wrong fails silently.** The rule that keeps one out: it decides something only the app
-can — which is why there is no `instantiate`, and why the authored → live loop stays in app code.
+can — which is why there is no `instantiate` that gives an entity its meaning. The common authored →
+live loop is the engine's, opt-in (`scene.Stage`): what an entity draws and how it collides is the
+same in every app, and an app writing it by hand missed a light or a body on an entity without a
+sprite. What an entity *means* — roles, rules, input — stays the app's, by uuid.
 
 - **There is no window helper.** An app declares its canvases and its host makes each a window and
   a surface (`src/application/CLAUDE.md`); the renderer is handed its output each frame and sizes
@@ -1146,12 +1149,12 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   serialize silently as `{ index, generation }`. A declaration on the type, not a list of handle
   types the serializer compares against: a list would let every unlisted handle through and have the
   serializer importing whatever defines them.
-- **Building the live world is app logic, and the engine offers no `instantiate`.** The app loads a
-  `Scene`, queries it, and builds its live world. The one subtle part — reserve a live slot for every
-  entity before building any, so a reference may point at an entity later in the file — is the
-  pattern in `"a live world is built from a loaded scene"` (`store_test.zig`). The platformer
-  example's game (`init`) is the full working example. The `src/runtime/` module plays no part
-  either way.
+- **Building the live world is the app's, and the engine spawns nothing behind its back.** The common
+  case is `scene.Stage` (`scene/`, below), which an app opts into; one that wants its own shape loads
+  a `Scene`, queries it and builds its live world, the pieces being the same. The one subtle part —
+  reserve a live slot for every entity before building any, so a reference may point at an entity
+  later in the file — is the pattern in `"a live world is built from a loaded scene"`
+  (`store_test.zig`). The `src/runtime/` module plays no part either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the app while building its
   live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
   reference may legitimately point outside the file once scenes link to each other.
@@ -1329,6 +1332,20 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     Nothing is spawned: `resolve` completes authored data, and what an entity becomes is the app's
     world-building. Named `resolve`, not `instantiate`, because nothing live is made. The alternative
     — the app merging instances itself — would have every app write the same merge.
+  - **`scene.Stage` is the common live world**: a scene loaded and staged — every sprite resolved and
+    its animation playing, every light, every body and tilemap collider in a `physics.World` whose
+    users are entity uuids and whose gravity is the scene's, the tiles, text and shapes built once,
+    the backdrops resolved, and the view from the starting camera. `update` steps the physics and
+    carries what it moved to what is drawn — an entity's sprite, animation and light, and its
+    descendants', which a body moving a child needs — and advances the animations; `draw` hands the
+    renderer everything and sets the environment and clear colour. By uuid the app finds an actor,
+    plays an animation and removes an entity with what is under it. **Not policy**: how the camera
+    moves (`camera.Follow` on `stage.camera`, within `stage.bounds`), what a contact means, what
+    input does — the app's. An actor is kept for an entity that draws, lights, collides or is a
+    camera, **whatever else it has** — not, as a hand-written loop over sprites, only where there is a
+    sprite. Actors stay in uuid order, removals ordered, so equal-depth quads tie as the scene orders
+    them. Tested headless on a scene that loads nothing: lights, bodies and cameras without sprites,
+    a falling body carrying its child and a camera, and a removal taking both.
   - **One resolution, `resolveInstances(into, from, *Prefabs, missing, resolution)`, for a scene loaded
     once and a scene redrawn every frame**, so a load and an editor's view cannot differ over a prefab
     that fails. `Prefabs` is the cache: each prefab loaded, parsed and unloaded once — one allocation
