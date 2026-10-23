@@ -762,6 +762,62 @@ test "text is written in a baked font, each glyph where the layout puts it" {
     try reference.expect(allocator, text_size, &pixels, "tests/rendering/references/text.png", "tests/rendering/references/text.actual.png");
 }
 
+const shadow_size = math.Size2Du{ .width = 96, .height = 64 };
+
+test "a text's shadow is written under it, on the screen layer" {
+    // A hyphen in the fixtures' Inter at 80 pixels to the em on the screen layer, its origin 20 pixels
+    // in and 20 up, its shadow black and opaque, 0.05 em — 4 pixels — below. The bar is about 6.8
+    // pixels thick (the text test's 3.4 at 40 per em), so the shadow's bar overlaps the text's from
+    // 0.6 below its centre down, and runs on 4 pixels past its bottom edge. Pixel (column c, row r) has
+    // its centre at (c + 0.5, 63.5 - r). By hand:
+    // - the bar's centre is the text's, 3.4 pixels from its edges: exactly white — a shadow drawn over
+    //   the text would cover part of this pixel, whose centre is within half a pixel of its top edge;
+    // - six pixels below the centre: inside the shadow by 1.4 and outside the text by 2.6, give or
+    //   take the half pixel to the probe's centre, more than the edge's half-pixel spread either way:
+    //   exactly black.
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    var arena_state: std.heap.ArenaAllocator = .init(allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const layout_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.json", arena, .limited(1 << 20));
+    const layout = try engine.asset.FontLayout.parse(arena, layout_bytes);
+    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
+    var page_image = try zigimg.Image.fromFilePath(arena, std.testing.io, pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.png", &read_buffer);
+    defer page_image.deinit(arena);
+    const page_size: math.Size2Du = .{ .width = layout.page_size.w, .height = layout.page_size.h };
+    const page = try gpu.createTexture(.{ .size = page_size, .format = .r8_unorm });
+    defer gpu.destroyTexture(page);
+    try gpu.uploadTextureSlice(page, page_size, std.mem.sliceAsBytes(page_image.pixels.grayscale8));
+    try Fixtures.waitForUploads(gpu);
+    const font: engine.Assets.Font = .{ .page = page, .layout = &layout };
+
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const placement: engine.renderer2d.text.Placement = .{
+        .transform = .{ .translation = .{ .x = 20, .y = 20, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } },
+        .size = 80,
+        .layer = .screen,
+        .shadow = .{ .offset = .{ .x = 0, .y = -0.05 }, .color = .{ .r = 0, .g = 0, .b = 0, .a = 1 } },
+    };
+    try std.testing.expectEqual(@as(usize, 0), try engine.renderer2d.text.draw(&renderer, font, "-", placement));
+
+    var laid = try engine.renderer2d.text.Layout.init(font, "-", .left);
+    const bar = laid.next().?.plane;
+    const centre_x = 20 + (bar.min.x + bar.max.x) / 2 * 80;
+    const centre_y = 20 + (bar.min.y + bar.max.y) / 2 * 80;
+    const column: u32 = @intFromFloat(centre_x);
+    const row: u32 = @intFromFloat(64 - centre_y);
+
+    var pixels: [shadow_size.width * shadow_size.height * 4]u8 = undefined;
+    try renderSized(backend, &renderer, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), shadow_size, .r8g8b8a8_srgb, &pixels);
+    try expectProbeSet(&pixels, shadow_size.width, &.{
+        .{ .column = column, .row = row, .rgba = Fixtures.white, .what = "the text's bar, over its shadow" },
+        .{ .column = column, .row = row + 6, .rgba = .{ 0, 0, 0, 255 }, .what = "the shadow, below the text" },
+    });
+}
+
 /// The filtering tests' output: two 16x16 texel pairs side by side.
 const filter_size = math.Size2Du{ .width = 32, .height = 16 };
 
