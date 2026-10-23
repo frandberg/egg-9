@@ -1,9 +1,10 @@
-//! An app's live entities, ready-made: each a scene entity's tag and transform, its parent, the handles
-//! of its instances in a `Scene`, and whatever the app keeps per entity (`Data`). Opt-in: an app with
-//! a layout of its own spawns a scene itself (`Scene.spawned`, `Scene.instantiate`) and keeps the
-//! handles its way. This is that loop, written once, plus what every app does with its entities after:
-//! moving one with what is under it, removing one with what is under it, and carrying what the physics
-//! moved to everything else an entity draws.
+//! The engine's entity system, opt-in: an app's live entities, each a scene entity's tag and transform,
+//! its parent, the handles of its instances in a `Scene`'s systems (`Instance`), and whatever the app
+//! keeps per entity (`Data`). Everything an entity is, and every operation on one, is here: the scene
+//! knows no shape of an entity. An app with a layout of its own walks `Scene.spawned` and adds what it
+//! wants to the scene's systems itself, keeping the handles its way; this is that, written once, plus
+//! what every app does with its entities after: moving one with what is under it, removing one with
+//! what is under it, and carrying what the physics moved to everything else an entity draws.
 
 const std = @import("std");
 const math = @import("math");
@@ -11,6 +12,12 @@ const asset = @import("asset");
 const utils = @import("utils");
 const scene_type = @import("scene.zig");
 const entities = @import("../entities/entities.zig");
+const physics = @import("../physics/physics.zig");
+const sprites = @import("../renderer2d/sprite/sprites.zig");
+const lights = @import("../renderer2d/light/lights.zig");
+const texts = @import("../renderer2d/text/texts.zig");
+const shapes = @import("../renderer2d/shape/shapes.zig");
+const tilemaps = @import("../renderer2d/tilemap/tilemaps.zig");
 
 const EntityUuid = asset.EntityUuid;
 
@@ -25,6 +32,19 @@ pub fn Entities(comptime Data: type) type {
         /// The scene these entities are spawned into.
         pub const Scene = scene_type.Scene(Id);
 
+        /// What an entity is in the scene's systems: a handle into each one it has an instance in, the
+        /// rest `null`.
+        pub const Instance = struct {
+            body: ?physics.BodyHandle = null,
+            sprite: ?sprites.SpriteSet.Handle = null,
+            animator: ?sprites.AnimatorSet.Handle = null,
+            light: ?lights.LightSet.Handle = null,
+            text: ?texts.TextSet.Handle = null,
+            shape: ?shapes.ShapeSet.Handle = null,
+            tilemap: ?tilemaps.TilemapSet.Handle = null,
+            map_collider: ?Scene.MapColliderHandle = null,
+        };
+
         pub const Entity = struct {
             /// The authored entity it was spawned from; `null` for one the app made itself.
             uuid: ?EntityUuid,
@@ -34,7 +54,7 @@ pub fn Entities(comptime Data: type) type {
             /// Where it is relative to its parent — its transform's own, without one.
             local: math.Transform2D,
             parent: ?Id,
-            instance: Scene.Instance,
+            instance: Instance,
             data: Data,
         };
 
@@ -66,7 +86,7 @@ pub fn Entities(comptime Data: type) type {
                 const local = if (authored.components.transform) |transform| transform else authored.transform;
                 const entity = self.entries.get(id).?;
                 entity.* = .{ .uuid = authored.uuid, .tag = authored.components.tag, .transform = authored.transform, .local = local, .parent = parent, .instance = .{}, .data = data };
-                entity.instance = try scene.instantiate(authored, id);
+                entity.instance = try instantiate(scene, authored, id);
             }
             return self;
         }
@@ -79,8 +99,58 @@ pub fn Entities(comptime Data: type) type {
 
         fn deinitRemoving(self: *Self, scene: *Scene) void {
             var it = self.entries.iterator();
-            while (it.next()) |entry| scene.remove(entry.value.instance);
+            while (it.next()) |entry| removeInstance(scene, entry.value.instance);
             self.deinit();
+        }
+
+        /// `authored` put in `scene`'s systems, its bodies naming `id`: a sprite and its animator, a
+        /// light, a text, a shape, a tilemap and its collider, a body — whichever it has. An animation
+        /// whose first state its atlas lacks is logged, and the sprite stands still. On an error, what
+        /// was made is removed again: a sprite, map or font that cannot be loaded, or a body
+        /// `addFromDesc` refuses.
+        fn instantiate(scene: *Scene, authored: Scene.Authored, id: Id) !Instance {
+            var instance: Instance = .{};
+            errdefer removeInstance(scene, instance);
+            const components = authored.components;
+            const transform = authored.transform;
+            if (components.sprite) |sprite| {
+                instance.sprite = try scene.sprites.add(&scene.assets, sprite, transform, authored.space);
+                if (components.animation) |animation| {
+                    instance.animator = scene.animators.add(&scene.assets, sprite.ref, animation, instance.sprite.?) catch |err| switch (err) {
+                        error.UnknownAtlasAnimation => null,
+                        else => return err,
+                    };
+                }
+            }
+            if (components.light) |light| instance.light = try scene.lights.add(light, transform);
+            if (components.text) |text| instance.text = try scene.texts.add(&scene.assets, text, transform, authored.space);
+            if (components.shape) |shape| instance.shape = try scene.shapes.add(shape, transform, authored.space);
+            if (components.tilemap) |tilemap| instance.tilemap = try scene.tilemaps.add(&scene.assets, tilemap, transform);
+            if (components.body) |desc| instance.body = try scene.world.addFromDesc(desc, transform.xy(), transform.rotation, transform.scale, id);
+            if (components.tilemap_collider) |collider| instance.map_collider = try scene.addTilemapCollider(collider, transform, id);
+            return instance;
+        }
+
+        /// Every instance moved, turned or scaled to `transform` — its body moved and turned, never
+        /// rescaled (`World.setTransform`). A tilemap collider's bodies stay where they were made.
+        fn placeInstance(scene: *Scene, instance: Instance, transform: math.Transform2D) !void {
+            if (instance.body) |body| scene.world.setTransform(body, transform);
+            if (instance.sprite) |sprite| scene.sprites.setTransform(sprite, transform);
+            if (instance.light) |light| scene.lights.setTransform(light, transform);
+            if (instance.text) |text| scene.texts.setTransform(text, transform);
+            if (instance.shape) |shape| scene.shapes.setTransform(shape, transform);
+            if (instance.tilemap) |tilemap| try scene.tilemaps.setTransform(&scene.assets, tilemap, transform);
+        }
+
+        fn removeInstance(scene: *Scene, instance: Instance) void {
+            if (instance.body) |body| scene.world.remove(body);
+            if (instance.animator) |animator| scene.animators.remove(animator);
+            if (instance.sprite) |sprite| scene.sprites.remove(sprite);
+            if (instance.light) |light| scene.lights.remove(light);
+            if (instance.text) |text| scene.texts.remove(text);
+            if (instance.shape) |shape| scene.shapes.remove(shape);
+            if (instance.tilemap) |tilemap| scene.tilemaps.remove(tilemap);
+            if (instance.map_collider) |collider| scene.removeTilemapCollider(collider);
         }
 
         /// The entity `id` names, or `null` once it is removed.
@@ -96,12 +166,13 @@ pub fn Entities(comptime Data: type) type {
         }
 
         /// `id` moved, turned or scaled to `transform`, with everything under it, each keeping its
-        /// place relative to its parent; every one's instances follow (`Scene.place`).
+        /// place relative to its parent; every one's instances follow. Errors: a tilemap's tiles built
+        /// again where it now is.
         pub fn place(self: *Self, scene: *Scene, id: Id, transform: math.Transform2D) !void {
             const entity = self.entries.get(id) orelse return;
             entity.transform = transform;
             entity.local = if (entity.parent) |parent| (self.entries.get(parent) orelse entity).transform.localize(transform) else transform;
-            try scene.place(entity.instance, transform);
+            try placeInstance(scene, entity.instance, transform);
             try self.placeChildren(scene, id);
         }
 
@@ -113,7 +184,7 @@ pub fn Entities(comptime Data: type) type {
                 const of = child.parent orelse continue;
                 if (!of.eql(parent)) continue;
                 child.transform = placed.compose(child.local);
-                try scene.place(child.instance, child.transform);
+                try placeInstance(scene, child.instance, child.transform);
                 try self.placeChildren(scene, entry.handle);
             }
         }
@@ -140,7 +211,7 @@ pub fn Entities(comptime Data: type) type {
         /// anything was: `false` for an entity already gone — a coin two contacts both name.
         pub fn remove(self: *Self, scene: *Scene, id: Id) bool {
             const entity = self.entries.take(id) catch return false;
-            scene.remove(entity.instance);
+            removeInstance(scene, entity.instance);
             if (entity.uuid) |uuid| _ = self.uuids.remove(uuid);
             var it = self.entries.iterator();
             while (it.next()) |entry| {

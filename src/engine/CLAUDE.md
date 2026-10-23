@@ -1390,12 +1390,18 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
     its systems — the physics world and the renderer's stores (`SpriteSet`, `AnimatorSet`,
     `LightSet`, `TextSet`, `ShapeSet`, `TilemapSet`), each keeping its hot data in a layout of its
     own behind a handle, as the physics world always has behind `BodyHandle` — and what a scene has
-    one of: backdrops, environment, camera, bounds. **It keeps no entities.** Spawning hands over each
-    authored entity (`spawned`, in uuid order, so a level is the same world every time) and
-    `instantiate(authored, id)` makes its instances, returning their handles as a plain `Instance`;
-    the app keeps them with its own entity — a tag, a transform, handles — in whatever layout it
-    likes. `place` and `remove` reach every store an instance is in; `update` steps physics and moves
-    the animators on; `render` draws every store and renders through `camera`.
+    one of: backdrops, environment, camera, bounds. **It keeps no entities, and knows no shape of
+    one.** It hands over each authored entity (`spawned`, in uuid order, so a level is the same world
+    every time, with its world placement and space), and the app adds what it wants of it to the
+    systems — `sprites.add`, `lights.add`, `world.addFromDesc`, … — keeping the handles with its own
+    entity in whatever layout it likes. `update` steps physics and moves the animators on; `render`
+    draws every store and renders through `camera`. The one helper on top of a store is
+    `addTilemapCollider`: a map's merged cells as bodies kept together, which needs the scene's
+    assets and allocator.
+    - **No entity-shaped type or operation here.** A bundle of one handle per system, with "place"
+      and "remove" over it, is an entity, and is the opt-in entity system's (`Entities.Instance`): in
+      the scene it would fix what an entity is for every app, the layout the handles exist to leave
+      free.
     - **Not the engine's entities, and not a query layer.** A store of the engine's entities, or
       parts named in the app's entity struct, would fix the app's layout — an ECS in arrays, or
       entities kept by kind, could not use it — and a query over the app's storage would ask every
@@ -1413,18 +1419,19 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
       size and content scale the screen layer is placed by.
     - **Not policy**: how the camera moves (`camera.Follow` on `scene.camera`, within
       `scene.bounds`), what a contact means, what input does — the app's.
-    - **A tilemap collider's bodies stay where they were made**: `place` moves a map's tiles, not
-      its merged rectangles.
-  - **`scene.Entities(Data)` is the spawn loop written once**, opt-in: an app's entities in a
-    `SlotMap(.entity, …)`, each its tag, transform, local transform and parent (an `Id`), its
-    `Instance` and the app's `Data` from a hook at spawn — a role by tag or prefab. Every id is
+  - **`scene.Entities(Data)` is the engine's entity system, opt-in, and all of it is there**: an app's
+    entities in a `SlotMap(.entity, …)`, each its tag, transform, local transform and parent (an `Id`),
+    its `Instance` — a handle into each system it is in — and the app's `Data` from a hook at spawn, a
+    role by tag or prefab. Making an entity's instances from what it is authored with, placing them
+    and removing them are its own. Every id is
     reserved before any is filled, so a parent later in uuid order is an id. Runtime ids are
     generational handles, not uuids: an index and a check, and a removed entity's id misses; the uuid
     is the authored identity, used at load to find the generated names (`findByUuid`). `place` moves
     an entity and what is under it by the hierarchy recipe (each child's local transform composed on
     its parent's), `syncBodies` places every entity whose non-static body moved or turned, and
-    `remove` takes descendants, `false` for one already gone. An app outgrowing it writes the loop
-    itself on `spawned`/`instantiate`.
+    `remove` takes descendants, `false` for one already gone. A tilemap collider's bodies stay where
+    they were made: `place` moves a map's tiles, not its merged rectangles. An app outgrowing it
+    walks `spawned` and adds to the stores itself.
   - **What is on the screen layer** — an entity with a `ScreenAnchor`, and what is under it
     (`findSpace`) — is placed in points from an output's corner and drawn by the stores on the screen
     layer. It may have a sprite, text and shape; a body, light, tilemap or camera there, or an anchor

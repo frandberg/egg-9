@@ -1,17 +1,16 @@
 //! A scene running: its systems — physics, sprites, animators, lights, texts, shapes, tilemaps — and
 //! what a scene has one of — its backdrops, its environment, its camera. Opt-in, as `Renderer2D` is.
 //!
-//! **The entities are the app's.** The scene keeps none: each system keeps its own data, reached by a
-//! handle, as the physics world is by `BodyHandle`. Loading a scene (`scene.load`) applies its
-//! settings; spawning puts its entities in the systems — `spawned` hands over each authored entity in
-//! turn, `instantiate` makes its instances and returns their handles (`Instance`), and the app keeps
-//! them with its own entity, in whatever layout it likes. `Id` is what the app calls an entity: the
-//! physics world's bodies name it, so a contact says which entities touched. `scene.Entities` is a
-//! ready store that does all of this for an app that wants one.
+//! **The entities are the app's.** The scene keeps none and knows no shape of one: each system keeps
+//! its own data, reached by a handle, as the physics world is by `BodyHandle`. Loading a scene
+//! (`scene.load`) applies its settings; `spawned` hands over each authored entity in turn, and the app
+//! puts what it wants of it in the systems — `sprites.add`, `lights.add`, `world.addFromDesc`, … — and
+//! keeps the handles with its own entity, in whatever layout it likes. `Id` is what the app calls an
+//! entity: the physics world's bodies name it, so a contact says which entities touched.
+//! `scene.Entities` is an entity system that does all of this, opt-in.
 //!
-//! A frame: the app's own logic, `update` (physics stepped, animators moved on), the moved bodies'
-//! placements carried to their entities' other instances (`place`), what the app draws itself, then
-//! `render`.
+//! A frame: the app's own logic, `update` (physics stepped, animators moved on), what physics moved
+//! carried to what the app's entities draw, what the app draws itself, then `render`.
 
 const std = @import("std");
 const math = @import("math");
@@ -48,24 +47,12 @@ pub fn Scene(comptime Id: type) type {
         /// The physics world a scene simulates: its bodies' users are the app's entities.
         pub const Physics = physics.World(Id);
 
-        /// A tilemap collider's bodies, kept together: one per merged rectangle of solid cells.
+        /// A tilemap collider's bodies, kept together: one per merged rectangle of solid cells
+        /// (`addTilemapCollider`).
         pub const MapColliderHandle = utils.SlotHandle(.map_collider);
 
-        /// What an entity is in the scene's systems: a handle into each one it has an instance in, the
-        /// rest `null`. A plain value the app keeps with its entity.
-        pub const Instance = struct {
-            body: ?physics.BodyHandle = null,
-            sprite: ?sprites.SpriteSet.Handle = null,
-            animator: ?sprites.AnimatorSet.Handle = null,
-            light: ?lights.LightSet.Handle = null,
-            text: ?texts.TextSet.Handle = null,
-            shape: ?shapes.ShapeSet.Handle = null,
-            tilemap: ?tilemaps.TilemapSet.Handle = null,
-            map_collider: ?MapColliderHandle = null,
-        };
-
         /// An authored entity, as `spawned` hands it over: what an app needs to make its own entity of
-        /// it, and to `instantiate` it.
+        /// it and put it in the scene's systems.
         pub const Authored = struct {
             uuid: EntityUuid,
             /// Its components, every prefab instance made whole. An app reads its tag, prefab and
@@ -187,70 +174,25 @@ pub fn Scene(comptime Id: type) type {
             }
         };
 
-        /// `authored` put in the scene's systems, its body naming `id`: a sprite and its animator, a
-        /// light, a text, a shape, a tilemap and its collider, a body — whichever it has. An animation
-        /// whose first state its atlas lacks is logged, and the sprite stands still. On an error, what
-        /// was made is removed again: a sprite, map or font that cannot be loaded, a tilemap that cannot
-        /// be read, or a body `addFromDesc` refuses.
-        pub fn instantiate(self: *Self, authored: Authored, id: Id) !Instance {
-            var instance: Instance = .{};
-            errdefer self.remove(instance);
-            const components = authored.components;
-            const transform = authored.transform;
-            if (components.sprite) |sprite| {
-                instance.sprite = try self.sprites.add(&self.assets, sprite, transform, authored.space);
-                if (components.animation) |animation| {
-                    instance.animator = self.animators.add(&self.assets, sprite.ref, animation, instance.sprite.?) catch |err| switch (err) {
-                        error.UnknownAtlasAnimation => null,
-                        else => return err,
-                    };
-                }
-            }
-            if (components.light) |light| instance.light = try self.lights.add(light, transform);
-            if (components.text) |text| instance.text = try self.texts.add(&self.assets, text, transform, authored.space);
-            if (components.shape) |shape| instance.shape = try self.shapes.add(shape, transform, authored.space);
-            if (components.tilemap) |tilemap| instance.tilemap = try self.tilemaps.add(&self.assets, tilemap, transform);
-            if (components.body) |desc| {
-                instance.body = try self.world.addFromDesc(desc, transform.xy(), transform.rotation, transform.scale, id);
-            }
-            if (components.tilemap_collider) |collider| {
-                const map = try self.assets.loadTilemap(collider.map);
-                const bodies = try physics.tilemap.addBodies(Id, self.allocator, &self.world, map, collider, .{ .placement = transform, .pitch = map.cell_size }, id);
-                errdefer {
-                    for (bodies) |body| self.world.remove(body);
-                    self.allocator.free(bodies);
-                }
-                instance.map_collider = try self.map_colliders.create(bodies);
-            }
-            return instance;
-        }
-
-        /// Every instance of an entity moved, turned or scaled to `transform` — its body moved and
-        /// turned, never rescaled (`World.setTransform`). A tilemap collider's bodies stay where they
-        /// were made. Errors: a tilemap's tiles built again where it now is.
-        pub fn place(self: *Self, instance: Instance, transform: math.Transform2D) !void {
-            if (instance.body) |body| self.world.setTransform(body, transform);
-            if (instance.sprite) |sprite| self.sprites.setTransform(sprite, transform);
-            if (instance.light) |light| self.lights.setTransform(light, transform);
-            if (instance.text) |text| self.texts.setTransform(text, transform);
-            if (instance.shape) |shape| self.shapes.setTransform(shape, transform);
-            if (instance.tilemap) |tilemap| try self.tilemaps.setTransform(&self.assets, tilemap, transform);
-        }
-
-        /// Every instance of an entity removed from the scene's systems.
-        pub fn remove(self: *Self, instance: Instance) void {
-            if (instance.body) |body| self.world.remove(body);
-            if (instance.animator) |animator| self.animators.remove(animator);
-            if (instance.sprite) |sprite| self.sprites.remove(sprite);
-            if (instance.light) |light| self.lights.remove(light);
-            if (instance.text) |text| self.texts.remove(text);
-            if (instance.shape) |shape| self.shapes.remove(shape);
-            if (instance.tilemap) |tilemap| self.tilemaps.remove(tilemap);
-            if (instance.map_collider) |collider| {
-                const bodies = self.map_colliders.take(collider) catch return;
+        /// A tilemap collider's solid cells added to the physics world as static bodies, each naming
+        /// `id`, placed at `transform` and kept together: the map loaded into the scene's assets, its
+        /// cells merged (`physics.tilemap.addBodies`). Errors: the map's load, a body refused.
+        pub fn addTilemapCollider(self: *Self, collider: physics.tilemap.TilemapCollider, transform: math.Transform2D, id: Id) !MapColliderHandle {
+            const map = try self.assets.loadTilemap(collider.map);
+            const bodies = try physics.tilemap.addBodies(Id, self.allocator, &self.world, map, collider, .{ .placement = transform, .pitch = map.cell_size }, id);
+            errdefer {
                 for (bodies) |body| self.world.remove(body);
                 self.allocator.free(bodies);
             }
+            return self.map_colliders.create(bodies);
+        }
+
+        /// A tilemap collider's bodies removed from the physics world. A stale handle is ignored: this is
+        /// a cleanup path.
+        pub fn removeTilemapCollider(self: *Self, handle: MapColliderHandle) void {
+            const bodies = self.map_colliders.take(handle) catch return;
+            for (bodies) |body| self.world.remove(body);
+            self.allocator.free(bodies);
         }
 
         /// One step: physics stepped by `dt`, then every animator moved on and its frame shown. The
@@ -315,42 +257,40 @@ fn initTestScene() !Scene(u32) {
     return Scene(u32).init(std.testing.allocator, .{ .ctx = &context, .vtab = undefined }, authored);
 }
 
-test "a scene's settings apply when it loads, and its entities are in its systems only once spawned" {
+test "a scene's settings apply when it loads, and its entities are handed over, placed, in uuid order" {
     var scene = try initTestScene();
     defer scene.deinit();
     try std.testing.expectEqual(@as(f32, 2), scene.camera.transform().position.x);
     try std.testing.expectEqual(@as(f32, 48), scene.camera.projection.fixed_scale);
     try std.testing.expectEqual(@as(f32, -10), scene.world.gravity.y);
+    // Nothing is in a system until the app puts it there.
     try std.testing.expectEqual(@as(u32, 0), scene.world.count());
 
-    var instances: [5]Scene(u32).Instance = undefined;
     var spawned = scene.spawned();
-    var count: u32 = 0;
-    while (spawned.next()) |authored| : (count += 1) instances[count] = try scene.instantiate(authored, count + 10);
-    try std.testing.expectEqual(@as(u32, 5), count);
-    // The crate's body names the id it was instantiated with; the glow is a light, the camera nothing.
-    try std.testing.expectEqual(@as(u32, 10), scene.world.get(instances[0].body.?).?.user);
-    try std.testing.expect(instances[1].light != null and instances[1].body == null);
-    try std.testing.expectEqual(Scene(u32).Instance{}, instances[3]);
-    // The glow, under the crate, starts where its hierarchy places it.
-    try std.testing.expectEqual(@as(f32, 6), scene.lights.get(instances[1].light.?).?.transform.position.y);
-
-    scene.remove(instances[0]);
-    try std.testing.expectEqual(@as(u32, 1), scene.world.count());
+    var count: u8 = 0;
+    while (spawned.next()) |authored| : (count += 1) {
+        try std.testing.expect(authored.uuid.eql(testUuid(count + 1)));
+        try std.testing.expectEqual(screen.Space.world, authored.space);
+    }
+    try std.testing.expectEqual(@as(u8, 5), count);
+    // The glow, under the crate, is handed over where its hierarchy places it.
+    var again = scene.spawned();
+    _ = again.next();
+    try std.testing.expectEqual(@as(f32, 6), again.next().?.transform.position.y);
 }
 
-test "a step moves the bodies and turns the turning ones, and an entity placed moves every instance" {
+test "a step moves the bodies and turns the turning ones" {
     var scene = try initTestScene();
     defer scene.deinit();
-    var instances: [5]Scene(u32).Instance = undefined;
+    var bodies: [2]physics.BodyHandle = undefined;
+    var count: usize = 0;
     var spawned = scene.spawned();
-    var count: u32 = 0;
-    while (spawned.next()) |authored| : (count += 1) instances[count] = try scene.instantiate(authored, count);
+    while (spawned.next()) |authored| {
+        const desc = authored.components.body orelse continue;
+        bodies[count] = try scene.world.addFromDesc(desc, authored.transform.xy(), authored.transform.rotation, authored.transform.scale, 7);
+        count += 1;
+    }
     _ = try scene.update(0.1);
-    try std.testing.expect(scene.world.get(instances[0].body.?).?.position.y < 5);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.2), scene.world.get(instances[4].body.?).?.rotation, 1e-5);
-
-    const moved: math.Transform2D = .{ .position = .{ .x = 7, .y = 1, .z = 0 }, .rotation = 0.5, .scale = .{ .x = 1, .y = 1 } };
-    try scene.place(instances[1], moved);
-    try std.testing.expectEqual(moved, scene.lights.get(instances[1].light.?).?.transform);
+    try std.testing.expect(scene.world.get(bodies[0]).?.position.y < 5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2), scene.world.get(bodies[1]).?.rotation, 1e-5);
 }

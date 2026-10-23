@@ -19,9 +19,9 @@ const findScreenConflict = @import("space.zig").findScreenConflict;
 const log = std.log.scoped(.engine);
 
 /// The scene asset `handle`, loaded and ready to spawn: its data read, checked and every prefab instance
-/// made whole, its settings applied (`Scene.init`) — its entities not yet in any system, which
-/// `Scene.spawned` and `Scene.instantiate` put there. `Id` is what the app calls its entities, which the
-/// physics world's bodies name. Every file is unloaded on every path.
+/// made whole, its settings applied (`Scene.init`) — its entities not yet in any system, which an app
+/// puts there from `Scene.spawned`, or `scene.Entities` does. `Id` is what the app calls its entities,
+/// which the physics world's bodies name. Every file is unloaded on every path.
 ///
 /// A scene that cannot be placed fails here rather than in the app: an entity without a tag
 /// (`error.UntaggedEntity`) or a transform (`error.UntransformedEntity`), a parent naming nothing
@@ -43,8 +43,7 @@ pub fn load(comptime Id: type, allocator: std.mem.Allocator, assets: core.Assets
 /// prefab it names loaded once: entities as complete as if every component were written on each,
 /// still naming their prefab (`findInstances`), each instance with an entity under it for each of its
 /// prefab's entities below the root (`deriveInstanceEntity`), and the scene's override entries
-/// applied, not kept. Nothing is spawned: what the entities become is the app's, through
-/// `Scene.instantiate`.
+/// applied, not kept. Nothing is spawned: what the entities become is the app's.
 ///
 /// Every file is unloaded on every path: the data keeps nothing pointing into them.
 fn loadData(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !SceneData {

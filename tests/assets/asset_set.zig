@@ -51,7 +51,7 @@ test "a scene loads with each prefab instance made whole, its own components kep
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var scene = try engine.scene.load(u32, testing.allocator, manager.assets(), fixtures.placed);
+    var scene = try engine.scene.load(engine.scene.Entities(void).Id, testing.allocator, manager.assets(), fixtures.placed);
     defer scene.deinit();
     const level = &scene.data;
 
@@ -68,14 +68,10 @@ test "a scene loads with each prefab instance made whole, its own components kep
     // Both still say what they are instances of.
     try testing.expect(plain.prefab.?.eql(fixtures.coin));
     // Spawned as authored: each casts its own light, and the map's cells collide once per instance.
-    var spawned = scene.spawned();
-    var second_light: ?engine.renderer2d.light.LightSet.Handle = null;
-    var id: u32 = 0;
-    while (spawned.next()) |authored| : (id += 1) {
-        const instance = try scene.instantiate(authored, id);
-        if (authored.uuid.eql(second)) second_light = instance.light;
-    }
-    try testing.expectEqual(@as(f32, 5), scene.lights.get(second_light.?).?.light.intensity);
+    var spawned: engine.scene.Entities(void) = try .spawn(testing.allocator, &scene, {}, null);
+    defer spawned.deinit();
+    const second_light = spawned.get(spawned.findByUuid(second).?).?.instance.light.?;
+    try testing.expectEqual(@as(f32, 5), scene.lights.get(second_light).?.light.intensity);
     try testing.expectEqual(@as(u32, 2), scene.map_colliders.count());
     // The files are gone; the map the colliders were built from is the scene's until it goes.
     try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
