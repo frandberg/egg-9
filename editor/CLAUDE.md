@@ -688,7 +688,11 @@ middle button still pans. Painting is inside the map: it does not grow.
   the integration's panels for `Transform` (X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection
   for the rest, so a new component or field is editable with no editor change. Closing a header removes
   the component; "Add component", with a filter, lists the absent ones and fills a new one with
-  `engine.entities.makeDefault`. The tag's and the transform's headers have no close button and are
+  `engine.entities.makeDefault`, each asset it names but leaves unset — the zero handle — taking the
+  registry's first of that kind (`fillUnsetAssets`): a text gets a font it can be drawn in, rather
+  than one that names nothing. A picker shows the zero handle as "none", and a handle the registry
+  lacks as its uuid. A picker of one handle — a font, a prefab — is the field's own row, not a group
+  around a row. The tag's and the transform's headers have no close button and are
   not in "Add component": every entity has both.
 - **It heads with the entity's tag** (its uuid on hover), then the Parent picker — None, or any entity
   but a selected one or one below it, which would close a cycle — then the headers, each with its

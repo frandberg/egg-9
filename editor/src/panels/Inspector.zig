@@ -210,7 +210,9 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                         break;
                     };
                     if (document.scene.has(own, component)) continue;
-                    document.scene.add(own, component, engine.entities.makeDefault(T)) catch |err| {
+                    var added = engine.entities.makeDefault(T);
+                    fillUnsetAssets(T, &added, registry_index);
+                    document.scene.add(own, component, added) catch |err| {
                         document.status.set("cannot add {s}: {t}", .{ name, err });
                         break;
                     };
@@ -377,6 +379,24 @@ fn isAllOverride(document: *Document, comptime component: Scene.Component) bool 
     return true;
 }
 
+/// `value`, a component just added, with each asset it names left unset — the zero handle, which names
+/// nothing — naming the registry's first of that kind instead: a text gets a font, a map a map, which
+/// their pickers then change. Left unset when the registry has none.
+fn fillUnsetAssets(comptime T: type, value: *T, registry_index: *const RegistryIndex) void {
+    if (comptime RegistryIndex.isListed(T)) {
+        if (value.value == 0) if (registry_index.findFirst(T)) |first| {
+            value.* = first;
+        };
+        return;
+    }
+    switch (@typeInfo(T)) {
+        .@"struct" => |info| inline for (info.field_names, info.field_types) |name, Field| {
+            fillUnsetAssets(Field, &@field(value, name), registry_index);
+        },
+        else => {},
+    }
+}
+
 /// How many selected entities have a component of their own: every one, some, or none.
 const Coverage = enum { all, some, none };
 
@@ -486,4 +506,24 @@ test "a union switched to another variant, or edited in one the target lacks, is
     target = .{ .box = .{ .half = .{ .x = 7, .y = 7 } } };
     copyChanged(TestShape, &box, &circle, &target);
     try std.testing.expectEqual(circle, target);
+}
+
+test "a component added names the registry's first asset of each kind it leaves unset, and nothing else changes" {
+    var registry_index = try RegistryIndex.parse(std.testing.allocator, ".",
+        \\[{"name": "inter", "uuid": "00000000-0000-4000-8000-0000000000f1", "source_path": "fonts/inter.ttf", "metadata": {"font": {}}},
+        \\ {"name": "ground", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "tilemaps/ground.json", "metadata": {"tilemap": {}}}]
+    );
+    defer registry_index.deinit();
+    var text = engine.entities.makeDefault(engine.renderer2d.text.Text);
+    fillUnsetAssets(engine.renderer2d.text.Text, &text, &registry_index);
+    try std.testing.expect(text.font.eql(.fromInt(0x00000000_0000_4000_8000_0000000000f1)));
+    try std.testing.expectEqual(@as(f32, 1), text.size);
+    // A sprite's atlas, inside its reference: none listed, so left unset.
+    var sprite = engine.entities.makeDefault(engine.renderer2d.sprite.Sprite);
+    fillUnsetAssets(engine.renderer2d.sprite.Sprite, &sprite, &registry_index);
+    try std.testing.expectEqual(@as(u128, 0), sprite.ref.atlas.value);
+    // One already named is kept.
+    var map: engine.renderer2d.tilemap.Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a9) };
+    fillUnsetAssets(engine.renderer2d.tilemap.Tilemap, &map, &registry_index);
+    try std.testing.expect(map.map.eql(.fromInt(0x00000000_0000_4000_8000_0000000000a9)));
 }

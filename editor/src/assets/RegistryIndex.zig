@@ -119,6 +119,30 @@ pub fn deinit(self: *RegistryIndex) void {
     self.arena.deinit();
 }
 
+/// The first asset listed whose handle is a `Handle` — an atlas, a tilemap, a scene, a prefab or a
+/// font, by name — or `null` when the registry has none of that kind.
+pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
+    const entries = if (Handle == engine.asset.AtlasHandle)
+        self.atlases
+    else if (Handle == engine.asset.TilemapHandle)
+        self.tilemaps
+    else if (Handle == engine.asset.SceneHandle)
+        self.scenes
+    else if (Handle == engine.asset.PrefabHandle)
+        self.prefabs
+    else if (Handle == engine.asset.FontHandle)
+        self.fonts
+    else
+        @compileError("the registry index lists no " ++ @typeName(Handle));
+    return if (entries.len > 0) entries[0].handle else null;
+}
+
+/// Whether the index lists assets whose handle is a `T` (`findFirst`).
+pub fn isListed(comptime T: type) bool {
+    return T == engine.asset.AtlasHandle or T == engine.asset.TilemapHandle or T == engine.asset.SceneHandle or
+        T == engine.asset.PrefabHandle or T == engine.asset.FontHandle;
+}
+
 /// The entry for `handle`, or `null` for one the registry does not have — a scene naming an asset
 /// since removed.
 pub fn find(comptime Entry: type, entries: []const Entry, handle: @FieldType(Entry, "handle")) ?Entry {

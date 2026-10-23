@@ -7,7 +7,8 @@
 //! already list, so the widgets list them: atlases, tilemaps, prefabs and fonts by their registry name
 //! (`RegistryIndex`), sprites by name with a thumbnail of each, animations by their atlas's frame tags.
 //! A handle the registry does not have is shown as its uuid, so a scene naming a removed asset still
-//! says what it names. An asset dragged from the Assets panel can be dropped on its field.
+//! says what it names — but the zero handle, which names nothing, as "none". An asset dragged from the
+//! Assets panel can be dropped on its field.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -46,6 +47,12 @@ pub const Widgets = struct {
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
+        // A handle is one picker: the field's own row, not a group around a row of the same name.
+        switch (T) {
+            engine.asset.PrefabHandle => return pickAsset(RegistryIndex.Prefab, label orelse "Prefab", self.registry_index.prefabs, payload_kinds.prefab, value),
+            engine.asset.FontHandle => return pickAsset(RegistryIndex.Font, label orelse "Font", self.registry_index.fonts, payload_kinds.font, value),
+            else => {},
+        }
         if (!inspector.beginGroup(label)) return false;
         defer inspector.endGroup(label);
         return switch (T) {
@@ -53,8 +60,6 @@ pub const Widgets = struct {
             engine.renderer2d.sprite.SpriteRef => self.editSpriteRef(value),
             engine.renderer2d.tilemap.Tilemap => self.editTilemap(value),
             engine.physics.tilemap.TilemapCollider => self.editTilemapCollider(value),
-            engine.asset.PrefabHandle => pickAsset(RegistryIndex.Prefab, "Prefab", self.registry_index.prefabs, payload_kinds.prefab, value),
-            engine.asset.FontHandle => pickAsset(RegistryIndex.Font, "Font", self.registry_index.fonts, payload_kinds.font, value),
             engine.renderer2d.sprite.SpriteAnimation => self.editSpriteAnimation(value),
             else => comptime unreachable,
         };
@@ -71,8 +76,7 @@ pub const Widgets = struct {
         var changed = false;
         inspector.row("Atlas");
         var uuid_text: [37]u8 = undefined;
-        const atlas_entry = RegistryIndex.find(RegistryIndex.Atlas, self.registry_index.atlases, ref.atlas);
-        const atlas_preview = if (atlas_entry) |entry| entry.name else formatUuid(&uuid_text, ref.atlas);
+        const atlas_preview = findPreview(RegistryIndex.Atlas, self.registry_index.atlases, ref.atlas, &uuid_text);
         if (ig.beginCombo("##atlas", atlas_preview, .{})) {
             defer ig.endCombo();
             for (self.registry_index.atlases) |entry| {
@@ -194,17 +198,18 @@ pub const Widgets = struct {
     /// dropped from the Assets panel. A handle the registry lacks is shown as its uuid.
     fn pickAsset(
         comptime Entry: type,
-        comptime label: [:0]const u8,
+        label: [:0]const u8,
         entries: []const Entry,
         comptime payload_kind: [:0]const u8,
         handle: anytype,
     ) bool {
         const Handle = @TypeOf(handle.*);
         var changed = false;
+        ig.pushID(label);
+        defer ig.popID();
         inspector.row(label);
         var uuid_text: [37]u8 = undefined;
-        const entry = RegistryIndex.find(Entry, entries, handle.*);
-        if (ig.beginCombo("##" ++ label, if (entry) |found| found.name else formatUuid(&uuid_text, handle.*), .{})) {
+        if (ig.beginCombo("##asset", findPreview(Entry, entries, handle.*, &uuid_text), .{})) {
             defer ig.endCombo();
             for (entries) |candidate| {
                 const selected = candidate.handle.eql(handle.*);
@@ -284,6 +289,10 @@ fn dropSprite(ref: *engine.renderer2d.sprite.SpriteRef) bool {
     return true;
 }
 
-fn formatUuid(buffer: *[37]u8, uuid: anytype) [:0]const u8 {
-    return std.fmt.bufPrintSentinel(buffer, "{f}", .{uuid}, 0) catch unreachable;
+/// What a picker shows for `handle`: its registry name, "none" for the zero handle, which names nothing,
+/// or else its uuid — an asset the registry no longer has — written into `buffer`.
+fn findPreview(comptime Entry: type, entries: []const Entry, handle: @FieldType(Entry, "handle"), buffer: *[37]u8) [:0]const u8 {
+    if (RegistryIndex.find(Entry, entries, handle)) |entry| return entry.name;
+    if (handle.value == 0) return "none";
+    return std.fmt.bufPrintSentinel(buffer, "{f}", .{handle}, 0) catch unreachable;
 }
