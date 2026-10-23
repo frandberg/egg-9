@@ -218,10 +218,11 @@ fn loadLevel(self: *Game, ctx: application.Context(declaration)) !void {
     var placed = try engine.scene.Hierarchy.build(allocator, &level, .fail);
     defer placed.deinit();
 
-    var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu(), .{ .clear_color = .{ .float = sky_colour.toArray() } });
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu(), .{});
+    renderer.clear_color = sky_colour;
     errdefer renderer.deinit();
     // How the level is lit and tonemapped: its environment entity's — dusk — or none, unlit.
-    renderer.environment = engine.scene.findEnvironment(&level) orelse .{};
+    renderer.environment = level.settings.environment;
 
     var owned: engine.AssetSet = .init(allocator, ctx.assets);
     errdefer owned.deinit();

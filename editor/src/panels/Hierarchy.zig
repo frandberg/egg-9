@@ -277,7 +277,7 @@ fn iconOf(document: *const Document, uuid: EntityUuid) [:0]const u8 {
     if (drawn.sprite != null) return icons.sprite;
     if (drawn.shape != null) return icons.shape;
     if (drawn.light != null) return icons.light;
-    if (drawn.environment != null) return icons.environment;
+    if (drawn.camera != null) return icons.camera;
     if (drawn.body != null) return icons.body;
     return icons.entity;
 }

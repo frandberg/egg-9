@@ -179,10 +179,10 @@ page, so the whole level is one bound texture and one draw.
   renderer writes changing every frame, so a write race between frame slots shows rather than being
   masked by identical data.
 - **The level is at dusk** — the engine's lighting exercised through data, as its other features are:
-  an `environment` entity (a blueish ambient of 0.3/0.32/0.48, ACES, bloom above 0.9 at 0.4), a warm
+  the scene's environment (a blueish ambient of 0.3/0.32/0.48, ACES, bloom above 0.9 at 0.4), a warm
   `light` on every coin through its prefab, a lantern on the player and a red light on the saw, the
   coins' glows and the sign `unlit`. The game hands the renderer the scene's environment
-  (`scene.findEnvironment`) and draws each entity's light, following it as it moves; the coin counter
+  (`level.settings.environment`) and draws each entity's light, following it as it moves; the coin counter
   is on the screen layer, past the light. Every light is at the default height, one unit. **How it
   looks is for a person to judge**: no test pins it.
 

@@ -133,6 +133,7 @@ test {
     _ = @import("renderer2d/shape/shapes.zig");
     _ = @import("camera/camera.zig");
     _ = @import("camera/Orthographic.zig");
+    _ = @import("camera/SceneCamera.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
     _ = @import("entities/entities.zig");

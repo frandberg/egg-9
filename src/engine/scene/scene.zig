@@ -2,18 +2,22 @@
 //! (`Components`), each found by its tag. An app loads a `Scene` (`loadAsset`), queries it and builds
 //! its live world from it; an editor edits it.
 //!
-//! How a scene is stored and saved is `engine.entities` (`entities.Store(Components)`). What is here
-//! is the component set and the rules a whole scene keeps: every entity tagged and placed, parents
-//! that name entities of the scene, prefab instances made whole.
+//! How a scene is stored and saved is `engine.entities` (`entities.Store(Components, Settings)`). What
+//! is here is the component set, the settings a scene holds one of, and the rules a whole scene keeps:
+//! every entity tagged and placed, parents that name entities of the scene, prefab instances made
+//! whole, a starting camera that is one.
 
 const entities = @import("../entities/entities.zig");
 const tags = @import("tags.zig");
 const prefab = @import("prefab.zig");
 
 pub const Components = @import("Components.zig");
-/// A scene of the engine's components: what a scene asset holds. One whole entity, every component
-/// optional, is `Scene.Entity`.
-pub const Scene = entities.Store(Components);
+/// What a scene holds one of beside its entities: its environment, clear colour, backdrops, gravity
+/// and starting camera. See `Settings.zig`.
+pub const Settings = @import("Settings.zig");
+/// A scene of the engine's components and settings: what a scene asset holds. One whole entity, every
+/// component optional, is `Scene.Entity`.
+pub const Scene = entities.Store(Components, Settings);
 
 /// Load a scene asset, every prefab instance made whole. See `load.zig`.
 pub const loadAsset = @import("load.zig").loadAsset;
@@ -56,8 +60,6 @@ pub const checkOverrides = OverrideEntry.checkOverrides;
 
 /// The box around what a scene draws. See `bounds.zig`.
 pub const measureDrawnBounds = @import("bounds.zig").measureDrawnBounds;
-/// How a scene is lit and tonemapped. See `environment.zig`.
-pub const findEnvironment = @import("environment.zig").findEnvironment;
 
 test {
     _ = @import("Components.zig");
@@ -68,5 +70,5 @@ test {
     _ = @import("Prefabs.zig");
     _ = @import("load.zig");
     _ = @import("bounds.zig");
-    _ = @import("environment.zig");
+    _ = @import("Settings.zig");
 }

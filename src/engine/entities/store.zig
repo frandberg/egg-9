@@ -1,5 +1,6 @@
-//! `Store(Components)`: authored entities keyed by uuid, at most one component of each type, saved and
-//! loaded as a scene file — the machinery `engine.scene` fixes to the engine's own components.
+//! `Store(Components, Settings)`: authored entities keyed by uuid, at most one component of each type,
+//! and what the file holds one of beside them, saved and loaded as a scene file — the machinery
+//! `engine.scene` fixes to the engine's own components and settings.
 
 const std = @import("std");
 const utils = @import("utils");
@@ -30,10 +31,14 @@ pub const SaveError = serialize.WriteError || error{EmptyTag};
 /// `query`, the order `save` writes — however entities and components were added, so an app building
 /// its live world in walk order builds it in the same order from a scene in memory as from its file.
 ///
+/// `Settings` is what the file holds exactly one of beside its entities — a struct whose every field
+/// has a default, written as the `settings` block only when not all default — or `void` for a store
+/// with none.
+///
 /// Errors: `error.UnknownEntity` for a uuid the store does not hold, `error.DuplicateEntityUuid` for
 /// one it already does, `error.ComponentExists` for a second component of one type, and out of
 /// memory.
-pub fn Store(comptime Components: type) type {
+pub fn Store(comptime Components: type, comptime Settings: type) type {
     const component_info = switch (@typeInfo(Components)) {
         .@"struct" => |info| info,
         else => @compileError("Store(Components): Components must be a struct whose fields are the component types"),
@@ -45,6 +50,9 @@ pub fn Store(comptime Components: type) type {
     // Every rule the file format keeps, here rather than at the first `save`: a component that can
     // never be saved fails where the scene type is made, with the field's path.
     if (comptime serialize.findUnsupportedReason(Components, "components")) |reason| @compileError(reason);
+    const has_settings = Settings != void;
+    if (has_settings) if (comptime serialize.findUnsupportedReason(Settings, "settings")) |reason| @compileError(reason);
+    const default_settings: Settings = if (has_settings) .{} else {};
     // The build reads a tag from the file as a string under this key, and the store refuses an empty
     // one there, so a set that uses the key uses it for a tag.
     if (@hasField(Components, tag_component) and !utils.isBoundedString(@FieldType(Components, tag_component))) {
@@ -92,6 +100,9 @@ pub fn Store(comptime Components: type) type {
         allocator: std.mem.Allocator,
         entity_set: std.AutoArrayHashMapUnmanaged(EntityUuid, void) = .empty,
         maps: Maps = .{},
+        /// What the file holds one of beside its entities. Kept by `clearRetainingCapacity`, as a
+        /// scene's own, and never copied with entities (`insertCopies`).
+        settings: Settings = default_settings,
 
         pub fn init(allocator: std.mem.Allocator) Self {
             return .{ .allocator = allocator };
@@ -321,6 +332,11 @@ pub fn Store(comptime Components: type) type {
             try jws.write(format_name);
             try jws.objectField("version");
             try jws.write(format_version);
+            if (has_settings and !values.eql(Settings, self.settings, default_settings)) {
+                try jws.objectField("settings");
+                if (diagnostics) |d| d.entity = null;
+                try serialize.writeValue(Settings, "settings", self.settings, &jws, diagnostics);
+            }
             try jws.objectField("entities");
             try jws.beginArray();
             for (self.uuids()) |uuid| {
@@ -416,6 +432,9 @@ pub fn Store(comptime Components: type) type {
 
             var result = Self.init(allocator);
             errdefer result.deinit();
+            if (has_settings) if (root.object.get("settings")) |json| {
+                result.settings = try serialize.readValue(Settings, "settings", arena, json, diagnostics);
+            };
             try result.entity_set.ensureTotalCapacity(allocator, items.len);
 
             for (items) |item| {

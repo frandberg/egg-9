@@ -658,8 +658,7 @@ middle button still pans. Painting is inside the map: it does not grow.
   time is all a frame needs. The inspector's `animation` panel picks a frame tag of the entity's sprite
   atlas — `Widgets.sprite_atlas`, the drawn sprite's, so an instance's is its prefab's — and previews it
   playing at its speed.
-- **The edit view is lit as the game lights it**: the scene's environment (`engine.scene.findEnvironment`
-  over the scene as drawn) set on the view's renderer each frame, and every `light` cast
+- **The edit view is lit as the game lights it**: the scene's environment (its settings, as drawn) set on the view's renderer each frame, and every `light` cast
   (`SceneDrawing.placeLight`, `Renderer2D.drawLight`) — so a dusk level is edited at dusk. The toolbar's
   **Lighting** toggle (and L, and View → Lighting) shows every sprite at its own colour instead, which
   placing things in a dark corner needs; off, the view's environment is the default, and the renderer
@@ -669,7 +668,7 @@ middle button still pans. Painting is inside the map: it does not grow.
     anything drawn (`SceneDrawing.pickLight`): a light inside a sprite is still reachable, and one with
     nothing else on its entity has only its handle. Picking by its reach instead would make a light the
     topmost thing across most of the screen around it. Its bounds for framing and box selection are the
-    square its radius reaches. `light` and `environment` are inspected through reflection.
+    square its radius reaches. `light` is inspected through reflection.
   - **Normal maps need nothing of the editor**: the edit view draws through the same renderer, sprite
     resolution hands each quad its atlas's normal page, and a light's `height` is inspected by
     reflection.

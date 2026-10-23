@@ -1,6 +1,6 @@
-//! The engine's environment component: how a scene is lit and how its light reaches the screen — the
-//! ambient level, exposure, the tonemap and bloom. One per scene, on any entity (`scene.findEnvironment`
-//! finds the first), so whatever shows the scene lights it alike; an app hands it to its renderer
+//! A scene's environment: how it is lit and how its light reaches the screen — the ambient level,
+//! exposure, the tonemap and bloom. One per scene, in its settings (`scene.Settings.environment`), so
+//! whatever shows the scene lights it alike; an app hands it to its renderer
 //! (`Renderer2D.environment`).
 //!
 //! **Everything off by default, and off is exact.** No ambient means unlit — no light pass, lights

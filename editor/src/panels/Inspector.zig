@@ -289,7 +289,7 @@ fn componentIcon(comptime name: []const u8) [:0]const u8 {
         .{ "body", icons.body },                  .{ "tilemap", icons.tilemap },
         .{ "tilemap_collider", icons.colliders }, .{ "text", icons.text },
         .{ "shape", icons.shape },                .{ "light", icons.light },
-        .{ "environment", icons.environment },    .{ "prefab", icons.prefab },
+        .{ "camera", icons.camera },              .{ "prefab", icons.prefab },
         .{ "parent", icons.parent },
     };
     inline for (pairs) |pair| if (comptime std.mem.eql(u8, pair[0], name)) return pair[1];

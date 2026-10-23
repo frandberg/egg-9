@@ -1,7 +1,7 @@
 //! **Authored** entities and how they are stored and saved: a uuid plus components, at most one of
-//! each type, keyed by uuid, in the JSON format a scene file holds. Generic over the component set
-//! (`Store(Components)`); the set a scene holds is `engine.scene`'s (`scene.Scene =
-//! Store(scene.Components)`). The components every system consumes, `Transform` and `Tag`, are here.
+//! each type, keyed by uuid, in the JSON format a scene file holds. Generic over the component set and
+//! what the file holds one of beside them (`Store(Components, Settings)`); a scene's are
+//! `engine.scene`'s (`scene.Scene = Store(scene.Components, scene.Settings)`). The components every system consumes, `Transform` and `Tag`, are here.
 //!
 //! This is the authored side only, and it is **not a runtime ECS**. There are two kinds of entity,
 //! and this namespace knows only the first:
@@ -27,7 +27,7 @@ pub const Transform = @import("Transform.zig");
 pub const WorldTransform = @import("WorldTransform.zig");
 /// What code finds an entity by. See `tag.zig`.
 pub const Tag = @import("tag.zig").Tag;
-/// Authored entities of a component set, keyed by uuid. See `store.zig`.
+/// Authored entities of a component set, keyed by uuid, and a file's settings. See `store.zig`.
 pub const Store = @import("store.zig").Store;
 /// What `Store.save` fails with: the writer's errors, a non-finite float, text that is not UTF-8, an
 /// empty tag, or out of memory.

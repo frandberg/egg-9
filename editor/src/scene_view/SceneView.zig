@@ -129,8 +129,8 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
     const draw_list = ig.getWindowDrawList().?;
     self.drawing.clock += dt;
     if (self.show_grid) self.drawGrid(draw_list);
-    // Lit as the game will light it (`engine.scene.findEnvironment`), unless the toolbar says not.
-    self.renderer.environment = if (self.show_lighting) engine.scene.findEnvironment(&document.resolved) orelse .{} else .{};
+    // Lit as the game will light it (the scene's settings), unless the toolbar says not.
+    self.renderer.environment = if (self.show_lighting) document.resolved.settings.environment else .{};
     // Every instance made whole from its prefab, as the game will load it (`Document.resolved`): what is
     // drawn, picked and outlined. Edits go to `document.scene`, as authored.
     try self.drawing.draw(drawnOf(document), owned, &self.renderer);

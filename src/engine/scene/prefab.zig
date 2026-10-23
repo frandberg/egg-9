@@ -56,8 +56,10 @@ pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics:
 /// (`error.UnknownParent`, `error.ParentCycle`) and has a tag — its name in the prefab, what code finds
 /// an instance's entity by — that no other shares (`error.UntaggedPrefabEntity`,
 /// `error.SharedPrefabEntityName`, as `findTagConflicts` finds). Override entries keep their own rules
-/// (`checkOverrides`). `allocator` is for the check alone.
+/// (`checkOverrides`). A prefab is entities, not a scene: it holds no settings
+/// (`error.PrefabWithSettings`). `allocator` is for the check alone.
 pub fn checkPrefab(allocator: std.mem.Allocator, file: *const Scene) !EntityUuid {
+    if (!entities.eql(scene.Settings, file.settings, .{})) return error.PrefabWithSettings;
     try OverrideEntry.checkOverrides(file);
     const root = try findPrefabRoot(file);
     const top = file.entity(root).?;
@@ -217,6 +219,7 @@ pub const Resolution = struct {
 /// if given, is filled with where each entity came from and the entries that fit nothing.
 pub fn resolveInstances(into: *Scene, from: *const Scene, prefabs: *Prefabs, missing: MissingPrefab, resolution: ?*Resolution) !void {
     into.clearRetainingCapacity();
+    into.settings = from.settings;
     if (resolution) |found| found.clearRetainingCapacity();
     var expansion: Expansion = .{ .into = into, .prefabs = prefabs, .missing = missing, .resolution = resolution };
     for (from.uuids()) |uuid| {
@@ -451,6 +454,12 @@ test "a prefab file is one tree of named entities under a root with no tag, plac
     var empty: Scene = .init(std.testing.allocator);
     defer empty.deinit();
     try expectRefused(error.PrefabWithoutRoot, &empty);
+    // A prefab is entities, not a scene: settings of its own are refused.
+    var set: Scene = .init(std.testing.allocator);
+    defer set.deinit();
+    try set.put(testUuid(1), .{});
+    set.settings.gravity = .{ .x = 0, .y = -1 };
+    try expectRefused(error.PrefabWithSettings, &set);
 }
 
 test "the instances of one prefab are found, and only those" {

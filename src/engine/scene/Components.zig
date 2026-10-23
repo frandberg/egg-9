@@ -15,6 +15,7 @@ const texts = @import("../renderer2d/text/texts.zig");
 const shapes = @import("../renderer2d/shape/shapes.zig");
 const lights = @import("../renderer2d/light/lights.zig");
 const physics = @import("../physics/physics.zig");
+const cameras = @import("../camera/camera.zig");
 const OverrideEntry = @import("OverrideEntry.zig");
 
 /// The entity's tag: what code finds it by, as a constant the build generates
@@ -53,8 +54,9 @@ text: texts.Text,
 shape: shapes.Shape,
 /// A light at its position — a point light, the one kind there is (`Light.kind`).
 light: lights.Light,
-/// How the scene is lit and its light reaches the screen. One per scene: the first is used.
-environment: lights.Environment,
+/// A view of the scene from where the transform puts it; the scene's settings name the one it starts
+/// with (`Settings.camera`).
+camera: cameras.SceneCamera,
 
 test "a shape of either kind, filled or outlined, is saved and read back as it was" {
     const std = @import("std");

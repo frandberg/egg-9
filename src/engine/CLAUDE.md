@@ -526,10 +526,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## Light: `renderer2d/light/`
 
-- **The `Environment` component says how a scene is lit and how its light reaches the screen**: an
-  ambient level (`null` is unlit), exposure, a tonemap (`none`, `reinhard`, `aces` — Narkowicz's fit)
-  and bloom. One per scene, found by `scene.findEnvironment` (the first in uuid order), so an editor
-  shows a scene as its game does; an app sets `Renderer2D.environment` from it.
+- **The `Environment` says how a scene is lit and how its light reaches the screen**: an ambient level
+  (`null` is unlit), exposure, a tonemap (`none`, `reinhard`, `aces` — Narkowicz's fit) and bloom. One
+  per scene, in its settings (`scene.Settings.environment`), so an editor shows a scene as its game
+  does; an app sets `Renderer2D.environment` from it. **Not a component**: a second one on another
+  entity would compete, and one of them would silently lose.
 - **Off is exact.** Every default draws as an unlit renderer does — the post pass's exposure is a
   multiply by 1 and `none` returns its input — and a scene with no environment is unlit. The golden
   references of unlit scenes are the check that lighting costs nothing when off.
@@ -1017,8 +1018,8 @@ can — which is why there is no `instantiate`, and why the authored → live lo
 
 ## entities/
 
-**An authored entity is a uuid plus components, at most one of each type.** `entities.Store(Components)`
-holds them for a component set given as a struct type — field name for the key on disk and in every
+**An authored entity is a uuid plus components, at most one of each type.**
+`entities.Store(Components, Settings)` holds them for a component set given as a struct type — field name for the key on disk and in every
 call (`get(id, .transform)`), field type for the component. **The set a scene asset holds is the
 engine's, `scene.Components`** (`scene/`, below); `entities/` is the storage and the format, generic
 so its rules are tested on sets of their own (`store_test.zig`), and below the systems — the renderer
@@ -1166,7 +1167,7 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 - **`Diagnostics` exists because a Zig error carries no payload.** It records the innermost failing
   path (`components.door.opens`) and the entity's uuid. Not a log line at the failure, because an
   `.err` log fails the very tests that check those errors.
-- **Unsupported types are compile errors naming the field path, raised where `Store(Components)` is
+- **Unsupported types are compile errors naming the field path, raised where `Store(Components, Settings)` is
   made**, not silent skips and not at the first `save`: live handles, pointers and slices, untagged
   unions, non-exhaustive enums, tuples, and a type with only one of `jsonStringify` and
   `jsonParseFromValue` (the writer keys on one, the reader on the other). **One comptime walk,
@@ -1199,8 +1200,23 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `parent`,
 `prefab`, `override_entry`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`,
-`text`, `shape`, `light`, `environment`), and `scene.Scene` is `entities.Store` of exactly those. It is what an app uses —
-`engine.scene.Scene`, its queries, `loadAsset` — while `entities` is the storage under it.
+`text`, `shape`, `light`, `camera`), **and its settings** (`scene/Settings.zig`), and `scene.Scene` is
+`entities.Store` of exactly those. It is what an app uses — `engine.scene.Scene`, its queries,
+`loadAsset` — while `entities` is the storage under it.
+
+- **Settings are what a scene has exactly one of; entities what is placed in the world.** The
+  environment, the clear colour, the backdrops (background layers, farthest first), gravity and the
+  starting camera are the file's `settings` block, written before the entities and only when not all
+  default; each part is the system's that uses it, as a component is. One by construction, so two
+  cannot compete — as two `environment` components did, the first in uuid order silently winning. A
+  prefab is entities, not a scene: it holds none (`error.PrefabWithSettings`).
+  - **Cameras are entities** (`camera`, `camera.SceneCamera`): placed by their transform, as many as a
+    scene wants, the settings naming the one it starts with (`Settings.camera`, `Settings.check`,
+    `error.UnknownCamera` at load). How a camera moves is the app's, through the camera API, never
+    scene data.
+  - **No format version marks the block** while the engine is in development: a file older than it
+    reads with default settings, and a component key the set no longer has — `environment` — is
+    dropped as any unknown key is.
 
 - **Not a set each app declares**, because then no tool could read a scene without the game's code,
   an editor would need a per-game contract to find the engine's components among the game's, and a

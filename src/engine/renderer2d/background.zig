@@ -29,6 +29,13 @@ pub const Placement = struct {
     tint: math.Color = .white,
 };
 
+/// A background layer as a scene holds it (`scene.Settings.backdrops`): which texture, and where.
+/// `resolve` makes the layer drawn.
+pub const Backdrop = struct {
+    texture: asset.TextureHandle,
+    placement: Placement = .{},
+};
+
 /// The layer that repeats `texture` where `placement` puts it, the texture loaded into `set` if it
 /// was not: one tile is the texture at its own `pixels_per_unit` (`Assets.Texture.worldSize`),
 /// sampled by its own `filter`. Fails with the texture's load error.

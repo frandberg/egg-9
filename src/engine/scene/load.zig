@@ -26,7 +26,8 @@ const log = std.log.scoped(.engine);
 /// (`error.UntaggedEntity`, `findUntagged`) or without a transform (`error.UntransformedEntity`,
 /// `findUntransformed`), a parent naming nothing (`error.UnknownParent`) or a cycle of parents
 /// (`error.ParentCycle`), or an override entry with a tag, parent or prefab of its own
-/// (`checkOverrides`). Where each is placed is the app's to ask, of a `Hierarchy`. An override entry
+/// (`checkOverrides`), or a starting camera that is no camera (`error.UnknownCamera`, `Settings.check`,
+/// once instances are made whole). Where each is placed is the app's to ask, of a `Hierarchy`. An override entry
 /// that names no entity of its instance is skipped with a warning.
 ///
 /// A prefab that cannot be loaded or parsed fails the load too (`parsePrefab`'s errors, or the
@@ -73,6 +74,10 @@ pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asse
     var resolution: prefab.Resolution = .{};
     defer resolution.deinit(allocator);
     try prefab.resolveInstances(&whole, &authored, &prefabs, .fail, &resolution);
+    whole.settings.check(&whole) catch |err| {
+        log.err("scene {f}: {t}: its settings' starting camera names no entity with a camera", .{ handle, err });
+        return err;
+    };
     for (resolution.stale.items) |stale| {
         if (stale.prefab) |nested| {
             log.warn("scene {f}: prefab {f}'s override entry {f} names no entity of its instance; skipped", .{ handle, nested, stale.entry });

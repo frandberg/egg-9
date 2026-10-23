@@ -13,7 +13,7 @@
 //! camera passed to `render`, in world units with y up; the screen layer by the output's pixels.
 //!
 //! **How a scene is lit is `environment`**, which an app sets, usually from its scene
-//! (`scene.findEnvironment`); at its defaults the frame is drawn unlit and untonemapped.
+//! (`scene.Settings.environment`); at its defaults the frame is drawn unlit and untonemapped.
 //!
 //! A plain value (`init`/`deinit`); nothing points into it. Its passes are private: an app wanting a
 //! different frame writes a different renderer on the same interfaces (`Gpu.Context`, `Frame`,
@@ -44,8 +44,11 @@ formats: SceneImages.Formats,
 /// Created at the first `render`, at the output's size, and recreated when that changes.
 scene: ?SceneImages = null,
 /// How the scene is lit and tonemapped — an app's to set, usually from its scene
-/// (`scene.findEnvironment`). The defaults draw the scene unlit, exactly.
+/// (`scene.Settings.environment`). The defaults draw the scene unlit, exactly.
 environment: Environment = .{},
+/// What shows wherever no background layer covers, linear — an app's to set, usually from its scene
+/// (`scene.Settings.clear_color`), and read at every `render`.
+clear_color: math.Color = .{ .r = 0.1, .g = 0.1, .b = 0.1, .a = 1 },
 /// The light the scene is multiplied by: the ambient, and every light added. Made the first time a
 /// frame is lit, at the scene's size, and remade with it — an unlit renderer never has one.
 light_image: ?LightImage = null,
@@ -74,16 +77,15 @@ pub const Lines = @import("Lines.zig");
 pub const Options = struct {
     /// The scene images' formats: linear `r16g16b16a16_sfloat` colour and a depth buffer by default.
     formats: SceneImages.Formats = .{},
-    /// What shows wherever no background layer covers.
-    clear_color: rendering.RenderPass.ColorClearValue = .{ .float = .{ 0.1, 0.1, 0.1, 1.0 } },
     /// The sprite buffer's starting capacity, in quads. It doubles whenever a frame needs more.
     max_quads: u32 = 1024,
 };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !Renderer2D {
     // The first pass into the scene, so it is the one that clears.
+    // Cleared to `clear_color`, set at each `render`.
     var background = try BackgroundPass.init(allocator, gpu, options.formats, .{
-        .clear_color = options.clear_color,
+        .clear_color = .{ .float = .{ 0, 0, 0, 1 } },
     });
     errdefer background.deinit();
 
@@ -185,6 +187,7 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
     // Each records its own command buffer, and the order is the dependency: the sprites composite
     // over the background, the lights and bloom read the scene, the post pass samples them all, and
     // the screen layer lands on what it wrote.
+    self.background.clear_color = .{ .float = self.clear_color.toArray() };
     try self.background.render(frame, camera, scene);
     try self.sprites.render(frame, camera, .{
         .color = scene.colorTarget(),

@@ -55,7 +55,8 @@ At the root:
     controllers, collision, dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
-    loaded and every rule of what a scene may hold, tags, prefab resolution and its cache — a prefab's
+    loaded and every rule of what a scene may hold — its settings written only when set, read back to
+    the same bytes, refused in a prefab, its starting camera one — tags, prefab resolution and its cache — a prefab's
     rules, an instance's entities under derived uuids and found through a prefab's entity, an instance of another prefab refused, nesting and its cycles, each file's override
     entries and the stale ones — a
     hierarchy's world placements, order and broken parents, and the recipe for following a moving
@@ -609,7 +610,7 @@ made, and add a line here with it.
   - **An error names what is wrong, as a state**: `error.EmptyTag`, `error.PrefabCycle`,
     `error.UploadOutOfBounds` — not the step that noticed it (`error.CheckFailed`).
   - **A function returning a type is named for the type it makes**, PascalCase like it:
-    `Store(Components)`, `Context(declaration)`, `CanvasName(declaration)`.
+    `Store(Components, Settings)`, `Context(declaration)`, `CanvasName(declaration)`.
 - **Avoid scene-graph complexity in the core.** Entities may have parents, and a parent is a
   relation, not a graph the engine keeps: each child holds its parent's uuid (`parent`, a component),
   nothing owns an entity, and nothing walks the scene each frame on the engine's behalf. Where each
@@ -710,7 +711,8 @@ live`).
   `Text` component the editor draws, picks and edits.
 - **Entities and scenes** (`src/engine/CLAUDE.md`, `entities/`, `scene/`): authored entities as
   components in a uuid-keyed `entities.Store`, saved as JSON by reflection; a scene holds the engine's
-  components only. Every entity has a tag, which names it for code and in the editor, and a transform;
+  components only, and settings it has exactly one of — its environment, clear colour, backdrops,
+  gravity and starting camera, a camera being an entity. Every entity has a tag, which names it for code and in the editor, and a transform;
   prefabs are trees of entities, nested in each other, an instance's entities made under it at
   load — found by the prefab's, typed apart (`asset.PrefabEntity`) — and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
