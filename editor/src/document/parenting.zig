@@ -70,7 +70,7 @@ pub fn settleCopies(allocator: std.mem.Allocator, scene: *Scene, copies: []const
     for (copies) |uuid| {
         // An override entry's transform is its entity's, relative to where its prefab hangs it: no
         // place of its own to move.
-        if (scene.has(uuid, .instance_entity)) continue;
+        if (engine.scene.isOverrideEntry(scene, uuid)) continue;
         const parent = placed.parent(uuid);
         if (parent) |above| if (isAmong(copies, above)) continue;
         const transform = scene.get(uuid, .transform) orelse continue;

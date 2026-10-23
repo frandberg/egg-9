@@ -606,7 +606,7 @@ made, and add a line here with it.
     with no content (`Helper`, `Util`, `Data` or `Info` alone — `QuadData` says whose).
   - **An enum is named for the choice it makes, and its tags read as values** where they are written:
     `on_close: OnClose = .ask`, `filter: Filter = .nearest`, `return .quit`.
-  - **An error names what is wrong, as a state**: `error.EmptyTag`, `error.NestedPrefab`,
+  - **An error names what is wrong, as a state**: `error.EmptyTag`, `error.PrefabCycle`,
     `error.UploadOutOfBounds` — not the step that noticed it (`error.CheckFailed`).
   - **A function returning a type is named for the type it makes**, PascalCase like it:
     `Store(Components)`, `Context(declaration)`, `CanvasName(declaration)`.

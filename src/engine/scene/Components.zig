@@ -15,7 +15,7 @@ const texts = @import("../renderer2d/text/texts.zig");
 const shapes = @import("../renderer2d/shape/shapes.zig");
 const lights = @import("../renderer2d/light/lights.zig");
 const physics = @import("../physics/physics.zig");
-const InstanceEntity = @import("InstanceEntity.zig");
+const OverrideEntry = @import("OverrideEntry.zig");
 
 /// The entity's tag: what code finds it by, as a constant the build generates
 /// (`asset_names.level_entities.player`), and what an editor lists it by. Every entity of a scene
@@ -32,8 +32,8 @@ parent: asset.EntityUuid,
 /// when the scene is loaded. Its own components are its overrides.
 prefab: asset.PrefabHandle,
 /// Makes this an override entry: not an entity of its own, but the overrides of an entity an instance
-/// makes from its prefab, applied when the scene is loaded (`InstanceEntity`).
-instance_entity: InstanceEntity,
+/// makes from its prefab, applied when the scene is loaded (`OverrideEntry`).
+override_entry: OverrideEntry,
 /// Where it is: `z` is depth, farther is larger, and `Renderer2D` draws farthest first.
 transform: entities.Transform,
 /// What it looks like: a sprite of an atlas, placed by the transform.

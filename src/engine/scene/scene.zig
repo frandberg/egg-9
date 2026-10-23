@@ -35,19 +35,24 @@ pub const Prefabs = @import("Prefabs.zig");
 pub const Prefab = prefab.Prefab;
 pub const parsePrefab = prefab.parsePrefab;
 pub const checkPrefab = prefab.checkPrefab;
-pub const checkOverrides = prefab.checkOverrides;
+pub const findPrefabRoot = prefab.findPrefabRoot;
 pub const resolve = prefab.resolve;
+pub const isOverridable = prefab.isOverridable;
 pub const MissingPrefab = prefab.MissingPrefab;
 pub const resolveInstances = prefab.resolveInstances;
 pub const Resolution = prefab.Resolution;
 pub const Origin = prefab.Origin;
 pub const deriveInstanceEntity = prefab.deriveInstanceEntity;
+pub const deriveNestedInstanceEntity = prefab.deriveNestedInstanceEntity;
 pub const findInstanceEntity = prefab.findInstanceEntity;
 pub const includesPrefab = prefab.includesPrefab;
 pub const findInstances = prefab.findInstances;
 pub const Instances = prefab.Instances;
-/// An override entry's component: which entity of an instance it overrides. See `InstanceEntity.zig`.
-pub const InstanceEntity = @import("InstanceEntity.zig");
+/// An override entry's component — which entity of an instance it overrides — and its rules. See
+/// `OverrideEntry.zig`.
+pub const OverrideEntry = @import("OverrideEntry.zig");
+pub const isOverrideEntry = OverrideEntry.isOverrideEntry;
+pub const checkOverrides = OverrideEntry.checkOverrides;
 
 /// The box around what a scene draws. See `bounds.zig`.
 pub const measureDrawnBounds = @import("bounds.zig").measureDrawnBounds;
@@ -59,7 +64,7 @@ test {
     _ = @import("tags.zig");
     _ = @import("hierarchy.zig");
     _ = @import("prefab.zig");
-    _ = @import("InstanceEntity.zig");
+    _ = @import("OverrideEntry.zig");
     _ = @import("Prefabs.zig");
     _ = @import("load.zig");
     _ = @import("bounds.zig");

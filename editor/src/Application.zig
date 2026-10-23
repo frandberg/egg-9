@@ -415,7 +415,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "the entity";
     var made = try document.makePrefabFile(uuid);
     defer made.file.deinit();
-    const root = engine.scene.checkPrefab(&made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
+    const root = engine.scene.checkPrefab(self.ctx.allocator, &made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
     if (made.under == 0 and engine.entities.eql(engine.scene.Scene.Entity, made.file.entity(root).?, .{})) {
         return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{});
     }

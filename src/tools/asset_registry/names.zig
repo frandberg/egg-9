@@ -114,9 +114,9 @@ pub const Sources = struct {
 /// holds, and which an app finds an instance's entity by (`engine.scene.findInstanceEntity`):
 ///
 ///     pub const coin_entities = struct { pub const glow: asset.PrefabEntity = .{ .prefab = .fromInt(0x…), .uuid = .fromInt(0x…) }; };
-/// Returns the tag conflicts instead, writing nothing, when a tag
-/// is used twice (`asset.scene.findTagConflicts`) — the caller names the entities. Empty when it wrote
-/// the namespace. What it returns is in `allocator`, freed with the arena the tool runs in.
+///
+/// Returns the tag conflicts instead, writing nothing, when a tag is used twice
+/// (`asset.scene.findTagConflicts`) — the caller names the entities. Empty when it wrote the namespace. What it returns is in `allocator`, freed with the arena the tool runs in.
 fn renderEntityNames(
     allocator: std.mem.Allocator,
     writer: *std.Io.Writer,

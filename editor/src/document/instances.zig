@@ -1,6 +1,6 @@
 //! Prefab instances as the editor shows and edits them. The scene being edited keeps each instance as
 //! authored — its prefab, its place and its overrides — and the overrides of its entities as override
-//! entries (`engine.scene.InstanceEntity`), which is what is saved, diffed for undo and copied. What is
+//! entries (`engine.scene.OverrideEntry`), which is what is saved, diffed for undo and copied. What is
 //! drawn, picked and outlined is `Document.resolved`: every instance made whole by the engine's own
 //! resolution (`engine.scene.resolveInstances`), with the entities its prefab's entities make under it,
 //! so the editor shows what the game will load.
@@ -24,7 +24,7 @@ const Resolution = engine.scene.Resolution;
 /// Whether `component` on `uuid` comes from its prefabs: they give one and its own entity has none.
 /// What the inspector shows read-only, with "Override".
 pub fn isFromPrefab(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid, comptime component: Scene.Component) bool {
-    if (comptime isStructure(component)) return false;
+    if (comptime !engine.scene.isOverridable(component)) return false;
     const origin = resolution.origins.get(uuid) orelse return false;
     if (@field(origin.inherited, @tagName(component)) == null) return false;
     const own = findOwn(scene, resolution, uuid) orelse return true;
@@ -34,7 +34,7 @@ pub fn isFromPrefab(scene: *const Scene, resolution: *const Resolution, uuid: En
 /// Whether `uuid`'s own `component` overrides one its prefabs give. What the inspector marks with
 /// "Revert" and "Apply".
 pub fn isOverride(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid, comptime component: Scene.Component) bool {
-    if (comptime isStructure(component)) return false;
+    if (comptime !engine.scene.isOverridable(component)) return false;
     const origin = resolution.origins.get(uuid) orelse return false;
     if (@field(origin.inherited, @tagName(component)) == null) return false;
     const own = findOwn(scene, resolution, uuid) orelse return false;
@@ -67,12 +67,6 @@ pub fn revert(scene: *Scene, resolution: *Resolution, uuids: []const EntityUuid,
     }
 }
 
-/// Whether `component` is structure rather than a value: which entity it is, where it hangs, what it
-/// is made from — never overridden (`engine.scene.checkOverrides`).
-fn isStructure(comptime component: Scene.Component) bool {
-    return component == .tag or component == .parent or component == .prefab or component == .instance_entity;
-}
-
 /// The authored entity holding `uuid`'s own components: `uuid` itself when the scene has it — an
 /// entity, or an instance — or the override entry of an instance's entity, `null` while it has none.
 pub fn findOwn(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid) ?EntityUuid {
@@ -103,7 +97,7 @@ pub fn removeOwn(scene: *Scene, resolution: *Resolution, uuid: EntityUuid, compt
 pub fn ensureOwn(scene: *Scene, resolution: *Resolution, random: std.Random, uuid: EntityUuid) !EntityUuid {
     if (findOwn(scene, resolution, uuid)) |own| return own;
     const origin = resolution.origins.getPtr(uuid).?;
-    const entry = try scene.create(random, .{ .instance_entity = .{ .instance = origin.instance, .path = origin.path } });
+    const entry = try scene.create(random, .{ .override_entry = .{ .instance = origin.instance, .path = origin.path } });
     origin.entry = entry;
     return entry;
 }
@@ -111,17 +105,17 @@ pub fn ensureOwn(scene: *Scene, resolution: *Resolution, random: std.Random, uui
 /// Whether `uuid` is an override entry overriding nothing.
 fn isEmptyEntry(scene: *const Scene, uuid: EntityUuid) bool {
     const entity = scene.entity(uuid) orelse return false;
-    const entry = entity.instance_entity orelse return false;
-    return engine.entities.eql(Entity, entity, .{ .instance_entity = entry });
+    const entry = entity.override_entry orelse return false;
+    return engine.entities.eql(Entity, entity, .{ .override_entry = entry });
 }
 
 /// The override entries of the instances `instances` in `scene`, appended to `out`: what goes with an
 /// instance wherever it goes — copied with it, deleted with it.
 pub fn appendEntriesOf(allocator: std.mem.Allocator, scene: *const Scene, instances: []const EntityUuid, out: *std.ArrayList(EntityUuid)) !void {
-    var entries = scene.constQuery(&.{.instance_entity});
+    var entries = scene.constQuery(&.{.override_entry});
     while (entries.next()) |entry| {
         for (instances) |instance| {
-            if (!entry.instance_entity.instance.eql(instance)) continue;
+            if (!entry.override_entry.instance.eql(instance)) continue;
             try out.append(allocator, entry.uuid);
             break;
         }
@@ -219,7 +213,8 @@ test "an entity under an instance is overridden through an entry made for it, re
 
     try override(&fixture.authored, &fixture.resolution, prng.random(), &.{light}, .light);
     const entry = findOwn(&fixture.authored, &fixture.resolution, light).?;
-    try std.testing.expect(fixture.authored.get(entry, .instance_entity).?.deriveEntity().eql(light));
+    const named = fixture.authored.get(entry, .override_entry).?;
+    try std.testing.expect(engine.scene.deriveNestedInstanceEntity(named.instance, named.path.constSlice()).eql(light));
     fixture.authored.get(entry, .light).?.intensity = 4;
     // Resolved again, the entity has the override, and the entry is still its own.
     try fixture.resolve();

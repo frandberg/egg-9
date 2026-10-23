@@ -36,7 +36,10 @@ pub const asset = struct {
     pub const FontHandle = asset_module.FontHandle;
     /// An authored entity's identity, in a scene and in what refers to one.
     pub const EntityUuid = asset_module.EntityUuid;
+    /// An entity's identity within its prefab's file, which no scene holds.
     pub const PrefabEntityUuid = asset_module.PrefabEntityUuid;
+    /// A prefab's entity, named with its prefab: what finds an instance's entity
+    /// (`scene.findInstanceEntity`).
     pub const PrefabEntity = asset_module.PrefabEntity;
     /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
     pub const AtlasLayout = asset_module.AtlasLayout;

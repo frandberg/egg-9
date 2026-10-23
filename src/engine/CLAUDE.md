@@ -1198,8 +1198,8 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 ## scene/
 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `parent`,
-`prefab`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`, `text`, `shape`, `light`,
-`environment`), and `scene.Scene` is `entities.Store` of exactly those. It is what an app uses —
+`prefab`, `override_entry`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`,
+`text`, `shape`, `light`, `environment`), and `scene.Scene` is `entities.Store` of exactly those. It is what an app uses —
 `engine.scene.Scene`, its queries, `loadAsset` — while `entities` is the storage under it.
 
 - **Not a set each app declares**, because then no tool could read a scene without the game's code,
@@ -1225,12 +1225,12 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   - **Every entity has one, and the tag is its name.** Not a separate display name beside it: that is
     two names for one entity, one of which code cannot find it by. A scene with an untagged entity
     fails the build (`asset.scene.readEntityTags`, `error.UntaggedEntity`) and `loadAsset`, and
-    `findUntagged` is what a tool checks before saving. A prefab's entity has none; its instances
-    have their own.
+    `findUntagged` is what a tool checks before saving. A prefab's root has none — its instances have
+    their own — and an override entry, being no entity of its own, none either.
 - **Every entity of a scene has a transform**, as it has a tag: every entity is somewhere, and an
   entity without one draws nothing while a sprite or a light on it can say only that it has no
   transform. `findUntransformed` is the rule; `loadAsset` refuses a scene breaking it
-  (`error.UntransformedEntity`) and a tool checks before saving. A prefab's entity has none — each
+  (`error.UntransformedEntity`) and a tool checks before saving. A prefab's root has none — each
   instance supplies its place — and `Hierarchy` still places a transformless entity at its parent's
   origin rather than failing, for a scene not yet checked.
 - **An entity may have a parent (`parent`, an `EntityUuid`), and its `transform` is then relative to
@@ -1259,8 +1259,8 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     app. Following is the app's, as building its live world is: `"a live world follows a moving
     parent: the recipe"` in `scene/hierarchy.zig` keeps each child's own transform and its parent's
     handle, and places the children again, parent first, after whatever moves the parents.
-  - **A prefab holds no parent** (`error.ParentedPrefab`), and `resolve` never takes one: where an
-    instance is placed is the instance's own, as its tag is.
+  - **A prefab's root has no parent**, and `resolve` never takes one: where an instance is placed is
+    the instance's own, as its tag is.
 - **App data that differs per entity is app code keyed by tag** — the saw's spin speed in the
   platformer example. A kind of entity the app knows without naming each one is a prefab's
   instances, below.
@@ -1275,8 +1275,9 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     scene holds an entity under that uuid, so handing one to a scene lookup is a compile error rather
     than a miss; `Uuid.as` is where a file's key is read as the prefab's, and back.
   - **An instance's entities are made, never stored**: the one a prefab entity `e` makes in an instance
-    `i` has the uuid `Uuid.derive(i, e)` (`deriveInstanceEntity`) — the same on every load and every
-    frame, distinct per instance — its parent mapped the same way, and no tag, since the prefab
+    `i` has the uuid `Uuid.derive(i, e)` (`deriveInstanceEntity`; through nested instances, once per
+    prefab, `deriveNestedInstanceEntity`) — the same on every load and every frame, distinct per
+    instance — its parent mapped the same way, and no tag, since the prefab
     entity's name repeats in every instance. A game finds one through its instance:
     `Hierarchy.children`, or `findInstanceEntity` with the generated name, which refuses an instance of
     another prefab (`error.InstanceOfAnotherPrefab`). The prefab's handle is not in the hash: the
@@ -1285,25 +1286,25 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     file.
   - **Nesting: one of a prefab's entities may be an instance of another prefab**, resolved in turn beneath it, its
     own components overriding that prefab's root — so a torch edited once changes every lamp's torch.
-    A prefab that includes itself is `error.PrefabCycle`, deeper than `InstanceEntity.max_depth` is
+    A prefab that includes itself is `error.PrefabCycle`, deeper than `OverrideEntry.max_depth` is
     `error.PrefabTooDeep`, and a root naming a prefab would be a variant, not built
     (`error.PrefabVariant`).
-  - **Overrides of an instance's entities are override entries** (`scene/InstanceEntity.zig`): an
+  - **Overrides of an instance's entities are override entries** (`scene/OverrideEntry.zig`): an
     authored entity of the file holding the instance — a scene, or a prefab nesting one — naming the
     instance and the prefab entities down to the entity, with the components it overrides, whole. They
     refer only to authored uuids, so `insertCopies` copies them with their instance and nothing
-    special; they have no tag, parent or prefab, since an entity's place in the tree is its prefab's
-    (`checkOverrides`), and so there are no structural overrides — no entity added, removed or
-    reparented in one instance. Each file's entries are applied after everything its prefabs made, so
-    a scene's beats a prefab's, which beats the one it nests. One that names nothing — its prefab
-    edited since — is skipped and reported (`Resolution.stale`), a warning at load, never an error:
-    a prefab edit does not break a level.
-  - **`Resolution` is what a tool needs beside the scene**: for each entity a prefab gave values to,
-    its instance, its path, what the prefabs gave it (`inherited`) and its entry. A game passes none.
+    special; they hold only what an override may replace (`isOverridable`, `checkOverrides`) — no tag,
+    parent or prefab, since an entity's place in the tree is its prefab's — and so there are no
+    structural overrides: no entity added, removed or reparented in one instance. Each file's entries
+    are applied after everything its prefabs made, so a scene's beats a prefab's, which beats the one
+    it nests. One that names nothing — a prefab changed under it — is skipped and reported
+    (`Resolution.stale`), a warning at load, never an error: a prefab edit does not break a level.
+    **`OverrideEntry`, not "instance entity"**: that names the entity an instance makes
+    (`deriveInstanceEntity`, `findInstanceEntity`), which an entry overrides and is not.
   - **Overrides are whole components.** Each component is the instance's own if it has one, else the
-    prefab's root's — except `tag`, being one entity's, `parent`, being where the instance is, and
-    `prefab` itself. `resolve(prefab, instance)` is the one statement of the rule, which loading applies and
-    the editor draws with. Not per-field overrides (one tint on one coin, the rest following the
+    prefab's root's — except what is not overridable (`isOverridable`): `tag`, being one entity's,
+    `parent`, being where the instance is, `prefab` itself and `override_entry`. `isOverridable` is the
+    one statement of which; `resolve` and an entry's application share one merge over it. Not per-field overrides (one tint on one coin, the rest following the
     prefab), which is what Unity does at the cost of diffing against the prefab on save and field
     paths in the file. Whole components are simple to save and to explain; a changed sprite field
     freezes the sprite, which the editor's "Revert to prefab" undoes.

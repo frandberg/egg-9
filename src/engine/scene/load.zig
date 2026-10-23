@@ -27,7 +27,7 @@ const log = std.log.scoped(.engine);
 /// `findUntransformed`), a parent naming nothing (`error.UnknownParent`) or a cycle of parents
 /// (`error.ParentCycle`), or an override entry with a tag, parent or prefab of its own
 /// (`checkOverrides`). Where each is placed is the app's to ask, of a `Hierarchy`. An override entry
-/// that names no entity — its prefab edited since — is skipped with a warning.
+/// that names no entity of its instance is skipped with a warning.
 ///
 /// A prefab that cannot be loaded or parsed fails the load too (`parsePrefab`'s errors, or the
 /// loader's), as does one that includes itself (`error.PrefabCycle`) or nests too deep
@@ -57,7 +57,7 @@ pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asse
         log.err("scene {f}: entity {f} has no transform; every entity of a scene has one", .{ handle, uuid });
         return error.UntransformedEntity;
     }
-    prefab.checkOverrides(&authored) catch |err| {
+    scene.checkOverrides(&authored) catch |err| {
         log.err("scene {f}: {t}: an override entry names no prefab entity, or has a tag, parent or prefab of its own", .{ handle, err });
         return err;
     };
@@ -73,7 +73,6 @@ pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asse
     var resolution: prefab.Resolution = .{};
     defer resolution.deinit(allocator);
     try prefab.resolveInstances(&whole, &authored, &prefabs, .fail, &resolution);
-    // A prefab edited since an override was made does not stop a level loading.
     for (resolution.stale.items) |stale| {
         if (stale.prefab) |nested| {
             log.warn("scene {f}: prefab {f}'s override entry {f} names no entity of its instance; skipped", .{ handle, nested, stale.entry });

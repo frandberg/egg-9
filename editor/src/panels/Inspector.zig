@@ -91,7 +91,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         // The parent is the picker above: setting it keeps the entity where it is, which editing the
         // uuid would not.
         // Nor what makes an override entry one: which entity it overrides is not a value to edit.
-        if (component != .parent and component != .instance_entity and selectionHas(document, component) == .all) {
+        if (component != .parent and component != .override_entry and selectionHas(document, component) == .all) {
             // Each entity's own components: the entity's, or an instance's entity's override entry's.
             const value = document.scene.get(ownOf(document, primary).?, component).?;
             ig.pushID(name);
@@ -163,9 +163,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.setItemTooltip("Open the prefab that defines it, over the scene: everything made from it follows when it is saved");
         inline for (info.field_names, info.field_types) |name, T| {
             const component = @field(Scene.Component, name);
-            // Not where it hangs: an instance's entity's parent is its prefab's structure, never a value
-            // to override.
-            if (comptime component != .tag and component != .prefab and component != .instance_entity and component != .parent) {
+            if (comptime engine.scene.isOverridable(component)) {
                 if (isAllFromPrefab(document, component)) {
                     ig.pushID("from_prefab_" ++ name);
                     defer ig.popID();
@@ -201,7 +199,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
             // placing a prefab; nor `parent`, which is the picker's; nor a tag or a transform, which
             // every entity has.
-            if (component != .prefab and component != .parent and component != .tag and component != .transform and component != .instance_entity and selectionHas(document, component) != .all and !isAllFromPrefab(document, component) and
+            if (component != .prefab and component != .parent and component != .tag and component != .transform and component != .override_entry and selectionHas(document, component) != .all and !isAllFromPrefab(document, component) and
                 (filter.len == 0 or std.ascii.findIgnoreCase(comptime imgui.inspector.title(name), filter) != null) and
                 ig.selectable(comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name)))
             {
@@ -319,7 +317,7 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
     for (document.scene.uuids()) |uuid| {
         if (document.selection.contains(uuid) or document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
         // Override entries are not entities.
-        if (document.scene.has(uuid, .instance_entity)) continue;
+        if (engine.scene.isOverrideEntry(&document.scene, uuid)) continue;
         var label: [64]u8 = undefined;
         const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ findLabel(document, uuid), uuid }, 0) catch continue;
         const chosen = if (current) |above| above.eql(uuid) else false;

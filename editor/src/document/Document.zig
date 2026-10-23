@@ -184,13 +184,11 @@ pub fn findName(self: *const Document) []const u8 {
     };
 }
 
-/// A prefab's root: its one entity with no parent. `null` in a scene.
+/// A prefab's root (`engine.scene.findPrefabRoot`). `null` in a scene, or in a prefab being edited
+/// into another shape.
 pub fn findPrefabRoot(self: *const Document) ?EntityUuid {
     if (self.kind == .scene) return null;
-    for (self.scene.uuids()) |uuid| {
-        if (!self.scene.has(uuid, .parent) and !self.scene.has(uuid, .instance_entity)) return uuid;
-    }
-    return null;
+    return engine.scene.findPrefabRoot(&self.scene) catch null;
 }
 
 /// Whether the selection holds a prefab's root, which is the prefab: not copied, deleted or renamed.
@@ -405,12 +403,12 @@ fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) 
     try parenting.settleCopies(self.allocator, &self.scene, copies, copy_offset);
     // In a prefab, a copy with no parent goes under the root, which a prefab has one of.
     if (self.findPrefabRoot()) |root| for (copies) |uuid| {
-        if (!self.scene.has(uuid, .parent) and !self.scene.has(uuid, .instance_entity) and !uuid.eql(root)) try self.scene.set(uuid, .parent, root);
+        if (!self.scene.has(uuid, .parent) and !engine.scene.isOverrideEntry(&self.scene, uuid) and !uuid.eql(root)) try self.scene.set(uuid, .parent, root);
     };
     // The copies' override entries came with their instances, and are not entities to select.
     var entities: std.ArrayList(EntityUuid) = .empty;
     defer entities.deinit(self.allocator);
-    for (copies) |uuid| if (!self.scene.has(uuid, .instance_entity)) try entities.append(self.allocator, uuid);
+    for (copies) |uuid| if (!engine.scene.isOverrideEntry(&self.scene, uuid)) try entities.append(self.allocator, uuid);
     try self.selection.setMany(self.allocator, entities.items, false);
     self.status.set(verb ++ " {d} entities", .{entities.items.len});
 }
@@ -442,7 +440,7 @@ pub fn reparent(self: *Document, uuids: []const EntityUuid, parent: ?EntityUuid)
 pub fn selectAll(self: *Document) !void {
     var entities: std.ArrayList(EntityUuid) = .empty;
     defer entities.deinit(self.allocator);
-    for (self.scene.uuids()) |uuid| if (!self.scene.has(uuid, .instance_entity)) try entities.append(self.allocator, uuid);
+    for (self.scene.uuids()) |uuid| if (!engine.scene.isOverrideEntry(&self.scene, uuid)) try entities.append(self.allocator, uuid);
     try self.selection.setMany(self.allocator, entities.items, false);
 }
 
@@ -545,11 +543,11 @@ pub const ApplyTarget = struct {
         /// An entity of the prefab: what makes the entity.
         entity: PrefabEntityUuid,
         /// An override entry of the prefab, over an entity of one of its nested instances.
-        entry: engine.scene.InstanceEntity,
+        entry: engine.scene.OverrideEntry,
     },
 };
 
-pub const ApplyTargets = engine.utils.BoundedArray(ApplyTarget, engine.scene.InstanceEntity.max_depth + 1);
+pub const ApplyTargets = engine.utils.BoundedArray(ApplyTarget, engine.scene.OverrideEntry.max_depth + 1);
 
 /// Every prefab `uuid`'s values come from, outermost first, with where in each an override of it would
 /// go: an instance's own prefab's root; for an entity under an instance, an override entry in each
@@ -573,7 +571,7 @@ pub fn findApplyTargets(self: *Document, uuid: EntityUuid) ApplyTargets {
             if (prefab.file.constGet(key, .prefab)) |inner| targets.append(.{ .prefab = inner.*, .place = .root }) catch {};
             return targets;
         }
-        const below = engine.scene.InstanceEntity.Path.fromSlice(path[depth + 1 ..]) catch return targets;
+        const below = engine.scene.OverrideEntry.Path.fromSlice(path[depth + 1 ..]) catch return targets;
         targets.append(.{ .prefab = handle, .place = .{ .entry = .{ .instance = key, .path = below } } }) catch return targets;
         handle = (prefab.file.constGet(key, .prefab) orelse return targets).*;
     }
@@ -601,7 +599,7 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
         return;
     };
     defer file.deinit();
-    const root = engine.scene.checkPrefab(&file) catch |err| {
+    const root = engine.scene.checkPrefab(self.allocator, &file) catch |err| {
         self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
         return;
     };
@@ -618,7 +616,7 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
         .entry => |overridden| {
             const existing = findEntry(&file, overridden);
             if (existing) |found| try file.set(found, component, value) else {
-                var made: Entity = .{ .instance_entity = overridden };
+                var made: Entity = .{ .override_entry = overridden };
                 @field(made, @tagName(component)) = value;
                 _ = try file.create(self.prng.random(), made);
             }
@@ -640,10 +638,10 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
 }
 
 /// `file`'s override entry over the same entity as `overridden`, if it has one.
-fn findEntry(file: *const Scene, overridden: engine.scene.InstanceEntity) ?EntityUuid {
-    var entries = file.constQuery(&.{.instance_entity});
+fn findEntry(file: *const Scene, overridden: engine.scene.OverrideEntry) ?EntityUuid {
+    var entries = file.constQuery(&.{.override_entry});
     while (entries.next()) |entry| {
-        const named = entry.instance_entity.*;
+        const named = entry.override_entry.*;
         if (named.instance.eql(overridden.instance) and isSamePath(named.path.constSlice(), overridden.path.constSlice())) return entry.uuid;
     }
     return null;
@@ -1183,7 +1181,7 @@ const TreeFixture = struct {
 
     fn countEntries(self: *const TreeFixture) usize {
         var count: usize = 0;
-        var entries = self.document.scene.constQuery(&.{.instance_entity});
+        var entries = self.document.scene.constQuery(&.{.override_entry});
         while (entries.next()) |_| count += 1;
         return count;
     }
@@ -1267,9 +1265,9 @@ test "Apply offers every prefab on an entity's way down, and writes each where i
     // The lamp holds it, as an override entry of its torch's flame; the scene's override is gone.
     var lamp = try fixture.readFile("lamp.json");
     defer lamp.deinit();
-    var lamp_entries = lamp.constQuery(&.{.instance_entity});
+    var lamp_entries = lamp.constQuery(&.{.override_entry});
     const written = lamp_entries.next().?;
-    try std.testing.expect(written.instance_entity.instance.eql(TreeFixture.torch_key));
+    try std.testing.expect(written.override_entry.instance.eql(TreeFixture.torch_key));
     try std.testing.expectEqual(@as(f32, 9), lamp.get(written.uuid, .light).?.intensity);
     try std.testing.expectEqual(0, fixture.countEntries());
     try document.refreshView();
@@ -1292,12 +1290,12 @@ test "an entity saved as a prefab takes what is under it as its entities, a nest
     try document.scene.put(post, .{ .tag = try .fromText("post"), .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 } }, .shape = .{} });
     try document.scene.put(bulb, .{ .tag = try .fromText("bulb"), .parent = post, .transform = .{ .position = .{ .x = 0, .y = 2, .z = 0 } }, .light = .{} });
     try document.scene.put(torch, .{ .tag = try .fromText("torch"), .parent = post, .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0 } }, .prefab = TreeFixture.torch });
-    try document.scene.put(testUuid(5), .{ .instance_entity = .{ .instance = torch, .path = try .fromSlice(&.{TreeFixture.flame.uuid}) }, .light = .{ .intensity = 6 } });
+    try document.scene.put(testUuid(5), .{ .override_entry = .{ .instance = torch, .path = try .fromSlice(&.{TreeFixture.flame.uuid}) }, .light = .{ .intensity = 6 } });
 
     var made = try document.makePrefabFile(post);
     defer made.file.deinit();
     try std.testing.expectEqual(2, made.under);
-    const root = try engine.scene.checkPrefab(&made.file);
+    const root = try engine.scene.checkPrefab(std.testing.allocator, &made.file);
     const root_entity = made.file.entity(root).?;
     try std.testing.expect(root_entity.shape != null and root_entity.tag == null and root_entity.transform == null);
     // Under fresh uuids, linked as before; the torch's override goes with it.
@@ -1307,8 +1305,8 @@ test "an entity saved as a prefab takes what is under it as its entities, a nest
         named_torch = uuid;
     };
     try std.testing.expect(made.file.get(named_torch.?, .parent).?.eql(root));
-    var entries = made.file.constQuery(&.{.instance_entity});
-    try std.testing.expect(entries.next().?.instance_entity.instance.eql(named_torch.?));
+    var entries = made.file.constQuery(&.{.override_entry});
+    try std.testing.expect(entries.next().?.override_entry.instance.eql(named_torch.?));
 
     try document.replaceWithInstance(post, TreeFixture.lamp);
     // The post is an instance, its own tag and place kept; what was under it, and the entry, gone.

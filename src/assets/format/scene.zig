@@ -27,8 +27,8 @@ pub const format_version = 2;
 pub const tag_component = "tag";
 
 /// The component that makes an entity an override entry — not an entity of its own, and untagged.
-/// `engine.scene` checks at compile time that its `InstanceEntity` component has this key.
-pub const override_component = "instance_entity";
+/// `engine.scene` checks at compile time that its `OverrideEntry` component has this key.
+pub const override_component = "override_entry";
 
 /// A tagged entity, as its scene file writes it: its tag, and its uuid as text.
 pub const Tagged = struct {
@@ -62,17 +62,17 @@ pub const ReadError = EnvelopeError || std.mem.Allocator.Error || error{ EmptyTa
 /// know it by — so one without is `error.UntaggedEntity`, and an empty one `error.EmptyTag`; an
 /// override entry is not an entity and is skipped. Everything returned is in `arena`.
 pub fn readEntityTags(arena: std.mem.Allocator, bytes: []const u8) ReadError![]const Tagged {
-    return readTagged(arena, bytes, .every_entity);
+    return readTagged(arena, bytes, .fail);
 }
 
 /// Every named entity in a prefab file, in file order: its tag is its name in the prefab. The root
 /// and override entries have none and are skipped; an empty name is `error.EmptyTag`. Which other rules
 /// a prefab keeps is `engine.scene`'s, checked where it is read. Everything returned is in `arena`.
 pub fn readPrefabEntityNames(arena: std.mem.Allocator, bytes: []const u8) ReadError![]const Tagged {
-    return readTagged(arena, bytes, .tagged_only);
+    return readTagged(arena, bytes, .skip);
 }
 
-fn readTagged(arena: std.mem.Allocator, bytes: []const u8, comptime untagged: enum { every_entity, tagged_only }) ReadError![]const Tagged {
+fn readTagged(arena: std.mem.Allocator, bytes: []const u8, comptime untagged: enum { fail, skip }) ReadError![]const Tagged {
     const root = std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{}) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.SceneMalformed,
@@ -83,14 +83,14 @@ fn readTagged(arena: std.mem.Allocator, bytes: []const u8, comptime untagged: en
         const uuid = entity.object.get("uuid") orelse return error.SceneMalformed;
         if (uuid != .string) return error.SceneMalformed;
         const components = entity.object.get("components") orelse switch (untagged) {
-            .every_entity => return error.UntaggedEntity,
-            .tagged_only => continue,
+            .fail => return error.UntaggedEntity,
+            .skip => continue,
         };
         if (components != .object) return error.SceneMalformed;
         if (components.object.get(override_component) != null) continue;
         const tag = components.object.get(tag_component) orelse switch (untagged) {
-            .every_entity => return error.UntaggedEntity,
-            .tagged_only => continue,
+            .fail => return error.UntaggedEntity,
+            .skip => continue,
         };
         if (tag != .string) return error.SceneMalformed;
         if (tag.string.len == 0) return error.EmptyTag;
@@ -150,7 +150,7 @@ test "an override entry is no entity of a scene, and a prefab's entities are rea
     const scene = try readEntityTags(arena.allocator(),
         \\{"format": "egg9.scene", "version": 2, "entities": [
         \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {"tag": "lamp", "prefab": "44444444-4444-4444-8444-444444444444"}},
-        \\  {"uuid": "22222222-2222-4222-8222-222222222222", "components": {"instance_entity": {}, "light": {}}}
+        \\  {"uuid": "22222222-2222-4222-8222-222222222222", "components": {"override_entry": {}, "light": {}}}
         \\]}
     );
     try std.testing.expectEqual(@as(usize, 1), scene.len);
@@ -158,7 +158,7 @@ test "an override entry is no entity of a scene, and a prefab's entities are rea
         \\{"format": "egg9.scene", "version": 2, "entities": [
         \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {}},
         \\  {"uuid": "22222222-2222-4222-8222-222222222222", "components": {"tag": "glow", "parent": "11111111-1111-4111-8111-111111111111"}},
-        \\  {"uuid": "33333333-3333-4333-8333-333333333333", "components": {"instance_entity": {}, "tag": "not a name"}}
+        \\  {"uuid": "33333333-3333-4333-8333-333333333333", "components": {"override_entry": {}, "tag": "not a name"}}
         \\]}
     );
     try std.testing.expectEqual(@as(usize, 1), prefab.len);
@@ -172,6 +172,13 @@ test "an empty tag is refused where it is read" {
     try std.testing.expectError(error.EmptyTag, readEntityTags(arena.allocator(),
         \\{"format": "egg9.scene", "version": 2, "entities": [
         \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {"tag": ""}}
+        \\]}
+    ));
+    // A prefab entity's name is its tag, and as empty refused.
+    try std.testing.expectError(error.EmptyTag, readPrefabEntityNames(arena.allocator(),
+        \\{"format": "egg9.scene", "version": 2, "entities": [
+        \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {}},
+        \\  {"uuid": "22222222-2222-4222-8222-222222222222", "components": {"tag": "", "parent": "11111111-1111-4111-8111-111111111111"}}
         \\]}
     ));
 }

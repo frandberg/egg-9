@@ -24,11 +24,9 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   share (`asset.scene.findTagConflicts`) with every entity's uuid, writing nothing for that scene.
   `renderEntityNames` returns the conflicts rather than failing the process, so its tests can see
   them; both its output and the refusal are pinned by tests.
-- **And each prefab's named entities** (`<prefab>_entities`, an `asset.PrefabEntity` per entity —
-  the prefab's handle and the entity's uuid in it), from `--prefab`/`--prefab-source` pairs, read
-  through `asset.scene.readPrefabEntityNames` — its root and override entries skipped, being unnamed.
-  What an app finds an instance's entity by, with `engine.scene.findInstanceEntity`, so renaming one
-  breaks the build as retagging an entity of a scene does. **Typed apart from a scene's
+- **And each prefab's named entities** (`<prefab>_entities`, `renderEntityNames`), from
+  `--prefab`/`--prefab-source` pairs, so renaming one breaks the build as retagging an entity of a
+  scene does. **Typed apart from a scene's
   `asset.EntityUuid`**, because no scene holds an entity under a prefab entity's uuid: looking one up
   in a scene directly is a compile error, not a miss. **Carrying the prefab**, so a lookup through an
   instance of another prefab is refused (`error.InstanceOfAnotherPrefab`) rather than finding
