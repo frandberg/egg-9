@@ -16,6 +16,11 @@
 //! Over the engine's scene (`engine.scene.SceneData`): `Sprite`, `Tilemap`, `Text` and `Shape` are drawn,
 //! `Light`s cast, `BodyDesc` and `TilemapCollider` outlined and collided, each placed where its hierarchy puts
 //! it in the world (`Drawn`). Assets come from an `AssetSet` the caller passes in on each call.
+//!
+//! **What is on the screen layer is drawn there**, as the game draws it — at the view's corners and
+//! scale, whatever the camera does — and is picked, outlined and moved where it shows: its placement
+//! in the output's pixels, seen through the camera (`findPlacement`), so every rectangle here is the
+//! world's.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -30,6 +35,7 @@ const SpriteAnimation = engine.renderer2d.sprite.SpriteAnimation;
 const tilemaps = engine.renderer2d.tilemap;
 const texts = engine.renderer2d.text;
 const shapes = engine.renderer2d.shape;
+const screen = engine.renderer2d.screen;
 const physics = engine.physics;
 
 const EntityUuid = engine.asset.EntityUuid;
@@ -112,11 +118,74 @@ pub const Refused = struct {
 };
 
 /// A scene as drawn: its entities, each where its hierarchy places it in the world — the scene as
-/// the game will load it (`Document.resolved`) and that scene's `Document.hierarchy`.
+/// the game will load it (`Document.resolved`) and that scene's `Document.hierarchy` — and the screen
+/// its screen layer is on, if it is shown on one.
 pub const Drawn = struct {
     scene: *const SceneData,
     hierarchy: *const Hierarchy,
+    shown: ?Shown = null,
 };
+
+/// The output a scene is shown on, and the camera it is seen through.
+pub const Shown = struct {
+    view: screen.View,
+    camera: engine.camera.Orthographic,
+
+    /// The output's pixels — from its bottom-left corner, y up — as the camera shows them in the
+    /// world: a pixel placement composed with this is where it shows.
+    pub fn findPixelPlacement(self: Shown) math.Transform2D {
+        const size = self.view.size;
+        const height: f32 = @floatFromInt(size.height);
+        const origin = self.camera.pixelToWorld(.{ .x = 0, .y = height }, size);
+        const right = self.camera.pixelToWorld(.{ .x = 1, .y = height }, size);
+        const up = self.camera.pixelToWorld(.{ .x = 0, .y = height - 1 }, size);
+        const x_axis: math.Vec2f = .{ .x = right.x - origin.x, .y = right.y - origin.y };
+        const y_axis: math.Vec2f = .{ .x = up.x - origin.x, .y = up.y - origin.y };
+        return .{
+            .translation = .{ .x = origin.x, .y = origin.y, .z = 0 },
+            .rotation = std.math.atan2(x_axis.y, x_axis.x),
+            .scale = .{ .x = std.math.hypot(x_axis.x, x_axis.y), .y = std.math.hypot(y_axis.x, y_axis.y) },
+        };
+    }
+};
+
+/// Where an entity shows in the world: where its hierarchy places it or — on the screen layer — its
+/// placement in the output's pixels as the camera shows them. What it is picked, outlined, framed and
+/// dragged by. `null` for a screen entity of a scene shown on no screen, or one with no area yet.
+pub fn findPlacement(of: Drawn, uuid: EntityUuid) ?WorldTransform {
+    if (!isOnScreen(of, uuid)) return of.hierarchy.world(uuid);
+    const pixels = findPixels(of, uuid) orelse return null;
+    return .fromTransform2D(of.shown.?.findPixelPlacement().compose(pixels.transform2D()));
+}
+
+/// An entity's placement in the output's pixels, as the screen layer draws it; `null` for one in the
+/// world, and for a screen entity with no screen to be on.
+pub fn findPixels(of: Drawn, uuid: EntityUuid) ?WorldTransform {
+    const anchor = switch (engine.scene.findSpace(of.scene, of.hierarchy, uuid)) {
+        .world => return null,
+        .screen => |anchor| anchor,
+    };
+    const shown = of.shown orelse return null;
+    if (shown.view.size.width == 0 or shown.view.size.height == 0) return null;
+    return screen.place(of.hierarchy.world(uuid), anchor, shown.view);
+}
+
+/// Where `seen` — a placement where an entity shows, as `findPlacement` gives one — is in that entity's
+/// own space: the world, or points from its anchor on the screen. What a drag writes back.
+pub fn findOwnPlacement(of: Drawn, uuid: EntityUuid, seen: WorldTransform) WorldTransform {
+    const anchor = switch (engine.scene.findSpace(of.scene, of.hierarchy, uuid)) {
+        .world => return seen,
+        .screen => |anchor| anchor,
+    };
+    const shown = of.shown orelse return seen;
+    const pixels = shown.findPixelPlacement().localize(seen.transform2D());
+    return screen.convertToPoints(.fromTransform2D(pixels), anchor, shown.view);
+}
+
+/// Whether an entity is on the screen layer: its own anchor's, or an ancestor's.
+pub fn isOnScreen(of: Drawn, uuid: EntityUuid) bool {
+    return engine.scene.findSpace(of.scene, of.hierarchy, uuid) != .world;
+}
 
 pub const Kind = enum { tilemap, sprite, text, shape, light };
 pub const Item = struct { uuid: EntityUuid, kind: Kind };
@@ -184,7 +253,9 @@ pub const Walk = struct {
 pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Renderer2D) !void {
     try self.prune(of);
     var walking = walk(of);
-    while (walking.next()) |item| switch (item.kind) {
+    while (walking.next()) |item| if (isOnScreen(of, item.uuid)) {
+        try self.drawOnScreen(of, assets, renderer, item);
+    } else switch (item.kind) {
         .tilemap => {
             const tiles = try self.resolveTiles(of, assets, item.uuid);
             for (tiles.quads) |quad| try renderer.draw(quad);
@@ -198,6 +269,30 @@ pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Render
         // Cast whether or not the view is lit: an unlit frame drops them (`Renderer2D.environment`).
         .light => try renderer.drawLight(placeLight(of, item.uuid).?),
     };
+}
+
+/// An entity of the screen layer drawn there, as the game draws it: its sprite, text and shape — what
+/// else it has, the screen layer has not. Nothing on a scene shown on no screen.
+fn drawOnScreen(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Renderer2D, item: Item) !void {
+    const pixels = findPixels(of, item.uuid) orelse return;
+    const entity = of.scene.entity(item.uuid) orelse return;
+    switch (item.kind) {
+        .sprite => try renderer.drawScreen(self.resolveSpriteAt(of, assets, item.uuid, pixels) catch return),
+        .text => {
+            // Resolved where it shows, for its font, bounds and failure; written where the game writes it.
+            const writing = try self.resolveWriting(of, assets, item.uuid);
+            if (writing.failure != null) return;
+            const font = assets.font(writing.component.font) orelse return;
+            var placement = writing.component.placeAt(pixels);
+            placement.layer = .screen;
+            _ = try texts.draw(renderer, font, writing.component.string.text(), placement);
+        },
+        .shape => {
+            var buffer: [shapes.max_quads]Renderer2D.Quad = undefined;
+            for (shapes.makeQuads(entity.shape.?.placeAt(pixels), &buffer)) |quad| try renderer.drawScreen(quad);
+        },
+        .tilemap, .light => {},
+    }
 }
 
 /// The light an entity casts, placed where it is in the world (`Light.placeAt`); `null` without both a
@@ -215,7 +310,7 @@ pub fn placeShape(of: Drawn, uuid: EntityUuid) ?shapes.Placement {
     const entity = of.scene.entity(uuid) orelse return null;
     const shape = entity.shape orelse return null;
     if (entity.transform == null) return null;
-    return shape.placeAt(of.hierarchy.world(uuid));
+    return shape.placeAt(findPlacement(of, uuid) orelse return null);
 }
 
 /// Drop every cached tilemap, collider and text whose entity no longer has it — deleted, undone, its
@@ -246,11 +341,16 @@ fn prune(self: *SceneDrawing, of: Drawn) !void {
 /// time, logged once, until its components change or `forgetBuilt`. It must have a transform and a
 /// sprite.
 pub fn resolveSprite(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
+    return self.resolveSpriteAt(of, assets, uuid, findPlacement(of, uuid) orelse return error.NotShown);
+}
+
+/// `resolveSprite`, the sprite drawn at `transform`: where it shows, or its pixels on the screen layer.
+fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, transform: WorldTransform) !Renderer2D.Quad {
     const sprites = engine.renderer2d.sprite;
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
     const authored = entity.sprite orelse return error.NoSprite;
-    const placement = authored.placeAt(of.hierarchy.world(uuid));
+    const placement = authored.placeAt(transform);
     const known = if (self.refused.get(uuid)) |refused| (if (refused.isFor(authored, entity.animation)) refused else null) else null;
     if (known) |refused| if (refused.failure) |failure| return failure;
     const standing = known != null or entity.animation == null;
@@ -306,7 +406,7 @@ fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) !void {
 pub fn resolveWriting(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !*const Writing {
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
-    const transform = of.hierarchy.world(uuid);
+    const transform = findPlacement(of, uuid) orelse return error.NotShown;
     const component = entity.text orelse return error.NoText;
     const slot = try self.writing.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
@@ -399,9 +499,12 @@ pub fn measureBounds(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
 /// is picked first (`pickLight`).
 pub fn pick(self: *SceneDrawing, of: Drawn, assets: *AssetSet, point: math.Vec2f, handle: f32) ?EntityUuid {
     if (pickLight(of, point, handle)) |uuid| return uuid;
-    var topmost: Topmost = .{};
+    // The screen layer is over everything the world draws, so what is on it is picked first.
+    var on_screen: Topmost = .{};
+    var in_world: Topmost = .{};
     var walking = walk(of);
     while (walking.next()) |item| {
+        const topmost = if (isOnScreen(of, item.uuid)) &on_screen else &in_world;
         switch (item.kind) {
             .sprite => {
                 const quad = self.resolveSprite(of, assets, item.uuid) catch continue;
@@ -421,14 +524,14 @@ pub fn pick(self: *SceneDrawing, of: Drawn, assets: *AssetSet, point: math.Vec2f
             },
             // Anywhere in its rectangle — a circle's square, an outline's hole — as a text is.
             .shape => {
-                const placement = placeShape(of, item.uuid).?;
+                const placement = placeShape(of, item.uuid) orelse continue;
                 topmost.consider(item.uuid, placement.transform, placement.sort_order, point);
             },
             // By its handle alone: what it reaches is most of the screen around it.
             .light => {},
         }
     }
-    return topmost.best;
+    return on_screen.best orelse in_world.best;
 }
 
 /// The light whose handle — a square `handle` world units across at its centre — is under `point`, the
@@ -589,6 +692,43 @@ test "a shape is picked and bounded by its rectangle, where its parent puts it, 
     // The outline's hole is the rectangle's.
     try std.testing.expect(drawing.pick(of, &owned, .{ .x = -4, .y = 0 }, 0.1).?.eql(testUuid(3)));
     try std.testing.expect(drawing.pick(of, &owned, .{ .x = -5.5, .y = 0 }, 0.1).?.eql(testUuid(4)));
+}
+
+test "a screen entity shows at the output's corner whatever the camera, is picked over the world, and a drag there is points" {
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {});
+    var owned = AssetSet.init(std.testing.allocator, .{ .ctx = undefined, .vtab = &vtab });
+    defer owned.deinit();
+    var authored = SceneData.init(std.testing.allocator);
+    defer authored.deinit();
+    // A wide floor through the world's origin, and a 40-point square 50 points in from the top-left.
+    try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } }, .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 20, .y = 20 } } } } });
+    const hud: entities.Transform = .{ .position = .{ .x = 50, .y = -50, .z = 0 } };
+    try authored.put(testUuid(2), .{ .transform = hud, .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 40, .y = 40 } } } }, .screen_anchor = .{ .anchor = .top_left } });
+    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    defer placed.deinit();
+    var edits: TileEdits = .init(std.testing.allocator, undefined);
+    defer edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    defer drawing.deinit();
+    // An 800 by 600 output at two pixels a point, seen at 100 pixels a unit, centred on the origin.
+    const camera: engine.camera.Orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } });
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .shown = .{ .view = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 }, .camera = camera } };
+
+    // 100 pixels in and 100 down from the top: 300 left of the centre and 200 above it, 3 and 2 units.
+    const shows = findPlacement(of, testUuid(2)).?;
+    try std.testing.expectApproxEqAbs(@as(f32, -3), shows.position.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 2), shows.position.y, 1e-5);
+    // 80 pixels across: 0.8 units, wherever the floor is under it.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.8), drawing.measureBounds(of, &owned, testUuid(2)).?.scale.x, 1e-5);
+    try std.testing.expect(drawing.pick(of, &owned, .{ .x = -3, .y = 2 }, 0.1).?.eql(testUuid(2)));
+    try std.testing.expect(drawing.pick(of, &owned, .{ .x = -3.5, .y = 2 }, 0.1).?.eql(testUuid(1)));
+    // Dragged one unit right where it shows: 100 pixels, 50 points.
+    var dragged = shows;
+    dragged.position.x += 1;
+    const own = findOwnPlacement(of, testUuid(2), dragged);
+    try std.testing.expectApproxEqAbs(@as(f32, 100), own.position.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, -50), own.position.y, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), own.scale.x, 1e-5);
 }
 
 test "a light is picked by its handle where it is in the world, over what is drawn, and the nearest of two" {

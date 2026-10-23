@@ -94,6 +94,18 @@ pub fn place(placement: WorldTransform, anchor: Anchor, view: View) WorldTransfo
     };
 }
 
+/// Where a placement in `view`'s pixels is in points from `anchor`: `place` undone — what a tool
+/// dragging something on the screen layer writes back.
+pub fn convertToPoints(pixels: WorldTransform, anchor: Anchor, view: View) WorldTransform {
+    const scale = view.content_scale;
+    const origin = locate(view.size, anchor, .{ .x = 0, .y = 0 });
+    return .{
+        .position = .{ .x = (pixels.position.x - origin.x) / scale, .y = (pixels.position.y - origin.y) / scale, .z = pixels.position.z },
+        .rotation = pixels.rotation,
+        .scale = .{ .x = pixels.scale.x / scale, .y = pixels.scale.y / scale },
+    };
+}
+
 test "a placement in points is put in pixels from its anchor, scaled by the content scale" {
     const view: View = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 };
     const placement: WorldTransform = .{ .position = .{ .x = 16, .y = -10, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = 1, .y = -1 } };
@@ -105,6 +117,10 @@ test "a placement in points is put in pixels from its anchor, scaled by the cont
     // From the bottom-right, the same offset lands 32 pixels right of its corner and 20 below it.
     try std.testing.expectEqual(math.Vec3f{ .x = 832, .y = -20, .z = 0.5 }, place(placement, .bottom_right, view).position);
     try std.testing.expectEqual(math.Vec3f{ .x = 432, .y = 280, .z = 0.5 }, place(placement, .center, view).position);
+    // And back, from each anchor.
+    for ([_]Anchor{ .top_left, .bottom_right, .center }) |anchor| {
+        try std.testing.expectEqual(placement, convertToPoints(place(placement, anchor, view), anchor, view));
+    }
     // A world placement is drawn where it is.
     try std.testing.expectEqual(placement, (Space{ .world = {} }).place(placement, view));
 }

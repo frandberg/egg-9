@@ -247,7 +247,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // only as the sprite vanishing from the viewport. As drawn: an instance's sprite may be its
     // prefab's.
     if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
-        if (view.drawing.resolveSprite(SceneView.drawnOf(document), owned, primary)) |_| {} else |err| {
+        if (view.drawing.resolveSprite(view.drawnOf(document), owned, primary)) |_| {} else |err| {
             ig.textColored(theme.error_text, "cannot draw: %s", @errorName(err).ptr);
         }
     }
@@ -303,7 +303,7 @@ fn componentIcon(comptime name: []const u8) [:0]const u8 {
         .{ "tilemap_collider", icons.colliders }, .{ "text", icons.text },
         .{ "shape", icons.shape },                .{ "light", icons.light },
         .{ "camera", icons.camera },              .{ "prefab", icons.prefab },
-        .{ "parent", icons.parent },
+        .{ "parent", icons.parent },              .{ "screen_anchor", icons.viewport },
     };
     inline for (pairs) |pair| if (comptime std.mem.eql(u8, pair[0], name)) return pair[1];
     return icons.entity;

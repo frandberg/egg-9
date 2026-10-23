@@ -26,7 +26,8 @@ const log = std.log.scoped(.engine);
 /// A scene that cannot be placed fails here rather than in the app: an entity without a tag
 /// (`error.UntaggedEntity`) or a transform (`error.UntransformedEntity`), a parent naming nothing
 /// (`error.UnknownParent`) or a cycle of parents (`error.ParentCycle`), an entity on the screen layer
-/// with a body, light, tilemap or camera (`error.ScreenEntityNotDrawable`), an override entry with a tag,
+/// with a body, light, tilemap or camera, or a screen anchor under a parent
+/// (`error.ScreenEntityNotDrawable`), an override entry with a tag,
 /// parent or prefab of its own (`checkOverrides`), a starting camera that is no camera
 /// (`error.UnknownCamera`), a prefab that cannot be loaded or parsed, includes itself
 /// (`error.PrefabCycle`) or nests too deep (`error.PrefabTooDeep`), and the loader's and
@@ -88,7 +89,7 @@ fn loadData(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
     var whole_placed = try Hierarchy.build(allocator, &whole, .fail);
     defer whole_placed.deinit();
     if (findScreenConflict(&whole, &whole_placed)) |uuid| {
-        log.err("scene {f}: entity {f} is on the screen layer with a body, light, tilemap or camera, which only the world has", .{ handle, uuid });
+        log.err("scene {f}: entity {f} is on the screen layer with a body, light, tilemap or camera, which only the world has, or has a screen anchor under a parent", .{ handle, uuid });
         return error.ScreenEntityNotDrawable;
     }
     for (resolution.stale.items) |stale| {

@@ -20,11 +20,13 @@ pub fn findSpace(authored: *const SceneData, placed: *const Hierarchy, uuid: ass
 }
 
 /// The first entity on the screen layer that has what only the world has — a body, a light, a
-/// tilemap, a tilemap collider or a camera — or `null`: what a scene's load refuses.
+/// tilemap, a tilemap collider or a camera — or whose anchor is under a parent, which would place its
+/// points from somewhere in the world; `null` for none: what a scene's load refuses.
 pub fn findScreenConflict(authored: *const SceneData, placed: *const Hierarchy) ?asset.EntityUuid {
     for (authored.uuids()) |uuid| {
         if (findSpace(authored, placed, uuid) == .world) continue;
         const entity = authored.entity(uuid).?;
+        if (entity.screen_anchor != null and entity.parent != null) return uuid;
         if (entity.body != null or entity.light != null or entity.tilemap != null or entity.tilemap_collider != null or entity.camera != null) return uuid;
     }
     return null;
@@ -50,4 +52,9 @@ test "an entity is on the screen by its own anchor or an ancestor's, else in the
     // A light under the HUD is one the screen layer cannot have.
     try authored.add(testUuid(2), .light, .{});
     try std.testing.expect(findScreenConflict(&authored, &placed).?.eql(testUuid(2)));
+    // Nor an anchor under a parent.
+    _ = authored.remove(testUuid(2), .light);
+    try authored.add(testUuid(3), .screen_anchor, .{});
+    try authored.add(testUuid(3), .parent, testUuid(1));
+    try std.testing.expect(findScreenConflict(&authored, &placed).?.eql(testUuid(3)));
 }
