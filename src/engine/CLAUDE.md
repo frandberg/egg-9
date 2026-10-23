@@ -749,7 +749,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     the world point under one pixel ends under another — the view follows the mouse — through
     `pixelToWorld`, so a turned or scaled camera drags right too.
 
-## The stores: `SpriteSet`, `AnimatorSet`, `LightSet`, `TextSet`, `ShapeSet`, `TilemapSet`
+## The stores: `SpriteSet`, `AnimatorSet`, `LightSet`, `TextSet`, `ShapeSet`, `TilemapSet`, `TilemapColliderSet`
 
 - **Each drawable component has a store above the immediate renderer**, in its component's directory:
   entries kept from frame to frame, each reached by a generational handle (`utils.SlotHandle(.sprite)`,
@@ -758,6 +758,9 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   needs, resolved once: a sprite's frame index in its atlas (`lookup`, on `add`), a map's quads, a
   text's font loaded. An animator shows its frame on its sprite (`SpriteSet.setFrame`); a text's
   string is set (`TextSet.setString`).
+  - **Physics has one too**: `physics.tilemap.TilemapColliderSet`, a map's merged solid cells as
+    static bodies in a `World`, kept together under one handle so they go together. The bodies are
+    the world's; the set only groups them, and is handed the world on each call.
   - **Above the renderer, not in it.** The sprite pass stays immediate (its section): a store is a
     system's data, as the physics world is, and the renderer still only draws what it is handed.
   - **`*Set`, not the plural**: `sprites.zig` and the other namespace files are plural because the
@@ -1201,8 +1204,8 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   case is `scene.Scene` and `scene.Entities` (`scene/`, below), which an app opts into: the scene's
   systems hold what its entities draw and collide as, and the app spawns into them. The one subtle
   part — reserve a live slot for every entity before building any, so a reference may point at an
-  entity later in the file — is what `Entities.spawn` does, and the pattern in `"a live world is built
-  from a loaded scene"` (`store_test.zig`). The `src/runtime/` module plays no part either way.
+  entity later in the file — is what `Entities.spawn` does. The `src/runtime/` module plays no part
+  either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the app while building its
   live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
   reference may legitimately point outside the file once scenes link to each other.
@@ -1329,9 +1332,9 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
     fails on a bad file rather than placing it wrongly.
   - **Bodies: a body is placed at its entity's world placement when it is added.** A dynamic body is
     physics' from then on; only a kinematic or a static body follows a moving parent, moved by the
-    app. Following is the app's, as building its live world is: `"a live world follows a moving
-    parent: the recipe"` in `scene/hierarchy.zig` keeps each child's own transform and its parent's
-    handle, and places the children again, parent first, after whatever moves the parents.
+    app. Following is the app's entity system's, as building its live world is: `Entities.place`
+    keeps each child's own transform and places it again on its parent's after whatever moves the
+    parent.
   - **A prefab's root has no parent**, and `resolve` never takes one: where an instance is placed is
     the instance's own, as its tag is.
 - **App data that differs per entity is app code keyed by tag** — the saw's spin speed in the
@@ -1395,9 +1398,8 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
     every time, with its world placement and space), and the app adds what it wants of it to the
     systems — `sprites.add`, `lights.add`, `world.addFromDesc`, … — keeping the handles with its own
     entity in whatever layout it likes. `update` steps physics and moves the animators on; `render`
-    draws every store and renders through `camera`. The one helper on top of a store is
-    `addTilemapCollider`: a map's merged cells as bodies kept together, which needs the scene's
-    assets and allocator.
+    draws every store and renders through `camera`. Among the stores is physics'
+    `TilemapColliderSet`: a map's merged cells as bodies, kept together under one handle.
     - **No entity-shaped type or operation here.** A bundle of one handle per system, with "place"
       and "remove" over it, is an entity, and is the opt-in entity system's (`Entities.Instance`): in
       the scene it would fix what an entity is for every app, the layout the handles exist to leave
@@ -1427,8 +1429,7 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
     reserved before any is filled, so a parent later in uuid order is an id. Runtime ids are
     generational handles, not uuids: an index and a check, and a removed entity's id misses; the uuid
     is the authored identity, used at load to find the generated names (`findByUuid`). `place` moves
-    an entity and what is under it by the hierarchy recipe (each child's local transform composed on
-    its parent's), `syncBodies` places every entity whose non-static body moved or turned, and
+    an entity and what is under it (each child's local transform composed on its parent's), `syncBodies` places every entity whose non-static body moved or turned, and
     `remove` takes descendants, `false` for one already gone. A tilemap collider's bodies stay where
     they were made: `place` moves a map's tiles, not its merged rectangles. An app outgrowing it
     walks `spawned` and adds to the stores itself.

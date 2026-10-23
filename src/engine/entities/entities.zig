@@ -13,10 +13,8 @@
 //! - **Live** — whatever the app works with: a fat struct, pointers, handles into systems, caches, a
 //!   layout of its own choosing, in a `SlotMap(.entity, …)` or anything else. The engine never sees it.
 //!
-//! Turning one into the other is the app's: it loads a scene, queries it and builds its live world,
-//! and the engine spawns nothing. The one subtle part is to reserve a live slot for every entity
-//! before building any, so a reference may name an entity later in the file; the "a live world is
-//! built from a loaded scene" test in `store_test.zig` is the pattern.
+//! Turning one into the other is the app's entity system's: `scene.Entities`, opt-in, or the app's own
+//! from `Scene.spawned`. Nothing here spawns anything.
 //!
 //! A scene reaches an app as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes:
 //! `engine.scene.load` is the one-call path, which also resolves prefab instances and runs the scene,

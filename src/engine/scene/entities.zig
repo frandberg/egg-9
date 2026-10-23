@@ -42,7 +42,7 @@ pub fn Entities(comptime Data: type) type {
             text: ?texts.TextSet.Handle = null,
             shape: ?shapes.ShapeSet.Handle = null,
             tilemap: ?tilemaps.TilemapSet.Handle = null,
-            map_collider: ?Scene.MapColliderHandle = null,
+            tilemap_collider: ?physics.tilemap.TilemapColliderSet.Handle = null,
         };
 
         pub const Entity = struct {
@@ -127,7 +127,10 @@ pub fn Entities(comptime Data: type) type {
             if (components.shape) |shape| instance.shape = try scene.shapes.add(shape, transform, authored.space);
             if (components.tilemap) |tilemap| instance.tilemap = try scene.tilemaps.add(&scene.assets, tilemap, transform);
             if (components.body) |desc| instance.body = try scene.world.addFromDesc(desc, transform.xy(), transform.rotation, transform.scale, id);
-            if (components.tilemap_collider) |collider| instance.map_collider = try scene.addTilemapCollider(collider, transform, id);
+            if (components.tilemap_collider) |collider| {
+                const map = try scene.assets.loadTilemap(collider.map);
+                instance.tilemap_collider = try scene.tilemap_colliders.add(Id, &scene.world, map, collider, .{ .placement = transform, .pitch = map.cell_size }, id);
+            }
             return instance;
         }
 
@@ -150,7 +153,7 @@ pub fn Entities(comptime Data: type) type {
             if (instance.text) |text| scene.texts.remove(text);
             if (instance.shape) |shape| scene.shapes.remove(shape);
             if (instance.tilemap) |tilemap| scene.tilemaps.remove(tilemap);
-            if (instance.map_collider) |collider| scene.removeTilemapCollider(collider);
+            if (instance.tilemap_collider) |collider| scene.tilemap_colliders.remove(Id, &scene.world, collider);
         }
 
         /// The entity `id` names, or `null` once it is removed.
@@ -251,6 +254,8 @@ const TestWorld = struct {
         try authored.put(testUuid(3), .{ .tag = try .fromText("crate"), .parent = testUuid(1), .transform = at(0, 2), .body = crate });
         try authored.put(testUuid(4), .{ .tag = try .fromText("crate_glow"), .parent = testUuid(3), .transform = at(0, 1), .light = .{} });
         try authored.put(testUuid(5), .{ .tag = try .fromText("lamp"), .transform = at(5, 0), .light = .{} });
+        // Before its parent in uuid order, so its parent's id must exist before the lamp is spawned.
+        try authored.put(testUuid(0), .{ .tag = try .fromText("wick"), .parent = testUuid(5), .transform = at(0, 1), .light = .{} });
         var context: u8 = 0;
         var self: TestWorld = .{ .scene = try .init(std.testing.allocator, .{ .ctx = &context, .vtab = undefined }, authored), .entities = undefined };
         errdefer self.scene.deinit();
@@ -283,6 +288,10 @@ test "spawned entities keep their parents as ids, their data the hook's, and the
     try std.testing.expectEqual(Role.mover, world.entities.get(spinner).?.data);
     const body = world.scene.world.get(world.entities.get(spinner).?.instance.body.?).?;
     try std.testing.expect(body.user.eql(spinner));
+    // A parent later in uuid order is an id too, and its child is placed under it.
+    const wick = world.entities.get(world.entities.findByUuid(testUuid(0)).?).?;
+    try std.testing.expect(wick.parent.?.eql(world.entities.findByUuid(testUuid(5)).?));
+    try std.testing.expectEqual(@as(f32, 1), world.lightOf(testUuid(0)).y);
 }
 
 test "a turning body turns what is under it about it, and a child with a body of its own moves once" {
@@ -312,6 +321,7 @@ test "an entity removed takes what is under it, and a second removal is nothing"
     try std.testing.expect(world.entities.remove(&world.scene, spinner));
     try std.testing.expect(!world.entities.remove(&world.scene, spinner));
     try std.testing.expectEqual(@as(?Entities(Role).Id, null), world.entities.findByUuid(testUuid(4)));
-    try std.testing.expectEqual(@as(u32, 1), world.entities.entries.count());
+    // The lamp and its wick are left.
+    try std.testing.expectEqual(@as(u32, 2), world.entities.entries.count());
     try std.testing.expectEqual(@as(u32, 0), world.scene.world.count());
 }

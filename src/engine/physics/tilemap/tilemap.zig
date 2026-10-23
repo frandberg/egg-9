@@ -12,6 +12,8 @@
 
 /// The component: which map's solid cells collide, and how.
 pub const TilemapCollider = @import("TilemapCollider.zig");
+/// Tilemap colliders' bodies kept together, each reached by a handle. See `TilemapColliderSet.zig`.
+pub const TilemapColliderSet = @import("TilemapColliderSet.zig");
 
 const colliding = @import("bodies.zig");
 pub const CellRect = colliding.CellRect;
@@ -23,4 +25,5 @@ pub const addBodies = colliding.addBodies;
 test {
     _ = @import("TilemapCollider.zig");
     _ = @import("bodies.zig");
+    _ = @import("TilemapColliderSet.zig");
 }

@@ -1,5 +1,4 @@
 //! Scene files end to end: authored entities into a string through `save`, and back through `load`.
-//! Plus the pattern an app uses to build its live world from a loaded scene.
 
 const std = @import("std");
 const math = @import("math");
@@ -580,61 +579,4 @@ test "a cleared store holds nothing, and fills again" {
     try testing.expect(!authored.has(uuid(1), .tag));
     try authored.put(uuid(1), .{ .tags = try .fromSlice(&.{1}) });
     try testing.expect(!authored.has(uuid(1), .tag));
-}
-
-// ---------------------------------------------------------------------------------------------------
-// The pattern an app uses to turn a loaded scene into its live world. App code, not engine code: the
-// engine never sees `Live`, and nothing here is a library call the engine provides.
-
-/// What the level file holds: two components. `target` points at an entity that comes *later* in the
-/// file.
-const Guard = struct {
-    health: struct { hp: u8 },
-    aim: struct { target: ?EntityUuid },
-};
-
-/// What the app works with: a handle instead of a uuid, and a pointer the scene file could never
-/// hold.
-const Live = struct {
-    hp: u8,
-    target: ?utils.SlotHandle(.entity),
-    scratch: *const u32,
-};
-
-test "a live world is built from a loaded scene" {
-    var authored = try loadFromString(Guard,
-        \\{"format":"egg9.scene","version":2,"entities":[
-        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"health":{"hp":10},"aim":{"target":"00000000-0000-4000-8000-000000000002"}}},
-        \\  {"uuid":"00000000-0000-4000-8000-000000000002","components":{"health":{"hp":20},"aim":{"target":null}}}
-        \\]}
-    );
-    defer authored.deinit();
-
-    var world = utils.SlotMap(.entity, Live).init(testing.allocator);
-    defer world.deinit();
-    var handles: std.AutoHashMapUnmanaged(EntityUuid, utils.SlotHandle(.entity)) = .empty;
-    defer handles.deinit(testing.allocator);
-    const shared_scratch: u32 = 0;
-
-    // 1. A live slot for every entity before building any, so a reference can name an entity that
-    //    comes later in the file.
-    for (authored.uuids()) |id| {
-        try handles.put(testing.allocator, id, try world.create(undefined));
-    }
-    // 2. Build each live entity, resolving uuid references to handles. An unknown uuid is the app's
-    //    to decide about; here it is an error.
-    var guards = authored.query(&.{ .health, .aim });
-    while (guards.next()) |guard| {
-        world.get(handles.get(guard.uuid).?).?.* = .{
-            .hp = guard.health.hp,
-            .target = if (guard.aim.target) |target| handles.get(target) orelse return error.UnknownEntity else null,
-            .scratch = &shared_scratch,
-        };
-    }
-
-    const first = world.get(handles.get(uuid(1)).?).?;
-    const second_handle = handles.get(uuid(2)).?;
-    try testing.expect(first.target.?.eql(second_handle));
-    try testing.expectEqual(@as(u8, 20), world.get(first.target.?).?.hp);
-    try testing.expectEqual(null, world.get(second_handle).?.target);
 }

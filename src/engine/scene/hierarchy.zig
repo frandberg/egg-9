@@ -5,7 +5,7 @@
 //! The scene holds nothing but each child's one `parent` uuid; a `Hierarchy` is computed from it by
 //! whoever needs it — an app when it builds its live world, an editor when it draws — and is good for
 //! as long as the scene it was built from is unchanged. Nothing walks it each frame on the engine's
-//! behalf; a live world following a moving parent is the app's (the recipe is the last test here).
+//! behalf; a live world following a moving parent is its entity system's (`scene.Entities.place`).
 
 const std = @import("std");
 const asset = @import("asset");
@@ -355,60 +355,4 @@ test "a parent naming nothing, or parents in a cycle, fail the build or are brok
     // root, its children 2 and 4, and 2's child 1.
     try expectUuids(&.{3}, placed.broken);
     try expectUuids(&.{ 3, 2, 1, 4 }, placed.order);
-}
-
-test "a live world follows a moving parent: the recipe" {
-    // The engine builds no live world (`entities`), so following a parent that moves is the app's:
-    // keep each child's own transform and its parent's live handle, and after whatever moves the
-    // parents, place each child again — parent first, in the hierarchy's order, kept from load. A
-    // dynamic body is physics' and is not placed this way; a kinematic or a static one is moved to
-    // where its entity is placed.
-    const utils = @import("utils");
-    const Live = struct {
-        local: math.Transform2D,
-        parent: ?utils.SlotHandle(.entity),
-        world: math.Transform2D,
-    };
-    var authored: SceneData = .init(std.testing.allocator);
-    defer authored.deinit();
-    try authored.put(testUuid(2), .{ .parent = testUuid(1), .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0.05 } } });
-    try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.4 } } });
-    try authored.put(testUuid(3), .{ .parent = testUuid(2), .transform = .{ .position = .{ .x = 0, .y = 1, .z = 0 } } });
-    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
-    defer placed.deinit();
-
-    var world: utils.SlotMap(.entity, Live) = .init(std.testing.allocator);
-    defer world.deinit();
-    var handles: std.AutoHashMapUnmanaged(EntityUuid, utils.SlotHandle(.entity)) = .empty;
-    defer handles.deinit(std.testing.allocator);
-    // Parent first, so each parent's handle exists before its children ask for it.
-    var order: std.ArrayList(utils.SlotHandle(.entity)) = .empty;
-    defer order.deinit(std.testing.allocator);
-    for (placed.order) |uuid| {
-        const parent = if (placed.parent(uuid)) |above| handles.get(above).? else null;
-        const handle = try world.create(.{
-            .local = authored.constGet(uuid, .transform).?.*,
-            .parent = parent,
-            .world = placed.world(uuid),
-        });
-        try handles.put(std.testing.allocator, uuid, handle);
-        try order.append(std.testing.allocator, handle);
-    }
-
-    // The root moves, turned a quarter; its children follow when placed again.
-    const root = world.get(handles.get(testUuid(1)).?).?;
-    root.world.position.x = 5;
-    root.world.rotation = std.math.pi / 2.0;
-    for (order.items) |handle| {
-        const live = world.get(handle).?;
-        const parent = world.get(live.parent orelse continue).?;
-        live.world = parent.world.compose(live.local);
-    }
-    const child = world.get(handles.get(testUuid(2)).?).?.world;
-    try std.testing.expectApproxEqAbs(@as(f32, 5), child.position.x, 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, 1), child.position.y, 1e-5);
-    // The grandchild, 1 up its parent's turned y: 1 to the left of it.
-    const grandchild = world.get(handles.get(testUuid(3)).?).?.world;
-    try std.testing.expectApproxEqAbs(@as(f32, 4), grandchild.position.x, 1e-5);
-    try std.testing.expectApproxEqAbs(@as(f32, 1), grandchild.position.y, 1e-5);
 }

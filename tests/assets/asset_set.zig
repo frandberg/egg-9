@@ -72,7 +72,7 @@ test "a scene loads with each prefab instance made whole, its own components kep
     defer spawned.deinit();
     const second_light = spawned.get(spawned.findByUuid(second).?).?.instance.light.?;
     try testing.expectEqual(@as(f32, 5), scene.lights.get(second_light).?.light.intensity);
-    try testing.expectEqual(@as(u32, 2), scene.map_colliders.count());
+    try testing.expectEqual(@as(u32, 2), scene.tilemap_colliders.count());
     // The files are gone; the map the colliders were built from is the scene's until it goes.
     try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
     try testing.expectEqual(null, manager.prefabBytes(fixtures.coin));

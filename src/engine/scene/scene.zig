@@ -16,7 +16,6 @@ const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 const asset = @import("asset");
-const utils = @import("utils");
 const scenes = @import("scenes.zig");
 const Hierarchy = @import("hierarchy.zig").Hierarchy;
 const findSpace = @import("space.zig").findSpace;
@@ -47,10 +46,6 @@ pub fn Scene(comptime Id: type) type {
         /// The physics world a scene simulates: its bodies' users are the app's entities.
         pub const Physics = physics.World(Id);
 
-        /// A tilemap collider's bodies, kept together: one per merged rectangle of solid cells
-        /// (`addTilemapCollider`).
-        pub const MapColliderHandle = utils.SlotHandle(.map_collider);
-
         /// An authored entity, as `spawned` hands it over: what an app needs to make its own entity of
         /// it and put it in the scene's systems.
         pub const Authored = struct {
@@ -77,7 +72,7 @@ pub fn Scene(comptime Id: type) type {
         texts: texts.TextSet,
         shapes: shapes.ShapeSet,
         tilemaps: tilemaps.TilemapSet,
-        map_colliders: utils.SlotMap(.map_collider, []physics.BodyHandle),
+        tilemap_colliders: physics.tilemap.TilemapColliderSet,
         backdrops: std.ArrayList(Renderer2D.BackgroundLayer) = .empty,
         /// The view: the starting camera's (`Settings.camera`), or with none a camera at the world's
         /// origin — the app's to move (`camera.Follow`, `camera.PanZoom`).
@@ -110,7 +105,7 @@ pub fn Scene(comptime Id: type) type {
                 .texts = .init(allocator),
                 .shapes = .init(allocator),
                 .tilemaps = .init(allocator),
-                .map_colliders = .init(allocator),
+                .tilemap_colliders = .init(allocator),
                 .camera = undefined,
                 .bounds = undefined,
             };
@@ -136,9 +131,7 @@ pub fn Scene(comptime Id: type) type {
         }
 
         fn deinitSystems(self: *Self) void {
-            var colliders = self.map_colliders.iterator();
-            while (colliders.next()) |entry| self.allocator.free(entry.value.*);
-            self.map_colliders.deinit();
+            self.tilemap_colliders.deinit();
             self.tilemaps.deinit();
             self.shapes.deinit();
             self.texts.deinit();
@@ -173,27 +166,6 @@ pub fn Scene(comptime Id: type) type {
                 };
             }
         };
-
-        /// A tilemap collider's solid cells added to the physics world as static bodies, each naming
-        /// `id`, placed at `transform` and kept together: the map loaded into the scene's assets, its
-        /// cells merged (`physics.tilemap.addBodies`). Errors: the map's load, a body refused.
-        pub fn addTilemapCollider(self: *Self, collider: physics.tilemap.TilemapCollider, transform: math.Transform2D, id: Id) !MapColliderHandle {
-            const map = try self.assets.loadTilemap(collider.map);
-            const bodies = try physics.tilemap.addBodies(Id, self.allocator, &self.world, map, collider, .{ .placement = transform, .pitch = map.cell_size }, id);
-            errdefer {
-                for (bodies) |body| self.world.remove(body);
-                self.allocator.free(bodies);
-            }
-            return self.map_colliders.create(bodies);
-        }
-
-        /// A tilemap collider's bodies removed from the physics world. A stale handle is ignored: this is
-        /// a cleanup path.
-        pub fn removeTilemapCollider(self: *Self, handle: MapColliderHandle) void {
-            const bodies = self.map_colliders.take(handle) catch return;
-            for (bodies) |body| self.world.remove(body);
-            self.allocator.free(bodies);
-        }
 
         /// One step: physics stepped by `dt`, then every animator moved on and its frame shown. The
         /// step's contacts, valid until the next `update`; each names two of the app's entities.

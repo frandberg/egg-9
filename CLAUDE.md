@@ -59,8 +59,7 @@ At the root:
     the same bytes, refused in a prefab, its starting camera one — tags, prefab resolution and its cache — a prefab's
     rules, an instance's entities under derived uuids and found through a prefab's entity, an instance of another prefab refused, nesting and its cycles, each file's override
     entries and the stale ones — a
-    hierarchy's world placements, order and broken parents, and the recipe for following a moving
-    parent; text laid
+    hierarchy's world placements, order and broken parents; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
     each frame resolved, an animator's transitions — first match, from any state, after a finish —
     and its parameters by name and kind; a scene's settings applied, its entities spawned into its
