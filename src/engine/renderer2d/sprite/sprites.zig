@@ -16,6 +16,8 @@ pub const SpriteRef = @import("SpriteRef.zig");
 pub const SpriteAnimation = @import("SpriteAnimation.zig");
 /// An animation playing — the live clock an app keeps per animated sprite.
 pub const Playback = @import("Playback.zig");
+/// Sprites kept and drawn, each reached by a handle. See `SpriteSet.zig`.
+pub const SpriteSet = @import("SpriteSet.zig");
 
 const resolution = @import("resolve.zig");
 pub const LoadedSprite = resolution.LoadedSprite;
@@ -32,4 +34,5 @@ test {
     _ = @import("resolve.zig");
     _ = @import("SpriteAnimation.zig");
     _ = @import("Playback.zig");
+    _ = @import("SpriteSet.zig");
 }

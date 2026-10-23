@@ -30,8 +30,29 @@ pub const Placement = struct {
     layer: Layer = .world,
     /// Out of the light, in a lit scene. The screen layer is never lit, so it means nothing there.
     unlit: bool = false,
+    /// A copy written first, behind it.
+    shadow: ?Shadow = null,
 
     pub const Layer = enum { world, screen };
+
+    /// Where and in what colour the shadow is written: the text's own placement, moved by `offset`.
+    fn shadowed(self: Placement, shadow: Shadow) Placement {
+        const at = self.transform.apply(.{ .x = shadow.offset.x * self.size, .y = shadow.offset.y * self.size });
+        var moved = self;
+        moved.transform.translation.x = at.x;
+        moved.transform.translation.y = at.y;
+        moved.color = shadow.color;
+        moved.shadow = null;
+        return moved;
+    }
+};
+
+/// A copy of a text written behind it.
+pub const Shadow = struct {
+    /// How far the copy is moved, in ems in the text's own frame — turned and scaled with it, so a
+    /// shadow keeps its look at any size. Down and right by default.
+    offset: math.Vec2f = .{ .x = 0.06, .y = -0.06 },
+    color: math.Color = .{ .r = 0, .g = 0, .b = 0, .a = 0.6 },
 };
 
 /// The quad that draws `glyph` from `font`'s page at `placement`. The pure half of `draw`.
@@ -65,6 +86,9 @@ pub fn makeQuad(font: core.Assets.Font, glyph: layout.Glyph, placement: Placemen
 /// `Renderer2D.draw` is, with nothing allocated by the layout. Returns how many codepoints the font
 /// had no glyph for, drawn as `?`. `error.InvalidUtf8` for bytes that are not text.
 pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, placement: Placement) !usize {
+    // The shadow's whole run first, so no glyph of it lands over a glyph of the text: at one depth the
+    // renderer keeps the order quads were handed over.
+    if (placement.shadow) |shadow| _ = try draw(renderer, font, string, placement.shadowed(shadow));
     var laid = try layout.Layout.init(font, string, placement.alignment);
     while (laid.next()) |glyph| switch (placement.layer) {
         .world => try renderer.draw(makeQuad(font, glyph, placement)),
@@ -77,14 +101,42 @@ pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, p
 /// not — live data, owned by the caller in `allocator`, kept and drawn each frame as a tilemap's are.
 /// Codepoints the font lacks are logged once here, rather than every frame they are drawn.
 pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, world: WorldTransform) ![]Renderer2D.Quad {
-    const font = try set.loadFont(text.font);
-    const placement = text.placeAt(world);
+    return writeQuads(allocator, try set.loadFont(text.font), text, text.placeAt(world));
+}
+
+/// `buildQuads` once the font is loaded: the shadow's quads, then the text's.
+fn writeQuads(allocator: std.mem.Allocator, font: core.Assets.Font, text: Text, placement: Placement) ![]Renderer2D.Quad {
     var quads: std.ArrayList(Renderer2D.Quad) = .empty;
     errdefer quads.deinit(allocator);
-    var laid = try layout.Layout.init(font, text.string.text(), placement.alignment);
-    while (laid.next()) |glyph| try quads.append(allocator, makeQuad(font, glyph, placement));
+    if (placement.shadow) |shadow| _ = try appendQuads(allocator, &quads, font, text.string.text(), placement.shadowed(shadow));
+    const laid = try appendQuads(allocator, &quads, font, text.string.text(), placement);
     if (laid.missing > 0) log.warn("font {f} has no glyph for {d} of the codepoints in \"{s}\"; drawn as '?'", .{ text.font, laid.missing, text.string.text() });
     return quads.toOwnedSlice(allocator);
+}
+
+/// `string`'s glyph quads at `placement`, appended to `quads`; the layout, for its missing count.
+fn appendQuads(allocator: std.mem.Allocator, quads: *std.ArrayList(Renderer2D.Quad), font: core.Assets.Font, string: []const u8, placement: Placement) !layout.Layout {
+    var laid = try layout.Layout.init(font, string, placement.alignment);
+    while (laid.next()) |glyph| try quads.append(allocator, makeQuad(font, glyph, placement));
+    return laid;
+}
+
+test "a shadow is the text's quads again, first, moved by its offset in ems and in its colour" {
+    const font = layout.testing.font();
+    const shadow: Shadow = .{ .offset = .{ .x = 0.5, .y = -0.25 }, .color = .{ .r = 0, .g = 0, .b = 0, .a = 0.5 } };
+    const text: Text = .{ .font = .fromInt(0x00000000_0000_4000_8000_000000000001), .string = try .fromText("AV"), .size = 2, .shadow = shadow };
+    // Turned a quarter anticlockwise: the offset, (1, -0.5) at size 2 in the text's frame, is (0.5, 1).
+    const world: WorldTransform = .{ .position = .{ .x = 10, .y = 20, .z = 0.3 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } };
+    const quads = try writeQuads(std.testing.allocator, font, text, text.placeAt(world));
+    defer std.testing.allocator.free(quads);
+    try std.testing.expectEqual(@as(usize, 4), quads.len);
+    for (quads[0..2], quads[2..4]) |behind, glyph| {
+        try std.testing.expectApproxEqAbs(glyph.transform.translation.x + 0.5, behind.transform.translation.x, 1e-5);
+        try std.testing.expectApproxEqAbs(glyph.transform.translation.y + 1, behind.transform.translation.y, 1e-5);
+        try std.testing.expectEqual(glyph.transform.translation.z, behind.transform.translation.z);
+        try std.testing.expectEqual(shadow.color, behind.tint);
+        try std.testing.expectEqual(math.Color.white, glyph.tint);
+    }
 }
 
 /// The rectangle `string` covers at `placement`, every glyph's quad inside it, as the transform of a

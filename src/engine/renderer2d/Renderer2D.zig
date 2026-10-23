@@ -34,7 +34,7 @@ const Orthographic = @import("../camera/Orthographic.zig");
 const Environment = @import("light/Environment.zig");
 const LightPass = @import("LightPass.zig");
 const BloomPass = @import("BloomPass.zig");
-const screen_space = @import("screen.zig");
+const screen_space = @import("screen/screen.zig");
 
 const Renderer2D = @This();
 

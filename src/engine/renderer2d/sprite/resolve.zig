@@ -14,9 +14,10 @@ const Playback = @import("Playback.zig");
 
 const log = std.log.scoped(.engine);
 
-/// A sprite found in its atlas: the loaded atlas, and the sprite's rects in it.
+/// A sprite found in its atlas: the loaded atlas, the sprite's frame index in it, and its rects.
 pub const LoadedSprite = struct {
     atlas: core.Assets.Atlas,
+    index: u32,
     sprite: core.Assets.Atlas.Sprite,
 };
 
@@ -30,7 +31,7 @@ pub fn lookup(set: *AssetSet, ref: SpriteRef) !LoadedSprite {
         log.err("atlas {f} has no sprite named '{s}'", .{ ref.atlas, ref.name.text() });
         return error.UnknownAtlasSprite;
     };
-    return .{ .atlas = atlas, .sprite = atlas.sprite(index) orelse return error.UnknownAtlasSprite };
+    return .{ .atlas = atlas, .index = index, .sprite = atlas.sprite(index) orelse return error.UnknownAtlasSprite };
 }
 
 /// The quad that draws `ref`'s sprite at `placement`, its atlas loaded into `set` if it was not:

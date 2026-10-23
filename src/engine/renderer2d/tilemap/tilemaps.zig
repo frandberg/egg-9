@@ -12,6 +12,8 @@
 
 /// The component: which map an entity draws.
 pub const Tilemap = @import("Tilemap.zig");
+/// Tilemaps kept and drawn, each reached by a handle. See `TilemapSet.zig`.
+pub const TilemapSet = @import("TilemapSet.zig");
 
 const quads = @import("quads.zig");
 pub const backdrop_sort_order = quads.backdrop_sort_order;
@@ -20,4 +22,5 @@ pub const buildQuads = quads.buildQuads;
 test {
     _ = @import("Tilemap.zig");
     _ = @import("quads.zig");
+    _ = @import("TilemapSet.zig");
 }

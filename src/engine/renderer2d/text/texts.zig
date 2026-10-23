@@ -11,6 +11,8 @@
 
 /// The standard text component: what an entity writes, in which font, how large.
 pub const Text = @import("Text.zig");
+/// Texts kept and drawn, each reached by a handle. See `TextSet.zig`.
+pub const TextSet = @import("TextSet.zig");
 
 const layout = @import("layout.zig");
 pub const Alignment = layout.Alignment;
@@ -28,4 +30,5 @@ test {
     _ = @import("Text.zig");
     _ = @import("layout.zig");
     _ = @import("quads.zig");
+    _ = @import("TextSet.zig");
 }

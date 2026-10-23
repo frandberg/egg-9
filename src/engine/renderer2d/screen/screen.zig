@@ -1,0 +1,124 @@
+//! The screen layer's space (`Renderer2D.drawScreen`): pixels of the output, from its bottom-left
+//! corner, y up — the world's orientation, so a sprite or a text is placed the same way in either.
+//! The camera that draws in it, and placing against the output's corners and edges, so a HUD keeps to
+//! them as the output resizes.
+//!
+//! An entity is put on the screen layer by a `ScreenAnchor`: its transform is then in points from
+//! its anchor, scaled by the display's content scale (`place`), so a HUD reads the same size on a
+//! dense display and keeps to its corner however the output is sized.
+
+const std = @import("std");
+const math = @import("math");
+const Orthographic = @import("../../camera/Orthographic.zig");
+const WorldTransform = @import("../../entities/entities.zig").WorldTransform;
+
+/// The component that puts an entity, and everything under it, on the screen layer. See
+/// `ScreenAnchor.zig`.
+pub const ScreenAnchor = @import("ScreenAnchor.zig");
+
+/// The output a frame's screen layer is drawn on: its size in pixels and the display's content scale
+/// — 2 on a display with two pixels to a point (`WindowSystem.Canvas.contentScale`).
+pub const View = struct {
+    size: math.Size2Du,
+    content_scale: f32 = 1,
+};
+
+/// Where something is drawn: in the world, through the camera, or on the screen layer from an anchor.
+pub const Space = union(enum) {
+    world,
+    screen: Anchor,
+
+    /// Where a placement in this space is drawn on `view`: a world placement as it is; a screen one
+    /// through `place`.
+    pub fn place(self: Space, placement: WorldTransform, view: View) WorldTransform {
+        return switch (self) {
+            .world => placement,
+            .screen => |anchor| screen.place(placement, anchor, view),
+        };
+    }
+};
+
+const screen = @This();
+
+/// A point of the output a HUD element is placed from.
+pub const Anchor = enum {
+    bottom_left,
+    bottom,
+    bottom_right,
+    left,
+    center,
+    right,
+    top_left,
+    top,
+    top_right,
+};
+
+/// Where `offset` from `anchor` is, in the screen layer's pixels, for an output of `size`. The offset
+/// is y up, as the layer is: a counter 16 pixels in from the top-left is `.{ .x = 16, .y = -16 }` from
+/// `.top_left`.
+pub fn locate(size: math.Size2Du, anchor: Anchor, offset: math.Vec2f) math.Vec2f {
+    const width: f32 = @floatFromInt(size.width);
+    const height: f32 = @floatFromInt(size.height);
+    const x: f32 = switch (anchor) {
+        .bottom_left, .left, .top_left => 0,
+        .bottom, .center, .top => width / 2,
+        .bottom_right, .right, .top_right => width,
+    };
+    const y: f32 = switch (anchor) {
+        .bottom_left, .bottom, .bottom_right => 0,
+        .left, .center, .right => height / 2,
+        .top_left, .top, .top_right => height,
+    };
+    return .{ .x = x + offset.x, .y = y + offset.y };
+}
+
+/// The screen layer's view of an output of `size`: one unit a pixel, centred on its middle, so its
+/// bottom-left corner is the origin and y is up.
+pub fn makeCamera(size: math.Size2Du) Orthographic {
+    const centre = locate(size, .center, .{ .x = 0, .y = 0 });
+    var view = Orthographic.init(.{ .projection = .{ .fixed_scale = 1 } });
+    view.setTransform(.{ .translation = .{ .x = centre.x, .y = centre.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    return view;
+}
+
+/// Where a placement in points from `anchor` is in `view`'s pixels: its position scaled by the content
+/// scale and offset from the anchor, y up; its scale multiplied by the content scale, so a text's size
+/// and a sprite's art are points too; its turn and depth as they are.
+pub fn place(placement: WorldTransform, anchor: Anchor, view: View) WorldTransform {
+    const scale = view.content_scale;
+    const at = locate(view.size, anchor, .{ .x = placement.position.x * scale, .y = placement.position.y * scale });
+    return .{
+        .position = .{ .x = at.x, .y = at.y, .z = placement.position.z },
+        .rotation = placement.rotation,
+        .scale = .{ .x = placement.scale.x * scale, .y = placement.scale.y * scale },
+    };
+}
+
+test "a placement in points is put in pixels from its anchor, scaled by the content scale" {
+    const view: View = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 };
+    const placement: WorldTransform = .{ .position = .{ .x = 16, .y = -10, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = 1, .y = -1 } };
+    // 16 points right and 10 down from the top-left corner: 32 pixels in, 20 down from 600.
+    const top_left = place(placement, .top_left, view);
+    try std.testing.expectEqual(math.Vec3f{ .x = 32, .y = 580, .z = 0.5 }, top_left.position);
+    try std.testing.expectEqual(@as(f32, 0.25), top_left.rotation);
+    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = -2 }, top_left.scale);
+    // From the bottom-right, the same offset lands 32 pixels right of its corner and 20 below it.
+    try std.testing.expectEqual(math.Vec3f{ .x = 832, .y = -20, .z = 0.5 }, place(placement, .bottom_right, view).position);
+    try std.testing.expectEqual(math.Vec3f{ .x = 432, .y = 280, .z = 0.5 }, place(placement, .center, view).position);
+    // A world placement is drawn where it is.
+    try std.testing.expectEqual(placement, (Space{ .world = {} }).place(placement, view));
+}
+
+test "each anchor is its corner, edge or centre of the output, the offset y up from it" {
+    const size: math.Size2Du = .{ .width = 800, .height = 600 };
+    try std.testing.expectEqual(math.Vec2f{ .x = 16, .y = 584 }, locate(size, .top_left, .{ .x = 16, .y = -16 }));
+    try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, locate(size, .bottom_left, .{ .x = 0, .y = 0 }));
+    try std.testing.expectEqual(math.Vec2f{ .x = 400, .y = 300 }, locate(size, .center, .{ .x = 0, .y = 0 }));
+    try std.testing.expectEqual(math.Vec2f{ .x = 790, .y = 10 }, locate(size, .bottom_right, .{ .x = -10, .y = 10 }));
+    try std.testing.expectEqual(math.Vec2f{ .x = 400, .y = 600 }, locate(size, .top, .{ .x = 0, .y = 0 }));
+    try std.testing.expectEqual(math.Vec2f{ .x = 800, .y = 300 }, locate(size, .right, .{ .x = 0, .y = 0 }));
+}
+
+test {
+    _ = @import("ScreenAnchor.zig");
+}

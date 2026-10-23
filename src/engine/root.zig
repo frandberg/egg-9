@@ -94,7 +94,7 @@ pub const renderer2d = struct {
     pub const background = @import("renderer2d/background.zig");
     /// The screen layer's space — pixels of the output, from its bottom-left — and placing against
     /// its corners and edges.
-    pub const screen = @import("renderer2d/screen.zig");
+    pub const screen = @import("renderer2d/screen/screen.zig");
     /// Light: the `Light` component and the `Environment` (ambient, exposure, tonemap, bloom).
     pub const light = @import("renderer2d/light/lights.zig");
 };
@@ -125,7 +125,7 @@ test {
     _ = @import("renderer2d/record_buffer.zig");
     _ = @import("renderer2d/SceneImages.zig");
     _ = @import("renderer2d/Lines.zig");
-    _ = @import("renderer2d/screen.zig");
+    _ = @import("renderer2d/screen/screen.zig");
     _ = @import("renderer2d/background.zig");
     _ = @import("renderer2d/light/lights.zig");
     _ = @import("renderer2d/sprite/sprites.zig");

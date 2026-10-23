@@ -20,6 +20,10 @@ color: math.Color = .white,
 alignment: layout.Alignment = .left,
 /// Out of the light: written at its own colour in a lit scene (`Renderer2D.Quad.unlit`).
 unlit: bool = false,
+/// A copy written behind it, offset, in its own colour: what keeps a HUD readable over anything.
+shadow: ?Shadow = null,
+
+pub const Shadow = @import("quads.zig").Shadow;
 
 /// Where `text.draw` and `text.buildQuads` should write this text for an entity placed at `world`.
 pub fn placeAt(self: @This(), world: WorldTransform) Placement {
@@ -29,5 +33,6 @@ pub fn placeAt(self: @This(), world: WorldTransform) Placement {
         .color = self.color,
         .alignment = self.alignment,
         .unlit = self.unlit,
+        .shadow = self.shadow,
     };
 }
