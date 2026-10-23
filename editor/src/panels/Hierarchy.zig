@@ -133,10 +133,8 @@ fn drawRow(self: *Hierarchy, frame: *Frame, uuid: EntityUuid) !void {
     const children = try sortedChildren(allocator, document, uuid);
     defer allocator.free(children);
     const selected = document.selection.contains(uuid);
-    // An instance's entity has no tag of its own: it is named by its prefab entity. A prefab's root has
-    // none either: it is the prefab.
     const made = instances.isInstanceEntity(&document.scene, &document.resolution, uuid);
-    const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else if (made) document.findInstanceEntityName(uuid) orelse "(an entity of its prefab)" else if (document.kind == .prefab) document.findName() else "(untagged)";
+    const tag = document.findLabel(uuid) orelse if (made) "(an entity of its prefab)" else "(untagged)";
 
     // The uuid's bytes are the row's id: its tag may change under a rename, and two rows' tags may
     // read alike while one is being retagged.

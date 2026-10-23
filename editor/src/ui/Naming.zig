@@ -15,7 +15,7 @@ const Naming = @This();
 purpose: ?Purpose = null,
 text: [64:0]u8 = @splat(0),
 
-pub const Purpose = enum { new_scene, new_prefab, prefab };
+pub const Purpose = enum { new_scene, new_prefab, save_as_prefab };
 
 const title = "Name##naming";
 
@@ -33,12 +33,12 @@ pub fn show(self: *Naming, app: *Application) !void {
     ig.text("%s", @as([*:0]const u8, switch (purpose) {
         .new_scene => icons.scene ++ "  A new scene, registered and opened",
         .new_prefab => icons.prefab ++ "  A new prefab, registered and opened to edit",
-        .prefab => icons.prefab ++ "  The selected entity and what is under it as a prefab, registered, the entity its instance",
+        .save_as_prefab => icons.prefab ++ "  The selected entity and what is under it as a prefab, registered, the entity its instance",
     }));
     // What is under it stops being the scene's own: code naming those entities by the scene's names
     // will not build until it names them through the prefab.
-    if (purpose == .prefab) if (app.document.selection.primary) |primary| {
-        const under = app.document.hierarchy.descendants(primary).len;
+    if (purpose == .save_as_prefab) if (app.document.selection.primary) |primary| {
+        const under = app.document.countEntitiesUnder(primary);
         if (under > 0) ig.textColored(theme.log_warning, "%d entities under it become the prefab's: code naming them by the scene's names will name them through the prefab.", @as(c_int, @intCast(under)));
     };
     if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
@@ -56,6 +56,6 @@ pub fn show(self: *Naming, app: *Application) !void {
     switch (purpose) {
         .new_scene => try app.createScene(name),
         .new_prefab => try app.createPrefab(name),
-        .prefab => try app.saveAsPrefab(name),
+        .save_as_prefab => try app.saveAsPrefab(name),
     }
 }

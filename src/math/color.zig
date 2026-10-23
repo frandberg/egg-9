@@ -29,6 +29,17 @@ pub const Color = extern struct {
         };
     }
 
+    /// This colour's channels encoded as sRGB (`linearToSrgb`, each clamped to `[0, 1]`), alpha as it
+    /// is: the numbers a colour picker or an 8-bit image shows for it.
+    pub fn encodeSrgb(self: Color) Color {
+        return .{ .r = linearToSrgb(self.r), .g = linearToSrgb(self.g), .b = linearToSrgb(self.b), .a = self.a };
+    }
+
+    /// The linear colour whose sRGB encoding is `encoded`: `encodeSrgb`'s inverse within `[0, 1]`.
+    pub fn decodeSrgb(encoded: Color) Color {
+        return .{ .r = srgbToLinear(encoded.r), .g = srgbToLinear(encoded.g), .b = srgbToLinear(encoded.b), .a = encoded.a };
+    }
+
     /// The four channels in order, as a clear value or a shader constant wants them.
     pub fn toArray(self: Color) [4]f32 {
         return .{ self.r, self.g, self.b, self.a };
@@ -57,6 +68,19 @@ test "the sRGB curve: mid-grey is 0.214 of the light, half the light encodes as 
     try std.testing.expectEqual(@as(f32, 0), srgbToLinear(0));
     try std.testing.expectApproxEqAbs(@as(f32, 1), linearToSrgb(1), 1e-6);
     for ([_]f32{ 0.0, 0.02, 0.2, 0.5, 0.9, 1.0 }) |x| try std.testing.expectApproxEqAbs(x, linearToSrgb(srgbToLinear(x)), 1e-5);
+}
+
+test "a colour encoded as sRGB has each colour channel encoded and alpha untouched, and decodes back" {
+    const half: Color = .{ .r = 0.5, .g = 0.2140, .b = 0, .a = 0.5 };
+    const shown = half.encodeSrgb();
+    try std.testing.expectEqual(@as(f32, 188), @round(shown.r * 255));
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), shown.g, 0.0001);
+    try std.testing.expectEqual(@as(f32, 0), shown.b);
+    try std.testing.expectEqual(@as(f32, 0.5), shown.a);
+    const back = Color.decodeSrgb(shown);
+    try std.testing.expectApproxEqAbs(half.r, back.r, 1e-5);
+    try std.testing.expectApproxEqAbs(half.g, back.g, 1e-5);
+    try std.testing.expectEqual(half.a, back.a);
 }
 
 test "an 8-bit sRGB colour is its channels decoded, alpha as it is" {

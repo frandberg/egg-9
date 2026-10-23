@@ -438,22 +438,16 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   component" offers neither `prefab` — an instance is made by placing — nor what the prefab gives,
   which is "Override". The `prefab` field is a registry picker.
 - **An override is applied to its prefab** ("Apply to <prefab>", beside "Revert to prefab", with one
-  entity selected; `Document.applyToPrefab`): the component written into the prefab's source file,
-  which keeps its uuids and every other component, and the instance's override dropped, now equal to
-  what it inherits — so every instance without an override of its own follows, at once and in play,
-  since prefabs are served from source. What is written is checked by the rules a prefab's load
-  applies (`engine.scene.parsePrefab`). **The file is not the history's**: an undo brings the override
-  back and the prefab keeps what was applied, as for Save as prefab below.
-- **A selection is saved as a prefab** (Edit → Save as prefab, or the Hierarchy's menu): one entity, not
-  already an instance — that would be a variant — named in a dialog (`ui/Naming.zig`). It and
-  everything under it become `prefabs/<name>.json` (`Document.makePrefabFile`): its components but its
-  tag, parent and transform the root, what is under it the prefab's entities under fresh uuids, their tags their
-  names, an instance among them a nested instance with its override entries. The file is registered
-  (`assets/registering.zig`) and the entity made its first instance in their place
-  (`Document.replaceWithInstance`), so it looks the same and now follows the prefab; one undo step for
-  the scene, though the file and its registry entry stay. The dialog says how many entities become
-  the prefab's: code naming them by the scene's names names them through the prefab from then on. A name
-  whose file is there is refused, never overwritten.
+  entity selected; `Document.applyToPrefab`), so every instance without an override of its own
+  follows at once and in play, prefabs being served from source. What is written is checked by the
+  rules a prefab's load applies (`engine.scene.parsePrefab`). **The file is not the history's**, which
+  diffs the scene alone: an undo is the scene's, as for Save as prefab below.
+- **A selection is saved as a prefab** (Edit → Save as prefab, or the Hierarchy's menu;
+  `Application.saveAsPrefab`): one entity, not already an instance — that would be a variant — and
+  everything under it, named in a dialog (`ui/Naming.zig`), so it looks the same and now follows the
+  prefab. The dialog says how many entities become the prefab's (`Document.countEntitiesUnder`, as the
+  save counts them): code naming them by the scene's names names them through the prefab from then
+  on. The scene's change is one undo step; the file and its registry entry stay.
 - **File → New prefab makes one from nothing** (also the Assets panel's right-click): named in the
   dialog, `prefabs/<name>.json` written holding a root alone, registered, and opened to edit as Edit
   prefab opens one (`Application.createPrefab`) — its root takes components in the Inspector, New
@@ -625,16 +619,12 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
 - **A move snaps to the grid, not by the step** (`gizmo.snap`). ImGuizmo's own snapping counts steps
   from where the drag began, so an entity at 0.3 moves to 0.8 and 1.3 — never onto a line the grid
   draws. A move is handed to ImGuizmo unsnapped and its answer put on the grid, on the axes it moved:
-  a drag along X leaves Y where it was, on a line or not. Turns and stretches use ImGuizmo's
-  snapping, which counts degrees and factors from the start, which is what a step of those means.
+  a drag along X leaves Y where it was, on a line or not. Turns snap to 15° and stretches to 0.25
+  through ImGuizmo's snapping, which counts those from the start, which is what a step of either
+  means. Holding Ctrl or Cmd during a drag inverts Snap.
 - **The grid is drawn at the snapping step, and thinned by doubling** as the view zooms out
   (`grid.findLineGap`: lines at least ten points apart), so every line shown is one a move can land
   on. The lines through the origin are in the axis colours. G toggles it.
-- **Snapping puts a move on the grid, not a step from where it started.** ImGuizmo's own snapping counts
-  steps from the drag's start, so an entity at 0.3 would go to 0.8 — never onto a line the grid shows.
-  Moves are handed to it unsnapped and snapped here, on the axes they moved: a drag along X leaves Y
-  alone. Turns snap to 15° and stretches to 0.25 through ImGuizmo, which counts those from the start, as
-  a step of either means. Holding Ctrl or Cmd during a drag inverts the toggle.
 
 ### The tile brush (`document/TileEdits.zig`, `scene_view/Brush.zig`)
 

@@ -361,79 +361,52 @@ pub fn paths(self: *const Application) Project.Paths {
     return self.project.open.?.paths;
 }
 
-/// A new, empty scene named `name`: written beside the registry's others (`scenes/<name>.json`),
-/// registered under that name, and opened — asking first over unsaved edits. A file already there is
-/// refused, never overwritten.
+/// A new, empty scene named `name`, registered and opened — asking first over unsaved edits
+/// (`registering.createFile`).
 pub fn createScene(self: *Application, name: []const u8) !void {
-    var stem_buffer: [64]u8 = undefined;
-    const stem = registering.makeFileStem(&stem_buffer, name);
-    if (stem.len == 0) return self.status.set("a scene needs a name", .{});
-    var path_buffer: [96]u8 = undefined;
-    const source = try std.fmt.bufPrint(&path_buffer, "scenes/{s}.json", .{stem});
     var empty: engine.scene.Scene = .init(self.ctx.allocator);
     defer empty.deinit();
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, &self.registry_index, source, &empty) catch |err| switch (err) {
-        error.PathAlreadyExists => return self.status.set("{s} is already there; open it instead", .{source}),
-        else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
-    };
-    _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, stem, source, .{ .scene = .{} }) orelse return;
+    var source_buffer: [96]u8 = undefined;
+    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .scene, name, &empty) orelse return;
     self.reloadRegistry();
-    const path = try self.registry_index.sourcePath(self.ctx.allocator, source);
+    const path = try self.registry_index.sourcePath(self.ctx.allocator, made.source);
     defer self.ctx.allocator.free(path);
     try self.openScene(path, false);
 }
 
-/// A new prefab named `name`: `prefabs/<name>.json` holding a root alone, registered under that name
-/// and opened to edit over the scene, as Edit prefab opens one — the root takes components in the
-/// Inspector, and New entity puts entities under it. A file already there is refused.
+/// A new prefab named `name`, holding a root alone, registered (`registering.createFile`) and opened
+/// to edit over the scene, as Edit prefab opens one.
 pub fn createPrefab(self: *Application, name: []const u8) !void {
-    var stem_buffer: [64]u8 = undefined;
-    const stem = registering.makeFileStem(&stem_buffer, name);
-    if (stem.len == 0) return self.status.set("a prefab needs a name", .{});
-    var path_buffer: [96]u8 = undefined;
-    const source = try std.fmt.bufPrint(&path_buffer, "prefabs/{s}.json", .{stem});
     var file: engine.scene.Scene = .init(self.ctx.allocator);
     defer file.deinit();
     _ = try file.create(self.document.prng.random(), .{});
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, &self.registry_index, source, &file) catch |err| switch (err) {
-        error.PathAlreadyExists => return self.status.set("{s} is already there; pick another name", .{source}),
-        else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
-    };
-    const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, stem, source, .{ .prefab = .{} }) orelse return;
+    var source_buffer: [96]u8 = undefined;
+    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .prefab, name, &file) orelse return;
     self.reloadRegistry();
-    self.openPrefab(handle.prefab, false);
+    self.openPrefab(made.handle.prefab, false);
 }
 
-/// The selected entity and everything under it as a prefab named `name` (`prefabs/<name>.json`,
-/// `Document.makePrefabFile`), registered, and the entity made its first instance in their place
-/// (`Document.replaceWithInstance`), so it looks the same and now follows the prefab. One undo step for
-/// the scene; the file and its registry entry stay. An entity that is itself an instance would make a
-/// variant, which is not built (the command is off for one).
+/// The selected entity and everything under it as a prefab named `name` (`Document.makePrefabFile`),
+/// registered (`registering.createFile`), and the entity made its first instance in their place
+/// (`Document.replaceWithInstance`). An entity that is itself an instance would make a variant, which
+/// is not built (the command is off for one).
 pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     const document = &self.document;
     const uuid = document.selection.primary orelse return;
     const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "the entity";
-    var made = try document.makePrefabFile(uuid);
-    defer made.file.deinit();
-    const root = engine.scene.checkPrefab(self.ctx.allocator, &made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
-    if (made.under == 0 and engine.entities.eql(engine.scene.Scene.Entity, made.file.entity(root).?, .{})) {
-        return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{});
-    }
-    var stem_buffer: [64]u8 = undefined;
-    const stem = registering.makeFileStem(&stem_buffer, name);
-    if (stem.len == 0) return self.status.set("a prefab needs a name", .{});
-    var path_buffer: [96]u8 = undefined;
-    const source = try std.fmt.bufPrint(&path_buffer, "prefabs/{s}.json", .{stem});
-    registering.writeNewScene(self.ctx.allocator, self.ctx.io, &self.registry_index, source, &made.file) catch |err| switch (err) {
-        error.PathAlreadyExists => return self.status.set("{s} is already there; pick another name", .{source}),
-        else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
+    var made = document.makePrefabFile(uuid) catch |err| switch (err) {
+        error.EmptyPrefab => return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{}),
+        else => return err,
     };
-    const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, stem, source, .{ .prefab = .{} }) orelse return;
+    defer made.file.deinit();
+    _ = engine.scene.checkPrefab(self.ctx.allocator, &made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
+    var source_buffer: [96]u8 = undefined;
+    const created = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .prefab, name, &made.file) orelse return;
     self.reloadRegistry();
-    try document.replaceWithInstance(uuid, handle.prefab);
+    try document.replaceWithInstance(uuid, created.handle.prefab);
     if (made.under > 0) {
-        self.status.set("saved {s} and {d} entities under it as the prefab {s}: code naming them now names them through the prefab", .{ tag, made.under, stem });
-    } else self.status.set("saved {s} as the prefab {s}", .{ tag, stem });
+        self.status.set("saved {s} and {d} entities under it as the prefab {s}: code naming them now names them through the prefab", .{ tag, made.under, created.stem });
+    } else self.status.set("saved {s} as the prefab {s}", .{ tag, created.stem });
 }
 
 /// Read the registry again, in place — everything that holds the index holds a pointer to this field —

@@ -153,7 +153,7 @@ pub fn spec(id: Id) Spec {
         .command_palette => .{ .label = "Command palette", .icon = icons.palette, .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
         .new_scene => .{ .label = "New scene", .icon = icons.scene, .edits = true, .scene_only = true, .tooltip = "Make a scene file, register it and open it" },
         .new_prefab => .{ .label = "New prefab", .icon = icons.prefab, .edits = true, .tooltip = "Make a prefab file of a root alone, register it and edit it" },
-        .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .scene_only = true, .tooltip = "Make the selected entity's components a prefab, registered, the entity its first instance" },
+        .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .scene_only = true, .tooltip = "Make the selected entity and what is under it a prefab, registered, the entity its first instance" },
         .back_to_scene => .{ .label = "Back to the scene", .icon = icons.back, .tooltip = "Leave the prefab for the scene it was opened over" },
         .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
         .imgui_demo => .{ .label = "ImGui demo" },
@@ -377,7 +377,7 @@ fn run(app: *Application, id: Id) !void {
         .new_prefab => app.naming.begin(.new_prefab, ""),
         .save_as_prefab => {
             const tag = document.scene.get(document.selection.primary.?, .tag);
-            app.naming.begin(.prefab, if (tag) |t| t.text() else "");
+            app.naming.begin(.save_as_prefab, if (tag) |t| t.text() else "");
         },
         .back_to_scene => app.leavePrefab(false),
         .reset_layout => app.reset_layout = true,

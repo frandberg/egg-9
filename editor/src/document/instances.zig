@@ -1,9 +1,6 @@
-//! Prefab instances as the editor shows and edits them. The scene being edited keeps each instance as
-//! authored — its prefab, its place and its overrides — and the overrides of its entities as override
-//! entries (`engine.scene.OverrideEntry`), which is what is saved, diffed for undo and copied. What is
-//! drawn, picked and outlined is `Document.resolved`: every instance made whole by the engine's own
-//! resolution (`engine.scene.resolveInstances`), with the entities its prefab's entities make under it,
-//! so the editor shows what the game will load.
+//! Prefab instances as the editor edits them: authored in `Document.scene` — an instance and the
+//! override entries of its entities (`engine.scene.OverrideEntry`) — and drawn from `Document.resolved`
+//! (`editor/CLAUDE.md`, Prefab instances).
 //!
 //! **Every entity a prefab gave values to is edited alike** — an instance or an entity under one: what
 //! its prefabs give it is its `Origin`'s `inherited`, and its own components are on its **own** authored
@@ -230,6 +227,24 @@ test "an entity under an instance is overridden through an entry made for it, re
     try std.testing.expect(!fixture.authored.contains(entry));
     try fixture.resolve();
     try std.testing.expectEqual(@as(f32, 1), fixture.resolved.get(light, .light).?.intensity);
+}
+
+test "an instance's entity's own component removed takes its entry with it once the entry overrides nothing" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var prng: std.Random.DefaultPrng = .init(1);
+    const light = engine.scene.deriveInstanceEntity(testUuid(1), OnePrefab.light);
+    try override(&fixture.authored, &fixture.resolution, prng.random(), &.{light}, .light);
+    const entry = findOwn(&fixture.authored, &fixture.resolution, light).?;
+    // A component of its own beside the override: the prefab gives it no shape.
+    try fixture.authored.set(entry, .shape, .{});
+    removeOwn(&fixture.authored, &fixture.resolution, light, .light);
+    // Still holding the shape: kept.
+    try std.testing.expect(fixture.authored.contains(entry));
+    removeOwn(&fixture.authored, &fixture.resolution, light, .shape);
+    try std.testing.expect(!fixture.authored.contains(entry));
+    try std.testing.expectEqual(@as(?EntityUuid, null), fixture.resolution.origins.get(light).?.entry);
 }
 
 test "where an instance's entity hangs is never overridden, though its prefab gives it a parent" {

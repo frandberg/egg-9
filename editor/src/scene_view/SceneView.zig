@@ -209,7 +209,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     // so it is left alone here — the primary included, whose drag then carries the ancestor.
     for (document.selection.uuids()) |uuid| {
         if (document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
-        const own = (document.findOwnTransform(uuid) catch continue) orelse continue;
+        const own = (document.ensureOwnTransform(uuid) catch continue) orelse continue;
         const before = document.hierarchy.world(uuid);
         const after = if (uuid.eql(primary)) world_after else gizmo.carry(operation, world_before, world_after, before);
         const parent = if (document.hierarchy.parent(uuid)) |above| document.hierarchy.world(above) else null;
@@ -341,7 +341,8 @@ fn drawLightOverlay(self: *SceneView, draw_list: *ig.DrawList, document: *const 
     var points: [max_outline_points]math.Vec2f = undefined;
     self.outline(draw_list, math.outlineCircle(light.position, light.radius, &points), if (selected) theme.selection else theme.light, if (selected) outlineWidth(document, uuid) else 1);
     const centre = self.toScreen(light.position);
-    const fill = ig.colorConvertFloat4ToU32(.{ .x = math.linearToSrgb(light.color.r), .y = math.linearToSrgb(light.color.g), .z = math.linearToSrgb(light.color.b), .w = 1 });
+    const shown = light.color.encodeSrgb();
+    const fill = ig.colorConvertFloat4ToU32(.{ .x = shown.r, .y = shown.g, .z = shown.b, .w = 1 });
     draw_list.addCircleFilled(centre, light_handle_pixels / 2, fill, 0);
     draw_list.addCircleEx(centre, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5);
 }

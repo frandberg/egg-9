@@ -46,15 +46,15 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     };
     if (!document.scene.contains(primary) and !document.resolved.contains(primary)) return null;
     const made = instances.isInstanceEntity(&document.scene, &document.resolution, primary);
-    // Which entity: its tag, the name everything else calls it by, with its uuid on hover — an
-    // instance's entity its prefab entity's name; in a prefab, the root is the prefab.
+    // Which entity, with its uuid on hover.
     var text: [96]u8 = undefined;
+    const is_root = if (document.findPrefabRoot()) |root| root.eql(primary) else false;
     const named: [:0]const u8 = if (made)
-        std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  {s}", .{document.findInstanceEntityName(primary) orelse "(an entity of its prefab)"}, 0) catch "?"
-    else if (document.kind == .prefab and !document.scene.has(primary, .parent))
+        std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  {s}", .{document.findLabel(primary) orelse "(an entity of its prefab)"}, 0) catch "?"
+    else if (is_root)
         std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  Prefab {s}", .{document.findName()}, 0) catch "?"
     else
-        std.fmt.bufPrintSentinel(&text, icons.entity ++ "  {s}", .{if (document.scene.get(primary, .tag)) |t| t.text() else "(untagged)"}, 0) catch "?";
+        std.fmt.bufPrintSentinel(&text, icons.entity ++ "  {s}", .{document.findLabel(primary) orelse "(untagged)"}, 0) catch "?";
     ig.text("%s", named.ptr);
     var uuid_text: [40]u8 = undefined;
     ig.setItemTooltip("%s", (std.fmt.bufPrintSentinel(&uuid_text, "{f}", .{primary}, 0) catch unreachable).ptr);
@@ -91,9 +91,9 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         // The parent is the picker above: setting it keeps the entity where it is, which editing the
         // uuid would not.
         // Nor what makes an override entry one: which entity it overrides is not a value to edit.
-        if (component != .parent and component != .override_entry and selectionHas(document, component) == .all) {
+        if (component != .parent and component != .override_entry and findSelectionCoverage(document, component) == .all) {
             // Each entity's own components: the entity's, or an instance's entity's override entry's.
-            const value = document.scene.get(ownOf(document, primary).?, component).?;
+            const value = document.scene.get(instances.findOwn(&document.scene, &document.resolution, primary).?, component).?;
             ig.pushID(name);
             defer ig.popID();
             var keep = true;
@@ -112,7 +112,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                 if (inspector.editFields(T, value) and component != .tag) {
                     for (document.selection.uuids()) |uuid| {
                         if (uuid.eql(primary)) continue;
-                        copyChanged(T, &before, value, document.scene.get(ownOf(document, uuid).?, component).?);
+                        copyChanged(T, &before, value, document.scene.get(instances.findOwn(&document.scene, &document.resolution, uuid).?, component).?);
                     }
                 }
                 if (component == .tag) warnOfTag(document, primary, value.text());
@@ -199,7 +199,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
             // placing a prefab; nor `parent`, which is the picker's; nor a tag or a transform, which
             // every entity has.
-            if (component != .prefab and component != .parent and component != .tag and component != .transform and component != .override_entry and selectionHas(document, component) != .all and !isAllFromPrefab(document, component) and
+            if (component != .prefab and component != .parent and component != .tag and component != .transform and component != .override_entry and findSelectionCoverage(document, component) != .all and !isAllFromPrefab(document, component) and
                 (filter.len == 0 or std.ascii.findIgnoreCase(comptime imgui.inspector.title(name), filter) != null) and
                 ig.selectable(comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name)))
             {
@@ -223,7 +223,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         // missing.
         var partial: usize = 0;
         inline for (info.field_names) |name| {
-            if (selectionHas(document, @field(Scene.Component, name)) == .some) partial += 1;
+            if (findSelectionCoverage(document, @field(Scene.Component, name)) == .some) partial += 1;
         }
         if (partial > 0) ig.textDisabled("%d component(s) on only some of the selection are not shown.", @as(c_int, @intCast(partial)));
     }
@@ -302,7 +302,7 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
     var preview_buffer: [engine.entities.Tag.capacity:0]u8 = undefined;
     const current = document.scene.get(primary, .parent);
     const preview: [:0]const u8 = if (current) |above|
-        (if (document.scene.contains(above.*)) imgui.c_string.terminate(&preview_buffer, findLabel(document, above.*)) else "(an entity the scene lacks)")
+        (if (document.scene.contains(above.*)) imgui.c_string.terminate(&preview_buffer, document.findLabel(above.*) orelse "(untagged)") else "(an entity the scene lacks)")
     else
         none;
     // Label first, as every field below is, the list filling the rest of the row.
@@ -319,17 +319,10 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
         // Override entries are not entities.
         if (engine.scene.isOverrideEntry(&document.scene, uuid)) continue;
         var label: [64]u8 = undefined;
-        const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ findLabel(document, uuid), uuid }, 0) catch continue;
+        const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ document.findLabel(uuid) orelse "(untagged)", uuid }, 0) catch continue;
         const chosen = if (current) |above| above.eql(uuid) else false;
         if (ig.selectableEx(text, chosen, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), uuid);
     }
-}
-
-/// What the parent picker calls an entity: its tag, or — a prefab's root, which has none — the prefab.
-fn findLabel(document: *Document, uuid: engine.asset.EntityUuid) []const u8 {
-    if (document.scene.get(uuid, .tag)) |tag| return tag.text();
-    if (document.findPrefabRoot()) |root| if (root.eql(uuid)) return document.findName();
-    return "(untagged)";
 }
 
 /// Under a tag another entity has, or an empty one, say so: the scene will not save until it is
@@ -362,14 +355,8 @@ fn findDefiningPrefab(document: *Document) ?engine.asset.PrefabHandle {
     return defining;
 }
 
-/// The authored entity holding `uuid`'s own components: itself, or an instance's entity's override
-/// entry — `null` while it has none.
-fn ownOf(document: *Document, uuid: engine.asset.EntityUuid) ?engine.asset.EntityUuid {
-    return instances.findOwn(&document.scene, &document.resolution, uuid);
-}
-
 fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: Scene.Component) ?*Scene.Type(component) {
-    return document.scene.get(ownOf(document, uuid) orelse return null, component);
+    return document.scene.get(instances.findOwn(&document.scene, &document.resolution, uuid) orelse return null, component);
 }
 
 /// Whether `component` comes from the prefab on every selected entity.
@@ -390,8 +377,11 @@ fn isAllOverride(document: *Document, comptime component: Scene.Component) bool 
     return true;
 }
 
+/// How many selected entities have a component of their own: every one, some, or none.
+const Coverage = enum { all, some, none };
+
 /// Whether every selected entity has `component` of its own, some do, or none.
-fn selectionHas(document: *Document, comptime component: Scene.Component) enum { all, some, none } {
+fn findSelectionCoverage(document: *Document, comptime component: Scene.Component) Coverage {
     var with: usize = 0;
     for (document.selection.uuids()) |uuid| {
         if (findOwnValue(document, uuid, component) != null) with += 1;

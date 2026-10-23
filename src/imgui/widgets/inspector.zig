@@ -472,14 +472,11 @@ fn lighter(colour: ig.Vec4, amount: f32) ig.Vec4 {
     return .{ .x = @min(1, colour.x + amount), .y = @min(1, colour.y + amount), .z = @min(1, colour.z + amount), .w = colour.w };
 }
 
-/// A colour as an ordinary colour and an intensity beside it: the colour in 0..1, picked and shown as
-/// it looks (sRGB), with an alpha bar and a checkerboard behind the half that shows it; the intensity
-/// in stops, each doubling the colour, so a tint or a light can be brighter than white and an emissive
-/// sprite reach the bloom's threshold. What is stored is their product, the linear floats a scene
-/// file holds; alpha is not scaled.
+/// A colour as an sRGB colour in 0..1, with an alpha bar, and an intensity in stops under it; what is
+/// stored is their product, the linear floats a scene file holds (`src/imgui/CLAUDE.md`).
 fn editColor(value: *math.Color) bool {
-    // The intensity being edited is kept while the colour is the one it made: a colour alone splits
-    // with its brightest channel at 1, and a darker pick would otherwise be read back as less intensity.
+    // The intensity being edited is kept while the colour is the one it made, or a darker pick would
+    // be read back as less intensity.
     const storage = ig.getStateStorage().?;
     const kept_stops = ig.getID("##kept_stops");
     const kept_peak = ig.getID("##kept_peak");
@@ -496,8 +493,7 @@ fn editColor(value: *math.Color) bool {
     ig.setNextItemWidth(width);
     const before = stops;
     if (ig.dragFloatEx("##stops", &stops, 0.05, 0, max_stops, "%.2f stops", .{ .clamp_on_input = true })) {
-        const scale = std.math.exp2(stops - before);
-        value.* = .{ .r = value.r * scale, .g = value.g * scale, .b = value.b * scale, .a = value.a };
+        value.* = brighten(value.*, stops - before);
         changed = true;
     }
     ig.setItemTooltip("Intensity: each stop doubles the colour, past white for bloom");
@@ -523,14 +519,18 @@ fn findStops(colour: math.Color) f32 {
 
 /// A linear colour, divided by its intensity, as the sRGB values a colour picker shows.
 fn toDisplay(colour: math.Color, stops: f32) [4]f32 {
-    const scale = std.math.exp2(-stops);
-    return .{ math.linearToSrgb(colour.r * scale), math.linearToSrgb(colour.g * scale), math.linearToSrgb(colour.b * scale), colour.a };
+    return brighten(colour, -stops).encodeSrgb().toArray();
 }
 
 /// A picker's sRGB values, at an intensity, as the linear colour they are: `toDisplay`'s inverse.
 fn fromDisplay(display: [4]f32, stops: f32) math.Color {
+    return brighten(math.Color.decodeSrgb(.{ .r = display[0], .g = display[1], .b = display[2], .a = display[3] }), stops);
+}
+
+/// `colour` `stops` brighter — doubled per stop, halved per negative one — alpha as it is.
+fn brighten(colour: math.Color, stops: f32) math.Color {
     const scale = std.math.exp2(stops);
-    return .{ .r = math.srgbToLinear(display[0]) * scale, .g = math.srgbToLinear(display[1]) * scale, .b = math.srgbToLinear(display[2]) * scale, .a = display[3] };
+    return .{ .r = colour.r * scale, .g = colour.g * scale, .b = colour.b * scale, .a = colour.a };
 }
 
 fn editEnum(comptime T: type, value: *T) bool {

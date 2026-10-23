@@ -1,5 +1,5 @@
-//! What the editor adds to the game's registry: a scene made new, a selection saved as a prefab, a
-//! file imported. Through the registry tool's one write path (`registry_ops`, `src/tools/asset_registry/`)
+//! What the editor adds to the game's registry: a scene or a prefab made new, a selection saved as a
+//! prefab, a file imported. Through the registry tool's one write path (`registry_ops`, `src/tools/asset_registry/`)
 //! — the same calls `zig build asset-reg -- add` makes, so a name is checked, a uuid minted and the file
 //! written exactly as the command line does — never a second writer of `registry.json`.
 //!
@@ -36,6 +36,46 @@ pub fn register(allocator: std.mem.Allocator, io: std.Io, status: *Status, regis
     };
     status.set("registered {s} as {s}", .{ source_path, entry.name });
     return entry.handle();
+}
+
+/// What `createFile` makes: a scene or a prefab, each a scene file under the directory of its kind.
+pub const Kind = enum { scene, prefab };
+
+/// A file of the registry's made new: `file` written as `<kind>s/<stem>.json` beside the registry's
+/// others — `stem` from `name` (`makeFileStem`), its slices in `source_buffer` — and registered under
+/// the stem. `null` with the reason in `status` when no name is left, a file is already there (never
+/// overwritten), or the write or the registration fails.
+pub fn createFile(
+    allocator: std.mem.Allocator,
+    io: std.Io,
+    status: *Status,
+    registry_index: *const RegistryIndex,
+    registry_path: []const u8,
+    source_buffer: []u8,
+    kind: Kind,
+    name: []const u8,
+    file: *const Scene,
+) ?struct { handle: asset.Handle, source: []const u8, stem: []const u8 } {
+    var stem_buffer: [64]u8 = undefined;
+    const stem = makeFileStem(&stem_buffer, name);
+    if (stem.len == 0) {
+        status.set("a {t} needs a name", .{kind});
+        return null;
+    }
+    const source = std.fmt.bufPrint(source_buffer, "{t}s/{s}.json", .{ kind, stem }) catch {
+        status.set("the name {s} is too long", .{stem});
+        return null;
+    };
+    writeNewScene(allocator, io, registry_index, source, file) catch |err| {
+        if (err == error.PathAlreadyExists) status.set("{s} is already there; pick another name", .{source}) else status.set("cannot write {s}: {t}", .{ source, err });
+        return null;
+    };
+    const metadata: asset.MetaData = switch (kind) {
+        .scene => .{ .scene = .{} },
+        .prefab => .{ .prefab = .{} },
+    };
+    const handle = register(allocator, io, status, registry_path, stem, source, metadata) orelse return null;
+    return .{ .handle = handle, .source = source, .stem = source[source.len - ".json".len - stem.len .. source.len - ".json".len] };
 }
 
 /// `scene` written as a scene file at `source_path`, as `registry_index`'s registry names a source — a
