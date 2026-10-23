@@ -130,7 +130,7 @@ pub const Widgets = struct {
     fn editSpriteAnimation(self: *Self, value: *SpriteAnimation) bool {
         self.animation = value;
         defer self.animation = null;
-        const changed = inspector.editOtherFields(SpriteAnimation, value, &.{});
+        const changed = self.walk().editOtherFields(SpriteAnimation, value, &.{});
         const atlas = if (self.sprite_atlas) |handle| self.loadListedAtlas(handle) else null;
         if (atlas) |loaded| if (engine.renderer2d.sprite.Playback.fromComponent(loaded, value.*)) |start| {
             inspector.row("Preview");
@@ -156,7 +156,7 @@ pub const Widgets = struct {
         var changed = pickName("Animation", &value.name, tags[0..count], null);
         ig.endDisabled();
         if (atlas == null) ig.setItemTooltip("Give the entity a sprite: an animation plays its atlas's frame tags");
-        changed = inspector.editOtherFields(SpriteAnimation.State, value, &.{"name"}) or changed;
+        changed = self.walk().editOtherFields(SpriteAnimation.State, value, &.{"name"}) or changed;
         return changed;
     }
 
@@ -172,7 +172,7 @@ pub const Widgets = struct {
             changed = true;
         }
         changed = pickName("To", &value.to, states, null) or changed;
-        changed = inspector.editOtherFields(SpriteAnimation.Transition, value, &.{ "from", "to" }) or changed;
+        changed = self.walk().editOtherFields(SpriteAnimation.Transition, value, &.{ "from", "to" }) or changed;
         return changed;
     }
 
@@ -180,8 +180,14 @@ pub const Widgets = struct {
     fn editAnimationCondition(self: *Self, value: *SpriteAnimation.Condition) bool {
         var names: [SpriteAnimation.max_parameters][]const u8 = undefined;
         var changed = pickName("Parameter", &value.parameter, self.collectNames(.parameters, &names), null);
-        changed = inspector.editOtherFields(SpriteAnimation.Condition, value, &.{"parameter"}) or changed;
+        changed = self.walk().editOtherFields(SpriteAnimation.Condition, value, &.{"parameter"}) or changed;
         return changed;
+    }
+
+    /// The reflected inspector asking these widgets at every level, for a value whose fields hold types
+    /// they draw: an animator's states, transitions and conditions.
+    fn walk(self: *Self) inspector.Inspector(Widgets) {
+        return .{ .overrides = self };
     }
 
     /// The names of the animator's states or parameters, into `buffer`.
