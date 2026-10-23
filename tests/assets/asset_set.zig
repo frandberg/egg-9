@@ -82,8 +82,9 @@ test "a scene loads with a nested prefab's entities under its instance, each fil
     // The lamp, its torch and the torch's flame; the scene's override entry is not an entity.
     try testing.expectEqual(@as(usize, 3), level.count());
     const lamp = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000021");
-    const torch = engine.scene.deriveInstanceEntity(lamp, try asset.EntityUuid.parse("00000000-0000-4000-8000-0000000000e1"));
-    const flame = engine.scene.deriveInstanceEntity(torch, try asset.EntityUuid.parse("00000000-0000-4000-8000-0000000000f1"));
+    // Found as a game finds them, through each instance and the prefab entity, checked.
+    const torch = try engine.scene.findInstanceEntity(&level, lamp, .{ .prefab = fixtures.lamp, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000e1") });
+    const flame = try engine.scene.findInstanceEntity(&level, torch, .{ .prefab = fixtures.torch, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000f1") });
     try testing.expect(level.get(torch, .parent).?.eql(lamp));
     try testing.expect(level.get(torch, .prefab).?.eql(fixtures.torch));
     try testing.expect(level.has(torch, .shape));

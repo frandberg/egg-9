@@ -76,7 +76,7 @@ const Loaded = union(asset.Kind) {
     /// them, and one that wants to parse them again keeps them.
     scene: []const u8,
     tilemap: LoadedTilemap,
-    /// A prefab file as authored — a scene file of definitions — kept as a scene's bytes are.
+    /// A prefab file as authored — a scene file of its entities — kept as a scene's bytes are.
     prefab: []const u8,
     font: LoadedFont,
 };
@@ -571,7 +571,7 @@ pub fn Manager(comptime config: Config) type {
             return loaded.scene;
         }
 
-        /// Reads a prefab file's bytes — a scene file of definitions. Counted, like `loadScene`, and works
+        /// Reads a prefab file's bytes — a scene file of its entities. Counted, like `loadScene`, and works
         /// without a GPU; `engine.scene` parses it.
         pub fn loadPrefab(self: *Self, handle: asset.PrefabHandle) !void {
             try self.loadCounted(.{ .prefab = handle });

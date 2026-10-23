@@ -23,14 +23,23 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
         /// and every machine, and as unlikely to equal another pair's as two random uuids are to
         /// collide — `base` and `part` hashed together (BLAKE3), the version and variant bits set as
         /// `generate`'s. What names each of several things made from one, with nothing stored: an
-        /// instance's entity, from the instance and its definition.
-        pub fn derive(base: Self, part: Self) Self {
+        /// instance's entity, from the instance and the prefab's entity it is made from. `part` is a
+        /// uuid of any flavour.
+        pub fn derive(base: Self, part: anytype) Self {
+            comptime if (!isUuid(@TypeOf(part))) @compileError("derive takes a uuid, not " ++ @typeName(@TypeOf(part)));
             var input: [32]u8 = undefined;
             std.mem.writeInt(u128, input[0..16], base.value, .little);
             std.mem.writeInt(u128, input[16..32], part.value, .little);
             var digest: [16]u8 = undefined;
             std.crypto.hash.Blake3.hash(&input, &digest, .{});
             return .{ .value = markV4(std.mem.readInt(u128, &digest, .little)) };
+        }
+
+        /// The same uuid as another flavour, for one thing with two identities: an entity of a prefab
+        /// file is keyed in it as any file's entity is, and named from outside as the prefab's.
+        pub fn as(self: Self, comptime Other: type) Other {
+            comptime if (!isUuid(Other)) @compileError(@typeName(Other) ++ " is not a uuid");
+            return .{ .value = self.value };
         }
 
         /// `value` as a uuid; asserts it is a version-4 one.
@@ -246,4 +255,15 @@ test "a derived uuid is the same for the same pair, another for another pair or 
         try seen.put(std.testing.allocator, derived.value, {});
     }
     try std.testing.expectEqual(512, seen.count());
+}
+
+test "a uuid derived from a part of another flavour is the one the same values derive" {
+    // Flavours type a uuid's use, not its value: deriving through one must not change the result, or
+    // a uuid derived from a prefab's entity would differ from the one its file's key derives.
+    const TestId = Uuid(.uuid_test);
+    const OtherId = Uuid(.uuid_test_other);
+    const a = try TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61c");
+    const b = try TestId.parse("1f1096c5-414c-4628-b188-986cee32b05c");
+    try std.testing.expect(TestId.derive(a, b.as(OtherId)).eql(TestId.derive(a, b)));
+    try std.testing.expectEqual(b.value, b.as(OtherId).value);
 }

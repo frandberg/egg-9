@@ -1,7 +1,7 @@
 //! `names`: the generated `asset_names.zig` — every registry asset as a kind-typed handle, every
-//! atlas's sprites as indices, every scene's named entities and every prefab's named definitions as
-//! uuids — which an app `@import`s so a renamed or removed asset, sprite, entity or definition breaks
-//! its build.
+//! atlas's sprites as indices, every scene's named entities as uuids and every prefab's as
+//! `asset.PrefabEntity` — which an app `@import`s so a renamed or removed asset, sprite or entity
+//! breaks its build.
 //!
 //! Its own file, apart from `main.zig`, which is the command line: this is a generator.
 
@@ -61,11 +61,11 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
                 const path = pairs.find(entry.name) orelse
                     return fail("no --" ++ what ++ "-source given for " ++ what ++ " '{s}'", .{entry.name});
                 const bytes = try ops.readFile(ctx, path);
-                const read = if (kind == .scene) asset.scene.readEntityTags(ctx.allocator, bytes) else asset.scene.readDefinitionNames(ctx.allocator, bytes);
+                const read = if (kind == .scene) asset.scene.readEntityTags(ctx.allocator, bytes) else asset.scene.readPrefabEntityNames(ctx.allocator, bytes);
                 const tagged = read catch |err| {
                     return fail("unable to read the entities of " ++ what ++ " '{s}' ({s}): {t}", .{ entry.name, path, err });
                 };
-                const conflicts = renderEntityNames(ctx.allocator, writer, entry.name, tagged, if (kind == .scene) .scene else .prefab) catch |err| {
+                const conflicts = renderEntityNames(ctx.allocator, writer, entry.name, tagged, if (kind == .scene) .scene else .{ .prefab = entry.uuid.as(asset.PrefabHandle) }) catch |err| {
                     return fail(what ++ " '{s}' ({s}): {t}", .{ entry.name, path, err });
                 };
                 if (conflicts.len != 0) {
@@ -105,14 +105,16 @@ pub const Sources = struct {
     };
 };
 
-/// A namespace of uuids per scene or prefab, one per tagged entity or named definition, so an app finds
-/// its player the way it finds an asset and retagging the entity breaks the build rather than losing it
-/// at run time:
+/// A namespace per scene or prefab, one constant per named entity, so an app finds its player the way
+/// it finds an asset and retagging the entity breaks the build rather than losing it at run time:
 ///
 ///     pub const level_entities = struct { pub const player: asset.EntityUuid = .fromInt(0x…); };
 ///
-/// A prefab's are its definitions, which an app finds an instance's entity by
-/// (`engine.scene.deriveInstanceEntity`). Returns the tag conflicts instead, writing nothing, when a tag
+/// A prefab's are `asset.PrefabEntity`s — the prefab and the entity's uuid in it — which no scene
+/// holds, and which an app finds an instance's entity by (`engine.scene.findInstanceEntity`):
+///
+///     pub const coin_entities = struct { pub const glow: asset.PrefabEntity = .{ .prefab = .fromInt(0x…), .uuid = .fromInt(0x…) }; };
+/// Returns the tag conflicts instead, writing nothing, when a tag
 /// is used twice (`asset.scene.findTagConflicts`) — the caller names the entities. Empty when it wrote
 /// the namespace. What it returns is in `allocator`, freed with the arena the tool runs in.
 fn renderEntityNames(
@@ -120,7 +122,7 @@ fn renderEntityNames(
     writer: *std.Io.Writer,
     name: []const u8,
     tagged: []const asset.scene.Tagged,
-    of: enum { scene, prefab },
+    of: union(enum) { scene, prefab: asset.PrefabHandle },
 ) ![]const asset.scene.TagConflict {
     const tags = try allocator.alloc([]const u8, tagged.len);
     for (tagged, tags) |entity, *tag| tag.* = entity.tag;
@@ -129,7 +131,7 @@ fn renderEntityNames(
 
     switch (of) {
         .scene => try writer.print("/// The tagged entities of the scene `{s}`, each its uuid.\n", .{name}),
-        .prefab => try writer.print("/// The named definitions of the prefab `{s}`, each its uuid: what an instance's entity is found by.\n", .{name}),
+        .prefab => try writer.print("/// The named entities of the prefab `{s}`: what an instance's entity is found by.\n", .{name}),
     }
     try writer.writeAll("pub const ");
     const namespace = try std.fmt.allocPrint(allocator, "{s}_entities", .{name});
@@ -140,7 +142,10 @@ fn renderEntityNames(
         const uuid = try asset.EntityUuid.parse(entity.uuid);
         try writer.writeAll("    pub const ");
         try writer.print("{f}", .{std.zig.fmtId(entity.tag)});
-        try writer.print(": asset.EntityUuid = .fromInt(0x{x:0>32});\n", .{uuid.value});
+        switch (of) {
+            .scene => try writer.print(": asset.EntityUuid = .fromInt(0x{x:0>32});\n", .{uuid.value}),
+            .prefab => |prefab| try writer.print(": asset.PrefabEntity = .{{ .prefab = .fromInt(0x{x:0>32}), .uuid = .fromInt(0x{x:0>32}) }};\n", .{ prefab.value, uuid.value }),
+        }
     }
     try writer.writeAll("};\n");
     return &.{};
@@ -247,19 +252,19 @@ test "a name that is a primitive or `_` is quoted, as a bare one would not compi
     , out.written());
 }
 
-test "a prefab's named definitions become uuid constants, said to be what an instance's entity is found by" {
+test "a prefab's named entities become prefab entities, carrying the prefab, said to be what an instance's entity is found by" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     const conflicts = try renderEntityNames(arena.allocator(), &out.writer, "coin", &.{
         .{ .tag = "glow", .uuid = "11111111-1111-4111-8111-111111111111" },
-    }, .prefab);
+    }, .{ .prefab = .fromInt(0x99999999999949998999999999999999) });
     try std.testing.expectEqual(@as(usize, 0), conflicts.len);
     try std.testing.expectEqualStrings(
-        \\/// The named definitions of the prefab `coin`, each its uuid: what an instance's entity is found by.
+        \\/// The named entities of the prefab `coin`: what an instance's entity is found by.
         \\pub const coin_entities = struct {
-        \\    pub const glow: asset.EntityUuid = .fromInt(0x11111111111141118111111111111111);
+        \\    pub const glow: asset.PrefabEntity = .{ .prefab = .fromInt(0x99999999999949998999999999999999), .uuid = .fromInt(0x11111111111141118111111111111111) };
         \\};
         \\
     , out.written());

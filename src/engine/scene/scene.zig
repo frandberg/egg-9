@@ -42,6 +42,7 @@ pub const resolveInstances = prefab.resolveInstances;
 pub const Resolution = prefab.Resolution;
 pub const Origin = prefab.Origin;
 pub const deriveInstanceEntity = prefab.deriveInstanceEntity;
+pub const findInstanceEntity = prefab.findInstanceEntity;
 pub const includesPrefab = prefab.includesPrefab;
 pub const findInstances = prefab.findInstances;
 pub const Instances = prefab.Instances;

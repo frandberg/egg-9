@@ -38,7 +38,7 @@ pub fn show(self: *Naming, app: *Application) !void {
     // will not build until it names them through the prefab.
     if (purpose == .prefab) if (app.document.selection.primary) |primary| {
         const under = app.document.hierarchy.descendants(primary).len;
-        if (under > 0) ig.textColored(theme.log_warning, "%d entities under it become its definitions: code naming them by the scene's names will name them through the prefab.", @as(c_int, @intCast(under)));
+        if (under > 0) ig.textColored(theme.log_warning, "%d entities under it become the prefab's: code naming them by the scene's names will name them through the prefab.", @as(c_int, @intCast(under)));
     };
     if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
     ig.setNextItemWidth(24 * ig.getFontSize());

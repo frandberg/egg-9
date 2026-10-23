@@ -51,6 +51,10 @@ pub const PrefabHandle = handle.PrefabHandle;
 pub const FontHandle = handle.FontHandle;
 /// An authored entity's identity in a scene file. See `handle.zig`.
 pub const EntityUuid = handle.EntityUuid;
+/// An entity of a prefab, apart from a scene's: its uuid in the prefab file, and with its prefab. See
+/// `handle.zig`.
+pub const PrefabEntityUuid = handle.PrefabEntityUuid;
+pub const PrefabEntity = handle.PrefabEntity;
 
 /// Hand-authored, committed: the source assets a project has.
 pub const Registry = @import("Registry.zig");

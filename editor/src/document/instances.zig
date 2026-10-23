@@ -2,8 +2,8 @@
 //! authored — its prefab, its place and its overrides — and the overrides of its entities as override
 //! entries (`engine.scene.InstanceEntity`), which is what is saved, diffed for undo and copied. What is
 //! drawn, picked and outlined is `Document.resolved`: every instance made whole by the engine's own
-//! resolution (`engine.scene.resolveInstances`), with the entities its prefab's definitions make under
-//! it, so the editor shows what the game will load.
+//! resolution (`engine.scene.resolveInstances`), with the entities its prefab's entities make under it,
+//! so the editor shows what the game will load.
 //!
 //! **Every entity a prefab gave values to is edited alike** — an instance or an entity under one: what
 //! its prefabs give it is its `Origin`'s `inherited`, and its own components are on its **own** authored
@@ -81,7 +81,7 @@ pub fn findOwn(scene: *const Scene, resolution: *const Resolution, uuid: EntityU
     return origin.entry;
 }
 
-/// Whether `uuid` is an entity an instance made, rather than one the scene holds: its definition's, its
+/// Whether `uuid` is an entity an instance made, rather than one the scene holds: its values and its
 /// place in the tree its prefab's.
 pub fn isInstanceEntity(scene: *const Scene, resolution: *const Resolution, uuid: EntityUuid) bool {
     return !scene.contains(uuid) and resolution.origins.contains(uuid);
@@ -128,12 +128,12 @@ pub fn appendEntriesOf(allocator: std.mem.Allocator, scene: *const Scene, instan
     }
 }
 
-/// A prefab of a map drawn and collided, with a `light` definition under its root, served as a file to
+/// A prefab of a map drawn and collided, with a `light` entity under its root, served as a file to
 /// the cache — so the engine's own loading and resolution are what the tests go through.
 const OnePrefab = struct {
     const handle: PrefabHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
     const map: engine.asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_0000000000a1);
-    const light: EntityUuid = .fromInt(0x00000000_0000_4000_8000_0000000000c3);
+    const light: engine.asset.PrefabEntity = .{ .prefab = handle, .uuid = .fromInt(0x00000000_0000_4000_8000_0000000000c3) };
     const file =
         \\{"format":"egg9.scene","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-0000000000c2","components":{

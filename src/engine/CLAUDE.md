@@ -1264,26 +1264,33 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 - **App data that differs per entity is app code keyed by tag** — the saw's spin speed in the
   platformer example. A kind of entity the app knows without naming each one is a prefab's
   instances, below.
-- **A prefab is a tree of definitions without a place, as an asset** (`src/assets/CLAUDE.md`: a
-  scene file, `parsePrefab`, `checkPrefab`): a **root** — no tag, transform, parent or prefab — and
-  **definitions** under it, each with a parent in the file and a tag, its name in the prefab. Nothing in
-  a prefab is an entity: **an instance is an entity naming it** (`prefab: asset.PrefabHandle`), with
-  its place and its overrides, and resolving it puts the entities its definitions make under it. The
-  words stay apart in code and docs: *definitions* in a prefab, *entities* in a scene.
-  - **An instance's entities are made, never stored**: the one a definition `d` makes in an instance
-    `i` has the uuid `Uuid.derive(i, d)` (`deriveInstanceEntity`) — the same on every load and every
-    frame, distinct per instance — its parent mapped the same way, and no tag, since a definition's
-    name repeats in every instance. A game finds one through its instance: `Hierarchy.children`, or
-    `deriveInstanceEntity` with the definition's uuid. Not a uuid stored per instance entity, which
-    would put every prefab edit's new definitions into every scene file.
-  - **Nesting: a definition may be an instance of another prefab**, resolved in turn beneath it, its
+- **A prefab is a tree of entities without a place, as an asset** (`src/assets/CLAUDE.md`: a scene
+  file, `parsePrefab`, `checkPrefab`): a **root** — no tag, transform, parent or prefab — and the
+  **prefab's entities** under it, each with a parent in the file and a tag, its name in the prefab.
+  **An instance is an entity of a scene naming it** (`prefab: asset.PrefabHandle`), with its place and
+  its overrides, and resolving it puts an entity of the scene under it for each of the prefab's.
+  - **A prefab's entity and a scene's are typed apart.** In its file a prefab's entity is keyed by an
+    `EntityUuid`, as any file's is; named from outside — an override entry's path, the generated
+    `<prefab>_entities` — it is a `PrefabEntityUuid`, and with its prefab an `asset.PrefabEntity`. No
+    scene holds an entity under that uuid, so handing one to a scene lookup is a compile error rather
+    than a miss; `Uuid.as` is where a file's key is read as the prefab's, and back.
+  - **An instance's entities are made, never stored**: the one a prefab entity `e` makes in an instance
+    `i` has the uuid `Uuid.derive(i, e)` (`deriveInstanceEntity`) — the same on every load and every
+    frame, distinct per instance — its parent mapped the same way, and no tag, since the prefab
+    entity's name repeats in every instance. A game finds one through its instance:
+    `Hierarchy.children`, or `findInstanceEntity` with the generated name, which refuses an instance of
+    another prefab (`error.InstanceOfAnotherPrefab`). The prefab's handle is not in the hash: the
+    entity's uuid is unique already, and leaving it out keeps every derived uuid stable. Not a uuid
+    stored per instance entity, which would put every prefab edit's new entities into every scene
+    file.
+  - **Nesting: one of a prefab's entities may be an instance of another prefab**, resolved in turn beneath it, its
     own components overriding that prefab's root — so a torch edited once changes every lamp's torch.
     A prefab that includes itself is `error.PrefabCycle`, deeper than `InstanceEntity.max_depth` is
     `error.PrefabTooDeep`, and a root naming a prefab would be a variant, not built
     (`error.PrefabVariant`).
   - **Overrides of an instance's entities are override entries** (`scene/InstanceEntity.zig`): an
     authored entity of the file holding the instance — a scene, or a prefab nesting one — naming the
-    instance and the definitions down to the entity, with the components it overrides, whole. They
+    instance and the prefab entities down to the entity, with the components it overrides, whole. They
     refer only to authored uuids, so `insertCopies` copies them with their instance and nothing
     special; they have no tag, parent or prefab, since an entity's place in the tree is its prefab's
     (`checkOverrides`), and so there are no structural overrides — no entity added, removed or

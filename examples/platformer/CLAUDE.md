@@ -99,7 +99,7 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     at `saw_spin_speed`, a constant in game code.
   - **Kinds by prefab:** the five coins and four crates are instances of `prefabs/coin.json` and
     `prefabs/crate.json`, their sprite and body there once — and the coin's `animation` and `light`, and
-    its `glow`, a definition under its root, so every coin spins, lights and glows with no game code,
+    its `glow`, an entity under its root, so every coin spins, lights and glows with no game code,
     and a coin placed in the editor has its glow. A coin is a coin by being an instance of
     `asset_names.coin`, so one placed in the editor is one. `crate_4`, tinted blue, keeps its own
     sprite: an override.
@@ -151,10 +151,10 @@ page, so the whole level is one bound texture and one draw.
   tie-break is the order quads are handed over, which is the scene's **uuid order** — the right bush's
   uuid sorts after the left's, so the right bush must be in front. Give either a new uuid and check the
   pair still overlaps the same way.
-- **A `glow` behind every coin**, the coin prefab's definition under its root, at its centre and `0.05`
+- **A `glow` behind every coin**, the coin prefab's entity under its root, at its centre and `0.05`
   farther (`z = 0.45` in the world against the coin's `0.4`, tint alpha 0.75): blending, and a prefab
   of several entities — each coin's glow an entity its instance makes, with no tag of its own
-  (`asset_names.coin_entities.glow` names the definition). The glow is a
+  (`asset_names.coin_entities.glow` names the prefab's glow, `engine.scene.findInstanceEntity` a coin's). The glow is a
   soft alpha falloff, so the background shows through it and the coin composites over it; a
   hard-edged square there would mean blending never reached the pipeline, and a glow *over* the coin
   would mean the depth sort did not.

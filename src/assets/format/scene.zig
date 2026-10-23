@@ -5,7 +5,7 @@
 //! name and version are here so both sides see one definition: `engine.entities` writes them and
 //! checks them through `checkEnvelope`, and the build reads them, with the entities' uuids and tags,
 //! to generate a constant per tagged entity (`readEntityTags`) — and, from a prefab file, per named
-//! definition (`readDefinitionNames`). That is all the build reads. What a
+//! prefab entity (`readPrefabEntityNames`). That is all the build reads. What a
 //! component holds is the engine's to say (`src/assets/CLAUDE.md`); a malformed component fails at
 //! `Scene.parse`, where `Diagnostics` names the field and the entity.
 
@@ -65,10 +65,10 @@ pub fn readEntityTags(arena: std.mem.Allocator, bytes: []const u8) ReadError![]c
     return readTagged(arena, bytes, .every_entity);
 }
 
-/// Every named definition in a prefab file, in file order: its tag is its name in the prefab. The root
+/// Every named entity in a prefab file, in file order: its tag is its name in the prefab. The root
 /// and override entries have none and are skipped; an empty name is `error.EmptyTag`. Which other rules
 /// a prefab keeps is `engine.scene`'s, checked where it is read. Everything returned is in `arena`.
-pub fn readDefinitionNames(arena: std.mem.Allocator, bytes: []const u8) ReadError![]const Tagged {
+pub fn readPrefabEntityNames(arena: std.mem.Allocator, bytes: []const u8) ReadError![]const Tagged {
     return readTagged(arena, bytes, .tagged_only);
 }
 
@@ -144,7 +144,7 @@ test "a scene's entities are read with their tags in file order, and an untagged
     try std.testing.expectEqualStrings("33333333-3333-4333-8333-333333333333", tagged[1].uuid);
 }
 
-test "an override entry is no entity of a scene, and a prefab's definitions are read by name, its root and entries skipped" {
+test "an override entry is no entity of a scene, and a prefab's entities are read by name, its root and entries skipped" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const scene = try readEntityTags(arena.allocator(),
@@ -154,7 +154,7 @@ test "an override entry is no entity of a scene, and a prefab's definitions are 
         \\]}
     );
     try std.testing.expectEqual(@as(usize, 1), scene.len);
-    const prefab = try readDefinitionNames(arena.allocator(),
+    const prefab = try readPrefabEntityNames(arena.allocator(),
         \\{"format": "egg9.scene", "version": 2, "entities": [
         \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {}},
         \\  {"uuid": "22222222-2222-4222-8222-222222222222", "components": {"tag": "glow", "parent": "11111111-1111-4111-8111-111111111111"}},

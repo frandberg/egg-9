@@ -36,6 +36,18 @@ pub const FontHandle = utils.Uuid(.font_asset);
 /// generated entity names, which import only this module — can name it.
 pub const EntityUuid = utils.Uuid(.entity);
 
+/// An entity of a prefab file, as what is outside the file names it: the uuid the file keys it by
+/// (an `EntityUuid` there, `as` this), typed apart because no scene holds an entity under it — each
+/// instance's entity made from it has a uuid of its own, derived from the instance's and this one.
+pub const PrefabEntityUuid = utils.Uuid(.prefab_entity);
+
+/// An entity of a prefab: the prefab, and the entity's uuid within it. What the generated
+/// `asset_names.<prefab>_entities` names, and what an instance's entity is found by.
+pub const PrefabEntity = struct {
+    prefab: PrefabHandle,
+    uuid: PrefabEntityUuid,
+};
+
 /// Any asset's handle, its kind the active tag — how the manifest keys its entries, so a lookup of the
 /// wrong kind misses.
 pub const Handle = union(Kind) {

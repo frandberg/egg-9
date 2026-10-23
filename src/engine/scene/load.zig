@@ -18,7 +18,7 @@ const log = std.log.scoped(.engine);
 /// Load the scene `handle` and make each prefab instance in it whole (`resolveInstances`), loading
 /// each prefab it names once. What an app builds its live world from: entities as complete as if every
 /// component were written on each, still naming their prefab (`findInstances`), each instance with an
-/// entity under it for each of its prefab's definitions below the root (`deriveInstanceEntity`), and
+/// entity under it for each of its prefab's entities below the root (`deriveInstanceEntity`), and
 /// the scene's override entries applied, not kept. Nothing is spawned — the scene is authored data, and
 /// what each entity becomes is the app's.
 ///
@@ -58,7 +58,7 @@ pub fn loadAsset(allocator: std.mem.Allocator, assets: core.Assets, handle: asse
         return error.UntransformedEntity;
     }
     prefab.checkOverrides(&authored) catch |err| {
-        log.err("scene {f}: {t}: an override entry names no definition, or has a tag, parent or prefab of its own", .{ handle, err });
+        log.err("scene {f}: {t}: an override entry names no prefab entity, or has a tag, parent or prefab of its own", .{ handle, err });
         return err;
     };
     var placed = Hierarchy.build(allocator, &authored, .fail) catch |err| {

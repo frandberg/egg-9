@@ -179,8 +179,8 @@ in `std.json.Value` calls.
     registered scene's source is a **file argument** of the `Run`, as each atlas layout is, so editing
     a scene — retagging an entity — regenerates the constants; a tag two entities share, or an empty
     one, fails the step, naming the entities. The tool reads only the envelope and the tags
-    (`asset.scene.readEntityTags`). Each prefab's named definitions likewise (`coin_entities`), its
-    source a file argument too (`asset.scene.readDefinitionNames`).
+    (`asset.scene.readEntityTags`). Each prefab's named entities likewise (`coin_entities`), its
+    source a file argument too (`asset.scene.readPrefabEntityNames`).
 - `addArtifacts` uses **plain build primitives, one per entry**: a shader is an
   `addRunArtifact` of the compiler, a font one of the baker (`asset_baker font`, both its outputs
   copied to their artifact paths), anything else an `addCopyFile` of the source. Each is cached

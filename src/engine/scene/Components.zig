@@ -20,16 +20,16 @@ const InstanceEntity = @import("InstanceEntity.zig");
 /// The entity's tag: what code finds it by, as a constant the build generates
 /// (`asset_names.level_entities.player`), and what an editor lists it by. Every entity of a scene
 /// has one (`findUntagged`), one entity's within its scene and never empty (`entities.Tag`). A
-/// prefab's root has none — its instances have their own — and each definition under it has one, its
-/// name in the prefab, which the entities an instance makes of it do not carry.
+/// prefab's root has none — its instances have their own — and each entity under it has one, its name
+/// in the prefab, which the entities an instance makes of it do not carry.
 tag: entities.Tag,
 /// The entity this one's `transform` is relative to — where it is placed, turned and scaled from,
 /// depth included. Without one, its transform is relative to the world. Where it ends up is
 /// `Hierarchy`'s to compute; nothing is stored but this uuid.
 parent: asset.EntityUuid,
 /// The prefab this entity is an instance of: every component it does not have itself is the prefab's
-/// root's (`scene.resolve`), and the prefab's other definitions are entities under it, made when the
-/// scene is loaded. Its own components are its overrides.
+/// root's (`scene.resolve`), and the prefab's other entities have entities of the scene under it, made
+/// when the scene is loaded. Its own components are its overrides.
 prefab: asset.PrefabHandle,
 /// Makes this an override entry: not an entity of its own, but the overrides of an entity an instance
 /// makes from its prefab, applied when the scene is loaded (`InstanceEntity`).

@@ -1,5 +1,5 @@
 //! The prefabs a scene's instances name, each loaded, parsed and unloaded once, and kept as its
-//! definitions (`scene.Prefab`): what `scene.resolveInstances` makes instances whole from, whether it
+//! entities (`scene.Prefab`): what `scene.resolveInstances` makes instances whole from, whether it
 //! runs once at load or every frame over a scene being edited.
 //!
 //! **A failure is kept too** — the prefab's own, not running out of memory — as the error it was,
@@ -21,7 +21,7 @@ const Prefabs = @This();
 
 allocator: std.mem.Allocator,
 assets: core.Assets,
-/// Each prefab asked for: its definitions — one allocation each, so a prefab stays where it is while
+/// Each prefab asked for: its entities — one allocation each, so a prefab stays where it is while
 /// another is asked for, as a nested one is mid-resolution — or why it could not be had.
 loaded: std.AutoArrayHashMapUnmanaged(PrefabHandle, anyerror!*Prefab) = .empty,
 

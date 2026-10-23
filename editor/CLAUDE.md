@@ -394,7 +394,7 @@ game will load. Prefabs are loaded once through the editor's assets — from the
 to load is logged once, and its instances drawn as their own components (`.keep_own`, where a game's
 load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and reverting a component.
 
-- **An instance's entities are edited like the instance** — the entities its prefab's definitions make
+- **An instance's entities are edited like the instance** — the entities its prefab's entities make
   under it, nested prefabs' too (`src/engine/CLAUDE.md`, `scene/`). They are in `resolved` only, under
   uuids derived from the instance, and the resolution's origins (`Document.resolution`) say what their
   prefabs give each. Each entity's **own** components are on an authored entity of the scene
@@ -404,7 +404,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   light is recoloured or moved as the instance is.
   - **Its place in the tree is its prefab's**: Delete, Cut, Copy, Duplicate, Rename, New child, Move to
     the top, a drag of its row and a drop onto it are refused for one (`Document.hasInstanceEntitySelected`,
-    `refuseInstanceEntity`), named in the Hierarchy by its definition, in the instance colour.
+    `refuseInstanceEntity`), named in the Hierarchy by its prefab entity's name, in the instance colour.
   - **A click takes the whole first**: the outermost instance, then, clicked again, the entity under it
     (`Document.findPicked`); a box selects instances, once each.
   - **Override entries go where their instance goes** — copied, duplicated and deleted with it
@@ -412,8 +412,10 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     the selection and out of its offset, since an entry's transform is its entity's, relative to where
     the prefab hangs it.
   - **Apply offers each prefab on the entity's way down** (`Document.findApplyTargets`): "Apply to lamp"
-    writes an override entry into the lamp over its torch's flame, "Apply to torch" the flame's
-    definition in the torch — where each prefab defines the entity.
+    writes an override entry into the lamp over its torch's flame, "Apply to torch" the flame itself in
+    the torch — where each prefab defines the entity. A path's elements are `PrefabEntityUuid`s; a
+    prefab document keys the same entities as `EntityUuid`s, and `as` is where one is read as the
+    other.
 
 - **Rebuilt every frame rather than patched**: a scene of a few hundred entities is a few hundred
   plain copies, and a cache would have to know every way the scene and the prefabs change.
@@ -435,17 +437,17 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
 - **A selection is saved as a prefab** (Edit → Save as prefab, or the Hierarchy's menu): one entity, not
   already an instance — that would be a variant — named in a dialog (`ui/Naming.zig`). It and
   everything under it become `prefabs/<name>.json` (`Document.makePrefabFile`): its components but its
-  tag, parent and transform the root, what is under it definitions under fresh uuids, their tags their
+  tag, parent and transform the root, what is under it the prefab's entities under fresh uuids, their tags their
   names, an instance among them a nested instance with its override entries. The file is registered
   (`assets/registering.zig`) and the entity made its first instance in their place
   (`Document.replaceWithInstance`), so it looks the same and now follows the prefab; one undo step for
   the scene, though the file and its registry entry stay. The dialog says how many entities become
-  definitions: code naming them by the scene's names names them through the prefab from then on. A name
+  the prefab's: code naming them by the scene's names names them through the prefab from then on. A name
   whose file is there is refused, never overwritten.
 - **A prefab is edited over its scene** (Edit prefab: a double-click on it in the Assets panel, its
   context menu, or the button under "From <prefab>"): its file opened as a document of its own
   (`Document.kind`, `Application.prefab_document`), its root drawn, framed and picked at the world's
-  origin, which only `resolved` holds, its definitions under it, and saved to the prefab's file by a prefab's rules
+  origin, which only `resolved` holds, its entities under it, and saved to the prefab's file by a prefab's rules
   (`writePrefab`, the same write Apply makes). **The scene stays open behind it**, its unsaved edits,
   selection and undo as they were and its camera put back on Back; `Application.editing` is the
   document in front, which the panels, the commands, the palette and the frame's history are about,
@@ -455,8 +457,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     in the scene's cache, so its instances show the file as saved; with unsaved prefab edits, Back
     and opening another prefab ask first (`Confirm.leave_prefab`, `.open_prefab`), and closing asks
     once for everything open and saves both (`saveAll`).
-  - **A prefab is definitions under one root with no place, so its document keeps that**: an entity
-    added, pasted or dropped is a definition, under the root when it names no parent
+  - **A prefab is entities under one root with no place, so its document keeps that**: an entity
+    added, pasted or dropped is one of the prefab's, under the root when it names no parent
     (`Document.add`, `findPrefabRoot`); a prefab dropped in is a nested instance, refused when it
     would include the prefab itself (`engine.scene.includesPrefab`); the root is the prefab — never
     copied, deleted, renamed or moved — and nothing moves beside it, so Move to the top, Save as

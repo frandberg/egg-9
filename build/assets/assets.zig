@@ -191,7 +191,7 @@ fn addArtifacts(
             // Copied as authored: its format belongs to `engine.scene`, which the build cannot import,
             // so the contents are checked where they are read — see `format/scene.zig`.
             .scene => _ = merged.addCopyFile(source, artifact_path),
-            // A scene file of definitions, copied as authored for the same reason.
+            // A scene file of its entities, copied as authored for the same reason.
             .prefab => _ = merged.addCopyFile(source, artifact_path),
             // Checked, then copied as authored.
             .tilemap => {
@@ -312,7 +312,7 @@ pub fn assetNames(
 
     // Each atlas layout and each scene's and prefab's source is passed as a *file* argument, not
     // resolved by the tool from the anchor: that makes it a content-hashed input of this `Run`, so
-    // editing a layout, or retagging an entity or a definition, regenerates the constants.
+    // editing a layout, or retagging an entity of a scene or a prefab, regenerates the constants.
     for (readRegistry(b, registry_path)) |spec| {
         const source = b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path }));
         switch (spec.metadata) {

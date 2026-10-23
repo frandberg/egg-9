@@ -47,7 +47,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     if (!document.scene.contains(primary) and !document.resolved.contains(primary)) return null;
     const made = instances.isInstanceEntity(&document.scene, &document.resolution, primary);
     // Which entity: its tag, the name everything else calls it by, with its uuid on hover — an
-    // instance's entity its definition's name; in a prefab, the root is the prefab.
+    // instance's entity its prefab entity's name; in a prefab, the root is the prefab.
     var text: [96]u8 = undefined;
     const named: [:0]const u8 = if (made)
         std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  {s}", .{document.findInstanceEntityName(primary) orelse "(an entity of its prefab)"}, 0) catch "?"
@@ -349,13 +349,13 @@ fn warnOfTag(document: *Document, primary: engine.asset.EntityUuid, tag: []const
 }
 
 /// The prefab that defines the primary — an instance's own, or, for an instance's entity, the one its
-/// definition is in — when every selected entity has prefabs giving it values; `null` otherwise.
+/// prefab entity is in — when every selected entity has prefabs giving it values; `null` otherwise.
 fn findDefiningPrefab(document: *Document) ?engine.asset.PrefabHandle {
     for (document.selection.uuids()) |uuid| if (!document.resolution.origins.contains(uuid)) return null;
     const targets = document.findApplyTargets(document.selection.primary orelse return null);
     var defining: ?engine.asset.PrefabHandle = null;
     for (targets.constSlice()) |target| switch (target.place) {
-        .root, .definition => {
+        .root, .entity => {
             defining = target.prefab;
             break;
         },

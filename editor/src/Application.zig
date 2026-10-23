@@ -389,7 +389,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     var made = try document.makePrefabFile(uuid);
     defer made.file.deinit();
     const root = engine.scene.checkPrefab(&made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
-    if (made.definitions == 0 and engine.entities.eql(engine.scene.Scene.Entity, made.file.entity(root).?, .{})) {
+    if (made.under == 0 and engine.entities.eql(engine.scene.Scene.Entity, made.file.entity(root).?, .{})) {
         return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{});
     }
     var stem_buffer: [64]u8 = undefined;
@@ -404,8 +404,8 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, stem, source, .{ .prefab = .{} }) orelse return;
     self.reloadRegistry();
     try document.replaceWithInstance(uuid, handle.prefab);
-    if (made.definitions > 0) {
-        self.status.set("saved {s} and {d} entities under it as the prefab {s}: code naming them now names its definitions", .{ tag, made.definitions, stem });
+    if (made.under > 0) {
+        self.status.set("saved {s} and {d} entities under it as the prefab {s}: code naming them now names them through the prefab", .{ tag, made.under, stem });
     } else self.status.set("saved {s} as the prefab {s}", .{ tag, stem });
 }
 

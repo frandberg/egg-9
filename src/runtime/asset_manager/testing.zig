@@ -14,7 +14,7 @@ pub const scene_bytes =
     \\]}
 ;
 
-/// A prefab of one definition, its root: a map drawn and collided, in the engine's components.
+/// A prefab of one entity, its root: a map drawn and collided, in the engine's components.
 pub const prefab_bytes =
     \\{"format":"egg9.scene","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000002","components":{
@@ -87,7 +87,7 @@ pub fn rebuildArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, s
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
 }
 
-/// A prefab of two definitions: a root with a shape, and a `flame` under it, a light.
+/// A prefab of two entities: a root with a shape, and a `flame` under it, a light.
 pub const torch_bytes =
     \\{"format":"egg9.scene","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-0000000000f0","components":{"shape":{"kind":{"rectangle":{"size":{"x":1,"y":1}}},"color":{"r":1,"g":1,"b":1,"a":1},"outline":null,"unlit":false}}},
