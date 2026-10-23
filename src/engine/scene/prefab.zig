@@ -358,6 +358,14 @@ pub const Instances = struct {
         }
         return null;
     }
+
+    /// How many instances are left to walk: all of them, on a fresh walk.
+    pub fn count(self: Instances) usize {
+        var rest = self;
+        var counted: usize = 0;
+        while (rest.next()) |_| counted += 1;
+        return counted;
+    }
 };
 
 fn testUuid(n: u8) asset.EntityUuid {

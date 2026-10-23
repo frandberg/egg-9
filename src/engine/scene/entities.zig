@@ -1,0 +1,247 @@
+//! An app's live entities, ready-made: each a scene entity's tag and transform, its parent, the handles
+//! of its instances in a `Scene`, and whatever the app keeps per entity (`Data`). Opt-in: an app with
+//! a layout of its own spawns a scene itself (`Scene.spawned`, `Scene.instantiate`) and keeps the
+//! handles its way. This is that loop, written once, plus what every app does with its entities after:
+//! moving one with what is under it, removing one with what is under it, and carrying what the physics
+//! moved to everything else an entity draws.
+
+const std = @import("std");
+const math = @import("math");
+const asset = @import("asset");
+const utils = @import("utils");
+const scene_type = @import("scene.zig");
+const entities = @import("../entities/entities.zig");
+
+const EntityUuid = asset.EntityUuid;
+const WorldTransform = entities.WorldTransform;
+
+/// Live entities, each holding `Data` of the app's own beside what the engine needs of it.
+pub fn Entities(comptime Data: type) type {
+    return struct {
+        const Self = @This();
+
+        /// An entity's identity: a generational handle, so one removed misses rather than reaching
+        /// whichever entity took its slot. What the scene's bodies name in a contact.
+        pub const Id = utils.SlotHandle(.entity);
+        /// The scene these entities are spawned into.
+        pub const Scene = scene_type.Scene(Id);
+
+        pub const Entity = struct {
+            /// The authored entity it was spawned from; `null` for one the app made itself.
+            uuid: ?EntityUuid,
+            tag: ?entities.Tag,
+            /// Where it is: in the world, or in points from its anchor on the screen layer.
+            transform: WorldTransform,
+            /// Where it is relative to its parent — its transform's own, without one.
+            local: math.Transform2D,
+            parent: ?Id,
+            instance: Scene.Instance,
+            data: Data,
+        };
+
+        allocator: std.mem.Allocator,
+        entries: utils.SlotMap(.entity, Entity),
+        /// The authored uuid of each spawned entity's, for the app to find the ones it names by the
+        /// build's generated constants.
+        uuids: std.AutoHashMapUnmanaged(EntityUuid, Id) = .empty,
+
+        /// Every entity of `scene` spawned — its instances made in the scene's systems, in uuid order —
+        /// and kept here with its parent as an `Id`, its `Data` what `hook(context, authored)` returns:
+        /// the app's meaning for it, a role by tag or prefab. With `void` data, `hook` is `null`. On an
+        /// error, everything spawned so far is removed from the scene again.
+        pub fn spawn(allocator: std.mem.Allocator, scene: *Scene, context: anytype, comptime hook: anytype) !Self {
+            var self: Self = .{ .allocator = allocator, .entries = .init(allocator) };
+            errdefer self.deinitRemoving(scene);
+            // Every id first, so a parent later in uuid order is an id when its child is made.
+            var reserving = scene.spawned();
+            while (reserving.next()) |authored| {
+                const id = try self.entries.create(undefined);
+                try self.uuids.put(allocator, authored.uuid, id);
+                self.entries.get(id).?.* = .{ .uuid = authored.uuid, .tag = null, .transform = authored.transform, .local = .identity, .parent = null, .instance = .{}, .data = undefined };
+            }
+            var spawned = scene.spawned();
+            while (spawned.next()) |authored| {
+                const id = self.uuids.get(authored.uuid).?;
+                const data: Data = if (@TypeOf(hook) == @TypeOf(null)) {} else try hook(context, authored);
+                const parent = if (authored.components.parent) |uuid| self.uuids.get(uuid) else null;
+                const local = if (authored.components.transform) |transform| transform.transform2D() else authored.transform.transform2D();
+                const entity = self.entries.get(id).?;
+                entity.* = .{ .uuid = authored.uuid, .tag = authored.components.tag, .transform = authored.transform, .local = local, .parent = parent, .instance = .{}, .data = data };
+                entity.instance = try scene.instantiate(authored, id);
+            }
+            return self;
+        }
+
+        /// The entities forgotten; their instances stay in the scene, which `Scene.deinit` frees.
+        pub fn deinit(self: *Self) void {
+            self.uuids.deinit(self.allocator);
+            self.entries.deinit();
+        }
+
+        fn deinitRemoving(self: *Self, scene: *Scene) void {
+            var it = self.entries.iterator();
+            while (it.next()) |entry| scene.remove(entry.value.instance);
+            self.deinit();
+        }
+
+        /// The entity `id` names, or `null` once it is removed.
+        pub fn get(self: *const Self, id: Id) ?*Entity {
+            return self.entries.get(id);
+        }
+
+        /// The entity spawned from the authored entity `uuid` — an `asset_names.<scene>_entities`
+        /// constant — or `null` for one not spawned here, or removed since.
+        pub fn findByUuid(self: *const Self, uuid: EntityUuid) ?Id {
+            const id = self.uuids.get(uuid) orelse return null;
+            return if (self.entries.get(id) != null) id else null;
+        }
+
+        /// `id` moved, turned or scaled to `transform`, with everything under it, each keeping its
+        /// place relative to its parent; every one's instances follow (`Scene.place`).
+        pub fn place(self: *Self, scene: *Scene, id: Id, transform: WorldTransform) !void {
+            const entity = self.entries.get(id) orelse return;
+            entity.transform = transform;
+            entity.local = if (entity.parent) |parent| (self.entries.get(parent) orelse entity).transform.transform2D().localize(transform.transform2D()) else transform.transform2D();
+            try scene.place(entity.instance, transform);
+            try self.placeChildren(scene, id);
+        }
+
+        fn placeChildren(self: *Self, scene: *Scene, parent: Id) !void {
+            const placed = (self.entries.get(parent) orelse return).transform.transform2D();
+            var it = self.entries.iterator();
+            while (it.next()) |entry| {
+                const child = entry.value;
+                const of = child.parent orelse continue;
+                if (!of.eql(parent)) continue;
+                child.transform = .fromTransform2D(placed.compose(child.local));
+                try scene.place(child.instance, child.transform);
+                try self.placeChildren(scene, entry.handle);
+            }
+        }
+
+        /// Every entity whose body the physics moved or turned placed where the body now is, with
+        /// everything under it (`place`): what an app calls after `Scene.update`, so what an entity
+        /// draws follows its body. Static bodies never move, and are skipped.
+        pub fn syncBodies(self: *Self, scene: *Scene) !void {
+            var it = self.entries.iterator();
+            while (it.next()) |entry| {
+                const entity = entry.value;
+                const body = scene.world.get(entity.instance.body orelse continue) orelse continue;
+                if (body.kind == .static) continue;
+                if (body.position.x == entity.transform.position.x and body.position.y == entity.transform.position.y and body.rotation == entity.transform.rotation) continue;
+                var moved = entity.transform;
+                moved.position.x = body.position.x;
+                moved.position.y = body.position.y;
+                moved.rotation = body.rotation;
+                try self.place(scene, entry.handle, moved);
+            }
+        }
+
+        /// `id` removed, with everything under it, their instances from the scene. Returns whether
+        /// anything was: `false` for an entity already gone — a coin two contacts both name.
+        pub fn remove(self: *Self, scene: *Scene, id: Id) bool {
+            const entity = self.entries.take(id) catch return false;
+            scene.remove(entity.instance);
+            if (entity.uuid) |uuid| _ = self.uuids.remove(uuid);
+            var it = self.entries.iterator();
+            while (it.next()) |entry| {
+                const of = entry.value.parent orelse continue;
+                if (of.eql(id)) _ = self.remove(scene, entry.handle);
+            }
+            return true;
+        }
+    };
+}
+
+fn testUuid(n: u8) EntityUuid {
+    return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
+}
+
+fn at(x: f32, y: f32) entities.Transform {
+    return .{ .position = .{ .x = x, .y = y, .z = 0 } };
+}
+
+const Role = enum { mover, scenery };
+
+/// A kinematic box turning by itself with a light under it, a crate under that, and a light under the
+/// crate; and a lamp on its own — spawned with a role each.
+const TestWorld = struct {
+    scene: Entities(Role).Scene,
+    entities: Entities(Role),
+
+    fn init() !TestWorld {
+        const scene_data = @import("scenes.zig");
+        var authored: scene_data.SceneData = .init(std.testing.allocator);
+        errdefer authored.deinit();
+        const box: @import("../physics/physics.zig").BodyDesc = .{ .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.5, .y = 0.5 } } } }, .kind = .kinematic, .angular_velocity = std.math.pi / 2.0 };
+        try authored.put(testUuid(1), .{ .tag = try .fromText("spinner"), .transform = at(0, 0), .body = box });
+        try authored.put(testUuid(2), .{ .tag = try .fromText("glow"), .parent = testUuid(1), .transform = at(1, 0), .light = .{} });
+        var crate = box;
+        crate.angular_velocity = 0;
+        try authored.put(testUuid(3), .{ .tag = try .fromText("crate"), .parent = testUuid(1), .transform = at(0, 2), .body = crate });
+        try authored.put(testUuid(4), .{ .tag = try .fromText("crate_glow"), .parent = testUuid(3), .transform = at(0, 1), .light = .{} });
+        try authored.put(testUuid(5), .{ .tag = try .fromText("lamp"), .transform = at(5, 0), .light = .{} });
+        var context: u8 = 0;
+        var self: TestWorld = .{ .scene = try .init(std.testing.allocator, .{ .ctx = &context, .vtab = undefined }, authored), .entities = undefined };
+        errdefer self.scene.deinit();
+        self.entities = try .spawn(std.testing.allocator, &self.scene, {}, struct {
+            fn role(_: void, spawned: Entities(Role).Scene.Authored) !Role {
+                return if (spawned.components.body != null) .mover else .scenery;
+            }
+        }.role);
+        return self;
+    }
+
+    fn deinit(self: *TestWorld) void {
+        self.entities.deinit();
+        self.scene.deinit();
+    }
+
+    fn lightOf(self: *TestWorld, uuid: EntityUuid) math.Vec3f {
+        const entity = self.entities.get(self.entities.findByUuid(uuid).?).?;
+        return self.scene.lights.get(entity.instance.light.?).?.transform.position;
+    }
+};
+
+test "spawned entities keep their parents as ids, their data the hook's, and their bodies name them" {
+    var world: TestWorld = try .init();
+    defer world.deinit();
+    const spinner = world.entities.findByUuid(testUuid(1)).?;
+    const glow = world.entities.get(world.entities.findByUuid(testUuid(2)).?).?;
+    try std.testing.expect(glow.parent.?.eql(spinner));
+    try std.testing.expectEqual(Role.scenery, glow.data);
+    try std.testing.expectEqual(Role.mover, world.entities.get(spinner).?.data);
+    const body = world.scene.world.get(world.entities.get(spinner).?.instance.body.?).?;
+    try std.testing.expect(body.user.eql(spinner));
+}
+
+test "a turning body turns what is under it about it, and a child with a body of its own moves once" {
+    var world: TestWorld = try .init();
+    defer world.deinit();
+    // A quarter turn in one second: the glow a unit to the right goes a unit up.
+    for (0..60) |_| {
+        _ = try world.scene.update(1.0 / 60.0);
+        try world.entities.syncBodies(&world.scene);
+    }
+    const glow = world.lightOf(testUuid(2));
+    try std.testing.expectApproxEqAbs(@as(f32, 0), glow.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), glow.y, 1e-3);
+    // The crate, two up, is carried round to two left, as a kinematic body placed by its parent; the
+    // light a unit above it is under it, so a unit left of it: three left, not carried a second time.
+    const crate_glow = world.lightOf(testUuid(4));
+    try std.testing.expectApproxEqAbs(@as(f32, -3), crate_glow.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), crate_glow.y, 1e-3);
+    // The lamp, under nothing, stays.
+    try std.testing.expectEqual(@as(f32, 5), world.lightOf(testUuid(5)).x);
+}
+
+test "an entity removed takes what is under it, and a second removal is nothing" {
+    var world: TestWorld = try .init();
+    defer world.deinit();
+    const spinner = world.entities.findByUuid(testUuid(1)).?;
+    try std.testing.expect(world.entities.remove(&world.scene, spinner));
+    try std.testing.expect(!world.entities.remove(&world.scene, spinner));
+    try std.testing.expectEqual(@as(?Entities(Role).Id, null), world.entities.findByUuid(testUuid(4)));
+    try std.testing.expectEqual(@as(u32, 1), world.entities.entries.count());
+    try std.testing.expectEqual(@as(u32, 0), world.scene.world.count());
+}

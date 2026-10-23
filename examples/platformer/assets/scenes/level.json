@@ -298,6 +298,90 @@
           },
           "unlit": false
         },
+        "animation": {
+          "states": [
+            {
+              "name": "idle",
+              "speed": 1
+            },
+            {
+              "name": "run",
+              "speed": 1
+            },
+            {
+              "name": "jump",
+              "speed": 1
+            }
+          ],
+          "parameters": [
+            {
+              "name": "grounded",
+              "value": {
+                "bool": true
+              }
+            },
+            {
+              "name": "speed",
+              "value": {
+                "float": 0
+              }
+            }
+          ],
+          "transitions": [
+            {
+              "from": null,
+              "to": "jump",
+              "when": [
+                {
+                  "parameter": "grounded",
+                  "is": {
+                    "unset": {}
+                  }
+                }
+              ],
+              "after_finish": false
+            },
+            {
+              "from": null,
+              "to": "run",
+              "when": [
+                {
+                  "parameter": "grounded",
+                  "is": {
+                    "set": {}
+                  }
+                },
+                {
+                  "parameter": "speed",
+                  "is": {
+                    "above": 0.5
+                  }
+                }
+              ],
+              "after_finish": false
+            },
+            {
+              "from": null,
+              "to": "idle",
+              "when": [
+                {
+                  "parameter": "grounded",
+                  "is": {
+                    "set": {}
+                  }
+                },
+                {
+                  "parameter": "speed",
+                  "is": {
+                    "below": 0.5
+                  }
+                }
+              ],
+              "after_finish": false
+            }
+          ],
+          "playing": true
+        },
         "body": {
           "collider": {
             "shape": {
@@ -319,7 +403,8 @@
           "layer": 1,
           "mask": 4294967295,
           "gravity_scale": 1,
-          "linear_damping": 0
+          "linear_damping": 0,
+          "angular_velocity": 0
         },
         "light": {
           "color": {
@@ -392,7 +477,8 @@
           "layer": 1,
           "mask": 4294967295,
           "gravity_scale": 1,
-          "linear_damping": 0
+          "linear_damping": 0,
+          "angular_velocity": 3
         },
         "light": {
           "color": {
@@ -409,6 +495,52 @@
               "height": 1
             }
           }
+        }
+      }
+    },
+    {
+      "uuid": "a00f6ae4-4513-456f-aeb6-16b61f5e9076",
+      "components": {
+        "tag": "coin_counter",
+        "transform": {
+          "position": {
+            "x": 16,
+            "y": -37,
+            "z": 0
+          },
+          "rotation": 0,
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        },
+        "text": {
+          "font": "ac886f9b-93d7-44c1-899d-688526c5c68e",
+          "string": "Coins 0/5",
+          "size": 22,
+          "color": {
+            "r": 1,
+            "g": 1,
+            "b": 1,
+            "a": 1
+          },
+          "alignment": "left",
+          "unlit": false,
+          "shadow": {
+            "offset": {
+              "x": 0.09,
+              "y": -0.09
+            },
+            "color": {
+              "r": 0,
+              "g": 0,
+              "b": 0,
+              "a": 0.6
+            }
+          }
+        },
+        "screen_anchor": {
+          "anchor": "top_left"
         }
       }
     },
@@ -439,7 +571,8 @@
             "a": 1
           },
           "alignment": "center",
-          "unlit": true
+          "unlit": true,
+          "shadow": null
         }
       }
     },

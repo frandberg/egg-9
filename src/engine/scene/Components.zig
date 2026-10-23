@@ -16,6 +16,7 @@ const shapes = @import("../renderer2d/shape/shapes.zig");
 const lights = @import("../renderer2d/light/lights.zig");
 const physics = @import("../physics/physics.zig");
 const cameras = @import("../camera/camera.zig");
+const screen = @import("../renderer2d/screen/screen.zig");
 const OverrideEntry = @import("OverrideEntry.zig");
 
 /// The entity's tag: what code finds it by, as a constant the build generates
@@ -39,7 +40,7 @@ override_entry: OverrideEntry,
 transform: entities.Transform,
 /// What it looks like: a sprite of an atlas, placed by the transform.
 sprite: sprites.Sprite,
-/// Which of its sprite's atlas animations it plays.
+/// Its sprite's animator: the frame tags it plays, and when it goes from one to another.
 animation: sprites.SpriteAnimation,
 /// How it moves and collides, placed and turned by the transform.
 body: physics.BodyDesc,
@@ -57,6 +58,9 @@ light: lights.Light,
 /// A view of the scene from where the transform puts it; the scene's settings name the one it starts
 /// with (`Settings.camera`).
 camera: cameras.SceneCamera,
+/// Puts it and everything under it on the screen layer, its transform in points from an output's
+/// corner — a HUD. What such an entity draws is its sprite, text and shape (`findSpace`).
+screen_anchor: screen.ScreenAnchor,
 
 test "a shape of either kind, filled or outlined, is saved and read back as it was" {
     const std = @import("std");

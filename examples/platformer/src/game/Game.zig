@@ -4,15 +4,15 @@
 //! device, and never makes a window. The runtime runs it alone (`src/root.zig`); the editor runs the
 //! same type to play the scene it is editing. Either names the scene it starts on.
 //!
-//! The level is a scene the engine loads and runs (`engine.scene.load`): everything it draws and
-//! collides — sprites and their animations, tiles, text, lights, bodies, its backdrops and environment
-//! — built, kept and drawn by entity. What is this game's is what the level means:
-//! - `onInit` starts on the level, the one scene this game knows, refusing any other, and loads it.
-//! - `onUpdate` moves the player over `moveAndSlide`, spins the saw, updates the level, decides what
-//!   the contacts mean — coins, the saw — dresses the player for its state and has the camera follow
-//!   it (`camera.Follow`).
-//! - `onRender` draws the physics view when it is on and the coin counter on the screen layer, then
-//!   renders the level to the canvas's target.
+//! The level is a scene the engine loads (`engine.scene.load`) and spawns into its systems — every
+//! sprite, animator, light, text, tile and body — with the game's entities in an `Entities` store,
+//! each holding its role. What is this game's is what the level means:
+//! - `onInit` starts on the level, the one scene this game knows, refusing any other, and spawns it.
+//! - `onUpdate` moves the player over `moveAndSlide`, tells its animator how it moves, steps the level,
+//!   decides what the contacts mean — coins, the saw — and has the camera follow the player.
+//! - `onRender` draws the physics view when it is on, then renders the level to the canvas's target.
+//!
+//! The saw turns, the coins spin and the counter in the corner is drawn by the level's own data.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -20,8 +20,6 @@ const application = @import("application");
 const math = engine.math;
 const asset_names = @import("asset_names");
 
-const EntityUuid = engine.asset.EntityUuid;
-const Scene = engine.scene.Scene;
 /// The level's tagged entities, generated from the scene as asset names are from the registry:
 /// retagging one in the scene breaks this build rather than losing it at run time.
 const tagged = asset_names.level_entities;
@@ -37,24 +35,27 @@ const Role = enum {
     hazard,
 };
 
-/// What a level entity is to this game, or `null` for scenery: the one-offs by tag, and every coin by
-/// being an instance of the coin prefab — so a coin placed in the editor is one.
-fn findRole(level: *const engine.scene.SceneData, uuid: EntityUuid) ?Role {
-    if (uuid.eql(tagged.player)) return .player;
-    if (uuid.eql(tagged.saw)) return .hazard;
-    if (level.constGet(uuid, .prefab)) |prefab| if (prefab.eql(asset_names.coin)) return .coin;
+/// The game's entities: each its role, `null` for scenery, beside what the engine keeps of it.
+const Entities = engine.scene.Entities(?Role);
+const Scene = Entities.Scene;
+
+/// What a level entity is to this game: the one-offs by tag, and every coin by being an instance of the
+/// coin prefab — so a coin placed in the editor is one.
+fn findRole(_: void, authored: Scene.Authored) !?Role {
+    if (authored.uuid.eql(tagged.player)) return .player;
+    if (authored.uuid.eql(tagged.saw)) return .hazard;
+    if (authored.components.prefab) |prefab| if (prefab.eql(asset_names.coin)) return .coin;
     return null;
 }
-
-/// Radians per second the saw turns, anticlockwise, sprite and body together. A scene holds the
-/// engine's components only, so how fast the saw spins is this game's constant.
-const saw_spin_speed: f32 = 3;
 
 /// The player's movement state. Game code, not engine: how a character feels is the game's call, and
 /// this is the part the physics deliberately leaves to it — the world answers where it can go
 /// (`moveAndSlide`) and whether it is standing on something.
 const Player = struct {
+    entity: Entities.Id,
     body: engine.physics.BodyHandle,
+    /// Its sprite's animator, told how it moves; `null` for a player drawn without one.
+    animator: ?engine.renderer2d.sprite.AnimatorSet.Handle,
     spawn: math.Vec2f,
     velocity: math.Vec2f = .{ .x = 0, .y = 0 },
     on_floor: bool = false,
@@ -65,13 +66,9 @@ const Player = struct {
     jump_buffer: f32 = 0,
     /// Seconds left of falling through one-way platforms, after down + jump.
     drop: f32 = 0,
-    /// 1 facing right, -1 left: the sprite's x scale.
+    /// 1 facing right, -1 left: the sign of the entity's x scale.
     facing: f32 = 1,
 };
-
-/// The player's animations, by the build's names for its atlas's frame tags: renaming a tag breaks
-/// this build.
-const player_animations = asset_names.platformer_animations;
 
 // Movement tuning, in tiles and seconds. A jump of 13 tiles/s against the level's gravity of 30
 // tiles/s² peaks at 13²/(2·30) = 2.8 tiles — onto the floating platforms, not over the crate stack.
@@ -104,30 +101,26 @@ ctx: application.Context(declaration),
 /// The renderer, owned here and handed its canvas's target each frame. It knows nothing of
 /// windows.
 renderer: engine.renderer2d.Renderer2D,
-/// The level, running: what it draws and collides, by entity, and the camera it starts with.
+/// The level: its systems, its settings and its camera.
 level: Scene,
-/// The HUD's font, which no entity of the level names.
-hud: engine.AssetSet,
+/// The level's entities, each with its role.
+entities: Entities,
 /// The scroll wheel zooms; the camera otherwise follows the player.
 zoom: engine.camera.PanZoom,
 /// Moves the camera when the player leaves a box around its centre, and keeps the view inside the
 /// level's bounds.
 follow: engine.camera.Follow,
 player: ?Player,
+/// The text in the corner the coins are counted in.
+counter: ?engine.renderer2d.text.TextSet.Handle,
 /// Below this the player has fallen out of the level and respawns.
 kill_y: f32,
-/// F1: the physics world drawn over the game — every collider, those touching, each contact's
-/// normal (`physics.World.debugDraw`, through the renderer's `Lines`) — and a ray cast down from the
-/// player to the ground under it (`drawGroundRay`).
+/// F1: the physics world drawn over the game (`Scene.drawDebug`) and a ray cast down from the player
+/// to the ground under it (`drawGroundRay`).
 debug: bool = false,
-/// The last update's contacts, for the debug view. The world's own memory, valid until the next
-/// update.
-contacts: []const Scene.Physics.Contact = &.{},
-/// Coins touched this update, removed after the contact loop.
-collected: std.ArrayList(EntityUuid),
 /// The level's coins, and how many are taken: the counter in the top-left corner.
-coins_total: u32,
-coins_taken: u32 = 0,
+coins_total: usize,
+coins_taken: usize = 0,
 
 /// Start on `start_scene`: the level, the one scene this game has code for — any other is
 /// `error.UnknownScene`.
@@ -136,31 +129,28 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: e
     try self.loadLevel(ctx);
 }
 
-/// Load the level, and find what this game moves in it: the player.
+/// Load the level and spawn it, and find what this game moves in it: the player.
 fn loadLevel(self: *Game, ctx: application.Context(declaration)) !void {
     const allocator = ctx.allocator;
-    var level = try engine.scene.load(allocator, ctx.assets, asset_names.level);
+    var level = try engine.scene.load(Entities.Id, allocator, ctx.assets, asset_names.level);
     errdefer level.deinit();
+    var entities = try Entities.spawn(allocator, &level, {}, findRole);
+    errdefer entities.deinit();
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, ctx.gpu(), .{});
     errdefer renderer.deinit();
-    var hud: engine.AssetSet = .init(allocator, ctx.assets);
-    errdefer hud.deinit();
-    _ = try hud.loadFont(asset_names.inter);
 
-    // The player's animation is the game's, chosen by its state each update.
-    level.play(tagged.player, player_animations.idle);
-    const player: ?Player = if (level.find(tagged.player)) |actor| if (actor.body) |body| .{ .body = body, .spawn = actor.position } else null else null;
-
-    var coins: u32 = 0;
-    var instances = engine.scene.findInstances(&level.data, asset_names.coin);
-    while (instances.next()) |_| coins += 1;
+    const player: ?Player = if (entities.findByUuid(tagged.player)) |id| player: {
+        const entity = entities.get(id).?;
+        break :player .{ .entity = id, .body = entity.instance.body orelse break :player null, .animator = entity.instance.animator, .spawn = entity.transform.xy() };
+    } else null;
+    const counter = if (entities.findByUuid(tagged.coin_counter)) |id| entities.get(id).?.instance.text else null;
 
     const scale = level.camera.projection.fixed_scale;
     self.* = .{
         .ctx = ctx,
         .renderer = renderer,
         .level = level,
-        .hud = hud,
+        .entities = entities,
         .zoom = .{ .zoom_range = .{ scale / 4, scale * 4 } },
         // Open sky above the level, so the camera may rise with a jump; nothing below the ground.
         .follow = .{ .dead_zone = .{ .x = 1.5, .y = 1 }, .bounds = .{
@@ -168,15 +158,15 @@ fn loadLevel(self: *Game, ctx: application.Context(declaration)) !void {
             .max = .{ .x = level.bounds.max.x, .y = level.bounds.max.y + 6 },
         } },
         .player = player,
+        .counter = counter,
         .kill_y = level.bounds.min.y - 4,
-        .collected = .empty,
-        .coins_total = coins,
+        .coins_total = engine.scene.findInstances(&level.data, asset_names.coin).count(),
     };
+    try self.countCoins();
 }
 
 pub fn onDeinit(self: *Game) void {
-    self.collected.deinit(self.ctx.allocator);
-    self.hud.deinit();
+    self.entities.deinit();
     self.level.deinit();
     self.renderer.deinit();
 }
@@ -196,12 +186,11 @@ pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) !a
     }
 
     // The player first, so the step's contacts see where it moved to; then everything the physics
-    // moves; then what touching things means.
+    // moves, and what is drawn carried after it; then what touching things means.
     try self.movePlayer(input, dt);
-    self.spinSaw(dt);
-    self.dressPlayer();
+    try self.animatePlayer();
     const contacts = try self.level.update(dt);
-    self.contacts = contacts;
+    try self.entities.syncBodies(&self.level);
     try self.handleContacts(contacts);
 
     if (self.player) |player| if (self.level.world.get(player.body)) |body| {
@@ -256,67 +245,56 @@ fn respawn(self: *Game) void {
     const body = self.level.world.get(player.body) orelse return;
     body.position = player.spawn;
     body.velocity = .{ .x = 0, .y = 0 };
-    player.* = .{ .body = player.body, .spawn = player.spawn };
+    player.* = .{ .entity = player.entity, .body = player.body, .animator = player.animator, .spawn = player.spawn };
 }
 
-/// The saw turns, its body with its sprite. Only the rotation changes: the translation and scale stay
-/// as the level placed them, from the atlas sprite's untrimmed bounds.
-fn spinSaw(self: *Game, dt: f32) void {
-    const saw = self.level.find(tagged.saw) orelse return;
-    const quad = if (saw.quad) |*quad| quad else return;
-    quad.transform.rotation = @mod(quad.transform.rotation + saw_spin_speed * dt, std.math.tau);
-    if (saw.body) |handle| if (self.level.world.get(handle)) |body| {
-        body.rotation = quad.transform.rotation;
-    };
-}
-
-/// The player's animation for its state, and facing the way it runs.
-fn dressPlayer(self: *Game) void {
+/// What the player's animator plays follows from how it moves — the level's transitions say which
+/// animation is which — and the player faces the way it runs.
+fn animatePlayer(self: *Game) !void {
     const player = self.player orelse return;
-    const actor = self.level.find(tagged.player) orelse return;
-    const animated = if (actor.animation) |*animated| animated else return;
-    animated.playback.play(if (!player.on_floor) player_animations.jump else if (@abs(player.velocity.x) > 0.5) player_animations.run else player_animations.idle);
-    animated.placement.scale.x = @abs(animated.placement.scale.x) * player.facing;
+    if (player.animator) |animator| {
+        try self.level.animators.set(animator, "grounded", .{ .bool = player.on_floor });
+        try self.level.animators.set(animator, "speed", .{ .float = @abs(player.velocity.x) });
+    }
+    const entity = self.entities.get(player.entity) orelse return;
+    var faced = entity.transform;
+    faced.scale.x = @abs(faced.scale.x) * player.facing;
+    if (faced.scale.x != entity.transform.scale.x) try self.entities.place(&self.level, player.entity, faced);
 }
 
-/// What touching things means: coins are collected, hazards send the player back to the start. The
-/// physics reports sensors' contacts and resolves nothing for them; this is where they mean something.
+/// What touching things means: coins are collected, with what is under them; hazards send the player
+/// back to the start. The physics reports sensors' contacts and resolves nothing for them; this is
+/// where they mean something.
 fn handleContacts(self: *Game, contacts: []const Scene.Physics.Contact) !void {
-    const allocator = self.ctx.allocator;
-    self.collected.clearRetainingCapacity();
-    var hit_hazard = false;
-
+    const player = self.player orelse return;
     for (contacts) |contact| {
-        const other = if (contact.users[0].eql(tagged.player))
-            contact.users[1]
-        else if (contact.users[1].eql(tagged.player))
-            contact.users[0]
-        else
-            continue;
-        switch (findRole(&self.level.data, other) orelse continue) {
-            .coin => try self.collected.append(allocator, other),
-            .hazard => hit_hazard = true,
+        const other = contact.other(player.entity) orelse continue;
+        const role = (self.entities.get(other) orelse continue).data orelse continue;
+        switch (role) {
+            // A second contact with a coin already taken removes nothing.
+            .coin => if (self.entities.remove(&self.level, other)) {
+                self.coins_taken += 1;
+                try self.countCoins();
+            },
+            .hazard => self.respawn(),
             .player => {},
         }
     }
+}
 
-    // After the loop: removing a body mid-loop would leave later contacts naming it.
-    for (self.collected.items) |coin| {
-        if (self.level.find(coin) == null) continue;
-        // With what is placed under it: its glow.
-        self.level.remove(coin);
-        self.coins_taken += 1;
-    }
-    if (hit_hazard) self.respawn();
+/// The counter in the corner says how many coins are taken.
+fn countCoins(self: *Game) !void {
+    var buffer: [32]u8 = undefined;
+    const counted = try std.fmt.bufPrint(&buffer, "Coins {d}/{d}", .{ self.coins_taken, self.coins_total });
+    try self.level.texts.setString(&self.level.assets, self.counter orelse return, counted);
 }
 
 pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
     if (self.debug) {
-        try self.level.world.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
+        try self.level.drawDebug(&self.renderer);
         try self.drawGroundRay();
     }
-    try self.drawCounter();
-    try self.level.render(frame, &self.renderer, try self.ctx.canvas(.main).target());
+    try self.level.render(frame, &self.renderer, self.ctx.canvas(.main));
 }
 
 /// How far below the player the debug view looks for ground.
@@ -336,32 +314,6 @@ fn drawGroundRay(self: *Game) !void {
     };
     try lines.drawLine(body.position, hit.point, .yellow);
     try lines.drawArrow(hit.point, .{ .x = hit.point.x + hit.normal.x * 0.5, .y = hit.point.y + hit.normal.y * 0.5 }, .yellow);
-}
-
-/// The coin counter, in the screen layer: in the output's pixels, so it keeps to the top-left corner
-/// whatever the camera does and however the window is sized — scaled by the display's content scale,
-/// so it reads the same size on a dense display. A shadow behind it, one step farther.
-fn drawCounter(self: *Game) !void {
-    const font = self.hud.font(asset_names.inter) orelse return;
-    const canvas = self.ctx.canvas(.main);
-    const scale = (try canvas.contentScale()).y;
-    const em = 22 * scale;
-    var buffer: [32]u8 = undefined;
-    const counter = try std.fmt.bufPrint(&buffer, "Coins {d}/{d}", .{ self.coins_taken, self.coins_total });
-    // The text's origin is its first baseline, so it sits an ascent below the corner's margin.
-    const at = engine.renderer2d.screen.locate(try canvas.framebufferSize(), .top_left, .{ .x = 16 * scale, .y = -16 * scale - font.layout.ascent * em });
-    const shadow = 2 * scale;
-    for ([_]struct { offset: math.Vec2f, depth: f32, color: math.Color }{
-        .{ .offset = .{ .x = shadow, .y = -shadow }, .depth = 0.5, .color = .{ .r = 0, .g = 0, .b = 0, .a = 0.6 } },
-        .{ .offset = .{ .x = 0, .y = 0 }, .depth = 0, .color = .white },
-    }) |layer| {
-        _ = try engine.renderer2d.text.draw(&self.renderer, font, counter, .{
-            .transform = .{ .translation = .{ .x = at.x + layer.offset.x, .y = at.y + layer.offset.y, .z = layer.depth }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 },
-            .size = em,
-            .color = layer.color,
-            .layer = .screen,
-        });
-    }
 }
 
 /// The keys that jump.

@@ -1,7 +1,9 @@
-//! Scenes. An app loads one (`load`) and has a running `Scene`: everything it draws and simulates,
-//! by entity, rendered through its camera. What a scene is made from is its `SceneData` — entities
-//! holding the engine's components and nothing else (`Components`), each found by its tag, and the
-//! settings it has one of — which a scene asset's file holds and an editor edits.
+//! Scenes. An app loads one (`load`) and has a running `Scene`: the systems its entities draw and
+//! move in, its settings applied, rendered through its camera; spawning it puts its entities in those
+//! systems, and the app keeps them in a layout of its own — or in `Entities`, ready-made. What a scene
+//! is made from is its `SceneData` — entities holding the engine's components and nothing else
+//! (`Components`), each found by its tag, and the settings it has one of — which a scene asset's file
+//! holds and an editor edits.
 //!
 //! How scene data is stored and saved is `engine.entities` (`entities.Store(Components, Settings)`).
 //! What is here is the component set, the settings, the rules scene data keeps — every entity tagged
@@ -21,11 +23,18 @@ pub const Settings = @import("Settings.zig");
 /// `SceneData.Entity`.
 pub const SceneData = entities.Store(Components, Settings);
 
-/// A scene running: everything it draws and simulates, kept, moved and removed by entity, rendered
-/// through its camera. See `Scene.zig`.
-pub const Scene = @import("Scene.zig");
-/// Load the scene asset `handle` and run it. See `load.zig`.
+/// A scene running for an app whose entities are `Id`s: its systems, its settings, its camera. See
+/// `scene.zig`.
+pub const Scene = @import("scene.zig").Scene;
+/// Load the scene asset `handle`, ready to spawn. See `load.zig`.
 pub const load = @import("load.zig").load;
+/// An app's live entities, ready-made: spawned from a scene, moved and removed with what is under
+/// them. See `entities.zig`.
+pub const Entities = @import("entities.zig").Entities;
+/// Where an entity is drawn — the world, or the screen layer — and what the screen layer refuses.
+/// See `space.zig`.
+pub const findSpace = @import("space.zig").findSpace;
+pub const findScreenConflict = @import("space.zig").findScreenConflict;
 
 /// Whose a tag is, and which tags two entities share. See `tags.zig`.
 pub const TagConflict = tags.TagConflict;
@@ -76,5 +85,7 @@ test {
     _ = @import("load.zig");
     _ = @import("bounds.zig");
     _ = @import("Settings.zig");
-    _ = @import("Scene.zig");
+    _ = @import("scene.zig");
+    _ = @import("entities.zig");
+    _ = @import("space.zig");
 }

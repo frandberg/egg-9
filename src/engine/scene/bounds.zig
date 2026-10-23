@@ -5,6 +5,7 @@
 const math = @import("math");
 const scene = @import("scenes.zig");
 const Hierarchy = @import("hierarchy.zig").Hierarchy;
+const findSpace = @import("space.zig").findSpace;
 const AssetSet = @import("../assets/AssetSet.zig");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const texts = @import("../renderer2d/text/texts.zig");
@@ -12,14 +13,15 @@ const texts = @import("../renderer2d/text/texts.zig");
 /// The box around everything `authored` draws, each entity where `placed` (its hierarchy) puts it in
 /// the world: each sprite's quad as the renderer draws it — sized by its art, turned and scaled — each
 /// tilemap's whole grid, empty cells included, each text's glyphs as they are written, and each
-/// shape's square or rectangle.
-/// `empty` (`isEmpty`) for a scene that draws nothing. What it draws is loaded through `assets`; what
+/// shape's square or rectangle. What is on the screen layer (`findSpace`) is not in the world, and is
+/// left out. `empty` (`isEmpty`) for a scene that draws nothing. What it draws is loaded through `assets`; what
 /// cannot be — a sprite its atlas lacks, a map that will not load — draws nothing and is left out, as
 /// the renderer would leave it.
 pub fn measureDrawnBounds(authored: *const scene.SceneData, placed: *const Hierarchy, assets: *AssetSet) math.AABB2f {
     var bounds = math.AABB2f.empty;
     var drawn = authored.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |entity| {
+        if (findSpace(authored, placed, entity.uuid) != .world) continue;
         const quad = sprites.resolve(assets, entity.sprite.ref, entity.sprite.placeAt(placed.world(entity.uuid))) catch continue;
         bounds = bounds.merge(quad.transform.bounds());
     }
@@ -30,12 +32,14 @@ pub fn measureDrawnBounds(authored: *const scene.SceneData, placed: *const Hiera
     }
     var written = authored.constQuery(&.{ .transform, .text });
     while (written.next()) |entity| {
+        if (findSpace(authored, placed, entity.uuid) != .world) continue;
         const font = assets.loadFont(entity.text.font) catch continue;
         const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placeAt(placed.world(entity.uuid))) catch continue;
         if (covered) |rectangle| bounds = bounds.merge(rectangle.bounds());
     }
     var shaped = authored.constQuery(&.{ .transform, .shape });
     while (shaped.next()) |entity| {
+        if (findSpace(authored, placed, entity.uuid) != .world) continue;
         bounds = bounds.merge(entity.shape.placeAt(placed.world(entity.uuid)).transform.bounds());
     }
     return bounds;
