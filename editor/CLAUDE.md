@@ -768,8 +768,8 @@ middle button still pans. Painting is inside the map: it does not grow.
 - **The keys** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut, paste,
   duplicate; A select all; Shift+N a new entity; Shift+P the palette; B build, R run; Delete or
   Backspace delete; F2 rename; F frames the selection — centres the view on it and zooms out until it
-  fits, never in; W, E, R the move, rotate and scale handles; G the grid; L lighting; B alone the tile
-  brush; F5, F6, F10 play, pause, step. Routed globally (`ImGuiInputFlags_RouteGlobal`), so they work
+  fits, never in; W, E, R the move, rotate and scale handles; X local axes; G the grid; Shift+G snap;
+  C colliders; L lighting; B alone the tile brush; F5, F6, F10 play, pause, step. Routed globally (`ImGuiInputFlags_RouteGlobal`), so they work
   wherever the mouse is; a test checks no chord runs two commands.
 - **The command palette (Ctrl+Shift+P)**: every enabled command by name and, once something is typed,
   every entity by tag, matched by its letters in order and ranked by how little the match skips. A
