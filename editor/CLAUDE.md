@@ -800,10 +800,13 @@ middle button still pans. Painting is inside the map: it does not grow.
   palette on the right. A window too narrow pushes a group right, never over the one before. Each is
   named, with its key and purpose, on hover, and pressed while it is on; Play shows Stop while the
   game plays. No undo or redo buttons: the keys and Edit have them. Menu items carry the same glyphs.
-- **The menus are the whole list; the toolbar is a quicker way to some of it.** File holds what makes
-  and opens — scenes, prefabs, projects — Save, Revert and Export; Edit the selection's edits; View
-  the panels and what the viewport shows; **Game** playing it in the editor and building and running
-  it as its own program. Every toolbar button is in a menu too, where its key is shown. Built with ImGui's DockBuilder (`ig.internal`) **only when no saved
+- **The menus are the whole list; the toolbar and the Hierarchy's menu are quicker ways to some of
+  it.** Every command is in a menu, where its key is shown. File holds what makes and opens —
+  scenes, prefabs, projects — Save, Revert and Export; **Edit what changes the scene**: the selection's
+  edits, the gizmo's handles, Local and **Snap** (which changes where a drag lands), the tile brush;
+  **View what changes only what is seen**: the panels, Frame selection, the grid, colliders and
+  lighting; **Game** playing it in the editor and building and running it as its own program. The
+  toolbar keeps grid and snap side by side, where they are used together. Built with ImGui's DockBuilder (`ig.internal`) **only when no saved
   layout exists**: the user's own arrangement wins, and View → Reset layout rebuilds the default.
   - **The panels are declared once (`ui/panels.zig`)**: each one's title — also its window's id — where
     the default layout docks it, whether it can be closed and whether it comes in front in its slot. The

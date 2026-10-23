@@ -39,9 +39,13 @@ pub fn showMenuBar(self: *Application) !void {
         ig.separator();
         inline for (.{ .cut, .copy, .paste, .duplicate, .delete }) |id| commands.menuItem(id);
         ig.separator();
-        inline for (.{ .new_entity, .unparent, .save_as_prefab }) |id| commands.menuItem(id);
+        inline for (.{ .new_entity, .new_child, .rename, .unparent, .save_as_prefab }) |id| commands.menuItem(id);
         ig.separator();
-        inline for (.{ .select_all, .frame_selection }) |id| commands.menuItem(id);
+        inline for (.{ .move_tool, .rotate_tool, .scale_tool, .local_axes, .snap }) |id| commands.menuItem(id);
+        ig.separator();
+        commands.menuItem(.brush);
+        ig.separator();
+        commands.menuItem(.select_all);
         ig.separator();
         commands.menuItem(.command_palette);
     }
@@ -52,7 +56,7 @@ pub fn showMenuBar(self: *Application) !void {
             if (panels.menu(&self.settings.open)) self.settings.save(self.ctx.allocator, self.ctx.io);
         }
         ig.separator();
-        inline for (.{ .colliders, .lighting, .grid, .snap, .imgui_demo }) |id| commands.menuItem(id);
+        inline for (.{ .frame_selection, .grid, .colliders, .lighting, .imgui_demo }) |id| commands.menuItem(id);
         ig.separator();
         commands.menuItem(.reset_layout);
     }
