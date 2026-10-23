@@ -43,7 +43,7 @@ const Settings = @import("settings/Settings.zig");
 const settings_file = @import("settings/file.zig");
 const Naming = @import("ui/Naming.zig");
 const ProjectDialog = @import("ui/ProjectDialog.zig");
-const folder_picker = @import("ui/folder_picker.zig");
+const file_dialog = @import("file_dialog");
 const welcome = @import("ui/welcome.zig");
 const Project = @import("project/Project.zig");
 const registering = @import("assets/registering.zig");
@@ -152,7 +152,7 @@ palette: Palette = .{},
 naming: Naming = .{},
 project_dialog: ProjectDialog = .{},
 /// A native folder pick asked for, run at the top of the next `onUpdate`: the picker is modal, and
-/// never shown mid frame (`ui/folder_picker.zig`).
+/// never shown mid frame (`file_dialog`).
 folder_pick: ?FolderPick = null,
 /// The project open, if one is, and building, running and exporting its game, and making and opening
 /// projects, each `zig build` as a program of its own. While none is open, the editor shows only its
@@ -656,7 +656,7 @@ fn pickFolder(self: *Application, pick: FolderPick) !void {
         .project_dialog => try allocator.dupeSentinel(u8, std.mem.sliceTo(&self.project_dialog.folder, 0), 0),
     };
     defer allocator.free(start);
-    const chosen = folder_picker.pickFolder(allocator, if (start.len > 0) start else null) catch |err| {
+    const chosen = file_dialog.pickFolder(allocator, if (start.len > 0) start else null) catch |err| {
         return self.status.set("cannot pick a folder: {t}", .{err});
     } orelse return;
     defer allocator.free(chosen);

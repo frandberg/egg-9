@@ -1,7 +1,7 @@
 //! The dialog that asks where before the project is exported or a new one made: a folder, and the
 //! export's kind or the new project's name. OK starts it; Escape or Cancel starts nothing.
 //!
-//! The folder is picked with the platform's own picker (Browse…, `folder_picker.zig`) or typed — a
+//! The folder is picked with the platform's own picker (Browse…, `file_dialog`) or typed — a
 //! path pasted. It starts filled with a place that works — `export` beside the project, a new project
 //! beside this one. Opening a project needs only a folder, so it is the picker alone, no dialog.
 

@@ -143,7 +143,7 @@ Then, per area, as a game needs them:
   overrides.
 - **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,
   interpolated rendering between fixed steps, crush reporting.
-- **The editor**: a native folder picker; mixed values in a multi-selection; a brush that grows a
+- **The editor**: mixed values in a multi-selection; a brush that grows a
   map; a free camera during play.
 - **Light**: shadows; spot and area lights.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;

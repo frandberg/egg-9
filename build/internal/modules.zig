@@ -258,6 +258,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
 
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import, shader_compiler);
+    // Read by name, by the editor (`editor/build.zig`); nothing here imports it.
+    _ = createFileDialog(b, target, optimize);
 
     const tests: ?TestRoots = if (!with_tests) null else tests: {
         const golden_tests = b.createModule(.{
@@ -589,6 +591,58 @@ fn createImgui(
     });
     integration.linkLibrary(createImGuizmo(b, target, optimize, dear_imgui_dep));
     return integration;
+}
+
+/// The platform's own file dialogs, as the public `file_dialog` module (`src/file_dialog/`):
+/// nativefiledialog-extended linked into it, so whatever imports the module links it too, as
+/// `imgui_integration` carries ImGuizmo.
+fn createFileDialog(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+    const file_dialog = b.addModule("file_dialog", .{
+        .root_source_file = b.path("src/file_dialog/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    file_dialog.linkLibrary(createNfd(b, target, optimize));
+    return file_dialog;
+}
+
+/// nativefiledialog-extended (zlib), a plain source package pinned by tag: the one source its own
+/// CMake build picks for the target's OS — on Linux the XDG desktop portal over D-Bus, not GTK, so
+/// `dbus-1` is the one system library it needs there (`build/CLAUDE.md`).
+fn createNfd(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
+    const upstream = b.dependency("nfd", .{});
+    const library = b.addLibrary(.{
+        .name = "nfd",
+        .root_module = b.createModule(.{
+            .target = target,
+            // As ImGuizmo: C++ in debug is slow, and the library's own checks are what matter.
+            .optimize = if (optimize == .debug) .safe else optimize,
+            .link_libc = true,
+        }),
+    });
+    const module = library.root_module;
+    module.addIncludePath(upstream.path("src/include"));
+    // As its CMake build compiles it with GCC or Clang.
+    const cpp_flags: []const []const u8 = &.{ "-fno-exceptions", "-fno-rtti" };
+    switch (target.result.os.tag) {
+        .macos => {
+            // No type filters are asked for: the filter API of macOS 11 and its framework go unused.
+            module.addCSourceFile(.{ .file = upstream.path("src/nfd_cocoa.m"), .flags = &.{"-DNFD_MACOS_ALLOWEDCONTENTTYPES=0"} });
+            module.linkFramework("AppKit", .{});
+        },
+        .windows => {
+            module.link_libcpp = true;
+            module.addCSourceFile(.{ .file = upstream.path("src/nfd_win.cpp"), .flags = cpp_flags });
+            for ([_][]const u8{ "ole32", "uuid", "shell32" }) |system| module.linkSystemLibrary(system, .{});
+        },
+        .linux => {
+            module.link_libcpp = true;
+            module.addCSourceFile(.{ .file = upstream.path("src/nfd_portal.cpp"), .flags = cpp_flags ++ &[_][]const u8{"-DNFD_PORTAL"} });
+            module.linkSystemLibrary("dbus-1", .{});
+        },
+        else => std.debug.panic("file_dialog: nativefiledialog-extended has no backend for {t}", .{target.result.os.tag}),
+    }
+    return library;
 }
 
 /// ImGuizmo — transform gizmos drawn with ImGui — plus the C shim `src/imgui/gizmo/gizmo.zig` calls.

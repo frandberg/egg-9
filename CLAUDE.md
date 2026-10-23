@@ -277,8 +277,9 @@ math, utils                     leaf modules — no engine dependencies
        └─ application           the app contract: Declaration, Context, Request, Hosted (src/application/)
             └─ a project's game an app (engine + application) — examples/platformer's
                  └─ its program the game on GLFW and Vulkan
-            └─ editor           scene editor app, on imgui_integration; plays a project's game
+            └─ editor           scene editor app, on imgui_integration and file_dialog; plays a project's game
 
+file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
 glfw_api, vulkan_api            concrete backend implementations of core interfaces
   └─ vulkan_glfw_integration    where the two meet: the loader hint, WSI, surfaces (neither imports the other)
        └─ runtime                glues backends + core + an application into one executable
@@ -323,7 +324,8 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **Recorded exception: a module that is one small concern keeps its files at its root.** `math`,
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
   none a subsystem of the others; `glfw` (a backend and the two parts it owns), `application` (the
-  contract), `asset_registry` and `project_init` (each a tool and its parts) are one concern of a few files — not
+  contract), `file_dialog` (the dialogs and the C library's entry points), `asset_registry` and
+  `project_init` (each a tool and its parts) are one concern of a few files — not
   `asset_baker`, which bakes one kind of asset per directory (`font/`, and sounds to come). A directory per
   file there would say nothing its file name does not. The rule above is for modules of several
   concerns — the engine, the backend, the runtime, the editor — whose root is for everything.
@@ -435,6 +437,9 @@ and nothing else — **read the ones your change touches before you edit anythin
   its game lights it.
 - `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and
   texture protocol, the reflected inspector, the gizmo, viewports that are canvases, and fonts.
+- `src/file_dialog/CLAUDE.md` — `file_dialog`: the platform's own dialogs through
+  nativefiledialog-extended, why that library and the portal on Linux, and why it is called between
+  frames.
 
 `src/math/`, `src/utils/` and `src/config/` have no file of their own: nothing has been decided
 about them that needed recording. Don't write one to fill the gap — add a file when a decision is

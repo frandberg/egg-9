@@ -81,12 +81,10 @@ the ImGui integration's rules.
 - **"egg-9 Editor"** (`editor/build.zig`'s `name`, passed as `editor_options.name`): its window, its
   one settings directory (the layout, the panels, the recent scenes and projects) and its bundle,
   whatever it has open. The executable is `Editor`.
-- **It imports three modules the engine facade does not re-export**: `asset`, for the registry the
+- **It imports four modules the engine facade does not re-export**: `asset`, for the registry the
   index reads and a project's `project.zon`; `utils`, for the leaf tests that carry an edit across a
-  selection; and `registry_ops`, the registry's one write path.
-- **And links one C library of its own: nativefiledialog-extended**, the platform's folder picker
-  (`createFolderPicker`, `ui/folder_picker.zig`), built here rather than with the engine's modules —
-  no other app would call it. Its tests' binary links it too, since they compile its callers.
+  selection; `registry_ops`, the registry's one write path; and `file_dialog`, the platform's folder
+  picker (`src/file_dialog/CLAUDE.md`), which brings its C library with it.
 
 ## The project (`project/`)
 
@@ -109,14 +107,11 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   unsaved edits asked about first, play stopped. One never built is built first (`Project.buildToOpen`
   — its game and its library, into its own `zig-out`), the open project staying as it is meanwhile;
   edits made during that build are asked about again before the switch (`Confirm.switch_project`).
-- **Folders are picked with the platform's own picker** (`ui/folder_picker.zig`: `NSOpenPanel`, the
-  Windows shell's, the XDG desktop portal's), through nativefiledialog-extended: Open project is the
-  picker alone, and New project's and Export's folder fields have Browse… beside them — still fields,
-  for a pasted path. **The picker runs between frames**: it is modal and spins the platform's own
-  event loop until answered, so a button only asks (`Application.folder_pick`) and the top of the next
-  `onUpdate` runs it — never inside `onRender`, mid ImGui frame and mid recording. Not an ImGui file
-  browser: a person knows their platform's, with its places and its search. Not tinyfiledialogs,
-  which drives AppleScript and `zenity`: a dialog of another app, the focus jumping.
+- **Folders are picked with the platform's own picker** (`file_dialog`, `src/file_dialog/CLAUDE.md`):
+  Open project is the picker alone, and New project's and Export's folder fields have Browse… beside
+  them — still fields, for a pasted path. **The picker runs between frames**: it is modal, so a
+  button only asks (`Application.folder_pick`) and the top of the next `onUpdate` runs it — never
+  inside `onRender`, mid ImGui frame and mid recording.
 - **New project** asks for a name and the folder to make it in, then three steps, each waiting on the
   one before: the generator (`zig build new-project` in egg-9's root, `src/tools/project_init/`), the
   new project built, and opened in place.
