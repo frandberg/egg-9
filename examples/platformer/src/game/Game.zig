@@ -199,9 +199,8 @@ collected: std.ArrayList(EntityHandle),
 coins_total: u32,
 coins_taken: u32 = 0,
 
-/// Start on `start_scene`: the level, the one scene this game has code for — any other, which the
-/// editor plays when another scene is open, is `error.UnknownScene`. A game of several levels
-/// switches here to each one's own load, and from one to the next itself.
+/// Start on `start_scene`: the level, the one scene this game has code for — any other is
+/// `error.UnknownScene`.
 pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
     if (!start_scene.eql(asset_names.level)) return error.UnknownScene;
     try self.loadLevel(ctx);

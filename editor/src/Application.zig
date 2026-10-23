@@ -151,9 +151,8 @@ commands: Commands = .{},
 palette: Palette = .{},
 naming: Naming = .{},
 project_dialog: ProjectDialog = .{},
-/// A native folder pick asked for, run at the top of the next `onUpdate`: the picker is modal, and
-/// never shown mid frame (`file_dialog`).
-folder_pick: ?FolderPick = null,
+/// A native folder pick asked for, run at the top of the next `onUpdate` (`editor/CLAUDE.md`).
+folder_pick: ?FolderPurpose = null,
 /// The project open, if one is, and building, running and exporting its game, and making and opening
 /// projects, each `zig build` as a program of its own. While none is open, the editor shows only its
 /// welcome (`ui/welcome.zig`), and every part of a project's — `registry_index` aside, which is empty —
@@ -614,18 +613,19 @@ pub fn onDeinit(self: *Application) void {
 }
 
 /// What a folder is picked for.
-pub const FolderPick = enum {
+const FolderPurpose = enum {
     /// A project to open, the picker starting where the open project is.
     open_project,
     /// The project dialog's folder, the picker starting at what it holds.
     project_dialog,
 };
 
-/// The platform's folder picker, for `pick`. Blocks until it is answered; cancelled, nothing changes.
-fn pickFolder(self: *Application, pick: FolderPick) !void {
+/// The platform's folder picker, for `purpose`. Blocks until it is answered; cancelled, nothing
+/// changes.
+fn runFolderPick(self: *Application, purpose: FolderPurpose) !void {
     const allocator = self.ctx.allocator;
-    const start = switch (pick) {
-        .open_project => try allocator.dupeSentinel(u8, ProjectDialog.findNeighbourFolder(self), 0),
+    const start = switch (purpose) {
+        .open_project => try allocator.dupeSentinel(u8, self.project.findNeighbourFolder(), 0),
         .project_dialog => try allocator.dupeSentinel(u8, std.mem.sliceTo(&self.project_dialog.folder, 0), 0),
     };
     defer allocator.free(start);
@@ -633,9 +633,9 @@ fn pickFolder(self: *Application, pick: FolderPick) !void {
         return self.status.set("cannot pick a folder: {t}", .{err});
     } orelse return;
     defer allocator.free(chosen);
-    switch (pick) {
+    switch (purpose) {
         .open_project => try self.openProject(chosen, false),
-        .project_dialog => _ = imgui.c_string.terminate(&self.project_dialog.folder, chosen),
+        .project_dialog => self.project_dialog.setFolder(chosen),
     }
 }
 
@@ -643,9 +643,9 @@ fn pickFolder(self: *Application, pick: FolderPick) !void {
 pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration) !application.Request {
     if (self.quit) return .quit;
     self.dt = engine.utils.time.seconds(time_step);
-    if (self.folder_pick) |pick| {
+    if (self.folder_pick) |purpose| {
         self.folder_pick = null;
-        try self.pickFolder(pick);
+        try self.runFolderPick(purpose);
     }
     // Between frames: opening a project replaces what the frame being built would draw.
     if (try self.project.poll(self.ctx.allocator, self.ctx.io, &self.status)) |event| switch (event) {
@@ -906,13 +906,15 @@ fn restoreSceneCamera(self: *Application) void {
 fn startPlay(self: *Application) void {
     var diagnostics: engine.entities.Diagnostics = .{};
     const game = if (self.game) |*game| game else return self.status.set("no game to play: Build (Ctrl+B) makes it", .{});
-    const scene = self.editedScene();
+    const scene = self.findEditedScene() catch |err| {
+        return self.status.set("cannot play: finding {s} in the registry: {t}", .{ std.fs.path.basename(self.document.scene_path), err });
+    };
     self.play.start(self.ctx, game.api, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), &self.document.scene, scene, &diagnostics) catch |err| {
         if (err == error.SceneUnregistered) return self.status.set("cannot play: the game starts on the scene it is handed, and {s} is not in the registry; register it from the Assets panel", .{std.fs.path.basename(self.document.scene_path)});
         self.status.set("cannot play: {s} {f}", .{ self.failureOf(err), diagnostics });
         return;
     };
-    if (scene == null) log.warn("{s} is not in the registry; the game plays its scenes as built", .{self.document.scene_path});
+    if (scene == null) log.warn("{s} is not in the registry; its unsaved edits do not reach the game", .{self.document.scene_path});
     if (self.play_again) |why| {
         self.status.set("playing again from the start: {s}", .{why});
         self.play_again = null;
@@ -921,12 +923,8 @@ fn startPlay(self: *Application) void {
 
 /// The scene being edited as the registry names it — what the game starts on, and what serves it the
 /// edits — or `null` when the registry has no entry for its file.
-fn editedScene(self: *Application) ?engine.asset.SceneHandle {
-    const path = self.document.scene_path;
-    const entry = self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, self.registry_index.scenes, path) catch |err| {
-        log.warn("finding {s} in the registry: {t}", .{ path, err });
-        return null;
-    } orelse return null;
+fn findEditedScene(self: *Application) !?engine.asset.SceneHandle {
+    const entry = try self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, self.registry_index.scenes, self.document.scene_path) orelse return null;
     return entry.handle;
 }
 

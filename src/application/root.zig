@@ -31,10 +31,8 @@
 //! `self.* = .{ ... }`, a literal, which applies the defaults — and never one that reads `self.x`,
 //! since a result location may alias what it is built from.
 //!
-//! **A game starting on a scene is handed which**, and knows what each of its scenes means: it loads
-//! the one it is handed, and goes on to others itself. Its host chooses — the program under the
-//! runtime, the scene being edited in the editor — so a scene the game has no use for is the game's to
-//! refuse, as an error from `onInit`.
+//! **An app declaring `start_scene` is handed the scene it starts on**, which its host chooses, and
+//! loads it itself; one it has no use for is its to refuse, as an error from `onInit`.
 //!
 //! A program run by the runtime names its app, its platform, a window per canvas and the scene it
 //! starts on as `pub const app_desc: application.Desc` in its root module.
@@ -63,8 +61,8 @@ pub const Hosted = @import("hosted.zig").Hosted;
 /// Whether a type is an app, as a sentence; `validate` as a compile error.
 pub const check = checks.check;
 pub const validate = checks.validate;
-/// Whether a program's `Desc` can be run — its app, and one window per declared canvas; `validateDesc`
-/// as a compile error.
+/// Whether a program's `Desc` can be run — its app, one window per declared canvas, and a start scene
+/// exactly when the app declares one; `validateDesc` as a compile error.
 pub const checkDesc = checks.checkDesc;
 pub const validateDesc = checks.validateDesc;
 /// A game as a dynamic library its host loads: `library.exportGame`, and `library.GameApi`, what

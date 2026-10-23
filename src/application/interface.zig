@@ -29,10 +29,9 @@ const paths = @import("paths.zig");
 /// ```
 ///
 /// **A window's title and size, and the scene the app starts on, are the program's, not the app's**:
-/// another host gives the same canvas its own place — the editor a panel it sizes itself — and starts
-/// the app on its own scene — the editor the one being edited. `validateDesc` checks `windows` and
-/// `start_scene` against the app's declaration, with a sentence per mistake. Usable only at compile
-/// time, as `Declaration` is.
+/// another host provides them its own way. `validateDesc` checks `windows` and `start_scene` against
+/// the app's declaration, with a sentence per mistake. Usable only at compile time, as `Declaration`
+/// is.
 pub const Desc = struct {
     /// The app this program runs.
     app: type,
@@ -98,10 +97,9 @@ pub const Declaration = struct {
     /// says `false`, or it would draw destroyed textures.
     reload_assets: bool,
     /// Whether its host names the scene it starts on. An app saying `true` is handed it in `onInit`, as
-    /// a third parameter, `start_scene: asset.SceneHandle` (`StartScene`) — its program's
-    /// `Desc.start_scene` under the runtime, the scene being edited in the editor — and loads it as it
-    /// loads any scene; which scenes it knows, and what each means, are its own. One saying `false`
-    /// starts on nothing its host chooses.
+    /// a third parameter, `start_scene: asset.SceneHandle` (`StartScene`) — under the runtime its
+    /// program's `Desc.start_scene` — and loads it as it loads any scene. One saying `false` starts on
+    /// nothing its host chooses.
     start_scene: bool,
 };
 

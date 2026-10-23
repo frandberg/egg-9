@@ -13,58 +13,84 @@ const Commands = @import("Commands.zig");
 
 const ig = imgui.ig;
 
+/// One menu of the bar: its title and what it holds, in order.
+const Menu = struct { title: [:0]const u8, items: []const Item };
+
+/// What a menu holds.
+const Item = union(enum) {
+    command: Commands.Id,
+    /// A command and a separator after it, shown only while a prefab is edited over the scene.
+    prefab_command: Commands.Id,
+    separator,
+    /// Open scene ▸ and Recent ▸ (`showSceneMenus`).
+    scene_menus,
+    /// Recent projects ▸ (`showRecentProjectsMenu`).
+    recent_projects,
+    /// Panels ▸, each panel's checkbox (`panels.menu`).
+    panels,
+};
+
+/// The menu bar: every command is in it (a test checks), where its key is shown.
+const menu_bar = [_]Menu{
+    .{ .title = "File", .items = &.{
+        .{ .prefab_command = .back_to_scene },
+        .{ .command = .new_scene },
+        .{ .command = .new_prefab },
+        .scene_menus,
+        .separator,
+        .{ .command = .new_project },
+        .{ .command = .open_project },
+        .recent_projects,
+        .separator,
+        .{ .command = .save },
+        .{ .command = .revert },
+        .separator,
+        .{ .command = .export_game },
+    } },
+    .{ .title = "Edit", .items = &.{
+        .{ .command = .undo },       .{ .command = .redo },            .separator,
+        .{ .command = .cut },        .{ .command = .copy },            .{ .command = .paste },
+        .{ .command = .duplicate },  .{ .command = .delete },          .separator,
+        .{ .command = .new_entity }, .{ .command = .new_child },       .{ .command = .rename },
+        .{ .command = .unparent },   .{ .command = .save_as_prefab },  .separator,
+        .{ .command = .move_tool },  .{ .command = .rotate_tool },     .{ .command = .scale_tool },
+        .{ .command = .local_axes }, .{ .command = .snap },            .separator,
+        .{ .command = .brush },      .separator,                       .{ .command = .select_all },
+        .separator,                  .{ .command = .command_palette },
+    } },
+    .{ .title = "View", .items = &.{
+        .panels,                          .separator,
+        .{ .command = .frame_selection }, .{ .command = .grid },
+        .{ .command = .colliders },       .{ .command = .lighting },
+        .{ .command = .imgui_demo },      .separator,
+        .{ .command = .reset_layout },
+    } },
+    .{ .title = "Game", .items = &.{
+        .{ .command = .play },       .{ .command = .pause },    .{ .command = .step }, .{ .command = .restart_play }, .separator,
+        .{ .command = .build_game }, .{ .command = .run_game },
+    } },
+};
+
 pub fn showMenuBar(self: *Application) !void {
     if (!ig.beginMainMenuBar()) return;
     defer ig.endMainMenuBar();
-    const commands = &self.commands;
-    if (ig.beginMenu("File")) {
+    for (menu_bar) |menu| {
+        if (!ig.beginMenu(menu.title)) continue;
         defer ig.endMenu();
-        if (self.prefab_document != null) {
-            commands.menuItem(.back_to_scene);
-            ig.separator();
-        }
-        inline for (.{ .new_scene, .new_prefab }) |id| commands.menuItem(id);
-        try showSceneMenus(self);
-        ig.separator();
-        inline for (.{ .new_project, .open_project }) |id| commands.menuItem(id);
-        try showProjectMenu(self);
-        ig.separator();
-        inline for (.{ .save, .revert }) |id| commands.menuItem(id);
-        ig.separator();
-        commands.menuItem(.export_game);
-    }
-    if (ig.beginMenu("Edit")) {
-        defer ig.endMenu();
-        inline for (.{ .undo, .redo }) |id| commands.menuItem(id);
-        ig.separator();
-        inline for (.{ .cut, .copy, .paste, .duplicate, .delete }) |id| commands.menuItem(id);
-        ig.separator();
-        inline for (.{ .new_entity, .new_child, .rename, .unparent, .save_as_prefab }) |id| commands.menuItem(id);
-        ig.separator();
-        inline for (.{ .move_tool, .rotate_tool, .scale_tool, .local_axes, .snap }) |id| commands.menuItem(id);
-        ig.separator();
-        commands.menuItem(.brush);
-        ig.separator();
-        commands.menuItem(.select_all);
-        ig.separator();
-        commands.menuItem(.command_palette);
-    }
-    if (ig.beginMenu("View")) {
-        defer ig.endMenu();
-        if (ig.beginMenu("Panels")) {
-            defer ig.endMenu();
-            if (panels.menu(&self.settings.open)) self.settings.save(self.ctx.allocator, self.ctx.io);
-        }
-        ig.separator();
-        inline for (.{ .frame_selection, .grid, .colliders, .lighting, .imgui_demo }) |id| commands.menuItem(id);
-        ig.separator();
-        commands.menuItem(.reset_layout);
-    }
-    if (ig.beginMenu("Game")) {
-        defer ig.endMenu();
-        inline for (.{ .play, .pause, .step, .restart_play }) |id| commands.menuItem(id);
-        ig.separator();
-        inline for (.{ .build_game, .run_game }) |id| commands.menuItem(id);
+        for (menu.items) |item| switch (item) {
+            .command => |id| self.commands.menuItem(id),
+            .prefab_command => |id| if (self.prefab_document != null) {
+                self.commands.menuItem(id);
+                ig.separator();
+            },
+            .separator => ig.separator(),
+            .scene_menus => try showSceneMenus(self),
+            .recent_projects => try showRecentProjectsMenu(self),
+            .panels => if (ig.beginMenu("Panels")) {
+                defer ig.endMenu();
+                if (panels.menu(&self.settings.open)) self.settings.save(self.ctx.allocator, self.ctx.io);
+            },
+        };
     }
 }
 
@@ -108,7 +134,7 @@ fn showSceneMenus(self: *Application) !void {
 }
 
 /// File → Recent projects: the projects opened last but this one. Off while the game plays.
-fn showProjectMenu(self: *Application) !void {
+fn showRecentProjectsMenu(self: *Application) !void {
     if (!ig.beginMenuEx("Recent projects", !self.play.playing() and self.prefab_document == null)) return;
     defer ig.endMenu();
     var listed = false;
@@ -129,14 +155,11 @@ fn showProjectMenu(self: *Application) !void {
 
 /// The toolbar's middle.
 const play_controls = [_]Commands.Id{ .play, .pause, .step };
-/// Its right, a separator between the two.
-const project_controls = [_]Commands.Id{ .build_game, .run_game, .command_palette };
+/// Its right: the project's, then the palette, a separator between them.
+const project_controls = [_]Commands.Id{ .build_game, .run_game };
 
-/// Under the menu, in three groups: on the left what edits and shows the scene — Back from a prefab,
-/// the gizmo's handles, the grid and its step, colliders and lighting; play, pause and step in the
-/// middle of the window; Build, Run and the palette on the right. Each a command's glyph, its name, key
-/// and purpose on hover, pressed while it is on. A window too narrow pushes a group right rather than
-/// over the one before it.
+/// Under the menu, in three groups, each command's glyph (`editor/CLAUDE.md`): what edits and shows the
+/// scene on the left, play in the middle of the window, the project and the palette on the right.
 pub fn showToolbar(self: *Application) void {
     defer ig.end();
     if (!ig.internal.beginViewportSideBar("##toolbar", ig.getMainViewport().?, .up, ig.getFrameHeight() + 8, .{ .no_scrollbar = true, .no_saved_settings = true })) return;
@@ -175,9 +198,9 @@ pub fn showToolbar(self: *Application) void {
     }
 
     const separator = ig.calcTextSize("|").x + style.item_spacing.x;
-    const right = measureGroup(commands, &project_controls, separator);
+    const right = measureGroup(commands, &project_controls, 0) + style.item_spacing.x + separator + commands.iconButtonWidth(.command_palette);
     ig.setCursorPosX(@max(ig.getCursorPosX() + separator, width - right - style.window_padding.x));
-    inline for (.{ .build_game, .run_game }) |id| {
+    for (project_controls) |id| {
         commands.iconButton(id);
         ig.sameLine();
     }
@@ -361,4 +384,16 @@ pub fn showStatusBar(self: *Application) void {
     if (self.project.isGameRunning()) ig.textColored(theme.playing, icons.run ++ "  game running");
     var said: [Status.capacity:0]u8 = undefined;
     ig.textDisabled("%s", imgui.c_string.terminate(&said, self.status.message.text()).ptr);
+}
+
+test "every command is in a menu, once" {
+    var seen = std.enums.EnumArray(Commands.Id, u32).initFill(0);
+    for (menu_bar) |menu| for (menu.items) |item| switch (item) {
+        .command, .prefab_command => |id| seen.getPtr(id).* += 1,
+        else => {},
+    };
+    for (std.enums.values(Commands.Id)) |id| {
+        if (seen.get(id) != 1) std.debug.print("{t} is in {d} menus\n", .{ id, seen.get(id) });
+        try std.testing.expectEqual(1, seen.get(id));
+    }
 }

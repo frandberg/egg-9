@@ -3,7 +3,7 @@
 //!
 //! The folder is picked with the platform's own picker (Browse…, `file_dialog`) or typed — a
 //! path pasted. It starts filled with a place that works — `export` beside the project, a new project
-//! beside this one. Opening a project needs only a folder, so it is the picker alone, no dialog.
+//! beside this one.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -43,24 +43,17 @@ pub fn begin(self: *ProjectDialog, purpose: Purpose, app: *const Application) vo
     @memset(&self.folder, 0);
     @memset(&self.name, 0);
     switch (purpose) {
-        .export_game => fill(&self.folder, &.{ findHere(app), "export" }),
+        .export_game => fill(&self.folder, &.{ app.project.findFolder(), "export" }),
         .new_project => {
-            fill(&self.folder, &.{findNeighbourFolder(app)});
+            fill(&self.folder, &.{app.project.findNeighbourFolder()});
             fill(&self.name, &.{"NewGame"});
         },
     }
 }
 
-/// The open project's folder, or egg-9's with none open.
-fn findHere(app: *const Application) []const u8 {
-    return if (app.project.open) |open| open.paths.build_root else app.project.engine_root;
-}
-
-/// The folder the open project is in — or egg-9 is, with none open: where another project likely is,
-/// and where a new one goes.
-pub fn findNeighbourFolder(app: *const Application) []const u8 {
-    const here = findHere(app);
-    return std.fs.path.dirname(here) orelse here;
+/// The folder the dialog holds, as a person would have typed it: what a pick answers.
+pub fn setFolder(self: *ProjectDialog, folder: []const u8) void {
+    _ = imgui.c_string.terminate(&self.folder, folder);
 }
 
 /// The folder field, `tooltip` on it, then Browse…, which asks for the platform's picker

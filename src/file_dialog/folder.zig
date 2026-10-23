@@ -6,8 +6,8 @@ const nfd = @import("nfd.zig");
 const log = std.log.scoped(.file_dialog);
 
 /// The folder chosen, `start` shown first when it is given — owned by `allocator` — or `null` when the
-/// picker was cancelled. `error.FolderPickerFailed` when the platform's picker could not be shown,
-/// with its reason logged. Modal: it returns once the person has answered.
+/// picker was cancelled. `error.FolderPickerUnavailable` when the platform's picker could not be shown,
+/// with its reason logged.
 pub fn pickFolder(allocator: std.mem.Allocator, start: ?[:0]const u8) !?[:0]u8 {
     if (nfd.NFD_Init() != .okay) return fail("starting");
     defer nfd.NFD_Quit();
@@ -22,7 +22,7 @@ pub fn pickFolder(allocator: std.mem.Allocator, start: ?[:0]const u8) !?[:0]u8 {
     }
 }
 
-fn fail(comptime doing: []const u8) error{FolderPickerFailed} {
+fn fail(comptime doing: []const u8) error{FolderPickerUnavailable} {
     log.err("the folder picker failed " ++ doing ++ ": {s}", .{if (nfd.NFD_GetError()) |reason| std.mem.span(reason) else "no reason given"});
-    return error.FolderPickerFailed;
+    return error.FolderPickerUnavailable;
 }

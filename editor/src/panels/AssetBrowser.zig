@@ -6,9 +6,6 @@
 //! its kind in the inspector, it sets that field. The drag carries a value (`imgui.payload`), so the
 //! panel keeps no state a drop depends on.
 //!
-//! **New scene and New prefab** are a right-click on the list's empty space: the commands, as the menus
-//! offer them.
-//!
 //! What is listed comes from the registry (`RegistryIndex`); an atlas's sprites are read from the atlas
 //! itself, loaded the first time it is opened, through the editor's own `AssetSet` — so the editor
 //! holds a reference to every atlas it has shown, as it does for every atlas it draws.

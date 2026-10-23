@@ -1,9 +1,8 @@
 # src/file_dialog/
 
 Module `file_dialog`: the platform's own file dialogs, through nativefiledialog-extended (nfd), which
-the module links. A folder picker so far (`pickFolder`). The editor is what uses it — Open project,
-and the folders of New project and Export (`editor/CLAUDE.md`); how the library is built for each
-platform, and the hazard that comes with Linux, is `build/CLAUDE.md`.
+the module links. A folder picker so far (`pickFolder`). How the library is built for each platform,
+and the hazard that comes with Linux, is `build/CLAUDE.md`.
 
 - **Its own module, the C library inside it**, as `imgui_integration` holds ImGuizmo: built in
   `build/internal/modules.zig` and linked into the module, so an app importing `file_dialog` links nfd
@@ -24,7 +23,6 @@ platform, and the hazard that comes with Linux, is `build/CLAUDE.md`.
     maintained, and use GTK on Linux; what they would save is `nfd.zig`.
 - **Modal, so a caller calls it between frames.** `pickFolder` returns once the person has answered,
   and the platform spins its own event loop meanwhile: called while a frame is being built or
-  recorded, that loop would run with the frame half made. The editor asks for a pick from its UI and
-  runs it at the top of its next update.
+  recorded, that loop would run with the frame half made.
 - **No tests**: a dialog waits for a person, and what is left — five calls — is the library's. Every
-  build of the editor and of its tests compiles and links it.
+  build of what imports it compiles and links it.

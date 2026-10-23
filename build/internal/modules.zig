@@ -258,8 +258,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
 
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import, shader_compiler);
-    // Read by name, by the editor (`editor/build.zig`); nothing here imports it.
-    _ = createFileDialog(b, target, optimize);
+    // Imported by name, by the editor (`editor/build.zig`).
+    createFileDialog(b, target, optimize);
 
     const tests: ?TestRoots = if (!with_tests) null else tests: {
         const golden_tests = b.createModule(.{
@@ -593,22 +593,19 @@ fn createImgui(
     return integration;
 }
 
-/// The platform's own file dialogs, as the public `file_dialog` module (`src/file_dialog/`):
-/// nativefiledialog-extended linked into it, so whatever imports the module links it too, as
-/// `imgui_integration` carries ImGuizmo.
-fn createFileDialog(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Module {
+/// The platform's own file dialogs, as the public `file_dialog` module (`src/file_dialog/`), with
+/// nativefiledialog-extended linked into it (`build/CLAUDE.md`).
+fn createFileDialog(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
     const file_dialog = b.addModule("file_dialog", .{
         .root_source_file = b.path("src/file_dialog/root.zig"),
         .target = target,
         .optimize = optimize,
     });
     file_dialog.linkLibrary(createNfd(b, target, optimize));
-    return file_dialog;
 }
 
-/// nativefiledialog-extended (zlib), a plain source package pinned by tag: the one source its own
-/// CMake build picks for the target's OS — on Linux the XDG desktop portal over D-Bus, not GTK, so
-/// `dbus-1` is the one system library it needs there (`build/CLAUDE.md`).
+/// nativefiledialog-extended (zlib), a plain source package pinned by tag: the one source per OS its
+/// own CMake build picks, Linux's the desktop portal's (`build/CLAUDE.md`).
 fn createNfd(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
     const upstream = b.dependency("nfd", .{});
     const library = b.addLibrary(.{

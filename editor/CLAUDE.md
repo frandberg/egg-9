@@ -147,8 +147,6 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   opened. The scene a project reopens on is the newest recent scene inside its directory. The recent
   list's rule — first, once, the oldest dropped — is written once (`settings/Recent.zig`), for recent
   scenes too.
-- **A folder is typed** (`ui/ProjectDialog.zig`): ImGui has no file dialog, and a native one is a
-  platform integration of its own.
 
 ## The game, from its library (`play/GameLibrary.zig`)
 
@@ -202,7 +200,7 @@ itself (below).
 ## Play (`play/`)
 
 **Play runs the game on the scene being edited, unsaved edits included** — the game's own code, from
-its library, an app hosted the way the runtime runs one alone. The Play menu, or F5 to play and stop,
+its library, an app hosted the way the runtime runs one alone. Game → Play, or F5 to play and stop,
 F6 to pause and resume, F10 to step once while paused. A game that asks to quit (`Request.quit`) is
 stopped: what that means is the host's to decide.
 
@@ -750,9 +748,8 @@ middle button still pans. Painting is inside the map: it does not grow.
 - **Three rules, and nothing else** (`isOffered`, `isKeyLive`, each tested): an action that edits the
   scene is off while the game plays, wherever it is offered — an edit mid-play would be recorded
   against a scene the player cannot see; an action that is a scene's alone (`Spec.scene_only`) — one
-  that moves an entity to the top, makes a prefab or a scene, plays, paints or opens a project — is off
-  while a prefab is edited; and a
-  key reaches its command during play, or while a text field has the keyboard
+  that moves an entity to the top, saves a selection as a prefab, makes a scene, plays, paints or opens
+  a project — is off while a prefab is edited; and a key reaches its command during play, or while a text field has the keyboard
   (`io.want_text_input`), only if the command says so — Save and the play keys do; the rest are the
   game's, or the field's own undo, clipboard and letters.
 - **The keys** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut, paste,
@@ -789,9 +786,10 @@ middle button still pans. Painting is inside the map: it does not grow.
   there by their measured widths (`Commands.iconButtonWidth`), not last frame's; Build, Run and the
   palette on the right. A window too narrow pushes a group right, never over the one before. Each is
   named, with its key and purpose, on hover, and pressed while it is on; Play shows Stop while the
-  game plays. No undo or redo buttons: the keys and Edit have them. Menu items carry the same glyphs.
+  game plays. Menu items carry the same glyphs.
 - **The menus are the whole list; the toolbar and the Hierarchy's menu are quicker ways to some of
-  it.** Every command is in a menu, where its key is shown. File holds what makes and opens —
+  it.** Every command is in a menu, where its key is shown — `menus.zig` draws the bar from one table,
+  and a test checks it holds every command once. File holds what makes and opens —
   scenes, prefabs, projects — Save, Revert and Export; **Edit what changes the scene**: the selection's
   edits, the gizmo's handles, Local and **Snap** (which changes where a drag lands), the tile brush;
   **View what changes only what is seen**: the panels, Frame selection, the grid, colliders and

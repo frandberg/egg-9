@@ -263,7 +263,7 @@ test "a program giving a canvas two windows is refused, by name" {
     try expectNamed(comptime checkDesc(desc), "gives the canvas .main two windows");
 }
 
-/// `Complete`, starting on the scene its host names.
+/// A headless app starting on the scene its host names.
 const Starting = struct {
     pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
     pub fn onInit(_: *Starting, _: Context(declaration), _: asset.SceneHandle) !void {}

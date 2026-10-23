@@ -10,9 +10,9 @@
 //!
 //! **Three rules decide when, and nothing else** (`editor/CLAUDE.md`, commands). An action that edits
 //! the scene (`Spec.edits`) is off while the game plays, wherever it is offered. An action that is a
-//! scene's alone (`Spec.scene_only`) — moving to the top, making a prefab or a scene, playing, painting,
-//! opening a project — is off while a prefab is edited, whose entities hang from one root. And while the game plays, or a text
-//! field has the keyboard, a key reaches an action only if it says so (`Spec.keys_in_play`,
+//! scene's alone (`Spec.scene_only`) — moving to the top, saving a selection as a prefab, making a
+//! scene, playing, painting, opening a project — is off while a prefab is edited, whose entities hang
+//! from one root. And while the game plays, or a text field has the keyboard, a key reaches an action only if it says so (`Spec.keys_in_play`,
 //! `Spec.keys_in_text`): otherwise those keys are the game's, or the field's own undo, clipboard and
 //! letters.
 
@@ -217,14 +217,14 @@ fn iconOf(id: Id, state: State) [:0]const u8 {
     };
 }
 
-/// A toolbar button showing only `id`'s glyph, its label, key and tooltip on hover; drawn pressed while
-/// it is checked. Pressed, it is asked.
 /// How wide `iconButton(id)` draws, in pixels: its glyph and the frame's padding.
 pub fn iconButtonWidth(self: *const Commands, id: Id) f32 {
     const glyph = iconOf(id, self.states.get(id));
     return ig.calcTextSize(glyph.ptr).x + 2 * ig.getStyle().?.frame_padding.x;
 }
 
+/// A toolbar button showing only `id`'s glyph, its label, key and tooltip on hover; drawn pressed while
+/// it is checked. Pressed, it is asked.
 pub fn iconButton(self: *Commands, id: Id) void {
     const state = self.states.get(id);
     const on = state.checked orelse false;
@@ -440,13 +440,14 @@ test "an edit is never offered while the game plays, and other commands are as t
     try std.testing.expect(!isOffered(spec(.copy), false, false, false));
 }
 
-test "a prefab, entities under one root with no place, is offered nothing that moves to the top, makes, plays or paints" {
+test "a prefab, entities under one root with no place, is offered nothing that moves to the top, saves a prefab, makes a scene, plays or paints" {
     for ([_]Id{ .unparent, .save_as_prefab, .new_scene, .play, .restart_play, .brush, .new_project, .open_project }) |id| {
         try std.testing.expect(!isOffered(spec(id), true, false, true));
         // The scene offers each.
         try std.testing.expect(isOffered(spec(id), true, false, false));
     }
-    // What edits its entities, saves them and goes back.
+    // What edits its entities, saves them and goes back — and makes another prefab, which asks over
+    // this one's unsaved edits as Edit prefab does.
     for ([_]Id{ .save, .revert, .undo, .redo, .new_entity, .new_child, .copy, .cut, .paste, .duplicate, .delete, .rename, .select_all, .frame_selection, .back_to_scene, .grid, .colliders, .build_game, .new_prefab }) |id| {
         try std.testing.expect(isOffered(spec(id), true, false, true));
     }
