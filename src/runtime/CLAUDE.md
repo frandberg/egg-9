@@ -196,6 +196,6 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   count is kind-independent, so a tilemap stands for an atlas), a reload on a rebuilt artifact root
   (`testing.rebuildArtifactRoot`: every artifact in a new directory, two of them changed), and a broken
   manifest — and are where a shader load's test belongs.
-- **The engine's half is not here**: `AssetSet` against the manager, and `Scene.parse` reading what it
-  loads, are `tests/assets/asset_set.zig`, because a test that crosses modules lives under `tests/` and
+- **The engine's half is not here**: `AssetSet` against the manager, and `engine.scene.load` reading what
+  it loads, are `tests/assets/asset_set.zig`, because a test that crosses modules lives under `tests/` and
   the runtime's tests must not import the engine the runtime never names.

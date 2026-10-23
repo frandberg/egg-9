@@ -29,8 +29,8 @@ there is to learn here.
   saved as readable JSON, beside settings a scene has one of — its environment, clear colour,
   backdrops, gravity and starting camera; tags that name entities for your code, checked at build
   time; prefabs of several entities, nested in each other, with per-component overrides on any entity
-  of an instance; parents. A scene is staged in one call — everything it draws and collides, kept and
-  moved by entity — and your game adds what its things mean.
+  of an instance; parents. A scene is loaded in one call and rendered in another — everything it
+  draws and collides, kept and moved by entity — and your game adds what its things mean.
 - **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs and fonts, built
   into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
   rename breaks the build instead of the game.

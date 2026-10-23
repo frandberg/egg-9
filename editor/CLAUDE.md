@@ -316,7 +316,7 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
 
 - **Changes are found by diffing the scene, not reported by whoever made them.** A session snapshots
   the whole scene and, on commit, records every entity that was created, destroyed or edited as one
-  command of before/after `Scene.Entity` values — and the scene's settings before and after, when
+  command of before/after `SceneData.Entity` values — and the scene's settings before and after, when
   they changed. Nothing that edits the scene has to remember the
   history — the inspector, New, Duplicate, Delete, and every editing feature that comes later are
   undoable by being edits. The cost is a copy and a compare of every entity per gesture, which an
@@ -355,7 +355,7 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
   a trip through a text editor, pastes into another scene or another run of the editor, and is checked
   on the way in by the parser that loads a level: text that is not a scene is refused with the
   parser's own error, in the status bar. Not a private clipboard of `Entity` values, which would do none of that.
-  - **Pasted entities are copies**: fresh uuids (`Scene.insertCopies`), with references among the
+  - **Pasted entities are copies**: fresh uuids (`SceneData.insertCopies`), with references among the
     pasted entities following them and references to anything else kept. Pasting twice gives two sets.
   - **Copies land beside their originals** (`Document.copy_offset`, half a unit right and down) and
     become the selection, so a paste is seen rather than hidden exactly on top, and can be dragged away
@@ -660,8 +660,8 @@ middle button still pans. Painting is inside the map: it does not grow.
   atlas — `Widgets.sprite_atlas`, the drawn sprite's, so an instance's is its prefab's — and previews it
   playing at its speed.
 - **The edit view shows the scene's settings as the game does**: its clear colour and backdrops behind
-  it (`background.resolve`, as `scene.Stage` resolves them; a texture not built yet draws nothing until
-  it is), and **each camera entity's view as a frame** — what it shows at the viewport's size, which is
+  it (`background.resolve`, as a running `scene.Scene` resolves them; a texture not built yet draws
+  nothing until it is), and **each camera entity's view as a frame** — what it shows at the viewport's size, which is
   what the game shows when played here — the starting camera's stronger. A camera is picked in the
   Hierarchy; it draws nothing to click.
 - **The edit view is lit as the game lights it**: the scene's environment (its settings, as drawn) set

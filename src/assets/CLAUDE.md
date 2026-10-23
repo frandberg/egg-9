@@ -87,7 +87,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     is checked against the engine's component at compile time.
   - **The build does not check a scene's components.** `format/` is pure `std` and cannot import the
     engine, and restating the check here would be a second definition of the format. A malformed
-    component fails at `Scene.parse`, whose `Diagnostics` names the field and entity — a better error
+    component fails at `SceneData.parse`, whose `Diagnostics` names the field and entity — a better error
     than the build could give.
   - **`EntityUuid` is here too** (`handle.zig`, beside the asset handles): an authored entity's
     identity is the scene format's vocabulary, as an asset's `Uuid` is the registry's, and the
@@ -128,7 +128,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     non-solid entry setting them is `TilemapCollisionWithoutSolid`, not silently ignored. Insets must
     be finite, non-negative and leave something of the cell (`TilemapInsetInvalid`). Absent, they read
     as defaults.
-  - **`write` emits every palette field, defaults included**, as `Scene.save` writes every component
+  - **`write` emits every palette field, defaults included**, as `SceneData.save` writes every component
     field: the file says everything about a tile, and a field's place on its line never moves.
   - **Unlike a scene, the build checks it**: the format is pure `std`, so the build parses each
     tilemap at configure time (`checkTilemap`) and a malformed one fails `zig build` with the format's

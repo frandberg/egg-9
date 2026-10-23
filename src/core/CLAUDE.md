@@ -163,10 +163,15 @@ Key pieces:
     Callers substitute a placeholder on `null`. **There is no engine-provided one**; a real one
     would be a deliberate addition with an accessor.
   - **Scenes follow the shader pattern: `loadScene` reads, `sceneBytes` hands back bytes.** Both work
-    without a GPU. Bytes, not a parsed scene, because `core` cannot see `engine.scene`, whose
-    components are what a scene's fields are — an app calls `engine.scene.loadAsset`, or
-    `Scene.parse` on the bytes. Bytes, not a `*std.Io.Reader`, because an accessor
-    that may be called any number of times must not hand out a shared, stateful cursor. `parse`
+    without a GPU, and prefabs are the same. **A scene is an asset, kept here like every kind** —
+    found by handle, counted, reloaded after a build, served over by a host — **and decoded by the
+    engine**, because what its fields are is the engine's components, which `core` cannot see; as a
+    shader's code is the device's to compile. Not a parsed scene here, which would move every
+    component, and the store under them, below the systems that own them; nor scenes outside the asset
+    service, which would give them a second way to be found, counted, reloaded and served. An app
+    calls `engine.scene.load`, or `engine.scene.SceneData.parse` on the bytes. Bytes, not a
+    `*std.Io.Reader`, because an accessor that may be called any number of times must not hand out a
+    shared, stateful cursor. `parse`
     copies everything it needs, so an app can `unload` the bytes straight after; they stay resident
     otherwise, like shader code, for a re-parse or a later hot-reload.
   - **Tilemaps are parsed here, unlike scenes: `loadTilemap` reads and parses, `tilemap` hands back

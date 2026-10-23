@@ -28,8 +28,8 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     input, the device and the scene by whatever runs it — the runtime alone, or the editor playing the
     scene. It never creates a window and never quits: Escape returns `.quit` from `onUpdate`, and its
     host decides what that means.
-    Game data — the staged level, its camera and physics, the renderer — is the game's. The asset *manager* is not: the
-    game names assets by uuid and reaches them through `ctx.assets`.
+    Game data — the running level, its camera and physics, the renderer — is the game's. The asset
+    *manager* is not: the game names assets by uuid and reaches them through `ctx.assets`.
   - **The program is `src/root.zig`: the game, its platform, its window and where it starts** — GLFW
     and Vulkan with rendering and presentation, the `.main` canvas as a 960×540 window titled
     "Platformer", and the level as the scene it starts on, as `app_desc` for the runtime. Nothing else
@@ -108,28 +108,29 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     sprite: an override.
   - **Scenery has no role**: an entity the game does not name is drawn and collides, and touching it
     means nothing.
-- **The scene is data: `assets/scenes/level.json`, which the game starts on and stages** — an asset
+- **The level is a scene: `assets/scenes/level.json`, which the game starts on and loads** — an asset
   like any other; the editor serves its unsaved edits under the same handle while it plays. **The
-  engine stages it** (`engine.scene.Stage`): every sprite, animation, light, tile, text, shape and body,
-  the backdrops, the environment and the starting camera, kept and drawn by entity. What `Game.zig`
-  adds is what the level means — roles by tag or prefab (`findRole`), the player's movement and
-  animation, the saw's spin, coins taken with `stage.remove`, the camera's following, the HUD — with
-  no live store of its own: contacts name entity uuids. A shape placed in the editor is drawn in play
-  with nothing of the game's.
+  engine runs it** (`engine.scene.load`, an `engine.scene.Scene`): every sprite, animation, light,
+  tile, text, shape and body, the backdrops, the environment and the starting camera, kept and drawn
+  by entity, and rendered through its camera. What `Game.zig` adds is what the level means — roles by
+  tag or prefab (`findRole`, over `level.data`), the player's movement and animation, the saw's spin,
+  coins taken with `level.remove`, the camera's following, the HUD and the debug view, drawn before
+  the level renders — with no live store of its own: contacts name entity uuids. A shape placed in
+  the editor is drawn in play with nothing of the game's.
 - **Its settings are the level's**: the dusk environment, the sky's clear colour (its own top colour,
   so the sky has no visible top edge), gravity of 30 — which the player's own falling reads too — the
   three backdrops, and the `camera` entity at the player's start, named the starting camera.
   - **Handed which scene, never the scene.** The game declares `start_scene`, and `onInit` is handed
-    the level by the program or the scene open in the editor; it checks the handle and stages the level
+    the level by the program or the scene open in the editor; it checks the handle and loads the level
     in `loadLevel`, the level's code by the level's names (`tagged`). Any other scene is
     `error.UnknownScene` — the editor's status line says so on Play. A second level would be a second
     load of its own, picked here and gone on to from the first. No `onSceneLoad` callback: loading is
     synchronous, so the game has its scene on the next line (`src/application/CLAUDE.md`).
   - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
     re-exported in another order.
-  - **Taking a coin takes what is placed under it**: `stage.remove` removes an entity with its
+  - **Taking a coin takes what is placed under it**: `level.remove` removes an entity with its
     descendants, the coin's glow.
-  - **`level.json` is in exactly the shape `Scene.save` produces** — every field present, components in
+  - **`level.json` is in exactly the shape `SceneData.save` produces** — every field present, components in
     declaration order, sorted by uuid, no trailing newline — so an editor's first save is a no-op diff.
     Edit it with the editor; a hand edit keeps that shape.
 
@@ -172,8 +173,8 @@ page, so the whole level is one bound texture and one draw.
 - **The `sign` under the lower planks** ("Down + jump: drop down", `z = 0.55`, centred at x = −4.5): a
   `text` component in `inter`, 0.3 units to the em, so text drawn through the sprite pass is seen at
   the game's own scale — where to look that it stays sharp at the starting zoom and zoomed either way,
-  which a distance field is for. Its glyphs are built once when the level is staged, as tiles are, and
-  the stage's `bounds` count it.
+  which a distance field is for. Its glyphs are built once when the level loads, as tiles are, and
+  the level's `bounds` count it.
 - **The `saw`, spinning at 3 rad/s with a box collider**: its contacts exercise a *rotating* box
   against the player's circle, and the normal arrow visibly turns with it. It also keeps the bytes the
   renderer writes changing every frame, so a write race between frame slots shows rather than being
@@ -181,9 +182,8 @@ page, so the whole level is one bound texture and one draw.
 - **The level is at dusk** — the engine's lighting exercised through data, as its other features are:
   the scene's environment (a blueish ambient of 0.3/0.32/0.48, ACES, bloom above 0.9 at 0.4), a warm
   `light` on every coin through its prefab, a lantern on the player and a red light on the saw, the
-  coins' glows and the sign `unlit`. The game hands the renderer the scene's environment
-  (`level.settings.environment`) and draws each entity's light, following it as it moves; the coin counter
-  is on the screen layer, past the light. Every light is at the default height, one unit. **How it
+  coins' glows and the sign `unlit`. The level sets its environment on the renderer and draws each
+  entity's light, following it as it moves; the coin counter is on the screen layer, past the light. Every light is at the default height, one unit. **How it
   looks is for a person to judge**: no test pins it.
 
 ## How it plays
@@ -193,9 +193,9 @@ page, so the whole level is one bound texture and one draw.
   `body` component carries the physics — collider, kind, sensor, one-way — and the game's `Role`,
   given by tag or prefab, says what touching a thing does: `player`, `coin` or `hazard`. How a thing
   moves is data; what touching it means is game logic in `handleContacts`.
-- **The player animates by state**: its playback on the stage, started at load (`stage.play`) and
+- **The player animates by state**: its playback in the level, started at load (`level.play`) and
   switched to `jump`, `run` or `idle` each update (`platformer_animations`, so renaming a tag breaks
-  the build); the stage draws the frame showing, as it does every animated sprite.
+  the build); the level draws the frame showing, as it does every animated sprite.
 - **The player is kinematic and its movement is game code** over one engine call, `moveAndSlide`:
   acceleration on the ground and less in the air, the level's gravity applied by the game, **coyote
   time** and a
@@ -215,12 +215,12 @@ page, so the whole level is one bound texture and one draw.
   the canvas's content scale, with a shadow farther behind it. It keeps to the corner whatever the
   camera does and however the window or the editor's viewport is sized.
 - **The camera follows the player** — the game's, through the engine's `camera.Follow` on
-  `stage.camera` — bounded by the level's extent (`stage.bounds`) plus open sky above; `camera.PanZoom`
+  `level.camera` — bounded by the level's extent (`level.bounds`) plus open sky above; `camera.PanZoom`
   zooms it.
 - **The game owns its `Renderer2D` and renders to its canvas's target, asked for each frame** — the
   window's surface under the runtime, the editor's viewport while it plays; the renderer sizes itself
   from that target, and the camera follows within the canvas's `framebufferSize`.
-- **The background is the level's three backdrops**, resolved when it is staged (each tile its
+- **The background is the level's three backdrops**, resolved when it loads (each tile its
   texture at the art's own scale and filter) and drawn every frame: a sky that barely moves and stops
   at the horizon, and two hill bands at a quarter and half the camera's speed. Running through the
   level, with the camera following, is the parallax check.

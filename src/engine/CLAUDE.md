@@ -17,7 +17,7 @@ the `Light` and `Environment` components; `entities/`, authored entities — com
 saved in the scene file format, generic over the set; `physics/`, 2D physics, with its components —
 `BodyDesc`, and under `tilemap/` the `TilemapCollider` and the merged bodies a map's solid cells make;
 `scene/`, what a scene holds — the engine's components and no others — above the systems whose
-components it names, and what an app loads. What runs an app — a game among them — is not the
+components it names, and the scene an app loads and runs. What runs an app — a game among them — is not the
 engine's (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary, and
 `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
@@ -617,7 +617,7 @@ game logic, and each of these is code that would otherwise be plumbing there
 (`examples/platformer/CLAUDE.md`). The rule that admits one: **it is the same code in every app, and
 getting it wrong fails silently.** The rule that keeps one out: it decides something only the app
 can — which is why there is no `instantiate` that gives an entity its meaning. The common authored →
-live loop is the engine's, opt-in (`scene.Stage`): what an entity draws and how it collides is the
+live loop is the engine's, opt-in (`scene.Scene`): what an entity draws and how it collides is the
 same in every app, and an app writing it by hand missed a light or a body on an entity without a
 sprite. What an entity *means* — roles, rules, input — stays the app's, by uuid.
 
@@ -689,14 +689,14 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, by u
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus
   `BoundedString(32)` name, which serializes by reflection as a nested object with no code of its
   own. Named, not indexed, for the reason in `examples/platformer/CLAUDE.md`.
-- **`scene.loadAsset` is the one-call path from a scene handle to a `Scene`**: load, parse, the
+- **`scene.load` is the one call from a scene handle to a running `Scene`**: load, parse, the
   scene's rules (every entity tagged and placed, parents that name entities of the scene), prefab
-  instances resolved, and every file unloaded on every path. What earns it its coupling of
-  `engine.scene` to the asset service is turning a failure into a log line naming the field and the
-  entity (`Diagnostics.format`) or the prefab, which every app would otherwise write. `Store.parse`
-  stays the bytes-taking primitive; an app that wants the bytes kept calls it itself. It is
-  `engine.scene`'s, not the generic storage's, because it resolves prefab instances (`scene/`,
-  below) — a loader that did not would be a second, wrong way to load a scene.
+  instances resolved, every file unloaded on every path — then the scene built (`scene/`, below). What
+  earns it its coupling of `engine.scene` to the asset service is turning a failure into a log line
+  naming the field and the entity (`Diagnostics.format`) or the prefab, which every app would
+  otherwise write. **The data step is not public**: the call is the scene, not reading it, so there is
+  one way to load one. An app that builds its own live world parses the bytes (`SceneData.parse`) and
+  resolves the instances (`resolveInstances`) itself — the pieces under the call, an uncommon case.
 - **`scene.measureDrawnBounds(scene, *const Hierarchy, *AssetSet)` is the box around what a scene
   draws** — each sprite's quad as the renderer draws it, each tilemap's whole grid, each text's
   glyphs, each shape's rectangle, each where its hierarchy places it — for a camera that frames a level or keeps to it. Built
@@ -1120,10 +1120,11 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     `WorldTransform`.
 - **A scene reaches the app as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
-  turned into components with `scene.Scene.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
+  turned into components with `scene.SceneData.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
   `parse` is `load` over a fixed reader, and the result borrows nothing from the bytes. As bytes
-  because `core.Assets` sits below the engine and cannot name its types. `engine.scene.loadAsset` is
-  the one-call path on top (the helpers section above, and `scene/` below).
+  because `core.Assets` sits below the engine and cannot name its types (`src/core/CLAUDE.md`,
+  `assets/`). `engine.scene.load` is the one call on top (the helpers section above, and `scene/`
+  below).
 - **Format version 2**: `{"uuid": …, "components": {"transform": {…}, "sprite": {…}}}`. A version-1
   file — a fat struct under `"data"` — is rejected with `UnsupportedSceneVersion`; it is not read as
   components.
@@ -1150,8 +1151,8 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   types the serializer compares against: a list would let every unlisted handle through and have the
   serializer importing whatever defines them.
 - **Building the live world is the app's, and the engine spawns nothing behind its back.** The common
-  case is `scene.Stage` (`scene/`, below), which an app opts into; one that wants its own shape loads
-  a `Scene`, queries it and builds its live world, the pieces being the same. The one subtle part —
+  case is `scene.Scene` (`scene/`, below), which an app opts into; one that wants its own shape reads
+  a `SceneData`, queries it and builds its live world, the pieces being the same. The one subtle part —
   reserve a live slot for every entity before building any, so a reference may point at an entity
   later in the file — is the pattern in `"a live world is built from a loaded scene"`
   (`store_test.zig`). The `src/runtime/` module plays no part either way.
@@ -1203,9 +1204,15 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `parent`,
 `prefab`, `override_entry`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`,
-`text`, `shape`, `light`, `camera`), **and its settings** (`scene/Settings.zig`), and `scene.Scene` is
-`entities.Store` of exactly those. It is what an app uses — `engine.scene.Scene`, its queries,
-`loadAsset` — while `entities` is the storage under it.
+`text`, `shape`, `light`, `camera`), **and its settings** (`scene/Settings.zig`), and `scene.SceneData`
+is `entities.Store` of exactly those: a scene's data, what its file holds. What an app runs is a
+`scene.Scene` (below), loaded with `scene.load`, whose `data` it queries; `entities` is the storage
+under both.
+
+- **`Scene` and `SceneData`, two words for two things.** To a game a scene is what runs — loaded,
+  updated, rendered — so the running one takes the word, and the file's entities and settings are its
+  data. `scene/Scene.zig` beside the namespace file is why that file is `scenes.zig`: a
+  case-insensitive disk takes `scene.zig` and `Scene.zig` for one.
 
 - **Settings are what a scene has exactly one of; entities what is placed in the world.** The
   environment, the clear colour, the backdrops (background layers, farthest first), gravity and the
@@ -1243,12 +1250,12 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     build reads tags under the right key.
   - **Every entity has one, and the tag is its name.** Not a separate display name beside it: that is
     two names for one entity, one of which code cannot find it by. A scene with an untagged entity
-    fails the build (`asset.scene.readEntityTags`, `error.UntaggedEntity`) and `loadAsset`, and
+    fails the build (`asset.scene.readEntityTags`, `error.UntaggedEntity`) and `scene.load`, and
     `findUntagged` is what a tool checks before saving. A prefab's root has none — its instances have
     their own — and an override entry, being no entity of its own, none either.
 - **Every entity of a scene has a transform**, as it has a tag: every entity is somewhere, and an
   entity without one draws nothing while a sprite or a light on it can say only that it has no
-  transform. `findUntransformed` is the rule; `loadAsset` refuses a scene breaking it
+  transform. `findUntransformed` is the rule; `scene.load` refuses a scene breaking it
   (`error.UntransformedEntity`) and a tool checks before saving. A prefab's root has none — each
   instance supplies its place — and `Hierarchy` still places a transformless entity at its parent's
   origin rather than failing, for a scene not yet checked.
@@ -1271,7 +1278,7 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     limit a quad's `Transform2D` has. Turns add, so a child turned past a circle stays so.
   - **A parent naming nothing, or a cycle, is `BrokenParent`'s to decide**: `.fail` for a load
     (`error.UnknownParent`, `error.ParentCycle`), `.as_root` for an editor drawing a scene whatever
-    else is wrong, with each such entity listed in `broken`. `loadAsset` checks it, so a game's load
+    else is wrong, with each such entity listed in `broken`. `scene.load` checks it, so a game's load
     fails on a bad file rather than placing it wrongly.
   - **Bodies: a body is placed at its entity's world placement when it is added.** A dynamic body is
     physics' from then on; only a kinematic or a static body follows a moving parent, moved by the
@@ -1327,25 +1334,30 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
     prefab), which is what Unity does at the cost of diffing against the prefab on save and field
     paths in the file. Whole components are simple to save and to explain; a changed sprite field
     freezes the sprite, which the editor's "Revert to prefab" undoes.
-  - **The engine resolves at load** (`loadAsset`): each instance handed over whole, still naming its
+  - **The engine resolves at load** (`scene.load`): each instance handed over whole, still naming its
     prefab, so the game finds every coin by `entity.prefab`/`findInstances` without naming one.
     Nothing is spawned: `resolve` completes authored data, and what an entity becomes is the app's
     world-building. Named `resolve`, not `instantiate`, because nothing live is made. The alternative
     — the app merging instances itself — would have every app write the same merge.
-  - **`scene.Stage` is the common live world**: a scene loaded and staged — every sprite resolved and
+  - **`scene.Scene` is the common live world**: a scene loaded and running — every sprite resolved and
     its animation playing, every light, every body and tilemap collider in a `physics.World` whose
     users are entity uuids and whose gravity is the scene's, the tiles, text and shapes built once,
     the backdrops resolved, and the view from the starting camera. `update` steps the physics and
     carries what it moved to what is drawn — an entity's sprite, animation and light, and its
-    descendants', which a body moving a child needs — and advances the animations; `draw` hands the
-    renderer everything and sets the environment and clear colour. By uuid the app finds an actor,
-    plays an animation and removes an entity with what is under it. **Not policy**: how the camera
-    moves (`camera.Follow` on `stage.camera`, within `stage.bounds`), what a contact means, what
-    input does — the app's. An actor is kept for an entity that draws, lights, collides or is a
-    camera, **whatever else it has** — not, as a hand-written loop over sprites, only where there is a
-    sprite. Actors stay in uuid order, removals ordered, so equal-depth quads tie as the scene orders
-    them. Tested headless on a scene that loads nothing: lights, bodies and cameras without sprites,
-    a falling body carrying its child and a camera, and a removal taking both.
+    descendants', which a body moving a child needs — and advances the animations; `render` draws
+    everything, sets the environment and clear colour, and renders through `camera`. By uuid the app
+    finds an actor, plays an animation and removes an entity with what is under it. **Not policy**:
+    how the camera moves (`camera.Follow` on `scene.camera`, within `scene.bounds`), what a contact
+    means, what input does — the app's. An actor is kept for an entity that draws, lights, collides or
+    is a camera, **whatever else it has** — not, as a hand-written loop over sprites, only where there
+    is a sprite. Actors stay in uuid order, removals ordered, so equal-depth quads tie as the scene
+    orders them. Tested headless on a scene that loads nothing: lights, bodies and cameras without
+    sprites, a falling body carrying its child and a camera, and a removal taking both.
+    - **The scene renders, rather than handing its quads over for the app to render.** Drawing a scene
+      and rendering it through its camera is what every frame of every app does, and the app's own
+      draws — a HUD, a debug view — are recorded into the renderer first, since a render consumes what
+      was drawn before it. **`draw` stays public** as the step under `render`, for a frame the scene
+      does not end: two scenes in one frame, or a camera of the app's own.
   - **One resolution, `resolveInstances(into, from, *Prefabs, missing, resolution)`, for a scene loaded
     once and a scene redrawn every frame**, so a load and an editor's view cannot differ over a prefab
     that fails. `Prefabs` is the cache: each prefab loaded, parsed and unloaded once — one allocation
@@ -1375,7 +1387,7 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   `?SlotHandle(.entity)` fields without defining itself in terms of itself. `validate` says whether a
   handle is stale (its value was removed) or was never issued; `take` removes a value and hands it
   back.
-- **It knows nothing about uuids or scene files.** With authored data in its own `Scene`, an app that
+- **It knows nothing about uuids or scene files.** With authored data in its own `SceneData`, an app that
   builds its world from one keeps its own uuid → handle map for exactly as long as it needs it —
   usually the length of the load.
 - `create(undefined)` is legitimate, and is how the live-world recipe reserves a slot before filling
