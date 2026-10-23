@@ -25,6 +25,7 @@ pub fn Named(comptime Handle: type) type {
     };
 }
 
+pub const Texture = Named(engine.asset.TextureHandle);
 pub const Atlas = Named(engine.asset.AtlasHandle);
 pub const Tilemap = Named(engine.asset.TilemapHandle);
 pub const Scene = Named(engine.asset.SceneHandle);
@@ -34,6 +35,9 @@ pub const Font = Named(engine.asset.FontHandle);
 arena: std.heap.ArenaAllocator,
 /// The registry's directory, which every entry's `source_path` is relative to (`sourcePath`).
 directory: []const u8 = ".",
+/// By name, so a picker lists them in an order a person can scan: what a backdrop's texture is picked
+/// from.
+textures: []const Texture = &.{},
 /// By name, so a picker lists them in an order a person can scan.
 atlases: []const Atlas = &.{},
 tilemaps: []const Tilemap = &.{},
@@ -85,6 +89,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     const arena = registry_index.arena.allocator();
     registry_index.directory = try arena.dupe(u8, directory);
     const registry = try asset.Registry.parse(arena, registry_bytes);
+    var textures: std.ArrayList(Texture) = .empty;
     var atlases: std.ArrayList(Atlas) = .empty;
     var tilemaps: std.ArrayList(Tilemap) = .empty;
     var scenes: std.ArrayList(Scene) = .empty;
@@ -95,6 +100,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
         const name = try arena.dupeSentinel(u8, entry.name, 0);
         const source_path = try arena.dupeSentinel(u8, entry.source_path, 0);
         switch (entry.handle()) {
+            .texture => |handle| try textures.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .atlas => |handle| try atlases.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .tilemap => |handle| try tilemaps.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .scene => |handle| try scenes.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
@@ -103,10 +109,12 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
             else => {},
         }
     }
+    std.mem.sort(Texture, textures.items, {}, byName(Texture));
     std.mem.sort(Atlas, atlases.items, {}, byName(Atlas));
     std.mem.sort(Tilemap, tilemaps.items, {}, byName(Tilemap));
     std.mem.sort(Prefab, prefabs.items, {}, byName(Prefab));
     std.mem.sort(Font, fonts.items, {}, byName(Font));
+    registry_index.textures = textures.items;
     registry_index.atlases = atlases.items;
     registry_index.tilemaps = tilemaps.items;
     registry_index.scenes = scenes.items;
@@ -119,10 +127,12 @@ pub fn deinit(self: *RegistryIndex) void {
     self.arena.deinit();
 }
 
-/// The first asset listed whose handle is a `Handle` — an atlas, a tilemap, a scene, a prefab or a
-/// font, by name — or `null` when the registry has none of that kind.
+/// The first asset listed whose handle is a `Handle` — a texture, an atlas, a tilemap, a scene, a
+/// prefab or a font, by name — or `null` when the registry has none of that kind.
 pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
-    const entries = if (Handle == engine.asset.AtlasHandle)
+    const entries = if (Handle == engine.asset.TextureHandle)
+        self.textures
+    else if (Handle == engine.asset.AtlasHandle)
         self.atlases
     else if (Handle == engine.asset.TilemapHandle)
         self.tilemaps
@@ -139,7 +149,7 @@ pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
 
 /// Whether the index lists assets whose handle is a `T` (`findFirst`).
 pub fn isListed(comptime T: type) bool {
-    return T == engine.asset.AtlasHandle or T == engine.asset.TilemapHandle or T == engine.asset.SceneHandle or
+    return T == engine.asset.TextureHandle or T == engine.asset.AtlasHandle or T == engine.asset.TilemapHandle or T == engine.asset.SceneHandle or
         T == engine.asset.PrefabHandle or T == engine.asset.FontHandle;
 }
 

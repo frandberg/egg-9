@@ -316,7 +316,8 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
 
 - **Changes are found by diffing the scene, not reported by whoever made them.** A session snapshots
   the whole scene and, on commit, records every entity that was created, destroyed or edited as one
-  command of before/after `Scene.Entity` values. Nothing that edits the scene has to remember the
+  command of before/after `Scene.Entity` values — and the scene's settings before and after, when
+  they changed. Nothing that edits the scene has to remember the
   history — the inspector, New, Duplicate, Delete, and every editing feature that comes later are
   undoable by being edits. The cost is a copy and a compare of every entity per gesture, which an
   editor-sized scene affords many times a frame. The alternative, each action recording itself, is the
@@ -658,7 +659,13 @@ middle button still pans. Painting is inside the map: it does not grow.
   time is all a frame needs. The inspector's `animation` panel picks a frame tag of the entity's sprite
   atlas — `Widgets.sprite_atlas`, the drawn sprite's, so an instance's is its prefab's — and previews it
   playing at its speed.
-- **The edit view is lit as the game lights it**: the scene's environment (its settings, as drawn) set on the view's renderer each frame, and every `light` cast
+- **The edit view shows the scene's settings as the game does**: its clear colour and backdrops behind
+  it (`background.resolve`, as `scene.Stage` resolves them; a texture not built yet draws nothing until
+  it is), and **each camera entity's view as a frame** — what it shows at the viewport's size, which is
+  what the game shows when played here — the starting camera's stronger. A camera is picked in the
+  Hierarchy; it draws nothing to click.
+- **The edit view is lit as the game lights it**: the scene's environment (its settings, as drawn) set
+  on the view's renderer each frame, and every `light` cast
   (`SceneDrawing.placeLight`, `Renderer2D.drawLight`) — so a dusk level is edited at dusk. The toolbar's
   **Lighting** toggle (and L, and View → Lighting) shows every sprite at its own colour instead, which
   placing things in a dark corner needs; off, the view's environment is the default, and the renderer
@@ -682,6 +689,13 @@ middle button still pans. Painting is inside the map: it does not grow.
   The font is a registry picker; the string, size, colour and alignment are reflection's.
 
 ## The inspector (`panels/Inspector.zig`)
+
+- **With nothing selected in a scene, it is the Scene panel**: the scene's settings
+  (`engine.scene.Settings`), a header each — the starting camera, picked among the entities with a
+  `camera`; the environment, the clear colour and gravity by reflection; the backdrops, farthest first,
+  each a texture picker (`RegistryIndex.textures`) and its placement, with Add and Remove, since
+  reflection edits a list's items but not how many there are. Edits go to the authored settings inside
+  the frame's history session, so each is one undo step. A prefab has no settings, and no panel.
 
 - **One collapsing header per component, through `imgui_integration.inspector`** (`src/imgui/CLAUDE.md`):
   the integration's panels for `Transform` (X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection

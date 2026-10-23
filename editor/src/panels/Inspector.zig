@@ -1,5 +1,6 @@
 //! The Inspector panel: the selection's components, through `imgui_integration.inspector` with the
-//! editor's widgets, an edit carried to every selected entity.
+//! editor's widgets, an edit carried to every selected entity — or, with nothing selected in a scene,
+//! the scene's settings.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -40,6 +41,18 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     if (!ig.begin(panels.title(.inspector), open, .{})) return null;
     var request: ?Request = null;
     const primary = document.selection.primary orelse {
+        if (document.kind == .scene) {
+            var widgets: Widgets = .{
+                .registry_index = registry_index,
+                .owned = owned,
+                .gui = gui,
+                .filter = &self.sprite_filter,
+                .brush = &view.brush,
+                .tile_edits = &document.tile_edits,
+            };
+            showSettings(document, &widgets);
+            return null;
+        }
         ig.textDisabled(icons.inspector ++ "  Nothing selected.");
         ig.textWrapped("Click something in the viewport, or pick it in the Hierarchy. Its components are edited here.");
         return null;
@@ -294,6 +307,66 @@ fn componentIcon(comptime name: []const u8) [:0]const u8 {
     };
     inline for (pairs) |pair| if (comptime std.mem.eql(u8, pair[0], name)) return pair[1];
     return icons.entity;
+}
+
+/// The scene's settings (`engine.scene.Settings`): what it has one of, each part under a header of its
+/// own. Edited in place, inside the frame's history session, so each edit is one undo step.
+fn showSettings(document: *Document, widgets: *Widgets) void {
+    const settings = &document.scene.settings;
+    const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = widgets };
+    ig.text(icons.environment ++ "  Scene %s", document.findName().ptr);
+    ig.pushStyleColorImVec4(.text, ig.getStyle().?.colors[@backingInt(ig.Col.text_disabled)]);
+    ig.textWrapped("What the scene has one of. Select an entity to edit it instead.");
+    ig.popStyleColor();
+    if (ig.collapsingHeader(icons.camera ++ "  Camera", .{ .default_open = true })) pickCamera(document);
+    if (ig.collapsingHeader(icons.lighting ++ "  Environment", .{ .default_open = true })) _ = inspector.editFields(engine.renderer2d.light.Environment, &settings.environment);
+    if (ig.collapsingHeader(icons.palette ++ "  Clear colour", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
+    if (ig.collapsingHeader(icons.body ++ "  Gravity", .{ .default_open = true })) _ = inspector.editFields(engine.math.Vec2f, &settings.gravity);
+    if (ig.collapsingHeader(icons.sprite ++ "  Backdrops", .{ .default_open = true })) {
+        ig.textDisabled("Farthest first, drawn behind everything");
+        var index: usize = 0;
+        while (index < settings.backdrops.len) {
+            ig.pushIDInt(@intCast(index));
+            defer ig.popID();
+            var label: [24]u8 = undefined;
+            ig.separatorText((std.fmt.bufPrintSentinel(&label, "Backdrop {d}", .{index + 1}, 0) catch unreachable).ptr);
+            _ = inspector.editFields(engine.renderer2d.background.Backdrop, &settings.backdrops.slice()[index]);
+            if (ig.smallButton(icons.delete ++ "  Remove")) {
+                _ = settings.backdrops.orderedRemove(index);
+                continue;
+            }
+            index += 1;
+        }
+        const room = settings.backdrops.len < engine.scene.Settings.max_backdrops;
+        const texture = document.registry_index.findFirst(engine.asset.TextureHandle);
+        ig.beginDisabled(!room or texture == null);
+        if (ig.button(icons.add ++ "  Add backdrop")) settings.backdrops.append(.{ .texture = texture.? }) catch {};
+        ig.endDisabled();
+        if (texture == null) ig.setItemTooltip("The registry lists no texture to make one of");
+    }
+}
+
+/// The camera the scene starts with: none, or an entity with a `camera` component.
+fn pickCamera(document: *Document) void {
+    const settings = &document.scene.settings;
+    var preview_buffer: [64:0]u8 = undefined;
+    const preview: [:0]const u8 = if (settings.camera) |uuid| preview: {
+        if (!document.scene.has(uuid, .camera)) break :preview "(an entity with no camera)";
+        break :preview imgui.c_string.terminate(&preview_buffer, document.findLabel(uuid) orelse "(untagged)");
+    } else "None";
+    ig.setNextItemWidth(-std.math.floatMin(f32));
+    if (ig.beginCombo("##camera", preview, .{})) {
+        defer ig.endCombo();
+        if (ig.selectableEx("None", settings.camera == null, .{}, .{ .x = 0, .y = 0 })) settings.camera = null;
+        var cameras = document.scene.constQuery(&.{.camera});
+        while (cameras.next()) |entry| {
+            var label: [80:0]u8 = undefined;
+            const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ document.findLabel(entry.uuid) orelse "(untagged)", entry.uuid }, 0) catch continue;
+            const chosen = if (settings.camera) |uuid| uuid.eql(entry.uuid) else false;
+            if (ig.selectableEx(text, chosen, .{}, .{ .x = 0, .y = 0 })) settings.camera = entry.uuid;
+        }
+    }
+    ig.setItemTooltip("The camera the game first sees the scene through: an entity with a Camera component");
 }
 
 /// The selection's parent, as a list of every entity it may have: none — the world — or any entity but

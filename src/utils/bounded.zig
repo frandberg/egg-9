@@ -66,6 +66,15 @@ pub fn BoundedArray(comptime T: type, comptime N: comptime_int) type {
             self.len = 0;
         }
 
+        /// The item at `index` taken out, those after it moved down one: the order kept.
+        pub fn orderedRemove(self: *Self, index: usize) T {
+            std.debug.assert(index < self.len);
+            const removed = self.buffer[index];
+            std.mem.copyForwards(T, self.buffer[index .. self.len - 1], self.buffer[index + 1 .. self.len]);
+            self.len -= 1;
+            return removed;
+        }
+
         /// The contents only — never the tail, which is `undefined`.
         pub fn eql(a: Self, b: Self) bool {
             if (a.len != b.len) return false;
@@ -164,6 +173,14 @@ test "pop and clear" {
     try list.appendSlice("xyz");
     list.clear();
     try std.testing.expectEqual(@as(usize, 0), list.constSlice().len);
+}
+
+test "an item removed from the middle keeps the order of the rest" {
+    var list = try BoundedArray(u8, 4).fromSlice(&.{ 1, 2, 3, 4 });
+    try std.testing.expectEqual(@as(u8, 2), list.orderedRemove(1));
+    try std.testing.expectEqualSlices(u8, &.{ 1, 3, 4 }, list.constSlice());
+    try std.testing.expectEqual(@as(u8, 4), list.orderedRemove(2));
+    try std.testing.expectEqualSlices(u8, &.{ 1, 3 }, list.constSlice());
 }
 
 test "eql compares contents, not the tail" {

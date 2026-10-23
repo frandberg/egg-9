@@ -1,5 +1,6 @@
 //! Undo and redo for a scene: every change recorded as what each entity it touched was before and
-//! after, and what each tilemap a brush stroke painted was (`editor/CLAUDE.md`, undo by diffing).
+//! after, what its settings were if they changed, and what each tilemap a brush stroke painted was
+//! (`editor/CLAUDE.md`, undo by diffing).
 //!
 //! A session (`begin`, then `commit`) records everything that differs between the scene at its start
 //! and at its end as one command — created, destroyed or edited, compared by `engine.entities.eql` —
@@ -13,6 +14,7 @@ const TileEdits = @import("TileEdits.zig");
 const EntityUuid = engine.asset.EntityUuid;
 const Scene = engine.scene.Scene;
 const Entity = Scene.Entity;
+const Settings = engine.scene.Settings;
 
 const History = @This();
 
@@ -20,7 +22,9 @@ const History = @This();
 pub const Change = struct { uuid: EntityUuid, before: ?Entity, after: ?Entity };
 /// One tilemap's cells before and after a stroke.
 pub const TileChange = struct { map: engine.asset.TilemapHandle, before: []u16, after: []u16 };
-pub const Command = struct { changes: []Change, tiles: []TileChange };
+/// The scene's settings before and after a command that changed them.
+pub const SettingsChange = struct { before: Settings, after: Settings };
+pub const Command = struct { changes: []Change, tiles: []TileChange, settings: ?SettingsChange = null };
 
 /// The oldest commands are dropped past this many.
 pub const depth = 256;
@@ -34,6 +38,8 @@ done: usize = 0,
 saved_at: ?usize = 0,
 /// The scene as it was when the open session began; `null` when none is open.
 snapshot: ?std.AutoArrayHashMapUnmanaged(EntityUuid, Entity) = null,
+/// The scene's settings when the open session began.
+snapshot_settings: Settings = .{},
 /// Strokes reported during the open session, recorded with it when it commits.
 pending_tiles: std.ArrayList(TileChange) = .empty,
 
@@ -81,6 +87,7 @@ pub fn begin(self: *History, scene: *const Scene) !void {
     try snapshot.ensureTotalCapacity(self.allocator, scene.count());
     for (scene.uuids()) |uuid| snapshot.putAssumeCapacity(uuid, scene.entity(uuid).?);
     self.snapshot = snapshot;
+    self.snapshot_settings = scene.settings;
 }
 
 /// A brush stroke on `map`: its cells before and after, copied. Recorded with the open session
@@ -113,13 +120,14 @@ pub fn commit(self: *History, scene: *const Scene) !void {
         if (snapshot.contains(uuid)) continue;
         try changes.append(self.allocator, .{ .uuid = uuid, .before = null, .after = scene.entity(uuid).? });
     }
-    if (changes.items.len == 0 and self.pending_tiles.items.len == 0) return;
+    const settings: ?SettingsChange = if (engine.entities.eql(Settings, self.snapshot_settings, scene.settings)) null else .{ .before = self.snapshot_settings, .after = scene.settings };
+    if (changes.items.len == 0 and self.pending_tiles.items.len == 0 and settings == null) return;
     // Room first, so nothing below fails once the command owns what it records.
     try self.commands.ensureUnusedCapacity(self.allocator, 1);
     const owned = try changes.toOwnedSlice(self.allocator);
     errdefer self.allocator.free(owned);
     const tiles = try self.pending_tiles.toOwnedSlice(self.allocator);
-    self.push(.{ .changes = owned, .tiles = tiles });
+    self.push(.{ .changes = owned, .tiles = tiles, .settings = settings });
 }
 
 /// Record `command` after the commands applied. The room for it is the caller's to make.
@@ -155,6 +163,7 @@ pub fn undo(self: *History, scene: *Scene, tiles: *TileEdits) !void {
         index -= 1;
         tiles.setCells(command.tiles[index].map, command.tiles[index].before);
     }
+    if (command.settings) |settings| scene.settings = settings.before;
     self.done -= 1;
 }
 
@@ -164,6 +173,7 @@ pub fn redo(self: *History, scene: *Scene, tiles: *TileEdits) !void {
     const command = self.commands.items[self.done];
     for (command.changes) |change| try restore(scene, change.uuid, change.after);
     for (command.tiles) |change| tiles.setCells(change.map, change.after);
+    if (command.settings) |settings| scene.settings = settings.after;
     self.done += 1;
 }
 
@@ -264,6 +274,27 @@ test "a session that changed nothing records nothing" {
     try history.commit(&scene);
     try std.testing.expect(!history.canUndo());
     try std.testing.expect(!history.isDirty());
+}
+
+test "a settings change is one step back, and forward again, beside the entities' own" {
+    const gpa = std.testing.allocator;
+    var scene = Scene.init(gpa);
+    defer scene.deinit();
+    var tiles = TileEdits.init(gpa, undefined);
+    defer tiles.deinit();
+    var history = History.init(gpa);
+    defer history.deinit();
+
+    try history.begin(&scene);
+    scene.settings.gravity = .{ .x = 0, .y = -30 };
+    try history.commit(&scene);
+    try std.testing.expect(history.canUndo());
+    try std.testing.expect(history.isDirty());
+
+    try history.undo(&scene, &tiles);
+    try std.testing.expectEqual(@as(f32, -9.8), scene.settings.gravity.y);
+    try history.redo(&scene, &tiles);
+    try std.testing.expectEqual(@as(f32, -30), scene.settings.gravity.y);
 }
 
 test "a new edit after an undo ends the redo" {

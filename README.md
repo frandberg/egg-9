@@ -25,10 +25,12 @@ there is to learn here.
 - **Physics** — circles and boxes, sort-and-sweep and SAT, a sequential-impulse solver with
   sub-steps and speculative contacts, sensors, one-way platforms, a `moveAndSlide` character
   controller, rays and shape casts, and a debug view.
-- **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light…) saved as
-  readable JSON; tags that name entities for your code, checked at build time; prefabs of several
-  entities, nested in each other, with per-component overrides on any entity of an instance;
-  parents.
+- **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light, camera…)
+  saved as readable JSON, beside settings a scene has one of — its environment, clear colour,
+  backdrops, gravity and starting camera; tags that name entities for your code, checked at build
+  time; prefabs of several entities, nested in each other, with per-component overrides on any entity
+  of an instance; parents. A scene is staged in one call — everything it draws and collides, kept and
+  moved by entity — and your game adds what its things mean.
 - **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs and fonts, built
   into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
   rename breaks the build instead of the game.

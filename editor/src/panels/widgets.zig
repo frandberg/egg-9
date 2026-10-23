@@ -42,7 +42,7 @@ pub const Widgets = struct {
     pub fn handles(comptime T: type) bool {
         return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
             T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider or
-            T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or
+            T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.TextureHandle or
             T == engine.renderer2d.sprite.SpriteAnimation;
     }
 
@@ -51,6 +51,8 @@ pub const Widgets = struct {
         switch (T) {
             engine.asset.PrefabHandle => return pickAsset(RegistryIndex.Prefab, label orelse "Prefab", self.registry_index.prefabs, payload_kinds.prefab, value),
             engine.asset.FontHandle => return pickAsset(RegistryIndex.Font, label orelse "Font", self.registry_index.fonts, payload_kinds.font, value),
+            // Nothing drags a texture: the Assets panel lists none to place.
+            engine.asset.TextureHandle => return pickAsset(RegistryIndex.Texture, label orelse "Texture", self.registry_index.textures, null, value),
             else => {},
         }
         if (!inspector.beginGroup(label)) return false;
@@ -200,7 +202,7 @@ pub const Widgets = struct {
         comptime Entry: type,
         label: [:0]const u8,
         entries: []const Entry,
-        comptime payload_kind: [:0]const u8,
+        comptime payload_kind: ?[:0]const u8,
         handle: anytype,
     ) bool {
         const Handle = @TypeOf(handle.*);
@@ -219,13 +221,13 @@ pub const Widgets = struct {
                 }
             }
         }
-        if (ig.beginDragDropTarget()) {
+        if (payload_kind) |kind| if (ig.beginDragDropTarget()) {
             defer ig.endDragDropTarget();
-            if (imgui.payload.accept(Handle, payload_kind)) |dropped| {
+            if (imgui.payload.accept(Handle, kind)) |dropped| {
                 handle.* = dropped;
                 changed = true;
             }
-        }
+        };
         return changed;
     }
 

@@ -129,8 +129,16 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
     const draw_list = ig.getWindowDrawList().?;
     self.drawing.clock += dt;
     if (self.show_grid) self.drawGrid(draw_list);
-    // Lit as the game will light it (the scene's settings), unless the toolbar says not.
-    self.renderer.environment = if (self.show_lighting) document.resolved.settings.environment else .{};
+    // Lit as the game will light it (the scene's settings), unless the toolbar says not; behind it, the
+    // scene's clear colour and backdrops, as the game draws them.
+    const settings = &document.resolved.settings;
+    self.renderer.environment = if (self.show_lighting) settings.environment else .{};
+    self.renderer.clear_color = settings.clear_color;
+    for (settings.backdrops.constSlice()) |backdrop| {
+        // A texture not built yet draws nothing until it is, as a sprite whose atlas is not.
+        const layer = engine.renderer2d.background.resolve(owned, backdrop.texture, backdrop.placement) catch continue;
+        try self.renderer.drawBackground(layer);
+    }
     // Every instance made whole from its prefab, as the game will load it (`Document.resolved`): what is
     // drawn, picked and outlined. Edits go to `document.scene`, as authored.
     try self.drawing.draw(drawnOf(document), owned, &self.renderer);
@@ -311,6 +319,7 @@ fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, own
 /// The selection's outlines and every collider, drawn by ImGui over the viewport's image — from the
 /// drawing, so an outline is where the entity draws and a collider where the game's body would be.
 fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, owned: *engine.AssetSet) !void {
+    self.drawCameraOverlays(draw_list, document);
     var shapes: std.ArrayList(engine.physics.Placed) = .empty;
     defer shapes.deinit(self.allocator);
     var entities = SceneDrawing.walk(drawnOf(document));
@@ -345,6 +354,27 @@ fn drawLightOverlay(self: *SceneView, draw_list: *ig.DrawList, document: *const 
     const fill = ig.colorConvertFloat4ToU32(.{ .x = shown.r, .y = shown.g, .z = shown.b, .w = 1 });
     draw_list.addCircleFilled(centre, light_handle_pixels / 2, fill, 0);
     draw_list.addCircleEx(centre, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5);
+}
+
+/// Each camera's view as a frame: what it shows at the viewport's size, which is what the game shows
+/// when played here — the scene's starting camera stronger, a selected one in the selection's colour.
+fn drawCameraOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *const Document) void {
+    if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
+    var cameras = document.resolved.constQuery(&.{.camera});
+    while (cameras.next()) |entry| {
+        const view = entry.camera.placeAt(document.hierarchy.world(entry.uuid));
+        const extent = view.visibleExtent(self.viewport.size);
+        const placed = view.transform();
+        const frame: math.Transform2D = .{
+            .translation = placed.translation,
+            .rotation = placed.rotation,
+            .scale = .{ .x = extent.width * placed.scale.x, .y = extent.height * placed.scale.y },
+        };
+        const selected = document.selection.contains(entry.uuid);
+        const active = if (document.resolved.settings.camera) |uuid| uuid.eql(entry.uuid) else false;
+        const colour: u32 = if (selected) theme.selection else if (active) theme.camera else theme.camera_other;
+        self.outline(draw_list, &frame.corners(), colour, if (selected) outlineWidth(document, entry.uuid) else 1.5);
+    }
 }
 
 /// The primary selection's outline is the heavier one: it is what the inspector shows.

@@ -76,7 +76,8 @@ At the root:
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
     mapping, viewports' mapping, drag payloads, the gizmo's matrices, a colour split into a picker's
     sRGB colour and its intensity in stops and joined back;
-  - **the editor** (`editor/src/tests.zig`): selection, history, the clipboard, tags, prefab
+  - **the editor** (`editor/src/tests.zig`): selection, history — a settings change undone and
+    redone — the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
     written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
     the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
@@ -738,7 +739,8 @@ live`).
   scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
   the world and reparented in place, copied and deleted with their parents. Every action a command,
   defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a
-  filter, drag-to-reparent and retagging in place; scenes opened, made and remembered; a prefab made
+  filter, drag-to-reparent and retagging in place; a scene's settings edited with nothing selected,
+  its backdrops and cameras' views shown; scenes opened, made and remembered; a prefab made
   new or from a selection; unregistered files registered from the Assets panel; scenes and prefabs served
   from their source files, so what the editor makes needs no build; one editor for every project,
   opening, making and switching projects in place, folders picked with the platform's own picker,
