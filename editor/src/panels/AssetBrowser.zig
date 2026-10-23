@@ -6,6 +6,9 @@
 //! its kind in the inspector, it sets that field. The drag carries a value (`imgui.payload`), so the
 //! panel keeps no state a drop depends on.
 //!
+//! **New scene and New prefab** are a right-click on the list's empty space: the commands, as the menus
+//! offer them.
+//!
 //! What is listed comes from the registry (`RegistryIndex`); an atlas's sprites are read from the atlas
 //! itself, loaded the first time it is opened, through the editor's own `AssetSet` — so the editor
 //! holds a reference to every atlas it has shown, as it does for every atlas it draws.
@@ -24,6 +27,7 @@ const unregistered = @import("../assets/unregistered.zig");
 const MetaDataForm = @import("MetaDataForm.zig");
 const panels = @import("../ui/panels.zig");
 const icons = @import("../ui/icons.zig");
+const Commands = @import("../ui/Commands.zig");
 
 const ig = imgui.ig;
 
@@ -67,7 +71,7 @@ pub fn rescan(self: *AssetBrowser) void {
 
 /// The panel, and what it asks of the application this frame, if anything: a scene double-clicked to
 /// open, a prefab to edit, or a file to register.
-pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) ?Request {
+pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, commands: *Commands, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) ?Request {
     defer ig.end();
     if (!ig.begin(panels.title(.assets), open, .{})) return null;
     if (self.scan_due) {
@@ -103,6 +107,10 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         if (listDraggable(RegistryIndex.Prefab, "Prefabs", registry_index.prefabs, payload_kinds.prefab, "Edit prefab", "Drag into the viewport to place an instance of it; double-click to edit it")) |prefab| request = .{ .edit_prefab = prefab };
         _ = listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, null, "Drag into the viewport to write text in it, or onto a text's Font");
         self.listUnregistered();
+        if (ig.beginPopupContextWindowEx("##make", .{ .mouse_button_right = true, .no_open_over_items = true })) {
+            defer ig.endPopup();
+            inline for (.{ .new_scene, .new_prefab }) |id| commands.menuItem(id);
+        }
     }
     ig.endChild();
     ig.sameLine();

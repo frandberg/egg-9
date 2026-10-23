@@ -81,7 +81,7 @@ At the root:
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, and the tile caches, tile edits and the overlays
     that serve them, the play session — a game started on the scene being edited, refused one the
     registry lacks — carrying an edit across a selection, the registry index, text's
-    drawing cache, the commands the Project menu runs and the level of a build's line.
+    drawing cache, the commands the Game and File menus run on a project and the level of a build's line.
 
   What it leaves out needs a device or a window: the next two steps and the smoke tests. Add
   roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
@@ -729,10 +729,11 @@ live`).
   scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
   the world and reparented in place, copied and deleted with their parents. Every action a command,
   defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a
-  filter, drag-to-reparent and retagging in place; scenes opened, made and remembered; a selection
-  saved as a prefab; unregistered files registered from the Assets panel; scenes and prefabs served
+  filter, drag-to-reparent and retagging in place; scenes opened, made and remembered; a prefab made
+  new or from a selection; unregistered files registered from the Assets panel; scenes and prefabs served
   from their source files, so what the editor makes needs no build; one editor for every project,
-  opening, making and switching projects in place, each project built, run as its own program and
+  opening, making and switching projects in place, folders picked with the platform's own picker,
+  each project built, run as its own program and
   exported, each build's lines in the Log; the game played from its library and its code swapped
   under it when it is rebuilt, its state kept while its layout is the same, the editor and its unsaved
   edits left open.

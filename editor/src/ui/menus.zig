@@ -9,6 +9,7 @@ const panels = @import("panels.zig");
 const icons = @import("icons.zig");
 const theme = @import("theme.zig");
 const Status = @import("Status.zig");
+const Commands = @import("Commands.zig");
 
 const ig = imgui.ig;
 
@@ -22,13 +23,15 @@ pub fn showMenuBar(self: *Application) !void {
             commands.menuItem(.back_to_scene);
             ig.separator();
         }
-        commands.menuItem(.new_scene);
+        inline for (.{ .new_scene, .new_prefab }) |id| commands.menuItem(id);
         try showSceneMenus(self);
         ig.separator();
-        commands.menuItem(.open_project);
+        inline for (.{ .new_project, .open_project }) |id| commands.menuItem(id);
         try showProjectMenu(self);
         ig.separator();
         inline for (.{ .save, .revert }) |id| commands.menuItem(id);
+        ig.separator();
+        commands.menuItem(.export_game);
     }
     if (ig.beginMenu("Edit")) {
         defer ig.endMenu();
@@ -53,15 +56,11 @@ pub fn showMenuBar(self: *Application) !void {
         ig.separator();
         commands.menuItem(.reset_layout);
     }
-    if (ig.beginMenu("Play")) {
+    if (ig.beginMenu("Game")) {
         defer ig.endMenu();
         inline for (.{ .play, .pause, .step, .restart_play }) |id| commands.menuItem(id);
-    }
-    if (ig.beginMenu("Project")) {
-        defer ig.endMenu();
-        inline for (.{ .build_game, .run_game, .export_game }) |id| commands.menuItem(id);
         ig.separator();
-        commands.menuItem(.new_project);
+        inline for (.{ .build_game, .run_game }) |id| commands.menuItem(id);
     }
 }
 
@@ -124,23 +123,26 @@ fn showProjectMenu(self: *Application) !void {
     if (!listed) ig.textDisabled("No other project opened yet.");
 }
 
-/// Under the menu: play controls, the gizmo's handles, the grid and its step, what the viewport shows,
-/// undo and redo, Build and Run, and the palette — each a command's glyph, its name, key and purpose
-/// on hover, pressed while it is on.
+/// The toolbar's middle.
+const play_controls = [_]Commands.Id{ .play, .pause, .step };
+/// Its right, a separator between the two.
+const project_controls = [_]Commands.Id{ .build_game, .run_game, .command_palette };
+
+/// Under the menu, in three groups: on the left what edits and shows the scene — Back from a prefab,
+/// the gizmo's handles, the grid and its step, colliders and lighting; play, pause and step in the
+/// middle of the window; Build, Run and the palette on the right. Each a command's glyph, its name, key
+/// and purpose on hover, pressed while it is on. A window too narrow pushes a group right rather than
+/// over the one before it.
 pub fn showToolbar(self: *Application) void {
     defer ig.end();
     if (!ig.internal.beginViewportSideBar("##toolbar", ig.getMainViewport().?, .up, ig.getFrameHeight() + 8, .{ .no_scrollbar = true, .no_saved_settings = true })) return;
     const commands = &self.commands;
+    const style = ig.getStyle().?;
     if (self.prefab_document != null) {
         commands.iconButton(.back_to_scene);
         ig.sameLine();
         drawSeparator();
     }
-    inline for (.{ .play, .pause, .step }) |id| {
-        commands.iconButton(id);
-        ig.sameLine();
-    }
-    drawSeparator();
     inline for (.{ .move_tool, .rotate_tool, .scale_tool, .local_axes }) |id| {
         commands.iconButton(id);
         ig.sameLine();
@@ -159,17 +161,31 @@ pub fn showToolbar(self: *Application) void {
         commands.iconButton(id);
         ig.sameLine();
     }
-    drawSeparator();
-    inline for (.{ .undo, .redo }) |id| {
+
+    const width = ig.getWindowWidth();
+    const middle = measureGroup(commands, &play_controls, 0);
+    ig.setCursorPosX(@max(ig.getCursorPosX(), (width - middle) / 2));
+    for (play_controls) |id| {
         commands.iconButton(id);
         ig.sameLine();
     }
-    drawSeparator();
+
+    const separator = ig.calcTextSize("|").x + style.item_spacing.x;
+    const right = measureGroup(commands, &project_controls, separator);
+    ig.setCursorPosX(@max(ig.getCursorPosX() + separator, width - right - style.window_padding.x));
     inline for (.{ .build_game, .run_game }) |id| {
         commands.iconButton(id);
         ig.sameLine();
     }
+    drawSeparator();
     commands.iconButton(.command_palette);
+}
+
+/// How wide `ids`' buttons draw in a row, with `extra` for what sits between them.
+fn measureGroup(commands: *const Commands, ids: []const Commands.Id, extra: f32) f32 {
+    var width = extra + @as(f32, @floatFromInt(ids.len - 1)) * ig.getStyle().?.item_spacing.x;
+    for (ids) |id| width += commands.iconButtonWidth(id);
+    return width;
 }
 
 fn drawSeparator() void {

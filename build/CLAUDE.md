@@ -250,6 +250,23 @@ in `std.json.Value` calls.
   a debug build. The pinned commit compiles against 1.92.5-docking unmodified; a future ImGui bump may
   need a fork.
 
+## The editor's folder picker (`createFolderPicker` in `editor/build.zig`)
+
+- **nativefiledialog-extended** (zlib), a plain source package pinned by tag, compiled into a static
+  library and linked into the editor's module and its tests' (`editor/CLAUDE.md` has why the
+  editor's own). Built in `editor/build.zig`, not `internal/modules.zig`: only the editor calls it.
+- **One source per OS, as its own CMake build picks**: `nfd_cocoa.m` and AppKit on macOS, compiled with
+  `NFD_MACOS_ALLOWEDCONTENTTYPES=0` — folders only, so the type filters of macOS 11 and their framework
+  go unused; `nfd_win.cpp` with `ole32`, `uuid` and `shell32` on Windows; `nfd_portal.cpp` with
+  `NFD_PORTAL` on Linux, the XDG desktop portal over D-Bus. The C++ ones as its CMake build compiles
+  them with Clang, `-fno-exceptions -fno-rtti`; `ReleaseSafe` in a debug build, as ImGuizmo.
+- **Not its GTK backend on Linux**: GTK, GDK, ATK and GLib for one dialog, against `dbus-1` alone. Not
+  the Zig bindings that wrap the original nativefiledialog (`nfd-zig`): unmaintained upstream, GTK on
+  Linux, and they would save a few `extern` declarations.
+- **Hazard: `dbus-1` is a system library**, found by pkg-config, so the editor built for Linux needs
+  its headers where it is built — on Linux, a distribution's `libdbus-1-dev`; cross-compiling the
+  editor to Linux, a sysroot that has it. The game never links it; only the editor does.
+
 ## Zig 0.17's build system
 
 - **Configure is cached, so configure-time file reads are declared.** The configure phase's output

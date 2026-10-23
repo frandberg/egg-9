@@ -51,6 +51,7 @@ test {
     _ = @import("ui/welcome.zig");
     _ = @import("project/Process.zig");
     _ = @import("ui/ProjectDialog.zig");
+    _ = @import("ui/folder_picker.zig");
     _ = @import("Application.zig");
     _ = @import("root.zig");
 }

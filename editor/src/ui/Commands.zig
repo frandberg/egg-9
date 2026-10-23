@@ -64,6 +64,7 @@ pub const Id = enum {
     brush,
     command_palette,
     new_scene,
+    new_prefab,
     save_as_prefab,
     back_to_scene,
     reset_layout,
@@ -151,6 +152,7 @@ pub fn spec(id: Id) Spec {
         .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .scene_only = true, .tooltip = "Paint the selected tilemap" },
         .command_palette => .{ .label = "Command palette", .icon = icons.palette, .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
         .new_scene => .{ .label = "New scene", .icon = icons.scene, .edits = true, .scene_only = true, .tooltip = "Make a scene file, register it and open it" },
+        .new_prefab => .{ .label = "New prefab", .icon = icons.prefab, .edits = true, .tooltip = "Make a prefab file of a root alone, register it and edit it" },
         .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .scene_only = true, .tooltip = "Make the selected entity's components a prefab, registered, the entity its first instance" },
         .back_to_scene => .{ .label = "Back to the scene", .icon = icons.back, .tooltip = "Leave the prefab for the scene it was opened over" },
         .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
@@ -217,6 +219,12 @@ fn iconOf(id: Id, state: State) [:0]const u8 {
 
 /// A toolbar button showing only `id`'s glyph, its label, key and tooltip on hover; drawn pressed while
 /// it is checked. Pressed, it is asked.
+/// How wide `iconButton(id)` draws, in pixels: its glyph and the frame's padding.
+pub fn iconButtonWidth(self: *const Commands, id: Id) f32 {
+    const glyph = iconOf(id, self.states.get(id));
+    return ig.calcTextSize(glyph.ptr).x + 2 * ig.getStyle().?.frame_padding.x;
+}
+
 pub fn iconButton(self: *Commands, id: Id) void {
     const state = self.states.get(id);
     const on = state.checked orelse false;
@@ -318,7 +326,7 @@ fn find(app: *Application, id: Id) State {
             .checked = app.project.isGameRunning(),
         },
         .back_to_scene => .{ .enabled = app.prefab_document != null, .label = label },
-        .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .reset_layout => .{ .enabled = true, .label = label },
+        .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .new_prefab, .reset_layout => .{ .enabled = true, .label = label },
     };
 }
 
@@ -366,6 +374,7 @@ fn run(app: *Application, id: Id) !void {
         .brush => app.view.brush.painting = !app.view.brush.painting,
         .command_palette => app.palette.open = true,
         .new_scene => app.naming.begin(.new_scene, ""),
+        .new_prefab => app.naming.begin(.new_prefab, ""),
         .save_as_prefab => {
             const tag = document.scene.get(document.selection.primary.?, .tag);
             app.naming.begin(.prefab, if (tag) |t| t.text() else "");
@@ -377,7 +386,7 @@ fn run(app: *Application, id: Id) !void {
         .run_game => app.project.runGame(app.ctx.allocator, app.ctx.io, &app.status),
         .export_game => app.project_dialog.begin(.export_game, app),
         .new_project => app.project_dialog.begin(.new_project, app),
-        .open_project => app.project_dialog.begin(.open_project, app),
+        .open_project => app.folder_pick = .open_project,
     }
 }
 
@@ -424,6 +433,8 @@ test "an edit is never offered while the game plays, and other commands are as t
     try std.testing.expect(!isOffered(spec(.undo), true, true, false));
     try std.testing.expect(!isOffered(spec(.revert), true, true, false));
     try std.testing.expect(isOffered(spec(.undo), true, false, false));
+    // Making a prefab writes the registry and opens it, which waits for the game to stop.
+    try std.testing.expect(!isOffered(spec(.new_prefab), true, true, false));
     // Copying changes nothing, so the menu offers it during play.
     try std.testing.expect(isOffered(spec(.copy), true, true, false));
     try std.testing.expect(!isOffered(spec(.copy), false, false, false));
@@ -436,7 +447,7 @@ test "a prefab, entities under one root with no place, is offered nothing that m
         try std.testing.expect(isOffered(spec(id), true, false, false));
     }
     // What edits its entities, saves them and goes back.
-    for ([_]Id{ .save, .revert, .undo, .redo, .new_entity, .new_child, .copy, .cut, .paste, .duplicate, .delete, .rename, .select_all, .frame_selection, .back_to_scene, .grid, .colliders, .build_game }) |id| {
+    for ([_]Id{ .save, .revert, .undo, .redo, .new_entity, .new_child, .copy, .cut, .paste, .duplicate, .delete, .rename, .select_all, .frame_selection, .back_to_scene, .grid, .colliders, .build_game, .new_prefab }) |id| {
         try std.testing.expect(isOffered(spec(id), true, false, true));
     }
 }

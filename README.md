@@ -90,8 +90,8 @@ In a project:
 | `zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb` | register an asset (`list`, `set`, `remove` too) |
 | `zig build game-library` | build the game as a library, which the editor reloads |
 
-From the editor, **Project → Build** (Ctrl+B, Cmd+B on macOS), **Run** (Ctrl+R, Cmd+R) and **Export**
-do the same.
+From the editor, **Game → Build** (Ctrl+B, Cmd+B on macOS), **Game → Run** (Ctrl+R, Cmd+R) and
+**File → Export** do the same.
 
 ## The example
 
@@ -155,8 +155,6 @@ Then, per area, as a game needs them:
 
 - Only run on macOS so far.
 - No audio yet.
-- Folders in the editor's Export, New project and Open project dialogs are typed in; there is no file
-  picker.
 - Reloading the game's code keeps a playing game's state only while the state's layout is unchanged;
   a field added or retyped starts play again.
 

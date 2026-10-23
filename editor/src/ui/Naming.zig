@@ -1,5 +1,5 @@
-//! The dialog that asks for a name before something is made: a new scene, a prefab saved from the
-//! selection. Enter or OK makes it, under the name typed; Escape or Cancel makes nothing.
+//! The dialog that asks for a name before something is made: a new scene, a new prefab, a prefab saved
+//! from the selection. Enter or OK makes it, under the name typed; Escape or Cancel makes nothing.
 
 const std = @import("std");
 const imgui = @import("imgui_integration");
@@ -15,7 +15,7 @@ const Naming = @This();
 purpose: ?Purpose = null,
 text: [64:0]u8 = @splat(0),
 
-pub const Purpose = enum { new_scene, prefab };
+pub const Purpose = enum { new_scene, new_prefab, prefab };
 
 const title = "Name##naming";
 
@@ -32,6 +32,7 @@ pub fn show(self: *Naming, app: *Application) !void {
     defer ig.endPopup();
     ig.text("%s", @as([*:0]const u8, switch (purpose) {
         .new_scene => icons.scene ++ "  A new scene, registered and opened",
+        .new_prefab => icons.prefab ++ "  A new prefab, registered and opened to edit",
         .prefab => icons.prefab ++ "  The selected entity and what is under it as a prefab, registered, the entity its instance",
     }));
     // What is under it stops being the scene's own: code naming those entities by the scene's names
@@ -54,6 +55,7 @@ pub fn show(self: *Naming, app: *Application) !void {
     const name = std.mem.sliceTo(&self.text, 0);
     switch (purpose) {
         .new_scene => try app.createScene(name),
+        .new_prefab => try app.createPrefab(name),
         .prefab => try app.saveAsPrefab(name),
     }
 }

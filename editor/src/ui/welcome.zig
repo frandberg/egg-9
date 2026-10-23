@@ -22,7 +22,7 @@ pub fn show(app: *Application) !void {
     ig.beginDisabled(busy);
     if (ig.button(icons.new_project ++ "  New project…")) app.project_dialog.begin(.new_project, app);
     ig.sameLine();
-    if (ig.button(icons.open_project ++ "  Open project…")) app.project_dialog.begin(.open_project, app);
+    if (ig.button(icons.open_project ++ "  Open project…")) app.folder_pick = .open_project;
     const recent = app.recent_projects.projects.paths.items;
     if (recent.len > 0) {
         ig.separatorText("Recent");

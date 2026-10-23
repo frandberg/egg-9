@@ -43,6 +43,7 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, tools: asset_pipeline.Tool
     // in `editor/fonts/`, not among the sources.
     editor_module.addAnonymousImport("inter_ttf", .{ .root_source_file = engine_builder.path("editor/fonts/Inter-Regular.ttf") });
     editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = engine_builder.path("editor/fonts/Lucide.ttf") });
+    editor_module.linkLibrary(createFolderPicker(engine_builder, engine.resolved_target.?, engine.optimize.?));
 
     return App.create(b, .{
         .name = "Editor",
@@ -71,7 +72,48 @@ pub fn addTests(b: *std.Build) *std.Build.Step {
         .imports = &imports,
     });
     tests_module.addOptions("editor_options", options);
+    // The tests compile what calls the picker, though none opens it.
+    tests_module.linkLibrary(createFolderPicker(b, engine.resolved_target.?, engine.optimize.?));
     return &b.addRunArtifact(b.addTest(.{ .root_module = tests_module })).step;
+}
+
+/// nativefiledialog-extended, the native folder picker behind `ui/folder_picker.zig`: the one source
+/// its own CMake build picks for the target's OS — on Linux the XDG desktop portal over D-Bus, not
+/// GTK, so `dbus-1` is the one system library it needs there (`build/CLAUDE.md`).
+fn createFolderPicker(engine_builder: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
+    const upstream = engine_builder.dependency("nfd", .{});
+    const library = engine_builder.addLibrary(.{
+        .name = "nfd",
+        .root_module = engine_builder.createModule(.{
+            .target = target,
+            // As ImGuizmo's: C++ compiled in Debug traps on what its authors never sanitised.
+            .optimize = if (optimize == .debug) .safe else optimize,
+            .link_libc = true,
+        }),
+    });
+    const module = library.root_module;
+    module.addIncludePath(upstream.path("src/include"));
+    // As its CMake build compiles it with GCC or Clang.
+    const cpp_flags: []const []const u8 = &.{ "-fno-exceptions", "-fno-rtti" };
+    switch (target.result.os.tag) {
+        .macos => {
+            // Folders only, never a type filter: the filter API of macOS 11 and its framework go unused.
+            module.addCSourceFile(.{ .file = upstream.path("src/nfd_cocoa.m"), .flags = &.{"-DNFD_MACOS_ALLOWEDCONTENTTYPES=0"} });
+            module.linkFramework("AppKit", .{});
+        },
+        .windows => {
+            module.link_libcpp = true;
+            module.addCSourceFile(.{ .file = upstream.path("src/nfd_win.cpp"), .flags = cpp_flags });
+            for ([_][]const u8{ "ole32", "uuid", "shell32" }) |system| module.linkSystemLibrary(system, .{});
+        },
+        .linux => {
+            module.link_libcpp = true;
+            module.addCSourceFile(.{ .file = upstream.path("src/nfd_portal.cpp"), .flags = cpp_flags ++ &[_][]const u8{"-DNFD_PORTAL"} });
+            module.linkSystemLibrary("dbus-1", .{});
+        },
+        else => std.debug.panic("the editor's folder picker has no backend for {t}", .{target.result.os.tag}),
+    }
+    return library;
 }
 
 /// The engine's modules the editor imports, by the names it imports them as.

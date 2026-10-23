@@ -84,6 +84,9 @@ the ImGui integration's rules.
 - **It imports three modules the engine facade does not re-export**: `asset`, for the registry the
   index reads and a project's `project.zon`; `utils`, for the leaf tests that carry an edit across a
   selection; and `registry_ops`, the registry's one write path.
+- **And links one C library of its own: nativefiledialog-extended**, the platform's folder picker
+  (`createFolderPicker`, `ui/folder_picker.zig`), built here rather than with the engine's modules —
+  no other app would call it. Its tests' binary links it too, since they compile its callers.
 
 ## The project (`project/`)
 
@@ -101,10 +104,19 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   `AssetSet`, the document's maps and prefabs, the drawing's caches — so the next root can be served:
   `openRoot` refuses while anything is loaded, which is what catches a holder forgotten here. While no
   project is open, every part of one is undefined and every callback draws or does the welcome alone.
-- **Opening a project is in place**, from File → Open project, File → Recent projects or the welcome:
+- **Opening a project is in place**, from File → Open project — the platform's folder picker, nothing
+  typed — File → Recent projects or the welcome:
   unsaved edits asked about first, play stopped. One never built is built first (`Project.buildToOpen`
   — its game and its library, into its own `zig-out`), the open project staying as it is meanwhile;
   edits made during that build are asked about again before the switch (`Confirm.switch_project`).
+- **Folders are picked with the platform's own picker** (`ui/folder_picker.zig`: `NSOpenPanel`, the
+  Windows shell's, the XDG desktop portal's), through nativefiledialog-extended: Open project is the
+  picker alone, and New project's and Export's folder fields have Browse… beside them — still fields,
+  for a pasted path. **The picker runs between frames**: it is modal and spins the platform's own
+  event loop until answered, so a button only asks (`Application.folder_pick`) and the top of the next
+  `onUpdate` runs it — never inside `onRender`, mid ImGui frame and mid recording. Not an ImGui file
+  browser: a person knows their platform's, with its places and its search. Not tinyfiledialogs,
+  which drives AppleScript and `zenity`: a dialog of another app, the focus jumping.
 - **New project** asks for a name and the folder to make it in, then three steps, each waiting on the
   one before: the generator (`zig build new-project` in egg-9's root, `src/tools/project_init/`), the
   new project built, and opened in place.
@@ -447,6 +459,11 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   the scene, though the file and its registry entry stay. The dialog says how many entities become
   the prefab's: code naming them by the scene's names names them through the prefab from then on. A name
   whose file is there is refused, never overwritten.
+- **File → New prefab makes one from nothing** (also the Assets panel's right-click): named in the
+  dialog, `prefabs/<name>.json` written holding a root alone, registered, and opened to edit as Edit
+  prefab opens one (`Application.createPrefab`) — its root takes components in the Inspector, New
+  entity puts entities under it. Not a scene's alone: made while another prefab is open, that one's
+  unsaved edits are asked about first, as for Edit prefab.
 - **A prefab is edited over its scene** (Edit prefab: a double-click on it in the Assets panel, its
   context menu, or the button under "From <prefab>"): its file opened as a document of its own
   (`Document.kind`, `Application.prefab_document`), its root drawn, framed and picked at the world's
@@ -501,7 +518,9 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   target — so a name is checked and a uuid minted exactly as the command line does. A failure is a
   sentence in the status line, never the end of the editor.
 - **File → New scene** writes an empty `scenes/<name>.json` beside the registry's others, registers it
-  and opens it (asking first over unsaved edits); a file already there is refused.
+  and opens it (asking first over unsaved edits); a file already there is refused. New prefab is the
+  same for a prefab (Prefab instances, above). The Assets panel offers both on a right-click in its
+  list.
 - **Import: the Assets panel's Unregistered** lists the files under the registry's directory that no
   entry names (`assets/unregistered.zig`) — not an atlas's page or its normal map, which the atlas
   reaches, nor a file no kind fits (a licence, a note) — each with the kind its extension and, for JSON,
@@ -779,10 +798,17 @@ middle button still pans. Painting is inside the map: it does not grow.
   the middle with the Assets and the Log tabbed under it, the Inspector on the right, with a toolbar
   under the menu and a status bar along the bottom (the project, the scene and whether it is saved, the
   entity count, play state, a build or a game running, the last message). The toolbar is commands'
-  glyphs (`Commands.iconButton`) — play, pause and step, the gizmo's handles and Local, grid and snap
-  with the grid's step, colliders and lighting, undo and redo, Build and Run, the palette — each named,
-  with its key and purpose, on hover, and pressed while it is on; Play shows Stop while the game plays.
-  Menu items carry the same glyphs. Built with ImGui's DockBuilder (`ig.internal`) **only when no saved
+  glyphs (`Commands.iconButton`) in three groups: on the left what edits and shows the scene — Back
+  from a prefab, the gizmo's handles and Local, grid and snap with the grid's step, colliders and
+  lighting; **play, pause and step in the middle of the window**, where they are looked for, put
+  there by their measured widths (`Commands.iconButtonWidth`), not last frame's; Build, Run and the
+  palette on the right. A window too narrow pushes a group right, never over the one before. Each is
+  named, with its key and purpose, on hover, and pressed while it is on; Play shows Stop while the
+  game plays. No undo or redo buttons: the keys and Edit have them. Menu items carry the same glyphs.
+- **The menus are the whole list; the toolbar is a quicker way to some of it.** File holds what makes
+  and opens — scenes, prefabs, projects — Save, Revert and Export; Edit the selection's edits; View
+  the panels and what the viewport shows; **Game** playing it in the editor and building and running
+  it as its own program. Every toolbar button is in a menu too, where its key is shown. Built with ImGui's DockBuilder (`ig.internal`) **only when no saved
   layout exists**: the user's own arrangement wins, and View → Reset layout rebuilds the default.
   - **The panels are declared once (`ui/panels.zig`)**: each one's title — also its window's id — where
     the default layout docks it, whether it can be closed and whether it comes in front in its slot. The
@@ -823,9 +849,7 @@ middle button still pans. Painting is inside the map: it does not grow.
 
 ## Not built
 
-- Prefabs of several entities (a subtree); nested prefabs.
 - Mixed values shown in a multi-selection.
 - A brush that grows a map.
 - Detaching the view to the editor's camera during play; a captured cursor locked rather than hidden.
-- Playing a scene the game does not load itself.
-- A native folder picker for Export, New project and Open project.
+- A file picker for single files: no input of the editor's takes one yet.

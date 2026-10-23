@@ -1,10 +1,9 @@
-//! The dialog that asks where before the project is exported, a new one made or another opened: a
-//! folder, and the export's kind or the new project's name. OK starts it; Escape or Cancel starts
-//! nothing.
+//! The dialog that asks where before the project is exported or a new one made: a folder, and the
+//! export's kind or the new project's name. OK starts it; Escape or Cancel starts nothing.
 //!
-//! A folder is typed, not picked: ImGui has no file dialog, and a native one is a platform integration
-//! of its own. Each starts filled with a place that works — `export` beside the project, a new project
-//! beside this one.
+//! The folder is picked with the platform's own picker (Browse…, `folder_picker.zig`) or typed — a
+//! path pasted. It starts filled with a place that works — `export` beside the project, a new project
+//! beside this one. Opening a project needs only a folder, so it is the picker alone, no dialog.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -23,7 +22,7 @@ folder: [512:0]u8 = @splat(0),
 name: [64:0]u8 = @splat(0),
 kind: Project.ExportKind = default_kind,
 
-pub const Purpose = enum { export_game, new_project, open_project };
+pub const Purpose = enum { export_game, new_project };
 
 /// `dist` where it differs — macOS, MoltenVK in the bundle — and `portable` elsewhere, where the two
 /// are the same.
@@ -34,7 +33,6 @@ fn title(purpose: Purpose) [:0]const u8 {
     return switch (purpose) {
         .export_game => "Export###project_dialog",
         .new_project => "New project###project_dialog",
-        .open_project => "Open project###project_dialog",
     };
 }
 
@@ -44,16 +42,36 @@ pub fn begin(self: *ProjectDialog, purpose: Purpose, app: *const Application) vo
     self.purpose = purpose;
     @memset(&self.folder, 0);
     @memset(&self.name, 0);
-    const here: []const u8 = if (app.project.open) |open| open.paths.build_root else app.project.engine_root;
-    const beside = std.fs.path.dirname(here) orelse here;
     switch (purpose) {
-        .export_game => fill(&self.folder, &.{ here, "export" }),
+        .export_game => fill(&self.folder, &.{ findHere(app), "export" }),
         .new_project => {
-            fill(&self.folder, &.{beside});
+            fill(&self.folder, &.{findNeighbourFolder(app)});
             fill(&self.name, &.{"NewGame"});
         },
-        .open_project => fill(&self.folder, &.{beside}),
     }
+}
+
+/// The open project's folder, or egg-9's with none open.
+fn findHere(app: *const Application) []const u8 {
+    return if (app.project.open) |open| open.paths.build_root else app.project.engine_root;
+}
+
+/// The folder the open project is in — or egg-9 is, with none open: where another project likely is,
+/// and where a new one goes.
+pub fn findNeighbourFolder(app: *const Application) []const u8 {
+    const here = findHere(app);
+    return std.fs.path.dirname(here) orelse here;
+}
+
+/// The folder field, `tooltip` on it, then Browse…, which asks for the platform's picker
+/// (`Application.folder_pick`).
+fn showFolder(label: [:0]const u8, folder: [:0]u8, tooltip: ?[:0]const u8, width: f32, app: *Application) void {
+    const browse = ig.calcTextSize("Browse…").x + 2 * ig.getStyle().?.frame_padding.x + ig.getStyle().?.item_spacing.x;
+    ig.setNextItemWidth(width - browse);
+    _ = ig.inputText(label, &folder[0], folder.len + 1, .{});
+    if (tooltip) |text| ig.setItemTooltip("%s", text.ptr);
+    ig.sameLine();
+    if (ig.button("Browse…")) app.folder_pick = .project_dialog;
 }
 
 /// `parts` joined by `/` into `buffer`, cut to fit.
@@ -74,8 +92,7 @@ pub fn show(self: *ProjectDialog, app: *Application) !void {
     switch (purpose) {
         .export_game => {
             ig.text(icons.export_game ++ "  The game packaged to ship, into a folder");
-            ig.setNextItemWidth(width);
-            _ = ig.inputText("Folder", &self.folder[0], self.folder.len + 1, .{});
+            showFolder("Folder", &self.folder, null, width, app);
             // Only where the kinds differ.
             if (builtin.os.tag == .macos) {
                 ig.setNextItemWidth(width / 3);
@@ -88,22 +105,13 @@ pub fn show(self: *ProjectDialog, app: *Application) !void {
                 ig.setItemTooltip("dist bundles MoltenVK; portable needs a Vulkan SDK where it runs");
             }
         },
-        .open_project => {
-            ig.text(icons.open_project ++ "  A project, edited in this editor, built first if it never was");
-            if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
-            ig.setNextItemWidth(width);
-            _ = ig.inputText("Folder", &self.folder[0], self.folder.len + 1, .{});
-            ig.setItemTooltip("The project's folder: where its build.zig and project.zon are");
-        },
         .new_project => {
             ig.text(icons.new_project ++ "  A new project, made, built and opened in this editor");
             if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
             ig.setNextItemWidth(width);
             _ = ig.inputText("Name", &self.name[0], self.name.len + 1, .{ .auto_select_all = true });
             ig.setItemTooltip("Letters, digits, _ and -, starting with a letter");
-            ig.setNextItemWidth(width);
-            _ = ig.inputText("In", &self.folder[0], self.folder.len + 1, .{});
-            ig.setItemTooltip("The folder the project's own folder is made in");
+            showFolder("In", &self.folder, "The folder the project's own folder is made in", width, app);
         },
     }
     ig.separator();
@@ -118,7 +126,6 @@ pub fn show(self: *ProjectDialog, app: *Application) !void {
     const allocator = app.ctx.allocator;
     switch (purpose) {
         .export_game => try app.project.exportGame(allocator, app.ctx.io, &app.status, folder, self.kind),
-        .open_project => try app.openProject(folder, false),
         .new_project => {
             const name = std.mem.sliceTo(&self.name, 0);
             if (name.len == 0) return app.status.set("a project needs a name", .{});

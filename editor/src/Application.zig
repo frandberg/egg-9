@@ -43,6 +43,7 @@ const Settings = @import("settings/Settings.zig");
 const settings_file = @import("settings/file.zig");
 const Naming = @import("ui/Naming.zig");
 const ProjectDialog = @import("ui/ProjectDialog.zig");
+const folder_picker = @import("ui/folder_picker.zig");
 const welcome = @import("ui/welcome.zig");
 const Project = @import("project/Project.zig");
 const registering = @import("assets/registering.zig");
@@ -62,7 +63,7 @@ pub const declaration: application.Declaration = .{
     .gpu = true,
     .time_step = application.hertz(60),
     .on_close = .ask,
-    // A build from the Project menu reinstalls the game's assets, which the editor serves; what it
+    // A build from the editor reinstalls the game's assets, which the editor serves; what it
     // draws is rebuilt when the revision moves (`watchAssets`).
     .reload_assets = true,
     // A project is opened from the command line or the settings, never a scene its host names.
@@ -150,6 +151,9 @@ commands: Commands = .{},
 palette: Palette = .{},
 naming: Naming = .{},
 project_dialog: ProjectDialog = .{},
+/// A native folder pick asked for, run at the top of the next `onUpdate`: the picker is modal, and
+/// never shown mid frame (`ui/folder_picker.zig`).
+folder_pick: ?FolderPick = null,
 /// The project open, if one is, and building, running and exporting its game, and making and opening
 /// projects, each `zig build` as a program of its own. While none is open, the editor shows only its
 /// welcome (`ui/welcome.zig`), and every part of a project's — `registry_index` aside, which is empty —
@@ -377,6 +381,27 @@ pub fn createScene(self: *Application, name: []const u8) !void {
     const path = try self.registry_index.sourcePath(self.ctx.allocator, source);
     defer self.ctx.allocator.free(path);
     try self.openScene(path, false);
+}
+
+/// A new prefab named `name`: `prefabs/<name>.json` holding a root alone, registered under that name
+/// and opened to edit over the scene, as Edit prefab opens one — the root takes components in the
+/// Inspector, and New entity puts entities under it. A file already there is refused.
+pub fn createPrefab(self: *Application, name: []const u8) !void {
+    var stem_buffer: [64]u8 = undefined;
+    const stem = registering.makeFileStem(&stem_buffer, name);
+    if (stem.len == 0) return self.status.set("a prefab needs a name", .{});
+    var path_buffer: [96]u8 = undefined;
+    const source = try std.fmt.bufPrint(&path_buffer, "prefabs/{s}.json", .{stem});
+    var file: engine.scene.Scene = .init(self.ctx.allocator);
+    defer file.deinit();
+    _ = try file.create(self.document.prng.random(), .{});
+    registering.writeNewScene(self.ctx.allocator, self.ctx.io, &self.registry_index, source, &file) catch |err| switch (err) {
+        error.PathAlreadyExists => return self.status.set("{s} is already there; pick another name", .{source}),
+        else => return self.status.set("cannot write {s}: {t}", .{ source, err }),
+    };
+    const handle = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, stem, source, .{ .prefab = .{} }) orelse return;
+    self.reloadRegistry();
+    self.openPrefab(handle.prefab, false);
 }
 
 /// The selected entity and everything under it as a prefab named `name` (`prefabs/<name>.json`,
@@ -615,10 +640,40 @@ pub fn onDeinit(self: *Application) void {
     if (self.ini_path) |path| self.ctx.allocator.free(path);
 }
 
+/// What a folder is picked for.
+pub const FolderPick = enum {
+    /// A project to open, the picker starting where the open project is.
+    open_project,
+    /// The project dialog's folder, the picker starting at what it holds.
+    project_dialog,
+};
+
+/// The platform's folder picker, for `pick`. Blocks until it is answered; cancelled, nothing changes.
+fn pickFolder(self: *Application, pick: FolderPick) !void {
+    const allocator = self.ctx.allocator;
+    const start = switch (pick) {
+        .open_project => try allocator.dupeSentinel(u8, ProjectDialog.findNeighbourFolder(self), 0),
+        .project_dialog => try allocator.dupeSentinel(u8, std.mem.sliceTo(&self.project_dialog.folder, 0), 0),
+    };
+    defer allocator.free(start);
+    const chosen = folder_picker.pickFolder(allocator, if (start.len > 0) start else null) catch |err| {
+        return self.status.set("cannot pick a folder: {t}", .{err});
+    } orelse return;
+    defer allocator.free(chosen);
+    switch (pick) {
+        .open_project => try self.openProject(chosen, false),
+        .project_dialog => _ = imgui.c_string.terminate(&self.project_dialog.folder, chosen),
+    }
+}
+
 /// The editor reads its input through ImGui (`onEvent`), so the input it is handed goes unread.
 pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration) !application.Request {
     if (self.quit) return .quit;
     self.dt = engine.utils.time.seconds(time_step);
+    if (self.folder_pick) |pick| {
+        self.folder_pick = null;
+        try self.pickFolder(pick);
+    }
     // Between frames: opening a project replaces what the frame being built would draw.
     if (try self.project.poll(self.ctx.allocator, self.ctx.io, &self.status)) |event| switch (event) {
         .open => |opened| self.arrive(opened),
@@ -758,7 +813,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         .inspector => if (self.inspector.show(self.gui, self.editing(), &self.view, &self.registry_index, &self.owned, open)) |request| switch (request) {
             .edit_prefab => |handle| self.openPrefab(handle, false),
         },
-        .assets => if (self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.owned, self.gui, open)) |request| switch (request) {
+        .assets => if (self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.commands, &self.owned, self.gui, open)) |request| switch (request) {
             .open_scene => |scene| {
                 const path = try self.registry_index.sourcePath(self.ctx.allocator, scene.source_path);
                 defer self.ctx.allocator.free(path);
