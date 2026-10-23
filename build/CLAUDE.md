@@ -165,8 +165,9 @@ in `std.json.Value` calls.
   artifacts exist or what they're named.
 - `assetNames` renders a Zig file of kind-typed handle constants
   (`pub const test_texture: asset.TextureHandle = .fromInt(0x…);`) and returns it as a
-  `LazyPath`; `project.add` makes it **one** `asset_names` module, imported by the game, so
-  renaming or deleting an asset breaks the build instead of failing at run time. One module, never
+  `LazyPath`; `project.add` makes it **one** `asset_names` module, imported by the game and by its
+  program, which names the scene it starts on (`Desc.start_scene`), so renaming or deleting an asset
+  breaks the build instead of failing at run time. One module, never
   an `addAnonymousImport` on each importer: two anonymous imports of one generated file are two
   modules with one root file, a compile error in any compilation that reaches both — the editor's,
   which reaches the game and its program. Kind-typed rather than the `Handle` union, so names pass

@@ -45,8 +45,10 @@ At the root:
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
     sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
     interface's set, the
-    input fold's edges and focus rules; an app initialised where it lives, its declaration checked,
-    each platform's settings directory, a game behind its library api — started in the host's memory,
+    input fold's edges and focus rules; an app initialised where it lives, its declaration checked —
+    `onInit` against its start scene, a program's start scene against its app — and started on the
+    scene its host names, each platform's settings directory, a game behind its library api — started
+    in the host's memory, on the scene lent or refused without one,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
     anywhere the state reaches;
   - **`engine`**: the sprite pass's draw order, quad packing and view culling, the camera and its
@@ -77,7 +79,8 @@ At the root:
     written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
     the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, and the tile caches, tile edits and the overlays
-    that serve them, the play session, carrying an edit across a selection, the registry index, text's
+    that serve them, the play session — a game started on the scene being edited, refused one the
+    registry lacks — carrying an edit across a selection, the registry index, text's
     drawing cache, the commands the Project menu runs and the level of a build's line.
 
   What it leaves out needs a device or a window: the next two steps and the smoke tests. Add
@@ -714,7 +717,8 @@ live`).
   bodies, `moveAndSlide`, rays and shape casts under one query filter, and its own debug view through
   a drawer it declares.
 - **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
-  step and what closing means; any host provides them through `Context` and runs it as a `Hosted`. The
+  step, what closing means and whether it starts on a scene its host names; any host provides them
+  through `Context` and `onInit` and runs it as a `Hosted`. The
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
   inspector, ImGuizmo's handles, viewports that are canvases.

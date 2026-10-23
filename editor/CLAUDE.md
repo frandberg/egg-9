@@ -220,14 +220,17 @@ stopped: what that means is the host's to decide.
   UI. The game's context is built through `Context.init`, which checks the game was given what it
   declared — in the game's library, from the `application.library.Lent` the session builds, its
   canvases by name.
-- **The game loads its own scene; the editor serves it the edits (`play/ServedScene.zig`).** A scene is
-  an asset, so the game loads its level as it does under the runtime, and the editor's assets answer
-  the scene being edited — found in the registry by its source file (`RegistryIndex.findBySource`) —
-  with its save, taken when Play starts, and pass every other scene on to `SourceAssets`, which reads
-  its file. So a scene that cannot be saved does not play either, with the save's diagnostics in the
-  status line, and a scene the game does not load — another scene opened, or one the registry lacks,
-  which logs a warning — plays as its file holds it: **the editor's limit, not the game's contract.** A
-  declared start scene the editor would bind is not the answer: a scene is the game's asset to load.
+- **The game starts on the scene being edited, and loads it; the editor serves it the edits
+  (`play/ServedScene.zig`).** A game declaring `start_scene` (`src/application/CLAUDE.md`) is handed
+  the edited scene's handle — found in the registry by its source file (`RegistryIndex.findBySource`) —
+  where under the runtime it is handed its program's. A scene is an asset, so the game loads it as it
+  does under the runtime, and the editor's assets answer that handle with the scene's save, taken when
+  Play starts, and pass every other scene on to `SourceAssets`, which reads its file. So a scene that
+  cannot be saved does not play either, with the save's diagnostics in the status line; a scene the
+  registry lacks cannot be started on, and Play says to register it (`error.SceneUnregistered`); and
+  a scene the game has no code for is the game's to refuse, its error in the status line. A scene the
+  game goes on to while it plays is served the same way, from its file. A game declaring no start
+  scene loads whatever it loads, and the edits reach it only if that is the scene open.
 - **The game's canvases are viewports (`imgui.Viewport.asCanvas`, `src/imgui/CLAUDE.md`)**: its first
   in the scene view's viewport, where the edit view draws, and each further one in a panel of its own
   while it plays (`Game: <name>`), first opened at the editor's own 640×360 (`panel_size`) and resized

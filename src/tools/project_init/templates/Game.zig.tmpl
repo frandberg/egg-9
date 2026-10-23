@@ -1,8 +1,9 @@
 //! {{name}}: the game, an app. It declares what it needs — one canvas drawn on the GPU, a 60 Hz step,
-//! closing ends it — and whatever runs it (the runtime, or the editor playing a scene) provides it.
+//! closing ends it, a scene to start on — and whatever runs it (the runtime, or the editor playing a
+//! scene) provides it.
 //!
 //! The callbacks are nearly empty: a renderer and a camera, nothing drawn yet. Where to start:
-//! - load the first scene: `engine.scene.loadAsset(ctx.allocator, ctx.assets, asset_names.main)`;
+//! - load the scene it starts on: `engine.scene.loadAsset(ctx.allocator, ctx.assets, start_scene)`;
 //! - place what it holds: `engine.scene.Hierarchy.build`, each entity's world placement;
 //! - turn its sprites into quads (`engine.renderer2d.sprite.resolve`) and draw them each frame with
 //!   `renderer.draw`, before `renderer.render`.
@@ -25,13 +26,18 @@ pub const declaration: application.Declaration = .{
     // `true` reads assets again when a build changes them while the game runs; then rebuild whatever
     // was made from one when `ctx.assets.revision()` moves.
     .reload_assets = false,
+    // Its host names the scene it starts on: the program's (`src/root.zig`), or the one being edited.
+    .start_scene = true,
 };
 
 ctx: application.Context(declaration),
 renderer: engine.renderer2d.Renderer2D,
 camera: engine.camera.Orthographic,
 
-pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
+/// Start on `start_scene`. A game knows what each of its scenes means, and refuses one it has no code
+/// for: `main` is the only one so far.
+pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
+    if (!start_scene.eql(asset_names.main)) return error.UnknownScene;
     var renderer = try engine.renderer2d.Renderer2D.init(ctx.allocator, ctx.gpu(), .{});
     errdefer renderer.deinit();
     self.* = .{

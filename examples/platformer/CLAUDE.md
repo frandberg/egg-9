@@ -24,16 +24,19 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
 - **A game and the platform it runs on, apart** (`application`, `src/application/CLAUDE.md`).
   - **The game is `src/game/`, a module of its own** (`game`): `Game` in `Game.zig`, and `root.zig`
     exporting it. **`Game` is the app**: it declares the one canvas it draws to (`.main`), the device,
-    its 60 Hz step and that closing quits, and is handed the canvas, its input and the device by
-    whatever runs it — the runtime alone, or the editor playing the scene. It never creates a window
-    and never quits: Escape returns `.quit` from `onUpdate`, and its host decides what that means.
+    its 60 Hz step, that closing quits and that it starts on a scene, and is handed the canvas, its
+    input, the device and the scene by whatever runs it — the runtime alone, or the editor playing the
+    scene. It never creates a window and never quits: Escape returns `.quit` from `onUpdate`, and its
+    host decides what that means.
     Game data — camera, live world, physics, renderer — is the game's. The asset *manager* is not: the
     game names assets by uuid and reaches them through `ctx.assets`.
-  - **The program is `src/root.zig`: the game, its platform and its window** — GLFW and Vulkan with
-    rendering and presentation, and the `.main` canvas as a 960×540 window titled "Platformer", as
-    `app_desc` for the runtime. Nothing else is the program's, which is the point: the editor runs the
-    same game on its own platform, in a panel it sizes itself.
-  - **`asset_names` is a module of its own**, imported by the game (`build/CLAUDE.md` has why).
+  - **The program is `src/root.zig`: the game, its platform, its window and where it starts** — GLFW
+    and Vulkan with rendering and presentation, the `.main` canvas as a 960×540 window titled
+    "Platformer", and the level as the scene it starts on, as `app_desc` for the runtime. Nothing else
+    is the program's, which is the point: the editor runs the same game on its own platform, in a
+    panel it sizes itself, on the scene it is editing.
+  - **`asset_names` is a module of its own**, imported by the game and the program (`build/CLAUDE.md`
+    has why).
 - **The game is only engine calls plus game logic, and that is the check this example exists for.**
   Every engine feature is exercised here through the surface any game uses. Anything an app would
   otherwise write as plumbing — the window, surface and renderer chain, asset ownership, sprite
@@ -105,17 +108,19 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     sprite: an override.
   - **Scenery has no role**: an entity the game does not name is drawn and collides, and touching it
     means nothing.
-- **The scene is data: `assets/scenes/level.json`, which the game loads in `onInit`** — an asset like
-  any other; the editor serves its unsaved edits under the same handle while it plays. `onInit` is the
-  full example of the authored → live pattern (`src/engine/CLAUDE.md`, `entities/`): components in the
+- **The scene is data: `assets/scenes/level.json`, which the game starts on and loads** — an asset
+  like any other; the editor serves its unsaved edits under the same handle while it plays.
+  `loadLevel` is the full example of the authored → live pattern (`src/engine/CLAUDE.md`, `entities/`): components in the
   file, and whatever shape the game likes at run time — here `Sprite`, a fat live struct of a resolved
   quad, a body, a role and what else the frame needs, in a `SlotMap`. Tilemaps' quads, text's glyphs
   and shapes' quads are built once and kept in lists of their own, since they never move — the level
   has no shapes, but one placed in the editor is drawn in play.
-  - **No `onSceneLoad` callback.** The game asks for the scene and has it on the next line, because
-    loading a scene is synchronous; a callback fired from inside that call would hand back what it just
-    asked for. A load callback belongs with *asynchronous* scene requests, where only the host knows
-    when a load finishes — the README's Roadmap, streaming.
+  - **Handed which scene, never the scene.** The game declares `start_scene`, and `onInit` is handed
+    the level by the program or the scene open in the editor; it checks the handle and loads the level
+    in `loadLevel`, the level's code by the level's names (`tagged`). Any other scene is
+    `error.UnknownScene` — the editor's status line says so on Play. A second level would be a second
+    load of its own, picked here and gone on to from the first. No `onSceneLoad` callback: loading is
+    synchronous, so the game has its scene on the next line (`src/application/CLAUDE.md`).
   - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
     re-exported in another order.
   - **One spawn pass, then a link.** Each drawn entity is placed where the level's hierarchy puts it

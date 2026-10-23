@@ -12,9 +12,9 @@ The root `CLAUDE.md` holds the commands (`new-project`, `test-project`); `build/
   - `build.zig` — the one `egg9.project.add` call; `build.zig.zon` — egg-9 by path; `project.zon` —
     the name, the bundle identifier and the paths `project.add` reads;
   - `src/root.zig` — the program: the game on GLFW and Vulkan in a 1280×720 window titled with the
-    name; `src/game/root.zig` and `Game.zig` — an app declaring one canvas, the GPU, 60 Hz and
-    `on_close = .quit`, a renderer and a camera made, Escape quitting, and comments saying where to go
-    next;
+    name, starting on `main`; `src/game/root.zig` and `Game.zig` — an app declaring one canvas, the
+    GPU, 60 Hz, `on_close = .quit` and a start scene, refusing any but `main`, a renderer and a camera
+    made, Escape quitting, and comments saying where to go next;
   - `assets/registry.json` — one scene, `main`, **written by `asset.Registry.write`**, the registry's
     own writer, so it is in the format the next build reads rather than a template's guess at it;
     `assets/scenes/main.json` — one entity, tagged `origin`, with an identity transform, as a scene

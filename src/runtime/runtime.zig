@@ -14,7 +14,8 @@ const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const GpuBackend = gpu_backend.GpuBackend;
 const log = std.log.scoped(.runtime);
 
-/// The program: `desc.app` run on `desc.platform`, each canvas it declared a window of `desc.windows`.
+/// The program: `desc.app` run on `desc.platform`, each canvas it declared a window of `desc.windows`,
+/// started on `desc.start_scene` when it declares a start scene.
 /// Generic over the app as well as the platform, so it calls the app's methods directly
 /// (`application.Hosted`) and makes the windows the app's canvases are.
 pub fn Runtime(comptime desc: application.Desc) type {
@@ -290,7 +291,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
         fn initApplication(self: *Self) !void {
             const hosted = try self.allocator.create(Hosted);
             errdefer self.allocator.destroy(hosted);
-            try hosted.start(self.context());
+            try hosted.start(self.context(), if (comptime declaration.start_scene) desc.start_scene.? else {});
             self.hosted = hosted;
         }
 
@@ -360,7 +361,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
 /// An app with no canvases and no device: what a headless program runs.
 const Headless = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     pub fn onInit(_: *Headless, _: application.Context(declaration)) !void {}
     pub fn onDeinit(_: *Headless) void {}
     pub fn onUpdate(_: *Headless, _: core.Input, _: std.Io.Duration) !application.Request {
@@ -374,6 +375,6 @@ comptime {
     // null. `init` is named on its own because Zig analyses a method only when something refers to it
     // — the instantiation alone leaves the headless startup, its backend branches pruned, unchecked.
     // `asset_manager/manager.zig` guards its own headless paths the same way.
-    const Program = Runtime(.{ .app = Headless, .platform = .{}, .windows = &.{} });
+    const Program = Runtime(.{ .app = Headless, .platform = .{}, .windows = &.{}, .start_scene = null });
     _ = &Program.init;
 }

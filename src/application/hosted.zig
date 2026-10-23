@@ -13,6 +13,7 @@
 
 const std = @import("std");
 const core = @import("core");
+const asset = @import("asset");
 const interface = @import("interface.zig");
 const check = @import("check.zig");
 
@@ -25,10 +26,15 @@ pub fn Hosted(comptime App: type) type {
         input: core.InputState = .{},
 
         /// Start `App` where it will live: the app may keep pointers into itself, so it is initialised
-        /// in place rather than returned and moved — `self` must not move afterwards.
-        pub fn start(self: *Self, ctx: interface.Context(App.declaration)) !void {
+        /// in place rather than returned and moved — `self` must not move afterwards. `start_scene` is
+        /// the scene it starts on, for an app declaring `start_scene`, else `{}`.
+        pub fn start(self: *Self, ctx: interface.Context(App.declaration), start_scene: interface.StartScene(App.declaration)) !void {
             self.* = .{ .app = undefined };
-            try App.onInit(&self.app, ctx);
+            if (comptime App.declaration.start_scene) {
+                try App.onInit(&self.app, ctx, start_scene);
+            } else {
+                try App.onInit(&self.app, ctx);
+            }
         }
 
         pub fn stop(self: *Self) void {
@@ -70,7 +76,7 @@ pub fn Hosted(comptime App: type) type {
 /// A fake app that counts its updates and notes whether space was pressed in the last one — enough to
 /// drive `Hosted`'s control flow, which is the subject; nothing here needs a device.
 const Counter = struct {
-    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false };
+    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     updates: u32 = 0,
     saw_press: bool = false,
     quit_next: bool = false,
@@ -103,7 +109,7 @@ fn testContext() interface.Context(Counter.declaration) {
 
 test "an app is initialised where it lives, and what it reads starts at its defaults" {
     var hosted: Hosted(Counter) = undefined;
-    try hosted.start(testContext());
+    try hosted.start(testContext(), {});
     defer hosted.stop();
     try std.testing.expectEqual(@intFromPtr(&hosted.app), hosted.app.address);
     // `hosted` began as undefined memory, and the app set only its own fields: the input reads as at
@@ -112,6 +118,29 @@ test "an app is initialised where it lives, and what it reads starts at its defa
     const input = hosted.input.input();
     try std.testing.expectEqual(@as(@TypeOf(input.scrollDelta()), .{ .x = 0, .y = 0 }), input.scrollDelta());
     try std.testing.expectEqual(@as(@TypeOf(input.cursorDelta()), .{ .x = 0, .y = 0 }), input.cursorDelta());
+}
+
+/// A fake app starting on the scene its host names: what `onInit` was handed.
+const Starting = struct {
+    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
+    started_on: asset.SceneHandle,
+    pub fn onInit(self: *Starting, _: interface.Context(declaration), start_scene: asset.SceneHandle) !void {
+        self.* = .{ .started_on = start_scene };
+    }
+    pub fn onDeinit(_: *Starting) void {}
+    pub fn onUpdate(_: *Starting, _: core.Input, _: std.Io.Duration) !interface.Request {
+        return .none;
+    }
+};
+
+test "an app declaring a start scene starts on the one its host names" {
+    var hosted: Hosted(Starting) = undefined;
+    var ctx: interface.Context(Starting.declaration) = undefined;
+    ctx.allocator = std.testing.allocator;
+    const level: asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_00000000001e);
+    try hosted.start(ctx, level);
+    defer hosted.stop();
+    try std.testing.expect(hosted.app.started_on.eql(level));
 }
 
 test "a press is seen by exactly one update" {

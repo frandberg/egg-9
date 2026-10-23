@@ -3,6 +3,7 @@ const builtin = @import("builtin");
 
 const core = @import("core");
 const config = @import("config");
+const asset = @import("asset");
 
 const WindowSystem = core.WindowSystem;
 const Gpu = core.Gpu;
@@ -11,7 +12,7 @@ const paths = @import("paths.zig");
 
 /// What a program declares to the runtime, as `pub const app_desc: application.Desc` in its root
 /// module: the app it runs, the platform it runs it on (a window system, a GPU backend and its tuning),
-/// and the window each canvas the app declared becomes there.
+/// the window each canvas the app declared becomes there, and the scene it starts on.
 ///
 /// ```zig
 /// pub const app_desc: application.Desc = .{
@@ -23,12 +24,15 @@ const paths = @import("paths.zig");
 ///     .windows = &.{
 ///         .{ .canvas = .main, .spec = .{ .title = "Platformer", .size = .{ .width = 960, .height = 540 } } },
 ///     },
+///     .start_scene = asset_names.level,
 /// };
 /// ```
 ///
-/// **A window's title and size are the program's, not the app's**: another host gives the same canvas
-/// its own place — the editor a panel it sizes itself. `validateDesc` checks `windows` against the
-/// app's declaration, with a sentence per mistake. Usable only at compile time, as `Declaration` is.
+/// **A window's title and size, and the scene the app starts on, are the program's, not the app's**:
+/// another host gives the same canvas its own place — the editor a panel it sizes itself — and starts
+/// the app on its own scene — the editor the one being edited. `validateDesc` checks `windows` and
+/// `start_scene` against the app's declaration, with a sentence per mistake. Usable only at compile
+/// time, as `Declaration` is.
 pub const Desc = struct {
     /// The app this program runs.
     app: type,
@@ -36,6 +40,9 @@ pub const Desc = struct {
     /// One per canvas the app declared. A canvas without one, one for no canvas, or a canvas given two
     /// is a compile error (`validateDesc`).
     windows: []const Window,
+    /// The scene the app's `onInit` is handed, for an app declaring `start_scene`; `null` for one that
+    /// does not. Either the other way is a compile error (`validateDesc`).
+    start_scene: ?asset.SceneHandle,
 
     /// What the canvas named `canvas` becomes under the runtime.
     pub const Window = struct {
@@ -90,7 +97,19 @@ pub const Declaration = struct {
     /// from an atlas, a parsed prefab — when the revision moves; one that builds them once at load
     /// says `false`, or it would draw destroyed textures.
     reload_assets: bool,
+    /// Whether its host names the scene it starts on. An app saying `true` is handed it in `onInit`, as
+    /// a third parameter, `start_scene: asset.SceneHandle` (`StartScene`) — its program's
+    /// `Desc.start_scene` under the runtime, the scene being edited in the editor — and loads it as it
+    /// loads any scene; which scenes it knows, and what each means, are its own. One saying `false`
+    /// starts on nothing its host chooses.
+    start_scene: bool,
 };
+
+/// The type of the scene an app declaring `declaration` starts on, `onInit`'s third parameter:
+/// `asset.SceneHandle` when it declares `start_scene`, else `void`, and `onInit` has no third.
+pub fn StartScene(comptime declaration: Declaration) type {
+    return if (declaration.start_scene) asset.SceneHandle else void;
+}
 
 /// A step `rate` times a second, from nanoseconds: `fromSeconds(1 / 60)` is `0`, both operands being
 /// comptime integers.
@@ -101,7 +120,7 @@ pub fn hertz(comptime rate: u32) std.Io.Duration {
 /// `App`'s declaration. A sentence rather than Zig's own error when it has none: every type here is
 /// made from it, so a missing one would otherwise fail inside the first of them.
 pub fn declarationOf(comptime App: type) Declaration {
-    if (!@hasDecl(App, "declaration")) @compileError("application: " ++ @typeName(App) ++ " must declare `pub const declaration: application.Declaration` — its canvases, whether it takes the GPU, its step, and what closing means");
+    if (!@hasDecl(App, "declaration")) @compileError("application: " ++ @typeName(App) ++ " must declare `pub const declaration: application.Declaration` — its canvases, whether it takes the GPU, its step, what closing means, whether it reloads assets and whether it starts on a scene");
     return App.declaration;
 }
 
@@ -210,6 +229,7 @@ const two_canvases: Declaration = .{
     .time_step = hertz(60),
     .on_close = .quit,
     .reload_assets = false,
+    .start_scene = false,
 };
 
 fn testCanvas(id: u32) WindowSystem.Canvas {

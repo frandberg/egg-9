@@ -2,10 +2,11 @@
 
 Module `application`: the contract between an app and whatever runs it. **What an app declares**:
 a `Declaration`, on its own type — its canvases, whether it takes the device, its step, what closing
-means. **What it is handed**: `Context(declaration)`. **What it may ask**: `Request`. **How something runs
+means, whether it reloads assets, whether it starts on a scene. **What it is handed**:
+`Context(declaration)`, and the scene it starts on. **What it may ask**: `Request`. **How something runs
 one**: `Hosted(App)`. The runtime is one host; the editor, playing its game, is another. **What a
-program declares to the runtime**: a `Desc` — the app, the platform it runs on, and the window each
-canvas becomes. How to write an app is `root.zig`'s doc comment; this file holds why the contract is
+program declares to the runtime**: a `Desc` — the app, the platform it runs on, the window each
+canvas becomes, and the scene it starts on. How to write an app is `root.zig`'s doc comment; this file holds why the contract is
 shaped as it is.
 
 The root `CLAUDE.md` holds the layering diagram and the project-wide principles. `src/core/CLAUDE.md`
@@ -62,11 +63,34 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   `true` builds again what it made from an asset when the revision moves, as the editor does
   (`editor/CLAUDE.md`). A host playing an app does not reload for it: the editor restarts its game
   instead, which loads afresh.
+- **`start_scene`: whether the host names the scene the app starts on.** An app saying `true` is
+  handed it in `onInit` — under the runtime its program's `Desc.start_scene`, in the editor the scene
+  being edited — and loads it itself, as it loads any scene. **The host says which; the app says what
+  it means**: a game knows its scenes, each by its own code (`<scene>_entities`, its rules), so it
+  dispatches on the handle and refuses one it has no code for, as an error from `onInit`. That is what
+  lets the editor play whichever scene is open without the game hard-coding its first level, and a
+  shipped program start where its program says.
+  - **A parameter of `onInit`, not a field of `Context`.** An app keeps its context for its whole life;
+    the start scene is true only while it starts, and later the app is on whatever scene it went on to.
+    `check` refuses an `onInit` whose third parameter does not match the declaration, naming why.
+  - **Declared, not every app's**: the editor is an app with no start scene — it opens a project from
+    its command line or its settings — so it declares `false` and its `onInit` has no third parameter.
+    A bool, not an enum of kinds of start: "a scene" and "nothing" are the two there are; another
+    kind, a save file, would make it an enum then, every declaration a compile error until updated.
+  - **A handle, never a parsed scene.** The host decides *which*; when to load and what to build stay
+    the app's — loading is synchronous, so there is no moment only the host knows. The runtime hands
+    over an asset id, as opaque to it as a texture's, and still never names the engine. A host-driven
+    load callback is for asynchronous scene loading, where the host does know the moment
+    (the README's Roadmap, streaming).
 - **What a canvas becomes is the host's — under the runtime, the program's `Desc.windows`.** A
   window's title and size are facts about one way of running the app: the editor shows the same
   canvas as a panel it sizes itself, from its own choice rather than the game's window size.
   `validateDesc` refuses a declared canvas with no window, a window for a canvas not declared, and a
-  canvas given two, each a sentence naming the canvas.
+  canvas given two, each a sentence naming the canvas. **So is the scene it starts on**
+  (`Desc.start_scene`): a program names one exactly when its app declares `start_scene`, or
+  `validateDesc` says which is missing or extra. Written in the program from the generated names
+  (`asset_names.level`), so a renamed scene breaks the build. Not `project.zon`'s `first_scene`, which
+  is the scene the editor opens the first time — the editor's question, not the program's.
   - **`Desc` is a plain type with the app as a field (`app: type`), not a type made from the app.** A
     `Desc(App)` whose `windows` had one struct field per canvas would get Zig's "missing struct field"
     for free, but the type would depend on the app: the runtime could not name it in its signature and
@@ -163,7 +187,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   exported game is compiled into the runtime. A game is written the same either way.
 - **The comptime contract stays inside the library.** A game is generic over its declaration —
   `Context(Game.declaration)`, `Hosted(Game)` — which a host loading any game cannot name. So
-  `GameApi` carries the declaration's facts at run time, the game's size and alignment for the host
+  `GameApi` carries the declaration's facts at run time — `start_scene` among them, the scene lent
+  with the rest (`Lent.start_scene`, refused as `MissingStartScene` when absent) — the game's size and alignment for the host
   to allocate it (through the allocator's raw calls, since the alignment is a run-time value), and
   `Hosted`'s calls taking it as an opaque pointer, so a game played from a library runs exactly as one
   compiled in. The library builds the context from what the host lends and checks it.
@@ -198,6 +223,7 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   runtime never reloads. A layout the same but meaning something else — a field reused for another
   purpose — is not detected; a host offers a restart for that.
 - Its tests run fake games: started in host memory, stepped, a request and an error carried back (the
-  error as its name), and a start refused, by name, when the host lends no canvas the game declared;
+  error as its name), and a start refused, by name, when the host lends no canvas the game declared or
+  no scene it starts on, and started on the one lent;
   two builds of one state, the second carrying on from the first's count and reloaded once, and a
   third, a field grown, of another layout.

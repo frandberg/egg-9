@@ -13,8 +13,10 @@
 //!     .time_step = application.hertz(60),
 //!     .on_close = .quit,
 //!     .reload_assets = false,
+//!     .start_scene = true,
 //! };
-//! pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void { ... }
+//! // With `start_scene = false`, `onInit` takes no third parameter.
+//! pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: asset.SceneHandle) !void { ... }
 //! pub fn onDeinit(self: *Game) void { ... }
 //! pub fn onUpdate(self: *Game, input: Input, time_step: std.Io.Duration) !application.Request { ... }
 //! // Optional:
@@ -29,16 +31,26 @@
 //! `self.* = .{ ... }`, a literal, which applies the defaults — and never one that reads `self.x`,
 //! since a result location may alias what it is built from.
 //!
-//! A program run by the runtime names its app, its platform and a window per canvas as
-//! `pub const app_desc: application.Desc` in its root module.
+//! **A game starting on a scene is handed which**, and knows what each of its scenes means: it loads
+//! the one it is handed, and goes on to others itself. Its host chooses — the program under the
+//! runtime, the scene being edited in the editor — so a scene the game has no use for is the game's to
+//! refuse, as an error from `onInit`.
+//!
+//! A program run by the runtime names its app, its platform, a window per canvas and the scene it
+//! starts on as `pub const app_desc: application.Desc` in its root module.
 
 const interface = @import("interface.zig");
 const checks = @import("check.zig");
 
-/// What a program declares to the runtime: the app it runs, its platform, and its windows.
+/// What a program declares to the runtime: the app it runs, its platform, its windows and the scene it
+/// starts on.
 pub const Desc = interface.Desc;
-/// What an app declares about itself: its canvases, the device, its step, what closing means.
+/// What an app declares about itself: its canvases, the device, its step, what closing means, whether
+/// it reloads assets and whether it starts on a scene.
 pub const Declaration = interface.Declaration;
+/// `onInit`'s third parameter, the scene an app starts on: `asset.SceneHandle`, or `void` for an app
+/// declaring no start scene.
+pub const StartScene = interface.StartScene;
 pub const declarationOf = interface.declarationOf;
 pub const hertz = interface.hertz;
 pub const CanvasName = interface.CanvasName;

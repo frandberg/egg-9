@@ -65,6 +65,8 @@ pub const declaration: application.Declaration = .{
     // A build from the Project menu reinstalls the game's assets, which the editor serves; what it
     // draws is rebuilt when the revision moves (`watchAssets`).
     .reload_assets = true,
+    // A project is opened from the command line or the settings, never a scene its host names.
+    .start_scene = false,
 };
 
 ctx: application.Context(declaration),
@@ -871,33 +873,32 @@ fn restoreSceneCamera(self: *Application) void {
     self.scene_camera = null;
 }
 
-/// Start the game with the scene as it is now served as its asset, unsaved edits included
+/// Start the game on the scene being edited, served as its asset with its unsaved edits
 /// (`PlaySession.start`), and the maps being painted served as painted.
 fn startPlay(self: *Application) void {
     var diagnostics: engine.entities.Diagnostics = .{};
     const game = if (self.game) |*game| game else return self.status.set("no game to play: Build (Ctrl+B) makes it", .{});
-    self.play.start(self.ctx, game.api, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), &self.document.scene, self.editedScene(), &diagnostics) catch |err| {
+    const scene = self.editedScene();
+    self.play.start(self.ctx, game.api, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), &self.document.scene, scene, &diagnostics) catch |err| {
+        if (err == error.SceneUnregistered) return self.status.set("cannot play: the game starts on the scene it is handed, and {s} is not in the registry; register it from the Assets panel", .{std.fs.path.basename(self.document.scene_path)});
         self.status.set("cannot play: {s} {f}", .{ self.failureOf(err), diagnostics });
         return;
     };
+    if (scene == null) log.warn("{s} is not in the registry; the game plays its scenes as built", .{self.document.scene_path});
     if (self.play_again) |why| {
         self.status.set("playing again from the start: {s}", .{why});
         self.play_again = null;
     } else self.status.set("playing", .{});
 }
 
-/// The scene being edited as the registry names it, so the game playing it loads the edits — or
-/// `null`, with a warning, when the registry has no entry for its file: the game then plays what was
-/// built.
+/// The scene being edited as the registry names it — what the game starts on, and what serves it the
+/// edits — or `null` when the registry has no entry for its file.
 fn editedScene(self: *Application) ?engine.asset.SceneHandle {
     const path = self.document.scene_path;
     const entry = self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, self.registry_index.scenes, path) catch |err| {
         log.warn("finding {s} in the registry: {t}", .{ path, err });
         return null;
-    } orelse {
-        log.warn("{s} is not in the registry; the game plays its scenes as built", .{path});
-        return null;
-    };
+    } orelse return null;
     return entry.handle;
 }
 

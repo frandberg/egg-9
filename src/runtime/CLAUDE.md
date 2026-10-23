@@ -32,6 +32,9 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   events → update → render → submit → present, gated at compile time by which services are enabled. It
   owns program lifecycle and the canvases the app declared — no game types, no scene data. `context()`
   is where services are handed to the app; add one there and on `application.Context`.
+- **It starts the app on the program's `desc.start_scene`** when the app declares one: a handle,
+  passed to `onInit` through `Hosted.start` and nothing more — the app loads it
+  (`src/application/CLAUDE.md`).
 - **It runs the app as an `application.Hosted`**, which holds the app and its input and clears the
   input's edges after each update — the rule the editor's play shares. Clearing after the update is the
   same moment as clearing before the next drain. Generic over the app, it calls the app directly.
@@ -54,9 +57,9 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   editor's guard against losing unsaved edits is the case.
 - **The platform must provide what the app declares, checked at compile time**: canvases need a
   window system and presentation; the device or an `onRender` needs rendering. A headless app
-  (`Runtime(.{ .app = Headless, .platform = .{}, .windows = &.{} })`) is instantiated in a `comptime`
-  block so the no-GPU paths cannot rot unseen, since no app in the tree is headless — **and its `init`
-  is named there too**: Zig analyses a method only when something refers to it, so the instantiation
+  (`Runtime(.{ .app = Headless, .platform = .{}, .windows = &.{}, .start_scene = null })`) is
+  instantiated in a `comptime` block so the no-GPU paths cannot rot unseen, since no app in the tree
+  is headless — **and its `init` is named there too**: Zig analyses a method only when something refers to it, so the instantiation
   alone leaves the headless startup uncompiled.
 - **`init` builds every subsystem straight into `runtime`, and every `errdefer` names
   `runtime.<field>` — never a local.** The backends hold their hash maps and array lists *by value*,

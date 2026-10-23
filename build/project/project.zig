@@ -101,6 +101,8 @@ pub fn add(b: *std.Build, options: Options) Added {
         .imports = &.{
             .{ .name = "application", .module = engine.module("application") },
             .{ .name = "game", .module = game },
+            // For the scene the game starts on (`Desc.start_scene`).
+            .{ .name = "asset_names", .module = asset_names },
         },
     });
 

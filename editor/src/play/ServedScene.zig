@@ -4,10 +4,10 @@
 //! painted (`TileEdits.assets()`) and every other scene and prefab from its source file
 //! (`SourceAssets`).
 //!
-//! **Served, not handed.** A game loads its own scenes (`Scene.loadAsset`), as any asset; the editor
-//! decides what that load sees, as it does for the maps it paints. So a game that loads the scene being
-//! edited plays the edits, and one that loads another scene plays that one as its file holds it — the
-//! editor's limit, not the game's contract.
+//! **Served, not handed.** A game is handed only the handle of the scene it starts on — the edited
+//! one's — and loads its scenes itself (`Scene.loadAsset`), as any asset; the editor decides what that
+//! load sees, as it does for the maps it paints. So the scene it starts on plays with its edits, and
+//! one it goes on to plays as its file holds it.
 //!
 //! **The save is taken when play starts**, so a scene that cannot be saved does not play either, with
 //! the save's diagnostics, rather than playing something the file could never hold.

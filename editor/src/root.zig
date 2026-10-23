@@ -17,4 +17,5 @@ pub const app_desc: application.Desc = .{
     .windows = &.{
         .{ .canvas = .main, .spec = .{ .title = options.name, .size = .{ .width = 1280, .height = 800 } } },
     },
+    .start_scene = null,
 };

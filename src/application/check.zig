@@ -7,6 +7,7 @@
 
 const std = @import("std");
 const core = @import("core");
+const asset = @import("asset");
 const interface = @import("interface.zig");
 
 const Context = interface.Context;
@@ -17,7 +18,7 @@ const Desc = interface.Desc;
 pub fn check(comptime App: type) ?[]const u8 {
     const name = @typeName(App);
     if (@typeInfo(App) != .@"struct") return "application: an app is a struct type, not " ++ name;
-    const expected_declaration = "`pub const declaration: application.Declaration` — its canvases, whether it takes the GPU, its step, and what closing means";
+    const expected_declaration = "`pub const declaration: application.Declaration` — its canvases, whether it takes the GPU, its step, what closing means, whether it reloads assets and whether it starts on a scene";
     if (!@hasDecl(App, "declaration")) return "application: " ++ name ++ " must declare " ++ expected_declaration;
     if (@TypeOf(App.declaration) != interface.Declaration) return "application: " ++ name ++ ".declaration must be an " ++ expected_declaration;
     const declaration = App.declaration;
@@ -27,7 +28,11 @@ pub fn check(comptime App: type) ?[]const u8 {
         }
     }
 
-    if (checkMethod(App, "onInit", &.{ *App, Context(declaration) }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(declaration)) !void")) |message| return message;
+    if (declaration.start_scene) {
+        if (checkMethod(App, "onInit", &.{ *App, Context(declaration), asset.SceneHandle }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(declaration), start_scene: asset.SceneHandle) !void`, since it declares `start_scene = true")) |message| return message;
+    } else {
+        if (checkMethod(App, "onInit", &.{ *App, Context(declaration) }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(declaration)) !void")) |message| return message;
+    }
     if (checkMethod(App, "onDeinit", &.{*App}, void, .infallible, "pub fn onDeinit(self: *Self) void")) |message| return message;
     if (checkMethod(App, "onUpdate", &.{ *App, core.Input, std.Io.Duration }, Request, .fallible, "pub fn onUpdate(self: *Self, input: Input, time_step: std.Io.Duration) !application.Request")) |message| return message;
     if (@hasDecl(App, "onRender")) {
@@ -50,7 +55,8 @@ pub fn validate(comptime App: type) void {
 }
 
 /// The message for the first thing a program's `desc` gets wrong — its app, then its windows: exactly
-/// one for each canvas the app declares — or `null` when the runtime can run it.
+/// one for each canvas the app declares, then its start scene: one exactly when the app declares
+/// `start_scene` — or `null` when the runtime can run it.
 pub fn checkDesc(comptime desc: Desc) ?[]const u8 {
     if (check(desc.app)) |message| return message;
     const declaration = desc.app.declaration;
@@ -68,6 +74,8 @@ pub fn checkDesc(comptime desc: Desc) ?[]const u8 {
             if (window.canvas == canvas) break;
         } else return "application: " ++ @typeName(desc.app) ++ " declares the canvas ." ++ @tagName(canvas) ++ ", so the program needs a window for it in `windows`";
     }
+    if (declaration.start_scene and desc.start_scene == null) return "application: " ++ @typeName(desc.app) ++ " declares `start_scene = true`, so the program names the scene it starts on in `start_scene`";
+    if (!declaration.start_scene and desc.start_scene != null) return "application: the program gives a start scene to " ++ @typeName(desc.app) ++ ", which declares `start_scene = false` and is handed none";
     return null;
 }
 
@@ -119,11 +127,11 @@ fn expectNamed(comptime message: ?[]const u8, comptime needle: []const u8) !void
 }
 
 /// A declaration with nothing in it beyond what a fake app needs to be one.
-const headless: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false };
+const headless: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
 
 /// The whole interface, with a canvas and the optional methods.
 const Complete = struct {
-    pub const declaration: interface.Declaration = .{ .canvases = &.{.main}, .gpu = true, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false };
+    pub const declaration: interface.Declaration = .{ .canvases = &.{.main}, .gpu = true, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     pub fn onInit(_: *Complete, _: Context(declaration)) !void {}
     pub fn onDeinit(_: *Complete) void {}
     pub fn onUpdate(_: *Complete, _: core.Input, _: std.Io.Duration) !Request {
@@ -147,7 +155,7 @@ test "an app without a declaration is told to write one" {
 
 test "a canvas declared twice is refused, by name" {
     const Twice = struct {
-        pub const declaration: interface.Declaration = .{ .canvases = &.{ .main, .map, .main }, .gpu = true, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false };
+        pub const declaration: interface.Declaration = .{ .canvases = &.{ .main, .map, .main }, .gpu = true, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     };
     try expectNamed(comptime check(Twice), "declares the canvas .main twice");
 }
@@ -216,7 +224,7 @@ test "an onRender of the wrong shape is rejected, by name, though onRender is op
 
 test "an app asking before it closes is told it needs onEvent" {
     const Asks = struct {
-        pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .ask, .reload_assets = false };
+        pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .ask, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
@@ -230,12 +238,12 @@ test "an app asking before it closes is told it needs onEvent" {
 const any_window: core.WindowSystem.WindowSpec = .{ .size = .{ .width = 1, .height = 1 }, .title = "" };
 
 test "a program giving each declared canvas one window passes the check" {
-    const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{.{ .canvas = .main, .spec = any_window }} };
+    const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{.{ .canvas = .main, .spec = any_window }}, .start_scene = null };
     try std.testing.expectEqual(@as(?[]const u8, null), comptime checkDesc(desc));
 }
 
 test "a program missing a declared canvas's window is told which" {
-    const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{} };
+    const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{}, .start_scene = null };
     try expectNamed(comptime checkDesc(desc), "declares the canvas .main, so the program needs a window for it");
 }
 
@@ -243,7 +251,7 @@ test "a program giving a window to an undeclared canvas is refused, by name" {
     const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{
         .{ .canvas = .main, .spec = any_window },
         .{ .canvas = .map, .spec = any_window },
-    } };
+    }, .start_scene = null };
     try expectNamed(comptime checkDesc(desc), "gives a window to the canvas .map, which");
 }
 
@@ -251,14 +259,59 @@ test "a program giving a canvas two windows is refused, by name" {
     const desc: Desc = .{ .app = Complete, .platform = .{}, .windows = &.{
         .{ .canvas = .main, .spec = any_window },
         .{ .canvas = .main, .spec = any_window },
-    } };
+    }, .start_scene = null };
     try expectNamed(comptime checkDesc(desc), "gives the canvas .main two windows");
+}
+
+/// `Complete`, starting on the scene its host names.
+const Starting = struct {
+    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
+    pub fn onInit(_: *Starting, _: Context(declaration), _: asset.SceneHandle) !void {}
+    pub fn onDeinit(_: *Starting) void {}
+    pub fn onUpdate(_: *Starting, _: core.Input, _: std.Io.Duration) !Request {
+        return .none;
+    }
+};
+
+test "an app declaring a start scene, handed it in onInit, passes the check" {
+    try std.testing.expectEqual(@as(?[]const u8, null), comptime check(Starting));
+}
+
+test "an app declaring a start scene whose onInit takes none is told the signature, and why" {
+    const Unhanded = struct {
+        pub const declaration = Starting.declaration;
+        pub fn onInit(_: *@This(), _: Context(declaration)) !void {}
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
+            return .none;
+        }
+    };
+    try expectNamed(comptime check(Unhanded), "start_scene: asset.SceneHandle) !void`, since it declares `start_scene = true`");
+}
+
+test "an app declaring no start scene whose onInit takes one is refused, by name" {
+    const Unasked = struct {
+        pub const declaration = headless;
+        pub fn onInit(_: *@This(), _: Context(declaration), _: asset.SceneHandle) !void {}
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
+            return .none;
+        }
+    };
+    try expectNamed(comptime check(Unasked), ".onInit takes the wrong number of parameters");
+}
+
+test "a program running an app that starts on a scene names it, and one that does not names none" {
+    const level = comptime asset.SceneHandle.fromInt(0x00000000_0000_4000_8000_00000000001e);
+    try std.testing.expectEqual(@as(?[]const u8, null), comptime checkDesc(.{ .app = Starting, .platform = .{}, .windows = &.{}, .start_scene = level }));
+    try expectNamed(comptime checkDesc(.{ .app = Starting, .platform = .{}, .windows = &.{}, .start_scene = null }), "declares `start_scene = true`, so the program names the scene it starts on");
+    try expectNamed(comptime checkDesc(.{ .app = Complete, .platform = .{}, .windows = &.{.{ .canvas = .main, .spec = any_window }}, .start_scene = level }), "gives a start scene to");
 }
 
 test "a program's app is checked before its windows" {
     const Undeclared = struct {
         pub fn onDeinit(_: *@This()) void {}
     };
-    const desc: Desc = .{ .app = Undeclared, .platform = .{}, .windows = &.{} };
+    const desc: Desc = .{ .app = Undeclared, .platform = .{}, .windows = &.{}, .start_scene = null };
     try expectNamed(comptime checkDesc(desc), "must declare `pub const declaration: application.Declaration`");
 }

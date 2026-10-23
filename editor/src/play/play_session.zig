@@ -98,8 +98,9 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// save, unsaved edits included. A scene that cannot be saved is refused with the error and
         /// `diagnostics` saying where; a game that will not start, with `error.GameFailed` and its
         /// error's name in `failure`. `scene` is the edited scene's handle in the registry, or `null` when
-        /// it has none, and then every scene the game loads is `assets`'. Its first canvas is shown in
-        /// `primary`, the rest in viewports of `format`, the UI's (`Gui.canvasFormat`).
+        /// it has none, and then every scene the game loads is `assets`'. A game declaring a start scene
+        /// starts on `scene`, and is refused as `error.SceneUnregistered` when there is none. Its first
+        /// canvas is shown in `primary`, the rest in viewports of `format`, the UI's (`Gui.canvasFormat`).
         pub fn start(
             self: *Self,
             ctx: HostContext,
@@ -118,6 +119,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             if (api.time_step.toNanoseconds() != host.time_step.toNanoseconds()) return error.TimeStepMismatch;
             if (api.gpu and !host.gpu) return error.GameNeedsDevice;
             if (api.canvases.len > 0 and (host.canvases.len == 0 or primary == null)) return error.GameNeedsCanvas;
+            if (api.start_scene and scene == null) return error.SceneUnregistered;
 
             var out: std.Io.Writer.Allocating = .init(ctx.allocator);
             defer out.deinit();
@@ -154,6 +156,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
                 .device = if (comptime host.gpu) ctx.gpu() else null,
                 .clipboard = if (comptime host.canvases.len > 0) ctx.clipboard() else null,
                 .canvases = current.canvases.items,
+                .start_scene = scene,
             };
             if (api.start(memory.ptr, &lent)) |failure| {
                 self.recordFailure(failure);
@@ -320,7 +323,7 @@ var counter_updates: u32 = 0;
 /// is harmless here, as for `application.check`. It declares no canvases and takes no device, and is
 /// played through its api as a loaded game is (`application.library.Library`), with no library.
 const Counter = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     pub fn onInit(_: *Counter, _: application.Context(declaration)) !void {
         counter_updates = 0;
     }
@@ -333,7 +336,7 @@ const Counter = struct {
 
 /// The host a test plays `Counter` from: headless, as `Counter` is, so it lends no device and no
 /// clipboard.
-const test_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
+const test_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
 const TestSession = PlaySession(test_host);
 
 fn testHostContext(environ: *const std.process.Environ.Map) TestSession.HostContext {
@@ -389,7 +392,7 @@ test "a scene that cannot be saved does not play, and says where" {
 
 test "a game stepped at another rate than its host is refused" {
     const Slow = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(30), .on_close = .quit, .reload_assets = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(30), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
@@ -405,6 +408,40 @@ test "a game stepped at another rate than its host is refused" {
     try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), application.library.Library(Slow).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
 }
 
+/// The scene the last `Starting` started on: a test-only global, as `counter_updates` is.
+var started_on: ?engine.asset.SceneHandle = null;
+
+/// A fake game starting on the scene its host names.
+const Starting = struct {
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
+    pub fn onInit(_: *Starting, _: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
+        started_on = start_scene;
+    }
+    pub fn onDeinit(_: *Starting) void {}
+    pub fn onUpdate(_: *Starting, _: engine.Input, _: std.Io.Duration) !application.Request {
+        return .none;
+    }
+};
+
+test "a game starting on a scene starts on the one being edited, and is refused one the registry lacks" {
+    var authored = TestSession.Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var session: TestSession = .{};
+    var diagnostics: engine.entities.Diagnostics = .{};
+    const api = application.library.Library(Starting).entry();
+    started_on = null;
+    try std.testing.expectError(error.SceneUnregistered, session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
+    try std.testing.expect(!session.playing());
+    try std.testing.expectEqual(null, started_on);
+
+    const edited: engine.asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
+    try session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, &authored, edited, &diagnostics);
+    defer session.stop(std.testing.allocator);
+    try std.testing.expect(started_on.?.eql(edited));
+}
+
 test "a game's failure is the session's own copy, whatever happens to the library's string after" {
     var session: TestSession = .{};
     var name = "LevelMissing".*;
@@ -418,7 +455,7 @@ test "a game's failure is the session's own copy, whatever happens to the librar
 
 test "what a game leaves allocated is counted when it stops, and freed with its play" {
     const Leaky = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), ctx: application.Context(declaration)) !void {
             _ = try ctx.allocator.alloc(u8, 40);
             _ = try ctx.allocator.create(u64);
@@ -490,7 +527,7 @@ const SwapGrown = struct {
     }
 };
 const SwapDrawing = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false };
+    pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     count: u32,
     pub fn onInit(self: *@This(), _: application.Context(declaration)) !void {
         self.* = .{ .count = 0 };

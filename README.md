@@ -72,7 +72,7 @@ my-game/
   build.zig            one call: egg9.project.add
   build.zig.zon        egg-9, by path
   project.zon          the game's name, bundle identifier, registry and first scene
-  src/root.zig         the program: the game on its platform, and its window
+  src/root.zig         the program: the game on its platform, its window and its start scene
   src/game/root.zig    the game's module: exports Game
   src/game/Game.zig    the game: its declaration and callbacks
   assets/registry.json every asset the game uses

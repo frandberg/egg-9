@@ -2,10 +2,11 @@
 //!
 //! An app (`application`): it declares the one canvas it draws to and is handed it, its input and the
 //! device, and never makes a window. The runtime runs it alone (`src/root.zig`); the editor runs the
-//! same type to play the scene it is editing.
+//! same type to play the scene it is editing. Either names the scene it starts on.
 //!
 //! What each callback does, and the engine API it does it with:
-//! - `onInit` loads the level (`engine.scene.loadAsset`), places every entity in the world
+//! - `onInit` starts on the level, the one scene this game knows, refusing any other; `loadLevel`
+//!   loads it (`engine.scene.loadAsset`), places every entity in the world
 //!   (`engine.scene.Hierarchy`) and builds this game's live world from it: quads resolved through an
 //!   `engine.AssetSet`, bodies in a `physics.World`, each tilemap's quads and merged colliders, each
 //!   text's glyphs, lights and animations.
@@ -139,7 +140,7 @@ const backgrounds = [_]struct { texture: engine.asset.TextureHandle, placement: 
 const Game = @This();
 
 /// One canvas, `.main` — a window under the runtime, the editor's viewport while it plays — drawn
-/// on the GPU, stepped at 60 Hz, and closing ends the game.
+/// on the GPU, stepped at 60 Hz, closing ends the game, and it starts on the scene its host names.
 pub const declaration: application.Declaration = .{
     .canvases = &.{.main},
     .gpu = true,
@@ -147,6 +148,7 @@ pub const declaration: application.Declaration = .{
     .on_close = .quit,
     // Quads are built from the atlas once, at load: a reload would leave them naming destroyed pages.
     .reload_assets = false,
+    .start_scene = true,
 };
 
 ctx: application.Context(declaration),
@@ -197,9 +199,17 @@ collected: std.ArrayList(EntityHandle),
 coins_total: u32,
 coins_taken: u32 = 0,
 
+/// Start on `start_scene`: the level, the one scene this game has code for — any other, which the
+/// editor plays when another scene is open, is `error.UnknownScene`. A game of several levels
+/// switches here to each one's own load, and from one to the next itself.
+pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
+    if (!start_scene.eql(asset_names.level)) return error.UnknownScene;
+    try self.loadLevel(ctx);
+}
+
 /// Load the level and build the live world from it. The level is dropped once built: nothing here
 /// points into it.
-pub fn onInit(self: *Game, ctx: application.Context(declaration)) !void {
+fn loadLevel(self: *Game, ctx: application.Context(declaration)) !void {
     const allocator = ctx.allocator;
 
     // Loaded with each prefab instance made whole: a coin has the coin prefab's sprite and body.
