@@ -28,7 +28,7 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     input, the device and the scene by whatever runs it — the runtime alone, or the editor playing the
     scene. It never creates a window and never quits: Escape returns `.quit` from `onUpdate`, and its
     host decides what that means.
-    Game data — camera, live world, physics, renderer — is the game's. The asset *manager* is not: the
+    Game data — the staged level, its camera and physics, the renderer — is the game's. The asset *manager* is not: the
     game names assets by uuid and reaches them through `ctx.assets`.
   - **The program is `src/root.zig`: the game, its platform, its window and where it starts** — GLFW
     and Vulkan with rendering and presentation, the `.main` canvas as a 960×540 window titled
@@ -85,8 +85,8 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
 - **Scale: 16 art pixels to a world unit, 48 screen pixels to a world unit, nearest filtering.** The
   first and the last are the art's own — `pixels_per_unit: 16` and `filter: nearest` on the atlas and
   the three backgrounds in `registry.json` — and size and sample sprites, tiles and background tiles
-  alike; the second is the camera's starting zoom (`screen_pixels_per_unit` in `Game.zig`), the game's
-  own and no one else's — the editor frames the scene itself. A tile is one unit, so the level sits on
+  alike; the second is the level's `camera` entity's projection (`fixed_scale: 48`), the scene's starting
+  view — the editor frames the scene itself. A tile is one unit, so the level sits on
   a whole-number grid, and three screen pixels per art pixel is a whole multiple, so pixels stay square
   at the starting zoom. Zooming is allowed and goes uneven; zoomed out, mipmaps keep the art clean.
   The backgrounds have full chains, the atlas two levels — as deep as its 2 px extrusion keeps sprites
@@ -108,27 +108,27 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     sprite: an override.
   - **Scenery has no role**: an entity the game does not name is drawn and collides, and touching it
     means nothing.
-- **The scene is data: `assets/scenes/level.json`, which the game starts on and loads** — an asset
-  like any other; the editor serves its unsaved edits under the same handle while it plays.
-  `loadLevel` is the full example of the authored → live pattern (`src/engine/CLAUDE.md`, `entities/`): components in the
-  file, and whatever shape the game likes at run time — here `Sprite`, a fat live struct of a resolved
-  quad, a body, a role and what else the frame needs, in a `SlotMap`. Tilemaps' quads, text's glyphs
-  and shapes' quads are built once and kept in lists of their own, since they never move — the level
-  has no shapes, but one placed in the editor is drawn in play.
+- **The scene is data: `assets/scenes/level.json`, which the game starts on and stages** — an asset
+  like any other; the editor serves its unsaved edits under the same handle while it plays. **The
+  engine stages it** (`engine.scene.Stage`): every sprite, animation, light, tile, text, shape and body,
+  the backdrops, the environment and the starting camera, kept and drawn by entity. What `Game.zig`
+  adds is what the level means — roles by tag or prefab (`findRole`), the player's movement and
+  animation, the saw's spin, coins taken with `stage.remove`, the camera's following, the HUD — with
+  no live store of its own: contacts name entity uuids. A shape placed in the editor is drawn in play
+  with nothing of the game's.
+- **Its settings are the level's**: the dusk environment, the sky's clear colour (its own top colour,
+  so the sky has no visible top edge), gravity of 30 — which the player's own falling reads too — the
+  three backdrops, and the `camera` entity at the player's start, named the starting camera.
   - **Handed which scene, never the scene.** The game declares `start_scene`, and `onInit` is handed
-    the level by the program or the scene open in the editor; it checks the handle and loads the level
+    the level by the program or the scene open in the editor; it checks the handle and stages the level
     in `loadLevel`, the level's code by the level's names (`tagged`). Any other scene is
     `error.UnknownScene` — the editor's status line says so on Play. A second level would be a second
     load of its own, picked here and gone on to from the first. No `onSceneLoad` callback: loading is
     synchronous, so the game has its scene on the next line (`src/application/CLAUDE.md`).
   - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
     re-exported in another order.
-  - **One spawn pass, then a link.** Each drawn entity is placed where the level's hierarchy puts it
-    (`engine.scene.Hierarchy`) and gets its live handle; a second walk then gives each one whose parent
-    is drawn its parent's handle, since a child's uuid may sort before its parent's. Taking a coin destroys
-    what is placed under it (`destroyWithChildren`). Nothing with children moves, so nothing follows a
-    parent each frame; `"a live world follows a moving parent: the recipe"` in
-    `src/engine/scene/hierarchy.zig` is what to copy the day something does.
+  - **Taking a coin takes what is placed under it**: `stage.remove` removes an entity with its
+    descendants, the coin's glow.
   - **`level.json` is in exactly the shape `Scene.save` produces** — every field present, components in
     declaration order, sorted by uuid, no trailing newline — so an editor's first save is a no-op diff.
     Edit it with the editor; a hand edit keeps that shape.
@@ -172,8 +172,8 @@ page, so the whole level is one bound texture and one draw.
 - **The `sign` under the lower planks** ("Down + jump: drop down", `z = 0.55`, centred at x = −4.5): a
   `text` component in `inter`, 0.3 units to the em, so text drawn through the sprite pass is seen at
   the game's own scale — where to look that it stays sharp at the starting zoom and zoomed either way,
-  which a distance field is for. Its glyphs are built once in `onInit` (`text.buildQuads`), as tiles
-  are, and `measureDrawnBounds` counts it.
+  which a distance field is for. Its glyphs are built once when the level is staged, as tiles are, and
+  the stage's `bounds` count it.
 - **The `saw`, spinning at 3 rad/s with a box collider**: its contacts exercise a *rotating* box
   against the player's circle, and the normal arrow visibly turns with it. It also keeps the bytes the
   renderer writes changing every frame, so a write race between frame slots shows rather than being
@@ -193,11 +193,12 @@ page, so the whole level is one bound texture and one draw.
   `body` component carries the physics — collider, kind, sensor, one-way — and the game's `Role`,
   given by tag or prefab, says what touching a thing does: `player`, `coin` or `hazard`. How a thing
   moves is data; what touching it means is game logic in `handleContacts`.
-- **The player animates by state**: a `Playback` the game keeps, switched to `jump`, `run` or `idle`
-  each update (`platformer_animations`, so renaming a tag breaks the build), its quad re-resolved from
-  the frame showing (`sprite.resolveFrame`). Every animated sprite is drawn that way.
+- **The player animates by state**: its playback on the stage, started at load (`stage.play`) and
+  switched to `jump`, `run` or `idle` each update (`platformer_animations`, so renaming a tag breaks
+  the build); the stage draws the frame showing, as it does every animated sprite.
 - **The player is kinematic and its movement is game code** over one engine call, `moveAndSlide`:
-  acceleration on the ground and less in the air, gravity applied by the game, **coyote time** and a
+  acceleration on the ground and less in the air, the level's gravity applied by the game, **coyote
+  time** and a
   **jump buffer** (0.1 s each — the grace frames that make jumps feel fair), a variable jump height
   (releasing cuts upward speed), and down + jump setting `pass_one_way` for 0.2 s. This is the split
   the engine is built around: the world says where the player can go and whether it landed; how a jump
@@ -213,16 +214,16 @@ page, so the whole level is one bound texture and one draw.
   (`text.draw` with `Placement.layer = .screen`), placed by `renderer2d.screen.locate` and scaled by
   the canvas's content scale, with a shadow farther behind it. It keeps to the corner whatever the
   camera does and however the window or the editor's viewport is sized.
-- **The camera follows the player** with `camera.Follow`, bounded by the level's extent
-  (`engine.scene.measureDrawnBounds`) plus open sky above; `camera.PanZoom` zooms it.
+- **The camera follows the player** — the game's, through the engine's `camera.Follow` on
+  `stage.camera` — bounded by the level's extent (`stage.bounds`) plus open sky above; `camera.PanZoom`
+  zooms it.
 - **The game owns its `Renderer2D` and renders to its canvas's target, asked for each frame** — the
   window's surface under the runtime, the editor's viewport while it plays; the renderer sizes itself
   from that target, and the camera follows within the canvas's `framebufferSize`.
-- **The background is three `Renderer2D` background layers**, made once in `onInit` from their
-  textures (`renderer2d.background.resolve`, each tile its texture at the art's own scale and filter)
-  and drawn every frame: a sky that barely moves and stops at the horizon, and two hill bands at a
-  quarter and half the camera's speed. The scene clear is the sky's own top colour, so the sky has no visible top edge.
-  Running through the level, with the camera following, is the parallax check.
+- **The background is the level's three backdrops**, resolved when it is staged (each tile its
+  texture at the art's own scale and filter) and drawn every frame: a sky that barely moves and stops
+  at the horizon, and two hill bands at a quarter and half the camera's speed. Running through the
+  level, with the camera following, is the parallax check.
 - **F1 is the physics view, `physics.World.debugDraw` through the renderer's `Lines`**: every collider
   outlined, those touching in red, and an arrow from the second body along each contact's normal — so
   a normal pointing the wrong way is visible, not just a contact's existence. It also casts a ray down

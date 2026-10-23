@@ -2,11 +2,13 @@
 //! closing ends it, a scene to start on — and whatever runs it (the runtime, or the editor playing a
 //! scene) provides it.
 //!
-//! The callbacks are nearly empty: a renderer and a camera, nothing drawn yet. Where to start:
-//! - load the scene it starts on: `engine.scene.loadAsset(ctx.allocator, ctx.assets, start_scene)`;
-//! - place what it holds: `engine.scene.Hierarchy.build`, each entity's world placement;
-//! - turn its sprites into quads (`engine.renderer2d.sprite.resolve`) and draw them each frame with
-//!   `renderer.draw`, before `renderer.render`.
+//! It stages the scene it starts on (`engine.scene.Stage`) — everything the scene draws and collides,
+//! seen through its camera — and updates and draws it. What is left is what the game's things mean:
+//! - find an entity by its tag (`asset_names.main_entities`) or a prefab's instances
+//!   (`engine.scene.findInstances`), and move it, animate it or remove it through the stage
+//!   (`stage.find`, `stage.play`, `stage.remove`);
+//! - read the contacts `stage.update` returns, each naming the entities' uuids;
+//! - move the camera (`stage.camera`, `engine.camera.Follow`).
 //! The platformer example in egg-9 (`examples/platformer/src/game/Game.zig`) does all of it.
 
 const std = @import("std");
@@ -32,34 +34,30 @@ pub const declaration: application.Declaration = .{
 
 ctx: application.Context(declaration),
 renderer: engine.renderer2d.Renderer2D,
-camera: engine.camera.Orthographic,
+stage: engine.scene.Stage,
 
-/// Start on `start_scene`. A game knows what each of its scenes means, and refuses one it has no code
-/// for: `main` is the only one so far.
+/// Stage `start_scene`, whichever of the game's scenes it is: none means anything yet.
 pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
-    if (!start_scene.eql(asset_names.main)) return error.UnknownScene;
+    var stage = try engine.scene.Stage.load(ctx.allocator, ctx.assets, start_scene);
+    errdefer stage.deinit();
     var renderer = try engine.renderer2d.Renderer2D.init(ctx.allocator, ctx.gpu(), .{});
     errdefer renderer.deinit();
-    self.* = .{
-        .ctx = ctx,
-        .renderer = renderer,
-        // 64 screen pixels to a world unit.
-        .camera = .init(.{ .projection = .{ .fixed_scale = 64 } }),
-    };
+    self.* = .{ .ctx = ctx, .renderer = renderer, .stage = stage };
 }
 
 pub fn onDeinit(self: *Game) void {
+    self.stage.deinit();
     self.renderer.deinit();
 }
 
 pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) !application.Request {
-    _ = self;
-    _ = time_step;
     // Asked of the host rather than done: the runtime ends the program, the editor stops playing.
     if (input.wasKeyPressed(.escape)) return .quit;
+    _ = try self.stage.update(engine.utils.time.seconds(time_step));
     return .none;
 }
 
 pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
-    try self.renderer.render(frame, self.camera, try self.ctx.canvas(.main).target());
+    try self.stage.draw(&self.renderer);
+    try self.renderer.render(frame, self.stage.camera, try self.ctx.canvas(.main).target());
 }

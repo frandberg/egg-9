@@ -124,6 +124,7 @@ pub fn makeFiles(arena: std.mem.Allocator, random: std.Random, names: Names, eng
     var fingerprint_text: [16]u8 = undefined;
     _ = std.fmt.bufPrint(&fingerprint_text, "{x:0>16}", .{makeFingerprint(random, names.package)}) catch unreachable;
     var entity_uuid: [36]u8 = undefined;
+    var camera_uuid: [36]u8 = undefined;
     const values = [_]Value{
         .{ .key = "name", .value = names.name },
         .{ .key = "package", .value = names.package },
@@ -132,6 +133,7 @@ pub fn makeFiles(arena: std.mem.Allocator, random: std.Random, names: Names, eng
         // Escaped as a Zig string's contents: a path may hold a quote or a backslash.
         .{ .key = "engine_path", .value = try std.fmt.allocPrint(arena, "{f}", .{std.zig.fmtString(engine_path)}) },
         .{ .key = "entity_uuid", .value = asset.EntityUuid.generate(random).toString(&entity_uuid) },
+        .{ .key = "camera_uuid", .value = asset.EntityUuid.generate(random).toString(&camera_uuid) },
     };
 
     var files: std.ArrayList(File) = .empty;
@@ -216,7 +218,7 @@ test "every placeholder is filled, and one with no value is refused" {
     try std.testing.expectError(error.UnterminatedPlaceholder, render(std.testing.allocator, "{{a", &values));
 }
 
-test "a new project's sources parse, its scene holds one tagged entity, and its registry names it" {
+test "a new project's sources parse, its scene holds a camera and a square, and its registry names it" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
@@ -239,8 +241,11 @@ test "a new project's sources parse, its scene holds one tagged entity, and its 
         }
         if (std.mem.eql(u8, file.path, scene_path)) {
             const tags = try asset.scene.readEntityTags(a, file.bytes);
-            try std.testing.expectEqual(1, tags.len);
-            try std.testing.expectEqualStrings("origin", tags[0].tag);
+            try std.testing.expectEqual(2, tags.len);
+            try std.testing.expectEqualStrings("camera", tags[0].tag);
+            try std.testing.expectEqualStrings("origin", tags[1].tag);
+            // The settings name the camera: the one entity whose uuid the file holds twice.
+            try std.testing.expectEqual(2, std.mem.count(u8, file.bytes, tags[0].uuid));
         }
         if (std.mem.eql(u8, file.path, registry_path)) {
             seen_registry = true;

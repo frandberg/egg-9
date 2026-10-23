@@ -17,17 +17,78 @@
       }
     },
     "clear_color": {
-      "r": 0.1,
-      "g": 0.1,
-      "b": 0.1,
+      "r": 0.06847817,
+      "g": 0.2158605,
+      "b": 0.67244315,
       "a": 1
     },
-    "backdrops": [],
+    "backdrops": [
+      {
+        "texture": "5d649005-d6df-4c19-afce-cdeec48c9725",
+        "placement": {
+          "parallax": {
+            "x": 0.05,
+            "y": 0.05
+          },
+          "offset": {
+            "x": 0,
+            "y": -3
+          },
+          "repeat_y": false,
+          "tint": {
+            "r": 1,
+            "g": 1,
+            "b": 1,
+            "a": 1
+          }
+        }
+      },
+      {
+        "texture": "7b37c0bd-efb6-4f07-bb79-3568fe0b280a",
+        "placement": {
+          "parallax": {
+            "x": 0.25,
+            "y": 0.25
+          },
+          "offset": {
+            "x": 0,
+            "y": -3
+          },
+          "repeat_y": false,
+          "tint": {
+            "r": 1,
+            "g": 1,
+            "b": 1,
+            "a": 1
+          }
+        }
+      },
+      {
+        "texture": "503ed35d-8359-4f9a-ba50-66cf1c525da6",
+        "placement": {
+          "parallax": {
+            "x": 0.5,
+            "y": 0.5
+          },
+          "offset": {
+            "x": 0,
+            "y": -4.5
+          },
+          "repeat_y": false,
+          "tint": {
+            "r": 1,
+            "g": 1,
+            "b": 1,
+            "a": 1
+          }
+        }
+      }
+    ],
     "gravity": {
       "x": 0,
-      "y": -9.8
+      "y": -30
     },
-    "camera": null
+    "camera": "7a14074e-db5b-411f-894c-bceb78fa3fdb"
   },
   "entities": [
     {
@@ -143,6 +204,29 @@
           "scale": {
             "x": 1,
             "y": 1
+          }
+        }
+      }
+    },
+    {
+      "uuid": "7a14074e-db5b-411f-894c-bceb78fa3fdb",
+      "components": {
+        "tag": "camera",
+        "transform": {
+          "position": {
+            "x": -2,
+            "y": -3,
+            "z": 0
+          },
+          "rotation": 0,
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        },
+        "camera": {
+          "projection": {
+            "fixed_scale": 48
           }
         }
       }

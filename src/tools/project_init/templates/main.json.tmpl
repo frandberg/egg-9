@@ -1,7 +1,50 @@
 {
   "format": "egg9.scene",
   "version": 2,
+  "settings": {
+    "environment": {
+      "ambient": null,
+      "exposure": 1,
+      "tonemap": "none",
+      "bloom": null
+    },
+    "clear_color": {
+      "r": 0.1,
+      "g": 0.1,
+      "b": 0.1,
+      "a": 1
+    },
+    "backdrops": [],
+    "gravity": {
+      "x": 0,
+      "y": -9.8
+    },
+    "camera": "{{camera_uuid}}"
+  },
   "entities": [
+    {
+      "uuid": "{{camera_uuid}}",
+      "components": {
+        "tag": "camera",
+        "transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "rotation": 0,
+          "scale": {
+            "x": 1,
+            "y": 1
+          }
+        },
+        "camera": {
+          "projection": {
+            "fixed_scale": 64
+          }
+        }
+      }
+    },
     {
       "uuid": "{{entity_uuid}}",
       "components": {
@@ -17,6 +60,24 @@
             "x": 1,
             "y": 1
           }
+        },
+        "shape": {
+          "kind": {
+            "rectangle": {
+              "size": {
+                "x": 1,
+                "y": 1
+              }
+            }
+          },
+          "color": {
+            "r": 1,
+            "g": 1,
+            "b": 1,
+            "a": 1
+          },
+          "outline": null,
+          "unlit": false
         }
       }
     }
