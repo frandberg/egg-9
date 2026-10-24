@@ -3,9 +3,10 @@
 //! (`editor/CLAUDE.md`, undo by diffing).
 //!
 //! A session (`begin`, then `commit`) records everything that differs between the scene at its start
-//! and at its end as one command — created, destroyed or edited, compared by `engine.entities.eql` —
-//! and nothing when nothing does. A stroke's cells before and after (`recordTiles`) join the open
-//! session. Whether the scene is saved is a place in the history (`isDirty`).
+//! and at its end as one command — created, destroyed or edited, compared by
+//! `engine.scene.storage.eql` — and nothing when nothing does. A stroke's cells before and after
+//! (`recordTiles`) join the open session. Whether the scene is saved is a place in the history
+//! (`isDirty`).
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -114,14 +115,14 @@ pub fn commit(self: *History, scene: *const SceneData) !void {
     var it = snapshot.iterator();
     while (it.next()) |entry| {
         const after = scene.entity(entry.key_ptr.*);
-        if (after != null and engine.entities.eql(Entity, entry.value_ptr.*, after.?)) continue;
+        if (after != null and engine.scene.storage.eql(Entity, entry.value_ptr.*, after.?)) continue;
         try changes.append(self.allocator, .{ .uuid = entry.key_ptr.*, .before = entry.value_ptr.*, .after = after });
     }
     for (scene.uuids()) |uuid| {
         if (snapshot.contains(uuid)) continue;
         try changes.append(self.allocator, .{ .uuid = uuid, .before = null, .after = scene.entity(uuid).? });
     }
-    const settings: ?SettingsChange = if (engine.entities.eql(Settings, self.snapshot_settings, scene.settings)) null else .{ .before = self.snapshot_settings, .after = scene.settings };
+    const settings: ?SettingsChange = if (engine.scene.storage.eql(Settings, self.snapshot_settings, scene.settings)) null else .{ .before = self.snapshot_settings, .after = scene.settings };
     if (changes.items.len == 0 and self.pending_tiles.items.len == 0 and settings == null) return;
     // Room first, so nothing below fails once the command owns what it records.
     try self.commands.ensureUnusedCapacity(self.allocator, 1);
@@ -230,7 +231,7 @@ test "a deletion undone brings back the same entity, under the same uuid" {
     try history.commit(&scene);
 
     try history.undo(&scene, &tiles);
-    try std.testing.expect(engine.entities.eql(Entity, before, scene.entity(testUuid(1)).?));
+    try std.testing.expect(engine.scene.storage.eql(Entity, before, scene.entity(testUuid(1)).?));
     try history.redo(&scene, &tiles);
     try std.testing.expect(!scene.contains(testUuid(1)));
 }

@@ -10,7 +10,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 
 const SceneData = engine.scene.SceneData;
-const Tag = engine.entities.Tag;
+const Tag = engine.scene.Tag;
 const EntityUuid = engine.asset.EntityUuid;
 
 /// `wanted` as an entity may take it: `wanted` itself while no other entity has it, else its stem —

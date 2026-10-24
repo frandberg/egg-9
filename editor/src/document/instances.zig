@@ -103,7 +103,7 @@ pub fn ensureOwn(scene: *SceneData, resolution: *Resolution, random: std.Random,
 fn isEmptyEntry(scene: *const SceneData, uuid: EntityUuid) bool {
     const entity = scene.entity(uuid) orelse return false;
     const entry = entity.override_entry orelse return false;
-    return engine.entities.eql(Entity, entity, .{ .override_entry = entry });
+    return engine.scene.storage.eql(Entity, entity, .{ .override_entry = entry });
 }
 
 /// The override entries of the instances `instances` in `scene`, appended to `out`: what goes with an

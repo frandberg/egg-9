@@ -145,7 +145,7 @@ any app may import it.
   - **What is not about widgets is not here.** `copyChanged` (one edit carried across a selection,
     leaf by leaf) is editor behaviour and lives in its inspector panel
     (`editor/src/panels/Inspector.zig`); `makeDefault` (a starting value for a component added or a
-    variant switched to) is a walk over authored values and is `engine.entities`'; the
+    variant switched to) is a walk over authored values and is `engine.scene.storage`'; the
     `BoundedString`/`BoundedArray`/`Uuid` identity checks are `utils`', one copy for the serializer,
     the value walks and this file.
   - **The widget tests run a real ImGui frame, headless.** A context with `renderer_has_textures` set

@@ -3,7 +3,7 @@
 
 const std = @import("std");
 const asset = @import("asset");
-const entities = @import("../entities/entities.zig");
+const Tag = @import("tag.zig").Tag;
 const scene = @import("scenes.zig");
 
 const SceneData = scene.SceneData;
@@ -14,8 +14,8 @@ comptime {
     // The build reads entities' tags from scene files under `asset.scene.tag_component`, without
     // the engine; this is the component it must be.
     const key = asset.scene.tag_component;
-    if (!@hasField(Components, key) or @FieldType(Components, key) != entities.Tag) {
-        @compileError("the build reads an entity's tag under \"" ++ key ++ "\" (`asset.scene.tag_component`), so that must be the `entities.Tag` component");
+    if (!@hasField(Components, key) or @FieldType(Components, key) != Tag) {
+        @compileError("the build reads an entity's tag under \"" ++ key ++ "\" (`asset.scene.tag_component`), so that must be the `Tag` component");
     }
     // And skips override entries by the key of their component.
     const entry = asset.scene.override_component;

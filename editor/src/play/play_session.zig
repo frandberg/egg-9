@@ -110,7 +110,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             format: engine.Gpu.Format.Color,
             authored: *const SceneData,
             scene: ?engine.asset.SceneHandle,
-            diagnostics: *engine.entities.Diagnostics,
+            diagnostics: *engine.scene.storage.Diagnostics,
         ) !void {
             std.debug.assert(self.current == null);
             self.failure = null;
@@ -360,7 +360,7 @@ test "paused, the game does not update; a step updates it exactly once" {
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var session: TestSession = .{};
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     try session.start(testHostContext(&environ), application.library.Library(Counter).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
 
@@ -384,7 +384,7 @@ test "a scene that cannot be saved does not play, and says where" {
     defer environ.deinit();
 
     var session: TestSession = .{};
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     try std.testing.expectError(error.InvalidUtf8, session.start(testHostContext(&environ), application.library.Library(Counter).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
     try std.testing.expect(!session.playing());
     try std.testing.expectEqualStrings("components.tag", diagnostics.path);
@@ -404,7 +404,7 @@ test "a game stepped at another rate than its host is refused" {
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var session: TestSession = .{};
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), application.library.Library(Slow).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
 }
 
@@ -429,7 +429,7 @@ test "a game starting on a scene starts on the one being edited, and is refused 
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var session: TestSession = .{};
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     const api = application.library.Library(Starting).entry();
     started_on = null;
     try std.testing.expectError(error.SceneUnregistered, session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
@@ -470,7 +470,7 @@ test "what a game leaves allocated is counted when it stops, and freed with its 
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var session: TestSession = .{};
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     try session.start(testHostContext(&environ), application.library.Library(Leaky).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
     session.stop(std.testing.allocator);
     // The testing allocator fails the test if the two allocations outlive the play.
@@ -544,7 +544,7 @@ test "a rebuilt game of the same layout plays on from where it was, reloaded onc
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var session: TestSession = .{};
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     try session.start(testHostContext(&environ), application.library.Library(SwapBefore).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
     _ = try session.tick(step_time);
@@ -564,7 +564,7 @@ test "a rebuilt game whose state or declaration changed is refused, and plays on
     var environ: std.process.Environ.Map = .init(std.testing.allocator);
     defer environ.deinit();
     var session: TestSession = .{};
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     try session.start(testHostContext(&environ), application.library.Library(SwapBefore).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
     _ = try session.tick(step_time);

@@ -1,7 +1,8 @@
 //! An animator playing: a `SpriteAnimation`'s states found in an atlas, the state it is in, its
 //! parameters' values and its clock. Live state, kept with the sprite it animates (`AnimatorSet`):
-//! `set` is how an app says what is going on, `advance` takes the first transition that applies and
-//! moves the clock on, and `findFrame` is the frame to draw.
+//! `set` is how an app says what is going on — a struct of its own, a field per parameter —
+//! `advance` takes the first transition that applies and moves the clock on, and `findFrame` is the
+//! frame to draw.
 
 const std = @import("std");
 const core = @import("core");
@@ -13,8 +14,6 @@ const Atlas = core.Assets.Atlas;
 const log = std.log.scoped(.engine);
 
 const Animator = @This();
-
-pub const Value = SpriteAnimation.Value;
 
 /// A state found in the atlas: its animation's index there, or `null` for a name the atlas lacks.
 const State = struct {
@@ -94,14 +93,34 @@ fn findParameter(self: *const Animator, name: []const u8) ?u8 {
     return null;
 }
 
-/// The parameter `name` set to `value`, tested by the next `advance`.
-/// `error.UnknownAnimationParameter` for a name the animator has no parameter of;
-/// `error.AnimationParameterKind` for a float given to a bool parameter, or the reverse.
-pub fn set(self: *Animator, name: []const u8, value: Value) !void {
-    const index = self.findParameter(name) orelse return error.UnknownAnimationParameter;
-    const parameter = &self.parameters.slice()[index];
-    if (std.meta.activeTag(parameter.value) != std.meta.activeTag(value)) return error.AnimationParameterKind;
-    parameter.value = value;
+/// Each field of `parameters`, a struct of the app's — `.{ .grounded = on_floor, .speed = speed }` —
+/// set as the parameter of its name, tested by the next `advance`: a `bool` field a bool parameter, a
+/// float one (`f32`, or a literal) a float parameter. It may name some of the parameters only; the
+/// rest keep their values. Every field is checked before any is set, so a refused set changes
+/// nothing: `error.UnknownAnimationParameter` for a field the animator has no parameter of,
+/// `error.AnimationParameterKind` for a float field naming a bool parameter, or the reverse.
+pub fn set(self: *Animator, parameters: anytype) !void {
+    const Parameters = @TypeOf(parameters);
+    if (@typeInfo(Parameters) != .@"struct") @compileError("an animator's parameters are set from a struct, a field per parameter; got " ++ @typeName(Parameters));
+    const names = @typeInfo(Parameters).@"struct".field_names;
+    var indices: [names.len]u8 = undefined;
+    inline for (names, &indices) |name, *index| {
+        const value = toValue(name, @field(parameters, name));
+        index.* = self.findParameter(name) orelse return error.UnknownAnimationParameter;
+        if (std.meta.activeTag(self.parameters.constSlice()[index.*].value) != std.meta.activeTag(value)) return error.AnimationParameterKind;
+    }
+    inline for (names, indices) |name, index| {
+        self.parameters.slice()[index].value = toValue(name, @field(parameters, name));
+    }
+}
+
+/// A field of the parameters `set` is handed, as the value of its kind.
+fn toValue(comptime name: []const u8, value: anytype) SpriteAnimation.Value {
+    return switch (@TypeOf(value)) {
+        bool => .{ .bool = value },
+        f32, comptime_float, comptime_int => .{ .float = value },
+        else => @compileError("animator parameter '" ++ name ++ "' is a " ++ @typeName(@TypeOf(value)) ++ "; a parameter is a bool or an f32"),
+    };
 }
 
 /// One step of `dt` seconds: the first transition from this state or any, to another, whose
@@ -195,15 +214,14 @@ test "an animator starts in its first state and follows the first transition tha
     var animator = try Animator.init(atlas, testing.character());
     try std.testing.expectEqual(@as(u32, 0), animator.findFrame(atlas).?.index);
 
-    try animator.set("speed", .{ .float = 2 });
+    try animator.set(.{ .speed = 2 });
     animator.advance(atlas, 0.05);
     // idle → run, its clock restarted and then moved on.
     try std.testing.expectEqual(@as(u8, 1), animator.state);
     try std.testing.expectEqual(@as(f32, 0.05), animator.playback.elapsed);
 
     // Unset grounded: "to jump from any state" is first in the list, so it beats run → idle too.
-    try animator.set("speed", .{ .float = 0 });
-    try animator.set("grounded", .{ .bool = false });
+    try animator.set(.{ .speed = 0, .grounded = false });
     animator.advance(atlas, 0.01);
     try std.testing.expectEqual(@as(u8, 2), animator.state);
     // A transition to the state it is in is never taken: jump stays jump, its clock running on.
@@ -215,9 +233,9 @@ test "an animator starts in its first state and follows the first transition tha
 test "a transition after finishing waits for a once-only animation's end" {
     const atlas = testing.atlas();
     var animator = try Animator.init(atlas, testing.character());
-    try animator.set("grounded", .{ .bool = false });
+    try animator.set(.{ .grounded = false });
     animator.advance(atlas, 0.01);
-    try animator.set("grounded", .{ .bool = true });
+    try animator.set(.{ .grounded = true });
     animator.advance(atlas, 0.01);
     try std.testing.expectEqual(@as(u8, 3), animator.state);
     // `land` plays once, 0.1 s: not finished at 0.06 s, so land → idle waits.
@@ -229,11 +247,23 @@ test "a transition after finishing waits for a once-only animation's end" {
     try std.testing.expectEqual(@as(u8, 0), animator.state);
 }
 
-test "a parameter is set by name and kind, and a wrong one refused" {
+test "parameters are set by their fields' names and kinds, and a wrong one refused" {
     var animator = try Animator.init(testing.atlas(), testing.character());
-    try std.testing.expectError(error.UnknownAnimationParameter, animator.set("health", .{ .float = 1 }));
-    try std.testing.expectError(error.AnimationParameterKind, animator.set("grounded", .{ .float = 1 }));
-    try std.testing.expectError(error.AnimationParameterKind, animator.set("speed", .{ .bool = true }));
+    try std.testing.expectError(error.UnknownAnimationParameter, animator.set(.{ .health = 1 }));
+    try std.testing.expectError(error.AnimationParameterKind, animator.set(.{ .grounded = 1 }));
+    try std.testing.expectError(error.AnimationParameterKind, animator.set(.{ .speed = true }));
+    try std.testing.expectEqual(SpriteAnimation.Value{ .bool = true }, animator.parameters.constSlice()[0].value);
+    // A runtime f32 is a float, as a literal is.
+    const speed: f32 = 3;
+    try animator.set(.{ .speed = speed });
+    try std.testing.expectEqual(SpriteAnimation.Value{ .float = 3 }, animator.parameters.constSlice()[1].value);
+}
+
+test "a set with one wrong field sets none of them" {
+    var animator = try Animator.init(testing.atlas(), testing.character());
+    // `grounded` is good and comes first; `health` is no parameter, so `grounded` must stay true.
+    try std.testing.expectError(error.UnknownAnimationParameter, animator.set(.{ .grounded = false, .health = 1 }));
+    try std.testing.expectError(error.AnimationParameterKind, animator.set(.{ .grounded = false, .speed = true }));
     try std.testing.expectEqual(SpriteAnimation.Value{ .bool = true }, animator.parameters.constSlice()[0].value);
 }
 

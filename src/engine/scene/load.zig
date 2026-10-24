@@ -4,7 +4,7 @@
 const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
-const entities = @import("../entities/entities.zig");
+const storage = @import("storage/storage.zig");
 const scene = @import("scenes.zig");
 
 const SceneData = scene.SceneData;
@@ -20,7 +20,7 @@ const log = std.log.scoped(.engine);
 
 /// The scene asset `handle`, loaded and ready to spawn: its data read, checked and every prefab instance
 /// made whole, its settings applied (`Scene.init`) — its entities not yet in any system, which an app
-/// puts there from `Scene.spawned`, or `scene.Entities` does. `Id` is what the app calls its entities,
+/// puts there from `Scene.spawned`, or `engine.Entities` does. `Id` is what the app calls its entities,
 /// which the physics world's bodies name. Every file is unloaded on every path.
 ///
 /// A scene that cannot be placed fails here rather than in the app: an entity without a tag
@@ -51,7 +51,7 @@ fn loadData(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
     defer assets.unload(.{ .scene = handle });
     const bytes = assets.sceneBytes(handle) orelse return error.AssetNotLoaded;
 
-    var diagnostics: entities.Diagnostics = .{};
+    var diagnostics: storage.Diagnostics = .{};
     var authored = SceneData.parse(allocator, bytes, &diagnostics) catch |err| {
         log.err("scene {f}: {t} {f}", .{ handle, err, diagnostics });
         return err;

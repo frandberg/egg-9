@@ -11,7 +11,7 @@ const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
 const utils = @import("utils");
-const entities = @import("../entities/entities.zig");
+const storage = @import("storage/storage.zig");
 const scene = @import("scenes.zig");
 
 const SceneData = scene.SceneData;
@@ -42,7 +42,7 @@ pub const Prefab = struct {
 };
 
 /// A prefab file, parsed and checked (`checkPrefab`). The caller owns it.
-pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*entities.Diagnostics) !Prefab {
+pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*storage.Diagnostics) !Prefab {
     var file = try SceneData.parse(allocator, bytes, diagnostics);
     errdefer file.deinit();
     const root = try checkPrefab(allocator, &file);
@@ -59,7 +59,7 @@ pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics:
 /// (`checkOverrides`). A prefab is entities, not a scene: it holds no settings
 /// (`error.PrefabWithSettings`). `allocator` is for the check alone.
 pub fn checkPrefab(allocator: std.mem.Allocator, file: *const SceneData) !EntityUuid {
-    if (!entities.eql(scene.Settings, file.settings, .{})) return error.PrefabWithSettings;
+    if (!storage.eql(scene.Settings, file.settings, .{})) return error.PrefabWithSettings;
     try OverrideEntry.checkOverrides(file);
     const root = try findPrefabRoot(file);
     const top = file.entity(root).?;

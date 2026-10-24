@@ -10,7 +10,7 @@
 const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
-const entities = @import("../entities/entities.zig");
+const storage = @import("storage/storage.zig");
 const scene = @import("scenes.zig");
 
 const Prefab = @import("prefab.zig").Prefab;
@@ -40,7 +40,7 @@ pub fn deinit(self: *Prefabs) void {
 pub fn get(self: *Prefabs, handle: PrefabHandle) !*const Prefab {
     const slot = try self.loaded.getOrPut(self.allocator, handle);
     if (!slot.found_existing) {
-        var diagnostics: entities.Diagnostics = .{};
+        var diagnostics: storage.Diagnostics = .{};
         slot.value_ptr.* = self.load(handle, &diagnostics);
         if (slot.value_ptr.*) |_| {} else |err| {
             if (err == error.OutOfMemory) {
@@ -74,7 +74,7 @@ fn free(self: *Prefabs, kept: anyerror!*Prefab) void {
 }
 
 /// Load, parse and unload the prefab file: the prefab keeps nothing pointing into it.
-fn load(self: *Prefabs, handle: PrefabHandle, diagnostics: *entities.Diagnostics) !*Prefab {
+fn load(self: *Prefabs, handle: PrefabHandle, diagnostics: *storage.Diagnostics) !*Prefab {
     try self.assets.loadPrefab(handle);
     defer self.assets.unload(.{ .prefab = handle });
     const bytes = self.assets.prefabBytes(handle) orelse return error.AssetNotLoaded;

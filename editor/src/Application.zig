@@ -904,7 +904,7 @@ fn restoreSceneCamera(self: *Application) void {
 /// Start the game on the scene being edited, served as its asset with its unsaved edits
 /// (`PlaySession.start`), and the maps being painted served as painted.
 fn startPlay(self: *Application) void {
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     const game = if (self.game) |*game| game else return self.status.set("no game to play: Build (Ctrl+B) makes it", .{});
     const scene = self.findEditedScene() catch |err| {
         return self.status.set("cannot play: finding {s} in the registry: {t}", .{ std.fs.path.basename(self.document.scene_path), err });

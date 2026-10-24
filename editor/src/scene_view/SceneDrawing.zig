@@ -27,7 +27,7 @@ const engine = @import("egg-9");
 const TileEdits = @import("../document/TileEdits.zig");
 
 const math = engine.math;
-const entities = engine.entities;
+const storage = engine.scene.storage;
 const AssetSet = engine.AssetSet;
 const Renderer2D = engine.renderer2d.Renderer2D;
 const Sprite = engine.renderer2d.sprite.Sprite;
@@ -112,7 +112,7 @@ pub const Refused = struct {
     failure: ?anyerror,
 
     fn isFor(self: Refused, sprite: Sprite, animation: ?SpriteAnimation) bool {
-        return entities.eql(Sprite, self.sprite, sprite) and entities.eql(?SpriteAnimation, self.animation, animation);
+        return storage.eql(Sprite, self.sprite, sprite) and storage.eql(?SpriteAnimation, self.animation, animation);
     }
 };
 
@@ -383,7 +383,7 @@ pub fn resolveTiles(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Ent
     const slot = try self.tiles.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
         const cached = slot.value_ptr;
-        if (cached.revision == revision and entities.eql(Tilemap, cached.component, component) and entities.eql(math.Transform2D, cached.transform, transform)) return cached;
+        if (cached.revision == revision and storage.eql(Tilemap, cached.component, component) and storage.eql(math.Transform2D, cached.transform, transform)) return cached;
         self.allocator.free(cached.quads);
     }
     slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
@@ -410,7 +410,7 @@ pub fn resolveWriting(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: E
     const slot = try self.writing.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
         const cached = slot.value_ptr;
-        if (entities.eql(Text, cached.component, component) and entities.eql(math.Transform2D, cached.transform, transform)) return cached;
+        if (storage.eql(Text, cached.component, component) and storage.eql(math.Transform2D, cached.transform, transform)) return cached;
         self.allocator.free(cached.quads);
     }
     slot.value_ptr.* = .{ .component = component, .transform = transform };
@@ -437,7 +437,7 @@ fn resolveTileBodies(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
     const slot = try self.tile_bodies.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
         const cached = slot.value_ptr;
-        if (cached.revision == revision and entities.eql(TilemapCollider, cached.component, component) and entities.eql(math.Transform2D, cached.transform, transform)) return cached;
+        if (cached.revision == revision and storage.eql(TilemapCollider, cached.component, component) and storage.eql(math.Transform2D, cached.transform, transform)) return cached;
         self.allocator.free(cached.bodies);
     }
     slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };

@@ -62,7 +62,7 @@ At the root:
     hierarchy's world placements, order and broken parents; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
     each frame resolved, an animator's transitions — first match, from any state, after a finish —
-    and its parameters by name and kind; a scene's settings applied, its entities spawned into its
+    and its parameters set together from a struct, by name and kind, a refused set changing nothing; a scene's settings applied, its entities spawned into its
     systems with their ids, a turning body turning what is under it and a bodied grandchild moving
     once, a removal taking descendants; the screen layer — an entity on it by its anchor or an
     ancestor's, what it refuses, a placement in points put in pixels and back; a kinematic body
@@ -201,7 +201,7 @@ automated coverage; those are verified by building and smoke-testing the platfor
 - **A test of a file's own logic sits in that file**, usually because it needs the file's private
   declarations — `computeDrawOrder`, `packQuad`, `tileQuads`. Most unit tests are this kind; the
   exceptions are whole-format round trips that reach nothing private, which get a `*_test.zig` beside
-  the code (`entities/store_test.zig`, `asset_manager/manager_test.zig`).
+  the code (`scene/storage/store_test.zig`, `asset_manager/manager_test.zig`).
 - **A test that sets up real resources and checks behaviour through the public API gets its own
   file, inside the module it tests** — `src/vulkan/tests/`. These reach nothing private, so sitting
   beside the code buys nothing, and each one exercises several files at once.
@@ -320,9 +320,11 @@ piece of work is done and where new work goes. Every rule below protects that.
     beside the facade, as `main.zig` is, not something specific living there. It names the files
     whose tests it collects and defines nothing.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
-  `renderer2d/`, `physics/`, `camera/`, `assets/`, `entities/` (authored entities: their storage and
-  file format, below the systems), `scene/` (what a scene holds: the engine's components, named
-  together above the systems that own them). A system's directory holds its
+  `renderer2d/`, `physics/`, `camera/`, `assets/`, `scene/` (the authored side: what a scene holds —
+  the engine's components, named together above the systems that own them — how authored entities
+  are stored and saved, prefabs and the hierarchy, and the scene loaded, its systems ready),
+  `entities/` (the engine's entity system, opt-in, above the scene: its entities spawned into its
+  systems and kept). A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.
@@ -349,7 +351,7 @@ piece of work is done and where new work goes. Every rule below protects that.
 
 - **A component belongs to the system that consumes it.** The sprite and the tilemap are the
   renderer's (`renderer2d/sprite/`, `renderer2d/tilemap/`); the body description is physics'.
-  `entities/` holds only what every system consumes and is the engine's own — `Tag`; the transform
+  `scene/` holds the one no system consumes and the engine names itself — `Tag`; the transform
   every system places by is the math vocabulary's, a `math.Transform2D`.
 - **A component two systems consume is two components**, one per system, each holding what its system
   needs — as an entity has a `Sprite` for the renderer and a `BodyDesc` for physics, both placed by its
@@ -721,8 +723,8 @@ live`).
   at build time from TrueType into a distance-field page with kerning; a pure layout (lines, alignment,
   a fallback glyph); each glyph a distance-field quad through the sprite pass, sharp at any size; a
   `Text` component the editor draws, picks and edits.
-- **Entities and scenes** (`src/engine/CLAUDE.md`, `entities/`, `scene/`): authored entities as
-  components in a uuid-keyed `entities.Store`, saved as JSON by reflection; a scene holds the engine's
+- **Entities and scenes** (`src/engine/CLAUDE.md`, `scene/`, `entities/`): authored entities as
+  components in a uuid-keyed `scene.storage.Store`, saved as JSON by reflection; a scene holds the engine's
   components only, and settings it has exactly one of — its environment, clear colour, backdrops,
   gravity and starting camera, a camera being an entity. Every entity has a tag, which names it for code and in the editor, and a transform;
   prefabs are trees of entities, nested in each other, an instance's entities made under it at
@@ -731,8 +733,9 @@ live`).
   is what components are placed by. Live entities are the app's, in a layout of its own: a running
   `scene.Scene(Id)` holds the systems they draw and collide in, each keeping its data behind a handle
   (the physics world, and the renderer's sprite, animator, light, text, shape and tilemap stores), and
-  spawning a scene hands the app each entity's handles — or `scene.Entities`, opt-in, keeps them for
-  it. Sprites animate by an animator (states, transitions on parameters the app sets); an entity with
+  spawning a scene hands the app each entity's handles — or `engine.Entities`, opt-in, owns the scene
+  and keeps them for it, stepping it with what the physics moved carried. Sprites animate by an
+  animator (states, transitions on parameters the app sets from a struct of its own); an entity with
   a screen anchor is on the screen layer, a HUD in the scene.
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.

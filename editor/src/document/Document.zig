@@ -260,7 +260,7 @@ pub fn makePrefabFile(self: *Document, uuid: EntityUuid) !struct { file: SceneDa
             entity.tag = null;
             entity.parent = null;
             entity.transform = null;
-            if (taken.len == 1 and engine.entities.eql(Entity, entity, .{})) return error.EmptyPrefab;
+            if (taken.len == 1 and engine.scene.storage.eql(Entity, entity, .{})) return error.EmptyPrefab;
         }
         try fragment.put(each, entity);
     }
@@ -413,7 +413,7 @@ pub fn duplicateSelection(self: *Document) !void {
 /// copied alone lands beside its original under the same parent. One the scene does not hold — the
 /// fragment came from another scene — is dropped, and the copy is a root (`parenting.settleCopies`).
 fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) !void {
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     const copies = clipboard.paste(&self.scene, self.prng.random(), text, &diagnostics) catch |err| {
         self.status.set("cannot paste: {t} {f}", .{ err, diagnostics });
         return;
@@ -511,7 +511,7 @@ pub fn save(self: *Document) !void {
     placed.deinit();
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     self.scene.save(&out.writer, &diagnostics) catch |err| {
         self.status.set("save failed: {t} {f}", .{ err, diagnostics });
         return;
@@ -672,7 +672,7 @@ fn isSamePath(a: []const PrefabEntityUuid, b: []const PrefabEntityUuid) bool {
 fn writePrefab(self: *Document, path: []const u8, file: *const SceneData) !bool {
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     file.save(&out.writer, &diagnostics) catch |err| {
         self.status.set("cannot write {s}: {t} {f}", .{ std.fs.path.basename(path), err, diagnostics });
         return false;
@@ -816,7 +816,7 @@ pub fn endStroke(self: *Document) !void {
 fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !SceneData {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
     defer allocator.free(bytes);
-    var diagnostics: engine.entities.Diagnostics = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
     return SceneData.parse(allocator, bytes, &diagnostics) catch |err| {
         log.warn("{s}: {t} {f}", .{ path, err, diagnostics });
         return err;

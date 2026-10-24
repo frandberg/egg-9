@@ -22,7 +22,7 @@ pub fn writeFragment(allocator: std.mem.Allocator, scene: *const SceneData, uuid
 
 /// Add the entities a fragment holds to `scene` under fresh uuids, and return those uuids. Caller owns
 /// the slice; `scene`'s allocator.
-pub fn paste(scene: *SceneData, random: std.Random, text: []const u8, diagnostics: ?*engine.entities.Diagnostics) ![]EntityUuid {
+pub fn paste(scene: *SceneData, random: std.Random, text: []const u8, diagnostics: ?*engine.scene.storage.Diagnostics) ![]EntityUuid {
     var pasted = try SceneData.parse(scene.allocator, text, diagnostics);
     defer pasted.deinit();
     return scene.insertCopies(random, &pasted);
@@ -50,7 +50,7 @@ test "copied entities paste back as copies: the same values under fresh uuids" {
     try std.testing.expectEqual(@as(usize, 5), scene.count());
     for (copies, [_]u8{ 1, 2 }) |copy, original| {
         try std.testing.expect(!copy.eql(testUuid(original)));
-        try std.testing.expect(engine.entities.eql(SceneData.Entity, scene.entity(testUuid(original)).?, scene.entity(copy).?));
+        try std.testing.expect(engine.scene.storage.eql(SceneData.Entity, scene.entity(testUuid(original)).?, scene.entity(copy).?));
     }
 }
 

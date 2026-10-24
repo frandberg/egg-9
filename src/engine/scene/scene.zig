@@ -7,7 +7,7 @@
 //! puts what it wants of it in the systems — `sprites.add`, `lights.add`, `world.addFromDesc`, … — and
 //! keeps the handles with its own entity, in whatever layout it likes. `Id` is what the app calls an
 //! entity: the physics world's bodies name it, so a contact says which entities touched.
-//! `scene.Entities` is an entity system that does all of this, opt-in.
+//! `engine.Entities` is an entity system that does all of this, opt-in, and owns the scene it spawns.
 //!
 //! A frame: the app's own logic, `update` (physics stepped, animators moved on), what physics moved
 //! carried to what the app's entities draw, what the app draws itself, then `render`.
@@ -31,7 +31,6 @@ const screen = @import("../renderer2d/screen/screen.zig");
 const background = @import("../renderer2d/background.zig");
 const physics = @import("../physics/physics.zig");
 const cameras = @import("../camera/camera.zig");
-const entities = @import("../entities/entities.zig");
 
 const EntityUuid = asset.EntityUuid;
 const SceneData = scenes.SceneData;

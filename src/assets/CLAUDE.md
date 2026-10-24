@@ -68,12 +68,12 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 ## Scenes and prefabs
 
 - **A scene is an asset copied as authored, and its metadata is empty.** Its components belong to
-  the engine (`engine.entities` reads and writes the file, `engine.scene` names the components); the
+  the engine (`engine.scene.storage` reads and writes the file, `engine.scene` names the components); the
   asset pipeline registers, copies and names the file, and an app reads it as bytes through
   `Assets.loadScene`/`sceneBytes`.
   - **The envelope and the entities' tags are here (`format/scene.zig`); the components are not.**
     `format_name` and `format_version` live here, so the one definition is one the build can see too,
-    and `checkEnvelope` is the one check of them — the build's reader and `engine.entities`' load both
+    and `checkEnvelope` is the one check of them — the build's reader and `engine.scene.storage`' load both
     call it, and agree on a version kept as text. It is the scene's naming of `format/envelope.zig`,
     the one check of the `"format"`/`"version"` envelope every format of ours opens with — a scene, a
     tilemap, a baked font — each naming its failures its own way (`NotATilemapFile`, …). `readEntityTags` reads the envelope and each

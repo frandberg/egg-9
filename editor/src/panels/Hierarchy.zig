@@ -28,7 +28,7 @@ collapsed: std.AutoHashMapUnmanaged(EntityUuid, void) = .empty,
 filter: [64:0]u8 = @splat(0),
 /// The entity being retagged in place, and what has been typed.
 renaming: ?EntityUuid = null,
-rename_text: [engine.entities.Tag.capacity:0]u8 = @splat(0),
+rename_text: [engine.scene.Tag.capacity:0]u8 = @splat(0),
 /// The text field is new this frame and takes the keyboard.
 rename_focus: bool = false,
 /// The primary selection the panel last showed: a different one was picked elsewhere, and is revealed.

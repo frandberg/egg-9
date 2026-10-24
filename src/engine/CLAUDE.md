@@ -14,11 +14,13 @@ section below): `sprite/`, the `Sprite` component, `SpriteRef`, turning one into
 `Tilemap` component and the quads a map makes; `text/`, the `Text` component, laying a string out
 and its distance-field quads; `shape/`, the `Shape` component and the quads a rectangle or a circle
 makes; `light/`, the `Light` and `Environment` components; and `screen/`, the screen layer's space
-and the `ScreenAnchor` component that puts an entity there; `entities/`, authored entities — components — stored and
-saved in the scene file format, generic over the set; `physics/`, 2D physics, with its components —
-`BodyDesc`, and under `tilemap/` the `TilemapCollider` and the merged bodies a map's solid cells make;
-`scene/`, what a scene holds — the engine's components and no others — above the systems whose
-components it names, and the scene an app loads and runs. What runs an app — a game among them — is not the
+and the `ScreenAnchor` component that puts an entity there; `physics/`, 2D physics, with its
+components — `BodyDesc`, and under `tilemap/` the `TilemapCollider` and the merged bodies a map's
+solid cells make; `scene/`, the authored side — what a scene holds, the engine's components and no
+others, above the systems whose components it names, and under `storage/` how authored entities are
+stored and saved in the scene file format, generic over the set — and the scene an app loads, its
+data deserialized and its systems ready; `entities/`, `Entities`, the engine's entity system, opt-in,
+above the scene: a scene's entities spawned into its systems and kept. What runs an app — a game among them — is not the
 engine's (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary, and
 `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
@@ -626,7 +628,7 @@ game logic, and each of these is code that would otherwise be plumbing there
 (`examples/platformer/CLAUDE.md`). The rule that admits one: **it is the same code in every app, and
 getting it wrong fails silently.** The rule that keeps one out: it decides something only the app
 can — which is why the engine gives an entity no meaning. The common authored → live loop is the
-engine's, opt-in (`scene.Scene`, `scene.Entities`): what an entity draws and how it collides is the
+engine's, opt-in (`scene.Scene`, `engine.Entities`): what an entity draws and how it collides is the
 same in every app, and an app writing it by hand missed a light or a body on an entity without a
 sprite. What an entity *means* — roles, rules, input — stays the app's, in its own entities.
 
@@ -691,6 +693,12 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   live `Animator` takes the first transition that applies each step, and an `AnimatorSet` keeps them
   and shows each one's frame on its sprite. The app sets parameters (`AnimatorSet.set`) and never
   chooses a clip: which animation means "running" is the level's data, edited in the inspector.
+  - **Parameters are set from a struct of the app's**, a field per parameter —
+    `set(handle, .{ .grounded = on_floor, .speed = speed })` — its name the parameter's and its type
+    the kind, `bool` or a float. Not a name and a tagged value per call: the kind said twice, and a
+    string where a field name reads as the parameter. Every field is checked before any is written,
+    so a refused set changes nothing; a name the animator lacks is an error at the call, since which
+    parameters an animator has is the level's data.
   - **One component, not a clip beside an animator.** A clip is an animator of one state (the coin's),
     so there is one answer to "what does this sprite play", and no entity holding both to wonder
     which wins.
@@ -1067,28 +1075,28 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 - **Helpers by the rule above**: every tiled game writes these, and getting them wrong fails quietly.
   What the tilemap *means* — that the ground kills nothing and stops everything — is still the app's.
 
-## entities/
+## Authored storage: `scene/storage/`
 
 **An authored entity is a uuid plus components, at most one of each type.**
-`entities.Store(Components, Settings)` holds them for a component set given as a struct type — field name for the key on disk and in every
+`storage.Store(Components, Settings)` holds them for a component set given as a struct type — field name for the key on disk and in every
 call (`get(id, .transform)`), field type for the component. **The set a scene asset holds is the
-engine's, `scene.Components`** (`scene/`, below); `entities/` is the storage and the format, generic
-so its rules are tested on sets of their own (`store_test.zig`), and below the systems, none of which
-imports it — `scene/` names the systems' components. "Entities" here are
-always **authored** ones; there are two kinds, and `engine.entities` knows only the first:
+engine's, `scene.Components`** (`scene/`, below); `scene/storage/` is the storage and the format,
+generic so its rules are tested on sets of their own (`store_test.zig`), and below the systems, none
+of which imports it — `scene/` names the systems' components. "Entities" here are always
+**authored** ones; there are two kinds, and `engine.scene.storage` knows only the first:
 
 - **Authored** — the components: plain data, what a level file holds and what an editor edits.
 - **Live** — whatever the app works with: a fat struct, pointers, handles into systems, caches, its
   own layout, and what each entity *means* to it. The engine never sees it. Live entities are the
-  app's (`SlotMap`, below).
+  app's, or the opt-in entity system's (`entities/`, below).
 
 - **Components, because an editor has to know what things *are*.** Gizmos, colour pickers and tile
   brushes each need to recognise a *kind* of data — a transform to put a gizmo on, a colour to pick,
   a tilemap to paint — and a component type is that kind, where a fat struct offers only field names
   to guess from. The editor knows each by type, and since the set is the engine's, by name too.
   - **It is not a runtime ECS**, deliberately: no systems, no archetypes, no iteration order anyone
-    depends on beyond uuid order. The platformer example builds a fat live struct from it; an app
-    wanting an ECS at run time builds that from the components the same way.
+    depends on beyond uuid order. `engine.Entities` builds its live entities from it; an app wanting
+    an ECS at run time builds that from the components the same way.
   - **One of each type per entity.** Two sprites on one entity raise "which one does the gizmo move",
     and the answer is two entities. The case that looks like it needs many — a ground of hundreds of
     tiles — is one entity with a `Tilemap` and a `TilemapCollider` (below).
@@ -1126,22 +1134,22 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   anything outside it alone: a copied door still opens the switch it was wired to unless the switch
   was copied with it. All or nothing. The remap is `values.remapEntityUuids`, a walk over the same
   type vocabulary as the serializer.
-- **`entities.makeDefault` is a walk over authored values, beside `eql`**: a starting value for a
+- **`storage.makeDefault` is a walk over authored values, beside `eql`**: a starting value for a
   component added at run time or a union variant switched to (each field's own default, the first
   variant — `std.mem.zeroes` refuses a tagged union).
 - **Editor-only walks stay in the editor**, by the shared-library rule (root `CLAUDE.md`): handing play
   only a scene that can be saved, and carrying one edit across a multi-selection leaf by leaf, are
   editor behaviour, however much they look like "a walk over authored values".
-- **`entities.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
+- **`storage.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
   `BoundedString`'s unused tail is `undefined`, so two names reading the same text could compare
   unequal — a change check, an editor's undo among them, would see an edit where there was none.
   `eql` compares live contents only and walks into containers, since `BoundedArray.eql` compares its
   items byte-wise too.
 - **The engine's standard components each belong to the system that consumes them** (root
-  `CLAUDE.md`, Structure) — `entities/` holds only what every system consumes. They are: the
+  `CLAUDE.md`, Structure); `scene/` holds the one no system consumes, the tag. They are: the
   `transform`, a `math.Transform2D` (`position` with `z` as depth, `rotation`, and `scale` per axis —
   applied to what the entity draws and collides with, negative to flip; a file without it loads at
-  `{1, 1}`), `entities.Tag` (what code finds the entity by — see `scene/`), `renderer2d.sprite.Sprite` (a
+  `{1, 1}`), `scene.Tag` (what code finds the entity by — see `scene/`), `renderer2d.sprite.Sprite` (a
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
   `pixels_per_unit`, the entity's `scale` on top of it), `renderer2d.sprite.SpriteAnimation`,
   `physics.BodyDesc` (physics' section), a tilemap's two — `renderer2d.tilemap.Tilemap` and
@@ -1201,10 +1209,10 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
   types the serializer compares against: a list would let every unlisted handle through and have the
   serializer importing whatever defines them.
 - **Building the live world is the app's, and the engine spawns nothing behind its back.** The common
-  case is `scene.Scene` and `scene.Entities` (`scene/`, below), which an app opts into: the scene's
-  systems hold what its entities draw and collide as, and the app spawns into them. The one subtle
-  part — reserve a live slot for every entity before building any, so a reference may point at an
-  entity later in the file — is what `Entities.spawn` does. The `src/runtime/` module plays no part
+  case is `scene.Scene` and `engine.Entities` (`scene/` and `entities/`, below), which an app opts
+  into: the scene's systems hold what its entities draw and collide as, and the app spawns into them.
+  The one subtle part — reserve a live slot for every entity before building any, so a reference may
+  point at an entity later in the file — is what `Entities.init` does. The `src/runtime/` module plays no part
   either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the app while building its
   live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
@@ -1255,9 +1263,11 @@ always **authored** ones; there are two kinds, and `engine.entities` knows only 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `parent`,
 `prefab`, `override_entry`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`,
 `text`, `shape`, `light`, `camera`, `screen_anchor`), **and its settings** (`scene/Settings.zig`), and
-`scene.SceneData` is `entities.Store` of exactly those: a scene's data, what its file holds. What an
-app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` it queries;
-`entities` is the storage under both.
+`scene.SceneData` is `storage.Store` of exactly those: a scene's data, what its file holds. What an
+app runs is a `scene.Scene(Id)` (below), loaded with `scene.load` — the data deserialized, prefabs
+made whole and each entity placed, its settings applied, its systems empty until something spawns
+into them — whose `data` it queries; `storage` is the storage under both. **`scene/` is the authored
+side**: what spawns a scene's entities and keeps them is the app's, or `entities/`'s.
 
 - **`Scene` and `SceneData`, two words for two things.** To a game a scene is what runs — loaded,
   updated, rendered — so the running one takes the word, and the file's entities and settings are its
@@ -1284,19 +1294,19 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
   what it means: a coin is a transform, a sprite and a body, and what touching it does is game code —
   like an ECS, where the engine's data is general and the logic is the app's.
 - **The set names every system's components, so it sits above them**, a directory of its own — not
-  in `entities/`, below the systems, nor at the root, which re-exports and does
+  in `storage/`, generic over any set and below the systems, nor at the root, which re-exports and does
   not define. Each component still lives with the system that consumes it.
 - **An entity's tag is what the app finds it by**, as it finds assets, and what an editor lists it
-  by: unique within its scene, never empty, and on every entity of a scene (`entities.Tag`). The build
+  by: unique within its scene, never empty, and on every entity of a scene (`scene.Tag`). The build
   generates `asset_names.<scene>_entities.<tag>`, each an `asset.EntityUuid`
   (`src/tools/asset_registry/CLAUDE.md`), so retagging an entity breaks the build of the code that
   named it rather than losing it at run time.
   - **`findTagConflicts` applies the rule to a scene in memory** — what a tool checks before writing a
     scene the build would refuse — through `asset.scene.findTagConflicts`, the one statement of it,
     which the build applies to the file; **`findTagOwner`** is whose a tag is, for a tool about to give
-    it to another entity. An empty tag is refused where text becomes a tag and back: `entities.Store`
+    it to another entity. An empty tag is refused where text becomes a tag and back: `storage.Store`
     reads and writes the tag key (`asset.scene.tag_component`) and fails with `error.EmptyTag` there.
-    A compile-time check in `scene/tags.zig` pins that key to the `entities.Tag` component, so the
+    A compile-time check in `scene/tags.zig` pins that key to the `Tag` component, so the
     build reads tags under the right key.
   - **Every entity has one, and the tag is its name.** Not a separate display name beside it: that is
     two names for one entity, one of which code cannot find it by. A scene with an untagged entity
@@ -1421,18 +1431,6 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
       size and content scale the screen layer is placed by.
     - **Not policy**: how the camera moves (`camera.Follow` on `scene.camera`, within
       `scene.bounds`), what a contact means, what input does — the app's.
-  - **`scene.Entities(Data)` is the engine's entity system, opt-in, and all of it is there**: an app's
-    entities in a `SlotMap(.entity, …)`, each its tag, transform, local transform and parent (an `Id`),
-    its `Instance` — a handle into each system it is in — and the app's `Data` from a hook at spawn, a
-    role by tag or prefab. Making an entity's instances from what it is authored with, placing them
-    and removing them are its own. Every id is
-    reserved before any is filled, so a parent later in uuid order is an id. Runtime ids are
-    generational handles, not uuids: an index and a check, and a removed entity's id misses; the uuid
-    is the authored identity, used at load to find the generated names (`findByUuid`). `place` moves
-    an entity and what is under it (each child's local transform composed on its parent's), `syncBodies` places every entity whose non-static body moved or turned, and
-    `remove` takes descendants, `false` for one already gone. A tilemap collider's bodies stay where
-    they were made: `place` moves a map's tiles, not its merged rectangles. An app outgrowing it
-    walks `spawned` and adds to the stores itself.
   - **What is on the screen layer** — an entity with a `ScreenAnchor`, and what is under it
     (`findSpace`) — is placed in points from an output's corner and drawn by the stores on the screen
     layer. It may have a sprite, text and shape; a body, light, tilemap or camera there, or an anchor
@@ -1453,6 +1451,38 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
     overriding, every file unloaded after; and a nested prefab's entities under its instance, a
     prefab's override and the scene's applied.
 
+## entities/
+
+**`engine.Entities(Data)` is the engine's entity system, opt-in, and all of it is there.** It loads a
+scene (`load`, or `init` on one the app built), spawns every entity into the scene's systems and owns
+the scene from then on (`entities.scene`). An entity is its tag, transform, local transform and parent
+(an `Id`), its `Instance` — a handle into each system it is in — and the app's `Data` from a hook at
+spawn, a role by tag or prefab, in a `SlotMap(.entity, …)`. Making an entity's instances from what it
+is authored with, placing them and removing them are its own; the scene knows no shape of an entity.
+
+- **Above the scene, not in it.** `scene/` is the authored side and what loading gives back; an app
+  with a layout of its own uses `Scene(Id)` and `spawned` and never this. Kept in `scene/`, it would
+  read as one system with the authored data, and the own-layout path as a lesser one.
+- **It owns its scene, so the app holds one thing.** Every operation that touches several systems
+  takes no scene argument, and the order they must run in is its own: `update` steps the scene
+  (physics, then the animators) and then places every entity whose body moved or turned where the
+  body is, with what is under it — so a step without the carry, or the carry before the step, cannot
+  be written. A body the app moved itself is carried on the next `update`.
+- **What one system does stays on that system's store**, reached through `entities.scene`: rendering
+  (`scene.render`), the debug view, the camera, an animator's parameters, a text's string, physics
+  queries. Not a facade forwarding every store's API, because that is the fat entity struct again —
+  every system's operations on one type — and each forward one more spelling of a store's call.
+- **Every id is reserved before any is filled**, so a parent later in uuid order is an id. Runtime
+  ids are generational handles, not uuids: an index and a check, and a removed entity's id misses; the
+  uuid is the authored identity, used at load to find the generated names (`findByUuid`).
+- **`place` moves an entity and what is under it** (each child's local transform composed on its
+  parent's), and `remove` takes descendants, `false` for one already gone. A tilemap collider's
+  bodies stay where they were made: `place` moves a map's tiles, not its merged rectangles.
+- **An app outgrowing it** walks `Scene.spawned` and adds to the stores itself.
+- Tested headless on a scene that loads nothing: parents as ids — one later in uuid order — data from
+  the hook, bodies naming their ids, a turning body turning a child light about it and a bodied
+  grandchild moving once through `update` alone, removal with descendants.
+
 ## Live entities: `SlotMap`
 
 - **An app's live entities go in a `SlotMap(.entity, Live)` if it likes** — `utils`' generational
@@ -1471,6 +1501,6 @@ app runs is a `scene.Scene(Id)` (below), loaded with `scene.load`, whose `data` 
   back.
 - **It knows nothing about uuids or scene files.** With authored data in its own `SceneData`, an app that
   builds its world from one keeps its own uuid → handle map for exactly as long as it needs it —
-  usually the length of the load. `scene.Entities` is that, ready-made.
+  usually the length of the load. `engine.Entities` is that, ready-made.
 - `create(undefined)` is legitimate, and is how the live-world recipe reserves a slot before filling
   it. `clear` keeps capacity and stales every handle, which is what unloading a level wants.

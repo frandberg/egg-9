@@ -302,7 +302,7 @@ stopped: what that means is the host's to decide.
 - **A save refuses a scene the build or a game's load would**: tags two entities share (each named in
   the log with every entity using it, `engine.scene.findTagConflicts`), an untagged entity, one without
   a transform, and a parent naming nothing or a cycle. An empty tag fails the save itself
-  (`error.EmptyTag`, `engine.entities`).
+  (`error.EmptyTag`, `engine.scene.storage`).
 - **An unchanged save is byte-identical to the file**: the scene writer is deterministic and the
   committed scenes are in its output form, so changing one tint and saving diffs exactly that line.
 - **The scene is the single source of truth, redrawn every frame.** The inspector writes straight into
@@ -330,7 +330,7 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
 - **A session is a gesture**: opened as the frame's UI starts, committed once no widget is held
   (`ig.isAnyItemActive`) and no gizmo handle is (`imgui.gizmo.isUsing`), so dragging a value for two
   seconds is one step back. A session that changed nothing records nothing — compared by
-  `engine.entities.eql`, since an unchanged name with a different undefined tail is no change. Its
+  `engine.scene.storage.eql`, since an unchanged name with a different undefined tail is no change. Its
   test pokes the tail by hand: Debug fills `undefined` with one pattern, so two equal names would
   otherwise agree byte for byte anyway.
 - **Undo restores under the same uuid**: a value becomes `replace`, a missing entity `put`, `null`
@@ -714,7 +714,7 @@ middle button still pans. Painting is inside the map: it does not grow.
   the integration's panels for the transform (`math.Transform2D`: X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection
   for the rest, so a new component or field is editable with no editor change. Closing a header removes
   the component; "Add component", with a filter, lists the absent ones and fills a new one with
-  `engine.entities.makeDefault`, each asset it names but leaves unset — the zero handle — taking the
+  `engine.scene.storage.makeDefault`, each asset it names but leaves unset — the zero handle — taking the
   registry's first of that kind (`fillUnsetAssets`): a text gets a font it can be drawn in, rather
   than one that names nothing. A picker shows the zero handle as "none", and a handle the registry
   lacks as its uuid. A picker of one handle — a font, a prefab — is the field's own row, not a group

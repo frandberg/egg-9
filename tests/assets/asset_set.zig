@@ -31,7 +31,7 @@ test "what the manager hands back is what Store.parse reads, and the store outli
 
     try manager.loadScene(demo);
     const Authored = struct { health: struct { hp: u8 } };
-    var level = try engine.entities.Store(Authored, void).parse(testing.allocator, manager.sceneBytes(demo).?, null);
+    var level = try engine.scene.storage.Store(Authored, void).parse(testing.allocator, manager.sceneBytes(demo).?, null);
     defer level.deinit();
     manager.unload(.{ .scene = demo });
 
@@ -51,8 +51,9 @@ test "a scene loads with each prefab instance made whole, its own components kep
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var scene = try engine.scene.load(engine.scene.Entities(void).Id, testing.allocator, manager.assets(), fixtures.placed);
-    defer scene.deinit();
+    var spawned: engine.Entities(void) = try .load(testing.allocator, manager.assets(), fixtures.placed, {}, null);
+    defer spawned.deinit();
+    const scene = &spawned.scene;
     const level = &scene.data;
 
     const first = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000011");
@@ -68,8 +69,6 @@ test "a scene loads with each prefab instance made whole, its own components kep
     // Both still say what they are instances of.
     try testing.expect(plain.prefab.?.eql(fixtures.coin));
     // Spawned as authored: each casts its own light, and the map's cells collide once per instance.
-    var spawned: engine.scene.Entities(void) = try .spawn(testing.allocator, &scene, {}, null);
-    defer spawned.deinit();
     const second_light = spawned.get(spawned.findByUuid(second).?).?.instance.light.?;
     try testing.expectEqual(@as(f32, 5), scene.lights.get(second_light).?.light.intensity);
     try testing.expectEqual(@as(u32, 2), scene.tilemap_colliders.count());

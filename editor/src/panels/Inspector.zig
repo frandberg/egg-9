@@ -223,7 +223,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                         break;
                     };
                     if (document.scene.has(own, component)) continue;
-                    var added = engine.entities.makeDefault(T);
+                    var added = engine.scene.storage.makeDefault(T);
                     fillUnsetAssets(T, &added, registry_index);
                     document.scene.add(own, component, added) catch |err| {
                         document.status.set("cannot add {s}: {t}", .{ name, err });
@@ -276,7 +276,7 @@ fn showHeaderMenu(self: *Inspector, comptime T: type, comptime component: SceneD
     const shared = component != .tag;
     if (ig.menuItemEx("Reset to defaults", null, false, shared)) {
         for (document.selection.uuids()) |uuid| if (findOwnValue(document, uuid, component)) |value| {
-            value.* = engine.entities.makeDefault(T);
+            value.* = engine.scene.storage.makeDefault(T);
         };
     }
     if (ig.menuItemEx("Copy values", null, false, true)) @field(self.copied, name) = findOwnValue(document, primary, component).?.*;
@@ -374,7 +374,7 @@ fn pickCamera(document: *Document) void {
 /// each kept where it is (`Document.reparent`). Shows the primary's.
 fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
     const none = "None (the world)";
-    var preview_buffer: [engine.entities.Tag.capacity:0]u8 = undefined;
+    var preview_buffer: [engine.scene.Tag.capacity:0]u8 = undefined;
     const current = document.scene.get(primary, .parent);
     const preview: [:0]const u8 = if (current) |above|
         (if (document.scene.contains(above.*)) imgui.c_string.terminate(&preview_buffer, document.findLabel(above.*) orelse "(untagged)") else "(an entity the scene lacks)")
@@ -494,7 +494,7 @@ fn findSelectionCoverage(document: *Document, comptime component: SceneData.Comp
 /// `eql`, so an unchanged name with a different undefined tail is no change.
 fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) void {
     if (comptime isLeaf(T)) {
-        if (!engine.entities.eql(T, before.*, after.*)) target.* = after.*;
+        if (!engine.scene.storage.eql(T, before.*, after.*)) target.* = after.*;
         return;
     }
     switch (@typeInfo(T)) {
@@ -503,7 +503,7 @@ fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) 
             copyChanged(@FieldType(T, field_name), &@field(before, field_name), &@field(after, field_name), &@field(target, field_name));
         },
         .@"union" => {
-            if (engine.entities.eql(T, before.*, after.*)) return;
+            if (engine.scene.storage.eql(T, before.*, after.*)) return;
             const tag = std.meta.activeTag(after.*);
             if (std.meta.activeTag(before.*) != tag or std.meta.activeTag(target.*) != tag) {
                 target.* = after.*;
@@ -519,7 +519,7 @@ fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) 
         .optional => |info| {
             if (before.* != null and after.* != null and target.* != null) {
                 copyChanged(info.child, &before.*.?, &after.*.?, &target.*.?);
-            } else if (!engine.entities.eql(T, before.*, after.*)) target.* = after.*;
+            } else if (!engine.scene.storage.eql(T, before.*, after.*)) target.* = after.*;
         },
         .array => |info| for (before, after, target) |*b, *a, *t| copyChanged(info.child, b, a, t),
         else => comptime unreachable,
@@ -587,12 +587,12 @@ test "a component added names the registry's first asset of each kind it leaves 
         \\ {"name": "ground", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "tilemaps/ground.json", "metadata": {"tilemap": {}}}]
     );
     defer registry_index.deinit();
-    var text = engine.entities.makeDefault(engine.renderer2d.text.Text);
+    var text = engine.scene.storage.makeDefault(engine.renderer2d.text.Text);
     fillUnsetAssets(engine.renderer2d.text.Text, &text, &registry_index);
     try std.testing.expect(text.font.eql(.fromInt(0x00000000_0000_4000_8000_0000000000f1)));
     try std.testing.expectEqual(@as(f32, 1), text.size);
     // A sprite's atlas, inside its reference: none listed, so left unset.
-    var sprite = engine.entities.makeDefault(engine.renderer2d.sprite.Sprite);
+    var sprite = engine.scene.storage.makeDefault(engine.renderer2d.sprite.Sprite);
     fillUnsetAssets(engine.renderer2d.sprite.Sprite, &sprite, &registry_index);
     try std.testing.expectEqual(@as(u128, 0), sprite.ref.atlas.value);
     // One already named is kept.

@@ -2,7 +2,7 @@
 //! artifact.
 //!
 //! **What is here is the envelope, and the entities' tags — never their components.** The format's
-//! name and version are here so both sides see one definition: `engine.entities` writes them and
+//! name and version are here so both sides see one definition: `engine.scene.storage` writes them and
 //! checks them through `checkEnvelope`, and the build reads them, with the entities' uuids and tags,
 //! to generate a constant per tagged entity (`readEntityTags`) — and, from a prefab file, per named
 //! prefab entity (`readPrefabEntityNames`). That is all the build reads. What a
@@ -22,7 +22,7 @@ pub const format_name = "egg9.scene";
 pub const format_version = 2;
 
 /// The component an entity's tag is stored under, which the build makes a constant of. `engine.scene`
-/// checks at compile time that its `Tag` component has this key, and `engine.entities` refuses an
+/// checks at compile time that its `Tag` component has this key, and `engine.scene.storage` refuses an
 /// empty one under it, where text becomes a tag.
 pub const tag_component = "tag";
 
@@ -40,7 +40,7 @@ pub const EnvelopeError = error{ NotASceneFile, UnsupportedSceneVersion, SceneMa
 
 /// The entities of the scene file `root`, once its envelope is checked: an object naming this format,
 /// a version that is this format's, and an `entities` array. The one statement of the envelope, which
-/// the build (`readEntityTags`) and `engine.entities` both read through.
+/// the build (`readEntityTags`) and `engine.scene.storage` both read through.
 ///
 /// A version is read whether the JSON was parsed with numbers or with numbers as strings: missing, or
 /// not an integer, it is not this format's envelope (`error.NotASceneFile`); an integer that is not

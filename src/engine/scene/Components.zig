@@ -9,7 +9,8 @@
 
 const asset = @import("asset");
 const math = @import("math");
-const entities = @import("../entities/entities.zig");
+const storage = @import("storage/storage.zig");
+const Tag = @import("tag.zig").Tag;
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const tilemaps = @import("../renderer2d/tilemap/tilemaps.zig");
 const texts = @import("../renderer2d/text/texts.zig");
@@ -22,10 +23,10 @@ const OverrideEntry = @import("OverrideEntry.zig");
 
 /// The entity's tag: what code finds it by, as a constant the build generates
 /// (`asset_names.level_entities.player`), and what an editor lists it by. Every entity of a scene
-/// has one (`findUntagged`), one entity's within its scene and never empty (`entities.Tag`). A
+/// has one (`findUntagged`), one entity's within its scene and never empty (`Tag`). A
 /// prefab's root has none — its instances have their own — and each entity under it has one, its name
 /// in the prefab, which the entities an instance makes of it do not carry.
-tag: entities.Tag,
+tag: Tag,
 /// The entity this one's `transform` is relative to — where it is placed, turned and scaled from,
 /// depth included. Without one, its transform is relative to the world. Where it ends up is
 /// `Hierarchy`'s to compute; nothing is stored but this uuid.
@@ -87,6 +88,6 @@ test "a shape of either kind, filled or outlined, is saved and read back as it w
     var loaded = try SceneData.parse(std.testing.allocator, written.written(), null);
     defer loaded.deinit();
     for ([_]asset.EntityUuid{ box, ring }) |uuid| {
-        try std.testing.expect(entities.eql(SceneData.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
+        try std.testing.expect(storage.eql(SceneData.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
     }
 }

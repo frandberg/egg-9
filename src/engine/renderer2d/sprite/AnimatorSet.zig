@@ -1,6 +1,6 @@
 //! Animators kept and run: each a sprite's `Animator`, reached by a handle the app keeps with its
 //! entity. `update` moves every one on and shows its frame on its sprite (`SpriteSet.setFrame`); the
-//! app tells one what is going on through `set`.
+//! app tells one what is going on through `set`, a struct of its own a field per parameter.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -51,10 +51,11 @@ pub fn get(self: *const AnimatorSet, handle: Handle) ?*Entry {
     return self.entries.get(handle);
 }
 
-/// The animator's parameter `name` set to `value` (`Animator.set`); `error.StaleHandle` for a removed
-/// animator.
-pub fn set(self: *AnimatorSet, handle: Handle, name: []const u8, value: Animator.Value) !void {
-    try (try self.entries.validate(handle)).animator.set(name, value);
+/// The animator's parameters set from `parameters`, a struct of the app's with a field per parameter
+/// it sets — `.{ .grounded = on_floor, .speed = speed }` (`Animator.set`); `error.StaleHandle` for a
+/// removed animator.
+pub fn set(self: *AnimatorSet, handle: Handle, parameters: anytype) !void {
+    try (try self.entries.validate(handle)).animator.set(parameters);
 }
 
 /// Every animator moved on by `dt` seconds (`Animator.advance`), the frame it shows set on its sprite in

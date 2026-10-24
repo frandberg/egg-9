@@ -1,7 +1,7 @@
 //! Edit any plain-data value with ImGui widgets chosen by its type: the app's own widgets where it
 //! has some, panels of the engine's for the engine's components, reflection for the rest.
 //!
-//! The reflection is the same type walk the entity serializer does (`engine.entities`), aimed at
+//! The reflection is the same type walk the entity serializer does (`engine.scene.storage`), aimed at
 //! widgets instead of JSON — so whatever an app can put in an authored entity, a tool can edit
 //! without the app writing UI for it. The two agree on the vocabulary: `BoundedString` and `Uuid` are
 //! recognised by type identity, unions must be tagged (an untagged one is a compile error), pointers
@@ -140,7 +140,7 @@ pub fn Inspector(comptime Overrides: type) type {
                 ig.beginDisabled(value.len >= T.capacity);
                 defer ig.endDisabled();
                 if (ig.smallButton("Add")) {
-                    value.append(engine.entities.makeDefault(T.Element)) catch unreachable;
+                    value.append(engine.scene.storage.makeDefault(T.Element)) catch unreachable;
                     changed = true;
                 }
                 return changed;
@@ -154,7 +154,7 @@ pub fn Inspector(comptime Overrides: type) type {
                     var present = value.* != null;
                     var changed = false;
                     if (ig.checkbox("##present", &present)) {
-                        value.* = if (present) engine.entities.makeDefault(info.child) else null;
+                        value.* = if (present) engine.scene.storage.makeDefault(info.child) else null;
                         changed = true;
                     }
                     if (value.*) |*inner| {
@@ -173,7 +173,7 @@ pub fn Inspector(comptime Overrides: type) type {
                         inline for (info.field_names, info.field_types) |field_name, FieldType| {
                             const selected = std.meta.activeTag(value.*) == @field(info.tag_type.?, field_name);
                             if (ig.selectableEx(comptime title(field_name), selected, .{}, .{ .x = 0, .y = 0 }) and !selected) {
-                                value.* = @unionInit(T, field_name, engine.entities.makeDefault(FieldType));
+                                value.* = @unionInit(T, field_name, engine.scene.storage.makeDefault(FieldType));
                                 changed = true;
                             }
                         }
@@ -246,7 +246,7 @@ pub fn Inspector(comptime Overrides: type) type {
                     var present = value.* != null;
                     var changed = false;
                     if (ig.checkbox("##present", &present)) {
-                        value.* = if (present) engine.entities.makeDefault(info.child) else null;
+                        value.* = if (present) engine.scene.storage.makeDefault(info.child) else null;
                         changed = true;
                     }
                     if (value.*) |*inner| {
@@ -699,9 +699,9 @@ test "an app's widget is used wherever its type is, not only at the top" {
     // on its own: an inspector that asks its overrides only at the top counts one, not three.
     const Pickup = struct { icon: struct { sprite: engine.renderer2d.sprite.SpriteRef, scale: f32 = 1 }, sound: ?u32 = null };
     var overrides: Overrides = .{};
-    var pickup = engine.entities.makeDefault(Pickup);
-    var sprite = engine.entities.makeDefault(engine.renderer2d.sprite.Sprite);
-    var ref = engine.entities.makeDefault(engine.renderer2d.sprite.SpriteRef);
+    var pickup = engine.scene.storage.makeDefault(Pickup);
+    var sprite = engine.scene.storage.makeDefault(engine.renderer2d.sprite.Sprite);
+    var ref = engine.scene.storage.makeDefault(engine.renderer2d.sprite.SpriteRef);
     const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
     try testFrame(struct {
         fn draw(i: Inspector(Overrides), p: *Pickup, s: *engine.renderer2d.sprite.Sprite, r: *engine.renderer2d.sprite.SpriteRef) void {
@@ -730,7 +730,7 @@ test "an override may hand the fields it does not draw back to reflection" {
     // A skip list that is ignored counts two.
     const Pair = struct { first: engine.renderer2d.sprite.SpriteRef, second: engine.renderer2d.sprite.SpriteRef };
     var overrides: Overrides = .{};
-    var pair = engine.entities.makeDefault(Pair);
+    var pair = engine.scene.storage.makeDefault(Pair);
     const inspector: Inspector(Overrides) = .{ .overrides = &overrides };
     try testFrame(struct {
         fn draw(i: Inspector(Overrides), p: *Pair) void {
@@ -751,7 +751,7 @@ test "the built-in panels and reflection draw every engine component without an 
         list: [2]?math.Vec2f,
         choice: union(enum) { none, value: f32, nested: struct { flag: bool } },
     };
-    var value = engine.entities.makeDefault(Everything);
+    var value = engine.scene.storage.makeDefault(Everything);
     // The body's other shape, so both of its panel's branches are drawn.
     value.components.body.collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
     // Lists with items, nested two deep, so each item's row and its Remove button are drawn too.
@@ -763,7 +763,7 @@ test "the built-in panels and reflection draw every engine component without an 
     try testFrame(struct {
         fn draw(v: *Everything) void {
             _ = editFields(Everything, v);
-            _ = editFields(engine.entities.Tag, &v.components.tag);
+            _ = editFields(engine.scene.Tag, &v.components.tag);
         }
     }.draw, .{&value});
 }
