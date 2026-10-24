@@ -1,7 +1,7 @@
 //! How **authored** entities are stored and saved: a uuid plus components, at most one of each type,
 //! keyed by uuid, in the JSON format a scene file holds. Generic over the component set and what the
 //! file holds one of beside them (`Store(Components, Settings)`); a scene's are `engine.scene`'s
-//! (`scene.SceneData = Store(scene.Components, scene.Settings)`).
+//! (`scene.Scene = Store(scene.Components, scene.Settings)`).
 //!
 //! This is the authored side only, and it is **not a runtime ECS**. There are two kinds of entity,
 //! and this namespace knows only the first:
@@ -11,11 +11,11 @@
 //! - **Live** — whatever the app works with: a fat struct, pointers, handles into systems, caches, a
 //!   layout of its own choosing, in a `SlotMap(.entity, …)` or anything else. The engine never sees it.
 //!
-//! Turning one into the other is the app's entity system's: `engine.Entities`, opt-in, or the app's own
-//! from `Scene.spawned`. Nothing here spawns anything.
+//! Turning one into the other is `engine.World`'s, opt-in, or the app's own. Nothing here spawns
+//! anything.
 //!
 //! A scene reaches an app as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes:
-//! `engine.scene.load` is the one-call path, which also resolves prefab instances and runs the scene,
+//! `engine.scene.load` is the one-call path, which also checks the scene and resolves its prefab instances,
 //! and `Store.parse` the primitive under it.
 
 /// Authored entities of a component set, keyed by uuid, and a file's settings. See `store.zig`.

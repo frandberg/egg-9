@@ -246,7 +246,7 @@ test "a frame where everything teleports still finds every pair" {
     try std.testing.expectEqualSlices(Pair, expected.items, pairs.items);
 }
 
-test "an empty world and a single body find no pairs" {
+test "an empty simulation and a single body find no pairs" {
     const allocator = std.testing.allocator;
     var sweep: SweepAndPrune = .{};
     defer sweep.deinit(allocator);

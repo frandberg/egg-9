@@ -62,9 +62,9 @@ At the root:
     hierarchy's world placements, order and broken parents; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
     each frame resolved, an animator's transitions — first match, from any state, after a finish —
-    and its parameters set together from a struct, by name and kind, a refused set changing nothing; a scene's settings applied, its entities spawned into its
-    systems with their ids, a turning body turning what is under it and a bodied grandchild moving
-    once, a removal taking descendants; the screen layer — an entity on it by its anchor or an
+    and its parameters set together from a struct, by name and kind, a refused set changing nothing; a world taking its scene's settings, its entities spawned
+    into its systems with their ids, a turning body turning what is under it and a bodied grandchild
+    moving once, an entity slid placed where its body went at once, a removal taking descendants; the screen layer — an entity on it by its anchor or an
     ancestor's, what it refuses, a placement in points put in pixels and back; a kinematic body
     turning by its angular velocity, a dynamic one refused, a contact's other side; a text's shadow
     first and offset; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
@@ -116,8 +116,8 @@ At the root:
   shows. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
   see. Never part of `test`. See
   `### Testing` below.
-- `zig build bench-physics --release=fast` — times `World.findContacts` at 256 to 16k bodies on a
-  static and a moving world, `World.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
+- `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
+  a static and a moving simulation, `Simulation.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
   `castRay` and one `castShape` (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
@@ -307,9 +307,9 @@ piece of work is done and where new work goes. Every rule below protects that.
 
 **Where code goes**
 
-- **A file lives in the subsystem whose work it does.** Drawing is the renderer's; a physics world's
-  debug view is physics'; a format conversion is the format file's; a unit conversion is a utility.
-  Name the subsystem before creating the file, and put it there. If none fits, that is a design
+- **A file lives in the subsystem whose work it does.** Drawing is the renderer's; a physics
+  simulation's debug view is physics'; a format conversion is the format file's; a unit conversion is
+  a utility. Name the subsystem before creating the file, and put it there. If none fits, that is a design
   decision: make the subsystem deliberately — a directory, a line in its `CLAUDE.md` — never a file
   dropped at the nearest root.
 - **A module's root holds its facade and its principal type, nothing else** (`root.zig`,
@@ -322,9 +322,9 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
   `renderer2d/`, `physics/`, `camera/`, `assets/`, `scene/` (the authored side: what a scene holds —
   the engine's components, named together above the systems that own them — how authored entities
-  are stored and saved, prefabs and the hierarchy, and the scene loaded, its systems ready),
-  `entities/` (the engine's entity system, opt-in, above the scene: its entities spawned into its
-  systems and kept). A system's directory holds its
+  are stored and saved, prefabs and the hierarchy, and a scene asset loaded and checked), `world/`
+  (the engine's live world, opt-in, above the scene and the systems: a scene's entities spawned into
+  the systems, and the systems updated and rendered as one). A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.
@@ -723,23 +723,24 @@ live`).
   at build time from TrueType into a distance-field page with kerning; a pure layout (lines, alignment,
   a fallback glyph); each glyph a distance-field quad through the sprite pass, sharp at any size; a
   `Text` component the editor draws, picks and edits.
-- **Entities and scenes** (`src/engine/CLAUDE.md`, `scene/`, `entities/`): authored entities as
+- **Entities and scenes** (`src/engine/CLAUDE.md`, `scene/`, `world/`): authored entities as
   components in a uuid-keyed `scene.storage.Store`, saved as JSON by reflection; a scene holds the engine's
   components only, and settings it has exactly one of — its environment, clear colour, backdrops,
   gravity and starting camera, a camera being an entity. Every entity has a tag, which names it for code and in the editor, and a transform;
   prefabs are trees of entities, nested in each other, an instance's entities made under it at
   load — found by the prefab's, typed apart (`asset.PrefabEntity`) — and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
-  is what components are placed by. Live entities are the app's, in a layout of its own: a running
-  `scene.Scene(Id)` holds the systems they draw and collide in, each keeping its data behind a handle
-  (the physics world, and the renderer's sprite, animator, light, text, shape and tilemap stores), and
-  spawning a scene hands the app each entity's handles — or `engine.Entities`, opt-in, owns the scene
-  and keeps them for it, stepping it with what the physics moved carried. Sprites animate by an
+  is what components are placed by. `scene.load` hands an app the asset deserialized, a
+  `scene.Scene`; what runs is `engine.World`, opt-in: the systems — the physics simulation, and the
+  renderer's sprite, animator, light, text, shape and tilemap stores, each keeping its data behind a
+  handle — and the scene's entities spawned into them, each owning its transform, which every system
+  is placed by, updated with what the physics moved carried and rendered as one; an app with a layout
+  of its own uses the stores itself. Sprites animate by an
   animator (states, transitions on parameters the app sets from a struct of its own); an entity with
   a screen anchor is on the screen layer, a HUD in the scene.
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
-- **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `World` of circles and boxes, sort-and-sweep
+- **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `Simulation` of circles and boxes, sort-and-sweep
   and SAT, a sequential-impulse solver with sub-steps and speculative contacts, sensors, one-way
   bodies, `moveAndSlide`, rays and shape casts under one query filter, and its own debug view through
   a drawer it declares.
@@ -775,7 +776,7 @@ live`).
   compiler, target, mode and engine sources guards the layouts both binaries share.
 - **The platformer** (`examples/platformer/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
-- **Tests**: the four tiers under `### Testing`; a benchmark of the physics world in `bench/`.
+- **Tests**: the four tiers under `### Testing`; a benchmark of the physics simulation in `bench/`.
 - **Documentation**: the API reference from doc comments (`zig build docs`); `README.md` for users.
 
 ## Next

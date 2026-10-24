@@ -2,16 +2,17 @@
 //! closing ends it, a scene to start on — and whatever runs it (the runtime, or the editor playing a
 //! scene) provides it.
 //!
-//! It loads the scene it starts on and spawns its entities (`engine.Entities.load`) — every sprite,
-//! animator, light, text, tile and body in the scene's systems — and steps and renders it. What is
-//! left is what the game's things mean:
-//! - give each entity a meaning of its own: `Entities(Data)`'s `Data`, from a hook at spawn;
-//! - find an entity by its tag (`asset_names.main_entities`, `entities.findByUuid`), and move it
-//!   (`entities.place`), remove it (`entities.remove`), set its animator's parameters
-//!   (`entities.scene.animators.set(handle, .{ .grounded = true })`) or its text
-//!   (`entities.scene.texts.setString`);
-//! - read the contacts `entities.update` returns, each naming two entities (`contact.other`);
-//! - move the camera (`entities.scene.camera`, `engine.camera.Follow`).
+//! It loads the scene it starts on into a live world (`engine.World.load`) — every sprite, animator,
+//! light, text, tile and body spawned — and updates and renders it. What is left is what the game's
+//! things mean:
+//! - give each entity a meaning of its own: `World(Data)`'s `Data`, from a hook at spawn;
+//! - find an entity by its tag (`asset_names.main_entities`, `world.findByUuid`), and move it
+//!   (`world.place`, or `world.moveAndSlide` for a character), remove it (`world.remove`), set its
+//!   animator's parameters (`world.animators.set(handle, .{ .grounded = true })`) or its text
+//!   (`world.texts.setString`);
+//! - read the contacts `world.update` returns, each naming two entities (`contact.other`), and ask
+//!   the physics what is where (`world.physics.castRay`);
+//! - move the camera (`world.camera`, `engine.camera.Follow`).
 //! The platformer example in egg-9 (`examples/platformer/src/game/Game.zig`) does all of it.
 
 const std = @import("std");
@@ -37,33 +38,34 @@ pub const declaration: application.Declaration = .{
 
 ctx: application.Context(declaration),
 renderer: engine.renderer2d.Renderer2D,
-/// The scene and its entities.
-entities: Entities,
+/// The scene, live: its entities and the systems they are in.
+world: World,
 
-/// The game's entities, holding nothing of their own yet: give `Entities` a type to keep per entity.
-const Entities = engine.Entities(void);
+/// The game's world, its entities holding nothing of their own yet: give `World` a type to keep per
+/// entity.
+const World = engine.World(void);
 
 /// Load `start_scene`, whichever of the game's scenes it is, and spawn it: none means anything yet.
 pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
-    var entities = try Entities.load(ctx.allocator, ctx.assets, start_scene, {}, null);
-    errdefer entities.deinit();
+    var world = try World.load(ctx.allocator, ctx.assets, start_scene, {}, null);
+    errdefer world.deinit();
     var renderer = try engine.renderer2d.Renderer2D.init(ctx.allocator, ctx.gpu(), .{});
     errdefer renderer.deinit();
-    self.* = .{ .ctx = ctx, .renderer = renderer, .entities = entities };
+    self.* = .{ .ctx = ctx, .renderer = renderer, .world = world };
 }
 
 pub fn onDeinit(self: *Game) void {
-    self.entities.deinit();
+    self.world.deinit();
     self.renderer.deinit();
 }
 
 pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) !application.Request {
     // Asked of the host rather than done: the runtime ends the program, the editor stops playing.
     if (input.wasKeyPressed(.escape)) return .quit;
-    _ = try self.entities.update(engine.utils.time.seconds(time_step));
+    _ = try self.world.update(engine.utils.time.seconds(time_step));
     return .none;
 }
 
 pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
-    try self.entities.scene.render(frame, &self.renderer, self.ctx.canvas(.main));
+    try self.world.render(frame, &self.renderer, self.ctx.canvas(.main));
 }

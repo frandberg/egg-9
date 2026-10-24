@@ -18,10 +18,10 @@ and the `ScreenAnchor` component that puts an entity there; `physics/`, 2D physi
 components — `BodyDesc`, and under `tilemap/` the `TilemapCollider` and the merged bodies a map's
 solid cells make; `scene/`, the authored side — what a scene holds, the engine's components and no
 others, above the systems whose components it names, and under `storage/` how authored entities are
-stored and saved in the scene file format, generic over the set — and the scene an app loads, its
-data deserialized and its systems ready; `entities/`, `Entities`, the engine's entity system, opt-in,
-above the scene: a scene's entities spawned into its systems and kept. What runs an app — a game among them — is not the
-engine's (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary, and
+stored and saved in the scene file format, generic over the set — and a scene asset loaded and
+checked; `world/`, `World`, the engine's live world, opt-in, above the scene and the systems: a
+scene's entities spawned into the systems, and the systems updated and rendered as one. What runs an
+app — a game among them — is not the engine's (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary, and
 `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
 **Terminology: "runtime" means only the `src/runtime/` module** — the run loop and platform glue.
@@ -628,7 +628,7 @@ game logic, and each of these is code that would otherwise be plumbing there
 (`examples/platformer/CLAUDE.md`). The rule that admits one: **it is the same code in every app, and
 getting it wrong fails silently.** The rule that keeps one out: it decides something only the app
 can — which is why the engine gives an entity no meaning. The common authored → live loop is the
-engine's, opt-in (`scene.Scene`, `engine.Entities`): what an entity draws and how it collides is the
+engine's, opt-in (`engine.World`): what an entity draws and how it collides is the
 same in every app, and an app writing it by hand missed a light or a body on an entity without a
 sprite. What an entity *means* — roles, rules, input — stays the app's, in its own entities.
 
@@ -716,15 +716,13 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus
   `BoundedString(32)` name, which serializes by reflection as a nested object with no code of its
   own. Named, not indexed, for the reason in `examples/platformer/CLAUDE.md`.
-- **`scene.load` is the one call from a scene handle to a `Scene` ready to spawn**: load, parse, the
-  scene's rules (every entity tagged and placed, parents that name entities of the scene, the screen
-  layer's), prefab instances resolved, every file unloaded on every path — then the settings applied
-  (`scene/`, below). What
-  earns it its coupling of `engine.scene` to the asset service is turning a failure into a log line
-  naming the field and the entity (`Diagnostics.format`) or the prefab, which every app would
-  otherwise write. **The data step is not public**: the call is the scene, not reading it, so there is
-  one way to load one. An app that builds its own live world parses the bytes (`SceneData.parse`) and
-  resolves the instances (`resolveInstances`) itself — the pieces under the call, an uncommon case.
+- **`scene.load` is the one call from a scene handle to a `Scene`**: load, parse, the scene's rules
+  (every entity tagged and placed, parents that name entities of the scene, the screen layer's),
+  prefab instances resolved, every file unloaded on every path (`scene/`, below). What earns it its
+  coupling of `engine.scene` to the asset service is turning a failure into a log line naming the
+  field and the entity (`Diagnostics.format`) or the prefab, which every app would otherwise write.
+  The pieces under it — the bytes parsed (`Scene.parse`), the instances resolved
+  (`resolveInstances`) — stay public for a tool reading a scene file of its own.
 - **`scene.measureDrawnBounds(scene, *const Hierarchy, *AssetSet)` is the box around what a scene
   draws** — each sprite's quad as the renderer draws it, each tilemap's whole grid, each text's
   glyphs, each shape's rectangle, each where its hierarchy places it — for a camera that frames a level or keeps to it. Built
@@ -767,17 +765,17 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   text's font loaded. An animator shows its frame on its sprite (`SpriteSet.setFrame`); a text's
   string is set (`TextSet.setString`).
   - **Physics has one too**: `physics.tilemap.TilemapColliderSet`, a map's merged solid cells as
-    static bodies in a `World`, kept together under one handle so they go together. The bodies are
-    the world's; the set only groups them, and is handed the world on each call.
+    static bodies in a `Simulation`, kept together under one handle so they go together. The bodies
+    are the simulation's; the set only groups them, and is handed the simulation on each call.
   - **Above the renderer, not in it.** The sprite pass stays immediate (its section): a store is a
-    system's data, as the physics world is, and the renderer still only draws what it is handed.
+    system's data, as the physics simulation is, and the renderer still only draws what it is handed.
   - **`*Set`, not the plural**: `sprites.zig` and the other namespace files are plural because the
     singular is the component's file, and `Sprites.zig` beside `sprites.zig` is one file on a
     case-insensitive disk. `AssetSet` is the precedent.
   - **Sprites, texts and shapes may be on the screen layer** (`screen.Space`), placed by
     `screen.place` and drawn with `drawScreen`; lights and tiles are the world's.
   - **Draw order is slot order**: the order entries were added, one added after a removal perhaps in
-    the removed one's slot — the order equal depths tie by. `Scene.draw` draws tiles, shapes, texts,
+    the removed one's slot — the order equal depths tie by. `World.draw` draws tiles, shapes, texts,
     then sprites.
 
 ## There is no game interface
@@ -794,7 +792,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 ## physics/
 
 - **The debug view is physics' own, drawn through a drawer it declares** (`debug_draw.zig`,
-  `World.debugDraw(contacts, drawer, style)`). What to draw — the shapes the narrow phase tests, the
+  `Simulation.debugDraw(contacts, drawer, style)`). What to draw — the shapes the narrow phase tests, the
   contacts the step returned — is physics' knowledge; how to draw a line is a renderer's. So the view
   lives here and takes anything with `drawPolyline` and `drawArrow` — `renderer2d.Renderer2D.Lines`
   is one — and physics names no renderer and the renderer no physics (root `CLAUDE.md`, Structure:
@@ -839,7 +837,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   Each step is `substeps` sub-steps of: gravity and damping; warm start (re-apply the impulses the
   last sub-step settled on); `solver_iterations` passes of sequential impulses with a soft push-out;
   integrate positions; a relax pass without the push-out. Then restitution once, and static wins.
-  `World.solve`'s doc comment has the steps.
+  `Simulation.solve`'s doc comment has the steps.
   - **Sub-steps** firm up stacks (`"more substeps hold a tall stack better"`); **warm starting** is
     what holds a ten-high stack within three slops at the default four.
   - **Passes** carry an answer along a chain of contacts, about one link per pass, more with mass
@@ -856,7 +854,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   - Semi-implicit Euler (velocity, then position) per sub-step; `"free fall follows semi-implicit
     Euler exactly"` derives the numbers. Pair material is Box2D's: friction the geometric mean (ice
     stays ice), restitution the maximum (a ball bounces off any floor).
-  - **Cost** (`zig build bench-physics --release=fast`, M4, moving world): 16k bodies step in about
+  - **Cost** (`zig build bench-physics --release=fast`, M4, moving simulation): 16k bodies step in about
     2.7 ms at 1 sub-step, 4.3 at 4 and 6.4 at 8, against 1.9 ms for detection alone; 4k bodies in
     0.47, 0.77 and 1.18 ms. The platformer's `[`/`]` change the sub-step count live.
 - **Internal faces: no ghost collisions on tiled floors.** A crate whose corner sits exactly on the
@@ -901,7 +899,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     speed would have the player re-accelerate from zero each step and push at a crawl two crates'
     friction can stop. `"pushing two and three crates along tiled ground moves them every time"`
     covers ten start offsets with the platformer's own numbers.
-  - **Not shape casts**, though the world has them (below). A cast stops exactly at first contact,
+  - **Not shape casts**, though the simulation has them (below). A cast stops exactly at first contact,
     but answers one motion against still bodies; the slide pushes out, removes what is blocked and
     goes on, handing speed to what it pushes, all of which step-and-push does with the narrow phase it
     already has. Rebuilt on casts, every number the platformer's motion depends on would change, for
@@ -914,7 +912,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   every frame for non-finite values, nothing through the floor or a wall, no overlap deeper than 0.25,
   resting depth once settled, and a bit-identical replay. A failure prints the seed, frame and pair,
   and replays exactly. The seed is `runScenario`'s only input, the shape Zig's `--fuzz` can drive.
-- **A subsystem-local store**, per the root `CLAUDE.md`. The world keeps its own position and shape
+- **A subsystem-local store**, per the root `CLAUDE.md`. The simulation keeps its own position and shape
   per body, and the app writes positions in with `setTransform` each frame. Reading an app's entity
   store directly would tie physics to one entity layout. `User` is what comes back with a contact —
   the platformer uses its entities' handles — so the app needs no reverse map. Bodies live in a
@@ -922,9 +920,9 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   handle and an entity handle cannot be swapped.
 - **`BodyDesc` is the authored part of a body** — collider, kind, sensor, one-way, layer, mask,
   gravity scale, damping — and an entity's `body` component, in a file of its own as a component is,
-  apart from the `World` that consumes it. Its own type rather than `Body` with fields left out,
+  apart from the `Simulation` that consumes it. Its own type rather than `Body` with fields left out,
   because `Body` is generic over the app's `User` and an authored component cannot be: the file is
-  written before any live handle exists. `World.addFromDesc(desc, position, rotation, scale, user)`
+  written before any live handle exists. `Simulation.addFromDesc(desc, position, rotation, scale, user)`
   copies every field by name, so each `BodyDesc` field is a `Body` field of the same name and type; its
   test sets each one away from its default. **`BodyDesc.placeAt(position, rotation, scale)`** is the
   same collider placed — what an editor outlines, so the outline is where the body collides; its test
@@ -951,22 +949,22 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   overlapping projections on the square's axes, separated only by the diamond's 45° face (`"a diamond
   off a square's corner is separated by the diamond's own face"`).
 - **The broad phase is sort-and-sweep on x, not a spatial hash.** No tuning knob: a hash needs a cell
-  size that is wrong for any world mixing large and small bodies. It degrades when many bodies share
+  size that is wrong for any simulation mixing large and small bodies. It degrades when many bodies share
   an x-range (a tall column); a second axis or a tree is the answer then. Tested against brute force on
   random boxes.
 - **`broad.SweepAndPrune` carries its sort order between calls (temporal coherence)**, because the
   time is in sorting and memory traffic, not arithmetic. Bodies barely move between frames, so last
   call's order is nearly right: keys are recomputed from the current bounds and an insertion sort
-  repairs the order, falling back to a full sort after `16 × n` moves so a teleporting world costs a
+  repairs the order, falling back to a full sort after `16 × n` moves so a teleporting simulation costs a
   sort, not a quadratic. Pairs are put in `(a, b)` order by a counting sort on `a` and an insertion
   pass over the tiny per-`a` buckets, not a comparison sort. `findContacts` at 16k bodies takes about
-  1.4 ms on a static world and 1.7 ms on a moving one (`zig build bench-physics --release=fast`, M4);
+  1.4 ms on a static simulation and 1.7 ms on a moving one (`zig build bench-physics --release=fast`, M4);
   the sweep is most of what remains.
   - **The carried order is a hint, so it cannot be wrong.** It is a permutation of `0..n-1` and every
     key is re-read, so after moves — or a remove and add that reshuffled slots — the sort still yields
-    the true order; staleness costs moves, never pairs, and the world needs no `invalidate` on add or
+    the true order; staleness costs moves, never pairs, and the simulation needs no `invalidate` on add or
     remove. A different body count rebuilds it. `"the carried sort order gives correct contacts
-    through moves and through bodies coming and going"` compares against a freshly built world every
+    through moves and through bodies coming and going"` compares against a freshly built simulation every
     frame.
   - **The sweep reads `bounds` through each entry's slot, and that is the fast layout.** Copying the
     bounds into sorted-order arrays first, so the sweep reads sequentially, is about 3× *slower* at 16k
@@ -975,7 +973,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 - **Deterministic, and the order is part of the contract.** Contacts come out sorted by `(a, b)` handle
   index, independent of where bodies are in space (the sweep's own order is not). That makes the
   results reproducible, and makes "started touching" events a linear merge of two calls' results — the
-  world tracks no begin/stay/end state of its own, which would go stale the moment an app moved a body
+  simulation tracks no begin/stay/end state of its own, which would go stale the moment an app moved a body
   by hand.
 - **Layer masks are symmetric**: a pair collides only when each body's mask has a bit of the other's
   layer, so neither side's settings can force a contact on the other.
@@ -992,7 +990,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   candidate run that short is a few comparisons either way. Measured on an M4 (4 lanes) with
   `bench-physics`; try again only with new information.
 - **Casts ask how far a point or a shape moves before meeting something** (`casts.zig`, pure geometry;
-  `World.castRay`, `castRayAll`, `castShape`, `castBody`): the hit's body and user, its fraction of the
+  `Simulation.castRay`, `castRayAll`, `castShape`, `castBody`): the hit's body and user, its fraction of the
   motion, the surface's normal pointing back at the caster, and the point (a ray) or where the shape's
   position stops (a shape). **A ray is a circle of radius zero**, so every cast is one sweep, exact for
   motion without turning; `casts.zig`'s file comment has each pair's sweep.
@@ -1012,14 +1010,14 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     `exclude`d body, usually the asker's.
   - **Every body is visited per cast**, behind a bounds check against the box the motion sweeps, which
     makes casts about three times faster: at 16k bodies a ray takes about 105 µs (`bench-physics`, M4).
-    A query through the broad phase is the change for a world where that shows; a level is a few
+    A query through the broad phase is the change for a simulation where that shows; a level is a few
     hundred bodies.
   - Tested on hand-derived numbers per shape pair — a corner clipped and a corner just missed, a
     diamond meeting a square on its own face either way up — and against the narrow phase: 300 seeded
     scenes of turned boxes and circles, where the cast shape touches what it meets and a walk of 1500
     steps along its path finds no overlap before it (`casts_test.zig`).
 - `queryPoint` returns every body containing a point, in handle order. Draw order is the caller's — the
-  world has no notion of it — so an editor picking the topmost sprite sorts the hits itself.
+  simulation has no notion of it — so an editor picking the topmost sprite sorts the hits itself.
 
 ## Tilemaps: `renderer2d/tilemap/` and `physics/tilemap/`
 
@@ -1087,15 +1085,15 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
 
 - **Authored** — the components: plain data, what a level file holds and what an editor edits.
 - **Live** — whatever the app works with: a fat struct, pointers, handles into systems, caches, its
-  own layout, and what each entity *means* to it. The engine never sees it. Live entities are the
-  app's, or the opt-in entity system's (`entities/`, below).
+  own layout, and what each entity *means* to it. The engine never sees it. Live entities are
+  `engine.World`'s, opt-in (`world/`, below), or the app's own.
 
 - **Components, because an editor has to know what things *are*.** Gizmos, colour pickers and tile
   brushes each need to recognise a *kind* of data — a transform to put a gizmo on, a colour to pick,
   a tilemap to paint — and a component type is that kind, where a fat struct offers only field names
   to guess from. The editor knows each by type, and since the set is the engine's, by name too.
   - **It is not a runtime ECS**, deliberately: no systems, no archetypes, no iteration order anyone
-    depends on beyond uuid order. `engine.Entities` builds its live entities from it; an app wanting
+    depends on beyond uuid order. `engine.World` builds its live entities from it; an app wanting
     an ECS at run time builds that from the components the same way.
   - **One of each type per entity.** Two sprites on one entity raise "which one does the gizmo move",
     and the answer is two entities. The case that looks like it needs many — a ground of hundreds of
@@ -1172,13 +1170,13 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
     and a conversion at every boundary. What a value is relative to is said by whoever holds it, as
     Godot's `transform` and `global_transform`, both `Transform2D`, do (root `CLAUDE.md`, Design
     principles: the engine exposes few types).
-  - **Physics keeps its own vocabulary.** `BodyDesc.placeAt` and `World.addFromDesc` take a position,
+  - **Physics keeps its own vocabulary.** `BodyDesc.placeAt` and `Simulation.addFromDesc` take a position,
     a turn and a scale, because a body is placed anywhere: a merged rectangle of tiles, a projectile.
     Physics knows nothing of entities. Whoever adds an entity's body reads them from its world
     placement.
 - **A scene reaches the app as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
-  turned into components with `scene.SceneData.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
+  turned into components with `scene.Scene.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
   `parse` is `load` over a fixed reader, and the result borrows nothing from the bytes. As bytes
   because `core.Assets` sits below the engine and cannot name its types (`src/core/CLAUDE.md`,
   `assets/`). `engine.scene.load` is the one call on top (the helpers section above, and `scene/`
@@ -1208,12 +1206,11 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   serialize silently as `{ index, generation }`. A declaration on the type, not a list of handle
   types the serializer compares against: a list would let every unlisted handle through and have the
   serializer importing whatever defines them.
-- **Building the live world is the app's, and the engine spawns nothing behind its back.** The common
-  case is `scene.Scene` and `engine.Entities` (`scene/` and `entities/`, below), which an app opts
-  into: the scene's systems hold what its entities draw and collide as, and the app spawns into them.
-  The one subtle part — reserve a live slot for every entity before building any, so a reference may
-  point at an entity later in the file — is what `Entities.init` does. The `src/runtime/` module plays no part
-  either way.
+- **Building the live world is the app's choice, and the engine spawns nothing behind its back.**
+  The common case is `engine.World` (`world/`, below), which an app opts into: it spawns a scene's
+  entities into the systems. The one subtle part — reserve a live slot for every entity before
+  building any, so a reference may point at an entity later in the file — is what `World.init` does.
+  The `src/runtime/` module plays no part either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the app while building its
   live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
   reference may legitimately point outside the file once scenes link to each other.
@@ -1263,16 +1260,15 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
 **A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `parent`,
 `prefab`, `override_entry`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`,
 `text`, `shape`, `light`, `camera`, `screen_anchor`), **and its settings** (`scene/Settings.zig`), and
-`scene.SceneData` is `storage.Store` of exactly those: a scene's data, what its file holds. What an
-app runs is a `scene.Scene(Id)` (below), loaded with `scene.load` — the data deserialized, prefabs
-made whole and each entity placed, its settings applied, its systems empty until something spawns
-into them — whose `data` it queries; `storage` is the storage under both. **`scene/` is the authored
-side**: what spawns a scene's entities and keeps them is the app's, or `entities/`'s.
+`scene.Scene` is `storage.Store` of exactly those: a scene asset deserialized, what its file holds,
+and what `scene.load` returns — checked, its prefab instances made whole. **`scene/` is the authored
+side, and only that**: it names the systems' component types, the vocabulary its file is written in,
+and never a running system. What runs is `engine.World` (`world/`, below), or an app's own.
 
-- **`Scene` and `SceneData`, two words for two things.** To a game a scene is what runs — loaded,
-  updated, rendered — so the running one takes the word, and the file's entities and settings are its
-  data. `Scene(Id)` is generic, so its file is `scene/scene.zig`, as `World` is `physics/world.zig`,
-  and the namespace file is `scenes.zig`.
+- **The scene is the asset, the world is what runs.** One type holding both the deserialized file and
+  the systems it is spawned into would be two roles — the authored side importing every system — and
+  the app would reach the systems through the asset. So the word "scene" means the asset, everywhere:
+  a `scene.Scene` is loaded, edited, saved, and spawned into an `engine.World`.
 
 - **Settings are what a scene has exactly one of; entities what is placed in the world.** The
   environment, the clear colour, the backdrops (background layers, farthest first), gravity and the
@@ -1342,8 +1338,7 @@ side**: what spawns a scene's entities and keeps them is the app's, or `entities
     fails on a bad file rather than placing it wrongly.
   - **Bodies: a body is placed at its entity's world placement when it is added.** A dynamic body is
     physics' from then on; only a kinematic or a static body follows a moving parent, moved by the
-    app. Following is the app's entity system's, as building its live world is: `Entities.place`
-    keeps each child's own transform and places it again on its parent's after whatever moves the
+    app. Following is the live world's, as building it is: `World.place` keeps each child's own transform and places it again on its parent's after whatever moves the
     parent.
   - **A prefab's root has no parent**, and `resolve` never takes one: where an instance is placed is
     the instance's own, as its tag is.
@@ -1399,45 +1394,11 @@ side**: what spawns a scene's entities and keeps them is the app's, or `entities
     Nothing is spawned: `resolve` completes authored data, and what an entity becomes is the app's
     world-building. Named `resolve`, not `instantiate`, because nothing live is made. The alternative
     — the app merging instances itself — would have every app write the same merge.
-  - **The systems own their data; the app owns its entities.** A running scene (`scene.Scene(Id)`) is
-    its systems — the physics world and the renderer's stores (`SpriteSet`, `AnimatorSet`,
-    `LightSet`, `TextSet`, `ShapeSet`, `TilemapSet`), each keeping its hot data in a layout of its
-    own behind a handle, as the physics world always has behind `BodyHandle` — and what a scene has
-    one of: backdrops, environment, camera, bounds. **It keeps no entities, and knows no shape of
-    one.** It hands over each authored entity (`spawned`, in uuid order, so a level is the same world
-    every time, with its world placement and space), and the app adds what it wants of it to the
-    systems — `sprites.add`, `lights.add`, `world.addFromDesc`, … — keeping the handles with its own
-    entity in whatever layout it likes. `update` steps physics and moves the animators on; `render`
-    draws every store and renders through `camera`. Among the stores is physics'
-    `TilemapColliderSet`: a map's merged cells as bodies, kept together under one handle.
-    - **No entity-shaped type or operation here.** A bundle of one handle per system, with "place"
-      and "remove" over it, is an entity, and is the opt-in entity system's (`Entities.Instance`): in
-      the scene it would fix what an entity is for every app, the layout the handles exist to leave
-      free.
-    - **Not the engine's entities, and not a query layer.** A store of the engine's entities, or
-      parts named in the app's entity struct, would fix the app's layout — an ECS in arrays, or
-      entities kept by kind, could not use it — and a query over the app's storage would ask every
-      app to implement one. Handles ask nothing of the app's layout, and leave each system free to lay
-      its own data out for its own speed.
-    - **`Id` is the app's, because physics is the one system that names an entity back** — a contact
-      says which entities touched — so `Scene(Id)` holds a `physics.World(Id)`. Nothing else names an
-      entity: an animator names the sprite whose frame it shows. The engine defines no entity id of
-      its own.
-    - **The scene renders, rather than handing its quads over for the app to render.** Drawing a scene
-      and rendering it through its camera is what every frame of every app does; the app's own
-      draws — a debug view — are recorded into the renderer first, since a render consumes what was
-      drawn before it. **`draw` stays public** as the step under `render`, for a frame the scene does
-      not end: two scenes in one frame, or a camera of the app's own. `render` takes the canvas, whose
-      size and content scale the screen layer is placed by.
-    - **Not policy**: how the camera moves (`camera.Follow` on `scene.camera`, within
-      `scene.bounds`), what a contact means, what input does — the app's.
   - **What is on the screen layer** — an entity with a `ScreenAnchor`, and what is under it
     (`findSpace`) — is placed in points from an output's corner and drawn by the stores on the screen
     layer. It may have a sprite, text and shape; a body, light, tilemap or camera there, or an anchor
     under a parent, fails the load (`findScreenConflict`), and `measureDrawnBounds` leaves it out.
-  - Tested headless on scenes that load nothing: settings applied and nothing spawned until spawned,
-    bodies naming their ids, a turning body turning a child light about it and a bodied grandchild
-    moving once, removal with descendants, the screen layer's rules.
+  - The screen layer's rules are tested headless on scenes that load nothing (`space.zig`).
   - **One resolution, `resolveInstances(into, from, *Prefabs, missing, resolution)`, for a scene loaded
     once and a scene redrawn every frame**, so a load and an editor's view cannot differ over a prefab
     that fails. `Prefabs` is the cache: each prefab loaded, parsed and unloaded once — one allocation
@@ -1451,45 +1412,71 @@ side**: what spawns a scene's entities and keeps them is the app's, or `entities
     overriding, every file unloaded after; and a nested prefab's entities under its instance, a
     prefab's override and the scene's applied.
 
-## entities/
+## world/
 
-**`engine.Entities(Data)` is the engine's entity system, opt-in, and all of it is there.** It loads a
-scene (`load`, or `init` on one the app built), spawns every entity into the scene's systems and owns
-the scene from then on (`entities.scene`). An entity is its tag, transform, local transform and parent
-(an `Id`), its `Instance` — a handle into each system it is in — and the app's `Data` from a hook at
-spawn, a role by tag or prefab, in a `SlotMap(.entity, …)`. Making an entity's instances from what it
-is authored with, placing them and removing them are its own; the scene knows no shape of an entity.
+**`engine.World(Data)` is the engine's live world, opt-in: the systems and the entities in them.** It
+loads a scene (`load`, or `init` on a `scene.Scene` the app has), applies its settings — gravity, the
+backdrops, the environment, the starting camera, the bounds — and spawns every entity into the
+systems. The systems are its fields: the physics `Simulation` and the renderer's stores (`SpriteSet`,
+`AnimatorSet`, `LightSet`, `TextSet`, `ShapeSet`, `TilemapSet`, and physics' `TilemapColliderSet`),
+each keeping its hot data in a layout of its own behind a handle. An entity is its tag, transform,
+local transform and parent (an `Id`), its `Instance` — a handle into each system it is in — and the
+app's `Data` from a hook at spawn, a role by tag or prefab, in a `SlotMap(.entity, …)`. A frame is the
+app's logic, `update`, then `render`.
 
-- **Above the scene, not in it.** `scene/` is the authored side and what loading gives back; an app
-  with a layout of its own uses `Scene(Id)` and `spawned` and never this. Kept in `scene/`, it would
-  read as one system with the authored data, and the own-layout path as a lesser one.
-- **It owns its scene, so the app holds one thing.** Every operation that touches several systems
-  takes no scene argument, and the order they must run in is its own: `update` steps the scene
-  (physics, then the animators) and then places every entity whose body moved or turned where the
-  body is, with what is under it — so a step without the carry, or the carry before the step, cannot
-  be written. A body the app moved itself is carried on the next `update`.
-- **What one system does stays on that system's store**, reached through `entities.scene`: rendering
-  (`scene.render`), the debug view, the camera, an animator's parameters, a text's string, physics
-  queries. Not a facade forwarding every store's API, because that is the fat entity struct again —
-  every system's operations on one type — and each forward one more spelling of a store's call.
-- **Every id is reserved before any is filled**, so a parent later in uuid order is an id. Runtime
-  ids are generational handles, not uuids: an index and a check, and a removed entity's id misses; the
-  uuid is the authored identity, used at load to find the generated names (`findByUuid`).
+- **The world, not the scene, is what runs.** `scene/` is the asset (its section); the world reads a
+  scene at `init` and keeps nothing of it — the settings it needs per frame, the environment and the
+  clear colour, are copied. So the authored side imports no running system, and the app holds one
+  thing to update and render.
+- **The entity owns its transform; the systems hold copies.** Every instance is placed by the
+  entity's transform, written by `place` — a copy per store, a `Transform2D` rather than the matrix it
+  becomes, since a quad's depth and culling bounds are read from it and a screen-layer entry is placed
+  in points from its anchor at draw time. **Physics is the one system that moves things itself**, so
+  its output comes back: `update` steps the simulation and the animators, then places every entity
+  whose body moved or turned where its body is, with what is under it — the order fixed, so a step
+  without the carry cannot be written. An app moves an entity through the world, never its body:
+  `place` to put it somewhere, and **`moveAndSlide` for a character**, which slides the body
+  (`Simulation.moveAndSlide`) and places the entity where it went at once. Moving the body directly
+  would leave the entity's transform behind it until `update`, and the next `place` built from that
+  transform would put the body back.
+- **What one system does stays on that system's store**, reached as a field: physics queries and
+  settings (`physics`), the camera, an animator's parameters (`animators.set`), a text's string. Not a
+  facade forwarding every store's API, because that is the fat entity struct again — every system's
+  operations on one type — and each forward one more spelling of a store's call. `moveAndSlide` is not
+  one: it spans the simulation and every instance of the entity, as `place` and `update` do.
+- **Not the engine's entities fixed for every app, and not a query layer.** The stores are usable on
+  their own, and an app with a layout of its own — an ECS in arrays, entities kept by kind — spawns
+  into them itself, keeping the handles its way; the world is that, written once. Handles ask nothing
+  of the app's layout, and leave each system free to lay its own data out for its own speed.
+- **`Id` is a generational handle, and the simulation's bodies name it**, because physics is the one
+  system that names an entity back — a contact says which entities touched. Nothing else names an
+  entity: an animator names the sprite whose frame it shows. The uuid is the authored identity, used
+  at load to find the generated names (`findByUuid`).
+- **Every id is reserved before any is filled**, so a parent later in uuid order is an id.
 - **`place` moves an entity and what is under it** (each child's local transform composed on its
   parent's), and `remove` takes descendants, `false` for one already gone. A tilemap collider's
   bodies stay where they were made: `place` moves a map's tiles, not its merged rectangles.
-- **An app outgrowing it** walks `Scene.spawned` and adds to the stores itself.
-- Tested headless on a scene that loads nothing: parents as ids — one later in uuid order — data from
-  the hook, bodies naming their ids, a turning body turning a child light about it and a bodied
-  grandchild moving once through `update` alone, removal with descendants.
+- **The world renders, rather than handing its quads over for the app to render.** Drawing and
+  rendering through its camera is what every frame of every app does; the app's own draws — a debug
+  view — are recorded into the renderer first, since a render consumes what was drawn before it.
+  **`draw` stays public** as the step under `render`, for a frame the world does not end: two worlds
+  in one frame, or a camera of the app's own. `render` takes the canvas, whose size and content scale
+  the screen layer is placed by.
+- **Not policy**: how the camera moves (`camera.Follow` on `world.camera`, within `world.bounds`),
+  what a contact means, what input does — the app's.
+- Tested headless on scenes that load nothing: the settings taken, parents as ids — one later in uuid
+  order — data from the hook, bodies naming their ids, a step moving a dynamic body and turning a
+  kinematic one, a turning body turning a child light about it and a bodied grandchild moving once
+  through `update` alone, an entity slid placed where its body went before any step, removal with
+  descendants.
 
 ## Live entities: `SlotMap`
 
 - **An app's live entities go in a `SlotMap(.entity, Live)` if it likes** — `utils`' generational
   container, re-exported as `engine.utils.SlotMap`. Optional, opted into by using it, like
   `Renderer2D`, and never in `src/runtime/`: the runtime runs the loop and knows no entity type.
-- **One container for every generational store**: live entities, the physics world's bodies and the
-  Vulkan backend's staged writes. A tag on the handle type (`SlotHandle(.entity)`, `.body`,
+- **One container for every generational store**: live entities, the physics simulation's bodies and
+  the Vulkan backend's staged writes. A tag on the handle type (`SlotHandle(.entity)`, `.body`,
   `.gpu_write`) gives each its own handle type with one implementation, so a body handle and an
   entity handle cannot be swapped. Its free slots are threaded through themselves, so removing never
   allocates and has no out-of-memory path to leak a slot on.
@@ -1499,8 +1486,8 @@ is authored with, placing them and removing them are its own; the scene knows no
   `?SlotHandle(.entity)` fields without defining itself in terms of itself. `validate` says whether a
   handle is stale (its value was removed) or was never issued; `take` removes a value and hands it
   back.
-- **It knows nothing about uuids or scene files.** With authored data in its own `SceneData`, an app that
+- **It knows nothing about uuids or scene files.** With authored data in its own `Scene`, an app that
   builds its world from one keeps its own uuid → handle map for exactly as long as it needs it —
-  usually the length of the load. `engine.Entities` is that, ready-made.
+  usually the length of the load. `engine.World` is that, ready-made.
 - `create(undefined)` is legitimate, and is how the live-world recipe reserves a slot before filling
   it. `clear` keeps capacity and stales every handle, which is what unloading a level wants.

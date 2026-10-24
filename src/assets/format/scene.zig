@@ -7,7 +7,7 @@
 //! to generate a constant per tagged entity (`readEntityTags`) — and, from a prefab file, per named
 //! prefab entity (`readPrefabEntityNames`). That is all the build reads. What a
 //! component holds is the engine's to say (`src/assets/CLAUDE.md`); a malformed component fails at
-//! `SceneData.parse`, where `Diagnostics` names the field and the entity.
+//! `Scene.parse`, where `Diagnostics` names the field and the entity.
 
 const std = @import("std");
 const envelope = @import("envelope.zig");

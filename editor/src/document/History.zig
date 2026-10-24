@@ -14,8 +14,8 @@ const math = engine.math;
 const TileEdits = @import("TileEdits.zig");
 
 const EntityUuid = engine.asset.EntityUuid;
-const SceneData = engine.scene.SceneData;
-const Entity = SceneData.Entity;
+const Scene = engine.scene.Scene;
+const Entity = Scene.Entity;
 const Settings = engine.scene.Settings;
 
 const History = @This();
@@ -82,7 +82,7 @@ pub fn reset(self: *History) void {
 }
 
 /// Open a session over the scene as it is now. A no-op while one is open.
-pub fn begin(self: *History, scene: *const SceneData) !void {
+pub fn begin(self: *History, scene: *const Scene) !void {
     if (self.snapshot != null) return;
     var snapshot: std.AutoArrayHashMapUnmanaged(EntityUuid, Entity) = .empty;
     errdefer snapshot.deinit(self.allocator);
@@ -104,7 +104,7 @@ pub fn recordTiles(self: *History, map: engine.asset.TilemapHandle, before: []co
 
 /// Close the open session, recording what it changed as one command — nothing, if nothing did.
 /// A no-op with no session open.
-pub fn commit(self: *History, scene: *const SceneData) !void {
+pub fn commit(self: *History, scene: *const Scene) !void {
     var snapshot = self.snapshot orelse return;
     defer {
         snapshot.deinit(self.allocator);
@@ -151,7 +151,7 @@ fn push(self: *History, command: Command) void {
 
 /// Take the last command back. Commits an open session first, so an edit in progress is the
 /// thing undone rather than lost.
-pub fn undo(self: *History, scene: *SceneData, tiles: *TileEdits) !void {
+pub fn undo(self: *History, scene: *Scene, tiles: *TileEdits) !void {
     try self.commit(scene);
     if (self.done == 0) return;
     const command = self.commands.items[self.done - 1];
@@ -169,7 +169,7 @@ pub fn undo(self: *History, scene: *SceneData, tiles: *TileEdits) !void {
     self.done -= 1;
 }
 
-pub fn redo(self: *History, scene: *SceneData, tiles: *TileEdits) !void {
+pub fn redo(self: *History, scene: *Scene, tiles: *TileEdits) !void {
     try self.commit(scene);
     if (self.done == self.commands.items.len) return;
     const command = self.commands.items[self.done];
@@ -199,7 +199,7 @@ pub fn isDirty(self: *const History) bool {
 }
 
 /// Make the scene hold `value` for `uuid`: gone if `null`, else exactly it, under the same uuid.
-fn restore(scene: *SceneData, uuid: EntityUuid, value: ?Entity) !void {
+fn restore(scene: *Scene, uuid: EntityUuid, value: ?Entity) !void {
     const entity = value orelse {
         _ = scene.destroy(uuid);
         return;
@@ -217,7 +217,7 @@ fn testUuid(n: u8) EntityUuid {
 
 test "a deletion undone brings back the same entity, under the same uuid" {
     const gpa = std.testing.allocator;
-    var scene = SceneData.init(gpa);
+    var scene = Scene.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(7), .tag = try .fromText("crate") });
     var history = History.init(gpa);
@@ -238,7 +238,7 @@ test "a deletion undone brings back the same entity, under the same uuid" {
 
 test "every change in one session is one step back" {
     const gpa = std.testing.allocator;
-    var scene = SceneData.init(gpa);
+    var scene = Scene.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(0) });
     var history = History.init(gpa);
@@ -258,7 +258,7 @@ test "every change in one session is one step back" {
 
 test "a session that changed nothing records nothing" {
     const gpa = std.testing.allocator;
-    var scene = SceneData.init(gpa);
+    var scene = Scene.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .tag = try .fromText("same") });
     var history = History.init(gpa);
@@ -280,7 +280,7 @@ test "a session that changed nothing records nothing" {
 
 test "a settings change is one step back, and forward again, beside the entities' own" {
     const gpa = std.testing.allocator;
-    var scene = SceneData.init(gpa);
+    var scene = Scene.init(gpa);
     defer scene.deinit();
     var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
@@ -301,7 +301,7 @@ test "a settings change is one step back, and forward again, beside the entities
 
 test "a new edit after an undo ends the redo" {
     const gpa = std.testing.allocator;
-    var scene = SceneData.init(gpa);
+    var scene = Scene.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(0) });
     var history = History.init(gpa);
@@ -324,7 +324,7 @@ test "a new edit after an undo ends the redo" {
 
 test "undoing back to the save point makes the scene clean, and past it dirty again" {
     const gpa = std.testing.allocator;
-    var scene = SceneData.init(gpa);
+    var scene = Scene.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(0) });
     var history = History.init(gpa);
@@ -351,7 +351,7 @@ test "undoing back to the save point makes the scene clean, and past it dirty ag
 
 test "a stroke is one step back, and forward again" {
     const gpa = std.testing.allocator;
-    var scene = SceneData.init(gpa);
+    var scene = Scene.init(gpa);
     defer scene.deinit();
     var history = History.init(gpa);
     defer history.deinit();
@@ -383,7 +383,7 @@ test "a stroke is one step back, and forward again" {
 
 /// Two gestures, one with a stroke, recorded, undone and redone, all through `allocator`.
 fn recordUndoRedo(allocator: std.mem.Allocator) !void {
-    var scene = SceneData.init(allocator);
+    var scene = Scene.init(allocator);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(0) });
     var history = History.init(allocator);

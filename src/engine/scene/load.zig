@@ -1,5 +1,5 @@
-//! Loading a scene asset: its file's bytes read into scene data, checked, every prefab instance made
-//! whole, and the scene built from it.
+//! Loading a scene asset: its file's bytes read into a `Scene`, checked, and every prefab instance made
+//! whole.
 
 const std = @import("std");
 const core = @import("core");
@@ -7,21 +7,23 @@ const asset = @import("asset");
 const storage = @import("storage/storage.zig");
 const scene = @import("scenes.zig");
 
-const SceneData = scene.SceneData;
+const Scene = scene.Scene;
 const Prefabs = @import("Prefabs.zig");
 const prefab = @import("prefab.zig");
 const tags = @import("tags.zig");
 const hierarchy = @import("hierarchy.zig");
 const Hierarchy = hierarchy.Hierarchy;
-const Scene = @import("scene.zig").Scene;
 const findScreenConflict = @import("space.zig").findScreenConflict;
 
 const log = std.log.scoped(.engine);
 
-/// The scene asset `handle`, loaded and ready to spawn: its data read, checked and every prefab instance
-/// made whole, its settings applied (`Scene.init`) — its entities not yet in any system, which an app
-/// puts there from `Scene.spawned`, or `engine.Entities` does. `Id` is what the app calls its entities,
-/// which the physics world's bodies name. Every file is unloaded on every path.
+/// The scene asset `handle`, deserialized: its data read and checked, each prefab instance in it made
+/// whole (`resolveInstances`), each prefab it names loaded once — entities as complete as if every
+/// component were written on each, still naming their prefab (`findInstances`), each instance with an
+/// entity under it for each of its prefab's entities below the root (`deriveInstanceEntity`), and the
+/// scene's override entries applied, not kept. Nothing is spawned: what the entities become is the
+/// app's, or `engine.World`'s. The caller owns the result. Every file is unloaded on every path: the
+/// scene keeps nothing pointing into them.
 ///
 /// A scene that cannot be placed fails here rather than in the app: an entity without a tag
 /// (`error.UntaggedEntity`) or a transform (`error.UntransformedEntity`), a parent naming nothing
@@ -31,28 +33,16 @@ const log = std.log.scoped(.engine);
 /// parent or prefab of its own (`checkOverrides`), a starting camera that is no camera
 /// (`error.UnknownCamera`), a prefab that cannot be loaded or parsed, includes itself
 /// (`error.PrefabCycle`) or nests too deep (`error.PrefabTooDeep`), and the loader's and
-/// `SceneData.parse`'s own errors. Each is logged with what it is about — the field and entity, or the
+/// `Scene.parse`'s own errors. Each is logged with what it is about — the field and entity, or the
 /// prefab and where in it. An override entry that names no entity of its instance is skipped with a
 /// warning.
-pub fn load(comptime Id: type, allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !Scene(Id) {
-    const data = try loadData(allocator, assets, handle);
-    return Scene(Id).init(allocator, assets, data);
-}
-
-/// The scene asset `handle`'s data, each prefab instance in it made whole (`resolveInstances`), each
-/// prefab it names loaded once: entities as complete as if every component were written on each,
-/// still naming their prefab (`findInstances`), each instance with an entity under it for each of its
-/// prefab's entities below the root (`deriveInstanceEntity`), and the scene's override entries
-/// applied, not kept. Nothing is spawned: what the entities become is the app's.
-///
-/// Every file is unloaded on every path: the data keeps nothing pointing into them.
-fn loadData(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !SceneData {
+pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !Scene {
     try assets.loadScene(handle);
     defer assets.unload(.{ .scene = handle });
     const bytes = assets.sceneBytes(handle) orelse return error.AssetNotLoaded;
 
     var diagnostics: storage.Diagnostics = .{};
-    var authored = SceneData.parse(allocator, bytes, &diagnostics) catch |err| {
+    var authored = Scene.parse(allocator, bytes, &diagnostics) catch |err| {
         log.err("scene {f}: {t} {f}", .{ handle, err, diagnostics });
         return err;
     };
@@ -76,7 +66,7 @@ fn loadData(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
     placed.deinit();
     var prefabs: Prefabs = .init(allocator, assets);
     defer prefabs.deinit();
-    var whole: SceneData = .init(allocator);
+    var whole: Scene = .init(allocator);
     errdefer whole.deinit();
     var resolution: prefab.Resolution = .{};
     defer resolution.deinit(allocator);

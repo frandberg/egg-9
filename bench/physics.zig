@@ -1,16 +1,16 @@
 //! Physics benchmark: `zig build bench-physics --release=fast`.
 //!
-//! Times the physics world at several body counts — `World.findContacts` in two scenes, then
-//! `World.step` and the casts:
+//! Times the physics simulation at several body counts — `Simulation.findContacts` in two scenes, then
+//! `Simulation.step` and the casts:
 //!
-//! - **static** — the same world queried repeatedly;
+//! - **static** — the same simulation queried repeatedly;
 //! - **moving** — every body drifts a little between queries, as in a running app. This is the case
 //!   temporal coherence is about: bodies barely move between frames, so last frame's sort order is
 //!   nearly right;
 //! - **step @N** — the same bodies made dynamic, with their drift as velocity and no gravity, timed
-//!   through `World.step` at N sub-steps: prediction, integration and the solver together. The
+//!   through `Simulation.step` at N sub-steps: prediction, integration and the solver together. The
 //!   sub-step count is the physics accuracy knob, so its cost is measured at three settings;
-//! - **ray** and **shape** — one `World.castRay` and one `World.castShape` (a box), each the mean over
+//! - **ray** and **shape** — one `Simulation.castRay` and one `Simulation.castShape` (a box), each the mean over
 //!   a batch of seeded casts a quarter of the world long. Every body is visited per cast, so these
 //!   grow with the count; they are the figures that say when a broad-phase query is due.
 //!
@@ -46,7 +46,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     const allocator = init.gpa;
-    try out.print("World.findContacts: static is the fastest of {d} runs, moving the mean over {d} frames\n\n", .{ static_runs, moving_frames });
+    try out.print("Simulation.findContacts: static is the fastest of {d} runs, moving the mean over {d} frames\n\n", .{ static_runs, moving_frames });
     try out.print("{s: >7} {s: >9} | {s: >12} | {s: >12} | {s: >12} | {s: >12} | {s: >12} | {s: >12} | {s: >12}\n", .{ "bodies", "contacts", "static", "moving", "step @1", "step @4", "step @8", "ray", "shape" });
 
     for (counts) |count| {
@@ -55,8 +55,8 @@ pub fn main(init: std.process.Init) !void {
 
         // Side length grows with sqrt(count), keeping density constant.
         const side: f32 = @sqrt(@as(f32, @floatFromInt(count))) * 0.9;
-        var world = physics.World(u32).init(allocator);
-        defer world.deinit();
+        var simulation = physics.Simulation(u32).init(allocator);
+        defer simulation.deinit();
         const handles = try allocator.alloc(physics.BodyHandle, count);
         defer allocator.free(handles);
         const velocities = try allocator.alloc(math.Vec2f, count);
@@ -66,7 +66,7 @@ pub fn main(init: std.process.Init) !void {
                 .{ .shape = .{ .circle = .{ .radius = 0.1 + random.float(f32) * 0.4 } } }
             else
                 .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.1 + random.float(f32) * 0.4, .y = 0.1 + random.float(f32) * 0.4 } } } };
-            handle.* = try world.add(.{
+            handle.* = try simulation.add(.{
                 .collider = collider,
                 .position = .{ .x = random.float(f32) * side, .y = random.float(f32) * side },
                 .rotation = random.float(f32) * std.math.tau,
@@ -80,7 +80,7 @@ pub fn main(init: std.process.Init) !void {
         var contacts: usize = 0;
         for (0..static_runs) |_| {
             const start = std.Io.Timestamp.now(io, .awake);
-            contacts = (try world.findContacts()).len;
+            contacts = (try simulation.findContacts()).len;
             static_best = @min(static_best, elapsed(io, start));
         }
 
@@ -88,12 +88,12 @@ pub fn main(init: std.process.Init) !void {
         for (0..moving_frames) |_| {
             // Moving the bodies is the app's work, not the query's, so it is outside the timing.
             for (handles, velocities) |handle, velocity| {
-                const body = world.get(handle).?;
+                const body = simulation.get(handle).?;
                 body.position.x += velocity.x;
                 body.position.y += velocity.y;
             }
             const start = std.Io.Timestamp.now(io, .awake);
-            std.mem.doNotOptimizeAway((try world.findContacts()).len);
+            std.mem.doNotOptimizeAway((try simulation.findContacts()).len);
             moving_total += elapsed(io, start);
         }
 
@@ -107,29 +107,29 @@ pub fn main(init: std.process.Init) !void {
             const angle = random.float(f32) * std.math.tau;
             const translation = math.Vec2f{ .x = @cos(angle) * reach, .y = @sin(angle) * reach };
             var start = std.Io.Timestamp.now(io, .awake);
-            std.mem.doNotOptimizeAway(world.castRay(origin, translation, .{}));
+            std.mem.doNotOptimizeAway(simulation.castRay(origin, translation, .{}));
             ray_total += elapsed(io, start);
             start = std.Io.Timestamp.now(io, .awake);
-            std.mem.doNotOptimizeAway(world.castShape(crate, origin, angle, translation, .{}));
+            std.mem.doNotOptimizeAway(simulation.castShape(crate, origin, angle, translation, .{}));
             shape_total += elapsed(io, start);
         }
 
         // The solver resolves only pairs with a dynamic body, so make them all dynamic, carrying their
         // drift as velocity. No gravity: the bodies stay spread at the same density rather than piling
         // up, which would measure a different scene.
-        world.gravity = .{ .x = 0, .y = 0 };
+        simulation.gravity = .{ .x = 0, .y = 0 };
         for (handles, velocities) |handle, velocity| {
-            const body = world.get(handle).?;
+            const body = simulation.get(handle).?;
             body.kind = .dynamic;
             body.velocity = .{ .x = velocity.x * 60, .y = velocity.y * 60 };
         }
         var step_means: [3]f64 = undefined;
         for ([_]u32{ 1, 4, 8 }, &step_means) |substeps, *mean| {
-            world.substeps = substeps;
+            simulation.substeps = substeps;
             var step_total: u64 = 0;
             for (0..moving_frames) |_| {
                 const start = std.Io.Timestamp.now(io, .awake);
-                std.mem.doNotOptimizeAway((try world.step(1.0 / 60.0)).len);
+                std.mem.doNotOptimizeAway((try simulation.step(1.0 / 60.0)).len);
                 step_total += elapsed(io, start);
             }
             mean.* = micros(step_total / moving_frames);

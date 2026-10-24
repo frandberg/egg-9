@@ -8,7 +8,7 @@
 //!   forwarded whole, and the part of `asset` an app reads — so an app imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`, `boundary`;
-//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `scene`, `Entities`,
+//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `scene`, `World`,
 //!   `physics`.
 //!
 //! A colour is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
@@ -98,16 +98,15 @@ pub const renderer2d = struct {
     /// Light: the `Light` component and the `Environment` (ambient, exposure, tonemap, bloom).
     pub const light = @import("renderer2d/light/lights.zig");
 };
-/// Scenes, the authored side: `scene.SceneData`, what a scene is made from — the engine's components
-/// and nothing else, each entity found by its tag — and how it is stored and saved (`scene.storage`);
-/// prefab instances resolved, and the hierarchy; `scene.load` and the `scene.Scene(Id)` it returns,
-/// the data deserialized and the systems its entities are spawned into.
+/// Scenes, the authored side: `scene.Scene`, a scene asset deserialized — the engine's components and
+/// nothing else, each entity found by its tag, and its settings — how it is stored and saved
+/// (`scene.storage`), prefab instances resolved, the hierarchy, and `scene.load`.
 pub const scene = @import("scene/scenes.zig");
-/// The engine's entity system, opt-in: a scene loaded and its entities spawned into its systems, each
-/// keeping its handles and the app's own data, moved, stepped and removed with what is under it. See
-/// `entities/entities.zig`.
-pub const Entities = @import("entities/entities.zig").Entities;
-/// 2D physics: colliders, a `World` of bodies, their contacts, dynamics and casts, and the components
+/// The engine's live world, opt-in: a scene's entities spawned into the systems they draw and collide
+/// in, each keeping its handles and the app's own data, and the systems themselves — updated and
+/// rendered as one. See `world/world.zig`.
+pub const World = @import("world/world.zig").World;
+/// 2D physics: colliders, a `Simulation` of bodies, their contacts, dynamics and casts, and the components
 /// it consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
 
@@ -138,7 +137,7 @@ test {
     _ = @import("camera/SceneCamera.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
-    _ = @import("entities/entities.zig");
+    _ = @import("world/world.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics/physics.zig");
     _ = @import("scene/scenes.zig");

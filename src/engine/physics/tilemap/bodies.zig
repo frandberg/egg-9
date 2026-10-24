@@ -1,13 +1,13 @@
 //! The static bodies a map's solid cells make: merged into rectangles that cover them exactly
-//! (`mergeSolidCells`), one box per rectangle (`describeBodies`), added to a world (`addBodies`).
+//! (`mergeSolidCells`), one box per rectangle (`describeBodies`), added to a simulation (`addBodies`).
 
 const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
 
-const World = @import("../world.zig").World;
-const BodyHandle = @import("../world.zig").BodyHandle;
-const Kind = @import("../world.zig").Kind;
+const Simulation = @import("../simulation.zig").Simulation;
+const BodyHandle = @import("../simulation.zig").BodyHandle;
+const Kind = @import("../simulation.zig").Kind;
 const BodyDesc = @import("../BodyDesc.zig");
 
 const TilemapCollider = @import("TilemapCollider.zig");
@@ -70,7 +70,7 @@ pub fn mergeSolidCells(allocator: std.mem.Allocator, map: *const Map) ![]CellRec
 }
 
 /// A body one merged rectangle of tiles makes: its authored description, and where in the world its
-/// centre lands. The collider is in the map's own frame and unscaled — `World.addFromDesc` (or
+/// centre lands. The collider is in the map's own frame and unscaled — `Simulation.addFromDesc` (or
 /// `Collider.scaled`) applies the grid's scale and turn, as for any entity.
 pub const TileBody = struct {
     desc: BodyDesc,
@@ -78,8 +78,8 @@ pub const TileBody = struct {
 };
 
 /// The bodies a tilemap's solid tiles make — one static box per merged rectangle, inset and one-way as
-/// its tiles are — without a world. What `addBodies` adds, for anything that must agree with it about
-/// where a plank's collider is (a debug outline, a query before the world exists). Caller owns the
+/// its tiles are — without a simulation. What `addBodies` adds, for anything that must agree with it about
+/// where a plank's collider is (a debug outline, a query before the simulation exists). Caller owns the
 /// slice.
 ///
 /// `cells` is where the map lies: `math.Grid{ .placement = world, .pitch = map.cell_size }` for an entity placed at `world`.
@@ -121,7 +121,7 @@ pub fn describeBodies(allocator: std.mem.Allocator, map: *const Map, component: 
 pub fn addBodies(
     comptime User: type,
     allocator: std.mem.Allocator,
-    world: *World(User),
+    simulation: *Simulation(User),
     map: *const Map,
     component: TilemapCollider,
     cells: math.Grid,
@@ -133,8 +133,8 @@ pub fn addBodies(
     errdefer allocator.free(handles);
 
     for (descs, handles, 0..) |body, *handle, added| {
-        errdefer for (handles[0..added]) |h| world.remove(h);
-        handle.* = try world.addFromDesc(body.desc, body.position, cells.placement.rotation, cells.placement.scale, user);
+        errdefer for (handles[0..added]) |h| simulation.remove(h);
+        handle.* = try simulation.addFromDesc(body.desc, body.position, cells.placement.rotation, cells.placement.scale, user);
     }
     return handles;
 }
@@ -281,8 +281,8 @@ test "a plank's body is the top of its cell and lets things up through it" {
 }
 
 test "bodies sit on their cells under a moved and turned map" {
-    var world = World(u32).init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = Simulation(u32).init(std.testing.allocator);
+    defer simulation.deinit();
 
     // One 2×1 run on the top row and a lone cell below its right end.
     const map = testMap(&.{ "##", ".#" });
@@ -290,13 +290,13 @@ test "bodies sit on their cells under a moved and turned map" {
         .placement = .{ .position = .{ .x = 10, .y = 5, .z = 0.5 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } },
         .pitch = 2,
     };
-    const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, cells, 42);
+    const handles = try addBodies(u32, std.testing.allocator, &simulation, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, cells, 42);
     defer std.testing.allocator.free(handles);
     try std.testing.expectEqual(@as(usize, 2), handles.len);
 
     // Turned a quarter anticlockwise, "right" becomes "up" and "down" becomes "right": the run's
     // centre is half a cell (1 unit) up from the origin, the lone cell one cell right and one up.
-    const run = world.get(handles[0]).?;
+    const run = simulation.get(handles[0]).?;
     try std.testing.expectApproxEqAbs(@as(f32, 10), run.position.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 6), run.position.y, 1e-5);
     try std.testing.expectEqual(@as(f32, 2), run.collider.shape.box.half_extents.x);
@@ -305,22 +305,22 @@ test "bodies sit on their cells under a moved and turned map" {
     try std.testing.expectEqual(@as(u32, 42), run.user);
     try std.testing.expectEqual(Kind.static, run.kind);
 
-    const lone = world.get(handles[1]).?;
+    const lone = simulation.get(handles[1]).?;
     try std.testing.expectApproxEqAbs(@as(f32, 12), lone.position.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 7), lone.position.y, 1e-5);
 }
 
 test "a scaled map grows its bodies with the scale" {
-    var world = World(u32).init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = Simulation(u32).init(std.testing.allocator);
+    defer simulation.deinit();
 
     // One 2×1 run, on a map stretched 2× across and 3× up.
     const map = testMap(&.{"##"});
     const cells = math.Grid{ .placement = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 3 }, .rotation = 0 } };
 
-    const handles = try addBodies(u32, std.testing.allocator, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, cells, 1);
+    const handles = try addBodies(u32, std.testing.allocator, &simulation, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, cells, 1);
     defer std.testing.allocator.free(handles);
-    const run = world.get(handles[0]).?;
+    const run = simulation.get(handles[0]).?;
     // Its centre is half a cell right of the first cell's centre, stretched: x = 0.5 · 2.
     try std.testing.expectApproxEqAbs(@as(f32, 1), run.position.x, 1e-6);
     try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 1.5 }, run.collider.shape.box.half_extents);

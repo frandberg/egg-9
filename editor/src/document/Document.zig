@@ -24,8 +24,8 @@ const Status = @import("../ui/Status.zig");
 const math = engine.math;
 const log = std.log.scoped(.editor);
 
-const SceneData = engine.scene.SceneData;
-const Entity = engine.scene.SceneData.Entity;
+const Scene = engine.scene.Scene;
+const Entity = engine.scene.Scene.Entity;
 const Hierarchy = engine.scene.Hierarchy;
 const EntityUuid = engine.asset.EntityUuid;
 const PrefabEntityUuid = engine.asset.PrefabEntityUuid;
@@ -49,11 +49,11 @@ scene_path: [:0]u8,
 /// The scene being edited — the single source of truth, each prefab instance as authored: its prefab,
 /// its place, its overrides. What is saved, diffed for undo and copied. Every frame redraws from it, so
 /// an edit in the inspector is on screen the same frame with nothing to keep in step.
-scene: SceneData,
+scene: Scene,
 /// `scene` as drawn: every instance made whole from its prefab (`engine.scene.resolveInstances`),
 /// rebuilt by `refreshView` once a frame, before any panel reads it. Never edited — an edit to it would
 /// be lost at the next rebuild — and never saved.
-resolved: SceneData,
+resolved: Scene,
 /// Where each entity of `resolved` is in the world, and which are whose — rebuilt with it by
 /// `refreshView`. A parent naming nothing, or a cycle, is drawn as a root and listed in `broken`.
 hierarchy: Hierarchy,
@@ -249,10 +249,10 @@ fn collectSelectedWithDescendants(self: *Document) ![]EntityUuid {
 /// under it become the prefab's (`countEntitiesUnder`). `error.EmptyPrefab` for an entity with nothing
 /// under it and nothing but a tag, a place and a parent, which would make a prefab of nothing. Caller
 /// owns the file.
-pub fn makePrefabFile(self: *Document, uuid: EntityUuid) !struct { file: SceneData, under: usize } {
+pub fn makePrefabFile(self: *Document, uuid: EntityUuid) !struct { file: Scene, under: usize } {
     const taken = try parenting.collectWithDescendants(self.allocator, &self.scene, &.{uuid});
     defer self.allocator.free(taken);
-    var fragment: SceneData = .init(self.allocator);
+    var fragment: Scene = .init(self.allocator);
     defer fragment.deinit();
     for (taken) |each| {
         var entity = self.scene.entity(each) orelse return error.UnknownEntity;
@@ -268,7 +268,7 @@ pub fn makePrefabFile(self: *Document, uuid: EntityUuid) !struct { file: SceneDa
     defer entries.deinit(self.allocator);
     try instances.appendEntriesOf(self.allocator, &self.scene, taken, &entries);
     for (entries.items) |entry| try fragment.put(entry, self.scene.entity(entry).?);
-    var file: SceneData = .init(self.allocator);
+    var file: Scene = .init(self.allocator);
     errdefer file.deinit();
     self.allocator.free(try file.insertCopies(self.prng.random(), &fragment));
     return .{ .file = file, .under = taken.len - 1 };
@@ -598,7 +598,7 @@ pub fn findApplyTargets(self: *Document, uuid: EntityUuid) ApplyTargets {
 /// one undo step; the file is not the history's, so an undo brings the override back and the prefab
 /// keeps what was applied. A prefab that cannot be read or written is a sentence in the status line,
 /// and nothing changes.
-pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: SceneData.Component, target: ApplyTarget) !void {
+pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scene.Component, target: ApplyTarget) !void {
     const own = instances.findOwn(&self.scene, &self.resolution, uuid) orelse return;
     const value = (self.scene.get(own, component) orelse return).*;
     const entry = RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, target.prefab) orelse {
@@ -651,7 +651,7 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
 }
 
 /// `file`'s override entry over the same entity as `overridden`, if it has one.
-fn findEntry(file: *const SceneData, overridden: engine.scene.OverrideEntry) ?EntityUuid {
+fn findEntry(file: *const Scene, overridden: engine.scene.OverrideEntry) ?EntityUuid {
     var entries = file.constQuery(&.{.override_entry});
     while (entries.next()) |entry| {
         const named = entry.override_entry.*;
@@ -669,7 +669,7 @@ fn isSamePath(a: []const PrefabEntityUuid, b: []const PrefabEntityUuid) bool {
 /// `file`, a prefab's entities, written to `path` — checked first by the rules a prefab's load
 /// applies (`engine.scene.parsePrefab`), so nothing a load would refuse is written. Whether it was; the
 /// reason it was not is in the status line.
-fn writePrefab(self: *Document, path: []const u8, file: *const SceneData) !bool {
+fn writePrefab(self: *Document, path: []const u8, file: *const Scene) !bool {
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
     var diagnostics: engine.scene.storage.Diagnostics = .{};
@@ -762,7 +762,7 @@ pub fn seedTilemaps(self: *Document) void {
 
 /// The maps named by every `component` in the scene as drawn — a drawn tilemap's, or a colliding one's,
 /// an instance's from its prefab included.
-fn seedMapsOf(self: *Document, comptime component: SceneData.Component) void {
+fn seedMapsOf(self: *Document, comptime component: Scene.Component) void {
     var maps = self.resolved.constQuery(&.{component});
     while (maps.next()) |item| {
         const map = @field(item, @tagName(component)).map;
@@ -813,11 +813,11 @@ pub fn endStroke(self: *Document) !void {
 
 /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
 /// `zig build` turns it into the artifact the game loads.
-fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !SceneData {
+fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Scene {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
     defer allocator.free(bytes);
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    return SceneData.parse(allocator, bytes, &diagnostics) catch |err| {
+    return Scene.parse(allocator, bytes, &diagnostics) catch |err| {
         log.warn("{s}: {t} {f}", .{ path, err, diagnostics });
         return err;
     };
@@ -847,7 +847,7 @@ test "a document that cannot be opened, or open another scene, frees what it hol
     // twice, or leaking the path read while a stroke cannot be ended, fails here.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    var scene = SceneData.init(std.testing.allocator);
+    var scene = Scene.init(std.testing.allocator);
     defer scene.deinit();
     try scene.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("crate"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
@@ -892,7 +892,7 @@ const PrefabFixture = struct {
     const root_key: EntityUuid = .fromInt(0x00000000_0000_4000_8000_0000000000d1);
     const inner = @import("../assets/assets_overlay.zig").fake(struct {});
 
-    fn init(self: *PrefabFixture, prefab_file: *const SceneData) !void {
+    fn init(self: *PrefabFixture, prefab_file: *const Scene) !void {
         const allocator = std.testing.allocator;
         const io = std.testing.io;
         self.tmp = std.testing.tmpDir(.{});
@@ -902,7 +902,7 @@ const PrefabFixture = struct {
         self.prefab_path = try std.fs.path.join(allocator, &.{ self.directory, "lamp.json" });
         errdefer allocator.free(self.prefab_path);
         try writeTestScene(self.tmp.dir, "lamp.json", prefab_file);
-        var scene: SceneData = .init(allocator);
+        var scene: Scene = .init(allocator);
         defer scene.deinit();
         for ([_]u8{ 1, 2, 3 }, [_]?f32{ 3, null, 5 }) |n, intensity| {
             var tag: [8]u8 = undefined;
@@ -946,20 +946,20 @@ const PrefabFixture = struct {
     }
 
     /// The prefab file as it is on disk now.
-    fn readPrefab(self: *const PrefabFixture) !SceneData {
+    fn readPrefab(self: *const PrefabFixture) !Scene {
         return readScene(std.testing.allocator, std.testing.io, self.prefab_path);
     }
 
     /// The lamp: a light of intensity 1 and a shape.
-    fn lamp() !SceneData {
-        var file: SceneData = .init(std.testing.allocator);
+    fn lamp() !Scene {
+        var file: Scene = .init(std.testing.allocator);
         errdefer file.deinit();
         try file.put(root_key, .{ .light = .{ .intensity = 1 }, .shape = .{} });
         return file;
     }
 };
 
-fn writeTestScene(dir: std.Io.Dir, name: []const u8, scene: *const SceneData) !void {
+fn writeTestScene(dir: std.Io.Dir, name: []const u8, scene: *const Scene) !void {
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     try scene.save(&out.writer, null);
@@ -1145,7 +1145,7 @@ const TreeFixture = struct {
         self.directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &self.tmp.sub_path });
         errdefer allocator.free(self.directory);
         {
-            var file: SceneData = .init(allocator);
+            var file: Scene = .init(allocator);
             defer file.deinit();
             try file.put(testUuid(0xd1), .{});
             try file.put(light_key, .{ .tag = try .fromText("light"), .parent = testUuid(0xd1), .transform = .{ .position = .{ .x = 0, .y = 1, .z = 0 } }, .light = .{ .intensity = 1 } });
@@ -1153,14 +1153,14 @@ const TreeFixture = struct {
             try writeTestScene(self.tmp.dir, "lamp.json", &file);
         }
         {
-            var file: SceneData = .init(allocator);
+            var file: Scene = .init(allocator);
             defer file.deinit();
             try file.put(testUuid(0xe1), .{ .shape = .{} });
             try file.put(flame_key, .{ .tag = try .fromText("flame"), .parent = testUuid(0xe1), .transform = .{ .position = .{ .x = 0, .y = 0.5, .z = 0 } }, .light = .{ .intensity = 2 } });
             try writeTestScene(self.tmp.dir, "torch.json", &file);
         }
         {
-            var file: SceneData = .init(allocator);
+            var file: Scene = .init(allocator);
             defer file.deinit();
             try file.put(instance, .{ .tag = try .fromText("lamp_1"), .transform = .{ .position = .{ .x = 10, .y = 0, .z = 0 } }, .prefab = lamp });
             try writeTestScene(self.tmp.dir, "level.json", &file);
@@ -1186,7 +1186,7 @@ const TreeFixture = struct {
         self.tmp.cleanup();
     }
 
-    fn readFile(self: *const TreeFixture, name: []const u8) !SceneData {
+    fn readFile(self: *const TreeFixture, name: []const u8) !Scene {
         const path = try std.fs.path.join(std.testing.allocator, &.{ self.directory, name });
         defer std.testing.allocator.free(path);
         return readScene(std.testing.allocator, std.testing.io, path);

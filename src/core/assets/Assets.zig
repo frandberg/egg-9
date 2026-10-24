@@ -157,18 +157,18 @@ pub fn shaderCode(self: Assets, handle: ShaderHandle) ?Gpu.Pipeline.ShaderCode {
 /// Reads a scene file. Counted, like `loadTexture`, and works without a GPU — it touches none.
 ///
 /// Bytes only, because the components a scene holds are the engine's: `engine.scene.load` loads,
-/// parses and runs a scene, and `engine.scene.SceneData.parse` reads the bytes into its data alone.
+/// parses and runs a scene, and `engine.scene.Scene.parse` reads the bytes into its data alone.
 pub fn loadScene(self: Assets, handle: SceneHandle) !void {
     return self.vtab.loadScene(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
 /// A loaded scene file's bytes, or `null` if it isn't loaded. Never loads and never fails.
-/// Valid until the asset is unloaded; `SceneData.parse` copies everything it needs, so an app can
+/// Valid until the asset is unloaded; `Scene.parse` copies everything it needs, so an app can
 /// unload straight after parsing.
 ///
 /// Bytes rather than a reader: an accessor that may be called any number of times must not
 /// hand out a shared, stateful cursor. Wrap them in `std.Io.Reader.fixed`, or call
-/// `SceneData.parse`.
+/// `Scene.parse`.
 pub fn sceneBytes(self: Assets, handle: SceneHandle) ?[]const u8 {
     return self.vtab.sceneBytes(self.ctx, handle);
 }

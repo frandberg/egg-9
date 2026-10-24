@@ -23,12 +23,12 @@ pub const Kind = enum {
     /// - **set its `velocity`**, and `step` moves it — a moving platform, a door. The solver knows
     ///   where it is going, so what it carries or shoves moves with it. Its `angular_velocity` turns it
     ///   the same way — a saw;
-    /// - **move it yourself** — `World.moveAndSlide` for a character, or `setTransform` to teleport.
+    /// - **move it yourself** — `Simulation.moveAndSlide` for a character, or `setTransform` to teleport.
     ///   `moveAndSlide` leaves `velocity` at zero, since the motion has already happened.
     /// A player is usually this, because physically correct motion feels wrong to play; the game owns
-    /// its movement and asks the world what is in the way.
+    /// its movement and asks the simulation what is in the way.
     kinematic,
-    /// Moved by `World.step`: gravity, velocity, and contacts pushing it out. Crates, debris.
+    /// Moved by `Simulation.step`: gravity, velocity, and contacts pushing it out. Crates, debris.
     dynamic,
 };
 
@@ -36,11 +36,11 @@ pub const Kind = enum {
 const BodyDesc = @import("BodyDesc.zig");
 const debug_draw = @import("debug_draw.zig");
 
-/// A body's identity in a `World`. Its own tag, so a body handle and an app's entity handle
+/// A body's identity in a `Simulation`. Its own tag, so a body handle and an app's entity handle
 /// (`SlotHandle(.entity)`) cannot be passed for one another.
 pub const BodyHandle = utils.SlotHandle(.body);
 
-/// A 2D physics world: bodies with shapes, the contacts between them, and the step that moves them.
+/// A 2D physics simulation: bodies with shapes, the contacts between them, and the step that moves them.
 /// Positions and sizes are world units, y up; angles are radians, anticlockwise; times are seconds.
 ///
 /// **One call by default, two phases when the caller needs a say.** `step(dt)` is `predictContacts`,
@@ -54,10 +54,10 @@ pub const BodyHandle = utils.SlotHandle(.body);
 /// and contacts treat that turn as they treat an app's `setTransform`: the turn within one step is not
 /// part of what they predict, and a body standing on a turning one is not carried round.
 ///
-/// **The world keeps its own copy of each body's position and shape**, and the app writes positions
+/// **The simulation keeps its own copy of each body's position and shape**, and the app writes positions
 /// in (`setTransform`) each frame from whatever owns them. `User` is what comes back with a contact
 /// or a hit — usually the app's entity handle — so the app needs no reverse map.
-pub fn World(comptime User: type) type {
+pub fn Simulation(comptime User: type) type {
     return struct {
         const Self = @This();
 
@@ -72,13 +72,13 @@ pub fn World(comptime User: type) type {
             /// a bit of the other's layer — symmetric, so neither body's settings can force a contact
             /// on the other.
             mask: Layers = .all,
-            /// Who moves it. Static by default, which is all a world used only for detection needs.
+            /// Who moves it. Static by default, which is all a simulation used only for detection needs.
             kind: Kind = .static,
             /// World units per second: what `step` will move the body by. Integrated with gravity and
             /// contacts for a dynamic body, as-is for a kinematic one. `moveAndSlide` zeroes it — see
             /// there.
             velocity: Vec2f = .{ .x = 0, .y = 0 },
-            /// Multiplies `World.gravity` for this body. 0 floats.
+            /// Multiplies `Simulation.gravity` for this body. 0 floats.
             gravity_scale: f32 = 1,
             /// Fraction of velocity lost per second, applied as `1 / (1 + damping·dt)` so it is stable
             /// at any step.
@@ -316,14 +316,14 @@ pub fn World(comptime User: type) type {
             return self.bodies.get(handle);
         }
 
-        /// Draw the world as it stands, and the touching `contacts` the last step returned, through
+        /// Draw the simulation as it stands, and the touching `contacts` the last step returned, through
         /// `drawer` — anything with `polyline` and `arrow`, which `renderer2d.Renderer2D.Lines` is. See
         /// `debug_draw.zig`.
         pub fn debugDraw(self: *const Self, contacts: []const Contact, drawer: anytype, style: debug_draw.DebugStyle) !void {
             try debug_draw.draw(User, self, contacts, drawer, style);
         }
 
-        /// Every body, in handle-slot order — what a debug view draws, or a save of a running world
+        /// Every body, in handle-slot order — what a debug view draws, or a save of a running simulation
         /// walks.
         pub fn iterator(self: *const Self) BodyIterator {
             return self.bodies.constIterator();
@@ -346,7 +346,7 @@ pub fn World(comptime User: type) type {
         }
 
         /// Every overlapping pair of bodies whose layers allow it, sorted by `(a, b)` handle index.
-        /// Valid until the next call; the world reuses the storage. Detection only: overlaps, never
+        /// Valid until the next call; the simulation reuses the storage. Detection only: overlaps, never
         /// near misses — what an app asking "what touches what" wants.
         ///
         /// Recomputed from scratch each call rather than tracked across calls, so there is no
@@ -451,7 +451,7 @@ pub fn World(comptime User: type) type {
             return faces;
         }
 
-        /// Advance the world by `dt` seconds: `predictContacts`, then `solve`. Returns this step's
+        /// Advance the simulation by `dt` seconds: `predictContacts`, then `solve`. Returns this step's
         /// contacts — sensors, speculative pairs and one-way passes included; `Contact.isTouching`
         /// tells the overlaps apart — valid until the next call.
         pub fn step(self: *Self, dt: f32) ![]Contact {
@@ -487,7 +487,7 @@ pub fn World(comptime User: type) type {
         ///
         /// Skips sensors, disabled contacts and pairs with no dynamic body. A one-way contact the
         /// other body is not landing on is skipped and has `enabled` cleared, so the caller can tell.
-        /// Within each group contacts keep the order given, so the same world gives bit-identical
+        /// Within each group contacts keep the order given, so the same simulation gives bit-identical
         /// results.
         pub fn solve(self: *Self, contacts: []Contact, dt: f32) !void {
             self.solver.clearRetainingCapacity();
@@ -665,7 +665,7 @@ pub fn World(comptime User: type) type {
         /// still travelling, driving whatever it just landed on into what is beneath. The mover's
         /// effect on dynamic bodies is the push hand-off above, and nothing else.
         ///
-        /// Visits every body per sub-step: cheap for a level, not for a world of thousands.
+        /// Visits every body per sub-step: cheap for a level, not for a simulation of thousands.
         /// `error.StaleBodyHandle` when `handle` names no body.
         pub fn moveAndSlide(self: *Self, handle: BodyHandle, velocity: Vec2f, dt: f32, options: SlideOptions) !Slide {
             const body = self.get(handle) orelse return error.StaleBodyHandle;
@@ -836,8 +836,8 @@ pub fn World(comptime User: type) type {
 
         /// Append to `hits` every body containing `point`, of those `filter` admits, in handle order.
         /// What an editor's click-to-select or a game's mouse picking wants; ordering by depth is the
-        /// caller's, since the world has no notion of draw order.
-        /// `allocator` is the one `hits` was built with, which need not be the world's.
+        /// caller's, since the simulation has no notion of draw order.
+        /// `allocator` is the one `hits` was built with, which need not be the simulation's.
         pub fn queryPoint(self: *const Self, allocator: std.mem.Allocator, point: Vec2f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) !void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
@@ -954,21 +954,21 @@ pub fn World(comptime User: type) type {
 }
 
 const fixtures = @import("fixtures.zig");
-const TestWorld = fixtures.TestWorld;
+const TestSimulation = fixtures.TestSimulation;
 
-fn circleBody(x: f32, y: f32, radius: f32, user: u32) TestWorld.Body {
+fn circleBody(x: f32, y: f32, radius: f32, user: u32) TestSimulation.Body {
     return fixtures.withUser(fixtures.circle(x, y, radius, .static), user);
 }
 
 test "overlapping bodies are reported once, lower handle first, with their users" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
 
-    const a = try world.add(circleBody(0, 0, 1, 10));
-    _ = try world.add(circleBody(10, 0, 1, 20)); // far from both
-    const c = try world.add(circleBody(1.5, 0, 1, 30));
+    const a = try simulation.add(circleBody(0, 0, 1, 10));
+    _ = try simulation.add(circleBody(10, 0, 1, 20)); // far from both
+    const c = try simulation.add(circleBody(1.5, 0, 1, 30));
 
-    const contacts = try world.findContacts();
+    const contacts = try simulation.findContacts();
     try std.testing.expectEqual(@as(usize, 1), contacts.len);
     try std.testing.expect(contacts[0].a.eql(a));
     try std.testing.expect(contacts[0].b.eql(c));
@@ -978,8 +978,8 @@ test "overlapping bodies are reported once, lower handle first, with their users
 }
 
 test "a body from a description carries every authored field, and its placement and user" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
 
     // Every field away from its default, so a field `addFromDesc` forgot shows up as the default.
     const desc = BodyDesc{
@@ -993,7 +993,7 @@ test "a body from a description carries every authored field, and its placement 
         .linear_damping = 3,
         .angular_velocity = 2,
     };
-    const body = world.get(try world.addFromDesc(desc, .{ .x = 1, .y = -2 }, 0.25, .{ .x = 1, .y = 1 }, 77)).?;
+    const body = simulation.get(try simulation.addFromDesc(desc, .{ .x = 1, .y = -2 }, 0.25, .{ .x = 1, .y = 1 }, 77)).?;
     inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| {
         try std.testing.expectEqualDeep(@field(desc, name), @field(body.*, name));
     }
@@ -1002,41 +1002,41 @@ test "a body from a description carries every authored field, and its placement 
     try std.testing.expectEqual(@as(u32, 77), body.user);
 
     // A scaled entity's body has its collider scaled — the description itself is untouched.
-    const big = world.get(try world.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0, .{ .x = 2, .y = -1 }, 78)).?;
+    const big = simulation.get(try simulation.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0, .{ .x = 2, .y = -1 }, 78)).?;
     try std.testing.expectEqual(Vec2f{ .x = 4, .y = 0.5 }, big.collider.shape.box.half_extents);
     try std.testing.expectEqual(Vec2f{ .x = 2, .y = 0.5 }, desc.collider.shape.box.half_extents);
 }
 
 test "a kinematic body turns by its angular velocity, however many sub-steps a step has" {
     for ([_]u32{ 1, 4, 8 }) |substeps| {
-        var world = TestWorld.init(std.testing.allocator);
-        defer world.deinit();
-        world.substeps = substeps;
+        var simulation = TestSimulation.init(std.testing.allocator);
+        defer simulation.deinit();
+        simulation.substeps = substeps;
         const desc = BodyDesc{ .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 0.25 } } } }, .kind = .kinematic, .angular_velocity = 3 };
-        const saw = try world.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0.5, .{ .x = 1, .y = 1 }, 1);
-        _ = try world.step(0.1);
+        const saw = try simulation.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0.5, .{ .x = 1, .y = 1 }, 1);
+        _ = try simulation.step(0.1);
         // 0.5 to start, plus 3 rad/s for 0.1 s; the position is untouched.
-        try std.testing.expectApproxEqAbs(@as(f32, 0.8), world.get(saw).?.rotation, 1e-5);
-        try std.testing.expectEqual(Vec2f{ .x = 0, .y = 0 }, world.get(saw).?.position);
+        try std.testing.expectApproxEqAbs(@as(f32, 0.8), simulation.get(saw).?.rotation, 1e-5);
+        try std.testing.expectEqual(Vec2f{ .x = 0, .y = 0 }, simulation.get(saw).?.position);
     }
 }
 
 test "only a kinematic body may turn by an angular velocity" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
     const collider: shapes.Collider = .{ .shape = .{ .circle = .{ .radius = 1 } } };
     for ([_]Kind{ .dynamic, .static }) |kind| {
-        try std.testing.expectError(error.TurningBodyNotKinematic, world.addFromDesc(.{ .collider = collider, .kind = kind, .angular_velocity = 1 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1));
+        try std.testing.expectError(error.TurningBodyNotKinematic, simulation.addFromDesc(.{ .collider = collider, .kind = kind, .angular_velocity = 1 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1));
     }
-    try std.testing.expectEqual(@as(u32, 0), world.count());
+    try std.testing.expectEqual(@as(u32, 0), simulation.count());
 }
 
 test "a contact's other side is the user it does not name, either way round" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
-    _ = try world.add(circleBody(0, 0, 1, 10));
-    _ = try world.add(circleBody(1.5, 0, 1, 20));
-    const contacts = try world.findContacts();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    _ = try simulation.add(circleBody(0, 0, 1, 10));
+    _ = try simulation.add(circleBody(1.5, 0, 1, 20));
+    const contacts = try simulation.findContacts();
     try std.testing.expectEqual(@as(usize, 1), contacts.len);
     try std.testing.expectEqual(@as(?u32, 20), contacts[0].other(10));
     try std.testing.expectEqual(@as(?u32, 10), contacts[0].other(20));
@@ -1044,19 +1044,19 @@ test "a contact's other side is the user it does not name, either way round" {
 }
 
 test "a description placed is where the body made from it collides" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
     const desc = BodyDesc{ .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 0.5 } } }, .offset = .{ .x = 0.5, .y = 0 } } };
     const position = Vec2f{ .x = 3, .y = -1 };
     const entity_scale = Vec2f{ .x = -2, .y = 1.5 };
-    const handle = try world.addFromDesc(desc, position, 0.3, entity_scale, 7);
-    const body = world.get(handle).?;
+    const handle = try simulation.addFromDesc(desc, position, 0.3, entity_scale, 7);
+    const body = simulation.get(handle).?;
     try std.testing.expectEqual(body.placed(), desc.placeAt(position, 0.3, entity_scale));
 }
 
 test "layers filter symmetrically" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
 
     var player = circleBody(0, 0, 1, 1);
     player.layer = .{ .bits = 0b01 };
@@ -1065,90 +1065,90 @@ test "layers filter symmetrically" {
     // The ghost ignores players; the player would collide with anything. Neither side alone can force
     // a contact, so there is none.
     ghost.mask = .{ .bits = 0b10 };
-    _ = try world.add(player);
-    const ghost_handle = try world.add(ghost);
-    try std.testing.expectEqual(@as(usize, 0), (try world.findContacts()).len);
+    _ = try simulation.add(player);
+    const ghost_handle = try simulation.add(ghost);
+    try std.testing.expectEqual(@as(usize, 0), (try simulation.findContacts()).len);
 
-    world.get(ghost_handle).?.mask = .{ .bits = 0b01 };
-    try std.testing.expectEqual(@as(usize, 1), (try world.findContacts()).len);
+    simulation.get(ghost_handle).?.mask = .{ .bits = 0b01 };
+    try std.testing.expectEqual(@as(usize, 1), (try simulation.findContacts()).len);
 }
 
 test "a moved or removed body stops colliding, and its stale handle misses" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
 
-    const a = try world.add(circleBody(0, 0, 1, 1));
-    const b = try world.add(circleBody(1, 0, 1, 2));
-    try std.testing.expectEqual(@as(usize, 1), (try world.findContacts()).len);
+    const a = try simulation.add(circleBody(0, 0, 1, 1));
+    const b = try simulation.add(circleBody(1, 0, 1, 2));
+    try std.testing.expectEqual(@as(usize, 1), (try simulation.findContacts()).len);
 
-    world.setTransform(b, .{ .position = .{ .x = 5, .y = 0, .z = 0.7 }, .rotation = 0, .scale = .{ .x = 9, .y = 9 } });
-    try std.testing.expectEqual(@as(usize, 0), (try world.findContacts()).len);
+    simulation.setTransform(b, .{ .position = .{ .x = 5, .y = 0, .z = 0.7 }, .rotation = 0, .scale = .{ .x = 9, .y = 9 } });
+    try std.testing.expectEqual(@as(usize, 0), (try simulation.findContacts()).len);
     // A transform's scale is the sprite's, not the collider's: a 9x sprite does not grow the circle
     // into `a`.
-    try std.testing.expectEqual(@as(f32, 5), world.get(b).?.position.x);
+    try std.testing.expectEqual(@as(f32, 5), simulation.get(b).?.position.x);
 
-    world.setTransform(b, .{ .position = .{ .x = 1, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
-    world.remove(a);
-    try std.testing.expectEqual(@as(usize, 0), (try world.findContacts()).len);
-    try std.testing.expectEqual(@as(?*TestWorld.Body, null), world.get(a));
+    simulation.setTransform(b, .{ .position = .{ .x = 1, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
+    simulation.remove(a);
+    try std.testing.expectEqual(@as(usize, 0), (try simulation.findContacts()).len);
+    try std.testing.expectEqual(@as(?*TestSimulation.Body, null), simulation.get(a));
 }
 
 test "contacts come out in the same order however the bodies are arranged" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
 
     // A row of overlapping circles, then the same bodies mirrored. Sweep order reverses; the reported
     // order must not.
     var handles: [6]BodyHandle = undefined;
-    for (&handles, 0..) |*h, i| h.* = try world.add(circleBody(@floatFromInt(i), 0, 0.6, @intCast(i)));
+    for (&handles, 0..) |*h, i| h.* = try simulation.add(circleBody(@floatFromInt(i), 0, 0.6, @intCast(i)));
     var first: [5][2]u32 = undefined;
-    const before = try world.findContacts();
+    const before = try simulation.findContacts();
     try std.testing.expectEqual(@as(usize, 5), before.len);
     for (before, &first) |contact, *users| users.* = contact.users;
 
-    for (handles, 0..) |h, i| world.setTransform(h, .{ .position = .{ .x = -@as(f32, @floatFromInt(i)), .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
-    const after = try world.findContacts();
+    for (handles, 0..) |h, i| simulation.setTransform(h, .{ .position = .{ .x = -@as(f32, @floatFromInt(i)), .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = 1, .y = 1 } });
+    const after = try simulation.findContacts();
     try std.testing.expectEqual(@as(usize, 5), after.len);
     for (after, first) |contact, users| try std.testing.expectEqual(users, contact.users);
 }
 
 test "a point query finds the bodies containing the point, filtered by layer" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
 
-    const near = try world.add(circleBody(0, 0, 1, 1));
-    var boxed: TestWorld.Body = .{
+    const near = try simulation.add(circleBody(0, 0, 1, 1));
+    var boxed: TestSimulation.Body = .{
         .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 0.25 } } } },
         .position = .{ .x = 0, .y = 0 },
         .rotation = std.math.pi / 2.0,
         .layer = .{ .bits = 0b10 },
         .user = 2,
     };
-    const upright = try world.add(boxed);
+    const upright = try simulation.add(boxed);
     boxed.position = .{ .x = 50, .y = 50 };
-    _ = try world.add(boxed);
+    _ = try simulation.add(boxed);
 
     var hits: std.ArrayList(BodyHandle) = .empty;
     defer hits.deinit(std.testing.allocator);
-    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 0.5 }, .{}, &hits);
+    try simulation.queryPoint(std.testing.allocator, .{ .x = 0, .y = 0.5 }, .{}, &hits);
     try std.testing.expectEqual(@as(usize, 2), hits.items.len);
     try std.testing.expect(hits.items[0].eql(near));
     try std.testing.expect(hits.items[1].eql(upright));
 
     hits.clearRetainingCapacity();
-    try world.queryPoint(std.testing.allocator, .{ .x = 0, .y = 1.5 }, .{ .mask = .{ .bits = 0b01 } }, &hits);
+    try simulation.queryPoint(std.testing.allocator, .{ .x = 0, .y = 1.5 }, .{ .mask = .{ .bits = 0b01 } }, &hits);
     // Inside the upright box only, and that box is not on layer 0b01.
     try std.testing.expectEqual(@as(usize, 0), hits.items.len);
 }
 
-fn expectContactsMatchFreshWorld(world: *TestWorld) !void {
-    // The same bodies in the same slot order, in a world that has never carried a sort order.
-    var fresh = TestWorld.init(std.testing.allocator);
+fn expectContactsMatchFreshSimulation(simulation: *TestSimulation) !void {
+    // The same bodies in the same slot order, in a simulation that has never carried a sort order.
+    var fresh = TestSimulation.init(std.testing.allocator);
     defer fresh.deinit();
-    var it = world.bodies.constIterator();
+    var it = simulation.bodies.constIterator();
     while (it.next()) |entry| _ = try fresh.add(entry.value.*);
 
-    const carried = try world.findContacts();
+    const carried = try simulation.findContacts();
     const expected = try fresh.findContacts();
     try std.testing.expectEqual(expected.len, carried.len);
     for (expected, carried) |want, got| {
@@ -1159,19 +1159,19 @@ fn expectContactsMatchFreshWorld(world: *TestWorld) !void {
 }
 
 test "the carried sort order gives correct contacts through moves and through bodies coming and going" {
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
     var prng: std.Random.DefaultPrng = .init(0xb0d1);
     const random = prng.random();
     var handles: [80]BodyHandle = undefined;
     for (&handles, 0..) |*handle, index| {
-        handle.* = try world.add(circleBody(random.float(f32) * 6, random.float(f32) * 6, 0.3 + random.float(f32) * 0.4, @intCast(index)));
+        handle.* = try simulation.add(circleBody(random.float(f32) * 6, random.float(f32) * 6, 0.3 + random.float(f32) * 0.4, @intCast(index)));
     }
-    _ = try world.findContacts();
+    _ = try simulation.findContacts();
 
     for (0..30) |frame| {
         for (handles) |handle| {
-            const body = world.get(handle) orelse continue;
+            const body = simulation.get(handle) orelse continue;
             body.position.x += (random.float(f32) - 0.5) * 0.2;
             body.position.y += (random.float(f32) - 0.5) * 0.2;
         }
@@ -1179,9 +1179,9 @@ test "the carried sort order gives correct contacts through moves and through bo
         // order is reused, but every slot after the removed one now holds a different body.
         if (frame % 5 == 4) {
             const victim = random.uintLessThan(usize, handles.len);
-            world.remove(handles[victim]);
-            handles[victim] = try world.add(circleBody(random.float(f32) * 6, random.float(f32) * 6, 0.5, 1000 + @as(u32, @intCast(frame))));
+            simulation.remove(handles[victim]);
+            handles[victim] = try simulation.add(circleBody(random.float(f32) * 6, random.float(f32) * 6, 0.5, 1000 + @as(u32, @intCast(frame))));
         }
-        try expectContactsMatchFreshWorld(&world);
+        try expectContactsMatchFreshSimulation(&simulation);
     }
 }

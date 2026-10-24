@@ -1,7 +1,7 @@
 //! The authored part of a body: everything a level file says about it, and nothing that only exists
 //! in play — position, rotation and velocity come from the entity or the step, `user` from the app.
-//! An authored entity's `body` component, and `World.addFromDesc` makes it a body. The fields mean
-//! what `World(User).Body`'s of the same names do.
+//! An authored entity's `body` component, and `Simulation.addFromDesc` makes it a body. The fields mean
+//! what `Simulation(User).Body`'s of the same names do.
 
 // Every field here is also a `Body` field of the same name and type: `addFromDesc` copies them by
 // name, and its test fails on one it drops.
@@ -9,7 +9,7 @@
 const math = @import("math");
 const shapes = @import("shapes.zig");
 const Layers = @import("Layers.zig");
-const Kind = @import("world.zig").Kind;
+const Kind = @import("simulation.zig").Kind;
 
 const Vec2f = math.Vec2f;
 
@@ -27,11 +27,11 @@ mask: Layers = .all,
 gravity_scale: f32 = 1,
 linear_damping: f32 = 0,
 /// Radians per second, anticlockwise, that `step` turns a kinematic body by: a saw, a turning
-/// platform. A kinematic body's only; `World.addFromDesc` refuses it on any other.
+/// platform. A kinematic body's only; `Simulation.addFromDesc` refuses it on any other.
 angular_velocity: f32 = 0,
 
 /// Where this body's collider is for an entity at `position`, turned by `rotation` and scaled by
-/// `scale`: the collider `World.addFromDesc` makes, placed, without a world — for anything that
+/// `scale`: the collider `Simulation.addFromDesc` makes, placed, without a simulation — for anything that
 /// must agree with where the body will collide (a debug outline, a spawn-overlap check) without a
 /// second copy of the placement rule.
 pub fn placeAt(self: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f) shapes.Placed {

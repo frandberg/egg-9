@@ -1,11 +1,11 @@
-//! Which bodies a query or a cast may find: every one of `World`'s questions about what is where
+//! Which bodies a query or a cast may find: every one of `Simulation`'s questions about what is where
 //! (`castRay`, `castRayAll`, `castShape`, `castBody`, `queryPoint`, `queryAabb`) takes one.
 //!
 //! The defaults, `.{}`, find every solid body: sensors are left out, since a query nearly always asks
 //! what is in the way, and a coin is not ground.
 
 const Layers = @import("Layers.zig");
-const BodyHandle = @import("world.zig").BodyHandle;
+const BodyHandle = @import("simulation.zig").BodyHandle;
 
 const QueryFilter = @This();
 

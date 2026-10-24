@@ -5,14 +5,14 @@
 //! The scene holds nothing but each child's one `parent` uuid; a `Hierarchy` is computed from it by
 //! whoever needs it — an app when it builds its live world, an editor when it draws — and is good for
 //! as long as the scene it was built from is unchanged. Nothing walks it each frame on the engine's
-//! behalf; a live world following a moving parent is its entity system's (`engine.Entities.place`).
+//! behalf; a live entity following a moving parent is `engine.World.place`'s.
 
 const std = @import("std");
 const asset = @import("asset");
 const math = @import("math");
 const scene = @import("scenes.zig");
 
-const SceneData = scene.SceneData;
+const Scene = scene.Scene;
 const EntityUuid = asset.EntityUuid;
 
 /// What building a hierarchy does with a parent that names no entity of the scene, or a chain of
@@ -31,7 +31,7 @@ pub const BrokenParent = enum {
 /// not an entity of its own and needs none (`OverrideEntry`); a prefab's root has none — an instance
 /// is where its own transform says — and is never asked about. A load refuses a scene holding one
 /// (`scene.load`); a tool checks before saving.
-pub fn findUntransformed(authored: *const SceneData) ?EntityUuid {
+pub fn findUntransformed(authored: *const Scene) ?EntityUuid {
     for (authored.uuids()) |uuid| if (!authored.has(uuid, .transform) and !scene.isOverrideEntry(authored, uuid)) return uuid;
     return null;
 }
@@ -71,7 +71,7 @@ pub const Hierarchy = struct {
     /// that does not — a scene not yet checked, an editor's mid-edit — is placed at its parent's origin,
     /// or the world's, rather than failing what is drawn. A parent that names nothing, or a cycle of
     /// parents, is `broken`'s to decide.
-    pub fn build(allocator: std.mem.Allocator, authored: *const SceneData, broken: BrokenParent) BuildError!Hierarchy {
+    pub fn build(allocator: std.mem.Allocator, authored: *const Scene, broken: BrokenParent) BuildError!Hierarchy {
         const uuids = authored.uuids();
         var self: Hierarchy = .init(allocator);
         errdefer self.deinit();
@@ -243,7 +243,7 @@ fn expectUuids(expected: []const u8, actual: []const EntityUuid) !void {
 }
 
 test "a child is placed in its parent's world placement, all the way up, and listed after it" {
-    var authored: SceneData = .init(std.testing.allocator);
+    var authored: Scene = .init(std.testing.allocator);
     defer authored.deinit();
     // Uuid order is not parent-first here: the grandchild (2) sorts before its parent's parent (3).
     try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = 10, .y = 0, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 } } });
@@ -280,7 +280,7 @@ test "a child is placed in its parent's world placement, all the way up, and lis
 }
 
 test "children are listed in uuid order, each followed by its own" {
-    var authored: SceneData = .init(std.testing.allocator);
+    var authored: Scene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{});
     try authored.put(testUuid(9), .{ .parent = testUuid(1) });
@@ -294,7 +294,7 @@ test "children are listed in uuid order, each followed by its own" {
 }
 
 test "an entity with no transform is found, the first in uuid order" {
-    var authored: SceneData = .init(std.testing.allocator);
+    var authored: Scene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
     try std.testing.expectEqual(@as(?EntityUuid, null), findUntransformed(&authored));
@@ -304,7 +304,7 @@ test "an entity with no transform is found, the first in uuid order" {
 }
 
 test "an entity with no transform is placed where its parent is, or at the origin" {
-    var authored: SceneData = .init(std.testing.allocator);
+    var authored: Scene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{});
     try authored.put(testUuid(2), .{ .parent = testUuid(1), .transform = .{ .position = .{ .x = 3, .y = 4, .z = 0 } } });
@@ -317,18 +317,18 @@ test "an entity with no transform is placed where its parent is, or at the origi
 }
 
 test "a parent naming nothing, or parents in a cycle, fail the build or are broken where they close" {
-    var unknown: SceneData = .init(std.testing.allocator);
+    var unknown: Scene = .init(std.testing.allocator);
     defer unknown.deinit();
     try unknown.put(testUuid(1), .{ .parent = testUuid(8) });
     try std.testing.expectError(error.UnknownParent, Hierarchy.build(std.testing.allocator, &unknown, .fail));
 
-    var own: SceneData = .init(std.testing.allocator);
+    var own: Scene = .init(std.testing.allocator);
     defer own.deinit();
     try own.put(testUuid(1), .{ .parent = testUuid(1) });
     try std.testing.expectError(error.ParentCycle, Hierarchy.build(std.testing.allocator, &own, .fail));
 
     // 1 → 2 → 3 → 1, and 4 under 3: nothing here is a root.
-    var cycle: SceneData = .init(std.testing.allocator);
+    var cycle: Scene = .init(std.testing.allocator);
     defer cycle.deinit();
     try cycle.put(testUuid(1), .{ .parent = testUuid(2) });
     try cycle.put(testUuid(2), .{ .parent = testUuid(3) });

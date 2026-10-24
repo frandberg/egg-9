@@ -17,7 +17,7 @@ const texts = @import("../renderer2d/text/texts.zig");
 /// left out. `empty` (`isEmpty`) for a scene that draws nothing. What it draws is loaded through `assets`; what
 /// cannot be — a sprite its atlas lacks, a map that will not load — draws nothing and is left out, as
 /// the renderer would leave it.
-pub fn measureDrawnBounds(authored: *const scene.SceneData, placed: *const Hierarchy, assets: *AssetSet) math.AABB2f {
+pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy, assets: *AssetSet) math.AABB2f {
     var bounds = math.AABB2f.empty;
     var drawn = authored.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |entity| {

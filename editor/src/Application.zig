@@ -363,7 +363,7 @@ pub fn paths(self: *const Application) Project.Paths {
 /// A new, empty scene named `name`, registered and opened — asking first over unsaved edits
 /// (`registering.createFile`).
 pub fn createScene(self: *Application, name: []const u8) !void {
-    var empty: engine.scene.SceneData = .init(self.ctx.allocator);
+    var empty: engine.scene.Scene = .init(self.ctx.allocator);
     defer empty.deinit();
     var source_buffer: [96]u8 = undefined;
     const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .scene, name, &empty) orelse return;
@@ -376,7 +376,7 @@ pub fn createScene(self: *Application, name: []const u8) !void {
 /// A new prefab named `name`, holding a root alone, registered (`registering.createFile`) and opened
 /// to edit over the scene, as Edit prefab opens one.
 pub fn createPrefab(self: *Application, name: []const u8) !void {
-    var file: engine.scene.SceneData = .init(self.ctx.allocator);
+    var file: engine.scene.Scene = .init(self.ctx.allocator);
     defer file.deinit();
     _ = try file.create(self.document.prng.random(), .{});
     var source_buffer: [96]u8 = undefined;

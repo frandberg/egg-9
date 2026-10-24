@@ -46,7 +46,7 @@ pub const Faces = u4;
 
 /// `measureSeparation`, never reporting a contact through an internal face of either box, so a crate
 /// sliding over the seam between two tiles is not stopped by the next tile's side. See `Faces` and
-/// `World`'s internal-face pass.
+/// `Simulation`'s internal-face pass.
 ///
 /// If every candidate face is internal — a body buried inside a solid block of tiles — the unculled
 /// answer stands, so something always pushes it out.

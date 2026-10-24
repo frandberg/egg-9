@@ -9,7 +9,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 
-const SceneData = engine.scene.SceneData;
+const Scene = engine.scene.Scene;
 const Tag = engine.scene.Tag;
 const EntityUuid = engine.asset.EntityUuid;
 
@@ -17,7 +17,7 @@ const EntityUuid = engine.asset.EntityUuid;
 /// `wanted` without a trailing `_<number>` — numbered from 2, the first free. `self` is the entity
 /// being tagged, whose own tag does not count as taken. Cut to fit, never refused; an empty `wanted`
 /// is `entity`.
-pub fn free(scene: *const SceneData, wanted: []const u8, self: ?EntityUuid) Tag {
+pub fn free(scene: *const Scene, wanted: []const u8, self: ?EntityUuid) Tag {
     const tag = if (wanted.len == 0) "entity" else wanted;
     if (!taken(scene, tag, self)) {
         if (Tag.fromText(tag)) |fits| return fits else |_| {}
@@ -37,7 +37,7 @@ pub fn free(scene: *const SceneData, wanted: []const u8, self: ?EntityUuid) Tag 
 /// Give each of `copies` that shares its tag with another entity a free one — what a paste or a
 /// duplicate leaves, since a copy is tagged as its original. One at a time, so two copies of one
 /// original take two numbers.
-pub fn freeCopies(scene: *SceneData, copies: []const EntityUuid) void {
+pub fn freeCopies(scene: *Scene, copies: []const EntityUuid) void {
     for (copies) |uuid| {
         const tag = scene.get(uuid, .tag) orelse continue;
         if (!taken(scene, tag.text(), uuid)) continue;
@@ -45,7 +45,7 @@ pub fn freeCopies(scene: *SceneData, copies: []const EntityUuid) void {
     }
 }
 
-fn taken(scene: *const SceneData, tag: []const u8, self: ?EntityUuid) bool {
+fn taken(scene: *const Scene, tag: []const u8, self: ?EntityUuid) bool {
     return engine.scene.findTagOwner(scene, tag, self) != null;
 }
 
@@ -71,7 +71,7 @@ fn testUuid(n: u8) EntityUuid {
 }
 
 test "a free tag is the tag itself, then its stem numbered past what is taken" {
-    var scene: SceneData = .init(std.testing.allocator);
+    var scene: Scene = .init(std.testing.allocator);
     defer scene.deinit();
     try std.testing.expectEqualStrings("crate", free(&scene, "crate", null).text());
     try scene.put(testUuid(1), .{ .tag = try .fromText("crate") });
@@ -84,7 +84,7 @@ test "a free tag is the tag itself, then its stem numbered past what is taken" {
 }
 
 test "copies sharing a tag are each numbered, and a tag no other entity has is kept" {
-    var scene: SceneData = .init(std.testing.allocator);
+    var scene: Scene = .init(std.testing.allocator);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .tag = try .fromText("coin_1") });
     try scene.put(testUuid(2), .{ .tag = try .fromText("coin_1") });
@@ -101,7 +101,7 @@ test "copies sharing a tag are each numbered, and a tag no other entity has is k
 }
 
 test "a long tag is cut to make room for its number, and never mid-character" {
-    var scene: SceneData = .init(std.testing.allocator);
+    var scene: Scene = .init(std.testing.allocator);
     defer scene.deinit();
     // 29 bytes, a two-byte character, one more: 32, at capacity — and a cut to 30, room for `_2`,
     // would land inside the character.

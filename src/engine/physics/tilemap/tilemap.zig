@@ -8,7 +8,7 @@
 //!   seam between tiles. Only cells that collide alike merge, and only where their colliders meet: a
 //!   plank row is one box, two stacked plank rows are two.
 //! - `describeBodies` describes one static box per rectangle, inset as its tiles are; `addBodies`
-//!   adds them to a world, on the map's grid.
+//!   adds them to a simulation, on the map's grid.
 
 /// The component: which map's solid cells collide, and how.
 pub const TilemapCollider = @import("TilemapCollider.zig");

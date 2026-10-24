@@ -1,13 +1,12 @@
-//! Scenes: the authored side. What a scene is made from is its `SceneData` — entities holding the
+//! Scenes: the authored side. A `Scene` is a scene asset deserialized — entities holding the
 //! engine's components and nothing else (`Components`), each found by its tag, and the settings it
-//! has one of — which a scene asset's file holds and an editor edits; how it is stored and saved is
-//! `storage` (`storage.Store(Components, Settings)`). What is here is the component set, the
-//! settings, the rules scene data keeps — every entity tagged and placed, parents that name entities
-//! of the scene, prefab instances made whole, a starting camera that is one — and loading it.
+//! has one of — what a scene file holds and an editor edits; how it is stored and saved is `storage`
+//! (`storage.Store(Components, Settings)`). What is here is the component set, the settings, the
+//! rules a scene keeps — every entity tagged and placed, parents that name entities of the scene,
+//! prefab instances made whole, a starting camera that is one — and loading one (`load`).
 //!
-//! An app loads one (`load`) and has a `Scene`: its data deserialized, each entity placed, its settings
-//! applied, and the systems its entities draw and move in, empty until it spawns them there — in a
-//! layout of its own, or through `engine.Entities`, the engine's entity system, opt-in.
+//! Nothing here runs: a scene's entities are spawned into the systems by `engine.World`, the engine's
+//! live world, opt-in, or by an app's own.
 
 const tags = @import("tags.zig");
 const prefab = @import("prefab.zig");
@@ -16,19 +15,17 @@ pub const Components = @import("Components.zig");
 /// What a scene holds one of beside its entities: its environment, clear colour, backdrops, gravity
 /// and starting camera. See `Settings.zig`.
 pub const Settings = @import("Settings.zig");
-/// What a scene is made from: entities of the engine's components, and its settings — what a scene
-/// asset's file holds, and what an editor edits. One whole entity, every component optional, is
-/// `SceneData.Entity`.
-pub const SceneData = storage.Store(Components, Settings);
+/// A scene asset deserialized: entities of the engine's components, and its settings — what a scene
+/// file holds, and what an editor edits. One whole entity, every component optional, is
+/// `Scene.Entity`.
+pub const Scene = storage.Store(Components, Settings);
 /// How authored entities are stored and saved, generic over the component set. See `storage/storage.zig`.
 pub const storage = @import("storage/storage.zig");
 /// What code finds an entity by. See `tag.zig`.
 pub const Tag = @import("tag.zig").Tag;
 
-/// A scene running for an app whose entities are `Id`s: its systems, its settings, its camera. See
-/// `scene.zig`.
-pub const Scene = @import("scene.zig").Scene;
-/// Load the scene asset `handle`, ready to spawn. See `load.zig`.
+/// Load the scene asset `handle`, deserialized and checked, its prefab instances made whole. See
+/// `load.zig`.
 pub const load = @import("load.zig").load;
 /// Where an entity is drawn — the world, or the screen layer — and what the screen layer refuses.
 /// See `space.zig`.
@@ -84,7 +81,6 @@ test {
     _ = @import("load.zig");
     _ = @import("bounds.zig");
     _ = @import("Settings.zig");
-    _ = @import("scene.zig");
     _ = @import("tag.zig");
     _ = @import("storage/storage.zig");
     _ = @import("space.zig");

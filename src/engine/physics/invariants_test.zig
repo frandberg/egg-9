@@ -20,7 +20,7 @@ const std = @import("std");
 const math = @import("math");
 const physics = @import("physics.zig");
 
-const TestWorld = @import("fixtures.zig").TestWorld;
+const TestSimulation = @import("fixtures.zig").TestSimulation;
 const Vec2f = math.Vec2f;
 const dt: f32 = 1.0 / 60.0;
 
@@ -55,20 +55,20 @@ fn runScenario(seed: u64, outcome: *Outcome) !void {
     var prng: std.Random.DefaultPrng = .init(seed);
     const random = prng.random();
 
-    var world = TestWorld.init(std.testing.allocator);
-    defer world.deinit();
-    world.gravity = .{ .x = 0, .y = -30 };
-    world.substeps = 1 + random.uintLessThan(u32, 8);
-    outcome.substeps = world.substeps;
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    simulation.gravity = .{ .x = 0, .y = -30 };
+    simulation.substeps = 1 + random.uintLessThan(u32, 8);
+    outcome.substeps = simulation.substeps;
 
     // The level: tiles with tops at y = 0, a wall at each end, and a few static ledges above where
     // anything spawns (crates start below y = 8), for what is thrown up to land on.
     var x = floor_left;
-    while (x <= floor_right) : (x += 1) _ = try world.add(box(x, -0.5, 0.5, 0.5, .static));
-    _ = try world.add(box(floor_left - 1, 5, 0.5, 5.5, .static));
-    _ = try world.add(box(floor_right + 1, 5, 0.5, 5.5, .static));
+    while (x <= floor_right) : (x += 1) _ = try simulation.add(box(x, -0.5, 0.5, 0.5, .static));
+    _ = try simulation.add(box(floor_left - 1, 5, 0.5, 5.5, .static));
+    _ = try simulation.add(box(floor_right + 1, 5, 0.5, 5.5, .static));
     for (0..random.uintLessThan(usize, 4)) |_| {
-        _ = try world.add(box(@round(random.float(f32) * 24 - 4), 11 + @round(random.float(f32) * 2), 0.5 + @round(random.float(f32) * 2), 0.5, .static));
+        _ = try simulation.add(box(@round(random.float(f32) * 24 - 4), 11 + @round(random.float(f32) * 2), 0.5 + @round(random.float(f32) * 2), 0.5, .static));
     }
 
     // Crates and balls on a grid of slots, so none starts inside another: columns 1.2 apart for bodies
@@ -87,10 +87,10 @@ fn runScenario(seed: u64, outcome: *Outcome) !void {
             box(cx, cy, 0.25 + random.float(f32) * 0.25, 0.25 + random.float(f32) * 0.25, .dynamic);
         body.collider.restitution = if (random.boolean()) 0 else random.float(f32) * 0.6;
         body.collider.friction = random.float(f32);
-        _ = try world.add(body);
+        _ = try simulation.add(body);
     }
 
-    const player = try world.add(circle(floor_left + 1.5, 0.375, 0.375, .kinematic));
+    const player = try simulation.add(circle(floor_left + 1.5, 0.375, 0.375, .kinematic));
     var velocity = Vec2f{ .x = 0, .y = 0 };
     var on_floor = false;
     var direction: f32 = 0;
@@ -104,25 +104,25 @@ fn runScenario(seed: u64, outcome: *Outcome) !void {
         velocity.x += std.math.clamp(direction * 6 - velocity.x, -60 * dt, 60 * dt);
         if (jump) velocity.y = 13;
         velocity.y = @max(velocity.y - 30 * dt, -20);
-        const slide = try world.moveAndSlide(player, velocity, dt, .{});
+        const slide = try simulation.moveAndSlide(player, velocity, dt, .{});
         velocity = slide.velocity;
         on_floor = slide.on_floor;
-        _ = try world.step(dt);
+        _ = try simulation.step(dt);
 
-        try checkFrame(&world, seed, frame, frame >= frames - settled_check_frames);
+        try checkFrame(&simulation, seed, frame, frame >= frames - settled_check_frames);
     }
 
-    var it = world.bodies.constIterator();
+    var it = simulation.bodies.constIterator();
     while (it.next()) |entry| {
         if (entry.value.kind != .dynamic) continue;
         try outcome.final.append(std.testing.allocator, .{ entry.value.position, entry.value.velocity });
     }
 }
 
-fn checkFrame(world: *TestWorld, seed: u64, frame: usize, settled: bool) !void {
-    errdefer std.debug.print("physics invariant broken: seed {}, frame {}, {} substeps\n", .{ seed, frame, world.substeps });
+fn checkFrame(simulation: *TestSimulation, seed: u64, frame: usize, settled: bool) !void {
+    errdefer std.debug.print("physics invariant broken: seed {}, frame {}, {} substeps\n", .{ seed, frame, simulation.substeps });
 
-    var it = world.bodies.constIterator();
+    var it = simulation.bodies.constIterator();
     while (it.next()) |entry| {
         const body = entry.value;
         // 1. Finite.
@@ -137,9 +137,9 @@ fn checkFrame(world: *TestWorld, seed: u64, frame: usize, settled: bool) !void {
 
     // 3 and 4: true overlaps only, and only those with a dynamic body and no kinematic one — a body
     // the player is shoving into a wall may legitimately overlap the player.
-    for (try world.findContacts()) |contact| {
-        const a = world.get(contact.a).?;
-        const b = world.get(contact.b).?;
+    for (try simulation.findContacts()) |contact| {
+        const a = simulation.get(contact.a).?;
+        const b = simulation.get(contact.b).?;
         if (a.kind != .dynamic and b.kind != .dynamic) continue;
         if (a.kind == .kinematic or b.kind == .kinematic) continue;
         if (a.sensor or b.sensor) continue;
@@ -149,7 +149,7 @@ fn checkFrame(world: *TestWorld, seed: u64, frame: usize, settled: bool) !void {
         }
         // Settled: about resting depth. The bound loosens below four sub-steps, the knob's coarse end,
         // where a stack compresses (see "more substeps hold a tall stack better").
-        const resting: f32 = if (world.substeps >= 4) 4 * world.slop else 0.1;
+        const resting: f32 = if (simulation.substeps >= 4) 4 * simulation.slop else 0.1;
         if (settled and contact.depth > resting) {
             std.debug.print("settled overlap deeper than {d:.4}\n", .{resting});
             printPair(contact, a.*, b.*);
@@ -158,9 +158,9 @@ fn checkFrame(world: *TestWorld, seed: u64, frame: usize, settled: bool) !void {
     }
 }
 
-fn printPair(contact: TestWorld.Contact, a: TestWorld.Body, b: TestWorld.Body) void {
+fn printPair(contact: TestSimulation.Contact, a: TestSimulation.Body, b: TestSimulation.Body) void {
     std.debug.print("  depth {d:.4}, normal ({d:.3}, {d:.3})\n", .{ contact.depth, contact.normal.x, contact.normal.y });
-    for ([_]TestWorld.Body{ a, b }) |body| {
+    for ([_]TestSimulation.Body{ a, b }) |body| {
         std.debug.print("  {t} {any} at ({d:.3}, {d:.3}) moving ({d:.3}, {d:.3})\n", .{ body.kind, body.collider.shape, body.position.x, body.position.y, body.velocity.x, body.velocity.y });
     }
 }

@@ -14,7 +14,7 @@ The root `CLAUDE.md` holds the commands (`new-project`, `test-project`); `build/
   - `src/root.zig` — the program: the game on GLFW and Vulkan in a 1280×720 window titled with the
     name, starting on `main`; `src/game/root.zig` and `Game.zig` — an app declaring one canvas, the
     GPU, 60 Hz, `on_close = .quit` and a start scene, loading the scene it starts on
-    and spawning it (`engine.Entities(void).load`), stepping it and rendering it through its
+    into a live world (`engine.World(void).load`), updating it and rendering it through its
     camera, Escape quitting, and comments saying where to go next;
   - `assets/registry.json` — one scene, `main`, **written by `asset.Registry.write`**, the registry's
     own writer, so it is in the format the next build reads rather than a template's guess at it;

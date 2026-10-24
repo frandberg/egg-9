@@ -1,6 +1,6 @@
 //! Casts: how far a point or a shape can move along a straight line before it meets another shape,
 //! and the surface it meets there. Pure geometry over placed shapes, as the narrow phase is; the
-//! world's `castRay` and `castShape` run it against every body; `castPoint` is the bare ray.
+//! simulation's `castRay` and `castShape` run it against every body; `castPoint` is the bare ray.
 //!
 //! **Exact for motion without turning**: neither shape rotates during a cast. A ray is a circle of
 //! radius zero, so it takes the circle's path with no case of its own.

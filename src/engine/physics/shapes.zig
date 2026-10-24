@@ -13,7 +13,7 @@ const dot = math.Vector.dot;
 /// component (`BodyDesc`), and the scene file carries it.
 ///
 /// **Its own dimensions, never the art's**: nothing about a sprite's drawn size changes it. An
-/// entity's authored scale applies (`scaled`, which `World.addFromDesc` calls), and so does rotation:
+/// entity's authored scale applies (`scaled`, which `Simulation.addFromDesc` calls), and so does rotation:
 /// a box turns with its body.
 pub const Collider = struct {
     shape: Shape,
@@ -57,7 +57,7 @@ pub const Collider = struct {
     }
 
     /// Half the shape's smallest width: the radius, or a box's smaller half extent. The longest
-    /// sub-step `World.moveAndSlide` may take without skipping through something thin.
+    /// sub-step `Simulation.moveAndSlide` may take without skipping through something thin.
     pub fn minExtent(self: Collider) f32 {
         return switch (self.shape) {
             .circle => |circle| circle.radius,

@@ -51,10 +51,8 @@ test "a scene loads with each prefab instance made whole, its own components kep
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var spawned: engine.Entities(void) = try .load(testing.allocator, manager.assets(), fixtures.placed, {}, null);
-    defer spawned.deinit();
-    const scene = &spawned.scene;
-    const level = &scene.data;
+    var level = try engine.scene.load(testing.allocator, manager.assets(), fixtures.placed);
+    defer level.deinit();
 
     const first = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000011");
     const second = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000012");
@@ -69,10 +67,12 @@ test "a scene loads with each prefab instance made whole, its own components kep
     // Both still say what they are instances of.
     try testing.expect(plain.prefab.?.eql(fixtures.coin));
     // Spawned as authored: each casts its own light, and the map's cells collide once per instance.
-    const second_light = spawned.get(spawned.findByUuid(second).?).?.instance.light.?;
-    try testing.expectEqual(@as(f32, 5), scene.lights.get(second_light).?.light.intensity);
-    try testing.expectEqual(@as(u32, 2), scene.tilemap_colliders.count());
-    // The files are gone; the map the colliders were built from is the scene's until it goes.
+    var world: engine.World(void) = try .init(testing.allocator, manager.assets(), &level, {}, null);
+    defer world.deinit();
+    const second_light = world.get(world.findByUuid(second).?).?.instance.light.?;
+    try testing.expectEqual(@as(f32, 5), world.lights.get(second_light).?.light.intensity);
+    try testing.expectEqual(@as(u32, 2), world.tilemap_colliders.count());
+    // The files are gone; the map the colliders were built from is the world's until it goes.
     try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
     try testing.expectEqual(null, manager.prefabBytes(fixtures.coin));
     try testing.expect(manager.tilemap(ground) != null);
@@ -87,15 +87,14 @@ test "a scene loads with a nested prefab's entities under its instance, each fil
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var scene = try engine.scene.load(u32, testing.allocator, manager.assets(), fixtures.lamps);
-    defer scene.deinit();
-    const level = &scene.data;
+    var level = try engine.scene.load(testing.allocator, manager.assets(), fixtures.lamps);
+    defer level.deinit();
     // The lamp, its torch and the torch's flame; the scene's override entry is not an entity.
     try testing.expectEqual(@as(usize, 3), level.count());
     const lamp = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000021");
     // Found as a game finds them, through each instance and the prefab entity, checked.
-    const torch = try engine.scene.findInstanceEntity(level, lamp, .{ .prefab = fixtures.lamp, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000e1") });
-    const flame = try engine.scene.findInstanceEntity(level, torch, .{ .prefab = fixtures.torch, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000f1") });
+    const torch = try engine.scene.findInstanceEntity(&level, lamp, .{ .prefab = fixtures.lamp, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000e1") });
+    const flame = try engine.scene.findInstanceEntity(&level, torch, .{ .prefab = fixtures.torch, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000f1") });
     try testing.expect(level.get(torch, .parent).?.eql(lamp));
     try testing.expect(level.get(torch, .prefab).?.eql(fixtures.torch));
     try testing.expect(level.has(torch, .shape));
@@ -192,7 +191,7 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
     var set: engine.AssetSet = .init(testing.allocator, manager.assets());
     defer set.deinit();
 
-    var level: engine.scene.SceneData = .init(testing.allocator);
+    var level: engine.scene.Scene = .init(testing.allocator);
     defer level.deinit();
     {
         var placed = try engine.scene.Hierarchy.build(testing.allocator, &level, .fail);

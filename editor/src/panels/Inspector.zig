@@ -18,7 +18,7 @@ const theme = @import("../ui/theme.zig");
 const ig = imgui.ig;
 
 const Components = engine.scene.Components;
-const SceneData = engine.scene.SceneData;
+const Scene = engine.scene.Scene;
 
 const Inspector = @This();
 
@@ -27,7 +27,7 @@ sprite_filter: [32:0]u8 = @splat(0),
 /// "Add component"'s filter.
 add_filter: [32:0]u8 = @splat(0),
 /// Components copied from a header's menu, one of each type at most, to paste onto another entity's.
-copied: SceneData.Entity = .{},
+copied: Scene.Entity = .{},
 
 /// What the inspector asks of the application: a prefab to edit, over the scene.
 pub const Request = union(enum) {
@@ -100,7 +100,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // along X and leaves its own Y. Closing a header removes the component from all of them.
     const info = @typeInfo(Components).@"struct";
     inline for (info.field_names, info.field_types) |name, T| {
-        const component = @field(SceneData.Component, name);
+        const component = @field(Scene.Component, name);
         // The parent is the picker above: setting it keeps the entity where it is, which editing the
         // uuid would not.
         // Nor what makes an override entry one: which entity it overrides is not a value to edit.
@@ -175,7 +175,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         if (ig.smallButton(icons.prefab ++ "  Edit prefab")) request = .{ .edit_prefab = prefab_handle };
         ig.setItemTooltip("Open the prefab that defines it, over the scene: everything made from it follows when it is saved");
         inline for (info.field_names, info.field_types) |name, T| {
-            const component = @field(SceneData.Component, name);
+            const component = @field(Scene.Component, name);
             if (comptime engine.scene.isOverridable(component)) {
                 if (isAllFromPrefab(document, component)) {
                     ig.pushID("from_prefab_" ++ name);
@@ -208,7 +208,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         _ = ig.inputTextWithHint("##add_filter", icons.search ++ "  Filter", &self.add_filter[0], self.add_filter.len + 1, .{});
         const filter = std.mem.sliceTo(&self.add_filter, 0);
         inline for (info.field_names, info.field_types) |name, T| {
-            const component = @field(SceneData.Component, name);
+            const component = @field(Scene.Component, name);
             // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
             // placing a prefab; nor `parent`, which is the picker's; nor a tag or a transform, which
             // every entity has.
@@ -238,7 +238,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         // missing.
         var partial: usize = 0;
         inline for (info.field_names) |name| {
-            if (findSelectionCoverage(document, @field(SceneData.Component, name)) == .some) partial += 1;
+            if (findSelectionCoverage(document, @field(Scene.Component, name)) == .some) partial += 1;
         }
         if (partial > 0) ig.textDisabled("%d component(s) on only some of the selection are not shown.", @as(c_int, @intCast(partial)));
     }
@@ -267,7 +267,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
 /// A component header's right-click menu: back to its defaults, removed (`keep`, as its close button
 /// does), its values copied, or the copied ones pasted over it — each for every selected entity, as
 /// an edit is carried.
-fn showHeaderMenu(self: *Inspector, comptime T: type, comptime component: SceneData.Component, document: *Document, keep: *bool) void {
+fn showHeaderMenu(self: *Inspector, comptime T: type, comptime component: Scene.Component, document: *Document, keep: *bool) void {
     if (!ig.beginPopupContextItem()) return;
     defer ig.endPopup();
     const name = @tagName(component);
@@ -430,12 +430,12 @@ fn findDefiningPrefab(document: *Document) ?engine.asset.PrefabHandle {
     return defining;
 }
 
-fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: SceneData.Component) ?*SceneData.Type(component) {
+fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: Scene.Component) ?*Scene.Type(component) {
     return document.scene.get(instances.findOwn(&document.scene, &document.resolution, uuid) orelse return null, component);
 }
 
 /// Whether `component` comes from the prefab on every selected entity.
-fn isAllFromPrefab(document: *Document, comptime component: SceneData.Component) bool {
+fn isAllFromPrefab(document: *Document, comptime component: Scene.Component) bool {
     if (document.selection.count() == 0) return false;
     for (document.selection.uuids()) |uuid| {
         if (!instances.isFromPrefab(&document.scene, &document.resolution, uuid, component)) return false;
@@ -444,7 +444,7 @@ fn isAllFromPrefab(document: *Document, comptime component: SceneData.Component)
 }
 
 /// Whether `component` is an override of the prefab's on every selected entity.
-fn isAllOverride(document: *Document, comptime component: SceneData.Component) bool {
+fn isAllOverride(document: *Document, comptime component: Scene.Component) bool {
     if (document.selection.count() == 0) return false;
     for (document.selection.uuids()) |uuid| {
         if (!instances.isOverride(&document.scene, &document.resolution, uuid, component)) return false;
@@ -474,7 +474,7 @@ fn fillUnsetAssets(comptime T: type, value: *T, registry_index: *const RegistryI
 const Coverage = enum { all, some, none };
 
 /// Whether every selected entity has `component` of its own, some do, or none.
-fn findSelectionCoverage(document: *Document, comptime component: SceneData.Component) Coverage {
+fn findSelectionCoverage(document: *Document, comptime component: Scene.Component) Coverage {
     var with: usize = 0;
     for (document.selection.uuids()) |uuid| {
         if (findOwnValue(document, uuid, component) != null) with += 1;

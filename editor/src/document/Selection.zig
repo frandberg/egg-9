@@ -87,7 +87,7 @@ pub fn selectRange(self: *Selection, allocator: std.mem.Allocator, order: []cons
 }
 
 /// Drop what `scene` no longer has — after a delete, an undo, a revert.
-pub fn prune(self: *Selection, scene: *const engine.scene.SceneData) void {
+pub fn prune(self: *Selection, scene: *const engine.scene.Scene) void {
     var index: usize = 0;
     while (index < self.items.count()) {
         if (scene.contains(self.items.keys()[index])) {
@@ -113,7 +113,7 @@ fn testUuid(n: u8) EntityUuid {
 
 test "an entity whose parent, or its parent's parent, is selected has a selected ancestor" {
     const allocator = std.testing.allocator;
-    var scene: engine.scene.SceneData = .init(allocator);
+    var scene: engine.scene.Scene = .init(allocator);
     defer scene.deinit();
     try scene.put(testUuid(1), .{});
     try scene.put(testUuid(2), .{ .parent = testUuid(1) });
@@ -185,7 +185,7 @@ test "pruning drops what the scene lost and repicks the primary" {
     var selection: Selection = .{};
     defer selection.deinit(gpa);
     try selection.setMany(gpa, &.{ testUuid(1), testUuid(2), testUuid(3) }, false);
-    var scene: engine.scene.SceneData = .init(gpa);
+    var scene: engine.scene.Scene = .init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(2), .{});
     selection.prune(&scene);

@@ -1,13 +1,13 @@
-//! What the physics tests build their worlds and shapes from: bodies by shape and kind in a world of
+//! What the physics tests build their simulations and shapes from: bodies by shape and kind in a simulation of
 //! `u32` users, and shapes placed for the narrow phase and the casts.
 
 const shapes = @import("shapes.zig");
 const physics = @import("physics.zig");
 
-pub const TestWorld = physics.World(u32);
+pub const TestSimulation = physics.Simulation(u32);
 
 /// A box body of half extents `half_x` by `half_y` at `(x, y)`, unturned, its user 0.
-pub fn box(x: f32, y: f32, half_x: f32, half_y: f32, kind: physics.Kind) TestWorld.Body {
+pub fn box(x: f32, y: f32, half_x: f32, half_y: f32, kind: physics.Kind) TestSimulation.Body {
     return .{
         .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = half_x, .y = half_y } } } },
         .position = .{ .x = x, .y = y },
@@ -17,7 +17,7 @@ pub fn box(x: f32, y: f32, half_x: f32, half_y: f32, kind: physics.Kind) TestWor
 }
 
 /// A circle body of `radius` at `(x, y)`, its user 0.
-pub fn circle(x: f32, y: f32, radius: f32, kind: physics.Kind) TestWorld.Body {
+pub fn circle(x: f32, y: f32, radius: f32, kind: physics.Kind) TestSimulation.Body {
     return .{
         .collider = .{ .shape = .{ .circle = .{ .radius = radius } } },
         .position = .{ .x = x, .y = y },
@@ -27,7 +27,7 @@ pub fn circle(x: f32, y: f32, radius: f32, kind: physics.Kind) TestWorld.Body {
 }
 
 /// `body` carrying `user`: what comes back with its contacts and hits.
-pub fn withUser(body: TestWorld.Body, user: u32) TestWorld.Body {
+pub fn withUser(body: TestSimulation.Body, user: u32) TestSimulation.Body {
     var owned = body;
     owned.user = user;
     return owned;

@@ -1,14 +1,14 @@
-//! Tilemap colliders kept: each a map's merged solid cells as static bodies in a `World` (`addBodies`),
+//! Tilemap colliders kept: each a map's merged solid cells as static bodies in a `Simulation` (`addBodies`),
 //! held together and reached by one handle the app keeps with its entity, so they go together.
-//! Physics' store, as the renderer's sets are theirs; the bodies themselves are the world's.
+//! Physics' store, as the renderer's sets are theirs; the bodies themselves are the simulation's.
 
 const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
 const utils = @import("utils");
 
-const World = @import("../world.zig").World;
-const BodyHandle = @import("../world.zig").BodyHandle;
+const Simulation = @import("../simulation.zig").Simulation;
+const BodyHandle = @import("../simulation.zig").BodyHandle;
 const TilemapCollider = @import("TilemapCollider.zig");
 const addBodies = @import("bodies.zig").addBodies;
 
@@ -31,21 +31,21 @@ pub fn deinit(self: *TilemapColliderSet) void {
     self.entries.deinit();
 }
 
-/// `collider`'s solid cells of `map`, laid out by `cells`, added to `world` as static bodies each
+/// `collider`'s solid cells of `map`, laid out by `cells`, added to `simulation` as static bodies each
 /// carrying `user`, and kept together. Errors as `addBodies`'; on one, nothing is left in the world.
-pub fn add(self: *TilemapColliderSet, comptime User: type, world: *World(User), map: *const asset.Tilemap, collider: TilemapCollider, cells: math.Grid, user: User) !Handle {
-    const bodies = try addBodies(User, self.allocator, world, map, collider, cells, user);
+pub fn add(self: *TilemapColliderSet, comptime User: type, simulation: *Simulation(User), map: *const asset.Tilemap, collider: TilemapCollider, cells: math.Grid, user: User) !Handle {
+    const bodies = try addBodies(User, self.allocator, simulation, map, collider, cells, user);
     errdefer {
-        for (bodies) |body| world.remove(body);
+        for (bodies) |body| simulation.remove(body);
         self.allocator.free(bodies);
     }
     return self.entries.create(bodies);
 }
 
-/// A collider's bodies removed from `world`. A stale handle is ignored: this is a cleanup path.
-pub fn remove(self: *TilemapColliderSet, comptime User: type, world: *World(User), handle: Handle) void {
+/// A collider's bodies removed from `simulation`. A stale handle is ignored: this is a cleanup path.
+pub fn remove(self: *TilemapColliderSet, comptime User: type, simulation: *Simulation(User), handle: Handle) void {
     const bodies = self.entries.take(handle) catch return;
-    for (bodies) |body| world.remove(body);
+    for (bodies) |body| simulation.remove(body);
     self.allocator.free(bodies);
 }
 
@@ -59,10 +59,10 @@ pub fn count(self: *const TilemapColliderSet) u32 {
     return self.entries.count();
 }
 
-test "a collider's bodies go into the world together, and come out together" {
+test "a collider's bodies go into the simulation together, and come out together" {
     const fixtures = @import("../fixtures.zig");
-    var world = fixtures.TestWorld.init(std.testing.allocator);
-    defer world.deinit();
+    var simulation = fixtures.TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
     var set: TilemapColliderSet = .init(std.testing.allocator);
     defer set.deinit();
     // Two solid cells with a gap: two bodies.
@@ -74,11 +74,11 @@ test "a collider's bodies go into the world together, and come out together" {
         .cells = &.{ 1, 0, 1 },
     };
     const cells: math.Grid = .{ .placement = .identity, .pitch = 1 };
-    const handle = try set.add(u32, &world, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000b1) }, cells, 9);
+    const handle = try set.add(u32, &simulation, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000b1) }, cells, 9);
     try std.testing.expectEqual(@as(usize, 2), set.get(handle).?.len);
-    try std.testing.expectEqual(@as(u32, 2), world.count());
-    try std.testing.expectEqual(@as(u32, 9), world.get(set.get(handle).?[0]).?.user);
-    set.remove(u32, &world, handle);
-    try std.testing.expectEqual(@as(u32, 0), world.count());
+    try std.testing.expectEqual(@as(u32, 2), simulation.count());
+    try std.testing.expectEqual(@as(u32, 9), simulation.get(set.get(handle).?[0]).?.user);
+    set.remove(u32, &simulation, handle);
+    try std.testing.expectEqual(@as(u32, 0), simulation.count());
     try std.testing.expectEqual(@as(?[]const BodyHandle, null), set.get(handle));
 }

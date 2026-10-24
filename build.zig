@@ -214,7 +214,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     // Benchmarks: run on demand, never part of `test`. Timed code is the engine module as configured,
     // so run with `--release=fast`; the benchmark refuses to run otherwise.
     const bench_physics = b.addExecutable(.{ .name = "bench-physics", .root_module = roots.bench_physics });
-    const bench_physics_step = b.step("bench-physics", "Time World.findContacts on static and moving worlds, World.step at 1, 4 and 8 sub-steps, castRay and castShape (use --release=fast)");
+    const bench_physics_step = b.step("bench-physics", "Time Simulation.findContacts on static and moving simulations, Simulation.step at 1, 4 and 8 sub-steps, castRay and castShape (use --release=fast)");
     bench_physics_step.dependOn(&b.addRunArtifact(bench_physics).step);
 
     return test_step;
