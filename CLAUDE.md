@@ -828,9 +828,4 @@ lands or a decision changes the order.
 
 **Residue**, for a later pass. What a pass leaves undone goes here, with why.
 
-- **The platformer's game logic is out** while the world's common case is settled: the player's
-  movement and its animator's parameters, coins collected and counted, the saw sending the player
-  back, the camera following and zooming, the F1 physics view and ground ray, the sub-step keys. Kept
-  at the local git tag `platformer-game-logic`:
-  `git show platformer-game-logic:examples/platformer/src/game/Game.zig`. It comes back as a game's
-  own data keyed by `World.Id`, the check that custom logic fits the world.
+- Nothing at present.
