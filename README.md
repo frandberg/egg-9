@@ -151,8 +151,8 @@ Then, per area, as a game needs them:
 - **Animation**: a system of its own (`animation/`), results carried by the world; parameters named by
   ids generated into `asset_names`, typed per kind, rather than an app's struct; an animator perhaps
   an asset of its own, shared by entities.
-- **Cameras**: a camera as a union of kinds when perspective arrives — the world's, the scene's
-  camera component and its file format with it.
+- **Cameras**: a perspective camera, the second kind of `camera.Camera` and of a scene camera's
+  projection.
 - **`anytype` APIs reworked into real types**: physics' debug drawer (`Simulation.debugDraw`), the
   animators' parameters (`AnimatorSet.set`), the renderer's pipeline cache (`findOrCreate`).
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field

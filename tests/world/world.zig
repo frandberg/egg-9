@@ -153,7 +153,7 @@ fn initSettledScene() !Scene {
     try scene.put(testUuid(1), .{ .tag = try .fromText("crate"), .transform = at(0, 5), .body = .{ .collider = unit_box, .kind = .dynamic } });
     try scene.put(testUuid(2), .{ .tag = try .fromText("glow"), .parent = testUuid(1), .transform = at(0, 1), .light = .{} });
     try scene.put(testUuid(3), .{ .tag = try .fromText("lamp"), .transform = at(3, 0), .light = .{} });
-    try scene.put(testUuid(4), .{ .tag = try .fromText("view"), .transform = at(2, 2), .camera = .{ .projection = .{ .fixed_scale = 48 } } });
+    try scene.put(testUuid(4), .{ .tag = try .fromText("view"), .transform = at(2, 2), .camera = .{ .projection = .{ .orthographic = .{ .fixed_scale = 48 } } } });
     try scene.put(testUuid(5), .{ .tag = try .fromText("saw"), .transform = at(-4, 0), .body = .{ .collider = unit_box, .kind = .kinematic, .angular_velocity = 2 } });
     scene.settings.camera = testUuid(4);
     scene.settings.gravity = .{ .x = 0, .y = -10 };
@@ -168,7 +168,7 @@ test "a world takes its scene's settings, and spawns each entity where its hiera
     defer fixture.deinit();
     const world = &fixture.world;
     try std.testing.expectEqual(@as(f32, 2), world.camera.transform().position.x);
-    try std.testing.expectEqual(@as(f32, 48), world.camera.projection.fixed_scale);
+    try std.testing.expectEqual(@as(f32, 48), world.camera.orthographic.projection.fixed_scale);
     try std.testing.expectEqual(@as(f32, -10), world.physics.gravity.y);
     try std.testing.expectEqual(@as(u32, 2), world.physics.count());
     // The glow, a unit above the crate, is spawned there.

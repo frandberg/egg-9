@@ -17,7 +17,7 @@ const texts = @import("../renderer2d/text/texts.zig");
 const shapes = @import("../renderer2d/shape/shapes.zig");
 const lights = @import("../renderer2d/light/lights.zig");
 const physics = @import("../physics/physics.zig");
-const cameras = @import("../camera/camera.zig");
+const cameras = @import("../camera/cameras.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const OverrideEntry = @import("OverrideEntry.zig");
 

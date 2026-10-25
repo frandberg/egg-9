@@ -62,7 +62,7 @@ test "a scene's settings are written before its entities, read back as they were
     var authored = scene.Scene.init(std.testing.allocator);
     defer authored.deinit();
     const view: asset.EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000001);
-    try authored.put(view, .{ .camera = .{ .projection = .{ .fixed_scale = 48 } } });
+    try authored.put(view, .{ .camera = .{ .projection = .{ .orthographic = .{ .fixed_scale = 48 } } } });
     authored.settings = .{
         .environment = .{ .exposure = 2 },
         .clear_color = .{ .r = 0.2, .g = 0.4, .b = 0.8, .a = 1 },
@@ -79,6 +79,9 @@ test "a scene's settings are written before its entities, read back as they were
     try std.testing.expectEqual(@as(f32, 2), read.settings.environment.exposure);
     try std.testing.expectEqual(@as(f32, -30), read.settings.gravity.y);
     try std.testing.expect(read.settings.camera.?.eql(view));
+    // The camera's kind is written as the projection's tag, and read back as that kind.
+    try std.testing.expect(std.mem.indexOf(u8, bytes, "\"orthographic\"") != null);
+    try std.testing.expectEqual(@as(f32, 48), read.get(view, .camera).?.projection.orthographic.fixed_scale);
     try std.testing.expectEqual(@as(f32, 0.25), read.settings.backdrops.constSlice()[0].placement.parallax.x);
     const again = try saveScene(&read);
     defer std.testing.allocator.free(again);

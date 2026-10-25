@@ -226,7 +226,9 @@
         },
         "camera": {
           "projection": {
-            "fixed_scale": 48
+            "orthographic": {
+              "fixed_scale": 48
+            }
           }
         }
       }

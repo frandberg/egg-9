@@ -488,7 +488,7 @@ test "a frame that fails draws nothing it recorded in the next" {
     {
         const frame = try backend.beginRendering();
         errdefer vulkan.testing.abandonFrame(backend);
-        try std.testing.expectError(error.UnsupportedRenderTargetFormat, renderer.render(frame, group, camera, .{ .offscreen = depth_output }, 1));
+        try std.testing.expectError(error.UnsupportedRenderTargetFormat, renderer.render(frame, group, .{ .orthographic = camera }, .{ .offscreen = depth_output }, 1));
     }
     try backend.endRendering();
     try backend.submit();
@@ -854,7 +854,7 @@ fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, group:
 
     const frame = try backend.beginRendering();
     errdefer vulkan.testing.abandonFrame(backend);
-    try renderer.render(frame, group, camera, .{ .offscreen = output }, 1);
+    try renderer.render(frame, group, .{ .orthographic = camera }, .{ .offscreen = output }, 1);
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
     try backend.submit();
@@ -914,7 +914,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
 
     const frame = try backend.beginRendering();
     errdefer vulkan.testing.abandonFrame(backend);
-    try renderer.render(frame, group, camera, .{ .offscreen = output }, 1);
+    try renderer.render(frame, group, .{ .orthographic = camera }, .{ .offscreen = output }, 1);
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
     try backend.submit();
@@ -987,7 +987,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 
             const frame = try backend.beginRendering();
             errdefer vulkan.testing.abandonFrame(backend);
-            try renderer.render(frame, group, camera, .{ .offscreen = output }, 1);
+            try renderer.render(frame, group, .{ .orthographic = camera }, .{ .offscreen = output }, 1);
             if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
             try backend.endRendering();
             try backend.submit();

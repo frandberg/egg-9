@@ -1,6 +1,12 @@
-//! Cameras: `Orthographic`, the view whatever draws is handed; `SceneCamera`, the component an entity
-//! of a scene is a view by; and two opt-in controllers that move a view. A camera holds no GPU
+//! Cameras: `Camera`, a camera of any kind — what a world views itself through and a renderer is
+//! handed; `Orthographic`, the one kind so far; `SceneCamera`, the component an entity of a scene is a
+//! camera by; and two opt-in controllers that move an orthographic camera. A camera holds no GPU
 //! resources and records nothing.
+//!
+//! `cameras.zig`, not `camera.zig`: a case-insensitive disk takes that for `Camera.zig`.
+
+/// A camera of any kind, a tagged union of them. See `Camera.zig`.
+pub const Camera = @import("Camera.zig").Camera;
 
 /// A 2D orthographic camera: where the view is in the world, and how much of it a target shows.
 pub const Orthographic = @import("Orthographic.zig");

@@ -70,7 +70,7 @@ pub const boundary = Core.boundary;
 /// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
 /// `assets/AssetSet.zig`.
 pub const AssetSet = @import("assets/AssetSet.zig");
-pub const camera = @import("camera/camera.zig");
+pub const camera = @import("camera/cameras.zig");
 // Grouped here, not in a namespace file in the directory: `renderer2d.zig` beside `Renderer2D.zig`
 // is one file on a case-insensitive disk.
 /// The 2D renderer, the components it draws — sprites, tilemaps, text, shapes and lights — and its
@@ -131,9 +131,10 @@ test {
     _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("renderer2d/text/texts.zig");
     _ = @import("renderer2d/shape/shapes.zig");
-    _ = @import("camera/camera.zig");
+    _ = @import("camera/cameras.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("camera/SceneCamera.zig");
+    _ = @import("camera/Camera.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
     _ = @import("world/World.zig");

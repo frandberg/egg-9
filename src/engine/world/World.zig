@@ -32,7 +32,7 @@ const TilemapColliderSet = physics_types.tilemap.TilemapColliderSet;
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const background = @import("../renderer2d/background.zig");
-const cameras = @import("../camera/camera.zig");
+const cameras = @import("../camera/cameras.zig");
 
 const EntityUuid = asset.EntityUuid;
 const Scene = scenes.Scene;
@@ -84,9 +84,9 @@ group: Renderer2D.Group,
 physics: Physics,
 animators: sprites.AnimatorSet,
 tilemap_colliders: TilemapColliderSet,
-/// The view: the starting camera's (`Settings.camera`), or with none a camera at the world's origin —
-/// the app's to move (`camera.Follow`, `camera.PanZoom`).
-camera: cameras.Orthographic,
+/// The view: the starting camera's (`Settings.camera`), or with none an orthographic camera at the
+/// world's origin — the app's to move (an orthographic one through `camera.Follow`, `camera.PanZoom`).
+camera: cameras.Camera,
 /// The box around everything the world draws, as spawned, the screen layer left out: what a camera
 /// keeping to the level keeps inside.
 bounds: math.AABB2f,

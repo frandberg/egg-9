@@ -12,7 +12,7 @@
 //!   step (`world.contacts`, each naming two entities: `contact.other`);
 //! - set an animator's parameters (`world.animators.set(handle, .{ .grounded = true })`), a text's
 //!   string (`world.renderer.setString`), or draw something for one frame (`world.renderer.lines`);
-//! - move the camera (`world.camera`, `engine.camera.Follow`).
+//! - move the camera (`world.camera.orthographic`, `engine.camera.Follow`).
 
 const std = @import("std");
 const engine = @import("egg-9");

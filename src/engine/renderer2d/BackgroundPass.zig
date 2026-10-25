@@ -10,7 +10,7 @@ const core = @import("core");
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
-const OrthographicCamera = @import("../camera/camera.zig").Orthographic;
+const OrthographicCamera = @import("../camera/cameras.zig").Orthographic;
 const SceneImages = @import("SceneImages.zig");
 const fullscreen = @import("fullscreen.zig");
 

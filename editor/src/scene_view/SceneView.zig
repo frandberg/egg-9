@@ -165,7 +165,7 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
 pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
     const output = self.viewport.renderTarget() orelse return;
     // Everything is drawn for the frame alone, the screen layer already in pixels: no content scale.
-    try self.renderer.render(frame, self.look, self.camera, output, 1);
+    try self.renderer.render(frame, self.look, .{ .orthographic = self.camera }, output, 1);
 }
 
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
@@ -377,7 +377,10 @@ fn drawCameraOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *cons
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     var cameras = document.resolved.constQuery(&.{.camera});
     while (cameras.next()) |entry| {
-        const view = entry.camera.placeAt(document.hierarchy.world(entry.uuid));
+        // Orthographic, the one kind of camera: its frame is the rectangle it shows.
+        const view = switch (entry.camera.placeAt(document.hierarchy.world(entry.uuid))) {
+            .orthographic => |orthographic| orthographic,
+        };
         const extent = view.visibleExtent(self.viewport.size);
         const placed = view.transform();
         const frame: math.Transform2D = .{

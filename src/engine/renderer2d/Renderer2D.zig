@@ -16,8 +16,9 @@
 //!
 //! **Handed its output each frame.** `render` takes any `RenderTarget` — a window's surface, an
 //! offscreen image — and the renderer sizes its scene images to it, recreating them when it changes.
-//! There is no `resize` to call and no event to forward. The world is placed by the `Orthographic`
-//! camera passed to `render`, in world units with y up; the screen layer by the output's pixels.
+//! There is no `resize` to call and no event to forward. The world is placed by the camera passed to
+//! `render` — an orthographic one, the kind a 2D renderer draws through — in world units with y up;
+//! the screen layer by the output's pixels.
 //!
 //! **How a group is lit is its environment** (`setEnvironment`), usually its scene's
 //! (`scene.Settings.environment`); at its defaults the frame is drawn unlit and untonemapped.
@@ -39,6 +40,7 @@ const SpritePass = @import("SpritePass.zig");
 const PostPass = @import("PostPass.zig");
 const SceneImages = @import("SceneImages.zig");
 const Orthographic = @import("../camera/Orthographic.zig");
+const Camera = @import("../camera/Camera.zig").Camera;
 const Environment = @import("light/Environment.zig");
 const LightPass = @import("LightPass.zig");
 const BloomPass = @import("BloomPass.zig");
@@ -371,12 +373,16 @@ pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) !void {
 ///
 /// What was recorded is dropped on every path, as after drawing: an output with no area (a
 /// minimised window) draws nothing, and a frame that fails leaves nothing for the next.
-pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Orthographic, output: rendering.RenderTarget, content_scale: f32) !void {
+pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, output: rendering.RenderTarget, content_scale: f32) !void {
     // A pass that rendered has forgotten its draws already; one that never ran would keep them, and
     // the next frame would draw them again beside its own.
     defer self.discard();
 
     const look = try self.groups.validate(group);
+    // The passes are the orthographic path: each kind of camera is drawn through its own.
+    const view_camera: Orthographic = switch (camera) {
+        .orthographic => |orthographic| orthographic,
+    };
     const size = try output.getSize(self.gpu);
     if (size.width == 0 or size.height == 0) return;
     const scene = try self.fitScene(size);
@@ -395,8 +401,8 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Orthographi
     // the screen layer lands on what it wrote.
     const environment = look.environment;
     self.background_pass.clear_color = .{ .float = look.clear_color.toArray() };
-    try self.background_pass.render(frame, camera, scene, look.backdrops.items);
-    try self.sprite_pass.render(frame, camera, .{
+    try self.background_pass.render(frame, view_camera, scene, look.backdrops.items);
+    try self.sprite_pass.render(frame, view_camera, .{
         .color = scene.colorTarget(),
         .color_format = self.formats.color,
         .depth = scene.depthTarget(),
@@ -407,7 +413,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Orthographi
     // Lit, the scene is multiplied by a light image the post pass samples; unlit, there is none.
     const light: ?Gpu.OffscreenTarget.Handle = if (environment.ambient) |ambient| lit: {
         const image = try self.fitLightImage(size);
-        try self.light_pass.render(frame, camera, image, scene.normals, size, ambient);
+        try self.light_pass.render(frame, view_camera, image, scene.normals, size, ambient);
         break :lit image;
     } else null;
     // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.

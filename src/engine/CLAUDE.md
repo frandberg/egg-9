@@ -82,6 +82,28 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   authoring and install formats, and a tool imports the `asset` module for them (the editor's build
   does).
 
+## camera/
+
+- **`Camera` is a tagged union of the kinds and nothing else** (`camera/Camera.zig`): one kind so
+  far, `orthographic`; a perspective camera is the next. What every kind has — where it is — is
+  duplicated in each kind rather than lifted onto the union, so a kind is whole on its own and its
+  API is reached through its field (`world.camera.orthographic.zoomBy`); the union offers accessors
+  to what all of them have (`transform`, `setTransform`), switching over its tag. Not a base struct
+  of common fields beside a kind: the common part would be spelled twice, on the union and on the
+  kind, and drift.
+  - **Every switch over it has one arm**, which is the point: the kind that comes next breaks the
+    build at each place that has to decide what it means — the renderer's passes, which are the
+    orthographic path (`Renderer2D.render` switches and hands them the `Orthographic`), and an editor
+    drawing a camera's frame.
+  - **The controllers are the kind's**: `Follow` and `PanZoom` move an `Orthographic`, since zoom
+    and a visible rectangle are what an orthographic camera has.
+  - **The component's kind is its projection** (`SceneCamera.projection`, a union of each kind's
+    projection — `{ "orthographic": { "fixed_scale": 48 } }` in a scene file): what one kind of
+    camera differs from another in. `placeAt` makes the `Camera` of that kind, as `Light.kind`
+    makes a light of its kind.
+  - **`cameras.zig`, not `camera.zig`**: a case-insensitive disk takes that for `Camera.zig`, as
+    `sprites.zig` is plural beside `Sprite.zig`.
+
 ## camera/Orthographic.zig
 
 - **The camera's inverse map is written once: `ndcToWorld(target_size)`**, an affine
@@ -1496,7 +1518,7 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
 - **`render` is the world's group through its camera, onto a canvas**, whose size and content scale
   the screen layer is placed by. The app's own one-frame draws — a debug view (`drawDebug`) — go
   into the renderer first, and are drawn over the world's at an equal depth.
-- **Not policy**: how the camera moves (`camera.Follow` on `world.camera`, within `world.bounds`),
+- **Not policy**: how the camera moves (`camera.Follow` on `world.camera.orthographic`, within `world.bounds`),
   what a contact means, what input does — the app's.
 - **Tested on a real headless device** (`tests/world/world.zig`, `zig build test-gpu`), since a world
   draws through a renderer: the settings taken, parents as ids — one later in uuid order — bodies
