@@ -15,6 +15,9 @@ pub const AtlasLayout = @import("AtlasLayout.zig");
 /// Authored entities: the (empty) metadata, the envelope and the entities' tags. Their components
 /// are `engine.scene`'s.
 pub const scene = @import("scene.zig");
+/// A scene's collections: named, ordered lists of its entities, in a file of their own beside it —
+/// authoring data, never loaded at run time.
+pub const Collections = @import("Collections.zig");
 /// A tree of entities without a place: a scene file of them. Only the (empty) metadata.
 pub const prefab = @import("prefab.zig");
 /// A grid of atlas sprites, with a palette and per-tile collision.
@@ -61,4 +64,6 @@ test {
     _ = @import("pages.zig");
     _ = @import("Project.zig");
     _ = @import("envelope.zig");
+    _ = @import("Collections.zig");
+    _ = @import("uuid_text.zig");
 }

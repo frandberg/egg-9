@@ -113,6 +113,8 @@ fn usageFor(comptime command: Command) []const u8 {
             "    --scene-source <str>...  Source file for the preceding --scene.\n" ++
             "    --prefab <str>...      Name of a prefab, paired with the --prefab-source after it.\n" ++
             "    --prefab-source <str>...  Source file for the preceding --prefab.\n" ++
+            "    --collections <str>... Name of a scene with collections, paired with the --collections-source after it.\n" ++
+            "    --collections-source <str>...  Collections file for the preceding --collections.\n" ++
             "    -o, --output <str>     Where to write asset_names.zig.\n",
     };
     return common_usage ++ extra;
@@ -230,6 +232,13 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
         });
     }
 
+    if (parsed.collections.len != parsed.@"collections-source".len) {
+        return fail("each --collections needs exactly one --collections-source ({d} vs {d})", .{
+            parsed.collections.len,
+            parsed.@"collections-source".len,
+        });
+    }
+
     const registry = try ops.load(ctx);
 
     var rendered: std.Io.Writer.Allocating = .init(ctx.allocator);
@@ -237,6 +246,7 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
         .atlases = .{ .names = parsed.atlas, .paths = parsed.layout },
         .scenes = .{ .names = parsed.scene, .paths = parsed.@"scene-source" },
         .prefabs = .{ .names = parsed.prefab, .paths = parsed.@"prefab-source" },
+        .collections = .{ .names = parsed.collections, .paths = parsed.@"collections-source" },
     });
     try ops.writeFile(ctx, output, rendered.written());
 }

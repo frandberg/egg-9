@@ -112,6 +112,9 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     its `glow`, an entity under its root, so every coin spins, lights and glows with no game code,
     and a coin placed in the editor has its glow. `crate_4`, tinted blue, keeps its own sprite: an
     override.
+  - **Every coin is in the `coins` collection** (`scenes/level.collections.json`, named in the
+    level's registry entry): `asset_names.level_collections.coins`, the five in order, which a game
+    loops over to treat them as one, each still `coin_1` … `coin_5` by its tag.
 - **The level is a scene: `assets/scenes/level.json`, which the game starts on** — an asset like any
   other; the editor serves its unsaved edits under the same handle while it plays. **Handed which
   scene, never the scene**: the game declares `start_scene`, and `onInit` is handed the level by the

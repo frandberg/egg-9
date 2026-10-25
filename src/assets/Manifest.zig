@@ -56,12 +56,19 @@ pub fn fromRegistry(
 
     for (registry.entries.items) |entry| {
         const relative = try format.artifactPath(allocator, entry.kind(), entry.source_path);
+        var metadata = entry.metadata;
+        // A scene's collections file is authoring data, a source path the build and an editor read:
+        // it stays in the registry.
+        switch (metadata) {
+            .scene => |*scene| scene.collections = null,
+            else => {},
+        }
         entries.putAssumeCapacity(entry.handle(), .{
             .artifact_path = if (artifact_root) |root|
                 try std.fs.path.join(allocator, &.{ root, relative })
             else
                 relative,
-            .metadata = entry.metadata,
+            .metadata = metadata,
         });
     }
 
@@ -246,6 +253,17 @@ test "the manifest carries nothing the runtime does not read" {
     try std.testing.expect(!@hasField(Entry, "name"));
     try std.testing.expect(!@hasField(Entry, "source_path"));
     try std.testing.expect(!@hasField(Entry, "uuid"));
+
+    // Nor a scene's collections file, which only the build and an editor read.
+    const with_collections = try Registry.parse(arena.allocator(),
+        \\[{"name": "level", "uuid": "59872d1c-8aad-4abd-8757-748038857e51", "source_path": "scenes/level.json",
+        \\  "metadata": {"scene": {"collections": "scenes/level.collections.json"}}}]
+    );
+    const shipped = try Manifest.fromRegistry(arena.allocator(), with_collections, null);
+    var scene_out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer scene_out.deinit();
+    try shipped.write(&scene_out.writer);
+    try std.testing.expect(std.mem.indexOf(u8, scene_out.written(), "collections") == null);
 }
 
 test "a malformed manifest is rejected rather than silently collapsed" {

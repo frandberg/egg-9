@@ -320,9 +320,14 @@ pub fn assetNames(
                 run.addArg(b.fmt("--atlas={s}", .{spec.name}));
                 run.addPrefixedFileArg("--layout=", source);
             },
-            .scene => {
+            .scene => |scene| {
                 run.addArg(b.fmt("--scene={s}", .{spec.name}));
                 run.addPrefixedFileArg("--scene-source=", source);
+                // Its collections file too, when it has one: editing a collection regenerates them.
+                if (scene.collections) |collections| {
+                    run.addArg(b.fmt("--collections={s}", .{spec.name}));
+                    run.addPrefixedFileArg("--collections-source=", b.path(b.pathJoin(&.{ anchor(registry_path), collections })));
+                }
             },
             .prefab => {
                 run.addArg(b.fmt("--prefab={s}", .{spec.name}));

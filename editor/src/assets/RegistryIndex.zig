@@ -28,7 +28,14 @@ pub fn Named(comptime Handle: type) type {
 pub const Texture = Named(engine.asset.TextureHandle);
 pub const Atlas = Named(engine.asset.AtlasHandle);
 pub const Tilemap = Named(engine.asset.TilemapHandle);
-pub const Scene = Named(engine.asset.SceneHandle);
+/// A scene, and where its collections file is if it has one (`asset.Collections`).
+pub const Scene = struct {
+    name: [:0]const u8,
+    handle: engine.asset.SceneHandle,
+    source_path: [:0]const u8,
+    /// Relative to the registry's directory, as `source_path` is.
+    collections: ?[:0]const u8 = null,
+};
 pub const Prefab = Named(engine.asset.PrefabHandle);
 pub const Font = Named(engine.asset.FontHandle);
 
@@ -103,7 +110,12 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
             .texture => |handle| try textures.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .atlas => |handle| try atlases.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .tilemap => |handle| try tilemaps.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
-            .scene => |handle| try scenes.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
+            .scene => |handle| try scenes.append(arena, .{
+                .name = name,
+                .handle = handle,
+                .source_path = source_path,
+                .collections = if (entry.metadata.scene.collections) |collections| try arena.dupeSentinel(u8, collections, 0) else null,
+            }),
             .prefab => |handle| try prefabs.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .font => |handle| try fonts.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             else => {},

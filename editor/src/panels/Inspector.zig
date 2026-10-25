@@ -28,6 +28,11 @@ sprite_filter: [32:0]u8 = @splat(0),
 add_filter: [32:0]u8 = @splat(0),
 /// Components copied from a header's menu, one of each type at most, to paste onto another entity's.
 copied: Scene.Entity = .{},
+/// The collection being renamed in the Scene panel, and the name being typed for it.
+renaming_collection: ?usize = null,
+collection_text: [64:0]u8 = @splat(0),
+/// The rename field takes the keyboard the frame after it opens.
+collection_focus: bool = false,
 
 /// What the inspector asks of the application: a prefab to edit, over the scene.
 pub const Request = union(enum) {
@@ -50,7 +55,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                 .brush = &view.brush,
                 .tile_edits = &document.tile_edits,
             };
-            showSettings(document, &widgets);
+            self.showSettings(document, &widgets);
             return null;
         }
         ig.textDisabled(icons.inspector ++ "  Nothing selected.");
@@ -82,6 +87,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         ig.textWrapped("Made by its instance from the prefab: values can be overridden here, its place in the tree is the prefab's.");
         ig.popStyleColor();
     } else if (document.kind == .scene or document.scene.has(primary, .parent)) pickParent(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
+    showMembership(document, primary);
 
     var widgets: Widgets = .{
         .registry_index = registry_index,
@@ -310,8 +316,9 @@ fn componentIcon(comptime name: []const u8) [:0]const u8 {
 }
 
 /// The scene's settings (`engine.scene.Settings`): what it has one of, each part under a header of its
-/// own. Edited in place, inside the frame's history session, so each edit is one undo step.
-fn showSettings(document: *Document, widgets: *Widgets) void {
+/// own, and its collections. Edited in place, inside the frame's history session, so each edit is one
+/// undo step.
+fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets) void {
     const settings = &document.scene.settings;
     const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = widgets };
     ig.text(icons.environment ++ "  Scene %s", document.findName().ptr);
@@ -344,6 +351,89 @@ fn showSettings(document: *Document, widgets: *Widgets) void {
         ig.endDisabled();
         if (texture == null) ig.setItemTooltip("The registry lists no texture to make one of");
     }
+    if (ig.collapsingHeader(icons.collection ++ "  Collections", .{ .default_open = true })) self.showCollections(document);
+}
+
+/// The scene's collections, each renamable, its members in order — moved up or down, or taken out —
+/// and the collection removable. Made from a selection: Edit → Add to collection ▸ New….
+fn showCollections(self: *Inspector, document: *Document) void {
+    const collections = &document.collections;
+    if (collections.list.items.len == 0) {
+        ig.textDisabled("None. Select entities, then Edit → Add to collection ▸ New…");
+        return;
+    }
+    var index: usize = 0;
+    while (index < collections.list.items.len) {
+        ig.pushIDInt(@intCast(index));
+        defer ig.popID();
+        if (self.renaming_collection == index) {
+            if (self.collection_focus) {
+                ig.setKeyboardFocusHere();
+                self.collection_focus = false;
+            }
+            _ = ig.inputText("##name", &self.collection_text[0], self.collection_text.len + 1, .{ .auto_select_all = true });
+            if (ig.isItemDeactivated()) {
+                self.renaming_collection = null;
+                const typed = std.mem.trim(u8, std.mem.sliceTo(&self.collection_text, 0), " ");
+                if (!ig.isKeyPressed(.escape)) collections.rename(index, typed) catch |err| document.status.set("'{s}' cannot name the collection: {t}", .{ typed, err });
+            }
+        } else {
+            var name: [72:0]u8 = undefined;
+            ig.separatorText(imgui.c_string.terminate(&name, collections.list.items[index].name.text()).ptr);
+            if (ig.smallButton("Rename")) {
+                self.renaming_collection = index;
+                self.collection_focus = true;
+                _ = imgui.c_string.terminate(&self.collection_text, collections.list.items[index].name.text());
+            }
+            ig.sameLine();
+            if (ig.smallButton(icons.delete ++ "  Remove collection")) {
+                collections.remove(index);
+                continue;
+            }
+        }
+        const members = collections.list.items[index].members.items;
+        if (members.len == 0) ig.textDisabled("No entities");
+        var at: usize = 0;
+        while (at < members.len) : (at += 1) {
+            ig.pushIDInt(@intCast(at));
+            defer ig.popID();
+            var label: [80:0]u8 = undefined;
+            const shown = std.fmt.bufPrintSentinel(&label, "{d}. {s}", .{ at, document.findLabel(members[at]) orelse "(untagged)" }, 0) catch "?";
+            ig.text("%s", shown.ptr);
+            ig.sameLine();
+            ig.beginDisabled(at == 0);
+            const up = ig.smallButton("Up");
+            ig.endDisabled();
+            ig.sameLine();
+            ig.beginDisabled(at + 1 == members.len);
+            const down = ig.smallButton("Down");
+            ig.endDisabled();
+            ig.sameLine();
+            const out = ig.smallButton(icons.delete);
+            ig.setItemTooltip("Take it out of the collection; it stays in the scene");
+            if (up) collections.moveMember(index, at, at - 1) catch {};
+            if (down) collections.moveMember(index, at, at + 1) catch {};
+            if (out) collections.removeMember(index, members[at]);
+            if (up or down or out) break;
+        }
+        index += 1;
+    }
+}
+
+/// Which collections the entity is in, under its name: a line, nothing when it is in none.
+fn showMembership(document: *Document, uuid: engine.asset.EntityUuid) void {
+    const collections = &document.collections;
+    var names: [128]u8 = undefined;
+    var written: usize = 0;
+    for (0..collections.list.items.len) |index| {
+        if (!collections.has(index, uuid)) continue;
+        const name = collections.list.items[index].name.text();
+        const piece = std.fmt.bufPrint(names[written..], "{s}{s}", .{ if (written == 0) "" else ", ", name }) catch break;
+        written += piece.len;
+    }
+    if (written == 0) return;
+    var line: [160:0]u8 = undefined;
+    ig.textDisabled("%s", (std.fmt.bufPrintSentinel(&line, icons.collection ++ "  In {s}", .{names[0..written]}, 0) catch return).ptr);
 }
 
 /// The camera the scene starts with: none, or an entity with a `camera` component.

@@ -15,7 +15,7 @@ const Naming = @This();
 purpose: ?Purpose = null,
 text: [64:0]u8 = @splat(0),
 
-pub const Purpose = enum { new_scene, new_prefab, save_as_prefab };
+pub const Purpose = enum { new_scene, new_prefab, save_as_prefab, new_collection };
 
 const title = "Name##naming";
 
@@ -34,6 +34,7 @@ pub fn show(self: *Naming, app: *Application) !void {
         .new_scene => icons.scene ++ "  A new scene, registered and opened",
         .new_prefab => icons.prefab ++ "  A new prefab, registered and opened to edit",
         .save_as_prefab => icons.prefab ++ "  The selected entity and what is under it as a prefab, registered, the entity its instance",
+        .new_collection => icons.collection ++ "  A new collection of the selected entities, its name a constant code finds them by",
     }));
     // What is under it stops being the scene's own: code naming those entities by the scene's names
     // will not build until it names them through the prefab.
@@ -57,5 +58,6 @@ pub fn show(self: *Naming, app: *Application) !void {
         .new_scene => try app.createScene(name),
         .new_prefab => try app.createPrefab(name),
         .save_as_prefab => try app.saveAsPrefab(name),
+        .new_collection => try app.editing().collectSelection(name),
     }
 }

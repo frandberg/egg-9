@@ -57,7 +57,9 @@
     "uuid": "03a49888-439c-43af-a4ce-9197ceb51870",
     "source_path": "scenes/level.json",
     "metadata": {
-      "scene": {}
+      "scene": {
+        "collections": "scenes/level.collections.json"
+      }
     }
   },
   {

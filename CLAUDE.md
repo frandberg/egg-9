@@ -29,9 +29,9 @@ At the root:
 
 - `zig build test` — every test that needs no device, by module:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap and font-layout formats round-tripped, the page rules both pages share, the scene envelope
-    and tag rule, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
-    flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped —
+    tilemap, font-layout and collections formats round-tripped, the page rules both pages share, the
+    scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
+    flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named,
     the registry's operations failing with an error and a sentence and writing nothing;
     the baker's packer and its GPOS kerning reader;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
@@ -90,7 +90,10 @@ At the root:
     the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the play session — a game started on the scene being edited, refused one the
-    registry lacks — carrying an edit across a selection, the registry index, text's
+    registry lacks — carrying an edit across a selection, a scene's collections — opened with it, what
+    they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
+    duplicate joining after its original and a paste joining none, the first save writing them and
+    recording their file — the registry index, text's
     drawing cache, the commands the Game and File menus run on a project and the level of a build's line.
 
   What it leaves out needs a device or a window: the next two steps and the smoke tests. Add
@@ -759,6 +762,8 @@ live`).
   components in a uuid-keyed `scene.storage.Store`, saved as JSON by reflection; a scene holds the engine's
   components only, and settings it has exactly one of — its environment, clear colour, backdrops,
   gravity and starting camera, a camera being an entity. Every entity has a tag, which names it for code and in the editor, and a transform;
+  a scene's collections — named, ordered lists of its entities — are a file of their own beside it,
+  build and editor data the runtime never reads, generated as arrays (`asset.Collections`);
   prefabs are trees of entities, nested in each other, an instance's entities made under it at
   load — found by the prefab's, typed apart (`asset.PrefabEntity`) — and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which

@@ -313,6 +313,7 @@ test "a defaulted field left out keeps its default" {
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, null),
         .@"normal-map" = @as(?[]const u8, null),
+        .collections = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.texture, std.testing.allocator, parsed);
@@ -332,6 +333,7 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, null),
         .@"normal-map" = @as(?[]const u8, null),
+        .collections = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.shader, allocator, parsed);
@@ -355,6 +357,7 @@ test "a number flag is parsed as a float" {
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, null),
         .@"normal-map" = @as(?[]const u8, null),
+        .collections = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.atlas, std.testing.allocator, parsed);
@@ -373,6 +376,7 @@ test "a font's integer and enum flags are converted, and the rest keep their def
         .@"distance-range" = @as(?[]const u8, null),
         .charset = @as(?[]const u8, "latin1"),
         .@"normal-map" = @as(?[]const u8, null),
+        .collections = @as(?[]const u8, null),
     };
 
     const metadata = try metaDataFor(.font, std.testing.allocator, parsed);
@@ -393,6 +397,7 @@ test "an optional flag takes its child's value, or none to leave it unset" {
         @"distance-range": ?[]const u8 = null,
         charset: ?[]const u8 = null,
         @"normal-map": ?[]const u8 = null,
+        collections: ?[]const u8 = null,
     };
     const given = try metaDataFor(.atlas, std.testing.allocator, Parsed{ .@"normal-map" = "platformer_n.png" });
     try std.testing.expectEqualStrings("platformer_n.png", given.normal_map.?);

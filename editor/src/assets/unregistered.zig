@@ -73,6 +73,8 @@ pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8)
 fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8, entry: asset.Registry.Entry, named: *std.StringHashMapUnmanaged(void)) !void {
     try named.put(arena, entry.source_path, {});
     switch (entry.metadata) {
+        // Its collections file, which the scene reaches through its entry.
+        .scene => |metadata| if (metadata.collections) |collections| try named.put(arena, collections, {}),
         .atlas => |metadata| {
             const beside = std.fs.path.dirnamePosix(entry.source_path) orelse "";
             if (metadata.normal_map) |normal_map| try named.put(arena, try joinSource(arena, beside, normal_map), {});
@@ -106,6 +108,8 @@ pub fn guessKind(source_path: []const u8) ?asset.Kind {
     if (is(extension, &.{ ".vert", ".frag", ".comp" })) return .shader;
     if (is(extension, &.{ ".ttf", ".otf" })) return .font;
     if (!is(extension, &.{".json"})) return null;
+    // A scene's collections file is the scene's, never an asset of its own.
+    if (std.ascii.endsWithIgnoreCase(source_path, ".collections.json")) return null;
     if (std.mem.eql(u8, first, "scenes")) return .scene;
     if (std.mem.eql(u8, first, "prefabs")) return .prefab;
     if (std.mem.eql(u8, first, "tilemaps")) return .tilemap;
@@ -118,6 +122,7 @@ test "a file's kind is guessed from its extension and, for JSON, its directory" 
     try std.testing.expectEqual(@as(?asset.Kind, .shader), guessKind("shaders/post.frag"));
     try std.testing.expectEqual(@as(?asset.Kind, .font), guessKind("fonts/Inter.ttf"));
     try std.testing.expectEqual(@as(?asset.Kind, .scene), guessKind("scenes/level_2.json"));
+    try std.testing.expectEqual(@as(?asset.Kind, null), guessKind("scenes/level_2.collections.json"));
     try std.testing.expectEqual(@as(?asset.Kind, .prefab), guessKind("prefabs/coin.json"));
     try std.testing.expectEqual(@as(?asset.Kind, .tilemap), guessKind("tilemaps/ground.json"));
     try std.testing.expectEqual(@as(?asset.Kind, .atlas), guessKind("atlases/hero.json"));

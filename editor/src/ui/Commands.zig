@@ -66,6 +66,7 @@ pub const Id = enum {
     new_scene,
     new_prefab,
     save_as_prefab,
+    new_collection,
     back_to_scene,
     reset_layout,
     imgui_demo,
@@ -132,6 +133,7 @@ pub fn spec(id: Id) Spec {
         .duplicate => .{ .label = "Duplicate", .icon = icons.duplicate, .chords = &.{.{ .key = .d, .ctrl = true }}, .edits = true },
         .delete => .{ .label = "Delete", .icon = icons.delete, .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true, .tooltip = "Delete the selection and everything under it" },
         .select_all => .{ .label = "Select all", .chords = &.{.{ .key = .a, .ctrl = true }} },
+        .new_collection => .{ .label = "New collection…", .icon = icons.collection, .edits = true, .scene_only = true, .tooltip = "A new collection, the selected entities its first" },
         .frame_selection => .{ .label = "Frame selection", .icon = icons.frame, .chords = &.{.{ .key = .f }}, .tooltip = "Centre the view on the selection, zooming out until it fits" },
         .new_entity => .{ .label = "New entity", .icon = icons.add, .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true },
         .new_child => .{ .label = "New child", .icon = icons.add, .edits = true, .tooltip = "A new entity under the selected one" },
@@ -304,6 +306,8 @@ fn find(app: *Application, id: Id) State {
         // not built.
         .save_as_prefab => .{ .enabled = document.selection.count() == 1 and !made and !document.scene.has(document.selection.primary.?, .prefab), .label = label },
         .unparent => .{ .enabled = !made and hasParented(app), .label = label },
+        // The scene's own entities: an instance's are its prefab's, and listed by none.
+        .new_collection => .{ .enabled = selected and !made, .label = label },
         .play => .{ .enabled = true, .label = if (playing) "Stop" else "Play", .checked = playing },
         .pause => .{ .enabled = playing, .label = if (app.play.paused) "Resume" else "Pause", .checked = app.play.paused },
         .step => .{ .enabled = app.play.paused, .label = label },
@@ -379,6 +383,7 @@ fn run(app: *Application, id: Id) !void {
             const tag = document.scene.get(document.selection.primary.?, .tag);
             app.naming.begin(.save_as_prefab, if (tag) |t| t.text() else "");
         },
+        .new_collection => app.naming.begin(.new_collection, ""),
         .back_to_scene => app.leavePrefab(false),
         .reset_layout => app.reset_layout = true,
         .imgui_demo => app.show_demo = !app.show_demo,

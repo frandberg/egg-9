@@ -28,6 +28,8 @@ pub const transform = "\u{e2e5}";
 pub const animation = "\u{e3e7}";
 pub const parent = "\u{e408}";
 pub const tag = "\u{e2ad}";
+/// A collection: named, ordered entities of the scene.
+pub const collection = "\u{e106}";
 
 // Commands.
 pub const save = "\u{e14d}";

@@ -10,6 +10,7 @@ const icons = @import("icons.zig");
 const theme = @import("theme.zig");
 const Status = @import("Status.zig");
 const Commands = @import("Commands.zig");
+const collection_menus = @import("collection_menus.zig");
 
 const ig = imgui.ig;
 
@@ -28,6 +29,8 @@ const Item = union(enum) {
     recent_projects,
     /// Panels ▸, each panel's checkbox (`panels.menu`).
     panels,
+    /// Add to collection ▸ and Remove from collection ▸ (`collection_menus`), New… among them.
+    collection_menus,
 };
 
 /// The menu bar: every command is in it (a test checks), where its key is shown.
@@ -48,15 +51,15 @@ const menu_bar = [_]Menu{
         .{ .command = .export_game },
     } },
     .{ .title = "Edit", .items = &.{
-        .{ .command = .undo },       .{ .command = .redo },            .separator,
-        .{ .command = .cut },        .{ .command = .copy },            .{ .command = .paste },
-        .{ .command = .duplicate },  .{ .command = .delete },          .separator,
-        .{ .command = .new_entity }, .{ .command = .new_child },       .{ .command = .rename },
-        .{ .command = .unparent },   .{ .command = .save_as_prefab },  .separator,
-        .{ .command = .move_tool },  .{ .command = .rotate_tool },     .{ .command = .scale_tool },
-        .{ .command = .local_axes }, .{ .command = .snap },            .separator,
-        .{ .command = .brush },      .separator,                       .{ .command = .select_all },
-        .separator,                  .{ .command = .command_palette },
+        .{ .command = .undo },       .{ .command = .redo },           .separator,
+        .{ .command = .cut },        .{ .command = .copy },           .{ .command = .paste },
+        .{ .command = .duplicate },  .{ .command = .delete },         .separator,
+        .{ .command = .new_entity }, .{ .command = .new_child },      .{ .command = .rename },
+        .{ .command = .unparent },   .{ .command = .save_as_prefab }, .collection_menus,
+        .separator,                  .{ .command = .move_tool },      .{ .command = .rotate_tool },
+        .{ .command = .scale_tool }, .{ .command = .local_axes },     .{ .command = .snap },
+        .separator,                  .{ .command = .brush },          .separator,
+        .{ .command = .select_all }, .separator,                      .{ .command = .command_palette },
     } },
     .{ .title = "View", .items = &.{
         .panels,                          .separator,
@@ -86,6 +89,7 @@ pub fn showMenuBar(self: *Application) !void {
             .separator => ig.separator(),
             .scene_menus => try showSceneMenus(self),
             .recent_projects => try showRecentProjectsMenu(self),
+            .collection_menus => try collection_menus.show(&self.commands, self.editing()),
             .panels => if (ig.beginMenu("Panels")) {
                 defer ig.endMenu();
                 if (panels.menu(&self.settings.open)) self.settings.save(self.ctx.allocator, self.ctx.io);
@@ -390,6 +394,8 @@ test "every command is in a menu, once" {
     var seen = std.enums.EnumArray(Commands.Id, u32).initFill(0);
     for (menu_bar) |menu| for (menu.items) |item| switch (item) {
         .command, .prefab_command => |id| seen.getPtr(id).* += 1,
+        // New… is offered inside Add to collection ▸.
+        .collection_menus => seen.getPtr(.new_collection).* += 1,
         else => {},
     };
     for (std.enums.values(Commands.Id)) |id| {

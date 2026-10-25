@@ -391,6 +391,36 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
   - **New entity is placed at the centre of the view**, so it is seen; New child at its parent's
     origin.
 
+### Collections (`document/Collections.zig`)
+
+**A scene's collections are the document's, kept beside its scene** — named, ordered lists of its
+entities, from the file the scene's registry entry names (`asset.Collections`,
+`src/assets/CLAUDE.md`). Not the scene's: the runtime never asks what collection an entity is in, so
+the scene file holds none of it, and keeping the lists in step with the scene is the editor's work.
+
+- **Read with the scene and saved after it** (`Document.init`, `open`, `revert`, `save`). What the
+  file lists that the scene lacks — an entity deleted elsewhere — is dropped with a warning on
+  opening, so the next save writes lists the build accepts; so is a name that is no identifier, taken,
+  or an entity listed twice. The first save of a scene with collections writes
+  `<stem>.collections.json` beside it and records it in the scene's registry entry, through the
+  registry's one write path (`registering.setSceneCollections`). Saved one file after the other, a
+  crash between them leaves a list naming what the saved scene may lack: the build names it, and the
+  next open drops it. A prefab document has none.
+- **A third thing the history diffs**, beside the entities and the settings: a session snapshots
+  them (`Collections.clone`) and a commit compares (`eql`), so every edit to them — from the Scene
+  panel, the menus, a deletion — is undone, redone and counted unsaved like any other, with nothing
+  reporting itself. `Document.beginEdit`/`commitEdit` are the session over both.
+- **Kept in step with the scene**: deleting or cutting an entity takes it out of every list; a
+  duplicate joins its original's collections right after it (`clipboard.paste` hands back each copy
+  with the original it copies); a paste joins none, since the clipboard's entities may be another
+  scene's. An instance's inner entities and override entries are listed by none.
+- **The UI**: Edit → Add to collection ▸ and Remove from collection ▸ (`ui/collection_menus.zig`,
+  also in the Hierarchy's menu), each collection chosen adding or taking out the selection, and
+  New… (`new_collection`, through the naming dialog) making one of it; the Scene panel's Collections
+  section, each collection renamed, removed, its members moved up or down or taken out; and a selected
+  entity's collections under its name in the inspector. A name is checked as a Zig identifier, which
+  the generated array needs.
+
 ### Prefab instances (`document/instances.zig`)
 
 **Prefab instances are edited as authored and drawn whole.** The document keeps two scenes: `scene`,
@@ -762,7 +792,8 @@ middle button still pans. Painting is inside the map: it does not grow.
   away commits; Escape cancels; an empty tag is refused and a taken one numbered past what is taken,
   saying so.
 - **Its right-click menu is the commands'** — New child, Rename, Duplicate, Delete, Move to the top,
-  Save as prefab, Copy, Paste, Frame selection — enabled exactly as the menus are; right-clicking a row
+  Save as prefab, Add to and Remove from collection, Copy, Paste, Frame selection — enabled exactly
+  as the menus are; right-clicking a row
   makes it the selection unless it was in it.
 
 ## Commands (`ui/Commands.zig`, `ui/Palette.zig`)

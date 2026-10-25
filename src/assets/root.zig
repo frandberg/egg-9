@@ -16,6 +16,8 @@ pub const AtlasLayout = format.AtlasLayout;
 /// Authored entities: the empty metadata, the envelope and the entities' tags. Their components are
 /// `engine.scene`'s.
 pub const scene = format.scene;
+/// A scene's collections file: named, ordered lists of its entities. See `format/Collections.zig`.
+pub const Collections = format.Collections;
 /// A grid of atlas sprites — format, parser and writer.
 pub const Tilemap = format.Tilemap;
 /// One entity's components without a place. Only the empty metadata; a prefab is a scene file of one

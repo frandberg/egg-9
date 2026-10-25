@@ -36,8 +36,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle` built from it (`Handle.fromUuid`), which
   exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
   (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: colour space, pixels per
-  unit, filter and mipmaps; `font.zig`: bake size, distance range and charset; `scene.zig`,
-  `Tilemap.zig` and `prefab.zig`: nothing) — plain data only; the compiler and the baker are external,
+  unit, filter and mipmaps; `font.zig`: bake size, distance range and charset; `scene.zig`: its
+  collections file, if it has one; `Tilemap.zig` and `prefab.zig`: nothing) — plain data only; the compiler and the baker are external,
   invoked by the build.
 - **Compiler inputs that aren't authored in the registry** (the target environment, the optimize
   mode) are decided by `build/internal/shaders.zig`, deliberately *not* `MetaData` fields, so they
@@ -105,6 +105,30 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   any other, so the serializer, the store and the editor's documents need nothing new. The loader reads both kinds through one function (`readSceneFile`). A kind of its own rather
   than a scene with a flag, so an entity can name it by a typed handle (`PrefabHandle`) and the
   registry lists prefabs apart from levels.
+
+## Collections
+
+- **A scene's collections are a file of their own beside it** (`format/Collections.zig`):
+  `{"format":"egg9.collections","version":1,"collections":[{"name","entities":[<uuid>…]}]}`, named
+  ordered lists of the scene's entities — every coin of a level — so code treats them as one (the
+  generated `<scene>_collections`, an array per collection) and still names each by its tag.
+  - **Authoring data only, so not in the scene file**: the runtime never asks what collection an
+    entity is in, so the scene file stays exactly `engine.scene.Scene` deserialized, and nothing
+    loads this one. The build generates names from it and an editor keeps it in step with its scene.
+  - **Paired through the registry, not by a naming rule**: the scene's metadata names it
+    (`scene.MetaData.collections`, relative to the registry as every source path is), so a scene
+    renamed or moved keeps its collections, and the build and an editor find them the same way. No
+    artifact; and **`Manifest.fromRegistry` leaves the path out**, since the manifest carries nothing
+    of authoring (below), pinned by its test.
+  - **Authored order, entities in any number of them**: an array of collections, each an array of
+    uuids, written one uuid per line, so a member added, removed or moved is a one-line diff.
+  - **`parse` reads; it does not judge** — `findProblem` says what is wrong and where (a name that is
+    no identifier or is taken, an entity that is no uuid or is listed twice), a value rather than an
+    error, so the build names the collection and the entity and fails, and an editor drops what it
+    cannot keep. That a listed entity is the scene's is the build's to check, against the tags it
+    reads (`src/tools/asset_registry/CLAUDE.md`).
+  - `uuid_text.zig` is the one check that text is a version-4 uuid, which this file and a tilemap's
+    atlas both ask (`format/` is pure `std`, so `utils.Uuid.parse` is out of reach).
 
 ## Tilemaps
 

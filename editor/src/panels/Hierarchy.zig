@@ -15,6 +15,7 @@ const icons = @import("../ui/icons.zig");
 const theme = @import("../ui/theme.zig");
 const payload_kinds = @import("../ui/payload_kinds.zig");
 const Commands = @import("../ui/Commands.zig");
+const collection_menus = @import("../ui/collection_menus.zig");
 
 const ig = imgui.ig;
 const EntityUuid = engine.asset.EntityUuid;
@@ -183,6 +184,7 @@ fn drawRow(self: *Hierarchy, frame: *Frame, uuid: EntityUuid) !void {
         inline for (.{ .new_child, .rename }) |id| frame.commands.menuItem(id);
         ig.separator();
         inline for (.{ .duplicate, .delete, .unparent, .save_as_prefab }) |id| frame.commands.menuItem(id);
+        try collection_menus.show(frame.commands, document);
         ig.separator();
         inline for (.{ .copy, .paste, .frame_selection }) |id| frame.commands.menuItem(id);
     }

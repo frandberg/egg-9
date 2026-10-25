@@ -295,7 +295,7 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     self.registry_changed = self.readRegistryTime(opened_paths.registry_path);
     self.sources = .init(allocator, self.ctx.io, self.ctx.assets, &self.registry_index);
     errdefer self.sources.deinit();
-    try self.document.init(allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, &self.status, self.findFirstScene(opened_paths), .scene);
+    try self.document.init(allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, opened_paths.registry_path, &self.status, self.findFirstScene(opened_paths), .scene);
     errdefer self.document.deinit();
     // Through the tile edits, as the game it plays will be: the maps being painted are served as
     // painted.
@@ -716,7 +716,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     try self.applyPrefabChange();
     const editing_document = self.editing();
     // Every edit this frame — and on until no widget is held — is one session of the history.
-    try editing_document.history.begin(&editing_document.scene);
+    try editing_document.beginEdit();
     // What each command can do this frame, found once, then the keys pressed: asked, and run with
     // whatever the menus and panels ask once they are drawn.
     self.commands.refresh(self);
@@ -763,7 +763,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
 
     // A gesture ends when nothing is held — no widget, no handle: a drag is one step back, not one per
     // frame. ImGuizmo is not an ImGui item, so its drag is asked about separately.
-    if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try editing_document.history.commit(&editing_document.scene);
+    if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try editing_document.commitEdit();
 
     if (self.play.playing()) {
         // The game draws itself, through its own camera, into its canvases — the viewport and any panels.
@@ -883,7 +883,7 @@ fn openPrefabNow(self: *Application, handle: engine.asset.PrefabHandle) void {
     };
     defer self.ctx.allocator.free(path);
     self.prefab_document = @as(Document, undefined);
-    self.prefab_document.?.init(self.ctx.allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, &self.status, path, .{ .prefab = handle }) catch |err| {
+    self.prefab_document.?.init(self.ctx.allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, self.paths().registry_path, &self.status, path, .{ .prefab = handle }) catch |err| {
         self.prefab_document = null;
         self.restoreSceneCamera();
         return self.status.set("cannot edit {s}: {t}", .{ entry.name, err });

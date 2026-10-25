@@ -12,8 +12,11 @@
 const std = @import("std");
 const envelope = @import("envelope.zig");
 
-/// What `registry.json` stores for a scene: nothing (`src/assets/CLAUDE.md`).
-pub const MetaData = struct {};
+/// What `registry.json` stores for a scene: where its collections file is, if it has one
+/// (`Collections`), relative to the registry's directory as every source path is.
+pub const MetaData = struct {
+    collections: ?[]const u8 = null,
+};
 
 /// The `"format"` every scene file carries, so a file that is merely JSON is rejected by name.
 pub const format_name = "egg9.scene";

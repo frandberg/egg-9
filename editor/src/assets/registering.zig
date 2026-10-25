@@ -38,6 +38,26 @@ pub fn register(allocator: std.mem.Allocator, io: std.Io, status: *Status, regis
     return entry.handle();
 }
 
+/// The scene named `name` in the registry at `registry_path` given its collections file, at
+/// `collections_path` relative to the registry's directory: what the first save of a scene with
+/// collections records. Whether it was, the reason in `status` when not.
+pub fn setSceneCollections(allocator: std.mem.Allocator, io: std.Io, status: *Status, registry_path: []const u8, name: []const u8, collections_path: []const u8) bool {
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    var problem: ops.Problem = .{};
+    const ctx: ops.Context = .{
+        .allocator = arena.allocator(),
+        .io = io,
+        .registry_path = registry_path,
+        .problem = &problem,
+    };
+    _ = ops.set(ctx, name, .{ .metadata = .{ .scene = .{ .collections = collections_path } } }) catch |err| {
+        if (problem.len > 0) status.set("cannot record {s}'s collections: {s}", .{ name, problem.text() }) else status.set("cannot record {s}'s collections: {t}", .{ name, err });
+        return false;
+    };
+    return true;
+}
+
 /// What `createFile` makes: a scene or a prefab, each a scene file under the directory of its kind.
 pub const Kind = enum { scene, prefab };
 

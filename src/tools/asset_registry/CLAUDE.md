@@ -24,6 +24,14 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   share (`asset.scene.findTagConflicts`) with every entity's uuid, writing nothing for that scene.
   `renderEntityNames` returns the conflicts rather than failing the process, so its tests can see
   them; both its output and the refusal are pinned by tests.
+- **And each scene's collections** (`<scene>_collections`, `renderCollections`), from
+  `--collections`/`--collections-source` pairs the build passes for a scene whose registry entry names
+  a collections file (`asset.Collections`): an `[_]asset.EntityUuid` per collection in its authored
+  order, each member's tag in the doc comment above it, so code loops over a collection and still
+  names each member by its own constant. The step fails, naming the scene, the collection and the
+  entity, on a name that is no identifier or is taken, an entity that is no uuid or is listed twice
+  (`Collections.findProblem`), and an entity the scene's tags do not have — a scene's own entities
+  only, never an instance's or an override entry. Output and refusals are pinned by tests.
 - **And each prefab's named entities** (`<prefab>_entities`, `renderEntityNames`), from
   `--prefab`/`--prefab-source` pairs, so renaming one breaks the build as retagging an entity of a
   scene does. **Typed apart from a scene's

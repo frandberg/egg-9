@@ -20,12 +20,27 @@ pub fn writeFragment(allocator: std.mem.Allocator, scene: *const Scene, uuids: [
     return out.toOwnedSliceSentinel(0);
 }
 
-/// Add the entities a fragment holds to `scene` under fresh uuids, and return those uuids. Caller owns
-/// the slice; `scene`'s allocator.
-pub fn paste(scene: *Scene, random: std.Random, text: []const u8, diagnostics: ?*engine.scene.storage.Diagnostics) ![]EntityUuid {
+/// What a paste added: each copy's fresh uuid, and the uuid of the entity it copies — as the fragment
+/// holds it, one for one.
+pub const Pasted = struct {
+    originals: []EntityUuid,
+    copies: []EntityUuid,
+
+    pub fn deinit(self: Pasted, allocator: std.mem.Allocator) void {
+        allocator.free(self.originals);
+        allocator.free(self.copies);
+    }
+};
+
+/// Add the entities a fragment holds to `scene` under fresh uuids, and return those uuids with the
+/// originals they copy. Caller owns both, in `scene`'s allocator.
+pub fn paste(scene: *Scene, random: std.Random, text: []const u8, diagnostics: ?*engine.scene.storage.Diagnostics) !Pasted {
     var pasted = try Scene.parse(scene.allocator, text, diagnostics);
     defer pasted.deinit();
-    return scene.insertCopies(random, &pasted);
+    // `insertCopies` makes its copies in the fragment's order, so the two line up.
+    const originals = try scene.allocator.dupe(EntityUuid, pasted.uuids());
+    errdefer scene.allocator.free(originals);
+    return .{ .originals = originals, .copies = try scene.insertCopies(random, &pasted) };
 }
 
 fn testUuid(n: u8) EntityUuid {
@@ -44,13 +59,15 @@ test "copied entities paste back as copies: the same values under fresh uuids" {
     defer gpa.free(text);
 
     var prng = std.Random.DefaultPrng.init(9);
-    const copies = try paste(&scene, prng.random(), text, null);
-    defer gpa.free(copies);
-    try std.testing.expectEqual(@as(usize, 2), copies.len);
+    const pasted = try paste(&scene, prng.random(), text, null);
+    defer pasted.deinit(gpa);
+    try std.testing.expectEqual(@as(usize, 2), pasted.copies.len);
     try std.testing.expectEqual(@as(usize, 5), scene.count());
-    for (copies, [_]u8{ 1, 2 }) |copy, original| {
-        try std.testing.expect(!copy.eql(testUuid(original)));
-        try std.testing.expect(engine.scene.storage.eql(Scene.Entity, scene.entity(testUuid(original)).?, scene.entity(copy).?));
+    // Each copy beside the original it copies, which is what a duplicate joins collections by.
+    for (pasted.copies, pasted.originals, [_]u8{ 1, 2 }) |copy, original, expected| {
+        try std.testing.expect(original.eql(testUuid(expected)));
+        try std.testing.expect(!copy.eql(original));
+        try std.testing.expect(engine.scene.storage.eql(Scene.Entity, scene.entity(original).?, scene.entity(copy).?));
     }
 }
 

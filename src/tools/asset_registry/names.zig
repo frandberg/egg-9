@@ -76,6 +76,24 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
                     }
                     return fail(what ++ " '{s}' ({s}): a tag is one entity's, and these are shared:{s}", .{ entry.name, path, message.written() });
                 }
+                if (kind == .scene) if (sources.collections.find(entry.name)) |collections_path| {
+                    const collections_bytes = try ops.readFile(ctx, collections_path);
+                    const collections = asset.Collections.parse(ctx.allocator, collections_bytes) catch |err| {
+                        return fail("unable to read the collections of scene '{s}' ({s}): {t}", .{ entry.name, collections_path, err });
+                    };
+                    if (try renderCollections(ctx.allocator, writer, entry.name, collections, tagged)) |failure| {
+                        const collection = collections.collections[failure.collection];
+                        const entity = if (failure.entity) |index| collection.entities[index] else "";
+                        const why = switch (failure.kind) {
+                            .name_invalid => "its name is not an identifier, which a constant needs",
+                            .name_taken => "an earlier collection has its name",
+                            .entity_not_uuid => "it lists an entity that is not a uuid:",
+                            .entity_repeated => "it lists an entity twice:",
+                            .entity_unknown => "it lists an entity the scene has none of:",
+                        };
+                        return fail("scene '{s}' ({s}): collection '{s}': {s} {s}", .{ entry.name, collections_path, collection.name, why, entity });
+                    }
+                };
             },
             else => {},
         }
@@ -83,14 +101,15 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
 }
 
 /// The files the build hands over, each paired with its asset's name: every atlas's layout, every
-/// scene's and every prefab's source.
+/// scene's and every prefab's source, and each scene's collections file it has one.
 pub const Sources = struct {
     atlases: Pairs = .{},
     scenes: Pairs = .{},
     prefabs: Pairs = .{},
+    collections: Pairs = .{},
 
     /// Asset names and their files, by index: `--atlas`/`--layout`, `--scene`/`--scene-source`,
-    /// `--prefab`/`--prefab-source`.
+    /// `--prefab`/`--prefab-source`, `--collections`/`--collections-source`.
     pub const Pairs = struct {
         names: []const []const u8 = &.{},
         paths: []const []const u8 = &.{},
@@ -149,6 +168,71 @@ fn renderEntityNames(
     }
     try writer.writeAll("};\n");
     return &.{};
+}
+
+/// Why a scene's collections cannot become names: a problem with the file itself
+/// (`asset.Collections.Problem`), or an entity the scene has none of.
+const CollectionsFailure = struct {
+    collection: usize,
+    entity: ?usize = null,
+    kind: Kind,
+
+    const Kind = enum { name_invalid, name_taken, entity_not_uuid, entity_repeated, entity_unknown };
+};
+
+/// A namespace per scene with collections, an array per collection of its entities' uuids in their
+/// authored order, each member's tag in its doc comment — so code treats a collection as one and
+/// still names each member by its own constant:
+///
+///     pub const level_collections = struct { /// coin_1, coin_2 \n pub const coins = [_]asset.EntityUuid{ … }; };
+///
+/// Returns why instead, writing nothing, when a collection is no good or lists an entity `tagged`
+/// does not have — a scene's own entities only, never an instance's or an override entry.
+fn renderCollections(
+    allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
+    scene_name: []const u8,
+    collections: asset.Collections,
+    tagged: []const asset.scene.Tagged,
+) !?CollectionsFailure {
+    if (collections.findProblem()) |problem| return .{ .collection = problem.collection, .entity = problem.entity, .kind = switch (problem.kind) {
+        .name_invalid => .name_invalid,
+        .name_taken => .name_taken,
+        .entity_not_uuid => .entity_not_uuid,
+        .entity_repeated => .entity_repeated,
+    } };
+    // Each member's tag, found by its uuid's value, so the file's case does not matter.
+    const tags = try allocator.alloc([]const []const u8, collections.collections.len);
+    for (collections.collections, tags, 0..) |collection, *members, index| {
+        const found = try allocator.alloc([]const u8, collection.entities.len);
+        for (collection.entities, found, 0..) |uuid_text, *tag, at| {
+            const uuid = try asset.EntityUuid.parse(uuid_text);
+            tag.* = for (tagged) |entity| {
+                if ((try asset.EntityUuid.parse(entity.uuid)).eql(uuid)) break entity.tag;
+            } else return .{ .collection = index, .entity = at, .kind = .entity_unknown };
+        }
+        members.* = found;
+    }
+
+    try writer.print("/// The collections of the scene `{s}`: each its entities' uuids, in order.\n", .{scene_name});
+    try writer.writeAll("pub const ");
+    const namespace = try std.fmt.allocPrint(allocator, "{s}_collections", .{scene_name});
+    try writer.print("{f}", .{std.zig.fmtId(namespace)});
+    try writer.writeAll(" = struct {\n");
+    for (collections.collections, tags) |collection, members| {
+        try writer.writeAll("    ///");
+        for (members, 0..) |tag, at| try writer.print("{s} {s}", .{ if (at == 0) "" else ",", tag });
+        try writer.writeAll("\n    pub const ");
+        try writer.print("{f}", .{std.zig.fmtId(collection.name)});
+        try writer.writeAll(" = [_]asset.EntityUuid{");
+        for (collection.entities, 0..) |uuid_text, at| {
+            const uuid = try asset.EntityUuid.parse(uuid_text);
+            try writer.print("{s} .fromInt(0x{x:0>32})", .{ if (at == 0) "" else ",", uuid.value });
+        }
+        try writer.writeAll(if (collection.entities.len == 0) "};\n" else " };\n");
+    }
+    try writer.writeAll("};\n");
+    return null;
 }
 
 /// A namespace of sprite indices per atlas, so an app names a sprite the way it names an asset and
@@ -310,4 +394,48 @@ test "an atlas's frame tags become animation indices, and an atlas without tags 
     defer bare.deinit();
     try renderAtlasAnimations(std.testing.allocator, &bare.writer, "tiles", .{ .frames = &.{}, .meta = .{ .image = "p.png", .size = .{ .w = 1, .h = 1 } } });
     try std.testing.expect(std.mem.indexOf(u8, bare.written(), "pub const tiles_animations = struct {\n};") != null);
+}
+
+test "a scene's collections become arrays of its entities' uuids in order, each member's tag said" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const tagged: []const asset.scene.Tagged = &.{
+        .{ .tag = "gold", .uuid = "11111111-1111-4111-8111-111111111111" },
+        .{ .tag = "silver", .uuid = "22222222-2222-4222-8222-222222222222" },
+    };
+    const failure = try renderCollections(arena.allocator(), &out.writer, "level", .{ .collections = &.{
+        .{ .name = "coins", .entities = &.{ "22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111" } },
+        .{ .name = "none", .entities = &.{} },
+    } }, tagged);
+    try std.testing.expectEqual(@as(?CollectionsFailure, null), failure);
+    try std.testing.expectEqualStrings(
+        \\/// The collections of the scene `level`: each its entities' uuids, in order.
+        \\pub const level_collections = struct {
+        \\    /// silver, gold
+        \\    pub const coins = [_]asset.EntityUuid{ .fromInt(0x22222222222242228222222222222222), .fromInt(0x11111111111141118111111111111111) };
+        \\    ///
+        \\    pub const none = [_]asset.EntityUuid{};
+        \\};
+        \\
+    , out.written());
+}
+
+test "a collection listing an entity the scene lacks, or with a bad name, writes nothing and says which" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const tagged: []const asset.scene.Tagged = &.{.{ .tag = "gold", .uuid = "11111111-1111-4111-8111-111111111111" }};
+    const unknown = try renderCollections(arena.allocator(), &out.writer, "level", .{ .collections = &.{
+        .{ .name = "coins", .entities = &.{ "11111111-1111-4111-8111-111111111111", "33333333-3333-4333-8333-333333333333" } },
+    } }, tagged);
+    try std.testing.expectEqual(CollectionsFailure{ .collection = 0, .entity = 1, .kind = .entity_unknown }, unknown.?);
+    const named = try renderCollections(arena.allocator(), &out.writer, "level", .{ .collections = &.{
+        .{ .name = "coins", .entities = &.{} },
+        .{ .name = "coins", .entities = &.{} },
+    } }, tagged);
+    try std.testing.expectEqual(CollectionsFailure{ .collection = 1, .kind = .name_taken }, named.?);
+    try std.testing.expectEqualStrings("", out.written());
 }

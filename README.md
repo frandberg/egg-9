@@ -30,7 +30,9 @@ there is to learn here.
   saved as readable JSON, beside settings a scene has one of — its environment, clear colour,
   backdrops, gravity and starting camera; tags that name entities for your code, checked at build
   time; prefabs of several entities, nested in each other, with per-component overrides on any entity
-  of an instance; parents; a HUD as screen entities anchored to a corner. A scene is loaded and
+  of an instance; parents; a HUD as screen entities anchored to a corner; collections — named,
+  ordered lists of a scene's entities, every coin of a level, generated as arrays beside each
+  entity's own name and kept in step by the editor. A scene is loaded and
   spawned into the engine's systems in a call each, your game keeping its entities as it likes, and
   rendered in another — and your game adds what its things mean.
 - **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs and fonts, built
@@ -156,25 +158,7 @@ Then, per area, as a game needs them:
 - **`anytype` APIs reworked into real types**: the animators' parameters (`AnimatorSet.set`), with
   animation as its own system.
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field
-  overrides.
-- **Entity collections**: named, ordered lists of a scene's entities — every coin of a level — so
-  code can treat them as one when it wants and still name each by its tag. Build and editor data
-  only: the runtime never asks what collection an entity is in, so neither the scene file nor
-  `scene.Scene` holds them.
-  - **A file of their own, paired with its scene through the registry**: the scene's entry gains an
-    optional `collections` path — no artifact, never loaded. In it, each collection an array of
-    entity uuids in authored order; an entity may be in any number of them.
-  - **The generated names** gain `<scene>_collections`, an `[N]EntityUuid` per collection in that
-    order, each member's tag in its doc comment; members keep their own tags, freely named. The build
-    fails, naming the problem, on a uuid the scene lacks, a name that is no identifier or is used
-    twice, or an entity listed twice in one collection.
-  - **The editor keeps them in step**: add to and remove from a collection, rename one, reorder its
-    members; delete and cut take an entity out of every list, and a duplicate joins its original's
-    collections (a paste from the clipboard joins none); undo, unsaved and revert cover both files;
-    a stale uuid is dropped with a warning when a scene opens. Saved one file after the other, so a
-    crash between them can leave a stale uuid, which the build names and the next save clears.
-  - **First version**: entities authored in the scene, not an instance's inner entities; membership
-    given by a prefab later.
+  overrides; collections of an instance's inner entities, and membership given by a prefab.
 - **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,
   interpolated rendering between fixed steps, crush reporting.
 - **The editor**: mixed values in a multi-selection; a brush that grows a

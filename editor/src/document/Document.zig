@@ -11,6 +11,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const utils = @import("utils");
+const asset_module = @import("asset");
 const tags = @import("tags.zig");
 const Selection = @import("Selection.zig");
 const History = @import("History.zig");
@@ -19,6 +20,8 @@ const parenting = @import("parenting.zig");
 const instances = @import("instances.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("TileEdits.zig");
+const Collections = @import("Collections.zig");
+const registering = @import("../assets/registering.zig");
 const Status = @import("../ui/Status.zig");
 
 const math = engine.math;
@@ -39,6 +42,9 @@ io: std.Io,
 system_clipboard: engine.WindowSystem.Clipboard,
 /// Where each tilemap's source is: the game's registry.
 registry_index: *const RegistryIndex,
+/// The game's registry file, which a scene's first save with collections records their file in.
+/// Borrowed from the project, which outlives the document.
+registry_path: []const u8,
 status: *Status,
 /// What the document is: a scene, or the prefab it is the file of.
 kind: Kind,
@@ -66,7 +72,11 @@ resolution: engine.scene.Resolution = .{},
 /// The override entries that name no entity, each warned of once.
 warned_stale: std.AutoHashMapUnmanaged(EntityUuid, void) = .empty,
 selection: Selection = .{},
-/// Every change to the scene, for undo and redo, and whether it differs from what was saved.
+/// The scene's collections, from the file its registry entry names, saved with it — empty for a
+/// prefab, which has none (`Collections`).
+collections: Collections,
+/// Every change to the scene and its collections, for undo and redo, and whether it differs from what
+/// was saved.
 history: History,
 /// Each tilemap drawn, as read from its source and painted since — and served, as painted, to
 /// whatever is handed `tile_edits.assets()`.
@@ -96,15 +106,21 @@ pub fn init(
     system_clipboard: engine.WindowSystem.Clipboard,
     assets: engine.Assets,
     registry_index: *const RegistryIndex,
+    registry_path: []const u8,
     status: *Status,
     scene_path: []const u8,
     kind: Kind,
 ) !void {
     const path = try allocator.dupeSentinel(u8, scene_path, 0);
-    const scene = readScene(allocator, io, path) catch |err| {
+    var scene = readScene(allocator, io, path) catch |err| {
         allocator.free(path);
         return err;
     };
+    const collections = if (kind == .scene) readCollections(allocator, io, registry_index, path, &scene) catch |err| {
+        scene.deinit();
+        allocator.free(path);
+        return err;
+    } else Collections.init(allocator);
     var seed: [8]u8 = undefined;
     io.random(&seed);
     self.* = .{
@@ -112,10 +128,12 @@ pub fn init(
         .io = io,
         .system_clipboard = system_clipboard,
         .registry_index = registry_index,
+        .registry_path = registry_path,
         .status = status,
         .kind = kind,
         .scene_path = path,
         .scene = scene,
+        .collections = collections,
         .resolved = .init(allocator),
         .hierarchy = .init(allocator),
         .prefabs = .init(allocator, assets),
@@ -153,6 +171,7 @@ pub fn deinit(self: *Document) void {
     if (self.stroke) |stroke| self.allocator.free(stroke.before);
     self.tile_edits.deinit();
     self.selection.deinit(self.allocator);
+    self.collections.deinit();
     self.history.deinit();
     self.hierarchy.deinit();
     self.resolved.deinit();
@@ -394,7 +413,8 @@ pub fn cutSelection(self: *Document) !void {
 pub fn pasteClipboard(self: *Document) !void {
     // Valid until the next clipboard call, so used before anything else touches it.
     const text = self.system_clipboard.text() orelse return;
-    try self.insertFragment(text, "pasted");
+    // From the clipboard — perhaps another scene's — so the copies join no collection.
+    try self.insertFragment(text, "pasted", .stay_out);
 }
 
 /// Copies of the selection beside it, without going through — or disturbing — the system clipboard.
@@ -404,7 +424,7 @@ pub fn duplicateSelection(self: *Document) !void {
     defer self.allocator.free(copied);
     const text = try clipboard.writeFragment(self.allocator, &self.scene, copied);
     defer self.allocator.free(text);
-    try self.insertFragment(text, "duplicated");
+    try self.insertFragment(text, "duplicated", .join_originals);
 }
 
 /// Add a fragment's entities as copies, offset beside their originals, and select them.
@@ -412,13 +432,17 @@ pub fn duplicateSelection(self: *Document) !void {
 /// A copy's parent copied with it is its copy (`insertCopies`); one left behind is kept, so a child
 /// copied alone lands beside its original under the same parent. One the scene does not hold — the
 /// fragment came from another scene — is dropped, and the copy is a root (`parenting.settleCopies`).
-fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8) !void {
+fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8, collections: enum { join_originals, stay_out }) !void {
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    const copies = clipboard.paste(&self.scene, self.prng.random(), text, &diagnostics) catch |err| {
+    const pasted = clipboard.paste(&self.scene, self.prng.random(), text, &diagnostics) catch |err| {
         self.status.set("cannot paste: {t} {f}", .{ err, diagnostics });
         return;
     };
-    defer self.allocator.free(copies);
+    defer pasted.deinit(self.allocator);
+    const copies = pasted.copies;
+    // Each copy after its original in every collection the original is in: a duplicated coin is a
+    // coin. An override entry is in none, and its copy joins none.
+    if (collections == .join_originals) try self.collections.joinCopies(pasted.originals, copies);
     // A copy is tagged as its original, so numbered past it: a tag is one entity's.
     tags.freeCopies(&self.scene, copies);
     try parenting.settleCopies(self.allocator, &self.scene, copies, copy_offset);
@@ -472,22 +496,61 @@ pub fn deleteSelection(self: *Document) !void {
     const doomed = try self.collectSelectedWithDescendants();
     defer self.allocator.free(doomed);
     for (doomed) |uuid| _ = self.scene.destroy(uuid);
+    // Out of every collection too: a list names what the scene has.
+    self.collections.removeEntities(doomed);
     self.selection.clear();
 }
 
 pub fn undo(self: *Document) !void {
     try self.endStroke();
-    try self.history.undo(&self.scene, &self.tile_edits);
+    try self.history.undo(&self.scene, &self.tile_edits, self.editedCollections());
 }
 
 pub fn redo(self: *Document) !void {
     try self.endStroke();
-    try self.history.redo(&self.scene, &self.tile_edits);
+    try self.history.redo(&self.scene, &self.tile_edits, self.editedCollections());
+}
+
+/// A new collection named `name`, the selection its first members, in order. A name that is no
+/// identifier or another collection's is refused, with the reason in the status.
+pub fn collectSelection(self: *Document, name: []const u8) !void {
+    const index = self.collections.add(name) catch |err| switch (err) {
+        error.CollectionNameInvalid => return self.status.set("'{s}' cannot name a collection: it is the name of a constant, so letters, digits and _", .{name}),
+        error.CollectionNameTaken => return self.status.set("a collection is already named '{s}'", .{name}),
+        error.OutOfMemory => return err,
+    };
+    try self.addSelectionTo(index);
+}
+
+/// Every selected entity last in collection `index`, those already in it left where they are.
+pub fn addSelectionTo(self: *Document, index: usize) !void {
+    for (self.selection.uuids()) |uuid| try self.collections.addMember(index, uuid);
+    self.status.set("collection '{s}' has {d} entities", .{ self.collections.list.items[index].name.text(), self.collections.list.items[index].members.items.len });
+}
+
+/// Every selected entity out of collection `index`.
+pub fn removeSelectionFrom(self: *Document, index: usize) void {
+    for (self.selection.uuids()) |uuid| self.collections.removeMember(index, uuid);
+}
+
+/// A history session opened over what the document edits: the scene, and a scene's collections.
+pub fn beginEdit(self: *Document) !void {
+    try self.history.begin(&self.scene, self.editedCollections());
+}
+
+/// The open history session closed: what it changed, one undo step.
+pub fn commitEdit(self: *Document) !void {
+    try self.history.commit(&self.scene, self.editedCollections());
+}
+
+/// The collections the history diffs: a scene's, and none for a prefab.
+fn editedCollections(self: *Document) ?*Collections {
+    return if (self.kind == .scene) &self.collections else null;
 }
 
 pub fn save(self: *Document) !void {
     // An edit still in progress is part of what is saved, and of the save point.
-    try self.history.commit(&self.scene);
+    try self.commitEdit();
     if (self.kind == .prefab) return self.savePrefab();
     // Two entities tagged alike, or one untagged, are a scene the build refuses, and a parent naming
     // nothing or a cycle one a game's load does, so none is written. An empty tag is refused by the
@@ -520,6 +583,9 @@ pub fn save(self: *Document) !void {
         self.status.set("save failed: {t}", .{err});
         return;
     };
+    // The collections after the scene: a crash between the two leaves a list naming what the saved
+    // scene may lack, which the build names and the next open drops.
+    if (!try self.saveCollections()) return;
     // Every painted map to its source, which the next build turns into the artifact the game ships.
     var maps_saved: usize = 0;
     for (self.tile_edits.maps.values()) |held| {
@@ -713,12 +779,18 @@ fn refuseTagConflicts(self: *Document) !bool {
 }
 
 pub fn revert(self: *Document) !void {
-    const reloaded = readScene(self.allocator, self.io, self.scene_path) catch |err| {
+    var reloaded = readScene(self.allocator, self.io, self.scene_path) catch |err| {
         self.status.set("revert failed: {t}", .{err});
         return;
     };
+    const collections = if (self.kind == .scene) readCollections(self.allocator, self.io, self.registry_index, self.scene_path, &reloaded) catch |err| {
+        reloaded.deinit();
+        return err;
+    } else Collections.init(self.allocator);
     self.scene.deinit();
     self.scene = reloaded;
+    self.collections.deinit();
+    self.collections = collections;
     // The painted maps back to their sources, too: a revert is of everything unsaved.
     try self.endStroke();
     for (self.tile_edits.maps.keys()) |handle| self.seedTiles(handle);
@@ -734,17 +806,21 @@ pub fn revert(self: *Document) !void {
 /// the reason in the status line.
 pub fn open(self: *Document, path: []const u8) !void {
     try self.endStroke();
-    const opened, const owned = read: {
+    const opened, const owned, const collections = read: {
         var scene = readScene(self.allocator, self.io, path) catch |err| {
             self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err });
             return;
         };
         errdefer scene.deinit();
-        break :read .{ scene, try self.allocator.dupeSentinel(u8, path, 0) };
+        var collections = try readCollections(self.allocator, self.io, self.registry_index, path, &scene);
+        errdefer collections.deinit();
+        break :read .{ scene, try self.allocator.dupeSentinel(u8, path, 0), collections };
     };
-    // From here the document owns both.
+    // From here the document owns all three.
     self.scene.deinit();
     self.scene = opened;
+    self.collections.deinit();
+    self.collections = collections;
     self.allocator.free(self.scene_path);
     self.scene_path = owned;
     self.selection.clear();
@@ -811,6 +887,67 @@ pub fn endStroke(self: *Document) !void {
     try self.history.recordTiles(stroke.map, stroke.before, map.cells);
 }
 
+/// The collections of the scene at `scene_path`, read from the file its registry entry names: none for
+/// a scene with no such file or not registered, and none, with a warning, for a file that cannot be
+/// read. What the file holds that the scene lacks is dropped, with a warning, so the next save writes
+/// lists the build accepts.
+fn readCollections(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, scene_path: []const u8, scene: *const Scene) !Collections {
+    const entry = (try registry_index.findBySource(RegistryIndex.Scene, allocator, registry_index.scenes, scene_path)) orelse return .init(allocator);
+    const relative = entry.collections orelse return .init(allocator);
+    const path = try registry_index.sourcePath(allocator, relative);
+    defer allocator.free(path);
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| {
+        log.warn("{s}: cannot read the scene's collections ({t}); it has none until they are saved", .{ path, err });
+        return .init(allocator);
+    };
+    defer allocator.free(bytes);
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const file = asset_module.Collections.parse(arena.allocator(), bytes) catch |err| {
+        log.warn("{s}: {t}; the scene has no collections until they are saved", .{ path, err });
+        return .init(allocator);
+    };
+    var collections = try Collections.fromFile(allocator, file);
+    const dropped = collections.dropMissing(scene);
+    if (dropped > 0) log.warn("{s}: {d} listed entities are not in the scene, and are dropped", .{ path, dropped });
+    return collections;
+}
+
+/// The scene's collections to their file — beside the scene, `<stem>.collections.json`, the first
+/// time, recorded in its registry entry. Nothing to write for a scene with none and no file. Whether
+/// the save may go on; the reason in the status when not.
+fn saveCollections(self: *Document) !bool {
+    const entry = (try self.registry_index.findBySource(RegistryIndex.Scene, self.allocator, self.registry_index.scenes, self.scene_path)) orelse {
+        if (self.collections.list.items.len > 0) self.status.set("the scene is not registered, so its collections are not saved", .{});
+        return self.collections.list.items.len == 0;
+    };
+    if (entry.collections == null and self.collections.list.items.len == 0) return true;
+    var relative_buffer: [512]u8 = undefined;
+    const relative = entry.collections orelse findCollectionsPath(&relative_buffer, entry.source_path) orelse {
+        self.status.set("save failed: the collections' file name for {s} is too long", .{entry.source_path});
+        return false;
+    };
+    const path = try self.registry_index.sourcePath(self.allocator, relative);
+    defer self.allocator.free(path);
+    var out: std.Io.Writer.Allocating = .init(self.allocator);
+    defer out.deinit();
+    try self.collections.write(&out.writer);
+    utils.file.writeAtomically(self.io, path, out.written()) catch |err| {
+        self.status.set("save failed: {s}: {t}", .{ relative, err });
+        return false;
+    };
+    if (entry.collections == null) {
+        return registering.setSceneCollections(self.allocator, self.io, self.status, self.registry_path, entry.name, relative);
+    }
+    return true;
+}
+
+/// Where a scene's collections file goes, beside it: `scenes/level.json` → `scenes/level.collections.json`.
+fn findCollectionsPath(buffer: []u8, scene_source: []const u8) ?[]const u8 {
+    const stem = if (std.mem.endsWith(u8, scene_source, ".json")) scene_source[0 .. scene_source.len - ".json".len] else scene_source;
+    return std.fmt.bufPrint(buffer, "{s}.collections.json", .{stem}) catch null;
+}
+
 /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
 /// `zig build` turns it into the artifact the game loads.
 fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Scene {
@@ -830,7 +967,7 @@ fn openTwice(allocator: std.mem.Allocator, first: []const u8, second: []const u8
     var registry_index: RegistryIndex = .empty(allocator);
     defer registry_index.deinit();
     var document: Document = undefined;
-    try document.init(allocator, std.testing.io, undefined, undefined, &registry_index, &status, first, .scene);
+    try document.init(allocator, std.testing.io, undefined, undefined, &registry_index, "registry.json", &status, first, .scene);
     defer document.deinit();
     const map = TileEdits.testing.handle;
     try document.tile_edits.seed(map, "/nowhere/ground.json", TileEdits.testing.source);
@@ -923,7 +1060,7 @@ const PrefabFixture = struct {
         self.status = .{};
         const level = try std.fs.path.join(allocator, &.{ self.directory, "level.json" });
         defer allocator.free(level);
-        try self.document.init(allocator, io, undefined, self.sources.assets(), &self.registry_index, &self.status, level, .scene);
+        try self.document.init(allocator, io, undefined, self.sources.assets(), &self.registry_index, "registry.json", &self.status, level, .scene);
     }
 
     fn deinit(self: *PrefabFixture) void {
@@ -937,7 +1074,7 @@ const PrefabFixture = struct {
 
     /// A document of the prefab's own file, as Edit prefab opens it.
     fn openPrefab(self: *PrefabFixture, document: *Document) !void {
-        try document.init(std.testing.allocator, std.testing.io, undefined, self.sources.assets(), &self.registry_index, &self.status, self.prefab_path, .{ .prefab = prefab });
+        try document.init(std.testing.allocator, std.testing.io, undefined, self.sources.assets(), &self.registry_index, "registry.json", &self.status, self.prefab_path, .{ .prefab = prefab });
     }
 
     /// The prefab file's bytes as they are on disk now.
@@ -978,9 +1115,9 @@ test "a component applied to its prefab is written there, and every instance but
     defer fixture.deinit();
     const document = &fixture.document;
 
-    try document.history.begin(&document.scene);
+    try document.beginEdit();
     try document.applyToPrefab(testUuid(1), .light, .{ .prefab = PrefabFixture.prefab, .place = .root });
-    try document.history.commit(&document.scene);
+    try document.commitEdit();
 
     // The file: the applied light, the shape as it was, the same uuid.
     {
@@ -1051,7 +1188,7 @@ test "a prefab document is drawn at the world's origin, saved as its file with n
     try std.testing.expectEqualStrings(before, unchanged);
 
     // An edit is written, the uuid kept and no place added; and it is saved.
-    try prefab.history.begin(&prefab.scene);
+    try prefab.beginEdit();
     prefab.scene.get(PrefabFixture.root_key, .light).?.intensity = 7;
     try prefab.save();
     try std.testing.expect(!prefab.history.isDirty());
@@ -1175,7 +1312,7 @@ const TreeFixture = struct {
         self.status = .{};
         const level = try std.fs.path.join(allocator, &.{ self.directory, "level.json" });
         defer allocator.free(level);
-        try self.document.init(allocator, std.testing.io, undefined, self.sources.assets(), &self.registry_index, &self.status, level, .scene);
+        try self.document.init(allocator, std.testing.io, undefined, self.sources.assets(), &self.registry_index, "registry.json", &self.status, level, .scene);
     }
 
     fn deinit(self: *TreeFixture) void {
@@ -1345,4 +1482,133 @@ test "an entity saved as a prefab takes what is under it as its entities, a nest
     try std.testing.expect(!document.scene.has(post, .shape));
     try std.testing.expect(!document.scene.contains(bulb) and !document.scene.contains(torch));
     try std.testing.expectEqual(0, fixture.countEntries());
+}
+
+/// A project in a temporary directory with one scene, `level` — `coin_1`, `coin_2` and `saw` — and,
+/// when `with_collections`, its collections file listing `coins`: both coins and an entity the scene
+/// lacks. A document opened on it, through the files, as the editor opens one.
+const CollectionsFixture = struct {
+    tmp: std.testing.TmpDir,
+    directory: []u8,
+    registry_path: []u8,
+    registry_index: RegistryIndex,
+    status: Status = .{},
+    document: Document,
+
+    const coin_1: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000001);
+    const coin_2: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000002);
+    const saw: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000003);
+    const missing: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000009);
+
+    fn init(self: *CollectionsFixture, with_collections: bool) !void {
+        const allocator = std.testing.allocator;
+        const io = std.testing.io;
+        self.tmp = std.testing.tmpDir(.{});
+        errdefer self.tmp.cleanup();
+        self.directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &self.tmp.sub_path });
+        errdefer allocator.free(self.directory);
+        try self.tmp.dir.createDirPath(io, "scenes");
+        var scene = Scene.init(allocator);
+        defer scene.deinit();
+        for ([_]EntityUuid{ coin_1, coin_2, saw }, [_][]const u8{ "coin_1", "coin_2", "saw" }) |uuid, tag| {
+            try scene.put(uuid, .{ .tag = try .fromText(tag), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
+        }
+        var out: std.Io.Writer.Allocating = .init(allocator);
+        defer out.deinit();
+        try scene.save(&out.writer, null);
+        try self.tmp.dir.writeFile(io, .{ .sub_path = "scenes/level.json", .data = out.written() });
+        try self.tmp.dir.writeFile(io, .{ .sub_path = "registry.json", .data = if (with_collections)
+            \\[{"name": "level", "uuid": "03a49888-439c-43af-a4ce-9197ceb51870", "source_path": "scenes/level.json",
+            \\  "metadata": {"scene": {"collections": "scenes/level.collections.json"}}}]
+        else
+            \\[{"name": "level", "uuid": "03a49888-439c-43af-a4ce-9197ceb51870", "source_path": "scenes/level.json",
+            \\  "metadata": {"scene": {}}}]
+        });
+        if (with_collections) try self.tmp.dir.writeFile(io, .{ .sub_path = "scenes/level.collections.json", .data =
+            \\{"format": "egg9.collections", "version": 1, "collections": [{"name": "coins", "entities": [
+            \\  "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000009", "00000000-0000-4000-8000-000000000002"]}]}
+        });
+        self.registry_path = try std.fs.path.join(allocator, &.{ self.directory, "registry.json" });
+        errdefer allocator.free(self.registry_path);
+        self.registry_index = RegistryIndex.read(allocator, io, self.registry_path);
+        errdefer self.registry_index.deinit();
+        self.status = .{};
+        const level = try std.fs.path.join(allocator, &.{ self.directory, "scenes", "level.json" });
+        defer allocator.free(level);
+        try self.document.init(allocator, io, undefined, undefined, &self.registry_index, self.registry_path, &self.status, level, .scene);
+    }
+
+    fn deinit(self: *CollectionsFixture) void {
+        self.document.deinit();
+        self.registry_index.deinit();
+        std.testing.allocator.free(self.registry_path);
+        std.testing.allocator.free(self.directory);
+        self.tmp.cleanup();
+    }
+
+    fn coins(self: *const CollectionsFixture) []const EntityUuid {
+        return self.document.collections.list.items[self.document.collections.find("coins").?].members.items;
+    }
+};
+
+test "a scene opens with its collections, what they list that the scene lacks dropped" {
+    var fixture: CollectionsFixture = undefined;
+    try fixture.init(true);
+    defer fixture.deinit();
+    try std.testing.expectEqualSlices(EntityUuid, &.{ CollectionsFixture.coin_1, CollectionsFixture.coin_2 }, fixture.coins());
+}
+
+test "a deleted entity leaves its collections, and undo puts it back where it was" {
+    var fixture: CollectionsFixture = undefined;
+    try fixture.init(true);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    try document.beginEdit();
+    try document.selection.set(std.testing.allocator, CollectionsFixture.coin_1);
+    try document.deleteSelection();
+    try document.commitEdit();
+    try std.testing.expectEqualSlices(EntityUuid, &.{CollectionsFixture.coin_2}, fixture.coins());
+    try std.testing.expect(document.history.isDirty());
+    try document.undo();
+    try std.testing.expectEqualSlices(EntityUuid, &.{ CollectionsFixture.coin_1, CollectionsFixture.coin_2 }, fixture.coins());
+    try document.redo();
+    try std.testing.expectEqualSlices(EntityUuid, &.{CollectionsFixture.coin_2}, fixture.coins());
+}
+
+test "a duplicate joins its original's collections right after it, and a paste joins none" {
+    var fixture: CollectionsFixture = undefined;
+    try fixture.init(true);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    try document.selection.set(std.testing.allocator, CollectionsFixture.coin_1);
+    try document.duplicateSelection();
+    const copy = document.selection.primary.?;
+    try std.testing.expectEqualSlices(EntityUuid, &.{ CollectionsFixture.coin_1, copy, CollectionsFixture.coin_2 }, fixture.coins());
+
+    // Pasted from the clipboard, as from another scene: a copy that joins nothing.
+    const text = try clipboard.writeFragment(std.testing.allocator, &document.scene, &.{CollectionsFixture.coin_2});
+    defer std.testing.allocator.free(text);
+    try document.insertFragment(text, "pasted", .stay_out);
+    try std.testing.expectEqual(@as(usize, 3), fixture.coins().len);
+}
+
+test "a scene's first save with collections writes them beside it and records their file in its registry entry" {
+    var fixture: CollectionsFixture = undefined;
+    try fixture.init(false);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    try std.testing.expectEqual(@as(usize, 0), document.collections.list.items.len);
+    try document.beginEdit();
+    const coins = try document.collections.add("coins");
+    try document.collections.addMember(coins, CollectionsFixture.saw);
+    try document.save();
+    try std.testing.expect(!document.history.isDirty());
+
+    const io = std.testing.io;
+    const written = try fixture.tmp.dir.readFileAlloc(io, "scenes/level.collections.json", std.testing.allocator, .limited(1 << 16));
+    defer std.testing.allocator.free(written);
+    try std.testing.expect(std.mem.indexOf(u8, written, "00000000-0000-4000-8000-000000000003") != null);
+    const registry = try fixture.tmp.dir.readFileAlloc(io, "registry.json", std.testing.allocator, .limited(1 << 16));
+    defer std.testing.allocator.free(registry);
+    try std.testing.expect(std.mem.indexOf(u8, registry, "\"collections\": \"scenes/level.collections.json\"") != null);
 }

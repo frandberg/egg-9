@@ -39,6 +39,7 @@
 
 const std = @import("std");
 const envelope = @import("envelope.zig");
+const isUuidText = @import("uuid_text.zig").isUuidText;
 
 pub const format_name = "egg9.tilemap";
 pub const format_version = 1;
@@ -217,21 +218,6 @@ pub fn clone(self: Tilemap, allocator: std.mem.Allocator) !Tilemap {
 /// `utils.Uuid.parse` checks, here because this directory cannot import it. So a map that validates
 /// names its atlas in a form `AtlasHandle.parse` takes, and a bad uuid fails once, at load, rather
 /// than at every use.
-fn isUuidText(text: []const u8) bool {
-    if (text.len != 36) return false;
-    for (text, 0..) |char, index| {
-        const dash = index == 8 or index == 13 or index == 18 or index == 23;
-        if (dash != (char == '-')) return false;
-        if (!dash and !std.ascii.isHex(char)) return false;
-    }
-    // The version is the third group's first digit; the variant, the top two bits of the fourth's.
-    if (text[14] != '4') return false;
-    return switch (text[19]) {
-        '8', '9', 'a', 'b', 'A', 'B' => true,
-        else => false,
-    };
-}
-
 const test_tilemap =
     \\{
     \\  "format": "egg9.tilemap",
