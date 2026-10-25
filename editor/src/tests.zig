@@ -14,6 +14,7 @@ test {
     _ = @import("scene_view/framing.zig");
     _ = @import("scene_view/Brush.zig");
     _ = @import("document/TileEdits.zig");
+    _ = @import("document/AnimatorEdits.zig");
     _ = @import("scene_view/SceneDrawing.zig");
     _ = @import("document/tags.zig");
     _ = @import("document/instances.zig");

@@ -40,8 +40,8 @@ there is to learn here.
   into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
   rename breaks the build instead of the game.
 - **The editor** — a dockable scene view with a gizmo, grid, multi-selection, undo, a hierarchy with
-  drag-to-reparent, an inspector, a tile brush, prefab placement, and prefabs edited with every
-  instance following; play the scene with your game's own code without saving; build, run and export
+  drag-to-reparent, an inspector, a tile brush, animators edited in the inspector with every entity
+  they animate following, prefab placement, and prefabs edited with every instance following; play the scene with your game's own code without saving; build, run and export
   the project; and keep it open while you change the game's code — it reloads the game when it is
   rebuilt, and a game being played carries on where it was on its new code, unless its state's layout
   changed.
@@ -151,8 +151,6 @@ Then, per area, as a game needs them:
   placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
   in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from
   are reloaded (`Assets.revision`), which a world does not support yet.
-- **Animation**: an animator asset's states, parameters and transitions edited in the editor's
-  inspector, saved with the scene.
 - **Cameras**: a perspective camera, the second kind of `camera.Camera` and of a scene camera's
   projection.
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field

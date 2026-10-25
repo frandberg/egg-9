@@ -1,9 +1,10 @@
 //! Undo and redo for a scene: every change recorded as what each entity it touched was before and
-//! after, what its settings were if they changed, what its collections were if they changed, and what
-//! each tilemap a brush stroke painted was (`editor/CLAUDE.md`, undo by diffing).
+//! after, what its settings were if they changed, what its collections and each animator being edited
+//! were if they changed, and what each tilemap a brush stroke painted was (`editor/CLAUDE.md`, undo by
+//! diffing).
 //!
-//! A session (`begin`, then `commit`) records everything that differs between the scene at its start
-//! and at its end as one command — created, destroyed or edited, compared by
+//! A session (`begin`, then `commit`) records everything that differs between its `Subject` at its
+//! start and at its end as one command — created, destroyed or edited, compared by
 //! `engine.scene.storage.eql` — and nothing when nothing does. A stroke's cells before and after
 //! (`recordTiles`) join the open session. Whether the scene is saved is a place in the history
 //! (`isDirty`).
@@ -12,12 +13,14 @@ const std = @import("std");
 const engine = @import("egg-9");
 const math = engine.math;
 const TileEdits = @import("TileEdits.zig");
+const AnimatorEdits = @import("AnimatorEdits.zig");
 const Collections = @import("Collections.zig");
 
 const EntityUuid = engine.asset.EntityUuid;
 const Scene = engine.scene.Scene;
 const Entity = Scene.Entity;
 const Settings = engine.scene.Settings;
+const Animator = engine.animation.Animator;
 
 const History = @This();
 
@@ -29,7 +32,25 @@ pub const TileChange = struct { map: engine.asset.TilemapHandle, before: []u16, 
 pub const SettingsChange = struct { before: Settings, after: Settings };
 /// The scene's collections before and after a command that changed them, each a copy the command owns.
 pub const CollectionsChange = struct { before: Collections, after: Collections };
-pub const Command = struct { changes: []Change, tiles: []TileChange, settings: ?SettingsChange = null, collections: ?CollectionsChange = null };
+/// One animator's value before and after a command that changed it.
+pub const AnimatorChange = struct { animator: engine.asset.AnimatorHandle, before: Animator, after: Animator };
+pub const Command = struct {
+    changes: []Change,
+    tiles: []TileChange,
+    settings: ?SettingsChange = null,
+    collections: ?CollectionsChange = null,
+    animators: []AnimatorChange = &.{},
+};
+
+/// What a session diffs and an undo or a redo writes back: the scene, and what is edited beside it —
+/// the tilemaps a stroke paints, and a scene's collections and the animators being edited, `null` for
+/// a prefab, which has neither.
+pub const Subject = struct {
+    scene: *Scene,
+    tiles: ?*TileEdits = null,
+    collections: ?*Collections = null,
+    animators: ?*AnimatorEdits = null,
+};
 
 /// The oldest commands are dropped past this many.
 pub const depth = 256;
@@ -47,6 +68,9 @@ snapshot: ?std.AutoArrayHashMapUnmanaged(EntityUuid, Entity) = null,
 snapshot_settings: Settings = .{},
 /// The scene's collections when the open session began — a prefab has none.
 snapshot_collections: ?Collections = null,
+/// Each animator being edited when the open session began. One seeded during the session is not in it,
+/// being no change.
+snapshot_animators: std.AutoArrayHashMapUnmanaged(engine.asset.AnimatorHandle, Animator) = .empty,
 /// Strokes reported during the open session, recorded with it when it commits.
 pending_tiles: std.ArrayList(TileChange) = .empty,
 
@@ -57,6 +81,7 @@ pub fn init(allocator: std.mem.Allocator) History {
 pub fn deinit(self: *History) void {
     if (self.snapshot) |*snapshot| snapshot.deinit(self.allocator);
     if (self.snapshot_collections) |*snapshot| snapshot.deinit();
+    self.snapshot_animators.deinit(self.allocator);
     for (self.commands.items) |command| self.free(command);
     self.commands.deinit(self.allocator);
     for (self.pending_tiles.items) |change| self.freeTiles(change);
@@ -73,6 +98,7 @@ fn free(self: *History, command: Command) void {
     self.allocator.free(command.changes);
     for (command.tiles) |change| self.freeTiles(change);
     self.allocator.free(command.tiles);
+    self.allocator.free(command.animators);
 }
 
 fn freeTiles(self: *History, change: TileChange) void {
@@ -87,6 +113,7 @@ pub fn reset(self: *History) void {
     self.snapshot = null;
     if (self.snapshot_collections) |*snapshot| snapshot.deinit();
     self.snapshot_collections = null;
+    self.snapshot_animators.clearRetainingCapacity();
     for (self.commands.items) |command| self.free(command);
     self.commands.clearRetainingCapacity();
     for (self.pending_tiles.items) |change| self.freeTiles(change);
@@ -95,15 +122,20 @@ pub fn reset(self: *History) void {
     self.saved_at = 0;
 }
 
-/// Open a session over the scene and its collections as they are now — `null` for a prefab, which
-/// has none. A no-op while one is open.
-pub fn begin(self: *History, scene: *const Scene, collections: ?*const Collections) !void {
+/// Open a session over `subject` as it is now. A no-op while one is open.
+pub fn begin(self: *History, subject: Subject) !void {
     if (self.snapshot != null) return;
+    const scene = subject.scene;
     var snapshot: std.AutoArrayHashMapUnmanaged(EntityUuid, Entity) = .empty;
     errdefer snapshot.deinit(self.allocator);
     try snapshot.ensureTotalCapacity(self.allocator, scene.count());
     for (scene.uuids()) |uuid| snapshot.putAssumeCapacity(uuid, scene.entity(uuid).?);
-    self.snapshot_collections = if (collections) |held| try held.clone(self.allocator) else null;
+    self.snapshot_animators.clearRetainingCapacity();
+    errdefer self.snapshot_animators.clearRetainingCapacity();
+    if (subject.animators) |animators| for (animators.animators.keys(), animators.animators.values()) |handle, held| {
+        if (held) |edited| try self.snapshot_animators.put(self.allocator, handle, edited.animator);
+    };
+    self.snapshot_collections = if (subject.collections) |held| try held.clone(self.allocator) else null;
     self.snapshot = snapshot;
     self.snapshot_settings = scene.settings;
 }
@@ -120,8 +152,10 @@ pub fn recordTiles(self: *History, map: engine.asset.TilemapHandle, before: []co
 
 /// Close the open session, recording what it changed as one command — nothing, if nothing did.
 /// A no-op with no session open.
-pub fn commit(self: *History, scene: *const Scene, collections: ?*const Collections) !void {
+pub fn commit(self: *History, subject: Subject) !void {
     var snapshot = self.snapshot orelse return;
+    const scene = subject.scene;
+    const collections = subject.collections;
     var snapshot_collections = self.snapshot_collections;
     self.snapshot_collections = null;
     // Whichever copy the command does not take is freed here, as the scene's snapshot is.
@@ -129,6 +163,7 @@ pub fn commit(self: *History, scene: *const Scene, collections: ?*const Collecti
     defer {
         snapshot.deinit(self.allocator);
         self.snapshot = null;
+        self.snapshot_animators.clearRetainingCapacity();
         if (!kept_collections) if (snapshot_collections) |*held| held.deinit();
     }
     var changes: std.ArrayList(Change) = .empty;
@@ -145,17 +180,26 @@ pub fn commit(self: *History, scene: *const Scene, collections: ?*const Collecti
     }
     const settings: ?SettingsChange = if (engine.scene.storage.eql(Settings, self.snapshot_settings, scene.settings)) null else .{ .before = self.snapshot_settings, .after = scene.settings };
     const collections_changed = if (snapshot_collections) |*before| if (collections) |after| !before.eql(after) else false else false;
-    if (changes.items.len == 0 and self.pending_tiles.items.len == 0 and settings == null and !collections_changed) return;
+    var animator_changes: std.ArrayList(AnimatorChange) = .empty;
+    errdefer animator_changes.deinit(self.allocator);
+    if (subject.animators) |animators| for (self.snapshot_animators.keys(), self.snapshot_animators.values()) |handle, before| {
+        const edited = animators.get(handle) orelse continue;
+        if (engine.scene.storage.eql(Animator, before, edited.animator)) continue;
+        try animator_changes.append(self.allocator, .{ .animator = handle, .before = before, .after = edited.animator });
+    };
+    if (changes.items.len == 0 and self.pending_tiles.items.len == 0 and settings == null and !collections_changed and animator_changes.items.len == 0) return;
     // Room first, so nothing below fails once the command owns what it records.
     try self.commands.ensureUnusedCapacity(self.allocator, 1);
     var collections_after: ?Collections = if (collections_changed) try collections.?.clone(self.allocator) else null;
     errdefer if (collections_after) |*after| after.deinit();
     const owned = try changes.toOwnedSlice(self.allocator);
     errdefer self.allocator.free(owned);
+    const animators_owned = try animator_changes.toOwnedSlice(self.allocator);
+    errdefer self.allocator.free(animators_owned);
     const tiles = try self.pending_tiles.toOwnedSlice(self.allocator);
     const collections_change: ?CollectionsChange = if (collections_after) |after| .{ .before = snapshot_collections.?, .after = after } else null;
     kept_collections = collections_change != null;
-    self.push(.{ .changes = owned, .tiles = tiles, .settings = settings, .collections = collections_change });
+    self.push(.{ .changes = owned, .tiles = tiles, .settings = settings, .collections = collections_change, .animators = animators_owned });
 }
 
 /// Record `command` after the commands applied. The room for it is the caller's to make.
@@ -177,33 +221,39 @@ fn push(self: *History, command: Command) void {
 
 /// Take the last command back. Commits an open session first, so an edit in progress is the
 /// thing undone rather than lost.
-pub fn undo(self: *History, scene: *Scene, tiles: *TileEdits, collections: ?*Collections) !void {
-    try self.commit(scene, collections);
+pub fn undo(self: *History, subject: Subject) !void {
+    try self.commit(subject);
     if (self.done == 0) return;
+    const scene = subject.scene;
     const command = self.commands.items[self.done - 1];
     var index = command.changes.len;
     while (index > 0) {
         index -= 1;
         try restore(scene, command.changes[index].uuid, command.changes[index].before);
     }
-    index = command.tiles.len;
-    while (index > 0) {
-        index -= 1;
-        tiles.setCells(command.tiles[index].map, command.tiles[index].before);
+    if (subject.tiles) |tiles| {
+        index = command.tiles.len;
+        while (index > 0) {
+            index -= 1;
+            tiles.setCells(command.tiles[index].map, command.tiles[index].before);
+        }
     }
     if (command.settings) |settings| scene.settings = settings.before;
-    if (command.collections) |change| if (collections) |held| try restoreCollections(held, &change.before);
+    if (command.collections) |change| if (subject.collections) |held| try restoreCollections(held, &change.before);
+    if (subject.animators) |animators| for (command.animators) |change| animators.set(change.animator, change.before);
     self.done -= 1;
 }
 
-pub fn redo(self: *History, scene: *Scene, tiles: *TileEdits, collections: ?*Collections) !void {
-    try self.commit(scene, collections);
+pub fn redo(self: *History, subject: Subject) !void {
+    try self.commit(subject);
     if (self.done == self.commands.items.len) return;
+    const scene = subject.scene;
     const command = self.commands.items[self.done];
     for (command.changes) |change| try restore(scene, change.uuid, change.after);
-    for (command.tiles) |change| tiles.setCells(change.map, change.after);
+    if (subject.tiles) |tiles| for (command.tiles) |change| tiles.setCells(change.map, change.after);
     if (command.settings) |settings| scene.settings = settings.after;
-    if (command.collections) |change| if (collections) |held| try restoreCollections(held, &change.after);
+    if (command.collections) |change| if (subject.collections) |held| try restoreCollections(held, &change.after);
+    if (subject.animators) |animators| for (command.animators) |change| animators.set(change.animator, change.after);
     self.done += 1;
 }
 
@@ -260,14 +310,14 @@ test "a deletion undone brings back the same entity, under the same uuid" {
     var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
 
-    try history.begin(&scene, null);
+    try history.begin(.{ .scene = &scene });
     const before = scene.entity(testUuid(1)).?;
     _ = scene.destroy(testUuid(1));
-    try history.commit(&scene, null);
+    try history.commit(.{ .scene = &scene });
 
-    try history.undo(&scene, &tiles, null);
+    try history.undo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expect(engine.scene.storage.eql(Entity, before, scene.entity(testUuid(1)).?));
-    try history.redo(&scene, &tiles, null);
+    try history.redo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expect(!scene.contains(testUuid(1)));
 }
 
@@ -282,11 +332,11 @@ test "every change in one session is one step back" {
     defer tiles.deinit();
 
     // A drag: the value passes through three before the hand lets go.
-    try history.begin(&scene, null);
+    try history.begin(.{ .scene = &scene });
     for ([_]f32{ 1, 2, 3 }) |x| scene.get(testUuid(1), .transform).?.position.x = x;
-    try history.commit(&scene, null);
+    try history.commit(.{ .scene = &scene });
 
-    try history.undo(&scene, &tiles, null);
+    try history.undo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expectEqual(@as(f32, 0), scene.get(testUuid(1), .transform).?.position.x);
     try std.testing.expect(!history.canUndo());
 }
@@ -301,14 +351,14 @@ test "a session that changed nothing records nothing" {
     var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
 
-    try history.begin(&scene, null);
+    try history.begin(.{ .scene = &scene });
     // Rewritten with the same text and garbage past it, as a field edited twice can leave: a different
     // undefined tail, no different value. (Debug fills `undefined` with one pattern, so the tail is
     // poked by hand or the two would agree byte for byte anyway.)
     const tag = scene.get(testUuid(1), .tag).?;
     tag.* = try .fromText("same");
     tag.bytes.buffer[6] = 'z';
-    try history.commit(&scene, null);
+    try history.commit(.{ .scene = &scene });
     try std.testing.expect(!history.canUndo());
     try std.testing.expect(!history.isDirty());
 }
@@ -322,15 +372,15 @@ test "a settings change is one step back, and forward again, beside the entities
     var history = History.init(gpa);
     defer history.deinit();
 
-    try history.begin(&scene, null);
+    try history.begin(.{ .scene = &scene });
     scene.settings.gravity = .{ .x = 0, .y = -30 };
-    try history.commit(&scene, null);
+    try history.commit(.{ .scene = &scene });
     try std.testing.expect(history.canUndo());
     try std.testing.expect(history.isDirty());
 
-    try history.undo(&scene, &tiles, null);
+    try history.undo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expectEqual(@as(f32, -9.8), scene.settings.gravity.y);
-    try history.redo(&scene, &tiles, null);
+    try history.redo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expectEqual(@as(f32, -30), scene.settings.gravity.y);
 }
 
@@ -345,15 +395,15 @@ test "a new edit after an undo ends the redo" {
     defer tiles.deinit();
 
     for ([_]f32{ 1, 2 }) |x| {
-        try history.begin(&scene, null);
+        try history.begin(.{ .scene = &scene });
         scene.get(testUuid(1), .transform).?.position.x = x;
-        try history.commit(&scene, null);
+        try history.commit(.{ .scene = &scene });
     }
-    try history.undo(&scene, &tiles, null);
+    try history.undo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expect(history.canRedo());
-    try history.begin(&scene, null);
+    try history.begin(.{ .scene = &scene });
     try scene.put(testUuid(2), .{});
-    try history.commit(&scene, null);
+    try history.commit(.{ .scene = &scene });
     try std.testing.expect(!history.canRedo());
 }
 
@@ -367,20 +417,20 @@ test "undoing back to the save point makes the scene clean, and past it dirty ag
     var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
 
-    try history.begin(&scene, null);
+    try history.begin(.{ .scene = &scene });
     scene.get(testUuid(1), .transform).?.position.x = 1;
-    try history.commit(&scene, null);
+    try history.commit(.{ .scene = &scene });
     history.markSaved();
-    try history.begin(&scene, null);
+    try history.begin(.{ .scene = &scene });
     scene.get(testUuid(1), .transform).?.position.x = 2;
-    try history.commit(&scene, null);
+    try history.commit(.{ .scene = &scene });
     try std.testing.expect(history.isDirty());
 
-    try history.undo(&scene, &tiles, null);
+    try history.undo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expect(!history.isDirty());
-    try history.undo(&scene, &tiles, null);
+    try history.undo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expect(history.isDirty());
-    try history.redo(&scene, &tiles, null);
+    try history.redo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expect(!history.isDirty());
 }
 
@@ -399,19 +449,19 @@ test "a stroke is one step back, and forward again" {
     // the button comes up.
     const before = try gpa.dupe(u16, edited.cells);
     defer gpa.free(before);
-    try history.begin(&scene, null);
+    try history.begin(.{ .scene = &scene });
     _ = tiles.paint(map, 1, 0, 1);
-    try history.commit(&scene, null);
-    try history.begin(&scene, null);
+    try history.commit(.{ .scene = &scene });
+    try history.begin(.{ .scene = &scene });
     _ = tiles.paint(map, 0, 0, 0);
     try history.recordTiles(map, before, edited.cells);
-    try history.commit(&scene, null);
+    try history.commit(.{ .scene = &scene });
 
-    try history.undo(&scene, &tiles, null);
+    try history.undo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expectEqualSlices(u16, &.{ 1, 0, 1 }, edited.cells);
     try std.testing.expect(!history.canUndo());
     try std.testing.expect(!history.isDirty());
-    try history.redo(&scene, &tiles, null);
+    try history.redo(.{ .scene = &scene, .tiles = &tiles });
     try std.testing.expectEqualSlices(u16, &.{ 0, 1, 1 }, edited.cells);
     try std.testing.expect(history.isDirty());
 }
@@ -428,22 +478,53 @@ fn recordUndoRedo(allocator: std.mem.Allocator) !void {
     const map = TileEdits.testing.handle;
     const edited = tiles.get(map).?;
 
-    try history.begin(&scene, null);
+    try history.begin(.{ .scene = &scene });
     scene.get(testUuid(1), .transform).?.position.x = 1;
     try scene.put(testUuid(2), .{});
-    try history.commit(&scene, null);
-    try history.begin(&scene, null);
+    try history.commit(.{ .scene = &scene });
+    try history.begin(.{ .scene = &scene });
     const before = try allocator.dupe(u16, edited.cells);
     defer allocator.free(before);
     _ = tiles.paint(map, 1, 0, 1);
     try history.recordTiles(map, before, edited.cells);
-    try history.commit(&scene, null);
-    try history.undo(&scene, &tiles, null);
-    try history.redo(&scene, &tiles, null);
+    try history.commit(.{ .scene = &scene });
+    try history.undo(.{ .scene = &scene, .tiles = &tiles });
+    try history.redo(.{ .scene = &scene, .tiles = &tiles });
 }
 
 test "a command that cannot be recorded frees what it holds, once, wherever memory runs out" {
     // Every allocation made to fail in turn: a commit that frees a command's changes twice, or loses
     // them, fails here.
     try std.testing.checkAllAllocationFailures(std.testing.allocator, recordUndoRedo, .{});
+}
+
+test "an animator's edit is one step back and forward again, and one seeded during a session is none" {
+    const gpa = std.testing.allocator;
+    var scene = Scene.init(gpa);
+    defer scene.deinit();
+    var animators = try AnimatorEdits.testing.edits(gpa);
+    defer animators.deinit();
+    var history = History.init(gpa);
+    defer history.deinit();
+    const handle = AnimatorEdits.testing.handle;
+    const subject: Subject = .{ .scene = &scene, .animators = &animators };
+
+    try history.begin(subject);
+    animators.get(handle).?.animator.states.slice()[0].speed = 3;
+    try history.commit(subject);
+    try std.testing.expect(history.isDirty());
+    try history.undo(subject);
+    try std.testing.expectEqual(@as(f32, 1), animators.get(handle).?.animator.states.constSlice()[0].speed);
+    try std.testing.expect(!history.isDirty());
+    try history.redo(subject);
+    try std.testing.expectEqual(@as(f32, 3), animators.get(handle).?.animator.states.constSlice()[0].speed);
+
+    // Read for the first time mid-session: what it is then is where it starts, not an edit.
+    const other: engine.asset.AnimatorHandle = .fromInt(0x00000000_0000_4000_8000_0000000000ab);
+    try history.begin(subject);
+    try animators.seed(other, "/nowhere/other.json", AnimatorEdits.testing.source);
+    try history.commit(subject);
+    try history.undo(subject);
+    try std.testing.expectEqual(@as(f32, 1), animators.get(handle).?.animator.states.constSlice()[0].speed);
+    try std.testing.expectEqual(@as(usize, 1), animators.get(other).?.animator.states.len);
 }

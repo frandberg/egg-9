@@ -39,6 +39,7 @@ const menu_bar = [_]Menu{
         .{ .prefab_command = .back_to_scene },
         .{ .command = .new_scene },
         .{ .command = .new_prefab },
+        .{ .command = .new_animator },
         .scene_menus,
         .separator,
         .{ .command = .new_project },

@@ -15,6 +15,7 @@ const payload_kinds = @import("../ui/payload_kinds.zig");
 const panels = @import("../ui/panels.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("../document/TileEdits.zig");
+const AnimatorEdits = @import("../document/AnimatorEdits.zig");
 const gizmo = @import("gizmo.zig");
 const grid = @import("grid.zig");
 const theme = @import("../ui/theme.zig");
@@ -79,14 +80,16 @@ drawing: SceneDrawing,
 /// Whether the view has been framed on the scene, which waits for the viewport to have a size.
 framed: bool = false,
 
-/// `edits` are the maps the drawing's tile cache follows the revisions of; `format` is the UI's
-/// output format, which the viewport's image is drawn into.
+/// `edits` are the maps the drawing's tile cache follows the revisions of, `animator_edits` the
+/// animators it draws sprites by as edited; `format` is the UI's output format, which the viewport's
+/// image is drawn into.
 pub fn init(
     self: *SceneView,
     allocator: std.mem.Allocator,
     gpu: engine.Gpu.Context,
     format: engine.Gpu.Format.Color,
     edits: *const TileEdits,
+    animator_edits: *const AnimatorEdits,
 ) !void {
     // No filter to say: each quad carries its art's own, so the view samples as the game does.
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
@@ -101,7 +104,7 @@ pub fn init(
         // Room to zoom out over a large level and in on one sprite.
         .camera = .init(.{ .projection = .{ .fixed_scale = default_scale } }),
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ default_scale / 32, default_scale * 8 } },
-        .drawing = .init(allocator, edits),
+        .drawing = .init(allocator, edits, animator_edits),
     };
 }
 

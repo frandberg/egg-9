@@ -103,10 +103,11 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         _ = listDraggable(RegistryIndex.Tilemap, "Tilemaps", registry_index.tilemaps, payload_kinds.tilemap, null, "Drag into the viewport to place it, or onto a tilemap's Map");
         if (listDraggable(RegistryIndex.Prefab, "Prefabs", registry_index.prefabs, payload_kinds.prefab, "Edit prefab", "Drag into the viewport to place an instance of it; double-click to edit it")) |prefab| request = .{ .edit_prefab = prefab };
         _ = listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, null, "Drag into the viewport to write text in it, or onto a text's Font");
+        _ = listDraggable(RegistryIndex.Animator, "Animators", registry_index.animators, payload_kinds.animator, null, "Drag onto an Animation's Animator; the inspector of an entity it animates edits it");
         self.listUnregistered();
         if (ig.beginPopupContextWindowEx("##make", .{ .mouse_button_right = true, .no_open_over_items = true })) {
             defer ig.endPopup();
-            inline for (.{ .new_scene, .new_prefab }) |id| commands.menuItem(id);
+            inline for (.{ .new_scene, .new_prefab, .new_animator }) |id| commands.menuItem(id);
         }
     }
     ig.endChild();
@@ -187,8 +188,8 @@ fn showRegistrationForm(self: *AssetBrowser, index: usize) ?Request {
     }
     _ = self.form.show();
     switch (kind) {
-        .scene, .prefab, .tilemap => ig.textDisabled("Used at once: the editor reads it from its file."),
-        .texture, .atlas, .font, .shader, .animator => ig.textWrapped("Built by the next `zig build`: drawn after it, and a restart of the editor."),
+        .scene, .prefab, .tilemap, .animator => ig.textDisabled("Used at once: the editor reads it from its file."),
+        .texture, .atlas, .font, .shader => ig.textWrapped("Built by the next `zig build`: drawn after it, and a restart of the editor."),
     }
     if (!ig.button(icons.add ++ "  Register")) return null;
     return .{ .register = .{ .source_path = candidate.source_path, .name = self.form.chosenName(), .metadata = self.form.value } };

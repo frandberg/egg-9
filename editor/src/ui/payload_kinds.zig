@@ -12,6 +12,9 @@ pub const tilemap = "EGG9_TILEMAP";
 pub const prefab = "EGG9_PREFAB";
 /// An `asset.FontHandle`.
 pub const font = "EGG9_FONT";
+/// An `asset.AnimatorHandle`: dropped on an Animation's Animator only, since an animator alone makes no
+/// entity.
+pub const animator = "EGG9_ANIMATOR";
 /// The entity a Hierarchy row's drag started on, an `asset.EntityUuid` — and with it the selection, when
 /// the row was selected.
 pub const entity = "EGG9_ENTITY";

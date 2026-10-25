@@ -202,6 +202,9 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         }
     };
 
+    // The animator the primary's sprite is drawn by, as drawn: an instance's is its prefab's.
+    if (document.resolved.get(primary, .animation)) |animation| showAnimator(document, inspector, registry_index, animation.animator);
+
     ig.separator();
     // What some selected entity lacks; adding it gives each that lacks it the default. A filter at
     // the top, as the list grows with a game's needs.
@@ -268,6 +271,25 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         }
     }
     return request;
+}
+
+/// The animator `handle` under a header of its own: an asset, so every entity drawn by it follows an
+/// edit, edited in place in the scene's animator edits (`AnimatorEdits`) and written by Save. A scene's
+/// alone: a prefab's document is drawn through the scene's edits, and says so.
+fn showAnimator(document: *Document, inspector: imgui.inspector.Inspector(Widgets), registry_index: *const RegistryIndex, handle: engine.asset.AnimatorHandle) void {
+    var title: [80:0]u8 = undefined;
+    const name = if (RegistryIndex.find(RegistryIndex.Animator, registry_index.animators, handle)) |entry| entry.name else "(unregistered)";
+    const heading = std.fmt.bufPrintSentinel(&title, icons.animation ++ "  Animator {s}", .{name}, 0) catch icons.animation ++ "  Animator";
+    ig.pushID("animator_asset");
+    defer ig.popID();
+    if (!ig.collapsingHeader(heading.ptr, .{ .default_open = true })) return;
+    ig.setItemTooltip("The animator asset: every entity it animates follows an edit, and Save writes its file");
+    if (document.kind != .scene) return ig.textDisabled("Edited from a scene it animates, which a prefab is drawn through.");
+    const edited = document.animator_edits.get(handle) orelse {
+        if (document.animator_edits.isKnown(handle)) return ig.textDisabled("Its source could not be read; see the log.");
+        return ig.textDisabled("Being read.");
+    };
+    if (inspector.editFields(engine.animation.Animator, &edited.animator)) edited.touch();
 }
 
 /// A component header's right-click menu: back to its defaults, removed (`keep`, as its close button

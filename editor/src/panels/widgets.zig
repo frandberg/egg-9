@@ -60,7 +60,7 @@ pub const Widgets = struct {
             engine.asset.FontHandle => return pickAsset(RegistryIndex.Font, label orelse "Font", self.registry_index.fonts, payload_kinds.font, value),
             // Nothing drags a texture: the Assets panel lists none to place.
             engine.asset.TextureHandle => return pickAsset(RegistryIndex.Texture, label orelse "Texture", self.registry_index.textures, null, value),
-            engine.asset.AnimatorHandle => return pickAsset(RegistryIndex.Animator, label orelse "Animator", self.registry_index.animators, null, value),
+            engine.asset.AnimatorHandle => return pickAsset(RegistryIndex.Animator, label orelse "Animator", self.registry_index.animators, payload_kinds.animator, value),
             else => {},
         }
         if (!inspector.beginGroup(label)) return false;

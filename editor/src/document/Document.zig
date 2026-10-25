@@ -20,6 +20,7 @@ const parenting = @import("parenting.zig");
 const instances = @import("instances.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("TileEdits.zig");
+const AnimatorEdits = @import("AnimatorEdits.zig");
 const Collections = @import("Collections.zig");
 const registering = @import("../assets/registering.zig");
 const Status = @import("../ui/Status.zig");
@@ -75,12 +76,16 @@ selection: Selection = .{},
 /// The scene's collections, from the file its registry entry names, saved with it — empty for a
 /// prefab, which has none (`Collections`).
 collections: Collections,
-/// Every change to the scene and its collections, for undo and redo, and whether it differs from what
-/// was saved.
+/// Every change to the scene, its collections and the animators edited, for undo and redo, and whether
+/// it differs from what was saved.
 history: History,
 /// Each tilemap drawn, as read from its source and painted since — and served, as painted, to
 /// whatever is handed `tile_edits.assets()`.
 tile_edits: TileEdits,
+/// Each animator a scene's sprites are drawn by, as read from its source and edited since — served, as
+/// edited, under the tile edits (`tile_edits.assets()` passes it on). A scene's alone: a prefab's
+/// document edits none, and is drawn through the scene's.
+animator_edits: AnimatorEdits,
 /// The brush stroke under way: the map's cells when it began, until the button comes up and it joins
 /// the history as one step.
 stroke: ?struct { map: TilemapHandle, before: []u16 } = null,
@@ -98,7 +103,8 @@ pub const Kind = union(enum) {
 pub const copy_offset = math.Vec2f{ .x = 0.5, .y = -0.5 };
 
 /// Read the scene source at `scene_path` — or, for a prefab, its file — and start editing it. `assets`
-/// is what the tile edits serve their maps over: the runtime's.
+/// is what the animator and tile edits are served over: the runtime's. In place: the tile edits are
+/// served over this document's animator edits.
 pub fn init(
     self: *Document,
     allocator: std.mem.Allocator,
@@ -138,9 +144,11 @@ pub fn init(
         .hierarchy = .init(allocator),
         .prefabs = .init(allocator, assets),
         .history = .init(allocator),
-        .tile_edits = .init(allocator, assets),
+        .tile_edits = undefined,
+        .animator_edits = .init(allocator, assets),
         .prng = .init(std.mem.readInt(u64, &seed, .little)),
     };
+    self.tile_edits = .init(allocator, self.animator_edits.assets());
     // From here the document owns the path and the scene.
     errdefer self.deinit();
     try self.refreshView();
@@ -170,6 +178,7 @@ pub fn refreshView(self: *Document) !void {
 pub fn deinit(self: *Document) void {
     if (self.stroke) |stroke| self.allocator.free(stroke.before);
     self.tile_edits.deinit();
+    self.animator_edits.deinit();
     self.selection.deinit(self.allocator);
     self.collections.deinit();
     self.history.deinit();
@@ -503,12 +512,12 @@ pub fn deleteSelection(self: *Document) !void {
 
 pub fn undo(self: *Document) !void {
     try self.endStroke();
-    try self.history.undo(&self.scene, &self.tile_edits, self.editedCollections());
+    try self.history.undo(self.subject());
 }
 
 pub fn redo(self: *Document) !void {
     try self.endStroke();
-    try self.history.redo(&self.scene, &self.tile_edits, self.editedCollections());
+    try self.history.redo(self.subject());
 }
 
 /// A new collection named `name`, the selection its first members, in order. A name that is no
@@ -533,19 +542,27 @@ pub fn removeSelectionFrom(self: *Document, index: usize) void {
     for (self.selection.uuids()) |uuid| self.collections.removeMember(index, uuid);
 }
 
-/// A history session opened over what the document edits: the scene, and a scene's collections.
+/// A history session opened over what the document edits: the scene, and a scene's collections and
+/// animators.
 pub fn beginEdit(self: *Document) !void {
-    try self.history.begin(&self.scene, self.editedCollections());
+    try self.history.begin(self.subject());
 }
 
 /// The open history session closed: what it changed, one undo step.
 pub fn commitEdit(self: *Document) !void {
-    try self.history.commit(&self.scene, self.editedCollections());
+    try self.history.commit(self.subject());
 }
 
-/// The collections the history diffs: a scene's, and none for a prefab.
-fn editedCollections(self: *Document) ?*Collections {
-    return if (self.kind == .scene) &self.collections else null;
+/// What the history diffs and writes back: the scene and its painted maps, and a scene's collections
+/// and animators — none for a prefab.
+fn subject(self: *Document) History.Subject {
+    const is_scene = self.kind == .scene;
+    return .{
+        .scene = &self.scene,
+        .tiles = &self.tile_edits,
+        .collections = if (is_scene) &self.collections else null,
+        .animators = if (is_scene) &self.animator_edits else null,
+    };
 }
 
 pub fn save(self: *Document) !void {
@@ -601,8 +618,27 @@ pub fn save(self: *Document) !void {
         map.markSaved();
         maps_saved += 1;
     }
+    // And every edited animator to its source, as a map is.
+    var animators_saved: usize = 0;
+    for (self.animator_edits.animators.values()) |held| {
+        const edited_animator = held orelse continue;
+        if (!edited_animator.isModified()) continue;
+        var animator_out: std.Io.Writer.Allocating = .init(self.allocator);
+        defer animator_out.deinit();
+        var animator_diagnostics: engine.scene.storage.Diagnostics = .{};
+        engine.scene.saveAnimator(edited_animator.animator, &animator_out.writer, &animator_diagnostics) catch |err| {
+            self.status.set("save failed: {s}: {t} {f}", .{ edited_animator.source_path, err, animator_diagnostics });
+            return;
+        };
+        utils.file.writeAtomically(self.io, edited_animator.source_path, animator_out.written()) catch |err| {
+            self.status.set("save failed: {s}: {t}", .{ edited_animator.source_path, err });
+            return;
+        };
+        edited_animator.markSaved();
+        animators_saved += 1;
+    }
     self.history.markSaved();
-    self.status.set("saved {d} entities and {d} tilemaps", .{ self.scene.count(), maps_saved });
+    self.status.set("saved {d} entities, {d} tilemaps and {d} animators", .{ self.scene.count(), maps_saved, animators_saved });
 }
 
 /// A prefab document's entities to its file, by a prefab's rules (`writePrefab`). A root alone is a
@@ -794,6 +830,8 @@ pub fn revert(self: *Document) !void {
     // The painted maps back to their sources, too: a revert is of everything unsaved.
     try self.endStroke();
     for (self.tile_edits.maps.keys()) |handle| self.seedTiles(handle);
+    // And the animators.
+    for (self.animator_edits.animators.keys()) |handle| self.seedAnimator(handle);
     // A scene reloaded from disk starts a history of its own: undoing into the discarded edits would
     // apply them to a scene they were not made against.
     self.history.reset();
@@ -801,8 +839,8 @@ pub fn revert(self: *Document) !void {
 }
 
 /// Edit the scene at `path` instead: what was being edited is dropped, unsaved or not — asking first
-/// is the caller's — with its history and selection, which were about it. The painted maps stay, being
-/// the maps' and not the scene's. A file that cannot be read or parsed leaves everything as it was,
+/// is the caller's — with its history and selection, which were about it. The painted maps and the
+/// edited animators stay, being theirs and not the scene's. A file that cannot be read or parsed leaves everything as it was,
 /// the reason in the status line.
 pub fn open(self: *Document, path: []const u8) !void {
     try self.endStroke();
@@ -862,6 +900,35 @@ fn readTiles(self: *Document, handle: TilemapHandle) !void {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 << 20));
     defer self.allocator.free(bytes);
     try self.tile_edits.seed(handle, path, bytes);
+}
+
+/// Read each animator's source the first time a scene's sprite is drawn by it: what is shown, edited,
+/// played and saved is then the committed file (`AnimatorEdits.assets`). Before a frame's history
+/// session begins, so an edit to one is never the session that read it. A prefab's document edits none.
+pub fn seedAnimators(self: *Document) void {
+    if (self.kind != .scene) return;
+    var animated = self.resolved.constQuery(&.{.animation});
+    while (animated.next()) |item| {
+        if (!self.animator_edits.isKnown(item.animation.animator)) self.seedAnimator(item.animation.animator);
+    }
+}
+
+/// Read `handle`'s source into `animator_edits`. One whose source cannot be read is drawn from what the
+/// assets serve and cannot be edited, with a warning saying why.
+fn seedAnimator(self: *Document, handle: engine.asset.AnimatorHandle) void {
+    self.readAnimator(handle) catch |err| {
+        log.warn("animator {f}: cannot read its source ({t}); it is drawn as built and cannot be edited", .{ handle, err });
+        self.animator_edits.markUnreadable(handle) catch {};
+    };
+}
+
+fn readAnimator(self: *Document, handle: engine.asset.AnimatorHandle) !void {
+    const entry = RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, handle) orelse return error.NotInRegistry;
+    const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
+    defer self.allocator.free(path);
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(1 << 20));
+    defer self.allocator.free(bytes);
+    try self.animator_edits.seed(handle, path, bytes);
 }
 
 /// A brush stroke on `map` begins: a press. Press to release is one undo step (`endStroke`).
@@ -1611,4 +1678,108 @@ test "a scene's first save with collections writes them beside it and records th
     const registry = try fixture.tmp.dir.readFileAlloc(io, "registry.json", std.testing.allocator, .limited(1 << 16));
     defer std.testing.allocator.free(registry);
     try std.testing.expect(std.mem.indexOf(u8, registry, "\"collections\": \"scenes/level.collections.json\"") != null);
+}
+
+test "an animator a scene's sprite is drawn by is read, edited, undone, saved to its file and reverted" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer allocator.free(directory);
+    try tmp.dir.createDirPath(io, "scenes");
+    try tmp.dir.createDirPath(io, "animators");
+    const handle: engine.asset.AnimatorHandle = .fromInt(0x4b2e9d10_6c3a_4f7e_9b85_1a2d3c4e5f60);
+    var scene = Scene.init(allocator);
+    defer scene.deinit();
+    try scene.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("coin"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .animation = .{ .animator = handle } });
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    try scene.save(&out.writer, null);
+    try tmp.dir.writeFile(io, .{ .sub_path = "scenes/level.json", .data = out.written() });
+    try tmp.dir.writeFile(io, .{ .sub_path = "animators/spin.json", .data = AnimatorEdits.testing.source });
+    try tmp.dir.writeFile(io, .{ .sub_path = "registry.json", .data =
+        \\[{"name": "level", "uuid": "03a49888-439c-43af-a4ce-9197ceb51870", "source_path": "scenes/level.json", "metadata": {"scene": {}}},
+        \\ {"name": "spin", "uuid": "4b2e9d10-6c3a-4f7e-9b85-1a2d3c4e5f60", "source_path": "animators/spin.json", "metadata": {"animator": {}}}]
+    });
+    const registry_path = try std.fs.path.join(allocator, &.{ directory, "registry.json" });
+    defer allocator.free(registry_path);
+    var registry_index = RegistryIndex.read(allocator, io, registry_path);
+    defer registry_index.deinit();
+    var status: Status = .{};
+    const level = try std.fs.path.join(allocator, &.{ directory, "scenes", "level.json" });
+    defer allocator.free(level);
+    var document: Document = undefined;
+    try document.init(allocator, io, undefined, undefined, &registry_index, registry_path, &status, level, .scene);
+    defer document.deinit();
+
+    document.seedAnimators();
+    const edited = document.animator_edits.get(handle).?;
+    const speed = &edited.animator.states.slice()[0].speed;
+    // An edit is a change the history sees, with nothing reporting it.
+    try document.beginEdit();
+    speed.* = 2;
+    edited.touch();
+    try document.commitEdit();
+    try std.testing.expect(document.history.isDirty());
+    try document.undo();
+    try std.testing.expectEqual(@as(f32, 1), speed.*);
+    try document.redo();
+    try std.testing.expectEqual(@as(f32, 2), speed.*);
+
+    try document.save();
+    try std.testing.expect(!document.history.isDirty());
+    try std.testing.expect(!edited.isModified());
+    const written = try tmp.dir.readFileAlloc(io, "animators/spin.json", allocator, .limited(1 << 16));
+    defer allocator.free(written);
+    try std.testing.expectEqual(@as(f32, 2), (try engine.scene.parseAnimator(allocator, written, null)).states.constSlice()[0].speed);
+
+    // Edited again and reverted: the file's, as saved.
+    try document.beginEdit();
+    speed.* = 5;
+    try document.commitEdit();
+    try document.revert();
+    try std.testing.expectEqual(@as(f32, 2), speed.*);
+}
+
+test "a scene saved with its animator unchanged leaves the animator's file as it was" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer allocator.free(directory);
+    try tmp.dir.createDirPath(io, "scenes");
+    try tmp.dir.createDirPath(io, "animators");
+    var scene = Scene.init(allocator);
+    defer scene.deinit();
+    try scene.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("coin"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .animation = .{ .animator = .fromInt(0x4b2e9d10_6c3a_4f7e_9b85_1a2d3c4e5f60) } });
+    var out: std.Io.Writer.Allocating = .init(allocator);
+    defer out.deinit();
+    try scene.save(&out.writer, null);
+    try tmp.dir.writeFile(io, .{ .sub_path = "scenes/level.json", .data = out.written() });
+    // Not in the writer's form: written over, it would show.
+    const hand_written = "{\"format\": \"egg9.animator\", \"version\": 1, \"states\": [{\"name\": \"spin\"}]}";
+    try tmp.dir.writeFile(io, .{ .sub_path = "animators/spin.json", .data = hand_written });
+    try tmp.dir.writeFile(io, .{ .sub_path = "registry.json", .data =
+        \\[{"name": "level", "uuid": "03a49888-439c-43af-a4ce-9197ceb51870", "source_path": "scenes/level.json", "metadata": {"scene": {}}},
+        \\ {"name": "spin", "uuid": "4b2e9d10-6c3a-4f7e-9b85-1a2d3c4e5f60", "source_path": "animators/spin.json", "metadata": {"animator": {}}}]
+    });
+    const registry_path = try std.fs.path.join(allocator, &.{ directory, "registry.json" });
+    defer allocator.free(registry_path);
+    var registry_index = RegistryIndex.read(allocator, io, registry_path);
+    defer registry_index.deinit();
+    var status: Status = .{};
+    const level = try std.fs.path.join(allocator, &.{ directory, "scenes", "level.json" });
+    defer allocator.free(level);
+    var document: Document = undefined;
+    try document.init(allocator, io, undefined, undefined, &registry_index, registry_path, &status, level, .scene);
+    defer document.deinit();
+
+    document.seedAnimators();
+    try std.testing.expect(document.animator_edits.get(.fromInt(0x4b2e9d10_6c3a_4f7e_9b85_1a2d3c4e5f60)) != null);
+    try document.save();
+    const written = try tmp.dir.readFileAlloc(io, "animators/spin.json", allocator, .limited(1 << 16));
+    defer allocator.free(written);
+    try std.testing.expectEqualStrings(hand_written, written);
 }

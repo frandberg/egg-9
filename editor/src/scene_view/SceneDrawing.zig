@@ -25,6 +25,7 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const TileEdits = @import("../document/TileEdits.zig");
+const AnimatorEdits = @import("../document/AnimatorEdits.zig");
 
 const math = engine.math;
 const storage = engine.scene.storage;
@@ -63,6 +64,9 @@ allocator: std.mem.Allocator,
 clock: f32 = 0,
 /// The maps being painted, whose revisions say when a map's cells changed.
 edits: *const TileEdits,
+/// The animators being edited: a sprite is drawn by one as edited, and its revision says when it
+/// changed.
+animator_edits: *const AnimatorEdits,
 /// Each drawn tilemap's quads and bounds, and each colliding one's bodies, rebuilt when its
 /// component or its world placement changes — its own transform's or an ancestor's — or its map's
 /// revision (`TileEdits.revision`). A failure is kept too, with nothing built, so it is reported once
@@ -78,8 +82,8 @@ writing: std.AutoHashMapUnmanaged(EntityUuid, Writing) = .empty,
 /// again only once either changes or the assets are reloaded, so a name its atlas lacks is logged
 /// once rather than every frame. Pruned as tiles are.
 refused: std.AutoHashMapUnmanaged(EntityUuid, Refused) = .empty,
-/// Each animator a sprite is drawn by, read once from its file — `null` for one that could not be,
-/// logged once — until the assets are reloaded.
+/// Each animator a sprite is drawn by that is not being edited, read once from its file — `null` for one
+/// that could not be, logged once — until the assets are reloaded.
 animators: std.AutoHashMapUnmanaged(engine.asset.AnimatorHandle, ?Animator) = .empty,
 
 pub const Tiles = struct {
@@ -114,11 +118,14 @@ pub const Writing = struct {
 pub const Refused = struct {
     sprite: Sprite,
     animation: ?Animation,
+    /// The revision of the animation's animator (`AnimatorEdits.revision`): an edit to it may fix it.
+    animator_revision: u32,
     /// Why the sprite draws nothing; `null` when it draws standing, its animation the atlas's to lack.
     failure: ?anyerror,
 
-    fn isFor(self: Refused, sprite: Sprite, animation: ?Animation) bool {
-        return storage.eql(Sprite, self.sprite, sprite) and storage.eql(?Animation, self.animation, animation);
+    fn isFor(self: Refused, sprite: Sprite, animation: ?Animation, animator_revision: u32) bool {
+        return storage.eql(Sprite, self.sprite, sprite) and storage.eql(?Animation, self.animation, animation) and
+            self.animator_revision == animator_revision;
     }
 };
 
@@ -195,8 +202,8 @@ pub fn isOnScreen(of: Drawn, uuid: EntityUuid) bool {
 pub const Kind = enum { tilemap, sprite, text, shape, light };
 pub const Item = struct { uuid: EntityUuid, kind: Kind };
 
-pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits) SceneDrawing {
-    return .{ .allocator = allocator, .edits = edits };
+pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits, animator_edits: *const AnimatorEdits) SceneDrawing {
+    return .{ .allocator = allocator, .edits = edits, .animator_edits = animator_edits };
 }
 
 pub fn deinit(self: *SceneDrawing) void {
@@ -358,7 +365,8 @@ fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Enti
     if (entity.transform == null) return error.NoTransform;
     const authored = entity.sprite orelse return error.NoSprite;
     const placement = authored.placeAt(transform);
-    const known = if (self.refused.get(uuid)) |refused| (if (refused.isFor(authored, entity.animation)) refused else null) else null;
+    const animator_revision = if (entity.animation) |animation| self.animator_edits.revision(animation.animator) else 0;
+    const known = if (self.refused.get(uuid)) |refused| (if (refused.isFor(authored, entity.animation, animator_revision)) refused else null) else null;
     if (known) |refused| if (refused.failure) |failure| return failure;
     const standing = known != null or entity.animation == null;
     if (standing) return sprites.resolve(assets, authored.ref, placement) catch |err| return self.refuse(uuid, entity, err);
@@ -368,23 +376,25 @@ fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Enti
     const frame = if (animator) |found| found.findStartFrame(atlas, if (animation.playing) self.clock else 0) else null;
     if (frame == null) {
         if (animator != null) log.warn("animator {f}: its atlas has no frame tag for its first state; the sprite is drawn standing", .{animation.animator});
-        try self.refused.put(self.allocator, uuid, .{ .sprite = authored, .animation = entity.animation, .failure = null });
+        try self.refused.put(self.allocator, uuid, .{ .sprite = authored, .animation = entity.animation, .animator_revision = animator_revision, .failure = null });
         return sprites.resolve(assets, authored.ref, placement) catch |failure| return self.refuse(uuid, entity, failure);
     }
     return sprites.resolveFrame(atlas, frame.?, placement) orelse error.UnknownAtlasSprite;
 }
 
-/// The animator `handle`, read from its file through `assets` the first time it is asked for; `null`
-/// for one that cannot be read, logged once.
+/// The animator `handle`: as edited, while it is, else read from its file through `assets` the first
+/// time it is asked for; `null` for one that cannot be read, logged once.
 fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.AnimatorHandle) !?*const Animator {
+    if (self.animator_edits.get(handle)) |edited| return &edited.animator;
     const entry = try self.animators.getOrPut(self.allocator, handle);
     if (!entry.found_existing) entry.value_ptr.* = engine.scene.loadAnimator(self.allocator, assets.assets, handle) catch null;
     return if (entry.value_ptr.*) |*animator| animator else null;
 }
 
-/// `failure`, kept as `entity`'s sprite's answer until its components change.
+/// `failure`, kept as `entity`'s sprite's answer until its components or its animator change.
 fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene.Entity, failure: anyerror) anyerror {
-    self.refused.put(self.allocator, uuid, .{ .sprite = entity.sprite.?, .animation = entity.animation, .failure = failure }) catch return error.OutOfMemory;
+    const animator_revision = if (entity.animation) |animation| self.animator_edits.revision(animation.animator) else 0;
+    self.refused.put(self.allocator, uuid, .{ .sprite = entity.sprite.?, .animation = entity.animation, .animator_revision = animator_revision, .failure = failure }) catch return error.OutOfMemory;
     return failure;
 }
 
@@ -693,7 +703,9 @@ test "a shape is picked and bounded by its rectangle, where its parent puts it, 
     defer placed.deinit();
     var edits: TileEdits = .init(std.testing.allocator, undefined);
     defer edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
+    defer animator_edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
 
@@ -722,7 +734,9 @@ test "a screen entity shows at the output's corner whatever the camera, is picke
     defer placed.deinit();
     var edits: TileEdits = .init(std.testing.allocator, undefined);
     defer edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
+    defer animator_edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     // An 800 by 600 output at two pixels a point, seen at 100 pixels a unit, centred on the origin.
     const camera: engine.camera.Orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } });
@@ -773,7 +787,9 @@ test "a text's cache goes when its entity or component does, and only then" {
     for ([_]u8{ 1, 2, 3 }) |n| try authored.put(testUuid(n), .{ .transform = transform, .text = written });
     var edits: TileEdits = .init(std.testing.allocator, undefined);
     defer edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
+    defer animator_edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     // Pruning reads only which entities have what.
     var unplaced: Hierarchy = .init(std.testing.allocator);
@@ -815,7 +831,9 @@ test "a sprite that cannot be resolved is asked again only once it changes or th
     defer placed.deinit();
     var edits: TileEdits = .init(std.testing.allocator, undefined);
     defer edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
+    defer animator_edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
 
@@ -840,7 +858,9 @@ test "a tilemap's cache goes when its entity or component does, and only then" {
     try authored.put(testUuid(2), .{ .tilemap = map, .tilemap_collider = collider });
     var edits: TileEdits = .init(std.testing.allocator, undefined);
     defer edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits);
+    var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
+    defer animator_edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     // Pruning reads only which entities have what.
     var unplaced: Hierarchy = .init(std.testing.allocator);

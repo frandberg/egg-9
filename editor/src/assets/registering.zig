@@ -1,4 +1,4 @@
-//! What the editor adds to the game's registry: a scene or a prefab made new, a selection saved as a
+//! What the editor adds to the game's registry: a scene, a prefab or an animator made new, a selection saved as a
 //! prefab, a file imported. Through the registry tool's one write path (`registry_ops`, `src/tools/asset_registry/`)
 //! — the same calls `zig build asset-reg -- add` makes, so a name is checked, a uuid minted and the file
 //! written exactly as the command line does — never a second writer of `registry.json`.
@@ -15,6 +15,7 @@ const RegistryIndex = @import("RegistryIndex.zig");
 const Status = @import("../ui/Status.zig");
 
 const Scene = engine.scene.Scene;
+const Animator = engine.animation.Animator;
 
 /// Register the file at `source_path` — relative to the registry's directory — in the registry at
 /// `registry_path`, as an asset of what `metadata` says, named `name` (or after its file). Its handle,
@@ -58,8 +59,13 @@ pub fn setSceneCollections(allocator: std.mem.Allocator, io: std.Io, status: *St
     return true;
 }
 
-/// What `createFile` makes: a scene or a prefab, each a scene file under the directory of its kind.
-pub const Kind = enum { scene, prefab };
+/// What `createFile` makes, and what it writes: a scene or a prefab, each a scene file, or an
+/// animator, each under the directory of its kind.
+pub const File = union(enum) {
+    scene: *const Scene,
+    prefab: *const Scene,
+    animator: *const Animator,
+};
 
 /// A file of the registry's made new: `file` written as `<kind>s/<stem>.json` beside the registry's
 /// others — `stem` from `name` (`makeFileStem`), its slices in `source_buffer` — and registered under
@@ -72,10 +78,10 @@ pub fn createFile(
     registry_index: *const RegistryIndex,
     registry_path: []const u8,
     source_buffer: []u8,
-    kind: Kind,
+    file: File,
     name: []const u8,
-    file: *const Scene,
 ) ?struct { handle: asset.Handle, source: []const u8, stem: []const u8 } {
+    const kind = std.meta.activeTag(file);
     var stem_buffer: [64]u8 = undefined;
     const stem = makeFileStem(&stem_buffer, name);
     if (stem.len == 0) {
@@ -86,28 +92,32 @@ pub fn createFile(
         status.set("the name {s} is too long", .{stem});
         return null;
     };
-    writeNewScene(allocator, io, registry_index, source, file) catch |err| {
+    writeNewFile(allocator, io, registry_index, source, file) catch |err| {
         if (err == error.PathAlreadyExists) status.set("{s} is already there; pick another name", .{source}) else status.set("cannot write {s}: {t}", .{ source, err });
         return null;
     };
     const metadata: asset.MetaData = switch (kind) {
         .scene => .{ .scene = .{} },
         .prefab => .{ .prefab = .{} },
+        .animator => .{ .animator = .{} },
     };
     const handle = register(allocator, io, status, registry_path, stem, source, metadata) orelse return null;
     return .{ .handle = handle, .source = source, .stem = source[source.len - ".json".len - stem.len .. source.len - ".json".len] };
 }
 
-/// `scene` written as a scene file at `source_path`, as `registry_index`'s registry names a source — a
-/// file that is already there is refused, never overwritten. Its directory is made if it is missing.
-pub fn writeNewScene(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, source_path: []const u8, scene: *const Scene) !void {
+/// `file` written at `source_path`, as `registry_index`'s registry names a source — a file that is
+/// already there is refused, never overwritten. Its directory is made if it is missing.
+pub fn writeNewFile(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, source_path: []const u8, file: File) !void {
     const path = try registry_index.sourcePath(allocator, source_path);
     defer allocator.free(path);
     if (std.Io.Dir.cwd().access(io, path, .{})) |_| return error.PathAlreadyExists else |_| {}
     if (std.fs.path.dirname(path)) |parent| try std.Io.Dir.cwd().createDirPath(io, parent);
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
-    try scene.save(&out.writer, null);
+    switch (file) {
+        .scene, .prefab => |scene| try scene.save(&out.writer, null),
+        .animator => |animator| try engine.scene.saveAnimator(animator.*, &out.writer, null),
+    }
     try utils.file.writeAtomically(io, path, out.written());
 }
 

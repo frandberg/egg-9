@@ -15,7 +15,7 @@ const Naming = @This();
 purpose: ?Purpose = null,
 text: [64:0]u8 = @splat(0),
 
-pub const Purpose = enum { new_scene, new_prefab, save_as_prefab, new_collection };
+pub const Purpose = enum { new_scene, new_prefab, new_animator, save_as_prefab, new_collection };
 
 const title = "Name##naming";
 
@@ -33,6 +33,7 @@ pub fn show(self: *Naming, app: *Application) !void {
     ig.text("%s", @as([*:0]const u8, switch (purpose) {
         .new_scene => icons.scene ++ "  A new scene, registered and opened",
         .new_prefab => icons.prefab ++ "  A new prefab, registered and opened to edit",
+        .new_animator => icons.animation ++ "  A new animator, registered, for an entity's Animation to name",
         .save_as_prefab => icons.prefab ++ "  The selected entity and what is under it as a prefab, registered, the entity its instance",
         .new_collection => icons.collection ++ "  A new collection of the selected entities, its name a constant code finds them by",
     }));
@@ -57,6 +58,7 @@ pub fn show(self: *Naming, app: *Application) !void {
     switch (purpose) {
         .new_scene => try app.createScene(name),
         .new_prefab => try app.createPrefab(name),
+        .new_animator => try app.createAnimator(name),
         .save_as_prefab => try app.saveAsPrefab(name),
         .new_collection => try app.editing().collectSelection(name),
     }

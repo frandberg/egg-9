@@ -225,7 +225,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
     errdefer self.recent_projects.deinit(ctx.allocator);
     // The view is the editor's, whatever is open: it reads the document's tile edits only while a
     // project is (`self` is where the document will live, `application`'s in-place init).
-    try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits);
+    try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.document.animator_edits);
     errdefer self.view.deinit();
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
 }
@@ -366,7 +366,7 @@ pub fn createScene(self: *Application, name: []const u8) !void {
     var empty: engine.scene.Scene = .init(self.ctx.allocator);
     defer empty.deinit();
     var source_buffer: [96]u8 = undefined;
-    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .scene, name, &empty) orelse return;
+    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .scene = &empty }, name) orelse return;
     self.reloadRegistry();
     const path = try self.registry_index.sourcePath(self.ctx.allocator, made.source);
     defer self.ctx.allocator.free(path);
@@ -380,9 +380,19 @@ pub fn createPrefab(self: *Application, name: []const u8) !void {
     defer file.deinit();
     _ = try file.create(self.document.prng.random(), .{});
     var source_buffer: [96]u8 = undefined;
-    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .prefab, name, &file) orelse return;
+    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .prefab = &file }, name) orelse return;
     self.reloadRegistry();
     self.openPrefab(made.handle.prefab, false);
+}
+
+/// A new animator named `name`, with nothing in it, registered (`registering.createFile`): edited in the
+/// inspector of an entity whose Animation names it, where every animator is.
+pub fn createAnimator(self: *Application, name: []const u8) !void {
+    const empty: engine.animation.Animator = .{};
+    var source_buffer: [96]u8 = undefined;
+    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .animator = &empty }, name) orelse return;
+    self.reloadRegistry();
+    self.status.set("made {s}: name it in an entity's Animation to edit it there", .{made.source});
 }
 
 /// The selected entity and everything under it as a prefab named `name` (`Document.makePrefabFile`),
@@ -400,7 +410,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     defer made.file.deinit();
     _ = engine.scene.checkPrefab(self.ctx.allocator, &made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
     var source_buffer: [96]u8 = undefined;
-    const created = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .prefab, name, &made.file) orelse return;
+    const created = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .prefab = &made.file }, name) orelse return;
     self.reloadRegistry();
     try document.replaceWithInstance(uuid, created.handle.prefab);
     if (made.under > 0) {
@@ -715,6 +725,9 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     imgui.gizmo.beginFrame();
     try self.applyPrefabChange();
     const editing_document = self.editing();
+    // The animators the scene's sprites are drawn by, read before the session that may edit one: from
+    // the scene as last drawn, so one first drawn this frame is read at the next.
+    self.document.seedAnimators();
     // Every edit this frame — and on until no widget is held — is one session of the history.
     try editing_document.beginEdit();
     // What each command can do this frame, found once, then the keys pressed: asked, and run with

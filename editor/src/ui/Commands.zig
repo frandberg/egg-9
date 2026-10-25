@@ -65,6 +65,7 @@ pub const Id = enum {
     command_palette,
     new_scene,
     new_prefab,
+    new_animator,
     save_as_prefab,
     new_collection,
     back_to_scene,
@@ -155,6 +156,7 @@ pub fn spec(id: Id) Spec {
         .command_palette => .{ .label = "Command palette", .icon = icons.palette, .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
         .new_scene => .{ .label = "New scene", .icon = icons.scene, .edits = true, .scene_only = true, .tooltip = "Make a scene file, register it and open it" },
         .new_prefab => .{ .label = "New prefab", .icon = icons.prefab, .edits = true, .tooltip = "Make a prefab file of a root alone, register it and edit it" },
+        .new_animator => .{ .label = "New animator", .icon = icons.animation, .edits = true, .tooltip = "Make an animator file with nothing in it and register it: an entity's Animation names it, and its inspector edits it" },
         .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .scene_only = true, .tooltip = "Make the selected entity and what is under it a prefab, registered, the entity its first instance" },
         .back_to_scene => .{ .label = "Back to the scene", .icon = icons.back, .tooltip = "Leave the prefab for the scene it was opened over" },
         .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
@@ -330,7 +332,7 @@ fn find(app: *Application, id: Id) State {
             .checked = app.project.isGameRunning(),
         },
         .back_to_scene => .{ .enabled = app.prefab_document != null, .label = label },
-        .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .new_prefab, .reset_layout => .{ .enabled = true, .label = label },
+        .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .new_prefab, .new_animator, .reset_layout => .{ .enabled = true, .label = label },
     };
 }
 
@@ -379,6 +381,7 @@ fn run(app: *Application, id: Id) !void {
         .command_palette => app.palette.open = true,
         .new_scene => app.naming.begin(.new_scene, ""),
         .new_prefab => app.naming.begin(.new_prefab, ""),
+        .new_animator => app.naming.begin(.new_animator, ""),
         .save_as_prefab => {
             const tag = document.scene.get(document.selection.primary.?, .tag);
             app.naming.begin(.save_as_prefab, if (tag) |t| t.text() else "");

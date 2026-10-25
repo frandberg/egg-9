@@ -1,7 +1,7 @@
-//! The registry's scenes and prefabs served from their source files: an `Assets` over the runtime's
-//! whose scene and prefab entries read the file the registry names, and pass everything else on —
-//! what the editor draws with, and the game it plays loads through (`editor/CLAUDE.md`, assets). One
-//! the editor has just written is used at once, with no build.
+//! The registry's scenes, prefabs and animators served from their source files: an `Assets` over the
+//! runtime's whose scene, prefab and animator entries read the file the registry names, and pass
+//! everything else on — what the editor draws with, and the game it plays loads through
+//! (`editor/CLAUDE.md`, assets). One the editor has just written is used at once, with no build.
 //!
 //! A handle the registry index does not name is passed on: a scene of another project, a fixture.
 //! Loads are counted as the manager counts them: the first reads the file, the last unload frees it.
@@ -14,6 +14,7 @@ const RegistryIndex = @import("RegistryIndex.zig");
 const Assets = engine.Assets;
 const SceneHandle = engine.asset.SceneHandle;
 const PrefabHandle = engine.asset.PrefabHandle;
+const AnimatorHandle = engine.asset.AnimatorHandle;
 const log = std.log.scoped(.editor);
 
 const SourceAssets = @This();
@@ -42,7 +43,7 @@ pub fn deinit(self: *SourceAssets) void {
     self.held.deinit(self.allocator);
 }
 
-/// The runtime's assets with the scenes and prefabs served from source. `self` must not move while it
+/// The runtime's assets with the scenes, prefabs and animators served from source. `self` must not move while it
 /// is in use.
 pub fn assets(self: *SourceAssets) Assets {
     return .{ .ctx = self, .vtab = &vtab };
@@ -53,6 +54,7 @@ fn findSource(self: *const SourceAssets, handle: engine.asset.Handle) !?[]u8 {
     const source = switch (handle) {
         .scene => |scene| if (RegistryIndex.find(RegistryIndex.Scene, self.registry_index.scenes, scene)) |entry| entry.source_path else return null,
         .prefab => |prefab| if (RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, prefab)) |entry| entry.source_path else return null,
+        .animator => |animator| if (RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, animator)) |entry| entry.source_path else return null,
         else => return null,
     };
     return try self.registry_index.sourcePath(self.allocator, source);
@@ -103,6 +105,16 @@ const Answers = struct {
         return self.bytesOf(.{ .prefab = handle }) orelse self.inner.prefabBytes(handle);
     }
 
+    pub fn loadAnimator(ctx: *anyopaque, handle: AnimatorHandle) anyerror!void {
+        const self: *SourceAssets = @ptrCast(@alignCast(ctx));
+        if (!try self.load(.{ .animator = handle })) return self.inner.loadAnimator(handle);
+    }
+
+    pub fn animatorBytes(ctx: *anyopaque, handle: AnimatorHandle) ?[]const u8 {
+        const self: *SourceAssets = @ptrCast(@alignCast(ctx));
+        return self.bytesOf(.{ .animator = handle }) orelse self.inner.animatorBytes(handle);
+    }
+
     pub fn unload(ctx: *anyopaque, handle: engine.asset.Handle) void {
         const self: *SourceAssets = @ptrCast(@alignCast(ctx));
         const held = self.held.getPtr(handle) orelse return self.inner.unload(handle);
@@ -113,7 +125,7 @@ const Answers = struct {
     }
 };
 
-/// The runtime's `Assets` as far as scenes and prefabs go: counts what reaches it. Every other entry
+/// The runtime's `Assets` as far as prefabs go: counts what reaches it. Every other entry
 /// is unreachable.
 const FakeAssets = struct {
     loads: u32 = 0,
@@ -174,4 +186,31 @@ test "a registered prefab is read from its source, counted, and anything else is
     served.unload(.{ .prefab = other });
     try std.testing.expectEqual(@as(u32, 1), inner.loads);
     try std.testing.expectEqual(@as(u32, 1), inner.unloads);
+}
+
+test "a registered animator is read from its source, and freed with its last unload" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(std.testing.io, "animators");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "animators/spinner.json", .data = "animator source" });
+    const directory = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer std.testing.allocator.free(directory);
+    var registry_index = try RegistryIndex.parse(std.testing.allocator, directory,
+        \\[
+        \\  { "name": "spinner", "uuid": "00000000-0000-4000-8000-0000000000d1", "source_path": "animators/spinner.json", "metadata": { "animator": {} } }
+        \\]
+    );
+    defer registry_index.deinit();
+
+    var inner: FakeAssets = .{};
+    var sources: SourceAssets = .init(std.testing.allocator, std.testing.io, inner.assets(), &registry_index);
+    defer sources.deinit();
+    const served = sources.assets();
+    const spinner: AnimatorHandle = .fromInt(0x00000000_0000_4000_8000_0000000000d1);
+
+    try served.loadAnimator(spinner);
+    try std.testing.expectEqualStrings("animator source", served.animatorBytes(spinner).?);
+    served.unload(.{ .animator = spinner });
+    try std.testing.expectEqual(@as(u32, 0), sources.held.count());
+    try std.testing.expectEqual(@as(u32, 0), inner.loads + inner.unloads);
 }

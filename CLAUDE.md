@@ -90,7 +90,8 @@ At the root:
     written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
     the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
-    that serve them, the play session — a game started on the scene being edited, refused one the
+    that serve them, the animators edited — read, undone, saved to their files and reverted, one left
+    alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the
     registry lacks — carrying an edit across a selection, a scene's collections — opened with it, what
     they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
     duplicate joining after its original and a paste joining none, the first save writing them and
@@ -472,7 +473,7 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `editor/CLAUDE.md` — the scene editor app: its parts and what each owns, its project — built, run,
   exported, opened — the game played from its library and reloaded when rebuilt, playing it on unsaved
   edits, undo by diffing, tags and prefab instances,
-  saving to the scene source, picking, the tile brush, text, animation playing, and the scene lit as
+  saving to the scene source, picking, the tile brush, text, animators edited and playing, and the scene lit as
   its game lights it.
 - `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and
   texture protocol, the reflected inspector, the gizmo, viewports that are canvases, and fonts.
@@ -792,7 +793,7 @@ live`).
 - **The editor** (`editor/CLAUDE.md`): a project's scenes in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
   panel, a tile brush, prefab placement and overrides, an override applied to its prefab and a prefab
-  edited over its scene, text placed in a font, animations playing, the
+  edited over its scene, text placed in a font, animators edited in the inspector and playing, the
   scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
   the world and reparented in place, copied and deleted with their parents. Every action a command,
   defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a

@@ -24,11 +24,12 @@ the ImGui integration's rules.
   target.
 - **The editor is parts that own their state.** `Application.zig` is the composition and the four
   callbacks, holding only what every part shares: its context and the UI, the `RegistryIndex`, the
-  scenes and prefabs served from source (`SourceAssets`), the editor's `AssetSet`, the `Status` line
+  scenes, prefabs and animators served from source (`SourceAssets`), the editor's `AssetSet`, the `Status` line
   and the game's library. The parts:
   - `document/Document` — the scene, the selection, the history, the tilemaps being painted
-    (`TileEdits`) and a brush stroke under way, and what changes them as a whole: the clipboard, undo,
-    redo, save, revert, opening another scene, reading tile sources;
+    (`TileEdits`), the animators being edited (`AnimatorEdits`) and a brush stroke under way, and what
+    changes them as a whole: the clipboard, undo, redo, save, revert, opening another scene, reading
+    tile and animator sources;
   - `scene_view/SceneView` — the viewport and the scene seen through it: the edit view's renderer and
     drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings;
   - `play/PlaySession(host)` — the game playing the scene, through its `GameApi`, paused or stepped,
@@ -45,18 +46,18 @@ the ImGui integration's rules.
     the naming and project dialogs. A panel never takes the application: it is handed `*Commands` and
     asks.
 - **Each part takes what it reads of the others on each call** — a panel that edits the scene takes a
-  `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits`, the
+  `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits` and `*const AnimatorEdits`, the
   `*Status`, the registry index), which in-place init makes safe (`src/application/CLAUDE.md`).
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
   `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `parenting`,
-  `TileEdits`), `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `Brush` — the tile
+  `TileEdits`, `AnimatorEdits`), `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `Brush` — the tile
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
   hand back), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`), `project/` (`Project`,
   `Process`), `panels/` (with `widgets`, the inspector's overrides; `MetaDataForm`, the registration
   form; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
   directory by concern: `assets/` — the `RegistryIndex`, `SourceAssets`, `registering`, `unregistered`
   and `assets_overlay` (the one way the editor serves an `Assets` over another, for `TileEdits`,
-  `ServedScene` and `SourceAssets` alike); `settings/` — what the editor remembers between runs:
+  `AnimatorEdits`, `ServedScene` and `SourceAssets` alike); `settings/` — what the editor remembers between runs:
   `Settings`, `RecentProjects`, the recent list's one rule (`Recent`) and the files they are kept in
   (`file`); and `ui/` — `Commands`, `Palette`, `menus`, `layout`, `panels`, `theme`, `icons`, the
   dialogs and the welcome, the `Status` line and `payload_kinds`, the drag kinds the Assets panel
@@ -274,7 +275,8 @@ stopped: what that means is the host's to decide.
 - **The game draws itself, through its own camera, into its canvases**; overlays and picking are off
   while it plays, and clicks are the game's. The panels stay editable on the authored scene, but every
   command that edits it is off (commands, below); edits apply at the next Play.
-- **Limits.** What plays unsaved is the scene's components and the painted tiles; any other asset edit
+- **Limits.** What plays unsaved is the scene's components, the painted tiles and the edited animators;
+  any other asset edit
   reaches play after a build, since the game loads built artifacts. Two `Renderer2D`s are live while
   playing, each with full-size scene images per frame in flight (roughly 150 MB extra at 2560×1600 and
   three frames). Stop stalls once, destroying the game's renderer and background textures, which is
@@ -292,10 +294,11 @@ stopped: what that means is the host's to decide.
   the project's among the last eight opened in any project (`Settings.findScenesIn`,
   `settings/Settings.zig`, beside the layout), and a scene double-clicked in the Assets panel opens.
   Opening asks first while there are unsaved edits — the confirm dialog holds the path — resets the
-  history and the selection, which were about the old scene, keeps the painted maps, which are the
-  maps', and frames the view afresh. A file that cannot be read leaves everything as it was,
+  history and the selection, which were about the old scene, keeps the painted maps and the edited
+  animators, which are theirs, and frames the view afresh. A file that cannot be read leaves everything as it was,
   the reason in the status line and the edits still unsaved. Not while the game plays.
-- **Saves are atomic** (`utils.file.writeAtomically`): the scene and every painted map are written to a
+- **Saves are atomic** (`utils.file.writeAtomically`): the scene, every painted map and every edited
+  animator are written to a
   temporary file beside the source, synced and renamed over it, so a crash or a full disk mid-save
   never leaves a level half written. Across files it is one file at a time: a map that fails to save
   after the scene did is named in the status line.
@@ -327,6 +330,12 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
   the level. The brush knows when a stroke starts and ends, so it hands over the cells before and
   after (`History.recordTiles`) and they join the open session — a stroke is one step, and one that
   also moved an entity is still one. Undo and redo write them back through `TileEdits.setCells`.
+- **Animators are diffed, as the scene is.** An animator being edited lives outside the scene
+  (`AnimatorEdits`), but it is a few kilobytes, nothing like a map's cells: a session snapshots each
+  one and a commit compares it (`History.Subject`, what a session diffs), so an inspector edit to one
+  is undone, redone and counted unsaved with nothing reporting it. One read during a session is in no
+  snapshot, being no change, so the document reads them before the frame's session begins
+  (`Document.seedAnimators`).
 - **A session is a gesture**: opened as the frame's UI starts, committed once no widget is held
   (`ig.isAnyItemActive`) and no gizmo handle is (`imgui.gizmo.isUsing`), so dragging a value for two
   seconds is one step back. A session that changed nothing records nothing — compared by
@@ -523,12 +532,12 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   Loads are counted (`src/core/CLAUDE.md`): a tilemap a hosted game loaded is gone when the game unloads
   it, so "already loaded" is never the editor's to rely on. The game's registry is the editor's too, so
   the editor draws with the game's own atlases at the game's own scale.
-- **Scenes and prefabs are served from their source files (`assets/SourceAssets.zig`)**: an `Assets`
-  over the runtime's whose scene and prefab entries read the file the registry names, and pass
-  everything else on — what the document draws with and the game it plays loads through. A scene's and
-  a prefab's artifact is its source copied verbatim (`build/CLAUDE.md`), so reading the source gives the
-  same bytes without a build: a scene made new or a prefab just saved is drawn, resolved and played at
-  once. Textures, atlases and fonts are built — a page uploaded, a font baked — and still come from the
+- **Scenes, prefabs and animators are served from their source files (`assets/SourceAssets.zig`)**:
+  an `Assets` over the runtime's whose scene, prefab and animator entries read the file the registry
+  names, and pass everything else on — what the document draws with and the game it plays loads through. A scene's, a
+  prefab's and an animator's artifact is its source copied verbatim (`build/CLAUDE.md`), so reading the
+  source gives the same bytes without a build: a scene or an animator made new, or a prefab just saved,
+  is drawn, resolved and played at once. Textures, atlases and fonts are built — a page uploaded, a font baked — and still come from the
   runtime's manager, so a new one is drawn after the next build. Loads are counted here as the manager
   counts them. `engine.scene.Prefabs.forget` drops a prefab the editor has just written.
 - **What the editor registers goes through the registry tool's one write path** (`registry_ops`,
@@ -537,8 +546,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   sentence in the status line, never the end of the editor.
 - **File → New scene** writes an empty `scenes/<name>.json` beside the registry's others, registers it
   and opens it (asking first over unsaved edits); a file already there is refused. New prefab is the
-  same for a prefab (Prefab instances, above). The Assets panel offers both on a right-click in its
-  list.
+  same for a prefab (Prefab instances, above), and New animator for an animator (Animators, above). The
+  Assets panel offers the three on a right-click in its list.
 - **Import: the Assets panel's Unregistered** lists the files under the registry's directory that no
   entry names (`assets/unregistered.zig`) — not an atlas's page or its normal map, which the atlas
   reaches, nor a file no kind fits (a licence, a note) — each with the kind its extension and, for JSON,
@@ -546,11 +555,11 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   takes the one derived from the file) and the kind's metadata, each field by its type, as `asset-reg --
   add` takes them as flags — enums, bools, numbers, strings and optional strings, a compile error for
   any other type, so a new field cannot be left out. Not the inspector's reflection, which refuses the
-  slices metadata holds strings in. Register goes through the one write path; scenes, prefabs and
-  tilemaps are used at once, and textures, atlases, fonts and shaders after the next build, which the
+  slices metadata holds strings in. Register goes through the one write path; scenes, prefabs,
+  tilemaps and animators are used at once, and textures, atlases, fonts and shaders after the next build, which the
   form says. Scanned when the panel opens, on request and after a registration, never each frame.
-- **The Assets panel (`panels/AssetBrowser.zig`) lists the game's scenes, atlases, tilemaps, prefabs and
-  fonts** from the registry, and an atlas's sprites as thumbnails, filtered by name, at a size the
+- **The Assets panel (`panels/AssetBrowser.zig`) lists the game's scenes, atlases, tilemaps, prefabs,
+  fonts and animators** from the registry, and an atlas's sprites as thumbnails, filtered by name, at a size the
   slider sets. A scene double-clicked opens. The panel loads an atlas the first time it is shown,
   through the editor's `AssetSet`, so the editor holds one reference per atlas it has shown.
   - **Its assets are dragged, not clicked into place**: a sprite, a tilemap, a prefab or a font dropped
@@ -558,7 +567,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     after what was dropped, at depth 0 — in front, where it is seen — and selected; dropped on a
     Hierarchy row, a new child of it; dropped on a field of its kind in the inspector, it sets that
     field. Either is one undo step, by being an edit. `Document.addAsset` is the one way an entity is
-    made from a dropped asset, and `payload_kinds.acceptAsset` the one reading of the drop.
+    made from a dropped asset, and `payload_kinds.acceptAsset` the one reading of the drop. An animator
+    makes no entity alone, so it is dropped on an Animation's Animator only.
   - **A dropped tilemap gets both its components** — the renderer's `Tilemap` and physics'
     `TilemapCollider` — naming the one map: a map is usually both, and taking the collider off scenery
     is one click. A map's cell size is the map file's (`cell_size`), like an atlas's
@@ -680,20 +690,45 @@ middle button still pans. Painting is inside the map: it does not grow.
 - **Save writes every changed map to its source** (`tilemap.write`, one row per line), and Revert reads
   them back. Unsaved is the history's, as for entities: a stroke is a command.
 
+### Animators (`document/AnimatorEdits.zig`)
+
+An animator is an asset of its own, shared by every entity whose `animation` names it
+(`src/engine/CLAUDE.md`, `animation/`), so it is edited as one: in place, every entity it animates
+following at once, and saved to its own file.
+
+- **Read from its source the first time a scene's sprite is drawn by it** (`Document.seedAnimators`),
+  as a map is: what is shown, edited, played and saved is the committed file, whatever the last build
+  made of it. One whose source cannot be read is drawn as built and not edited, with a warning.
+- **Edited in the inspector, under a header of its own** below the selected entity's components
+  (`Inspector.showAnimator`) — the primary's animator as drawn, so an instance's is its prefab's: its
+  states, parameters and transitions by reflection, each list's items added and removed there
+  (`src/imgui/CLAUDE.md`); a state's animation picked among the frame tags of the entity's sprite atlas
+  (`Widgets.sprite_atlas`, the drawn sprite's), a transition's states among the animator's own ("Any"
+  for none), a condition's parameter among its parameters; and a preview of its first state at its
+  speed (`panels/widgets.zig`).
+- **Served as edited** (`AnimatorEdits.assets`, which `TileEdits.assets` passes on to): the drawing
+  reads the edited value, and Play is served its file's bytes, written again only when it changed, so
+  an unsaved edit plays. Beneath it `SourceAssets` reads every registered animator from its file, so a
+  new one plays with no build.
+- **Undone by diffing and written by Save** (undo by diffing, above): Save writes each changed animator
+  (`engine.scene.saveAnimator`) after the maps, and Revert reads them back. One left unchanged is not
+  written, so a file in another form stays as it is.
+- **A scene's alone.** A prefab's document is drawn through the scene's edits, and its inspector says
+  the animator is edited from a scene it animates — selecting a coin edits the coin's. Not a store per
+  document, whose two copies of one animator would each save over the other's edits.
+- **File → New animator** (also the Assets panel's right-click) writes `animators/<name>.json` with
+  nothing in it and registers it (`registering.createFile`); an entity's Animation then names it — its
+  picker, or the animator dragged from the Assets panel's Animators onto it — and that entity's
+  inspector edits it.
+
 ### What the edit view shows
 
 - **Animated sprites play in the edit view**, on the view's own clock (`SceneDrawing.clock`, advanced
   each frame): a sprite with an `animation` is drawn as its animator shows at that time
-  (`SceneDrawing.resolveSprite`: `Animator.findStartFrame` at the clock, each animator read once from
-  its file and cached until the assets reload), so a scene being edited moves as it will in play — its animator's first
-  state, since nothing sets its parameters while editing. No live state is kept: the time is all a
-  frame needs.
-  - **The animator is edited in the inspector** (`panels/widgets.zig`): its states, parameters and
-    transitions by reflection, each list's items added and removed there (`src/imgui/CLAUDE.md`); a
-    state's animation picked among the frame tags of the entity's sprite atlas —
-    `Widgets.sprite_atlas`, the drawn sprite's, so an instance's is its prefab's — a transition's states
-    among the animator's own ("Any" for none), and a condition's parameter among its parameters. A
-    preview plays its first state at its speed.
+  (`SceneDrawing.resolveSprite`: `Animator.findStartFrame` at the clock, each animator as edited —
+  below — or, one that is not, read once from its file and cached until the assets reload), so a scene
+  being edited moves as it will in play — its animator's first state, since nothing sets its
+  parameters while editing. No live state is kept: the time is all a frame needs.
 - **The edit view shows the scene's settings as the game does**: its clear colour and backdrops behind
   it (`background.resolve`, as `engine.World` resolves them; a texture not built yet draws
   nothing until it is), and **each camera entity's view as a frame** — what it shows at the viewport's size, which is
