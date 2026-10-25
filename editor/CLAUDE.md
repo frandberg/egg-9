@@ -626,7 +626,9 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   quarter's margin. The scene, not a game's starting zoom, which describes the game's camera and leaves
   an off-centre level half out of view. An empty scene opens at `SceneView.default_scale`, which the
   zoom range is relative to. F frames the selection the same way, but only ever zooms out.
-- **The camera is the viewport's**: the wheel zooms about the cursor (`PanZoom`'s pivot), a middle- or
+- **The camera is the viewport's**, a `Camera` the editor makes orthographic and uses only through
+  the union's methods, so the view, picking, framing, the gizmo and the cameras' frames ask what any
+  kind can answer: the wheel zooms about the cursor (`PanZoom`'s pivot), a middle- or
   right-button drag carries the view with the cursor (`PanZoom.drag`), the arrow keys pan while the
   viewport window has the keyboard, a left click picks. Not WASD: W, E and R choose the gizmo's
   handles, as in every editor that has them. Read from ImGui's own state while the window is current —
@@ -731,7 +733,7 @@ following at once, and saved to its own file.
   parameters while editing. No live state is kept: the time is all a frame needs.
 - **The edit view shows the scene's settings as the game does**: its clear colour and backdrops behind
   it (`background.resolve`, as `engine.World` resolves them; a texture not built yet draws
-  nothing until it is), and **each camera entity's view as a frame** — what it shows at the viewport's size, which is
+  nothing until it is), and **each camera entity's view as a frame** — what it shows at its depth at the viewport's size, which is
   what the game shows when played here — the starting camera's stronger. A camera is picked in the
   Hierarchy; it draws nothing to click.
 - **The edit view is lit as the game lights it**: the scene's environment (its settings, as drawn) set

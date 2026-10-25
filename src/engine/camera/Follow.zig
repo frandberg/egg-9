@@ -9,7 +9,7 @@
 const std = @import("std");
 const math = @import("math");
 
-const Orthographic = @import("Orthographic.zig");
+const Camera = @import("Camera.zig").Camera;
 
 const Follow = @This();
 
@@ -28,7 +28,7 @@ bounds: ?math.AABB2f = null,
 ///
 /// The bounds clamp reads the camera's projection only, not its transform's scale or rotation, so it
 /// is exact for an unrotated, unscaled camera.
-pub fn update(self: Follow, camera: *Orthographic, target: math.Vec2f, target_size: math.Size2Du, dt: f32) void {
+pub fn update(self: Follow, camera: *Camera, target: math.Vec2f, target_size: math.Size2Du, dt: f32) void {
     var transform = camera.transform();
     const centre = math.Vec2f{ .x = transform.position.x, .y = transform.position.y };
 
@@ -70,14 +70,14 @@ fn clampAxis(centre: f32, half: f32, min: f32, max: f32) f32 {
     return std.math.clamp(centre, min + half, max - half);
 }
 
-fn testCamera() Orthographic {
+fn testCamera() Camera {
     // 10 px per unit on a 200 x 100 target: a 20 x 10 view.
-    return Orthographic.init(.{ .projection = .{ .fixed_scale = 10 } });
+    return .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 10 } }) };
 }
 
 const test_size = math.Size2Du{ .width = 200, .height = 100 };
 
-fn position(camera: Orthographic) math.Vec2f {
+fn position(camera: Camera) math.Vec2f {
     return .{ .x = camera.transform().position.x, .y = camera.transform().position.y };
 }
 

@@ -39,7 +39,6 @@ const BackgroundPass = @import("BackgroundPass.zig");
 const SpritePass = @import("SpritePass.zig");
 const PostPass = @import("PostPass.zig");
 const SceneImages = @import("SceneImages.zig");
-const Orthographic = @import("../camera/Orthographic.zig");
 const Camera = @import("../camera/Camera.zig").Camera;
 const Environment = @import("light/Environment.zig");
 const LightPass = @import("LightPass.zig");
@@ -379,13 +378,13 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     defer self.discard();
 
     const look = try self.groups.validate(group);
-    // The passes are the orthographic path: each kind of camera is drawn through its own.
-    const view_camera: Orthographic = switch (camera) {
-        .orthographic => |orthographic| orthographic,
-    };
     const size = try output.getSize(self.gpu);
     if (size.width == 0 or size.height == 0) return;
     const scene = try self.fitScene(size);
+    // What the passes need of the camera, asked once: whatever its kind, a matrix to draw and cull
+    // by, and the map a background's pixels take back into the world.
+    const view_projection = camera.viewProjectionMatrix(size);
+    const ndc_to_world = camera.ndcToWorld(size);
 
     // The group's drawables, handed to the passes as they are kept: tiles, shapes, texts, sprites —
     // the order equal depths tie by — then lights.
@@ -401,8 +400,8 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     // the screen layer lands on what it wrote.
     const environment = look.environment;
     self.background_pass.clear_color = .{ .float = look.clear_color.toArray() };
-    try self.background_pass.render(frame, view_camera, scene, look.backdrops.items);
-    try self.sprite_pass.render(frame, view_camera, .{
+    try self.background_pass.render(frame, ndc_to_world, scene, look.backdrops.items);
+    try self.sprite_pass.render(frame, view_projection, .{
         .color = scene.colorTarget(),
         .color_format = self.formats.color,
         .depth = scene.depthTarget(),
@@ -413,7 +412,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     // Lit, the scene is multiplied by a light image the post pass samples; unlit, there is none.
     const light: ?Gpu.OffscreenTarget.Handle = if (environment.ambient) |ambient| lit: {
         const image = try self.fitLightImage(size);
-        try self.light_pass.render(frame, view_camera, image, scene.normals, size, ambient);
+        try self.light_pass.render(frame, view_projection, image, scene.normals, size, ambient);
         break :lit image;
     } else null;
     // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.
@@ -426,7 +425,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
         else => return error.UnsupportedRenderTargetFormat,
     };
     try self.post_pass.render(frame, scene, output, output_format, environment, light, bloom);
-    try self.screen_pass.render(frame, screen_space.makeCamera(size), .{
+    try self.screen_pass.render(frame, screen_space.makeCamera(size).viewProjectionMatrix(size), .{
         .color = output,
         .color_format = output_format,
         .size = size,

@@ -51,8 +51,9 @@ At the root:
     in the host's memory, on the scene lent or refused without one,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
     anywhere the state reaches;
-  - **`engine`**: the sprite pass's draw order, quad packing and view culling, the camera and its
-    controllers, collision, dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
+  - **`engine`**: the sprite pass's draw order, quad packing and view culling — in clip space,
+    through a perspective matrix too — the camera and its controllers, a camera's answers through its
+    union, collision, dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
     loaded and every rule of what a scene may hold — its settings written only when set, read back to

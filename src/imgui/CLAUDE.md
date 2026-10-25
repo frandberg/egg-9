@@ -157,14 +157,16 @@ any app may import it.
   `matrices` for the camera, `compose` and `apply` for an entity. All of it is ImGuizmo's conventions,
   so it lives here; snapping to a grid and carrying a selection are the editor's. ImGuizmo's API is
   C++ in a namespace, which the bindings generator does not reach, so `gizmo/shim.cpp` exposes the
-  calls an orthographic view uses as C and `gizmo.zig` declares them by hand. `Operation`'s bits are
+  calls a 2D view uses as C and `gizmo.zig` declares them by hand. `Operation`'s bits are
   ImGuizmo's; the shim exports its own constants and a test compares them, so an upstream renumbering
   fails a test rather than turning a move handle into a scale handle.
   - **`apply` writes back only what the operation changed** (its doc comment lists what that keeps),
     not a decomposition of the returned matrix, because that rounds every field through trigonometry
     on every frame of a drag and loses a flip and any turn past a full circle.
-  - **`matrices` undoes the projection's Y flip and moves the eye behind the camera's plane** (its
-    doc comment says why). Its test runs world points through ImGuizmo's own screen mapping, written
+  - **`matrices` takes a `Camera` and asks its kind what ImGuizmo is told**: it undoes the
+    projection's Y flip, and for an orthographic camera moves the eye behind the camera's plane and
+    marks the view orthographic, which `manipulate` hands ImGuizmo before each call (its doc comment
+    says why). Its test runs world points through ImGuizmo's own screen mapping, written
     out from its source, and compares them with `camera.worldToPixel` under a turned, zoomed camera.
 - **The API is `dear_imgui_zig`'s generated Zig bindings**, exported as `imgui_integration.ig`:
   `ig.begin`, `ig.text`, typed `ig.Key`/`ig.MouseCursor`, packed-struct flags (`.{ .default_open =

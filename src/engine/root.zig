@@ -130,6 +130,7 @@ test {
     _ = @import("renderer2d/BloomPass.zig");
     _ = @import("renderer2d/fullscreen.zig");
     _ = @import("renderer2d/pipeline_cache.zig");
+    _ = @import("renderer2d/culling.zig");
     _ = @import("renderer2d/record_buffer.zig");
     _ = @import("renderer2d/SceneImages.zig");
     _ = @import("renderer2d/Lines.zig");
@@ -144,6 +145,7 @@ test {
     _ = @import("camera/Orthographic.zig");
     _ = @import("camera/SceneCamera.zig");
     _ = @import("camera/Camera.zig");
+    _ = @import("camera/NdcToWorld.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
     _ = @import("world/World.zig");

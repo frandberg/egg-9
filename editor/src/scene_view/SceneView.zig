@@ -50,7 +50,8 @@ renderer: engine.renderer2d.Renderer2D,
 /// set on it every frame. Everything else the view draws is drawn for that frame alone.
 look: engine.renderer2d.Renderer2D.Group,
 viewport: Viewport,
-camera: engine.camera.Orthographic,
+/// The editor's own view, orthographic by its choice: every use goes through `Camera`'s methods.
+camera: engine.camera.Camera,
 camera_control: engine.camera.PanZoom,
 /// A middle- or right-button drag that began over the viewport, carrying the view until released.
 panning: bool = false,
@@ -102,7 +103,7 @@ pub fn init(
         .look = look,
         .viewport = Viewport.init(gpu, format),
         // Room to zoom out over a large level and in on one sprite.
-        .camera = .init(.{ .projection = .{ .fixed_scale = default_scale } }),
+        .camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = default_scale } }) },
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ default_scale / 32, default_scale * 8 } },
         .drawing = .init(allocator, edits, animator_edits),
     };
@@ -168,7 +169,7 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
 pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
     const output = self.viewport.renderTarget() orelse return;
     // Everything is drawn for the frame alone, the screen layer already in pixels: no content scale.
-    try self.renderer.render(frame, self.look, .{ .orthographic = self.camera }, output, 1);
+    try self.renderer.render(frame, self.look, self.camera, output, 1);
 }
 
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
@@ -380,10 +381,8 @@ fn drawCameraOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *cons
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     var cameras = document.resolved.constQuery(&.{.camera});
     while (cameras.next()) |entry| {
-        // Orthographic, the one kind of camera: its frame is the rectangle it shows.
-        const view = switch (entry.camera.placeAt(document.hierarchy.world(entry.uuid))) {
-            .orthographic => |orthographic| orthographic,
-        };
+        // Its frame is the rectangle it shows at its depth.
+        const view = entry.camera.placeAt(document.hierarchy.world(entry.uuid));
         const extent = view.visibleExtent(self.viewport.size);
         const placed = view.transform();
         const frame: math.Transform2D = .{

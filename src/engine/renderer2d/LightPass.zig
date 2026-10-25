@@ -9,7 +9,7 @@ const core = @import("core");
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
-const Orthographic = @import("../camera/Orthographic.zig");
+const culling = @import("culling.zig");
 const RecordBuffer = @import("record_buffer.zig").RecordBuffer;
 
 const LightPass = @This();
@@ -143,14 +143,17 @@ pub fn discard(self: *LightPass) void {
     self.lights.clearRetainingCapacity();
 }
 
-/// Clear `image` to `ambient` and add every light the camera sees, shaded by `normals` — the scene's
-/// normal buffer (`SpritePass.Lit.normals`) — then forget them.
-pub fn render(self: *LightPass, frame: Frame, camera: Orthographic, image: Gpu.OffscreenTarget.Handle, normals: Gpu.OffscreenTarget.Handle, size: math.Size2Du, ambient: math.Color) !void {
+/// Clear `image` to `ambient` and add every light seen through `view_projection` — a camera's, world
+/// to clip space on the image — shaded by `normals` — the scene's normal buffer
+/// (`SpritePass.Lit.normals`) — then forget them.
+pub fn render(self: *LightPass, frame: Frame, view_projection: math.Mat4f, image: Gpu.OffscreenTarget.Handle, normals: Gpu.OffscreenTarget.Handle, size: math.Size2Du, ambient: math.Color) !void {
     defer self.discard();
     self.visible.clearRetainingCapacity();
-    const view = camera.worldBounds(size);
     for (self.lights.items) |light| {
-        if (!view.overlaps(light.measureBounds())) continue;
+        // The square `light.vert` draws the light on, on the plane z = 0.
+        const centre: math.Vec3f = .{ .x = light.position.x, .y = light.position.y, .z = 0 };
+        const side = 2 * light.radius;
+        if (!culling.isVisible(view_projection, centre, .{ .x = side, .y = 0 }, .{ .x = 0, .y = side })) continue;
         try self.visible.append(self.allocator, .{
             .center = .{ light.position.x, light.position.y },
             .radius = light.radius,
@@ -185,7 +188,7 @@ pub fn render(self: *LightPass, frame: Frame, camera: Orthographic, image: Gpu.O
         try cmd_buffer.endBufferWrite(write);
     }
     const constants: PushConstants = .{
-        .view_projection = @bitCast(camera.viewProjectionMatrix(size)),
+        .view_projection = @bitCast(view_projection),
         .lights = try cmd_buffer.gpuAddress(self.records.handle),
         .normals_index = try cmd_buffer.offscreenTextureIndex(normals),
         .sampler_index = try self.gpu.samplerIndex(self.sampler),

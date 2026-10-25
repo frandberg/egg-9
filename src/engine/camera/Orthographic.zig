@@ -1,12 +1,14 @@
 //! A 2D orthographic camera: a `Transform2D` placing the view in the world, and a `Projection`
 //! saying how much of the world a target of a given size shows. World units with y up; a target's
-//! pixels count from its top-left. A plain value, handed to whatever draws
-//! (`Renderer2D.render(frame, camera, output)`).
+//! pixels count from its top-left. A plain value, handed to whatever draws as a `Camera`
+//! (`.{ .orthographic = camera }`).
 //!
 //! Set the placement with `setTransform`, which keeps the matrices in step; to pan, read
 //! `transform()`, amend it and set it back.
 
 const math = @import("math");
+
+const NdcToWorld = @import("NdcToWorld.zig");
 
 const Orthographic = @This();
 
@@ -197,20 +199,6 @@ pub fn ndcToWorld(self: Orthographic, target_size: math.Size2Du) NdcToWorld {
         .origin = .{ .x = m[3][0], .y = m[3][1] },
     };
 }
-
-/// An affine map from NDC to the world: `world = origin + ndc.x · x + ndc.y · y`.
-pub const NdcToWorld = struct {
-    x: math.Vec2f,
-    y: math.Vec2f,
-    origin: math.Vec2f,
-
-    pub fn apply(self: NdcToWorld, ndc: math.Vec2f) math.Vec2f {
-        return .{
-            .x = self.origin.x + ndc.x * self.x.x + ndc.y * self.y.x,
-            .y = self.origin.y + ndc.x * self.x.y + ndc.y * self.y.y,
-        };
-    }
-};
 
 /// The world point under `pixel`, on a target of `target_size` — pixels from the target's top-left,
 /// as a render target is addressed. What picking with the mouse needs.

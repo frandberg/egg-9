@@ -1,4 +1,4 @@
-//! A pan-and-zoom controller for an `Orthographic` camera: held keys pan, the scroll wheel zooms,
+//! A pan-and-zoom controller for a `Camera` of any kind: held keys pan, the scroll wheel zooms,
 //! optionally about a point, and `drag` carries the world along with the cursor. What a debug view,
 //! a map or an editor viewport wants. Every field has a default, so `.{}` is a working controller.
 //!
@@ -8,7 +8,7 @@
 const math = @import("math");
 const core = @import("core");
 
-const Orthographic = @import("Orthographic.zig");
+const Camera = @import("Camera.zig").Camera;
 const Key = core.Input.Key;
 
 const PanZoom = @This();
@@ -24,7 +24,7 @@ pan_speed: f32 = 2.0,
 /// a power of the notch count, so a frame that accumulates many notches compounds rather than
 /// multiplying by a factor that can reach zero.
 zoom_speed: f32 = 0.25,
-/// Bounds on the projection's scalar, in its own units (see `Orthographic.clampZoom`). `null`
+/// Bounds on the projection's scalar, in its own units (see `Camera.clampZoom`). `null`
 /// leaves the zoom unbounded, which a fitted projection reaching zero or negative would make wrong
 /// — set this for anything a player can scroll.
 zoom_range: ?[2]f32 = null,
@@ -48,7 +48,7 @@ pub const Pivot = struct {
 };
 
 /// Read this frame's input and move `camera` accordingly.
-pub fn update(self: PanZoom, camera: *Orthographic, input: core.Input, dt: f32) void {
+pub fn update(self: PanZoom, camera: *Camera, input: core.Input, dt: f32) void {
     var intent: Intent = .{ .scroll = input.scrollDelta().y };
     if (input.isKeyDown(self.left)) intent.pan.x -= 1;
     if (input.isKeyDown(self.right)) intent.pan.x += 1;
@@ -61,7 +61,7 @@ pub fn update(self: PanZoom, camera: *Orthographic, input: core.Input, dt: f32) 
 /// pivot's world point under its pixel at the zoom that resulted.
 ///
 /// Amends the camera's own transform, so whatever else moved the camera this frame is kept.
-pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void {
+pub fn apply(self: PanZoom, camera: *Camera, intent: Intent, dt: f32) void {
     if (intent.pan.x != 0 or intent.pan.y != 0) {
         var panned = camera.transform();
         panned.position.x += intent.pan.x * self.pan_speed * dt;
@@ -91,7 +91,7 @@ pub fn apply(self: PanZoom, camera: *Orthographic, intent: Intent, dt: f32) void
 
 /// Move `camera` so the world point that was under pixel `from` is under pixel `to` — dragging the view
 /// with the mouse, the world following the cursor. Pixels on a target of `target_size`.
-pub fn drag(camera: *Orthographic, from: math.Vec2f, to: math.Vec2f, target_size: math.Size2Du) void {
+pub fn drag(camera: *Camera, from: math.Vec2f, to: math.Vec2f, target_size: math.Size2Du) void {
     const grabbed = camera.pixelToWorld(from, target_size);
     const now = camera.pixelToWorld(to, target_size);
     var moved = camera.transform();
@@ -103,7 +103,7 @@ pub fn drag(camera: *Orthographic, from: math.Vec2f, to: math.Vec2f, target_size
 const std = @import("std");
 
 test "panning moves the camera by speed times time, in the pressed direction" {
-    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100 } });
+    var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
     const controller: PanZoom = .{ .pan_speed = 4 };
     controller.apply(&camera, .{ .pan = .{ .x = 1, .y = -1 } }, 0.5);
     try std.testing.expectApproxEqAbs(@as(f32, 2), camera.transform().position.x, 1e-6);
@@ -111,10 +111,10 @@ test "panning moves the camera by speed times time, in the pressed direction" {
 }
 
 test "panning amends the camera's transform rather than replacing it" {
-    var camera = Orthographic.init(.{
+    var camera: Camera = .{ .orthographic = .init(.{
         .projection = .{ .fixed_scale = 100 },
         .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 }, .rotation = 0.5, .scale = .{ .x = 2, .y = 2 } },
-    });
+    }) };
     const controller: PanZoom = .{ .pan_speed = 1 };
     controller.apply(&camera, .{ .pan = .{ .x = 1, .y = 0 } }, 1);
     try std.testing.expectApproxEqAbs(@as(f32, 4), camera.transform().position.x, 1e-6);
@@ -123,7 +123,7 @@ test "panning amends the camera's transform rather than replacing it" {
 }
 
 test "scrolling up zooms in and the range holds it" {
-    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100 } });
+    var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
     const controller: PanZoom = .{ .zoom_speed = 0.5, .zoom_range = .{ 50, 120 } };
 
     controller.apply(&camera, .{ .scroll = 1 }, 0);
@@ -138,14 +138,14 @@ test "scrolling up zooms in and the range holds it" {
 test "a burst of scroll never drives the zoom to zero or below" {
     // Eight notches out in one frame, with no range to catch it. The linear factor 1 - 8 * 0.25
     // would be -1; the power is 1.25^-8.
-    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100 } });
+    var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
     (PanZoom{}).apply(&camera, .{ .scroll = -8 }, 0);
     try std.testing.expect(camera.zoomScalar() > 0);
     try std.testing.expectApproxEqAbs(100 * std.math.pow(f32, 1.25, -8), camera.zoomScalar(), 1e-3);
 }
 
 test "zooming about a pivot keeps the world point under it in place" {
-    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 100 } });
+    var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
     const size = math.Size2Du{ .width = 800, .height = 600 };
     const pivot = PanZoom.Pivot{ .pixel = .{ .x = 700, .y = 100 }, .target_size = size };
     const before = camera.pixelToWorld(pivot.pixel, size);
@@ -159,7 +159,7 @@ test "zooming about a pivot keeps the world point under it in place" {
 }
 
 test "dragging carries the world point under the cursor along with it" {
-    var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 50 }, .transform = .{ .position = .{ .x = 2, .y = 1, .z = 0 }, .rotation = 0.3, .scale = .{ .x = 1, .y = 1 } } });
+    var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 50 }, .transform = .{ .position = .{ .x = 2, .y = 1, .z = 0 }, .rotation = 0.3, .scale = .{ .x = 1, .y = 1 } } }) };
     const size = math.Size2Du{ .width = 640, .height = 480 };
     const from = math.Vec2f{ .x = 100, .y = 400 };
     const to = math.Vec2f{ .x = 350, .y = 120 };
@@ -171,7 +171,7 @@ test "dragging carries the world point under the cursor along with it" {
 }
 
 test "no intent leaves the camera untouched" {
-    var camera = Orthographic.init(.{ .projection = .{ .fit_height = 2 } });
+    var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fit_height = 2 } }) };
     const before = camera.transform();
     (PanZoom{}).apply(&camera, .{}, 1);
     try std.testing.expectEqual(before, camera.transform());

@@ -5,7 +5,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 
 const math = engine.math;
-const Orthographic = engine.camera.Orthographic;
+const Camera = engine.camera.Camera;
 
 /// How far a frame may zoom: only out, so a small selection keeps the context around it, or either way,
 /// so a scene opens filling the view.
@@ -16,7 +16,7 @@ const margin: f32 = 1.25;
 
 /// Centre `camera` on `bounds` and zoom until they fit a view of `size` with a margin, within `range`.
 /// Empty bounds — nothing drawn — leave the camera as it is.
-pub fn frame(camera: *Orthographic, size: math.Size2Du, bounds: math.AABB2f, zoom: Zoom, range: ?[2]f32) void {
+pub fn frame(camera: *Camera, size: math.Size2Du, bounds: math.AABB2f, zoom: Zoom, range: ?[2]f32) void {
     if (bounds.isEmpty() or size.width == 0 or size.height == 0) return;
     var transform = camera.transform();
     transform.position.x = (bounds.min.x + bounds.max.x) / 2;
@@ -31,8 +31,8 @@ pub fn frame(camera: *Orthographic, size: math.Size2Du, bounds: math.AABB2f, zoo
 
 const test_size = math.Size2Du{ .width = 800, .height = 400 };
 
-fn testCamera() Orthographic {
-    return .init(.{ .projection = .{ .fixed_scale = 64 } });
+fn testCamera() Camera {
+    return .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 64 } }) };
 }
 
 fn box(min_x: f32, min_y: f32, max_x: f32, max_y: f32) math.AABB2f {

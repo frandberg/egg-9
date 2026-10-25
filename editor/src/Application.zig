@@ -133,7 +133,7 @@ document: Document,
 /// edits and its undo included.
 prefab_document: ?Document = null,
 /// The scene's camera while a prefab is edited over it, put back on leaving.
-scene_camera: ?engine.camera.Orthographic = null,
+scene_camera: ?engine.camera.Camera = null,
 /// A prefab to open over the scene, or leaving the one open: asked for this frame and done at the top of
 /// the next (`applyPrefabChange`), so a frame's history is begun and committed on one document.
 prefab_change: ?PrefabChange = null,

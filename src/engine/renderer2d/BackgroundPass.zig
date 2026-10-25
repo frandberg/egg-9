@@ -10,7 +10,7 @@ const core = @import("core");
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
-const OrthographicCamera = @import("../camera/cameras.zig").Orthographic;
+const NdcToWorld = @import("../camera/NdcToWorld.zig");
 const SceneImages = @import("SceneImages.zig");
 const fullscreen = @import("fullscreen.zig");
 
@@ -141,8 +141,9 @@ pub fn draw(self: *BackgroundPass, layer: Layer) !void {
 }
 
 /// Clears `scene`'s colour and draws `kept` — the layers the renderer keeps — then this frame's, back
-/// first.
-pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, scene: SceneImages, kept: []const Layer) !void {
+/// first, each pixel mapped to the world by `view`: a camera's, on the scene's size
+/// (`Camera.ndcToWorld`).
+pub fn render(self: *BackgroundPass, frame: Frame, view: NdcToWorld, scene: SceneImages, kept: []const Layer) !void {
     // Every path: a layer surviving into the next frame would draw twice, then keep accumulating.
     defer self.discard();
 
@@ -166,7 +167,6 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
     const nearest_index = try self.gpu.samplerIndex(self.nearest_sampler);
 
     // The camera's NDC → world map, taken once a frame: the shader applies it per pixel.
-    const view = camera.ndcToWorld(scene.size);
     for ([_][]const Layer{ kept, self.layers.items }) |layers| for (layers) |layer| {
         const constants = PushConstants{
             .ndc_x = .{ view.x.x, view.x.y },

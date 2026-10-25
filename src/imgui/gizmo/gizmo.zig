@@ -1,5 +1,5 @@
 //! Transform gizmos — move, turn and scale handles drawn over a view — from ImGuizmo, through the C
-//! shim beside this file (`shim.cpp`). Only what an orthographic 2D view uses is exposed.
+//! shim beside this file (`shim.cpp`). Only what a 2D view uses is exposed.
 //!
 //! Call `beginFrame` once per ImGui frame, after `ig.newFrame`; then, per view, `setDrawList`,
 //! `setRect` and `manipulate` with `matrices(camera, size)`. For an entity, hand `manipulate` the
@@ -49,8 +49,6 @@ extern fn egg9_gizmo_manipulate(view: *const [16]f32, projection: *const [16]f32
 /// Start ImGuizmo's frame. After `ig.newFrame`, before any `manipulate`.
 pub fn beginFrame() void {
     egg9_gizmo_begin_frame();
-    // Every view this engine draws is orthographic; set once per frame rather than remembered.
-    egg9_gizmo_set_orthographic(true);
 }
 
 /// Draw into this list — the viewport window's, so the handles are clipped to it.
@@ -81,6 +79,8 @@ pub fn isOver() bool {
 /// Draw the handles for `matrix` and apply a drag to it. True while it changed this frame. `snap` is
 /// per operation: units for a move, degrees for a turn, a factor for a scale.
 pub fn manipulate(view: *const Matrices, operation: Operation, mode: Mode, matrix: *[16]f32, snap: ?*const [3]f32) bool {
+    // ImGuizmo's own state, set from the view at each call rather than remembered.
+    egg9_gizmo_set_orthographic(view.orthographic);
     return egg9_gizmo_manipulate(&view.view, &view.projection, @bitCast(operation), @backingInt(mode), matrix, null, snap);
 }
 
@@ -146,28 +146,36 @@ fn axisLength(matrix: Matrix, axis: usize) f32 {
 pub const Matrices = struct {
     view: [16]f32,
     projection: [16]f32,
+    /// Whether the projection is orthographic, which ImGuizmo is told: it sizes and hides handles
+    /// differently for one.
+    orthographic: bool,
 };
 
-/// `camera`'s matrices for a target of `target_size`, in the conventions ImGuizmo assumes. Two
-/// differences from what the engine's shaders take:
+/// `camera`'s matrices for a target of `target_size`, in the conventions ImGuizmo assumes, and
+/// whether its kind is orthographic. The differences from what the engine's shaders take:
 ///
 /// - **The projection's Y flip is undone.** The engine's projection negates Y because Vulkan's NDC has
 ///   +y down; ImGuizmo maps NDC to the screen itself, flipping Y as OpenGL's convention needs, so it
 ///   wants +y up.
-/// - **The eye is one unit behind the camera's plane.** The camera sits at its own z, level with
+/// - **An orthographic camera's eye is one unit behind its plane.** The camera sits at its own z, level with
 ///   entities at that depth, and ImGuizmo divides by the vector from the eye to the entity: an entity
 ///   exactly under the camera's centre at its z made that vector zero and the handles NaN. The view
 ///   moves the eye back and the projection takes the unit away again, so the product — where
 ///   everything lands — is unchanged.
-pub fn matrices(camera: engine.camera.Orthographic, target_size: math.Size2Du) Matrices {
+pub fn matrices(camera: engine.camera.Camera, target_size: math.Size2Du) Matrices {
     var view = camera.viewMatrix();
-    view[3][2] += 1;
     var projection = camera.projectionMatrix(target_size);
-    // Projection · translate(0, 0, -1): only the translation column changes, by minus the z column.
-    inline for (0..4) |row| projection[3][row] -= projection[2][row];
+    switch (camera) {
+        .orthographic => {
+            view[3][2] += 1;
+            // Projection · translate(0, 0, -1): only the translation column changes, by minus the z
+            // column.
+            inline for (0..4) |row| projection[3][row] -= projection[2][row];
+        },
+    }
     // Negate the second row: diag(1, -1, 1, 1) · projection.
     inline for (0..4) |column| projection[column][1] = -projection[column][1];
-    return .{ .view = flatten(view), .projection = flatten(projection) };
+    return .{ .view = flatten(view), .projection = flatten(projection), .orthographic = camera == .orthographic };
 }
 
 fn flatten(matrix: math.Mat4f) [16]f32 {
@@ -214,7 +222,7 @@ fn imguizmoScreen(view: Matrices, world: math.Vec3f, rect_size: math.Vec2f) math
 }
 
 test "ImGuizmo sees each world point where the engine draws it, under a turned and zoomed camera" {
-    var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 40 } });
+    var camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 40 } }) };
     camera.setTransform(.{ .position = .{ .x = 3, .y = -1, .z = 0 }, .rotation = 0.4, .scale = .{ .x = 1.5, .y = 1.5 } });
     const size = math.Size2Du{ .width = 800, .height = 600 };
     const view = matrices(camera, size);
@@ -227,7 +235,7 @@ test "ImGuizmo sees each world point where the engine draws it, under a turned a
 }
 
 test "the eye sits behind every depth the camera shows" {
-    const camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 40 } });
+    const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 40 } }) };
     const view = matrices(camera, .{ .width = 100, .height = 100 });
     // The view's z translation is where the world's z = 0 plane sits in front of the eye.
     try std.testing.expect(view.view[14] >= 1);

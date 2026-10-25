@@ -141,7 +141,7 @@ pub const Drawn = struct {
 /// The output a scene is shown on, and the camera it is seen through.
 pub const Shown = struct {
     view: screen.View,
-    camera: engine.camera.Orthographic,
+    camera: engine.camera.Camera,
 
     /// The output's pixels — from its bottom-left corner, y up — as the camera shows them in the
     /// world: a pixel placement composed with this is where it shows.
@@ -739,7 +739,7 @@ test "a screen entity shows at the output's corner whatever the camera, is picke
     var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     // An 800 by 600 output at two pixels a point, seen at 100 pixels a unit, centred on the origin.
-    const camera: engine.camera.Orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } });
+    const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .shown = .{ .view = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 }, .camera = camera } };
 
     // 100 pixels in and 100 down from the top: 300 left of the centre and 200 above it, 3 and 2 units.

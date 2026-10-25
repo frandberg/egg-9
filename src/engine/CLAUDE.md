@@ -36,7 +36,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 ## Layout
 
 - **`camera/` sits outside `renderer2d/`.** A camera is a *view*, consumed by whatever draws
-  (`Renderer2D.render(frame, camera, output)`) — not a thing that records draw work. It has no
+  (`Renderer2D.render(frame, group, camera, output, content_scale)`) — not a thing that records draw work. It has no
   shaders and no GPU resources, and a second renderer would take the same camera.
 - **`renderer2d/` is the 2D renderer: one public type, its private parts, and the components it
   consumes.** The passes, the scene images and the shaders exist to make one kind of frame, and every
@@ -87,16 +87,27 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **`Camera` is a tagged union of the kinds and nothing else** (`camera/Camera.zig`): one kind so
   far, `orthographic`; a perspective camera is the next. What every kind has — where it is — is
   duplicated in each kind rather than lifted onto the union, so a kind is whole on its own and its
-  API is reached through its field (`world.camera.orthographic.zoomBy`); the union offers accessors
-  to what all of them have (`transform`, `setTransform`), switching over its tag. Not a base struct
+  own settings are reached through its field (`camera.orthographic.projection`). Not a base struct
   of common fields beside a kind: the common part would be spelled twice, on the union and on the
   kind, and drift.
-  - **Every switch over it has one arm**, which is the point: the kind that comes next breaks the
-    build at each place that has to decide what it means — the renderer's passes, which are the
-    orthographic path (`Renderer2D.render` switches and hands them the `Orthographic`), and an editor
-    drawing a camera's frame.
-  - **The controllers are the kind's**: `Follow` and `PanZoom` move an `Orthographic`, since zoom
-    and a visible rectangle are what an orthographic camera has.
+- **Whatever consumes a camera takes a `Camera` and asks it what any kind can answer** — its matrices,
+  what it shows at its own depth (`visibleExtent`, `worldBounds`), the map from a target's NDC or
+  pixels to the world and back, and a zoom in its kind's own units (`zoomBy`, `clampZoom`). The union
+  forwards each to the kind (`inline else`), so a kind lacking one is a compile error at the union,
+  and nothing outside it switches on the kind: a renderer draws through any camera it is handed, a
+  controller moves any camera. Not a consumer that names its kind — a renderer that is "the
+  orthographic path" — which would make every consumer decide again, for each new kind, what that
+  kind means to it.
+  - **What a camera shows is described at its own depth** — its transform's z — since a kind with
+    depth shows more of the world farther away; an orthographic camera shows the same at every depth.
+  - **The renderer asks two things, once a frame**: the view-projection matrix, which the sprite and
+    light passes draw and cull by (`renderer2d/culling.zig`, below), and the NDC map a background's
+    pixels take back into the world (`NdcToWorld`). The screen layer's camera is its own, an
+    orthographic one in output pixels: that space is defined in pixels, whatever the world's camera.
+  - **The one switch left is ImGuizmo's**: whether a projection is orthographic is something ImGuizmo
+    is told (`imgui_integration.gizmo.matrices`), so the gizmo asks the kind.
+  - **The controllers move any camera**: `Follow` and `PanZoom` take a `*Camera` and use only its
+    methods.
   - **The component's kind is its projection** (`SceneCamera.projection`, a union of each kind's
     projection — `{ "orthographic": { "fixed_scale": 48 } }` in a scene file): what one kind of
     camera differs from another in. `placeAt` makes the `Camera` of that kind, as `Light.kind`
@@ -107,8 +118,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 ## camera/Orthographic.zig
 
 - **The camera's inverse map is written once: `ndcToWorld(target_size)`**, an affine
-  (`origin + ndc.x·x + ndc.y·y`) that `pixelToWorld` applies to a pixel's NDC and the background pass
-  pushes to its shader. It is the camera's, not the background pass's: a function lives with the
+  (`camera.NdcToWorld`: `origin + ndc.x·x + ndc.y·y`, every kind's answer) that `pixelToWorld` applies
+  to a pixel's NDC and the background pass pushes to its shader. It is the camera's, not the
+  background pass's: a function lives with the
   concern it answers (root `CLAUDE.md`, Structure), and a second copy of the inverse in a pass is a
   copy that drifts. `"the NDC map inverts the projection the shader draws with, turned and
   stretched"` sends NDC points through it and back through `viewProjectionMatrix`, a path it shares
@@ -358,7 +370,14 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **Growing destroys the old buffer, which waits for the device** — affordable because a scene
     grows its peak once. Which destroys wait and why is `src/core/CLAUDE.md`'s (destroying resources)
     and `src/vulkan/CLAUDE.md`'s.
-- **View culling lives in `render`, is unconditional, and is narrow-phase.** It runs in the same walk
+- **View culling lives in `render`, is unconditional, and is narrow-phase, in clip space**
+  (`culling.zig`, shared with the light pass): a quad is dropped only when it is wholly outside one
+  side of the clip volume — left, right, top, bottom, near or far — through the view-projection
+  matrix alone, so it is right for any kind of camera, a perspective one whose view widens with
+  distance included. Per side, the quad's centre and half its two axes taken toward the inside — a
+  plane test on the parallelogram, exact, and no corners transformed. A rectangle in the world, the
+  camera's visible box, is not the test: under perspective it drops what is farther away and still in
+  view. It runs in the same walk
   that builds `order`, before the sort, so what is offscreen costs nothing to order either — and
   before the capacity check, so offscreen quads never force a grow.
   - **Not in `draw`**, which has no camera. Hoisting the camera to a field set before the draw loop
@@ -366,11 +385,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **No knob.** There is no reason to want offscreen geometry drawn, unlike the sort-order question
     where a future opaque pass genuinely wants the opposite. A pipeline that displaced vertices would
     break the bound — the knob would belong to that pipeline, not to culling.
-  - The bound is the quad's transform's own (`math.Transform2D.bounds`) and ignores `source`, which
-    moves texture coordinates, never geometry. It is the **exact** box around the turned quad, and
-    never smaller, which is the only safe direction — keeping an offscreen quad costs one 80-byte
-    write, dropping a visible one leaves a hole. `Orthographic.worldBounds` makes the same trade
-    (the camera's section).
+  - The shape tested is the quad's own placement (its `Affine`: centre and axes) and ignores
+    `source`, which moves texture coordinates, never geometry. It keeps a quad past a corner of the
+    view that no one side separates from it, and never drops one on screen, which is the only safe
+    direction — keeping an offscreen quad costs one 80-byte write, dropping a visible one leaves a
+    hole. `"through a perspective matrix, the view widens with distance…"` (`culling.zig`) and
+    `"through a turned camera, what is on screen is kept and what is off it dropped"` cover it.
   - **This does not save walking your entities** — by the time a quad is here its entity has been
     touched and its `QuadData` copied. Skipping entities wholesale is broad-phase, needs a spatial
     structure, and belongs to whoever owns them: the renderer has no idea how the world is laid out.
@@ -384,7 +404,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   which the sprite pass does not use, since clamping is what keeps sprite edges clean. So each layer
   is the full-screen triangle (`fullscreen.vert`, shared with the post pass and bloom), and
   `background.frag` maps the pixel back to the world and into the layer's tiles.
-  - **NDC → world is an affine taken from the camera once per frame** (`Orthographic.ndcToWorld`),
+  - **NDC → world is an affine taken from the camera once per frame** (`Camera.ndcToWorld`),
     not an inverse matrix, so zoom and rotation are right for free and the shader does two
     multiply-adds. The camera's, not this pass's (the camera's section).
   - **`parallax` per axis; 1 is fixed in the world, 0 fixed on screen.** Zoom applies to every layer
@@ -1538,7 +1558,7 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
 - **`render` is the world's group through its camera, onto a canvas**, whose size and content scale
   the screen layer is placed by. The app's own one-frame draws — a debug view (`drawDebug`) — go
   into the renderer first, and are drawn over the world's at an equal depth.
-- **Not policy**: how the camera moves (`camera.Follow` on `world.camera.orthographic`, within `world.bounds`),
+- **Not policy**: how the camera moves (`camera.Follow` on `&world.camera`, within `world.bounds`),
   what a contact means, what input does — the app's.
 - **Tested on a real headless device** (`tests/world/world.zig`, `zig build test-gpu`), since a world
   draws through a renderer: the settings taken, parents as ids — one later in uuid order — bodies

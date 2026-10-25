@@ -13,8 +13,7 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
-const camera = @import("../camera/cameras.zig");
-const OrthographicCamera = camera.Orthographic;
+const culling = @import("culling.zig");
 const RecordBuffer = @import("record_buffer.zig").RecordBuffer;
 const PipelineCache = @import("pipeline_cache.zig").PipelineCache;
 
@@ -250,17 +249,6 @@ pub const Affine = struct {
         };
     }
 
-    /// The box the unit square covers once placed — what culling tests. For an affine made from a
-    /// `Transform2D`, exactly that transform's `bounds`.
-    pub fn bounds(self: Affine) math.AABB2f {
-        const half_x = (@abs(self.axes[0]) + @abs(self.axes[2])) * 0.5;
-        const half_y = (@abs(self.axes[1]) + @abs(self.axes[3])) * 0.5;
-        return .{
-            .min = .{ .x = self.origin[0] - half_x, .y = self.origin[1] - half_y },
-            .max = .{ .x = self.origin[0] + half_x, .y = self.origin[1] + half_y },
-        };
-    }
-
     /// The depth: where the sort puts it.
     pub fn depth(self: Affine) f32 {
         return self.origin[2];
@@ -462,42 +450,44 @@ fn drawsBefore(keys: []const SortKey, lhs: u32, rhs: u32) bool {
     return !a.immediate and b.immediate;
 }
 
-/// Fills `order` with the draws that overlap `view_bounds`, farthest first, then by `sort_order`.
+/// Fills `order` with the draws that may be seen through `view_projection` (`culling.isVisible`),
+/// farthest first, then by `sort_order`.
 /// Culled before the sort, so offscreen quads cost nothing to order.
 // `std.mem.sort` is stable, and that is load-bearing: equal keys are the common 2D case, and an
 // unstable sort lets tied quads swap between frames — flicker. Never `sortUnstable`.
 fn computeDrawOrder(
     quad_data: []const QuadData,
     keys: []const SortKey,
-    view_bounds: math.AABB2f,
+    view_projection: math.Mat4f,
     order: *std.ArrayList(u32),
     allocator: std.mem.Allocator,
 ) !void {
     order.clearRetainingCapacity();
     for (quad_data, 0..) |quad, index| {
-        if (!view_bounds.overlaps(quad.affine.bounds())) continue;
+        const affine = quad.affine;
+        const centre: math.Vec3f = .{ .x = affine.origin[0], .y = affine.origin[1], .z = affine.origin[2] };
+        if (!culling.isVisible(view_projection, centre, .{ .x = affine.axes[0], .y = affine.axes[1] }, .{ .x = affine.axes[2], .y = affine.axes[3] })) continue;
         try order.append(allocator, @intCast(index));
     }
     std.mem.sort(u32, order.items, keys, drawsBefore);
 }
 
-/// Draw this frame's quads into `target`, through `ortho_camera`, and forget them.
-pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera, target: Target) !void {
+/// Draw this frame's quads into `target` through `view_projection` — a camera's, world to clip space
+/// on the target (`Camera.viewProjectionMatrix`) — and forget them.
+pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, target: Target) !void {
     // Every path, the early returns and errors included: a draw surviving into the next frame is
     // drawn again and accumulates — a slow leak, and a scene that never clears.
     defer self.discard();
 
     // Hoisted: `items` recomputes a column's slice on every call.
-    const target_size = target.size;
     const quad_data = self.draws.items(.quad_data);
 
     // Farthest first, so a transparent quad composites against whatever is behind it, and only what
     // the camera sees.
-    const view_bounds = ortho_camera.worldBounds(target_size);
     try computeDrawOrder(
         quad_data,
         self.draws.items(.sort_key),
-        view_bounds,
+        view_projection,
         &self.order,
         self.allocator,
     );
@@ -553,7 +543,7 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
 
     // The address of *this frame's* slot, resolved by the recorder as the write above was.
     const push_constants = PushConstants{
-        .view_projection = @bitCast(ortho_camera.viewProjectionMatrix(target_size)),
+        .view_projection = @bitCast(view_projection),
         .quads = try cmd_buffer.gpuAddress(self.quads.handle),
         .linear_sampler = try self.gpu.samplerIndex(self.linear_sampler),
         .nearest_sampler = try self.gpu.samplerIndex(self.nearest_sampler),
@@ -683,10 +673,10 @@ fn testRendererDeinit(renderer: *SpritePass) void {
 }
 
 /// Wide enough that nothing in a test is culled unless the test means it to be.
-const everything_visible = math.AABB2f{
-    .min = .{ .x = -1000.0, .y = -1000.0 },
-    .max = .{ .x = 1000.0, .y = 1000.0 },
-};
+/// A view of 2000 x 2000 world units about the origin, depth `z` itself: everything the tests draw.
+const everything_visible: math.Mat4f = .{ .{ 0.001, 0, 0, 0 }, .{ 0, 0.001, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 0, 0, 1 } };
+/// A view of 2 x 2 world units about the origin, depth `z` itself.
+const unit_view: math.Mat4f = .{ .{ 1, 0, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 0, 0, 1 } };
 
 fn testQuad(depth: f32) Quad {
     return testQuadAt(0.0, 0.0, depth);
@@ -726,11 +716,11 @@ fn testFrame() Frame {
     return .{ .ctx = &test_frame_ctx, .vtab = &test_frame_vtab };
 }
 
-fn testDrawOrder(renderer: *SpritePass, view_bounds: math.AABB2f) !void {
+fn testDrawOrder(renderer: *SpritePass, view_projection: math.Mat4f) !void {
     try computeDrawOrder(
         renderer.draws.items(.quad_data),
         renderer.draws.items(.sort_key),
-        view_bounds,
+        view_projection,
         &renderer.order,
         renderer.allocator,
     );
@@ -811,10 +801,17 @@ test "at one depth and order, what the renderer keeps draws before what is drawn
     try std.testing.expectEqualSlices(u32, &.{ 2, 1, 0 }, renderer.order.items);
 }
 
-test "an affine from a transform is its matrix, its bounds the transform's, and composing places a local quad" {
+test "an affine from a transform places the unit square as the transform does, and composing places a local quad" {
     const transform: math.Transform2D = .{ .position = .{ .x = 3, .y = -1, .z = 0.25 }, .rotation = 0.75, .scale = .{ .x = -2, .y = 0.5 } };
     const affine: Affine = .fromTransform(transform);
-    try std.testing.expectEqual(transform.bounds(), affine.bounds());
+    // The unit square's corners, through its axes from its origin — as culling and `batch.vert` read
+    // them — where the transform puts them.
+    const signs = [4][2]f32{ .{ -0.5, -0.5 }, .{ 0.5, -0.5 }, .{ 0.5, 0.5 }, .{ -0.5, 0.5 } };
+    for (transform.corners(), signs) |expected, sign| {
+        try std.testing.expectApproxEqAbs(expected.x, affine.origin[0] + sign[0] * affine.axes[0] + sign[1] * affine.axes[2], 1e-5);
+        try std.testing.expectApproxEqAbs(expected.y, affine.origin[1] + sign[0] * affine.axes[1] + sign[1] * affine.axes[3], 1e-5);
+    }
+    try std.testing.expectEqual(@as(f32, 0.25), affine.depth());
     // A quad a unit along its parent's x axis, half its size: placed by the parent, where the parent
     // puts that point, and scaled with it.
     const local: Affine = .fromTransform(.{ .position = .{ .x = 1, .y = 0, .z = 0.5 }, .scale = .{ .x = 0.5, .y = 0.5 } });
@@ -832,20 +829,16 @@ test "quads outside the view are culled" {
 
     // A 2x2 view centred on the origin, against unit quads — so a quad is visible iff its centre is
     // within 1.5 of the origin on both axes.
-    const view_bounds = math.AABB2f{
-        .min = .{ .x = -1.0, .y = -1.0 },
-        .max = .{ .x = 1.0, .y = 1.0 },
-    };
 
     try renderer.draw(testQuadAt(0.0, 0.0, 0.0)); // 0: centred
     try renderer.draw(testQuadAt(5.0, 0.0, 0.0)); // 1: far off to the right
     try renderer.draw(testQuadAt(1.4, 0.0, 0.0)); // 2: straddling the right edge
     try renderer.draw(testQuadAt(0.0, -9.0, 0.0)); // 3: far below
 
-    try testDrawOrder(&renderer, view_bounds);
+    try testDrawOrder(&renderer, unit_view);
 
     // The straddling quad is kept: culling may never drop something partly on screen, so the test
-    // is against the quad's *bounds*, not its centre.
+    // is against the quad's corners, not its centre.
     try std.testing.expectEqualSlices(u32, &.{ 0, 2 }, renderer.order.items);
 }
 
@@ -853,19 +846,37 @@ test "culling leaves the surviving quads in depth order" {
     var renderer = testRenderer(std.testing.allocator);
     defer testRendererDeinit(&renderer);
 
-    const view_bounds = math.AABB2f{
-        .min = .{ .x = -1.0, .y = -1.0 },
-        .max = .{ .x = 1.0, .y = 1.0 },
-    };
-
     try renderer.draw(testQuadAt(0.0, 0.0, 0.1)); // 0: visible, near
     try renderer.draw(testQuadAt(8.0, 0.0, 0.9)); // 1: culled
     try renderer.draw(testQuadAt(0.5, 0.0, 0.7)); // 2: visible, far
 
-    try testDrawOrder(&renderer, view_bounds);
+    try testDrawOrder(&renderer, unit_view);
 
     // Culling runs before the sort, so it removes elements from the order rather than reordering it.
     try std.testing.expectEqualSlices(u32, &.{ 2, 0 }, renderer.order.items);
+}
+
+test "through a turned camera, what is on screen is kept and what is off it dropped" {
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
+
+    // A camera turned an eighth of a turn, 10 world units square on a square target: the view is a
+    // diamond, its corners 7.07 out along the axes, its edges 5 out along the diagonals.
+    const Orthographic = @import("../camera/Orthographic.zig");
+    const view = Orthographic.init(.{
+        .projection = .{ .fit_height = 10 },
+        .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi / 4.0, .scale = .{ .x = 1, .y = 1 } },
+    });
+    const size: math.Size2Du = .{ .width = 100, .height = 100 };
+
+    try renderer.draw(testQuadAt(6.5, 0.0, 0.5)); // 0: inside the diamond's right corner
+    try renderer.draw(testQuadAt(4.5, 4.5, 0.5)); // 1: past the diamond's upper-right edge, inside its box
+    try renderer.draw(testQuadAt(3.8, 3.8, 0.5)); // 2: straddling that edge
+
+    try testDrawOrder(&renderer, view.viewProjectionMatrix(size));
+
+    // The quad in the box around the view but off screen is dropped: culling tests the view itself.
+    try std.testing.expectEqualSlices(u32, &.{ 0, 2 }, renderer.order.items);
 }
 
 test "draws do not survive a frame that failed" {
@@ -878,10 +889,9 @@ test "draws do not survive a frame that failed" {
 
     // Through `render` itself, on its error path: catches a discard that is not a `defer`, which
     // would let a failed frame's draws be drawn again by the next.
-    const camera_for_test = OrthographicCamera.init(.{ .projection = .{ .fixed_scale = 1.0 } });
     try std.testing.expectError(
         error.NoActiveFrame,
-        renderer.render(testFrame(), camera_for_test, test_target),
+        renderer.render(testFrame(), unit_view, test_target),
     );
 
     try std.testing.expectEqual(@as(usize, 0), renderer.draws.len);

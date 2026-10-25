@@ -88,7 +88,7 @@ test "each quad is filtered as it asks, nearest and linear in one frame" {
     try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = halves, .filter = .linear });
 
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-    try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
         .{ .column = 7, .row = 3, .rgba = Fixtures.black, .what = "nearest quad, before the texel boundary" },
         .{ .column = 8, .row = 3, .rgba = Fixtures.white, .what = "nearest quad, after the texel boundary" },
@@ -120,7 +120,7 @@ test "each background layer is filtered as it asks" {
     try renderer.drawBackground(.{ .texture = halves, .tile_size = tile, .offset = .{ .x = 0, .y = -8 }, .repeat_y = false, .filter = .linear });
 
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-    try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
         .{ .column = 23, .row = 3, .rgba = Fixtures.black, .what = "nearest layer, before the texel boundary" },
         .{ .column = 24, .row = 3, .rgba = Fixtures.white, .what = "nearest layer, after the texel boundary" },
@@ -155,7 +155,7 @@ test "a quad drawn at half size samples its first mip level, and one without lev
     try renderer.draw(.{ .transform = quad(8, 0, 0.5, 8), .texture = flat, .filter = .nearest });
 
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-    try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
         .{ .column = 6, .row = 6, .rgba = Fixtures.marker, .what = "mipped quad, level 1" },
         .{ .column = 9, .row = 9, .rgba = Fixtures.marker, .what = "mipped quad, level 1, elsewhere" },
@@ -183,7 +183,7 @@ test "a background layer drawn at half size samples its first mip level" {
     try renderer.drawBackground(.{ .texture = mipped, .tile_size = .{ .x = 8, .y = 8 }, .filter = .nearest });
 
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-    try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
         .{ .column = 3, .row = 3, .rgba = Fixtures.marker, .what = "mipped layer, level 1" },
         .{ .column = 28, .row = 12, .rgba = Fixtures.marker, .what = "mipped layer, level 1, elsewhere" },
@@ -227,7 +227,7 @@ test "a quad with no texture is its tint, exactly" {
     try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = magenta });
 
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-    try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
         .{ .column = 4, .row = 8, .rgba = .{ 152, 109, 92, 255 }, .what = "solid quad, its tint" },
         .{ .column = 20, .row = 8, .rgba = Fixtures.magenta, .what = "textured quad beside it" },
@@ -274,7 +274,7 @@ test "a distance-field quad is its tint inside the edge, nothing outside it, and
     try renderer.draw(.{ .transform = quad(-8, 0, 0.5, side), .texture = field, .tint = tint, .coverage = .{ .distance_field = .{ .range = 255.0 / 32.0 } } });
 
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-    try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
         .{ .column = 7, .row = 7, .rgba = .{ 152, 109, 92, 255 }, .what = "inside the edge, the tint" },
         .{ .column = 0, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "outside the edge, the clear" },
@@ -326,7 +326,7 @@ test "a distance-field quad drawn smaller than its texels covers each pixel by h
     try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = field, .tint = .white, .coverage = .{ .distance_field = .{ .range = 255.0 / 32.0 } } });
 
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-    try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
         .{ .column = 7, .row = 7, .rgba = .{ 228, 228, 228, 255 }, .what = "three quarters inside, three quarters covered" },
         .{ .column = 6, .row = 7, .rgba = .{ 89, 89, 89, 255 }, .what = "wholly outside, the clear" },
@@ -361,7 +361,7 @@ test "an ellipse quad covers the ellipse inscribed in it, its edge over a pixel,
     try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = tint, .coverage = .{ .ellipse = .{} } });
     try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = null, .tint = tint, .coverage = .{ .ellipse = .{ .hole = 0.5 } } });
 
-    const camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
+    const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) };
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
     try renderSmall(backend, &renderer, group, camera, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
@@ -418,7 +418,7 @@ test "an outlined rectangle is a band inside its edge, each pixel of it drawn on
     });
 
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-    try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
     const band = [4]u8{ 126, 100, 91, 255 };
     const clear = [4]u8{ 89, 89, 89, 255 };
     try expectProbeSet(&pixels, filter_size.width, &.{
@@ -448,7 +448,7 @@ test "a screen quad lands on the output's pixels whatever the camera does, encod
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
-    var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 3.0 } });
+    var camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 3.0 } }) };
     camera.setTransform(.{ .position = .{ .x = 500, .y = -300, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
     const tint = engine.math.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
 
@@ -477,7 +477,7 @@ test "a frame that fails draws nothing it recorded in the next" {
     // frame's draw surviving into the next.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
-    const camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
+    const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) };
     var renderer = try engine.renderer2d.Renderer2D.init(std.testing.allocator, gpu, .{});
     defer renderer.deinit();
     const group = try renderer.createGroup();
@@ -488,7 +488,7 @@ test "a frame that fails draws nothing it recorded in the next" {
     {
         const frame = try backend.beginRendering();
         errdefer vulkan.testing.abandonFrame(backend);
-        try std.testing.expectError(error.UnsupportedRenderTargetFormat, renderer.render(frame, group, .{ .orthographic = camera }, .{ .offscreen = depth_output }, 1));
+        try std.testing.expectError(error.UnsupportedRenderTargetFormat, renderer.render(frame, group, camera, .{ .offscreen = depth_output }, 1));
     }
     try backend.endRendering();
     try backend.submit();
@@ -523,7 +523,7 @@ test "the environment's exposure and tonemap shape what reaches the output, and 
         renderer.setEnvironment(group, case.environment);
         try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = .white });
         var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-        try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+        try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
         expectProbeSet(&pixels, filter_size.width, &.{
             .{ .column = 4, .row = 8, .rgba = .{ case.quad, case.quad, case.quad, 255 }, .what = "the white quad" },
             .{ .column = 24, .row = 8, .rgba = .{ case.clear, case.clear, case.clear, 255 }, .what = "the clear" },
@@ -555,7 +555,7 @@ test "a lit scene is its colour times the ambient plus what each light adds, and
         try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = grey });
         try renderer.drawLight(.{ .position = .{ .x = -8, .y = 0 }, .radius = 6, .falloff = 1 });
         var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-        try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+        try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
         if (lit) {
             try expectProbeSet(&pixels, filter_size.width, &.{
                 .{ .column = 7, .row = 7, .rgba = .{ 179, 179, 179, 255 }, .what = "at the light's centre" },
@@ -590,7 +590,7 @@ test "an unlit quad keeps its colour in the dark, and a lit quad in front of it 
     try renderer.draw(.{ .transform = quad(-4, 0, 0.5, 8), .texture = null, .tint = tint, .unlit = true });
     try renderer.draw(.{ .transform = quad(-2, 0, 0.2, 4), .texture = null, .tint = .white });
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-    try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+    try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
         .{ .column = 3, .row = 8, .rgba = .{ 0, 0, 0, 255 }, .what = "a lit quad in the dark" },
         .{ .column = 9, .row = 8, .rgba = .{ 152, 109, 92, 255 }, .what = "the unlit quad, its tint" },
@@ -677,7 +677,7 @@ test "a normal-mapped quad is lit by how squarely it faces each light, turned an
         if (case.flat_in_front) try renderer.draw(.{ .transform = quad(-14, 0, 0.2, 4), .texture = null, .tint = .white });
         try renderer.drawLight(.{ .position = .{ .x = case.light_x, .y = 0 }, .radius = 32, .falloff = 1, .height = 4 });
         var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-        try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+        try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
         expectProbeSet(&pixels, filter_size.width, case.probes) catch |err| {
             std.debug.print("{s}\n", .{case.what});
             return err;
@@ -703,7 +703,7 @@ test "bloom spills a bright quad's light into its neighbours, less the farther, 
         if (blooming) renderer.setEnvironment(group, .{ .bloom = .{ .threshold = 1, .intensity = 1 } });
         try renderer.draw(.{ .transform = quad(-12, 0, 0.5, 2), .texture = null, .tint = bright });
         var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
-        try renderSmall(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), &pixels);
+        try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
         const near = pixels[(7 * filter_size.width + 6) * 4];
         const far = pixels[(15 * filter_size.width + 31) * 4];
         const centre = pixels[(7 * filter_size.width + 3) * 4];
@@ -770,7 +770,7 @@ test "text is written in a baked font, each glyph where the layout puts it" {
     const hyphen_y = -12 + (hyphen.min.y + hyphen.max.y) / 2 * 40;
 
     var pixels: [text_size.width * text_size.height * 4]u8 = undefined;
-    try renderSized(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), text_size, .r8g8b8a8_srgb, &pixels);
+    try renderSized(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, text_size, .r8g8b8a8_srgb, &pixels);
     try expectProbeSet(&pixels, text_size.width, &.{
         .{ .column = @intFromFloat(hyphen_x + 64), .row = @intFromFloat(24 - hyphen_y), .rgba = Fixtures.white, .what = "inside the hyphen's bar" },
         .{ .column = 64 - 56 - 4, .row = 24 + 12 - 20, .rgba = .{ 89, 89, 89, 255 }, .what = "left of the text" },
@@ -829,7 +829,7 @@ test "a text's shadow is written under it, on the screen layer" {
     const row: u32 = @intFromFloat(64 - centre_y);
 
     var pixels: [shadow_size.width * shadow_size.height * 4]u8 = undefined;
-    try renderSized(backend, &renderer, group, engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } }), shadow_size, .r8g8b8a8_srgb, &pixels);
+    try renderSized(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, shadow_size, .r8g8b8a8_srgb, &pixels);
     try expectProbeSet(&pixels, shadow_size.width, &.{
         .{ .column = column, .row = row, .rgba = Fixtures.white, .what = "the text's bar, over its shadow" },
         .{ .column = column, .row = row + 6, .rgba = .{ 0, 0, 0, 255 }, .what = "the shadow, below the text" },
@@ -840,11 +840,11 @@ test "a text's shadow is written under it, on the screen layer" {
 const filter_size = math.Size2Du{ .width = 32, .height = 16 };
 
 /// One frame of what `renderer` holds, into a `filter_size` output, read back into `pixels`.
-fn renderSmall(backend: anytype, renderer: *engine.renderer2d.Renderer2D, group: engine.renderer2d.Renderer2D.Group, camera: engine.camera.Orthographic, pixels: []u8) !void {
+fn renderSmall(backend: anytype, renderer: *engine.renderer2d.Renderer2D, group: engine.renderer2d.Renderer2D.Group, camera: engine.camera.Camera, pixels: []u8) !void {
     return renderSized(backend, renderer, group, camera, filter_size, .r8g8b8a8_srgb, pixels);
 }
 
-fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, group: engine.renderer2d.Renderer2D.Group, camera: engine.camera.Orthographic, output_size: math.Size2Du, output_format: Gpu.Format.Color, pixels: []u8) !void {
+fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, group: engine.renderer2d.Renderer2D.Group, camera: engine.camera.Camera, output_size: math.Size2Du, output_format: Gpu.Format.Color, pixels: []u8) !void {
     const gpu = backend.gpuContext();
     const output_desc = Gpu.OffscreenTarget.Desc{ .size = output_size, .format = .{ .color = output_format }, .readable = true };
     const output = try gpu.createOffscreenTarget(output_desc);
@@ -854,7 +854,7 @@ fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, group:
 
     const frame = try backend.beginRendering();
     errdefer vulkan.testing.abandonFrame(backend);
-    try renderer.render(frame, group, .{ .orthographic = camera }, .{ .offscreen = output }, 1);
+    try renderer.render(frame, group, camera, .{ .offscreen = output }, 1);
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
     try backend.submit();
@@ -899,7 +899,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
     const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(output_desc.size, output_desc.format).?);
     defer gpu.destroyBuffer(readback);
 
-    var camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
+    var camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) };
     camera.setTransform(.{ .position = .{ .x = 4, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
 
     try renderer.drawBackground(.{ .texture = quadrants, .tile_size = .{ .x = 8, .y = 8 } });
@@ -914,7 +914,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
 
     const frame = try backend.beginRendering();
     errdefer vulkan.testing.abandonFrame(backend);
-    try renderer.render(frame, group, .{ .orthographic = camera }, .{ .offscreen = output }, 1);
+    try renderer.render(frame, group, camera, .{ .offscreen = output }, 1);
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
     try backend.submit();
@@ -970,7 +970,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 
     // One world unit per pixel, so every quad edge below falls on a pixel boundary and every texel
     // is sampled at its centre — which is what makes linear filtering exact here.
-    const camera = engine.camera.Orthographic.init(.{ .projection = .{ .fixed_scale = 1.0 } });
+    const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) };
 
     {
         // Torn down at the end of this block, straight after the last submit with nothing stalling
@@ -987,7 +987,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 
             const frame = try backend.beginRendering();
             errdefer vulkan.testing.abandonFrame(backend);
-            try renderer.render(frame, group, .{ .orthographic = camera }, .{ .offscreen = output }, 1);
+            try renderer.render(frame, group, camera, .{ .offscreen = output }, 1);
             if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
             try backend.endRendering();
             try backend.submit();
