@@ -491,9 +491,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **Widths are world units**, right for what an app shows at its own zoom; an editor's hairline
   outlines, which stay one pixel at any zoom, are its UI's, drawn from the same shapes.
 - **A value holding the renderer and a width and depth, the colour per call**, because a colour per
-  call is what the physics view's drawer asks for (`physics/debug_draw.zig`), and `Lines` is that
-  drawer as it stands: `world.debugDraw(contacts, renderer.lines(.{}), .{})`, with neither system
-  importing the other.
+  call is what the physics view's drawer asks for (`physics.DebugDrawer`), and `Lines` fills it one
+  call for one: the world adapts one to the other (`World.drawDebug`), with neither system importing
+  the other.
 - **The renderer's, not a loose helper beside the systems** (root `CLAUDE.md`, Structure: drawing is
   the renderer's, and subsystems do not import sideways). Admitted by the helpers rule: without it an
   app draws its contact view by hand — a white atlas texel stretched into a bar, sprites re-tinted —
@@ -843,11 +843,12 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 - **The debug view is physics' own, drawn through a drawer it declares** (`debug_draw.zig`,
   `Simulation.debugDraw(contacts, drawer, style)`). What to draw — the shapes the narrow phase tests, the
   contacts the step returned — is physics' knowledge; how to draw a line is a renderer's. So the view
-  lives here and takes anything with `drawPolyline` and `drawArrow` — `renderer2d.Renderer2D.Lines`
-  is one — and physics names no renderer and the renderer no physics (root `CLAUDE.md`, Structure:
-  subsystems do not import sideways); Box2D's `b2DebugDraw` is the same shape. The outlines are `Placed.outline`,
-  so a debug view and an editor trace what the narrow phase tests. It is tested headless with a
-  recording drawer.
+  lives here and draws through `physics.DebugDrawer`, a real interface — a context and a table of
+  `drawPolyline` and `drawArrow` — which the world fills from its renderer's `Lines` (`World.drawDebug`):
+  physics names no renderer and the renderer no physics (root `CLAUDE.md`, How subsystems meet);
+  Box2D's `b2DebugDraw` is the same shape. Not `anytype`: a type says what a drawer is. The outlines
+  are `Placed.outline`, so a debug view and an editor trace what the narrow phase tests. It is tested
+  headless with a recording drawer, and through a world on a device.
 - **Detection first, then dynamics on exactly those contacts.** `findContacts` reports every
   overlapping pair with a unit normal (from `a` toward `b`) and a depth, and the solver consumes the
   same normal and depth. What a contact *means* beyond a push — a trigger, damage, a pickup — is the

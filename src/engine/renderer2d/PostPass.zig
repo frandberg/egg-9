@@ -153,6 +153,6 @@ fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneIma
 }
 
 /// No blending: every pixel of the output is written, never composited against what was there.
-fn createPipeline(gpu: Gpu.Context, color_format: Gpu.Format.Color, pipeline_layout: Gpu.PipelineLayout.Handle) !Gpu.Pipeline.Handle {
+fn createPipeline(gpu: Gpu.Context, color_format: Gpu.Format.Color, pipeline_layout: Gpu.PipelineLayout.Handle) Gpu.Context.Error!Gpu.Pipeline.Handle {
     return fullscreen.createPipeline(gpu, pipeline_layout, color_format, @embedFile("fullscreen_frag_shader"), null);
 }

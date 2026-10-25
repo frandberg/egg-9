@@ -3,20 +3,15 @@
 //! `b` is pushed. Speculative contacts are left out: they are near misses the solver held apart, not
 //! touches. `Simulation.debugDraw` is the call.
 //!
-//! It draws through a `drawer`, anything with:
-//!
-//! ```zig
-//! fn drawPolyline(drawer, points: []const math.Vec2f, closed: bool, color: math.Color) !void
-//! fn drawArrow(drawer, from: math.Vec2f, to: math.Vec2f, color: math.Color) !void
-//! ```
-//!
-//! which `renderer2d.Renderer2D.Lines` is — so physics names no renderer (`src/engine/CLAUDE.md`).
+//! It draws through a `DebugDrawer`, the interface physics declares, which whoever owns a renderer
+//! fills — so physics names no renderer (`src/engine/CLAUDE.md`).
 
 const std = @import("std");
 const math = @import("math");
 const Simulation = @import("simulation.zig").Simulation;
 const BodyHandle = @import("simulation.zig").BodyHandle;
 const shapes = @import("shapes.zig");
+const DebugDrawer = @import("DebugDrawer.zig");
 
 const Vec2f = math.Vec2f;
 
@@ -34,16 +29,16 @@ pub const DebugStyle = struct {
     circle_sides: u8 = 24,
 };
 
-pub fn draw(comptime User: type, simulation: *const Simulation(User), contacts: []const Simulation(User).Contact, drawer: anytype, style: DebugStyle) !void {
+pub fn draw(comptime User: type, simulation: *const Simulation(User), contacts: []const Simulation(User).Contact, drawer: DebugDrawer, style: DebugStyle) DebugDrawer.Error!void {
     var buffer: [256]Vec2f = undefined;
     const sides = @max(3, @min(style.circle_sides, buffer.len));
     var bodies = simulation.iterator();
-    while (bodies.next()) |entry| try outline(entry.value.*, buffer[0..sides], drawer, style.collider);
+    while (bodies.next()) |entry| try outline(entry.value.placed(), buffer[0..sides], drawer, style.collider);
     for (contacts) |contact| {
         if (!contact.isTouching()) continue;
         // A body removed since the step — a coin collected — has nothing left to outline.
         for ([_]BodyHandle{ contact.a, contact.b }) |handle| {
-            if (simulation.get(handle)) |body| try outline(body.*, buffer[0..sides], drawer, style.touching);
+            if (simulation.get(handle)) |body| try outline(body.placed(), buffer[0..sides], drawer, style.touching);
         }
         const b = simulation.get(contact.b) orelse continue;
         const tip = Vec2f{ .x = b.position.x + contact.normal.x * style.normal_length, .y = b.position.y + contact.normal.y * style.normal_length };
@@ -51,8 +46,7 @@ pub fn draw(comptime User: type, simulation: *const Simulation(User), contacts: 
     }
 }
 
-fn outline(body: anytype, buffer: []Vec2f, drawer: anytype, color: math.Color) !void {
-    const placed = body.placed();
+fn outline(placed: shapes.Placed, buffer: []Vec2f, drawer: DebugDrawer, color: math.Color) DebugDrawer.Error!void {
     try drawer.drawPolyline(placed.outline(buffer), true, color);
 }
 
@@ -66,11 +60,17 @@ const Recorder = struct {
         self.arrows.deinit(std.testing.allocator);
     }
 
-    pub fn drawPolyline(self: *Recorder, points: []const Vec2f, closed: bool, color: math.Color) !void {
+    fn drawer(self: *Recorder) DebugDrawer {
+        return .{ .ctx = self, .vtab = &.{ .drawPolyline = drawPolyline, .drawArrow = drawArrow } };
+    }
+
+    fn drawPolyline(ctx: *anyopaque, points: []const Vec2f, closed: bool, color: math.Color) DebugDrawer.Error!void {
+        const self: *Recorder = @ptrCast(@alignCast(ctx));
         try self.outlines.append(std.testing.allocator, .{ .corners = points.len, .closed = closed, .color = color });
     }
 
-    pub fn drawArrow(self: *Recorder, from: Vec2f, to: Vec2f, _: math.Color) !void {
+    fn drawArrow(ctx: *anyopaque, from: Vec2f, to: Vec2f, _: math.Color) DebugDrawer.Error!void {
+        const self: *Recorder = @ptrCast(@alignCast(ctx));
         try self.arrows.append(std.testing.allocator, .{ .from = from, .to = to });
     }
 };
@@ -89,7 +89,7 @@ test "every collider is outlined, a touching pair again, and its normal drawn fr
     var recorder: Recorder = .{};
     defer recorder.deinit();
     const style = DebugStyle{};
-    try draw(u32, &simulation, contacts, &recorder, style);
+    try draw(u32, &simulation, contacts, recorder.drawer(), style);
 
     // Three outlines in the collider's colour, then the touching pair's two again in its own.
     try std.testing.expectEqual(@as(usize, 5), recorder.outlines.items.len);

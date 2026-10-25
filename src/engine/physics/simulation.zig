@@ -35,6 +35,7 @@ pub const Kind = enum {
 /// The authored part of a body — an entity's `body` component. See `BodyDesc.zig`.
 const BodyDesc = @import("BodyDesc.zig");
 const debug_draw = @import("debug_draw.zig");
+const DebugDrawer = @import("DebugDrawer.zig");
 
 /// A body's identity in a `Simulation`. Its own tag, so a body handle and an app's entity handle
 /// (`SlotHandle(.entity)`) cannot be passed for one another.
@@ -317,9 +318,9 @@ pub fn Simulation(comptime User: type) type {
         }
 
         /// Draw the simulation as it stands, and the touching `contacts` the last step returned, through
-        /// `drawer` — anything with `polyline` and `arrow`, which `renderer2d.Renderer2D.Lines` is. See
+        /// `drawer` — the interface physics declares for it, which whoever owns a renderer fills. See
         /// `debug_draw.zig`.
-        pub fn debugDraw(self: *const Self, contacts: []const Contact, drawer: anytype, style: debug_draw.DebugStyle) !void {
+        pub fn debugDraw(self: *const Self, contacts: []const Contact, drawer: DebugDrawer, style: debug_draw.DebugStyle) DebugDrawer.Error!void {
             try debug_draw.draw(User, self, contacts, drawer, style);
         }
 

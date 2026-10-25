@@ -626,7 +626,7 @@ fn createPipeline(
     gpu: Gpu.Context,
     formats: Formats,
     pipeline_layout: Gpu.PipelineLayout.Handle,
-) !Gpu.Pipeline.Handle {
+) Gpu.Context.Error!Gpu.Pipeline.Handle {
     const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
     const fragment_shader_code: []const u32 = if (formats.lit)
         @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_lit_frag_shader")))

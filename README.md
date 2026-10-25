@@ -153,8 +153,8 @@ Then, per area, as a game needs them:
   an asset of its own, shared by entities.
 - **Cameras**: a perspective camera, the second kind of `camera.Camera` and of a scene camera's
   projection.
-- **`anytype` APIs reworked into real types**: physics' debug drawer (`Simulation.debugDraw`), the
-  animators' parameters (`AnimatorSet.set`), the renderer's pipeline cache (`findOrCreate`).
+- **`anytype` APIs reworked into real types**: the animators' parameters (`AnimatorSet.set`), with
+  animation as its own system.
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field
   overrides.
 - **Entity collections**: named, ordered lists of a scene's entities — every coin of a level — so

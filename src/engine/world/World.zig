@@ -331,8 +331,29 @@ pub fn remove(self: *World, id: Id) bool {
 /// red, an arrow along each of the last step's contacts (`Simulation.debugDraw`) — through the
 /// renderer's lines.
 pub fn drawDebug(self: *World) !void {
-    try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
+    var lines: LinesDrawer = .{ .lines = self.renderer.lines(.{}) };
+    try self.physics.debugDraw(self.contacts, lines.drawer(), .{});
 }
+
+/// The renderer's lines as physics' `DebugDrawer`: the world, which knows both, fills the interface
+/// physics declares.
+const LinesDrawer = struct {
+    lines: Renderer2D.Lines,
+
+    fn drawer(self: *LinesDrawer) physics_types.DebugDrawer {
+        return .{ .ctx = self, .vtab = &.{ .drawPolyline = drawPolyline, .drawArrow = drawArrow } };
+    }
+
+    fn drawPolyline(ctx: *anyopaque, points: []const math.Vec2f, closed: bool, color: math.Color) physics_types.DebugDrawer.Error!void {
+        const self: *LinesDrawer = @ptrCast(@alignCast(ctx));
+        try self.lines.drawPolyline(points, closed, color);
+    }
+
+    fn drawArrow(ctx: *anyopaque, from: math.Vec2f, to: math.Vec2f, color: math.Color) physics_types.DebugDrawer.Error!void {
+        const self: *LinesDrawer = @ptrCast(@alignCast(ctx));
+        try self.lines.drawArrow(from, to, color);
+    }
+};
 
 /// The world rendered onto `canvas` through `camera` — its group, and whatever was drawn into the
 /// renderer for this frame: the last world call of the frame.

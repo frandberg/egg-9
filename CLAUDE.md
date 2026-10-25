@@ -121,7 +121,7 @@ At the root:
   turning body turning what is under it and a bodied grandchild moving once, an entity slid placed
   where its body went at once, a removal taking descendants and their drawables, a world's drawables
   going with it and another's staying, a scene's prefab instances spawned over the real asset
-  manager. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
+  manager, its physics view drawn through its renderer's lines. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
   see. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
@@ -371,7 +371,8 @@ piece of work is done and where new work goes. Every rule below protects that.
 
 - **Subsystems do not import sideways.** The renderer knows nothing of physics, physics nothing of the
   renderer. When work needs both, one side declares an interface the other fills — physics drawing its
-  own debug view through a drawer it declares, which the renderer's line drawing fills.
+  own debug view through a drawer it declares (`physics.DebugDrawer`), which the world fills from the
+  renderer's line drawing.
 - **Each system owns its hot data and decides its layout**, behind handles: the renderer its
   drawables, physics its bodies. Never a store outside a system holding what it works on, and never a
   central store of every system's data (an ECS): a system that lays its own data out can make it fast

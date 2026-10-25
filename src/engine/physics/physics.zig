@@ -28,6 +28,9 @@ pub const QueryFilter = @import("QueryFilter.zig");
 pub const tilemap = @import("tilemap/tilemap.zig");
 /// What `Simulation.debugDraw` draws with: its colours, a normal's length, a circle's sides.
 pub const DebugStyle = @import("debug_draw.zig").DebugStyle;
+/// What the debug view draws through, which physics declares and whoever owns a renderer fills. See
+/// `DebugDrawer.zig`.
+pub const DebugDrawer = @import("DebugDrawer.zig");
 
 test {
     _ = @import("shapes.zig");
@@ -38,6 +41,7 @@ test {
     _ = @import("BodyDesc.zig");
     _ = @import("tilemap/tilemap.zig");
     _ = @import("debug_draw.zig");
+    _ = @import("DebugDrawer.zig");
     _ = @import("Layers.zig");
     _ = @import("QueryFilter.zig");
     _ = @import("dynamics_test.zig");
