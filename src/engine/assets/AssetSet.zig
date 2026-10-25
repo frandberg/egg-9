@@ -106,6 +106,7 @@ fn take(self: *AssetSet, handle: asset.Handle) !void {
         .scene => |scene_handle| try self.assets.loadScene(scene_handle),
         .prefab => |prefab_handle| try self.assets.loadPrefab(prefab_handle),
         .font => |font_handle| try self.assets.loadFont(font_handle),
+        .animator => |animator_handle| try self.assets.loadAnimator(animator_handle),
     }
     // Only from here is there a reference of this set's to give back.
     errdefer self.assets.unload(handle);

@@ -31,7 +31,7 @@ At the root:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
     tilemap, font-layout and collections formats round-tripped, the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
-    flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named,
+    flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
     the registry's operations failing with an error and a sentence and writing nothing;
     the baker's packer and its GPOS kerning reader;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
@@ -60,9 +60,10 @@ At the root:
     rules, an instance's entities under derived uuids and found through a prefab's entity, an instance of another prefab refused, nesting and its cycles, each file's override
     entries and the stale ones — a
     hierarchy's world placements, order and broken parents; text laid
-    out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
-    each frame resolved, an animator's transitions — first match, from any state, after a finish —
-    and its parameters set together from a struct, by name and kind, a refused set changing nothing;
+    out — kerning, lines, alignment, the fallback — and its glyphs' quads; a clip matching its atlas
+    animation to the last bit, an animator's transitions — first match, from any state, after a finish —
+    a trigger spent once, a parameter of the wrong kind or another animator refused, a frame reported
+    only when it changes, the animator file round-tripped with its parameters read by the build;
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
     for a new frame or place, one hidden or another group's not handed over, a text laid out again for
     a new string with no assets, a moved map's tiles and a moved shape's quads — what it keeps drawn
@@ -72,7 +73,7 @@ At the root:
     turning by its angular velocity, a dynamic one refused, a contact's other side; a text's shadow
     first and offset; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header;
-  - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps and prefabs headless
+  - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept —
     and mip levels made on the CPU;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
@@ -745,8 +746,8 @@ live`).
   background layers, then depth-sorted sprites (per-quad filter and `sort_order`, view culling,
   growing capacity, solid quads, lines, distance-field quads, quads cut to an ellipse), into scene
   images it owns, blitted to whatever output it is handed, then a screen layer over it in the output's
-  pixels (a HUD). Sprites animate by their atlas's Aseprite frame tags (a `SpriteAnimation`
-  component, a `Playback` clock); plain shapes — a rectangle or a circle, filled or outlined — are a
+  pixels (a HUD). Sprites animate by their atlas's Aseprite frame tags through the animation
+  system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
   `Shape` component. Cameras in `camera/`: `Camera`, a tagged union of kinds — `Orthographic` the one
   so far — and the `PanZoom` and `Follow` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
@@ -772,8 +773,9 @@ live`).
   and the animators it owns, and the entities' drawables in a `Renderer2D` it borrows as a group —
   each entity owning its transform, which every system is placed by, the world carrying each system's
   results to the others, updated and rendered as one; an app with a layout of its own uses the
-  systems itself. Sprites animate by an
-  animator (states, transitions on parameters the app sets from a struct of its own); an entity with
+  systems itself. Sprites animate by an animator (`animation/`): an asset of its own — states,
+  parameters and transitions — shared by every entity of a kind, run as a state machine per sprite,
+  its clips resolved once, its parameters set by ids the build generates typed by kind; an entity with
   a screen anchor is on the screen layer, a HUD in the scene.
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.

@@ -9,8 +9,8 @@ controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes
 `SpritePass`, `LightPass`, `BloomPass`, `PostPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
 it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
-the drawables section below): `sprite/`, the `Sprite` component, `SpriteRef`, turning one into a quad, and the
-`SpriteAnimation` animator with its `Animator`, `AnimatorSet` and `Playback` clock; `tilemap/`, the
+the drawables section below): `sprite/`, the `Sprite` component, `SpriteRef`, and turning one, or
+one frame of an atlas, into a quad; `tilemap/`, the
 `Tilemap` component and the quads a map makes; `text/`, the `Text` component, laying a string out
 and its distance-field quads; `shape/`, the `Shape` component and the quads a rectangle or a circle
 makes; `light/`, the `Light` and `Environment` components; and `screen/`, the screen layer's space
@@ -714,32 +714,9 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   `placeAt(world)` the `Placement` that `sprite.resolve` takes. **Tints are `math.Color` throughout**
   — quads, background layers, placements — not `Vec4f`, so a reflected editor knows a colour by its
   type rather than guessing from a field called `tint` or `color`.
-- **Sprites animate by an animator** (`renderer2d/sprite/`): the `SpriteAnimation` component — beside
-  a `sprite`, whose atlas its states are frame tags of — is states, parameters and transitions; the
-  live `Animator` takes the first transition that applies each step, and an `AnimatorSet` keeps them
-  and reports, after each `update`, the sprites that now show another frame — which the world hands
-  to the renderer (`setFrame`), the animators never naming it. The app sets parameters (`AnimatorSet.set`) and never
-  chooses a clip: which animation means "running" is the level's data, edited in the inspector.
-  - **Parameters are set from a struct of the app's**, a field per parameter —
-    `set(handle, .{ .grounded = on_floor, .speed = speed })` — its name the parameter's and its type
-    the kind, `bool` or a float. Not a name and a tagged value per call: the kind said twice, and a
-    string where a field name reads as the parameter. Every field is checked before any is written,
-    so a refused set changes nothing; a name the animator lacks is an error at the call, since which
-    parameters an animator has is the level's data.
-  - **One component, not a clip beside an animator.** A clip is an animator of one state (the coin's),
-    so there is one answer to "what does this sprite play", and no entity holding both to wonder
-    which wins.
-  - **Transitions in order, first match wins, a transition to the state it is in never taken**; from
-    a state or from any (`from = null`); conditions all holding, on bool (`set`, `unset`) or float
-    (`above`, `below`) parameters; `after_finish` for a once-only animation's end. Unity's and
-    Godot's shape, without blends: a sprite shows one frame. Names are resolved once at `init`; a
-    transition naming what is not there is logged and left out, so a typo does not stop a level.
-  - **`Playback` is the clock under it** (`advance`, `findFrame`); **which frame shows when is the
-    animation's own question** (`Assets.Atlas.Animation.findFrame`, `src/core/CLAUDE.md`).
-    `lookupAnimation` and `Playback.fromComponent` start the first state — a preview's, an editor's.
-    `resolveFrame` draws one frame of an atlas, each its own size and trim.
-  - Its unit tests run on a hand-made layout: first match, any state, `after_finish`, kinds, names
-    left out.
+- **What animates a sprite is the animation system** (`animation/`, its section); `resolveFrame`
+  draws one frame of an atlas, each its own size and trim, which is what the system's result — a
+  frame — is drawn with.
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus
   `BoundedString(32)` name, which serializes by reflection as a nested object with no code of its
   own. Named, not indexed, for the reason in `examples/platformer/CLAUDE.md`.
@@ -822,10 +799,52 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     in the removed one's slot — the order equal depths tie by. `render` hands over tiles, shapes,
     texts, then sprites.
 - **Animators and tilemap colliders are systems of their own**, beside the renderer and physics:
-  `sprite.AnimatorSet` keeps animators and reports frame changes for the world to carry (Sprites,
-  above); `physics.tilemap.TilemapColliderSet` keeps a map's merged solid cells as static bodies in a
+  `animation.AnimatorSet` keeps state machines and reports frame changes for the world to carry
+  (`animation/`); `physics.tilemap.TilemapColliderSet` keeps a map's merged solid cells as static bodies in a
   `Simulation`, kept together under one handle so they go together — the bodies are the simulation's,
   and the set is handed the simulation on each call.
+
+## animation/
+
+**Animation is a system of its own**: an entity's sprite animated by an animator — an asset of its
+own (`Animator`: states, parameters, transitions), named by the entity's `Animation` component and
+shared by every entity of a kind — run as a `StateMachine` per sprite and kept by an `AnimatorSet`.
+Its one result is which frame a sprite shows; whoever owns both — `engine.World` — hands it to the
+renderer (`setFrame`). It names no renderer: a sprite's handle is a `utils.SlotHandle(.sprite)` it
+carries and never looks inside.
+
+- **The animator is an asset, not a component's inline data.** Every enemy of a kind animates alike,
+  so one file serves them all, editing it changes them all, and its parameters' ids are generated
+  once per animator, not per entity. Its file is the engine's format, as a scene's is: `asset`
+  holds the envelope and what the build reads — the parameters' names and kinds
+  (`asset.animator.readParameters`) — and `engine.scene` reads and writes the rest by reflection
+  (`loadAnimator`, `parseAnimator`, `saveAnimator`), the authored side's, which this system sits
+  below.
+- **The app sets parameters by typed ids the build generates** — `asset.BoolParameter`,
+  `FloatParameter`, `Trigger`, each its animator and an index (`asset_names.<animator>_parameters`) —
+  through `AnimatorSet.setBool`, `setFloat` and `fire`. Typed, so a float is never set on a bool, as an
+  asset handle's kind keeps a texture from being taken for an atlas; carrying the animator, so one
+  animator's id set on another's machine is refused (`error.ForeignParameter`). Not names at run
+  time, which would be strings compared each set and a typo found only when it ran; not a struct of
+  the app's (`anytype`), whose signature says nothing.
+- **A trigger is a one-shot**: set by `fire`, spent by the transition that reads it (`fired`) — a
+  jump pressed once, an attack — where a bool would stay set until the app unset it.
+- **Transitions in order, first match wins, a transition to the state it is in never taken**; from
+  a state or from any (`from = null`); conditions all holding, on bool (`set`, `unset`), float
+  (`above`, `below`) or trigger (`fired`) parameters; `after_finish` for a once-only animation's end.
+  Unity's and Godot's shape, without blends: a sprite shows one frame. Names are resolved once at
+  `StateMachine.init`; a transition naming what is not there is logged and left out, so a typo does
+  not stop a level, and a first state the atlas lacks leaves the sprite standing.
+- **A state's clip is resolved once** (`Clip`): the atlas tag's steps — each frame and how long it
+  shows — and its repeats, worked out when the machine is made, so an update reads nothing outside
+  the system. **Which frame shows when is the atlas's rule** (`Assets.Atlas.Animation.findFrame`,
+  `src/core/CLAUDE.md`), restated as the same arithmetic in the same order, so a clip shows the same
+  frame at the same time to the last bit, which its test checks across every direction and repeat.
+- **An editor previews without a machine**: `Animator.findStartFrame` is the frame its first state
+  shows at a time, from the atlas, as nothing has been set.
+- Tested on hand-made layouts: first match, any state, `after_finish`, kinds refused, a trigger spent
+  once, a foreign id refused, a frame reported only when it changes, a clip matching its atlas
+  animation, and the file round-tripped with the build reading its parameters from the same bytes.
 
 ## There is no game interface
 
@@ -1199,7 +1218,7 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   applied to what the entity draws and collides with, negative to flip; a file without it loads at
   `{1, 1}`), `scene.Tag` (what code finds the entity by — see `scene/`), `renderer2d.sprite.Sprite` (a
   `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
-  `pixels_per_unit`, the entity's `scale` on top of it), `renderer2d.sprite.SpriteAnimation`,
+  `pixels_per_unit`, the entity's `scale` on top of it), `animation.Animation` (its animator asset),
   `physics.BodyDesc` (physics' section), a tilemap's two — `renderer2d.tilemap.Tilemap` and
   `physics.tilemap.TilemapCollider` (below) — `renderer2d.text.Text`, `renderer2d.shape.Shape` and the
   light's two,
@@ -1499,7 +1518,7 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
   (`findByUuid`, by the build's generated constants) and keeps nothing of the app's per entity: a
   game's roles and state are its own data, keyed by `Id`.
 - **What one system does stays that system's**, reached as a field: physics queries and settings
-  (`physics`), the camera, an animator's parameters (`animators.set`), and for anything drawn the
+  (`physics`), the camera, an animator's parameters (`animators.setBool`), and for anything drawn the
   renderer (`renderer.setString`, `renderer.lines`). Not a facade forwarding every system's API,
   because that is the fat entity struct again — every system's operations on one type — and each
   forward one more spelling of a system's call. `moveAndSlide` is not one: it spans the simulation

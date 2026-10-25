@@ -29,6 +29,7 @@ pub const SceneHandle = utils.Uuid(.scene_asset);
 pub const TilemapHandle = utils.Uuid(.tilemap_asset);
 pub const PrefabHandle = utils.Uuid(.prefab_asset);
 pub const FontHandle = utils.Uuid(.font_asset);
+pub const AnimatorHandle = utils.Uuid(.animator_asset);
 
 /// An authored entity's identity in a scene file, and how authored data refers to an entity — in
 /// memory and on disk. Not an asset, but the scene format's own vocabulary, as `Uuid` is the
@@ -48,6 +49,28 @@ pub const PrefabEntity = struct {
     uuid: PrefabEntityUuid,
 };
 
+/// A bool parameter of an animator: the animator, and the parameter's place in it. What the
+/// generated `asset_names.<animator>_parameters` names, typed by the parameter's kind, so a float is
+/// never set on it; the animator it carries is checked when it is set
+/// (`engine.animation.AnimatorSet.setBool`).
+pub const BoolParameter = struct {
+    animator: AnimatorHandle,
+    index: u8,
+};
+
+/// A float parameter of an animator, as `BoolParameter` is a bool one.
+pub const FloatParameter = struct {
+    animator: AnimatorHandle,
+    index: u8,
+};
+
+/// A trigger of an animator — a one-shot, spent by the transition that reads it — as `BoolParameter`
+/// is a bool parameter.
+pub const Trigger = struct {
+    animator: AnimatorHandle,
+    index: u8,
+};
+
 /// Any asset's handle, its kind the active tag — how the manifest keys its entries, so a lookup of the
 /// wrong kind misses.
 pub const Handle = union(Kind) {
@@ -58,6 +81,7 @@ pub const Handle = union(Kind) {
     tilemap: TilemapHandle,
     prefab: PrefabHandle,
     font: FontHandle,
+    animator: AnimatorHandle,
 
     pub fn fromUuid(asset_kind: Kind, asset_uuid: Uuid) Handle {
         return switch (asset_kind) {
@@ -68,6 +92,7 @@ pub const Handle = union(Kind) {
             .tilemap => .{ .tilemap = .{ .value = asset_uuid.value } },
             .prefab => .{ .prefab = .{ .value = asset_uuid.value } },
             .font => .{ .font = .{ .value = asset_uuid.value } },
+            .animator => .{ .animator = .{ .value = asset_uuid.value } },
         };
     }
 

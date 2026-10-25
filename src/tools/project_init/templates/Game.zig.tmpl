@@ -10,7 +10,8 @@
 //!   (`world.remove`);
 //! - ask the physics what is where (`world.physics.castRay`), and read what touched what after a
 //!   step (`world.contacts`, each naming two entities: `contact.other`);
-//! - set an animator's parameters (`world.animators.set(handle, .{ .grounded = true })`), a text's
+//! - set an animator's parameters by the ids the build generates
+//!   (`world.animators.setBool(handle, asset_names.<animator>_parameters.<name>, true)`), a text's
 //!   string (`world.renderer.setString`), or draw something for one frame (`world.renderer.lines`);
 //! - move the camera (`world.camera.orthographic`, `engine.camera.Follow`).
 

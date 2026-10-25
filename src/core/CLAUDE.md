@@ -163,7 +163,7 @@ Key pieces:
     Callers substitute a placeholder on `null`. **There is no engine-provided one**; a real one
     would be a deliberate addition with an accessor.
   - **Scenes follow the shader pattern: `loadScene` reads, `sceneBytes` hands back bytes.** Both work
-    without a GPU, and prefabs are the same. **A scene is an asset, kept here like every kind** —
+    without a GPU, and prefabs and animators are the same. **A scene is an asset, kept here like every kind** —
     found by handle, counted, reloaded after a build, served over by a host — **and decoded by the
     engine**, because what its fields are is the engine's components, which `core` cannot see; as a
     shader's code is the device's to compile. Not a parsed scene here, which would move every

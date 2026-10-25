@@ -18,6 +18,7 @@ const shapes = @import("../renderer2d/shape/shapes.zig");
 const lights = @import("../renderer2d/light/lights.zig");
 const physics = @import("../physics/physics.zig");
 const cameras = @import("../camera/cameras.zig");
+const animations = @import("../animation/animations.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const OverrideEntry = @import("OverrideEntry.zig");
 
@@ -42,8 +43,8 @@ override_entry: OverrideEntry,
 transform: math.Transform2D,
 /// What it looks like: a sprite of an atlas, placed by the transform.
 sprite: sprites.Sprite,
-/// Its sprite's animator: the frame tags it plays, and when it goes from one to another.
-animation: sprites.SpriteAnimation,
+/// Which animator its sprite is animated by — an asset its kind shares — and whether it plays.
+animation: animations.Animation,
 /// How it moves and collides, placed and turned by the transform.
 body: physics.BodyDesc,
 /// A grid of tiles drawn as one entity, its cells an asset.

@@ -35,6 +35,11 @@ pub const placed_bytes =
     \\]}
 ;
 
+/// An animator of one state, in the engine's format: what an entity's sprite would be animated by.
+pub const animator_bytes =
+    \\{"format":"egg9.animator","version":1,"states":[{"name":"spin","speed":1}],"parameters":[],"transitions":[]}
+;
+
 pub const tilemap_bytes =
     \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":2,"height":1,
     \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0]}
@@ -44,7 +49,8 @@ const registry_json =
     \\[{"name":"demo","uuid":"8a6f2c1e-3b4d-4e5f-9a0b-1c2d3e4f5a6b","source_path":"scenes/demo.json","metadata":{"scene":{}}},
     \\ {"name":"ground","uuid":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d","source_path":"tilemaps/ground.json","metadata":{"tilemap":{}}},
     \\ {"name":"coin","uuid":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","source_path":"prefabs/coin.json","metadata":{"prefab":{}}},
-    \\ {"name":"placed","uuid":"6d7e8f90-1a2b-4c3d-8e4f-5a6b7c8d9e0f","source_path":"scenes/placed.json","metadata":{"scene":{}}}]
+    \\ {"name":"placed","uuid":"6d7e8f90-1a2b-4c3d-8e4f-5a6b7c8d9e0f","source_path":"scenes/placed.json","metadata":{"scene":{}}},
+    \\ {"name":"spinner","uuid":"7e8f9a0b-2c3d-4e4f-9a5b-6c7d8e9f0a1b","source_path":"animators/spinner.json","metadata":{"animator":{}}}]
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
@@ -65,6 +71,8 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tilemaps/ground.json", .data = tilemap_bytes });
     try tmp.dir.createDirPath(std.testing.io, "prefabs");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "prefabs/coin.json", .data = prefab_bytes });
+    try tmp.dir.createDirPath(std.testing.io, "animators");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "animators/spinner.json", .data = animator_bytes });
 
     return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
 }
@@ -153,3 +161,5 @@ pub const ground: asset.TilemapHandle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2
 pub const coin: asset.PrefabHandle = .fromInt(0x3c4d5e6f_7a8b_4c9d_8e0f_1a2b3c4d5e6f);
 
 pub const placed: asset.SceneHandle = .fromInt(0x6d7e8f90_1a2b_4c3d_8e4f_5a6b7c8d9e0f);
+
+pub const spinner: asset.AnimatorHandle = .fromInt(0x7e8f9a0b_2c3d_4e4f_9a5b_6c7d8e9f0a1b);

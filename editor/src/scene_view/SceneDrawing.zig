@@ -31,7 +31,8 @@ const storage = engine.scene.storage;
 const AssetSet = engine.AssetSet;
 const Renderer2D = engine.renderer2d.Renderer2D;
 const Sprite = engine.renderer2d.sprite.Sprite;
-const SpriteAnimation = engine.renderer2d.sprite.SpriteAnimation;
+const Animation = engine.animation.Animation;
+const Animator = engine.animation.Animator;
 const tilemaps = engine.renderer2d.tilemap;
 const texts = engine.renderer2d.text;
 const shapes = engine.renderer2d.shape;
@@ -54,6 +55,8 @@ const LightQuery = Scene.ConstQuery(&.{ .transform, .light });
 
 const SceneDrawing = @This();
 
+const log = std.log.scoped(.editor);
+
 allocator: std.mem.Allocator,
 /// Seconds the edit view has shown: the time its animations play at, so a scene being edited moves as
 /// it will in play. Advanced by the view each frame.
@@ -75,6 +78,9 @@ writing: std.AutoHashMapUnmanaged(EntityUuid, Writing) = .empty,
 /// again only once either changes or the assets are reloaded, so a name its atlas lacks is logged
 /// once rather than every frame. Pruned as tiles are.
 refused: std.AutoHashMapUnmanaged(EntityUuid, Refused) = .empty,
+/// Each animator a sprite is drawn by, read once from its file — `null` for one that could not be,
+/// logged once — until the assets are reloaded.
+animators: std.AutoHashMapUnmanaged(engine.asset.AnimatorHandle, ?Animator) = .empty,
 
 pub const Tiles = struct {
     component: Tilemap,
@@ -107,12 +113,12 @@ pub const Writing = struct {
 
 pub const Refused = struct {
     sprite: Sprite,
-    animation: ?SpriteAnimation,
+    animation: ?Animation,
     /// Why the sprite draws nothing; `null` when it draws standing, its animation the atlas's to lack.
     failure: ?anyerror,
 
-    fn isFor(self: Refused, sprite: Sprite, animation: ?SpriteAnimation) bool {
-        return storage.eql(Sprite, self.sprite, sprite) and storage.eql(?SpriteAnimation, self.animation, animation);
+    fn isFor(self: Refused, sprite: Sprite, animation: ?Animation) bool {
+        return storage.eql(Sprite, self.sprite, sprite) and storage.eql(?Animation, self.animation, animation);
     }
 };
 
@@ -199,6 +205,7 @@ pub fn deinit(self: *SceneDrawing) void {
     self.tile_bodies.deinit(self.allocator);
     self.writing.deinit(self.allocator);
     self.refused.deinit(self.allocator);
+    self.animators.deinit(self.allocator);
 }
 
 /// Drop everything built from assets — maps' and texts' quads, maps' bodies, the sprites refused — so
@@ -206,6 +213,7 @@ pub fn deinit(self: *SceneDrawing) void {
 /// sprite refused may be there now.
 pub fn forgetBuilt(self: *SceneDrawing) void {
     self.refused.clearRetainingCapacity();
+    self.animators.clearRetainingCapacity();
     var cached = self.tiles.valueIterator();
     while (cached.next()) |tiles| self.allocator.free(tiles.quads);
     self.tiles.clearRetainingCapacity();
@@ -334,8 +342,8 @@ fn prune(self: *SceneDrawing, of: Drawn) !void {
     for (gone.items) |uuid| _ = self.refused.remove(uuid);
 }
 
-/// The quad an entity's sprite draws — as its animation shows at `clock`, if it has one, with no live
-/// state kept: a playback started and advanced by the clock each time. An animation its atlas lacks is
+/// The quad an entity's sprite draws — as its animator's first state shows at `clock`, if it has one,
+/// with no live state kept. An animator that cannot be read, or whose first state its atlas lacks, is
 /// logged, and the sprite drawn standing. A sprite that cannot be resolved fails as it did the first
 /// time, logged once, until its components change or `forgetBuilt`. It must have a transform and a
 /// sprite.
@@ -354,17 +362,24 @@ fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Enti
     if (known) |refused| if (refused.failure) |failure| return failure;
     const standing = known != null or entity.animation == null;
     if (standing) return sprites.resolve(assets, authored.ref, placement) catch |err| return self.refuse(uuid, entity, err);
-    var playback = sprites.lookupAnimation(assets, authored.ref, entity.animation.?) catch |err| switch (err) {
-        error.UnknownAtlasAnimation => {
-            try self.refused.put(self.allocator, uuid, .{ .sprite = authored, .animation = entity.animation, .failure = null });
-            return sprites.resolve(assets, authored.ref, placement) catch |failure| return self.refuse(uuid, entity, failure);
-        },
-        else => return self.refuse(uuid, entity, err),
-    };
-    playback.advance(self.clock);
-    const atlas = try assets.loadAtlas(authored.ref.atlas);
-    const frame = playback.findFrame(atlas) orelse return error.UnknownAtlasAnimation;
-    return sprites.resolveFrame(atlas, frame.index, placement) orelse error.UnknownAtlasSprite;
+    const animation = entity.animation.?;
+    const atlas = assets.loadAtlas(authored.ref.atlas) catch |err| return self.refuse(uuid, entity, err);
+    const animator = try self.findAnimator(assets, animation.animator);
+    const frame = if (animator) |found| found.findStartFrame(atlas, if (animation.playing) self.clock else 0) else null;
+    if (frame == null) {
+        if (animator != null) log.warn("animator {f}: its atlas has no frame tag for its first state; the sprite is drawn standing", .{animation.animator});
+        try self.refused.put(self.allocator, uuid, .{ .sprite = authored, .animation = entity.animation, .failure = null });
+        return sprites.resolve(assets, authored.ref, placement) catch |failure| return self.refuse(uuid, entity, failure);
+    }
+    return sprites.resolveFrame(atlas, frame.?, placement) orelse error.UnknownAtlasSprite;
+}
+
+/// The animator `handle`, read from its file through `assets` the first time it is asked for; `null`
+/// for one that cannot be read, logged once.
+fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.AnimatorHandle) !?*const Animator {
+    const entry = try self.animators.getOrPut(self.allocator, handle);
+    if (!entry.found_existing) entry.value_ptr.* = engine.scene.loadAnimator(self.allocator, assets.assets, handle) catch null;
+    return if (entry.value_ptr.*) |*animator| animator else null;
 }
 
 /// `failure`, kept as `entity`'s sprite's answer until its components change.

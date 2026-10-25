@@ -114,6 +114,7 @@ pub fn guessKind(source_path: []const u8) ?asset.Kind {
     if (std.mem.eql(u8, first, "prefabs")) return .prefab;
     if (std.mem.eql(u8, first, "tilemaps")) return .tilemap;
     if (std.mem.eql(u8, first, "atlases")) return .atlas;
+    if (std.mem.eql(u8, first, "animators")) return .animator;
     return null;
 }
 

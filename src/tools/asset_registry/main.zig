@@ -113,6 +113,8 @@ fn usageFor(comptime command: Command) []const u8 {
             "    --scene-source <str>...  Source file for the preceding --scene.\n" ++
             "    --prefab <str>...      Name of a prefab, paired with the --prefab-source after it.\n" ++
             "    --prefab-source <str>...  Source file for the preceding --prefab.\n" ++
+            "    --animator <str>...    Name of an animator, paired with the --animator-source after it.\n" ++
+            "    --animator-source <str>...  Source file for the preceding --animator.\n" ++
             "    --collections <str>... Name of a scene with collections, paired with the --collections-source after it.\n" ++
             "    --collections-source <str>...  Collections file for the preceding --collections.\n" ++
             "    -o, --output <str>     Where to write asset_names.zig.\n",
@@ -232,6 +234,13 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
         });
     }
 
+    if (parsed.animator.len != parsed.@"animator-source".len) {
+        return fail("each --animator needs exactly one --animator-source ({d} vs {d})", .{
+            parsed.animator.len,
+            parsed.@"animator-source".len,
+        });
+    }
+
     if (parsed.collections.len != parsed.@"collections-source".len) {
         return fail("each --collections needs exactly one --collections-source ({d} vs {d})", .{
             parsed.collections.len,
@@ -247,6 +256,7 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
         .scenes = .{ .names = parsed.scene, .paths = parsed.@"scene-source" },
         .prefabs = .{ .names = parsed.prefab, .paths = parsed.@"prefab-source" },
         .collections = .{ .names = parsed.collections, .paths = parsed.@"collections-source" },
+        .animators = .{ .names = parsed.animator, .paths = parsed.@"animator-source" },
     });
     try ops.writeFile(ctx, output, rendered.written());
 }

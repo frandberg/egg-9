@@ -42,6 +42,7 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
             .tilemap => "TilemapHandle",
             .prefab => "PrefabHandle",
             .font => "FontHandle",
+            .animator => "AnimatorHandle",
         };
         try writer.writeAll("pub const ");
         try writer.print("{f}", .{std.zig.fmtId(entry.name)});
@@ -95,6 +96,17 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
                     }
                 };
             },
+            .animator => {
+                const path = sources.animators.find(entry.name) orelse
+                    return fail("no --animator-source given for animator '{s}'", .{entry.name});
+                const bytes = try ops.readFile(ctx, path);
+                const parameters = asset.animator.readParameters(ctx.allocator, bytes) catch |err| {
+                    return fail("unable to read the parameters of animator '{s}' ({s}): {t}", .{ entry.name, path, err });
+                };
+                if (try renderParameters(ctx.allocator, writer, entry.name, entry.uuid.as(asset.AnimatorHandle), parameters)) |taken| {
+                    return fail("animator '{s}' ({s}): two parameters are named '{s}'", .{ entry.name, path, taken });
+                }
+            },
             else => {},
         }
     }
@@ -107,9 +119,11 @@ pub const Sources = struct {
     scenes: Pairs = .{},
     prefabs: Pairs = .{},
     collections: Pairs = .{},
+    animators: Pairs = .{},
 
     /// Asset names and their files, by index: `--atlas`/`--layout`, `--scene`/`--scene-source`,
-    /// `--prefab`/`--prefab-source`, `--collections`/`--collections-source`.
+    /// `--prefab`/`--prefab-source`, `--collections`/`--collections-source`, `--animator`/
+    /// `--animator-source`.
     pub const Pairs = struct {
         names: []const []const u8 = &.{},
         paths: []const []const u8 = &.{},
@@ -230,6 +244,42 @@ fn renderCollections(
             try writer.print("{s} .fromInt(0x{x:0>32})", .{ if (at == 0) "" else ",", uuid.value });
         }
         try writer.writeAll(if (collection.entities.len == 0) "};\n" else " };\n");
+    }
+    try writer.writeAll("};\n");
+    return null;
+}
+
+/// A namespace per animator, one constant per parameter typed by its kind — `asset.BoolParameter`,
+/// `asset.FloatParameter`, `asset.Trigger` — carrying the animator, so code sets a parameter by a name
+/// the build checks and a float is never set on a bool:
+///
+///     pub const player_parameters = struct { pub const grounded: asset.BoolParameter = .{ .animator = .fromInt(0x…), .index = 0 }; };
+///
+/// Returns the name two parameters share instead, writing nothing.
+fn renderParameters(
+    allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
+    name: []const u8,
+    animator: asset.AnimatorHandle,
+    parameters: []const asset.animator.Parameter,
+) !?[]const u8 {
+    for (parameters, 0..) |parameter, index| {
+        for (parameters[0..index]) |earlier| if (std.mem.eql(u8, earlier.name, parameter.name)) return parameter.name;
+    }
+    try writer.print("/// The parameters of the animator `{s}`, each typed by its kind.\n", .{name});
+    try writer.writeAll("pub const ");
+    const namespace = try std.fmt.allocPrint(allocator, "{s}_parameters", .{name});
+    try writer.print("{f}", .{std.zig.fmtId(namespace)});
+    try writer.writeAll(" = struct {\n");
+    for (parameters, 0..) |parameter, index| {
+        const type_name = switch (parameter.kind) {
+            .bool => "BoolParameter",
+            .float => "FloatParameter",
+            .trigger => "Trigger",
+        };
+        try writer.writeAll("    pub const ");
+        try writer.print("{f}", .{std.zig.fmtId(parameter.name)});
+        try writer.print(": asset.{s} = .{{ .animator = .fromInt(0x{x:0>32}), .index = {d} }};\n", .{ type_name, animator.value, index });
     }
     try writer.writeAll("};\n");
     return null;
@@ -438,4 +488,36 @@ test "a collection listing an entity the scene lacks, or with a bad name, writes
     } }, tagged);
     try std.testing.expectEqual(CollectionsFailure{ .collection = 1, .kind = .name_taken }, named.?);
     try std.testing.expectEqualStrings("", out.written());
+}
+
+test "an animator's parameters become ids typed by kind, carrying the animator, and a name used twice writes nothing" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const animator: asset.AnimatorHandle = .fromInt(0x99999999999949998999999999999999);
+    const taken = try renderParameters(arena.allocator(), &out.writer, "player", animator, &.{
+        .{ .name = "grounded", .kind = .bool },
+        .{ .name = "speed", .kind = .float },
+        .{ .name = "hit", .kind = .trigger },
+    });
+    try std.testing.expectEqual(@as(?[]const u8, null), taken);
+    try std.testing.expectEqualStrings(
+        \\/// The parameters of the animator `player`, each typed by its kind.
+        \\pub const player_parameters = struct {
+        \\    pub const grounded: asset.BoolParameter = .{ .animator = .fromInt(0x99999999999949998999999999999999), .index = 0 };
+        \\    pub const speed: asset.FloatParameter = .{ .animator = .fromInt(0x99999999999949998999999999999999), .index = 1 };
+        \\    pub const hit: asset.Trigger = .{ .animator = .fromInt(0x99999999999949998999999999999999), .index = 2 };
+        \\};
+        \\
+    , out.written());
+
+    var refused: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer refused.deinit();
+    const twice = try renderParameters(arena.allocator(), &refused.writer, "player", animator, &.{
+        .{ .name = "speed", .kind = .float },
+        .{ .name = "speed", .kind = .bool },
+    });
+    try std.testing.expectEqualStrings("speed", twice.?);
+    try std.testing.expectEqualStrings("", refused.written());
 }

@@ -23,6 +23,9 @@ pub const Tilemap = format.Tilemap;
 /// One entity's components without a place. Only the empty metadata; a prefab is a scene file of one
 /// entity, read by `engine.scene`.
 pub const prefab = format.prefab;
+/// An animator's file: the empty metadata, the envelope and its parameters' names and kinds. The rest
+/// is `engine.animation`'s.
+pub const animator = format.animator;
 /// How a font is baked: its registry metadata.
 pub const font = format.font;
 /// A baked font: glyphs in a distance-field page, with their metrics — format, parser and writer.
@@ -51,12 +54,17 @@ pub const SceneHandle = handle.SceneHandle;
 pub const TilemapHandle = handle.TilemapHandle;
 pub const PrefabHandle = handle.PrefabHandle;
 pub const FontHandle = handle.FontHandle;
+pub const AnimatorHandle = handle.AnimatorHandle;
 /// An authored entity's identity in a scene file. See `handle.zig`.
 pub const EntityUuid = handle.EntityUuid;
 /// An entity of a prefab, apart from a scene's: its uuid in the prefab file, and with its prefab. See
 /// `handle.zig`.
 pub const PrefabEntityUuid = handle.PrefabEntityUuid;
 pub const PrefabEntity = handle.PrefabEntity;
+/// An animator's parameters, typed by kind: what the generated `<animator>_parameters` names.
+pub const BoolParameter = handle.BoolParameter;
+pub const FloatParameter = handle.FloatParameter;
+pub const Trigger = handle.Trigger;
 
 /// Hand-authored, committed: the source assets a project has.
 pub const Registry = @import("Registry.zig");

@@ -192,7 +192,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   has neither of. They run `Manager(.{})` with no GPU against a real artifact root in
   `std.testing.tmpDir` (`testing.zig`, shared as `Manager.testing`, test builds only), whose manifest
   is written with `asset.Manifest`'s own `write`, so the tests cannot drift from the format. They
-  cover what works without a GPU — scenes, tilemaps and prefabs, reference counting through them (the
+  cover what works without a GPU — scenes, tilemaps, prefabs and animators, reference counting through them (the
   count is kind-independent, so a tilemap stands for an atlas), a reload on a rebuilt artifact root
   (`testing.rebuildArtifactRoot`: every artifact in a new directory, two of them changed), and a broken
   manifest — and are where a shader load's test belongs.

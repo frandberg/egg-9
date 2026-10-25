@@ -31,9 +31,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 
 ## Kinds, handles and metadata
 
-- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font); `Uuid` (a kind-less asset id, what the
+- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font/animator); `Uuid` (a kind-less asset id, what the
   file format stores) and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/
-  `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle` built from it (`Handle.fromUuid`), which
+  `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle`/`AnimatorHandle` built from it (`Handle.fromUuid`), which
   exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
   (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: colour space, pixels per
   unit, filter and mipmaps; `font.zig`: bake size, distance range and charset; `scene.zig`: its
@@ -105,6 +105,21 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   any other, so the serializer, the store and the editor's documents need nothing new. The loader reads both kinds through one function (`readSceneFile`). A kind of its own rather
   than a scene with a flag, so an entity can name it by a typed handle (`PrefabHandle`) and the
   registry lists prefabs apart from levels.
+
+## Animators
+
+- **An animator is a file of the engine's format, as a scene is** (`format/animator.zig`), registered
+  as a kind of its own (`asset-reg -- add --animator=animators/player.json`), copied as authored to
+  `animators/`, and read as bytes (`Assets.loadAnimator`/`animatorBytes`): states, parameters and
+  transitions, which `engine.animation` defines and `engine.scene` reads and writes.
+  - **Here are the envelope and the parameters' names and kinds, never the rest**
+    (`checkEnvelope`, `readParameters`, each kind its value's tag — `{"bool": …}`, `{"float": …}`,
+    `{"trigger": {}}`), so the build can generate a typed id per parameter without the engine,
+    which it cannot import.
+  - **The ids are this module's** (`handle.zig`): `BoolParameter`, `FloatParameter` and `Trigger`,
+    each the animator's handle and the parameter's index — what the generated
+    `<animator>_parameters` holds, as `PrefabEntity` is what `<prefab>_entities` holds — typed apart
+    so a float is never set on a bool.
 
 ## Collections
 

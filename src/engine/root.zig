@@ -8,8 +8,8 @@
 //!   forwarded whole, and the part of `asset` an app reads — so an app imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`, `boundary`;
-//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `scene`, `World`,
-//!   `physics`.
+//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `animation`, `scene`,
+//!   `World`, `physics`.
 //!
 //! A colour is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
 
@@ -33,6 +33,12 @@ pub const asset = struct {
     pub const SceneHandle = asset_module.SceneHandle;
     pub const TilemapHandle = asset_module.TilemapHandle;
     pub const PrefabHandle = asset_module.PrefabHandle;
+    pub const AnimatorHandle = asset_module.AnimatorHandle;
+    /// An animator's parameters, typed by kind: what the generated `<animator>_parameters` names and
+    /// `animation.AnimatorSet.setBool` and its kin take.
+    pub const BoolParameter = asset_module.BoolParameter;
+    pub const FloatParameter = asset_module.FloatParameter;
+    pub const Trigger = asset_module.Trigger;
     pub const FontHandle = asset_module.FontHandle;
     /// An authored entity's identity, in a scene and in what refers to one.
     pub const EntityUuid = asset_module.EntityUuid;
@@ -79,8 +85,8 @@ pub const renderer2d = struct {
     /// The renderer: background layers, then depth-sorted sprites, into scene images it owns; lit,
     /// bloomed and tonemapped onto whatever output `render` is handed; a screen layer over that.
     pub const Renderer2D = @import("renderer2d/Renderer2D.zig");
-    /// Sprites: the `Sprite` component, `SpriteRef`, turning one into a quad, and animation — the
-    /// `SpriteAnimation` component and the `Playback` clock.
+    /// Sprites: the `Sprite` component, `SpriteRef`, and turning one, or one frame of an atlas, into a
+    /// quad. What animates one is `animation`.
     pub const sprite = @import("renderer2d/sprite/sprites.zig");
     /// Tilemaps, drawn: the `Tilemap` component and the quads a map's cells make. What collides is
     /// physics' (`physics.tilemap`).
@@ -98,6 +104,9 @@ pub const renderer2d = struct {
     /// Light: the `Light` component and the `Environment` (ambient, exposure, tonemap, bloom).
     pub const light = @import("renderer2d/light/lights.zig");
 };
+/// Animation, a system of its own: an entity's sprite animated by an animator asset — its states,
+/// parameters and transitions — run as a state machine per sprite. See `animation/animations.zig`.
+pub const animation = @import("animation/animations.zig");
 /// Scenes, the authored side: `scene.Scene`, a scene asset deserialized — the engine's components and
 /// nothing else, each entity found by its tag, and its settings — how it is stored and saved
 /// (`scene.storage`), prefab instances resolved, the hierarchy, and `scene.load`.
@@ -138,6 +147,7 @@ test {
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
     _ = @import("world/World.zig");
+    _ = @import("animation/animations.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics/physics.zig");
     _ = @import("scene/scenes.zig");

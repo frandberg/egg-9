@@ -683,9 +683,9 @@ middle button still pans. Painting is inside the map: it does not grow.
 ### What the edit view shows
 
 - **Animated sprites play in the edit view**, on the view's own clock (`SceneDrawing.clock`, advanced
-  each frame): a sprite with an `animation` is drawn as it shows at that time
-  (`SceneDrawing.resolveSprite`: a `Playback` started by `renderer2d.sprite.lookupAnimation` and
-  advanced by the clock), so a scene being edited moves as it will in play — its animator's first
+  each frame): a sprite with an `animation` is drawn as its animator shows at that time
+  (`SceneDrawing.resolveSprite`: `Animator.findStartFrame` at the clock, each animator read once from
+  its file and cached until the assets reload), so a scene being edited moves as it will in play — its animator's first
   state, since nothing sets its parameters while editing. No live state is kept: the time is all a
   frame needs.
   - **The animator is edited in the inspector** (`panels/widgets.zig`): its states, parameters and

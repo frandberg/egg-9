@@ -29,7 +29,8 @@ const Renderer2D = @import("../renderer2d/Renderer2D.zig");
 const physics_types = @import("../physics/physics.zig");
 const BodyHandle = physics_types.BodyHandle;
 const TilemapColliderSet = physics_types.tilemap.TilemapColliderSet;
-const sprites = @import("../renderer2d/sprite/sprites.zig");
+const animations = @import("../animation/animations.zig");
+const Sprite = @import("../renderer2d/sprite/Sprite.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const background = @import("../renderer2d/background.zig");
 const cameras = @import("../camera/cameras.zig");
@@ -52,7 +53,7 @@ pub const Physics = physics_types.Simulation(Id);
 pub const Instance = struct {
     body: ?BodyHandle = null,
     sprite: ?Renderer2D.SpriteHandle = null,
-    animator: ?sprites.AnimatorSet.Handle = null,
+    animator: ?animations.AnimatorSet.Handle = null,
     light: ?Renderer2D.LightHandle = null,
     text: ?Renderer2D.TextHandle = null,
     shape: ?Renderer2D.ShapeHandle = null,
@@ -82,7 +83,7 @@ renderer: *Renderer2D,
 /// The world's drawables in `renderer`, and how they look.
 group: Renderer2D.Group,
 physics: Physics,
-animators: sprites.AnimatorSet,
+animators: animations.AnimatorSet,
 tilemap_colliders: TilemapColliderSet,
 /// The view: the starting camera's (`Settings.camera`), or with none an orthographic camera at the
 /// world's origin — the app's to move (an orthographic one through `camera.Follow`, `camera.PanZoom`).
@@ -193,7 +194,7 @@ fn instantiate(self: *World, components: Scene.Entity, transform: math.Transform
     if (components.sprite) |sprite| {
         instance.sprite = try renderer.addSprite(self.group, &self.assets, sprite, placement, space);
         if (components.animation) |animation| {
-            instance.animator = self.animators.add(&self.assets, sprite.ref, animation, instance.sprite.?) catch |err| switch (err) {
+            instance.animator = self.addAnimator(sprite, animation, instance.sprite.?) catch |err| switch (err) {
                 error.UnknownAtlasAnimation => null,
                 else => return err,
             };
@@ -209,6 +210,15 @@ fn instantiate(self: *World, components: Scene.Entity, transform: math.Transform
         instance.tilemap_collider = try self.tilemap_colliders.add(Id, &self.physics, map, collider, .{ .placement = transform, .pitch = map.cell_size }, id);
     }
     return instance;
+}
+
+/// The animator `animation` names, run on `sprite` — its states' clips found in the atlas the sprite is
+/// drawn from, loaded and held by the world's assets. Errors: the animator's load, and
+/// `AnimatorSet.add`'s.
+fn addAnimator(self: *World, sprite: Sprite, animation: animations.Animation, drawn: Renderer2D.SpriteHandle) !animations.AnimatorSet.Handle {
+    const animator = try scenes.loadAnimator(self.allocator, self.assets.assets, animation.animator);
+    const atlas = try self.assets.loadAtlas(sprite.ref.atlas);
+    return self.animators.add(atlas, &animator, animation.animator, animation.playing, drawn);
 }
 
 /// Every instance moved, turned or scaled to `transform` — its body moved and turned, never rescaled
@@ -293,7 +303,7 @@ pub fn moveAndSlide(self: *World, id: Id, velocity: math.Vec2f, dt: f32, options
 pub fn update(self: *World, dt: f32) !void {
     self.contacts = try self.physics.step(dt);
     self.syncBodies();
-    for (try self.animators.update(&self.assets, dt)) |change| self.renderer.setFrame(change.sprite, change.frame);
+    for (try self.animators.update(dt)) |change| self.renderer.setFrame(change.sprite, change.frame);
 }
 
 /// Every entity whose body is not where it is placed, placed there. Static bodies never move, and are

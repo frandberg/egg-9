@@ -63,7 +63,7 @@ fn artifactName(asset_kind: kind.Kind, source_path: []const u8) ArtifactName {
         // A texture, a scene, a prefab and a tilemap are copied as authored (a tilemap once the build
         // has parsed it). An atlas's is its *layout*: its page is named by `meta.image` inside the
         // layout rather than derived here, and sits beside it, where the loader looks for it.
-        .texture, .atlas, .scene, .tilemap, .prefab => .{ .base = basename, .suffix = "" },
+        .texture, .atlas, .scene, .tilemap, .prefab, .animator => .{ .base = basename, .suffix = "" },
     };
 }
 
@@ -76,6 +76,7 @@ fn kindDirectory(asset_kind: kind.Kind) []const u8 {
         .tilemap => "tilemaps",
         .prefab => "prefabs",
         .font => "fonts",
+        .animator => "animators",
     };
 }
 

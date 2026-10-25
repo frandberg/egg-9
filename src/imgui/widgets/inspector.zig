@@ -748,6 +748,8 @@ test "the built-in panels and reflection draw every engine component without an 
     // engine gains is drawn here the day it is added — a type the walk cannot edit is a compile error.
     const Everything = struct {
         components: engine.scene.Components,
+        // Not a component, but authored data an editor edits by this walk: lists nested two deep.
+        animator: engine.animation.Animator,
         list: [2]?math.Vec2f,
         choice: union(enum) { none, value: f32, nested: struct { flag: bool } },
     };
@@ -755,11 +757,11 @@ test "the built-in panels and reflection draw every engine component without an 
     // The body's other shape, so both of its panel's branches are drawn.
     value.components.body.collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
     // Lists with items, nested two deep, so each item's row and its Remove button are drawn too.
-    const animation = &value.components.animation;
-    try animation.states.append(.{ .name = try .fromText("idle") });
-    var transition: engine.renderer2d.sprite.SpriteAnimation.Transition = .{ .to = try .fromText("idle") };
+    const animator = &value.animator;
+    try animator.states.append(.{ .name = try .fromText("idle") });
+    var transition: engine.animation.Animator.Transition = .{ .to = try .fromText("idle") };
     try transition.when.append(.{ .parameter = try .fromText("grounded"), .is = .{ .above = 0.5 } });
-    try animation.transitions.append(transition);
+    try animator.transitions.append(transition);
     try testFrame(struct {
         fn draw(v: *Everything) void {
             _ = editFields(Everything, v);

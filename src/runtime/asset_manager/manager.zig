@@ -79,6 +79,8 @@ const Loaded = union(asset.Kind) {
     /// A prefab file as authored — a scene file of its entities — kept as a scene's bytes are.
     prefab: []const u8,
     font: LoadedFont,
+    /// An animator file as authored, kept as a scene's bytes are: the engine's to parse.
+    animator: []const u8,
 };
 
 /// A parsed tilemap and the arena its strings and cells live in — per tilemap, like an atlas layout,
@@ -205,7 +207,7 @@ pub fn Manager(comptime config: Config) type {
                     var arena = loaded_font.arena;
                     arena.deinit();
                 },
-                .scene, .prefab => |bytes| self.allocator.free(bytes),
+                .scene, .prefab, .animator => |bytes| self.allocator.free(bytes),
                 .tilemap => |loaded_tilemap| {
                     var arena = loaded_tilemap.arena;
                     arena.deinit();
@@ -264,6 +266,7 @@ pub fn Manager(comptime config: Config) type {
                 .shader => .{ .shader = try self.readShader(entry) },
                 .scene => .{ .scene = try self.readSceneFile(handle, entry) },
                 .prefab => .{ .prefab = try self.readSceneFile(handle, entry) },
+                .animator => .{ .animator = try self.readSceneFile(handle, entry) },
                 .tilemap => .{ .tilemap = try self.readTilemap(entry) },
             };
         }
@@ -490,7 +493,7 @@ pub fn Manager(comptime config: Config) type {
                 .atlas => |loaded_atlas| @max(loaded_atlas.page.upload_ticket, if (loaded_atlas.normal_page) |normal_page| normal_page.upload_ticket else 0),
                 .font => |loaded_font| loaded_font.page.upload_ticket,
                 // Shaders and scenes are read straight into memory; there is no transfer to wait on.
-                .shader, .scene, .tilemap, .prefab => return,
+                .shader, .scene, .tilemap, .prefab, .animator => return,
             };
 
             try self.gpu.waitForUploads(ticket);
@@ -584,7 +587,20 @@ pub fn Manager(comptime config: Config) type {
             return loaded.prefab;
         }
 
-        /// A scene-format artifact's bytes — a scene's or a prefab's — in the manager's allocator.
+        /// Reads an animator file's bytes. Counted, like `loadScene`, and works without a GPU.
+        pub fn loadAnimator(self: *Self, handle: asset.AnimatorHandle) !void {
+            try self.loadCounted(.{ .animator = handle });
+        }
+
+        /// The loaded animator file's bytes, or null if it has not been loaded. Never loads and never
+        /// fails. Valid until the animator is unloaded.
+        pub fn animatorBytes(self: *const Self, handle: asset.AnimatorHandle) ?[]const u8 {
+            const loaded = self.findResource(.{ .animator = handle }) orelse return null;
+            return loaded.animator;
+        }
+
+        /// A scene-format artifact's bytes — a scene's, a prefab's or an animator's — in the manager's
+        /// allocator.
         fn readSceneFile(self: *Self, asset_handle: asset.Handle, entry: *const asset.Manifest.Entry) ![]const u8 {
             const path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(path);
@@ -763,7 +779,7 @@ pub fn Manager(comptime config: Config) type {
                     if (old.metadata.atlas.normal_map) |normal_map| if (!try self.isSamePage(old, new, normal_map)) return false;
                 },
                 .font => |loaded_font| if (!try self.isSamePage(old, new, loaded_font.layout.page)) return false,
-                .texture, .shader, .scene, .prefab, .tilemap => {},
+                .texture, .shader, .scene, .prefab, .tilemap, .animator => {},
             }
             return true;
         }
@@ -845,6 +861,8 @@ pub fn Manager(comptime config: Config) type {
                 .tilemap = &Adapter.tilemap,
                 .loadPrefab = &Adapter.loadPrefab,
                 .prefabBytes = &Adapter.prefabBytes,
+                .loadAnimator = &Adapter.loadAnimator,
+                .animatorBytes = &Adapter.animatorBytes,
                 .unload = &Adapter.unload,
                 .revision = &Adapter.revision,
                 .openRoot = &Adapter.openRoot,
@@ -892,6 +910,12 @@ pub fn Manager(comptime config: Config) type {
             fn prefabBytes(ctx: *anyopaque, handle: asset.PrefabHandle) ?[]const u8 {
                 return from(ctx).prefabBytes(handle);
             }
+            fn loadAnimator(ctx: *anyopaque, handle: asset.AnimatorHandle) anyerror!void {
+                return from(ctx).loadAnimator(handle);
+            }
+            fn animatorBytes(ctx: *anyopaque, handle: asset.AnimatorHandle) ?[]const u8 {
+                return from(ctx).animatorBytes(handle);
+            }
             fn loadTilemap(ctx: *anyopaque, handle: asset.TilemapHandle) anyerror!void {
                 return from(ctx).loadTilemap(handle);
             }
@@ -921,7 +945,7 @@ pub fn Manager(comptime config: Config) type {
             fn waitUntilResident(_: *anyopaque, handle: asset.Handle) anyerror!void {
                 return switch (handle) {
                     .texture, .atlas, .font => error.NeedsGpu,
-                    .shader, .scene, .tilemap, .prefab => {},
+                    .shader, .scene, .tilemap, .prefab, .animator => {},
                 };
             }
             fn loadAtlas(_: *anyopaque, _: asset.AtlasHandle) anyerror!void {
@@ -965,6 +989,8 @@ comptime {
     _ = &Headless.sceneBytes;
     _ = &Headless.loadPrefab;
     _ = &Headless.prefabBytes;
+    _ = &Headless.loadAnimator;
+    _ = &Headless.animatorBytes;
     _ = &Headless.loadTilemap;
     _ = &Headless.tilemap;
     _ = &Headless.unload;

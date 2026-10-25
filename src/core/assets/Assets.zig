@@ -16,12 +16,12 @@
 //! frees an asset someone else is still using.
 //!
 //! **Textures, atlases and fonts need a GPU.** Without one their loads fail with `error.NeedsGpu` and
-//! their accessors return `null`. Shaders, scenes, tilemaps and prefabs load without one.
+//! their accessors return `null`. Shaders, scenes, tilemaps, prefabs and animators load without one.
 //!
 //! **Every kind is found and kept here, and decoded here when its types are below the engine.** A
-//! texture, an atlas, a font and a tilemap come back decoded; a scene and a prefab come back as their
-//! file's bytes, because what their fields are — the engine's components — is the engine's, which this
-//! service cannot name. The engine parses them (`engine.scene.load`), as a shader's code is the
+//! texture, an atlas, a font and a tilemap come back decoded; a scene, a prefab and an animator come
+//! back as their file's bytes, because what their fields are — the engine's components, its animators'
+//! states — is the engine's, which this service cannot name. The engine parses them (`engine.scene.load`), as a shader's code is the
 //! device's to compile.
 //!
 //! **What is loaded is replaced only by a reload**, which an app asks for by declaring
@@ -203,6 +203,18 @@ pub fn prefabBytes(self: Assets, handle: asset.PrefabHandle) ?[]const u8 {
     return self.vtab.prefabBytes(self.ctx, handle);
 }
 
+/// Reads an animator file. Counted, like `loadScene`, and works without a GPU. Bytes only, as a
+/// scene's: `engine.scene` parses them (`loadAnimator`).
+pub fn loadAnimator(self: Assets, handle: asset.AnimatorHandle) !void {
+    return self.vtab.loadAnimator(self.ctx, handle) catch |err| return boundary.receive(Error, err);
+}
+
+/// A loaded animator file's bytes, or `null` if it isn't loaded. Never loads and never fails. Valid
+/// until the asset is unloaded.
+pub fn animatorBytes(self: Assets, handle: asset.AnimatorHandle) ?[]const u8 {
+    return self.vtab.animatorBytes(self.ctx, handle);
+}
+
 /// How many times what is loaded has been reloaded: a number that changes when an asset this hands
 /// out changes under it — a reload after a build, for an app that declared `reload_assets`
 /// (`application.Declaration`). Whatever was taken from an accessor — a texture's handle, an atlas's
@@ -251,6 +263,8 @@ pub const VTab = struct {
     tilemap: *const fn (*anyopaque, TilemapHandle) ?*const asset.Tilemap,
     loadPrefab: *const fn (*anyopaque, asset.PrefabHandle) Error!void,
     prefabBytes: *const fn (*anyopaque, asset.PrefabHandle) ?[]const u8,
+    loadAnimator: *const fn (*anyopaque, asset.AnimatorHandle) Error!void,
+    animatorBytes: *const fn (*anyopaque, asset.AnimatorHandle) ?[]const u8,
     unload: *const fn (*anyopaque, Handle) void,
     revision: *const fn (*anyopaque) u64,
     openRoot: *const fn (*anyopaque, []const u8) Error!void,

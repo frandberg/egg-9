@@ -193,6 +193,9 @@ fn addArtifacts(
             .scene => _ = merged.addCopyFile(source, artifact_path),
             // A scene file of its entities, copied as authored for the same reason.
             .prefab => _ = merged.addCopyFile(source, artifact_path),
+            // `engine.animation`'s format, copied as authored for the same reason — see
+            // `format/animator.zig`.
+            .animator => _ = merged.addCopyFile(source, artifact_path),
             // Checked, then copied as authored.
             .tilemap => {
                 checkTilemap(b, registry_path, spec.source_path);
@@ -310,9 +313,10 @@ pub fn assetNames(
     run.addArg("names");
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
 
-    // Each atlas layout and each scene's and prefab's source is passed as a *file* argument, not
-    // resolved by the tool from the anchor: that makes it a content-hashed input of this `Run`, so
-    // editing a layout, or retagging an entity of a scene or a prefab, regenerates the constants.
+    // Each atlas layout and each scene's, prefab's and animator's source is passed as a *file*
+    // argument, not resolved by the tool from the anchor: that makes it a content-hashed input of
+    // this `Run`, so editing a layout, retagging an entity or renaming a parameter regenerates the
+    // constants.
     for (readRegistry(b, registry_path)) |spec| {
         const source = b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path }));
         switch (spec.metadata) {
@@ -332,6 +336,10 @@ pub fn assetNames(
             .prefab => {
                 run.addArg(b.fmt("--prefab={s}", .{spec.name}));
                 run.addPrefixedFileArg("--prefab-source=", source);
+            },
+            .animator => {
+                run.addArg(b.fmt("--animator={s}", .{spec.name}));
+                run.addPrefixedFileArg("--animator-source=", source);
             },
             else => {},
         }

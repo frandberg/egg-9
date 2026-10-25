@@ -1,0 +1,296 @@
+//! An animator running for one sprite: its states' clips resolved in the sprite's atlas once, the
+//! state it is in, its parameters' values and its clock. `advance` takes the first transition that
+//! applies — spending the triggers it read — and moves the clock on; `findFrame` is the frame to show.
+//! Kept by an `AnimatorSet`, one per animated sprite; owns its clips.
+
+const std = @import("std");
+const core = @import("core");
+const utils = @import("utils");
+const Animator = @import("Animator.zig");
+const Clip = @import("Clip.zig");
+
+const Atlas = core.Assets.Atlas;
+const log = std.log.scoped(.engine);
+
+const StateMachine = @This();
+
+const State = struct {
+    /// `null` for a state whose frame tag the atlas lacks: never entered.
+    clip: ?Clip,
+    speed: f32,
+};
+
+/// A transition with its states and parameters as indices.
+const Transition = struct {
+    from: ?u8,
+    to: u8,
+    when: utils.BoundedArray(Condition, Animator.max_conditions) = .{},
+    after_finish: bool,
+};
+
+const Condition = struct {
+    parameter: u8,
+    is: Animator.Check,
+};
+
+/// A parameter's value now: a bool, a float, or whether a trigger is set and not yet spent.
+pub const Value = union(enum) {
+    bool: bool,
+    float: f32,
+    trigger: bool,
+};
+
+states: utils.BoundedArray(State, Animator.max_states) = .{},
+transitions: utils.BoundedArray(Transition, Animator.max_transitions) = .{},
+values: utils.BoundedArray(Value, Animator.max_parameters) = .{},
+/// The state it is in, an index in `states`.
+state: u8 = 0,
+/// Seconds into the state's clip, at its speed.
+elapsed: f32 = 0,
+playing: bool,
+
+/// `animator` running on `atlas`, in its first state, every clip resolved in `allocator`.
+/// `error.UnknownAtlasAnimation` for a first state the atlas lacks, or no state at all, logged with the
+/// name. Any other state the atlas lacks, and a transition naming a state or parameter there is not, is
+/// logged and left out: the animator plays what it can.
+pub fn init(allocator: std.mem.Allocator, atlas: Atlas, animator: *const Animator, playing: bool) !StateMachine {
+    var self: StateMachine = .{ .playing = playing };
+    errdefer self.deinit(allocator);
+    for (animator.states.constSlice()) |state| {
+        const animation = if (atlas.findAnimation(state.name.text())) |index| atlas.animation(index) else null;
+        if (animation == null and self.states.len > 0) log.warn("atlas has no animation named '{s}'; the animator never plays it", .{state.name.text()});
+        const clip: ?Clip = if (animation) |found| try Clip.fromAnimation(allocator, found) else null;
+        self.states.append(.{ .clip = clip, .speed = state.speed }) catch unreachable;
+    }
+    if (self.states.len == 0 or self.states.constSlice()[0].clip == null) {
+        log.err("atlas has no animation named '{s}' to start in", .{if (animator.states.len > 0) animator.states.constSlice()[0].name.text() else ""});
+        return error.UnknownAtlasAnimation;
+    }
+    for (animator.parameters.constSlice()) |parameter| {
+        self.values.append(switch (parameter.value) {
+            .bool => |value| .{ .bool = value },
+            .float => |value| .{ .float = value },
+            .trigger => .{ .trigger = false },
+        }) catch unreachable;
+    }
+    for (animator.transitions.constSlice()) |transition| {
+        if (resolve(animator, &self, transition)) |resolved| {
+            self.transitions.append(resolved) catch unreachable;
+        } else |err| log.warn("animator transition to '{s}' left out: {t}", .{ transition.to.text(), err });
+    }
+    return self;
+}
+
+pub fn deinit(self: *StateMachine, allocator: std.mem.Allocator) void {
+    for (self.states.constSlice()) |state| if (state.clip) |clip| clip.deinit(allocator);
+    self.states.len = 0;
+}
+
+fn resolve(animator: *const Animator, self: *const StateMachine, transition: Animator.Transition) !Transition {
+    var resolved: Transition = .{
+        .from = if (transition.from) |from| try findState(animator, self, from.text()) else null,
+        .to = try findState(animator, self, transition.to.text()),
+        .after_finish = transition.after_finish,
+    };
+    for (transition.when.constSlice()) |condition| {
+        const parameter = findParameter(animator, condition.parameter.text()) orelse return error.UnknownAnimationParameter;
+        resolved.when.append(.{ .parameter = parameter, .is = condition.is }) catch unreachable;
+    }
+    return resolved;
+}
+
+fn findState(animator: *const Animator, self: *const StateMachine, name: []const u8) !u8 {
+    for (animator.states.constSlice(), self.states.constSlice(), 0..) |state, found, index| {
+        if (std.mem.eql(u8, state.name.text(), name)) return if (found.clip != null) @intCast(index) else error.UnknownAtlasAnimation;
+    }
+    return error.UnknownAnimationState;
+}
+
+fn findParameter(animator: *const Animator, name: []const u8) ?u8 {
+    for (animator.parameters.constSlice(), 0..) |parameter, index| {
+        if (std.mem.eql(u8, parameter.name.text(), name)) return @intCast(index);
+    }
+    return null;
+}
+
+/// Bool parameter `index` set to `value`, read by the next `advance`. `error.UnknownAnimationParameter`
+/// for an index the animator has no parameter at, `error.AnimationParameterKind` for one of another
+/// kind.
+pub fn setBool(self: *StateMachine, index: u8, value: bool) !void {
+    const held = try self.findValue(index);
+    if (held.* != .bool) return error.AnimationParameterKind;
+    held.* = .{ .bool = value };
+}
+
+/// Float parameter `index` set to `value`, as `setBool` sets a bool.
+pub fn setFloat(self: *StateMachine, index: u8, value: f32) !void {
+    const held = try self.findValue(index);
+    if (held.* != .float) return error.AnimationParameterKind;
+    held.* = .{ .float = value };
+}
+
+/// Trigger `index` set, until a transition that reads it is taken. Errors as `setBool`'s.
+pub fn fire(self: *StateMachine, index: u8) !void {
+    const held = try self.findValue(index);
+    if (held.* != .trigger) return error.AnimationParameterKind;
+    held.* = .{ .trigger = true };
+}
+
+fn findValue(self: *StateMachine, index: u8) !*Value {
+    if (index >= self.values.len) return error.UnknownAnimationParameter;
+    return &self.values.slice()[index];
+}
+
+/// One step of `dt` seconds: the first transition from this state or any, to another, whose
+/// conditions all hold — and, `after_finish`, whose state's clip has finished — is taken, the triggers
+/// it read spent, and the new state's clip starts from its beginning; then the clock moves on.
+pub fn advance(self: *StateMachine, dt: f32) void {
+    const finished = if (self.findFrame()) |frame| frame.finished else false;
+    for (self.transitions.constSlice()) |transition| {
+        if (transition.from) |from| if (from != self.state) continue;
+        if (transition.to == self.state) continue;
+        if (transition.after_finish and !finished) continue;
+        if (!self.holds(transition)) continue;
+        for (transition.when.constSlice()) |condition| if (condition.is == .fired) {
+            self.values.slice()[condition.parameter] = .{ .trigger = false };
+        };
+        self.state = transition.to;
+        self.elapsed = 0;
+        break;
+    }
+    if (self.playing) self.elapsed += dt * self.states.constSlice()[self.state].speed;
+}
+
+fn holds(self: *const StateMachine, transition: Transition) bool {
+    for (transition.when.constSlice()) |condition| {
+        const value = self.values.constSlice()[condition.parameter];
+        const holding = switch (condition.is) {
+            .set => value == .bool and value.bool,
+            .unset => value == .bool and !value.bool,
+            .above => |limit| value == .float and value.float > limit,
+            .below => |limit| value == .float and value.float < limit,
+            .fired => value == .trigger and value.trigger,
+        };
+        if (!holding) return false;
+    }
+    return true;
+}
+
+/// The frame showing now.
+pub fn findFrame(self: StateMachine) ?Clip.Frame {
+    const clip = self.states.constSlice()[self.state].clip orelse return null;
+    return clip.findFrame(self.elapsed);
+}
+
+const testing = struct {
+    /// idle, run (two frames), jump, and land (once, 0.1 s).
+    const layout: @import("asset").AtlasLayout = .{
+        .frames = &.{
+            .{ .filename = "idle", .frame = .{ .x = 0, .y = 0, .w = 1, .h = 1 } },
+            .{ .filename = "run_1", .frame = .{ .x = 1, .y = 0, .w = 1, .h = 1 } },
+            .{ .filename = "run_2", .frame = .{ .x = 2, .y = 0, .w = 1, .h = 1 } },
+            .{ .filename = "jump", .frame = .{ .x = 3, .y = 0, .w = 1, .h = 1 } },
+            .{ .filename = "land", .frame = .{ .x = 4, .y = 0, .w = 1, .h = 1 } },
+        },
+        .meta = .{ .image = "p.png", .size = .{ .w = 8, .h = 1 }, .frameTags = &.{
+            .{ .name = "idle", .from = 0, .to = 0 },
+            .{ .name = "run", .from = 1, .to = 2 },
+            .{ .name = "jump", .from = 3, .to = 3 },
+            .{ .name = "land", .from = 4, .to = 4, .repeat = "1" },
+        } },
+    };
+
+    fn atlas() Atlas {
+        return .{ .page = .next(), .layout = &layout, .pixels_per_unit = 1, .filter = .nearest };
+    }
+
+    fn name(text: []const u8) Animator.Name {
+        return Animator.Name.fromText(text) catch unreachable;
+    }
+
+    /// idle → run on `speed` above 0.5, any → jump on `grounded` unset, jump → land on `grounded`
+    /// set, land → idle after it finishes, and any → jump on the trigger `bounce`.
+    fn character() Animator {
+        var animator: Animator = .{};
+        for ([_][]const u8{ "idle", "run", "jump", "land" }) |state| animator.states.append(.{ .name = name(state) }) catch unreachable;
+        animator.parameters.append(.{ .name = name("grounded"), .value = .{ .bool = true } }) catch unreachable;
+        animator.parameters.append(.{ .name = name("speed"), .value = .{ .float = 0 } }) catch unreachable;
+        animator.parameters.append(.{ .name = name("bounce"), .value = .trigger }) catch unreachable;
+        var bounce: Animator.Transition = .{ .to = name("jump") };
+        bounce.when.append(.{ .parameter = name("bounce"), .is = .fired }) catch unreachable;
+        animator.transitions.append(bounce) catch unreachable;
+        var run: Animator.Transition = .{ .from = name("idle"), .to = name("run") };
+        run.when.append(.{ .parameter = name("speed"), .is = .{ .above = 0.5 } }) catch unreachable;
+        animator.transitions.append(run) catch unreachable;
+        var jump: Animator.Transition = .{ .to = name("jump") };
+        jump.when.append(.{ .parameter = name("grounded"), .is = .unset }) catch unreachable;
+        animator.transitions.append(jump) catch unreachable;
+        var land: Animator.Transition = .{ .from = name("jump"), .to = name("land") };
+        land.when.append(.{ .parameter = name("grounded"), .is = .set }) catch unreachable;
+        animator.transitions.append(land) catch unreachable;
+        animator.transitions.append(.{ .from = name("land"), .to = name("idle"), .after_finish = true }) catch unreachable;
+        return animator;
+    }
+};
+
+test "a state machine starts in its first state and follows the first transition that applies" {
+    const animator = testing.character();
+    var machine = try init(std.testing.allocator, testing.atlas(), &animator, true);
+    defer machine.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(u32, 0), machine.findFrame().?.index);
+    try machine.setFloat(1, 2);
+    machine.advance(0.05);
+    try std.testing.expectEqual(@as(u8, 1), machine.state);
+    try machine.setBool(0, false);
+    machine.advance(0.05);
+    try std.testing.expectEqual(@as(u8, 2), machine.state);
+}
+
+test "a transition after finishing waits for a once-only clip's end" {
+    const animator = testing.character();
+    var machine = try init(std.testing.allocator, testing.atlas(), &animator, true);
+    defer machine.deinit(std.testing.allocator);
+    try machine.setBool(0, false);
+    machine.advance(0); // to jump
+    try machine.setBool(0, true);
+    machine.advance(0.05); // to land, 0.05 s in
+    try std.testing.expectEqual(@as(u8, 3), machine.state);
+    machine.advance(0.03); // land is 0.1 s long: not finished
+    try std.testing.expectEqual(@as(u8, 3), machine.state);
+    machine.advance(0.1);
+    machine.advance(0); // finished: to idle
+    try std.testing.expectEqual(@as(u8, 0), machine.state);
+}
+
+test "a parameter of the wrong kind, or past the last, is refused and changes nothing" {
+    const animator = testing.character();
+    var machine = try init(std.testing.allocator, testing.atlas(), &animator, true);
+    defer machine.deinit(std.testing.allocator);
+    try std.testing.expectError(error.AnimationParameterKind, machine.setFloat(0, 1));
+    try std.testing.expectError(error.AnimationParameterKind, machine.setBool(1, true));
+    try std.testing.expectError(error.AnimationParameterKind, machine.fire(0));
+    try std.testing.expectError(error.UnknownAnimationParameter, machine.setBool(9, true));
+    try std.testing.expectEqual(Value{ .bool = true }, machine.values.constSlice()[0]);
+}
+
+test "a trigger is taken once: the transition that reads it spends it" {
+    const animator = testing.character();
+    var machine = try init(std.testing.allocator, testing.atlas(), &animator, true);
+    defer machine.deinit(std.testing.allocator);
+    try machine.fire(2);
+    machine.advance(0);
+    try std.testing.expectEqual(@as(u8, 2), machine.state);
+    try std.testing.expectEqual(Value{ .trigger = false }, machine.values.constSlice()[2]);
+    // Back to idle by hand; nothing fires again.
+    machine.state = 0;
+    machine.advance(0);
+    try std.testing.expectEqual(@as(u8, 0), machine.state);
+}
+
+test "a transition to a state the atlas lacks is left out, the rest kept" {
+    var later = testing.character();
+    later.states.slice()[1].name = testing.name("missing");
+    var machine = try init(std.testing.allocator, testing.atlas(), &later, true);
+    defer machine.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(usize, 4), machine.transitions.len);
+}

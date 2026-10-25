@@ -51,14 +51,7 @@
           "unlit": false
         },
         "animation": {
-          "states": [
-            {
-              "name": "coin",
-              "speed": 0.5
-            }
-          ],
-          "parameters": [],
-          "transitions": [],
+          "animator": "eef0adf4-3cec-4d99-9f39-0f5457b971cd",
           "playing": true
         },
         "body": {

@@ -7,6 +7,7 @@ const scene = @import("scene.zig");
 const Tilemap = @import("Tilemap.zig");
 const prefab = @import("prefab.zig");
 const font = @import("font.zig");
+const animator = @import("animator.zig");
 
 pub const Kind = enum {
     texture,
@@ -24,6 +25,10 @@ pub const Kind = enum {
     /// A TrueType face baked at build time into a distance-field page and its glyphs' metrics, in
     /// `FontLayout.zig`'s format. One asset that owns its page, as an atlas does; see `font.zig`.
     font,
+    /// States playing an atlas's frame tags, the parameters an app sets and the transitions between
+    /// them, in `engine.animation`'s JSON format: what entities name to animate their sprites. Read by
+    /// the app as bytes; see `animator.zig`.
+    animator,
 
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
@@ -42,4 +47,5 @@ pub const MetaData = union(Kind) {
     tilemap: Tilemap.MetaData,
     prefab: prefab.MetaData,
     font: font.MetaData,
+    animator: animator.MetaData,
 };

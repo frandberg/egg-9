@@ -194,7 +194,7 @@ pub const Animation = struct {
     }
 
     /// How many frames one turn shows: the tag's frames, or there and back for a ping-pong.
-    fn countSteps(self: Animation) u32 {
+    pub fn countSteps(self: Animation) u32 {
         const frames = self.tag.frameCount();
         return switch (self.tag.direction) {
             .forward, .reverse => frames,
@@ -203,7 +203,7 @@ pub const Animation = struct {
     }
 
     /// The atlas frame at `step` of a turn.
-    fn findFrameOfStep(self: Animation, step: u32) u32 {
+    pub fn findFrameOfStep(self: Animation, step: u32) u32 {
         const last = self.tag.frameCount() - 1;
         const there_and_back = if (step <= last) step else 2 * last - step;
         const offset = switch (self.tag.direction) {
@@ -215,7 +215,8 @@ pub const Animation = struct {
         return self.tag.from + offset;
     }
 
-    fn measureFrame(self: Animation, frame: u32) f32 {
+    /// How long atlas frame `frame` shows, in seconds.
+    pub fn measureFrame(self: Animation, frame: u32) f32 {
         return @as(f32, @floatFromInt(self.layout.frames[frame].duration)) / 1000;
     }
 

@@ -25,7 +25,7 @@ const math = engine.math;
 
 const name_capacity = @FieldType(engine.renderer2d.sprite.SpriteRef, "name").capacity;
 
-const SpriteAnimation = engine.renderer2d.sprite.SpriteAnimation;
+const Animator = engine.animation.Animator;
 
 pub const Widgets = struct {
     const Self = @This();
@@ -38,18 +38,19 @@ pub const Widgets = struct {
     /// The tile brush, which a tilemap's panel turns on and chooses the tile of.
     brush: *Brush,
     tile_edits: *const TileEdits,
-    /// The atlas of the entity's sprite, which its animation is named in; `null` with no sprite.
+    /// The atlas of the entity's sprite, which its animator's states are named in; `null` with no
+    /// sprite.
     sprite_atlas: ?engine.asset.AtlasHandle = null,
     /// The animator being drawn, whose states and parameters its transitions and conditions pick
     /// from; set while its panel is.
-    animation: ?*const SpriteAnimation = null,
+    animator: ?*const Animator = null,
 
     pub fn handles(comptime T: type) bool {
         return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
             T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider or
             T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.TextureHandle or
-            T == SpriteAnimation or T == SpriteAnimation.State or T == SpriteAnimation.Transition or
-            T == SpriteAnimation.Condition;
+            T == engine.asset.AnimatorHandle or T == Animator or T == Animator.State or T == Animator.Transition or
+            T == Animator.Condition;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -59,6 +60,7 @@ pub const Widgets = struct {
             engine.asset.FontHandle => return pickAsset(RegistryIndex.Font, label orelse "Font", self.registry_index.fonts, payload_kinds.font, value),
             // Nothing drags a texture: the Assets panel lists none to place.
             engine.asset.TextureHandle => return pickAsset(RegistryIndex.Texture, label orelse "Texture", self.registry_index.textures, null, value),
+            engine.asset.AnimatorHandle => return pickAsset(RegistryIndex.Animator, label orelse "Animator", self.registry_index.animators, null, value),
             else => {},
         }
         if (!inspector.beginGroup(label)) return false;
@@ -68,10 +70,10 @@ pub const Widgets = struct {
             engine.renderer2d.sprite.SpriteRef => self.editSpriteRef(value),
             engine.renderer2d.tilemap.Tilemap => self.editTilemap(value),
             engine.physics.tilemap.TilemapCollider => self.editTilemapCollider(value),
-            SpriteAnimation => self.editSpriteAnimation(value),
-            SpriteAnimation.State => self.editAnimationState(value),
-            SpriteAnimation.Transition => self.editAnimationTransition(value),
-            SpriteAnimation.Condition => self.editAnimationCondition(value),
+            Animator => self.editAnimator(value),
+            Animator.State => self.editAnimationState(value),
+            Animator.Transition => self.editAnimationTransition(value),
+            Animator.Condition => self.editAnimationCondition(value),
             else => comptime unreachable,
         };
     }
@@ -127,23 +129,21 @@ pub const Widgets = struct {
     /// picked from the frame tags of its sprite's atlas, each transition's states and each condition's
     /// parameter from the animator's own — then a preview of its first state, playing as the edit view
     /// plays it.
-    fn editSpriteAnimation(self: *Self, value: *SpriteAnimation) bool {
-        self.animation = value;
-        defer self.animation = null;
-        const changed = self.walk().editOtherFields(SpriteAnimation, value, &.{});
+    fn editAnimator(self: *Self, value: *Animator) bool {
+        self.animator = value;
+        defer self.animator = null;
+        const changed = self.walk().editOtherFields(Animator, value, &.{});
         const atlas = if (self.sprite_atlas) |handle| self.loadListedAtlas(handle) else null;
-        if (atlas) |loaded| if (engine.renderer2d.sprite.Playback.fromComponent(loaded, value.*)) |start| {
+        // Its first state at the time the UI has run, as the edit view plays it by its clock.
+        if (atlas) |loaded| if (value.findStartFrame(loaded, @floatCast(ig.getTime()))) |frame| {
             inspector.row("Preview");
-            // Started and advanced by the time the UI has run, as the edit view plays it by its clock.
-            var playback = start;
-            playback.advance(@floatCast(ig.getTime()));
-            self.drawThumbnail(loaded, playback.findFrame(loaded).?.index, 4 * ig.getFrameHeight());
+            self.drawThumbnail(loaded, frame, 4 * ig.getFrameHeight());
         };
         return changed;
     }
 
     /// A state: its animation picked from the frame tags of the sprite's atlas, then its speed.
-    fn editAnimationState(self: *Self, value: *SpriteAnimation.State) bool {
+    fn editAnimationState(self: *Self, value: *Animator.State) bool {
         const atlas = if (self.sprite_atlas) |handle| self.loadListedAtlas(handle) else null;
         var tags: [64][]const u8 = undefined;
         var count: usize = 0;
@@ -156,31 +156,31 @@ pub const Widgets = struct {
         var changed = pickName("Animation", &value.name, tags[0..count], null);
         ig.endDisabled();
         if (atlas == null) ig.setItemTooltip("Give the entity a sprite: an animation plays its atlas's frame tags");
-        changed = self.walk().editOtherFields(SpriteAnimation.State, value, &.{"name"}) or changed;
+        changed = self.walk().editOtherFields(Animator.State, value, &.{"name"}) or changed;
         return changed;
     }
 
     /// A transition: the state it goes from (or any) and to, picked from the animator's states, then
     /// its conditions and whether it waits for the animation to finish.
-    fn editAnimationTransition(self: *Self, value: *SpriteAnimation.Transition) bool {
-        var names: [SpriteAnimation.max_states][]const u8 = undefined;
+    fn editAnimationTransition(self: *Self, value: *Animator.Transition) bool {
+        var names: [Animator.max_states][]const u8 = undefined;
         const states = self.collectNames(.states, &names);
         var changed = false;
-        var from = value.from orelse SpriteAnimation.Name{};
+        var from = value.from orelse Animator.Name{};
         if (pickName("From", &from, states, "Any")) {
             value.from = if (from.text().len == 0) null else from;
             changed = true;
         }
         changed = pickName("To", &value.to, states, null) or changed;
-        changed = self.walk().editOtherFields(SpriteAnimation.Transition, value, &.{ "from", "to" }) or changed;
+        changed = self.walk().editOtherFields(Animator.Transition, value, &.{ "from", "to" }) or changed;
         return changed;
     }
 
     /// A condition: the parameter it tests, picked from the animator's parameters, then the test.
-    fn editAnimationCondition(self: *Self, value: *SpriteAnimation.Condition) bool {
-        var names: [SpriteAnimation.max_parameters][]const u8 = undefined;
+    fn editAnimationCondition(self: *Self, value: *Animator.Condition) bool {
+        var names: [Animator.max_parameters][]const u8 = undefined;
         var changed = pickName("Parameter", &value.parameter, self.collectNames(.parameters, &names), null);
-        changed = self.walk().editOtherFields(SpriteAnimation.Condition, value, &.{"parameter"}) or changed;
+        changed = self.walk().editOtherFields(Animator.Condition, value, &.{"parameter"}) or changed;
         return changed;
     }
 
@@ -192,8 +192,8 @@ pub const Widgets = struct {
 
     /// The names of the animator's states or parameters, into `buffer`.
     fn collectNames(self: *const Self, comptime list: enum { states, parameters }, buffer: [][]const u8) []const []const u8 {
-        const animation = self.animation orelse return buffer[0..0];
-        const items = @field(animation, @tagName(list)).constSlice();
+        const animator = self.animator orelse return buffer[0..0];
+        const items = @field(animator, @tagName(list)).constSlice();
         for (items, buffer[0..items.len]) |*item, *name| name.* = item.name.text();
         return buffer[0..items.len];
     }
@@ -351,7 +351,7 @@ fn findPreview(comptime Entry: type, entries: []const Entry, handle: @FieldType(
 
 /// A name picked among `names` as the field `label`, with `none` — written as an empty name — first
 /// when there is one. Returns whether it changed.
-fn pickName(label: [:0]const u8, value: *SpriteAnimation.Name, names: []const []const u8, none: ?[:0]const u8) bool {
+fn pickName(label: [:0]const u8, value: *Animator.Name, names: []const []const u8, none: ?[:0]const u8) bool {
     ig.pushID(label);
     defer ig.popID();
     inspector.row(label);

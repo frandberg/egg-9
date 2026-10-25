@@ -18,6 +18,9 @@ pub const scene = @import("scene.zig");
 /// A scene's collections: named, ordered lists of its entities, in a file of their own beside it —
 /// authoring data, never loaded at run time.
 pub const Collections = @import("Collections.zig");
+/// An animator's file: the (empty) metadata, the envelope and the parameters' names and kinds. The
+/// rest is `engine.animation`'s.
+pub const animator = @import("animator.zig");
 /// A tree of entities without a place: a scene file of them. Only the (empty) metadata.
 pub const prefab = @import("prefab.zig");
 /// A grid of atlas sprites, with a palette and per-tile collision.
@@ -65,5 +68,6 @@ test {
     _ = @import("Project.zig");
     _ = @import("envelope.zig");
     _ = @import("Collections.zig");
+    _ = @import("animator.zig");
     _ = @import("uuid_text.zig");
 }

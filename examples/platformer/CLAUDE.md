@@ -57,7 +57,8 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     placeholder pixel art.
   - `level` is the scene; `ground`, `platforms` and `grass` are tilemaps, each pointed at by the scene
     entity tagged the same; `coin` and `crate` are prefabs, the level's coins and crates their
-    instances; `inter` is a font, Inter (`fonts/`, with its OFL licence), baked to a distance-field
+    instances; `player_animator` and `coin_animator` are animators (`animators/`), the player's and
+    every coin's; `inter` is a font, Inter (`fonts/`, with its OFL licence), baked to a distance-field
     page at build time, which the level's sign and the coin counter are written in.
   - The atlas and the textures declare `color_space: srgb`. That is not a default; see
     `src/runtime/CLAUDE.md` for why `linear` silently washes colour art out, and
@@ -112,6 +113,11 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     its `glow`, an entity under its root, so every coin spins, lights and glows with no game code,
     and a coin placed in the editor has its glow. `crate_4`, tinted blue, keeps its own sprite: an
     override.
+  - **The animators are assets of their own** (`animators/player.json`, `animators/coin.json`,
+    registered as `player_animator` and `coin_animator`): the player's states `idle`, `run` and
+    `jump` on `grounded` and `speed`, the coin's one ping-pong spin. The entities name them
+    (`animation`), every coin through its prefab, and a game sets the player's parameters by
+    `asset_names.player_animator_parameters`.
   - **Every coin is in the `coins` collection** (`scenes/level.collections.json`, named in the
     level's registry entry): `asset_names.level_collections.coins`, the five in order, which a game
     loops over to treat them as one, each still `coin_1` … `coin_5` by its tag.
@@ -188,8 +194,8 @@ page, so the whole level is one bound texture and one draw.
 - **Escape quits; nothing else is input.** The game asks its host to quit (`Request.quit`): the
   runtime ends the program, the editor stops playing.
 - **What moves is data**: the crates fall and stack (dynamic bodies, carried to what draws them by
-  the world's step), the saw turns, the coins spin and glow, and the player stands in its first
-  animation state — its animator's `grounded` parameter is never set, so it shows `jump`. The `body`
+  the world's step), the saw turns, the coins spin and glow, and the player stands in its animator's
+  first state, `idle` — `grounded` starts set and `speed` at 0, and nothing changes them. The `body`
   component carries the physics — collider, kind, sensor, one-way.
 - **At rest**, the player stands on the floor at exactly its authored height, the crates rest one slop
   deep, and the stacked crate holds two slops up.

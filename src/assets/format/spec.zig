@@ -43,7 +43,7 @@ pub fn nameFromSourcePath(
             }
             return name;
         },
-        .texture, .atlas, .scene, .tilemap, .prefab, .font => {
+        .texture, .atlas, .scene, .tilemap, .prefab, .font, .animator => {
             return allocator.dupe(u8, std.fs.path.stem(basename));
         },
     }

@@ -38,6 +38,7 @@ pub const Scene = struct {
 };
 pub const Prefab = Named(engine.asset.PrefabHandle);
 pub const Font = Named(engine.asset.FontHandle);
+pub const Animator = Named(engine.asset.AnimatorHandle);
 
 arena: std.heap.ArenaAllocator,
 /// The registry's directory, which every entry's `source_path` is relative to (`sourcePath`).
@@ -55,6 +56,8 @@ scenes: []const Scene = &.{},
 prefabs: []const Prefab = &.{},
 /// By name: what the Assets panel offers to write with, and a text's `font` field's picker.
 fonts: []const Font = &.{},
+/// By name: an animation's `animator` field's picker.
+animators: []const Animator = &.{},
 
 /// The directory the source paths of the registry at `registry_path` are relative to: the one it is
 /// in (`src/assets/CLAUDE.md`, one anchor).
@@ -102,6 +105,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     var scenes: std.ArrayList(Scene) = .empty;
     var prefabs: std.ArrayList(Prefab) = .empty;
     var fonts: std.ArrayList(Font) = .empty;
+    var animators: std.ArrayList(Animator) = .empty;
     for (registry.entries.items) |entry| {
         // Copied, both: a parsed string may point into `registry_bytes`, which the caller frees.
         const name = try arena.dupeSentinel(u8, entry.name, 0);
@@ -118,6 +122,7 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
             }),
             .prefab => |handle| try prefabs.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             .font => |handle| try fonts.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
+            .animator => |handle| try animators.append(arena, .{ .name = name, .handle = handle, .source_path = source_path }),
             else => {},
         }
     }
@@ -126,12 +131,14 @@ pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes
     std.mem.sort(Tilemap, tilemaps.items, {}, byName(Tilemap));
     std.mem.sort(Prefab, prefabs.items, {}, byName(Prefab));
     std.mem.sort(Font, fonts.items, {}, byName(Font));
+    std.mem.sort(Animator, animators.items, {}, byName(Animator));
     registry_index.textures = textures.items;
     registry_index.atlases = atlases.items;
     registry_index.tilemaps = tilemaps.items;
     registry_index.scenes = scenes.items;
     registry_index.prefabs = prefabs.items;
     registry_index.fonts = fonts.items;
+    registry_index.animators = animators.items;
     return registry_index;
 }
 
@@ -154,6 +161,8 @@ pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
         self.prefabs
     else if (Handle == engine.asset.FontHandle)
         self.fonts
+    else if (Handle == engine.asset.AnimatorHandle)
+        self.animators
     else
         @compileError("the registry index lists no " ++ @typeName(Handle));
     return if (entries.len > 0) entries[0].handle else null;
@@ -162,7 +171,7 @@ pub fn findFirst(self: *const RegistryIndex, comptime Handle: type) ?Handle {
 /// Whether the index lists assets whose handle is a `T` (`findFirst`).
 pub fn isListed(comptime T: type) bool {
     return T == engine.asset.TextureHandle or T == engine.asset.AtlasHandle or T == engine.asset.TilemapHandle or T == engine.asset.SceneHandle or
-        T == engine.asset.PrefabHandle or T == engine.asset.FontHandle;
+        T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.AnimatorHandle;
 }
 
 /// The entry for `handle`, or `null` for one the registry does not have — a scene naming an asset

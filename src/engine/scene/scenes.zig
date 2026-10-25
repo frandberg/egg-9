@@ -27,6 +27,10 @@ pub const Tag = @import("tag.zig").Tag;
 /// Load the scene asset `handle`, deserialized and checked, its prefab instances made whole. See
 /// `load.zig`.
 pub const load = @import("load.zig").load;
+/// An animator asset read and written: its file, the scene format's way. See `animator_file.zig`.
+pub const loadAnimator = @import("animator_file.zig").loadAnimator;
+pub const parseAnimator = @import("animator_file.zig").parseAnimator;
+pub const saveAnimator = @import("animator_file.zig").saveAnimator;
 /// Where an entity is drawn — the world, or the screen layer — and what the screen layer refuses.
 /// See `space.zig`.
 pub const findSpace = @import("space.zig").findSpace;
@@ -84,4 +88,5 @@ test {
     _ = @import("tag.zig");
     _ = @import("storage/storage.zig");
     _ = @import("space.zig");
+    _ = @import("animator_file.zig");
 }

@@ -1,0 +1,12 @@
+{
+  "format": "egg9.animator",
+  "version": 1,
+  "states": [
+    {
+      "name": "coin",
+      "speed": 0.5
+    }
+  ],
+  "parameters": [],
+  "transitions": []
+}

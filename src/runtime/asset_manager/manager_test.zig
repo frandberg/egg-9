@@ -75,6 +75,26 @@ test "a prefab asset is read on load as its file's bytes, and resident until its
     try testing.expectEqual(null, manager.prefabBytes(coin));
 }
 
+test "an animator asset is read on load as its file's bytes, without a GPU, and resident until its last unload" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    try testing.expectEqual(null, manager.animatorBytes(fixtures.spinner));
+    try manager.loadAnimator(fixtures.spinner);
+    try manager.loadAnimator(fixtures.spinner);
+    try testing.expectEqualStrings(fixtures.animator_bytes, manager.animatorBytes(fixtures.spinner).?);
+    manager.unload(.{ .animator = fixtures.spinner });
+    try testing.expectEqualStrings(fixtures.animator_bytes, manager.animatorBytes(fixtures.spinner).?);
+    manager.unload(.{ .animator = fixtures.spinner });
+    try testing.expectEqual(null, manager.animatorBytes(fixtures.spinner));
+}
+
 test "a scene the manifest does not name is not found" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

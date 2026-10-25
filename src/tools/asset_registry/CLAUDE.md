@@ -32,6 +32,12 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   entity, on a name that is no identifier or is taken, an entity that is no uuid or is listed twice
   (`Collections.findProblem`), and an entity the scene's tags do not have — a scene's own entities
   only, never an instance's or an override entry. Output and refusals are pinned by tests.
+- **And each animator's parameters** (`<animator>_parameters`, `renderParameters`), from
+  `--animator`/`--animator-source` pairs: an `asset.BoolParameter`, `FloatParameter` or `Trigger` per
+  parameter, each the animator's handle and the parameter's index, read through
+  `asset.animator.readParameters` — the envelope and the parameters, never the states or the
+  transitions, which are `engine.animation`'s. A name two parameters share fails the step. Output
+  and refusal pinned by a test.
 - **And each prefab's named entities** (`<prefab>_entities`, `renderEntityNames`), from
   `--prefab`/`--prefab-source` pairs, so renaming one breaks the build as retagging an entity of a
   scene does. **Typed apart from a scene's

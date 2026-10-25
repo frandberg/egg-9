@@ -1,6 +1,5 @@
 //! Turning a named sprite into something drawable: `lookup` finds it in its atlas, `resolve` builds the
-//! quad that draws it, `makeQuad` is the pure half of that; `lookupAnimation` starts an animation by
-//! name, as `lookup` finds a sprite.
+//! quad that draws it, `makeQuad` is the pure half of that.
 
 const std = @import("std");
 const math = @import("math");
@@ -9,8 +8,6 @@ const core = @import("core");
 const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
 const SpriteRef = @import("SpriteRef.zig");
-const SpriteAnimation = @import("SpriteAnimation.zig");
-const Playback = @import("Playback.zig");
 
 const log = std.log.scoped(.engine);
 
@@ -49,19 +46,6 @@ pub fn resolve(set: *AssetSet, ref: SpriteRef, placement: Placement) !Renderer2D
 /// own size and trim. `null` for an index the atlas lacks.
 pub fn resolveFrame(atlas: core.Assets.Atlas, index: u32, placement: Placement) ?Renderer2D.Quad {
     return resolveSprite(atlas, atlas.sprite(index) orelse return null, placement);
-}
-
-/// The `Playback` `animation` starts with — its first state, one of `ref`'s atlas's animations — the
-/// atlas loaded into `set` if it was not: what shows before anything moves it on, as an editor previews
-/// it. `error.UnknownAtlasAnimation` for no state, or a first state the atlas lacks, logged with the
-/// name as `lookup` logs a sprite's.
-pub fn lookupAnimation(set: *AssetSet, ref: SpriteRef, animation: SpriteAnimation) !Playback {
-    const atlas = try set.loadAtlas(ref.atlas);
-    return Playback.fromComponent(atlas, animation) orelse {
-        const start = if (animation.states.len > 0) animation.states.constSlice()[0].name.text() else "";
-        log.err("atlas {f} has no animation named '{s}'", .{ ref.atlas, start });
-        return error.UnknownAtlasAnimation;
-    };
 }
 
 fn resolveSprite(atlas: core.Assets.Atlas, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {

@@ -113,5 +113,21 @@
         "charset": "ascii"
       }
     }
+  },
+  {
+    "name": "player_animator",
+    "uuid": "188021f8-a98d-4229-a7d9-5fccc1121569",
+    "source_path": "animators/player.json",
+    "metadata": {
+      "animator": {}
+    }
+  },
+  {
+    "name": "coin_animator",
+    "uuid": "eef0adf4-3cec-4d99-9f39-0f5457b971cd",
+    "source_path": "animators/coin.json",
+    "metadata": {
+      "animator": {}
+    }
   }
 ]

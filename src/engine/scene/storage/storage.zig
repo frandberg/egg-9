@@ -27,6 +27,10 @@ pub const SaveError = @import("store.zig").SaveError;
 const serialize = @import("serialize.zig");
 /// Where a `save` or `load` failed: the field path and the entity. Pass one to either to find out.
 pub const Diagnostics = serialize.Diagnostics;
+/// One authored value read from or written to JSON by reflection, by the rules a component's fields
+/// keep: what a file of the format's other than a scene — an animator's — is read and written by.
+pub const readValue = serialize.readValue;
+pub const writeValue = serialize.writeValue;
 /// Whether two authored values — components, whole `Store.Entity` values — hold the same data. Use
 /// it rather than `std.meta.eql`, which compares a `BoundedString`'s undefined tail.
 pub const eql = @import("values.zig").eql;

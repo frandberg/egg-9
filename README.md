@@ -17,8 +17,9 @@ there is to learn here.
 - **Rendering** — depth-sorted sprites with per-quad filtering, view culling and growing capacity;
   tiled parallax backgrounds; tilemaps; lines; rectangles and circles, filled or outlined, their
   edges smooth at any size; a screen layer for HUDs, anchored to the output's corners and scaled
-  with the display; text with shadows; sprites animated by an animator — Aseprite frame tags as
-  states, transitions on parameters your game sets.
+  with the display; text with shadows; sprites animated by an animator — an asset shared by every
+  entity of a kind, Aseprite frame tags as its states, transitions on bool, float and trigger
+  parameters your game sets by ids generated typed by kind.
 - **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
   and Reinhard or ACES tonemapping. Off by default, and exact when off.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
@@ -150,13 +151,10 @@ Then, per area, as a game needs them:
   placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
   in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from
   are reloaded (`Assets.revision`), which a world does not support yet.
-- **Animation**: a system of its own (`animation/`), results carried by the world; parameters named by
-  ids generated into `asset_names`, typed per kind, rather than an app's struct; an animator perhaps
-  an asset of its own, shared by entities.
+- **Animation**: an animator asset's states, parameters and transitions edited in the editor's
+  inspector, saved with the scene.
 - **Cameras**: a perspective camera, the second kind of `camera.Camera` and of a scene camera's
   projection.
-- **`anytype` APIs reworked into real types**: the animators' parameters (`AnimatorSet.set`), with
-  animation as its own system.
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field
   overrides; collections of an instance's inner entities, and membership given by a prefab.
 - **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,
