@@ -670,7 +670,8 @@ middle button still pans. Painting is inside the map: it does not grow.
   what the game shows when played here — the starting camera's stronger. A camera is picked in the
   Hierarchy; it draws nothing to click.
 - **The edit view is lit as the game lights it**: the scene's environment (its settings, as drawn) set
-  on the view's renderer each frame, and every `light` cast
+  each frame on the view's one renderer group (`SceneView.look`), which holds nothing else — the
+  view draws everything for the frame alone — and every `light` cast
   (`SceneDrawing.placeLight`, `Renderer2D.drawLight`) — so a dusk level is edited at dusk. The toolbar's
   **Lighting** toggle (and L, and View → Lighting) shows every sprite at its own colour instead, which
   placing things in a dark corner needs; off, the view's environment is the default, and the renderer

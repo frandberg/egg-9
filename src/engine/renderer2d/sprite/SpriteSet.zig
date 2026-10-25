@@ -1,17 +1,15 @@
-//! Sprites kept and drawn: each an atlas frame at a placement, reached by a handle the app keeps with
-//! its entity. The sprite's name is found in its atlas once, when it is added; `draw` hands every one
-//! to a renderer each frame, in the order they were added. An animator changes which frame shows
-//! (`setFrame`); the app moves one with its entity (`setTransform`).
-//!
-//! The set holds what drawing needs and nothing of the app's: which entity a sprite is, and what it
-//! means, stay with the app.
+//! The renderer's sprites: each an atlas frame placed by its entity, in a group, reached by a handle
+//! (`Renderer2D.addSprite`). Kept ready to draw — the frame's quad resolved in the sprite's own frame
+//! when it is added or shows another frame, composed with its placement when it moves — so a frame
+//! only copies it. In the order they were added: the order equal depths tie by.
 
 const std = @import("std");
 const math = @import("math");
-const asset = @import("asset");
+const core = @import("core");
 const utils = @import("utils");
 
 const Renderer2D = @import("../Renderer2D.zig");
+const SpritePass = @import("../SpritePass.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
 const screen = @import("../screen/screen.zig");
 const Sprite = @import("Sprite.zig");
@@ -19,18 +17,23 @@ const resolution = @import("resolve.zig");
 
 const SpriteSet = @This();
 
-/// A sprite's identity in a `SpriteSet`.
+/// A sprite's identity in the renderer.
 pub const Handle = utils.SlotHandle(.sprite);
 
-pub const Entry = struct {
-    atlas: asset.AtlasHandle,
-    /// The atlas frame drawn: the sprite's own, or the one its animator shows.
-    frame: u32,
-    /// Its tint and whether it is lit.
+const Entry = struct {
+    group: Renderer2D.Group,
+    visible: bool = true,
+    /// The atlas its frames are found in, held loaded by whoever added it.
+    atlas: core.Assets.Atlas,
     sprite: Sprite,
-    /// Where it is: the entity's world placement, or its placement in points on the screen layer.
-    transform: math.Transform2D,
-    space: screen.Space = .world,
+    space: screen.Space,
+    /// Where its entity is, as it was handed over: in the world, or in points from its anchor.
+    placement: math.Mat4f,
+    /// The frame's quad in the sprite's own frame, or `null` for a frame its atlas lacks, which draws
+    /// nothing.
+    local: ?SpritePass.Placed,
+    /// `local` placed by `placement`: what a frame draws, a screen sprite through its view.
+    placed: ?SpritePass.Placed,
 };
 
 entries: utils.SlotMap(.sprite, Entry),
@@ -43,11 +46,14 @@ pub fn deinit(self: *SpriteSet) void {
     self.entries.deinit();
 }
 
-/// `sprite` added at `transform`, its atlas loaded into `assets` if it was not. Errors as
-/// `sprite.lookup`'s — a name the atlas lacks is `error.UnknownAtlasSprite`, logged with the name.
-pub fn add(self: *SpriteSet, assets: *AssetSet, sprite: Sprite, transform: math.Transform2D, space: screen.Space) !Handle {
+/// `sprite` added to `group` at `placement`, its atlas loaded into `assets` if it was not, showing
+/// its own frame. Errors as `sprite.lookup`'s — a name the atlas lacks is `error.UnknownAtlasSprite`,
+/// logged with the name.
+pub fn add(self: *SpriteSet, assets: *AssetSet, group: Renderer2D.Group, sprite: Sprite, placement: math.Mat4f, space: screen.Space) !Handle {
     const found = try resolution.lookup(assets, sprite.ref);
-    return self.entries.create(.{ .atlas = sprite.ref.atlas, .frame = found.index, .sprite = sprite, .transform = transform, .space = space });
+    var entry: Entry = .{ .group = group, .atlas = found.atlas, .sprite = sprite, .space = space, .placement = placement, .local = null, .placed = null };
+    showFrame(&entry, found.index);
+    return self.entries.create(entry);
 }
 
 /// A stale handle is logged and ignored: this is a cleanup path.
@@ -55,33 +61,133 @@ pub fn remove(self: *SpriteSet, handle: Handle) void {
     self.entries.destroy(handle);
 }
 
-/// The sprite `handle` names, or `null` once it is removed.
-pub fn get(self: *const SpriteSet, handle: Handle) ?*Entry {
-    return self.entries.get(handle);
+/// Every sprite of `group` removed.
+pub fn removeGroup(self: *SpriteSet, group: Renderer2D.Group) void {
+    var it = self.entries.iterator();
+    while (it.next()) |entry| if (entry.value.group.eql(group)) self.entries.destroy(entry.handle);
 }
 
-/// The sprite moved, turned or scaled to `transform`. Nothing for a removed one.
-pub fn setTransform(self: *SpriteSet, handle: Handle, transform: math.Transform2D) void {
-    if (self.entries.get(handle)) |entry| entry.transform = transform;
+/// Where the sprite is, as last handed over; `null` once it is removed.
+pub fn transform(self: *const SpriteSet, handle: Handle) ?math.Mat4f {
+    return (self.entries.get(handle) orelse return null).placement;
 }
 
-/// The sprite showing frame `frame` of its atlas. Nothing for a removed one.
+/// The sprite moved, turned or scaled to `placement`. Nothing for a removed one.
+pub fn setTransform(self: *SpriteSet, handle: Handle, placement: math.Mat4f) void {
+    const entry = self.entries.get(handle) orelse return;
+    entry.placement = placement;
+    place(entry);
+}
+
+/// The sprite showing frame `frame` of its atlas, nothing for a frame the atlas lacks. Nothing for a
+/// removed one.
 pub fn setFrame(self: *SpriteSet, handle: Handle, frame: u32) void {
-    if (self.entries.get(handle)) |entry| entry.frame = frame;
+    showFrame(self.entries.get(handle) orelse return, frame);
 }
 
-/// Every sprite handed to `renderer` for its next frame — in the world, or on the screen layer of
-/// `view` — in the order they were added, one added after a removal perhaps in the removed one's
-/// place: the order equal depths tie by. A sprite whose atlas `assets` no longer holds draws nothing.
-pub fn draw(self: *const SpriteSet, assets: *const AssetSet, renderer: *Renderer2D, view: screen.View) !void {
+/// The sprite drawn or not. Nothing for a removed one.
+pub fn setVisible(self: *SpriteSet, handle: Handle, visible: bool) void {
+    (self.entries.get(handle) orelse return).visible = visible;
+}
+
+/// `group`'s visible sprites handed to the passes for their next frame — the world's to `world`, the
+/// screen layer's to `screen`, placed on `view`.
+pub fn draw(self: *const SpriteSet, group: Renderer2D.Group, world: *SpritePass, screen_pass: *SpritePass, view: screen.View) !void {
     var it = self.entries.constIterator();
     while (it.next()) |entry| {
         const sprite = entry.value;
-        const atlas = assets.atlas(sprite.atlas) orelse continue;
-        const quad = resolution.resolveFrame(atlas, sprite.frame, sprite.sprite.placeAt(sprite.space.place(sprite.transform, view))) orelse continue;
+        if (!sprite.visible or !sprite.group.eql(group)) continue;
+        const placed = sprite.placed orelse continue;
         switch (sprite.space) {
-            .world => try renderer.draw(quad),
-            .screen => try renderer.drawScreen(quad),
+            .world => try world.drawPlaced(placed),
+            .screen => |anchor| try screen_pass.drawPlaced(placed.placeBy(screen.computeAffine(anchor, view))),
         }
     }
+}
+
+fn showFrame(entry: *Entry, frame: u32) void {
+    // At the origin, unturned and unscaled: the frame's size, trim and flip in the sprite's own frame,
+    // which its placement then takes into the world.
+    const quad = resolution.resolveFrame(entry.atlas, frame, entry.sprite.placeAt(.identity));
+    entry.local = if (quad) |made| .fromQuad(made) else null;
+    place(entry);
+}
+
+fn place(entry: *Entry) void {
+    entry.placed = if (entry.local) |local| local.placeBy(.fromMat4(entry.placement)) else null;
+}
+
+/// Two frames of different sizes — 32x16 and 16x16 pixels at 16 to a unit — on a page no device made.
+const test_layout: @import("asset").AtlasLayout = .{
+    .frames = &.{
+        .{ .filename = "wide", .frame = .{ .x = 0, .y = 0, .w = 32, .h = 16 } },
+        .{ .filename = "square", .frame = .{ .x = 32, .y = 0, .w = 16, .h = 16 } },
+    },
+    .meta = .{ .image = "p.png", .size = .{ .w = 64, .h = 64 } },
+};
+
+fn testEntry(atlas: core.Assets.Atlas, placement: math.Transform2D) !Entry {
+    return .{ .group = .{ .index = 0, .generation = 0 }, .atlas = atlas, .sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .name = try .fromText("wide") } }, .space = .world, .placement = placement.mat4(), .local = null, .placed = null };
+}
+
+/// A sprite pass with no device behind it, which records and nothing else.
+fn testPass() SpritePass {
+    var pass: SpritePass = undefined;
+    pass.allocator = std.testing.allocator;
+    pass.draws = .empty;
+    return pass;
+}
+
+test "a sprite is kept as the quad its frame draws at its placement, and a new frame or place recomputes it" {
+    const atlas: core.Assets.Atlas = .{ .page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .nearest };
+    const at: math.Transform2D = .{ .position = .{ .x = 3, .y = -2, .z = 0.4 }, .rotation = 0.5, .scale = .{ .x = -1, .y = 2 } };
+    var set: SpriteSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const handle = try set.entries.create(try testEntry(atlas, at));
+    set.setFrame(handle, 0);
+
+    // What drawing frame 0 at that placement makes, the way an immediate draw makes it.
+    const expected = SpritePass.Placed.fromQuad(resolution.resolveFrame(atlas, 0, set.entries.get(handle).?.sprite.placeAt(at)).?);
+    const kept = set.entries.get(handle).?.placed.?;
+    for (expected.data.affine.axes, kept.data.affine.axes) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
+    for (expected.data.affine.origin, kept.data.affine.origin) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
+    try std.testing.expectEqual(expected.data.source, kept.data.source);
+
+    // The other frame: half as wide, and sampled from its own rect.
+    set.setFrame(handle, 1);
+    const second = set.entries.get(handle).?.placed.?;
+    try std.testing.expectEqual(atlas.sprite(1).?.uv, second.data.source.?);
+    try std.testing.expectApproxEqAbs(@abs(kept.data.affine.axes[0]) / 2, @abs(second.data.affine.axes[0]), 1e-5);
+
+    // Moved: the same quad, somewhere else.
+    set.setTransform(handle, (math.Transform2D{ .position = .{ .x = 10, .y = 0, .z = 0.4 } }).mat4());
+    try std.testing.expectApproxEqAbs(@as(f32, 10), set.entries.get(handle).?.placed.?.data.affine.origin[0], 1e-5);
+}
+
+test "a frame its atlas lacks draws nothing, and a hidden sprite or another group's is not handed over" {
+    const atlas: core.Assets.Atlas = .{ .page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .nearest };
+    var set: SpriteSet = .init(std.testing.allocator);
+    defer set.deinit();
+    var pass = testPass();
+    defer pass.draws.deinit(std.testing.allocator);
+    const group: Renderer2D.Group = .{ .index = 0, .generation = 0 };
+    const shown = try set.entries.create(try testEntry(atlas, .identity));
+    set.setFrame(shown, 0);
+    const hidden = try set.entries.create(try testEntry(atlas, .identity));
+    set.setFrame(hidden, 0);
+    set.setVisible(hidden, false);
+    const missing = try set.entries.create(try testEntry(atlas, .identity));
+    set.setFrame(missing, 7);
+    var elsewhere = try testEntry(atlas, .identity);
+    elsewhere.group = .{ .index = 1, .generation = 0 };
+    const in_other = try set.entries.create(elsewhere);
+    set.setFrame(in_other, 0);
+
+    try set.draw(group, &pass, &pass, .{ .size = .{ .width = 8, .height = 8 } });
+    try std.testing.expectEqual(@as(usize, 1), pass.draws.len);
+
+    // A group removed takes its sprites and leaves the others.
+    set.removeGroup(group);
+    try std.testing.expectEqual(@as(?math.Mat4f, null), set.transform(shown));
+    try std.testing.expect(set.transform(in_other) != null);
 }

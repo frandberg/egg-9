@@ -3,8 +3,8 @@
 //! from the `tilemap` asset and place it by a `math.Grid`.
 //!
 //! `buildQuads` resolves each palette entry once and places a copy per cell, behind whatever stands
-//! at the map's depth (`backdrop_sort_order`). The quads are live data: keep them, and hand them to
-//! `Renderer2D.draw` each frame.
+//! at the map's depth (`backdrop_sort_order`). The renderer keeps a map's quads itself
+//! (`Renderer2D.addTilemap`); built here, they are live data to hand to `Renderer2D.draw` each frame.
 //!
 //! Cell `(x, y)` is column `x` of row `y`, row 0 at the top — the file's order — placed by the map's
 //! grid: an entity's is its world placement and the map's `cell_size`, whose scale stretches the grid
@@ -12,8 +12,6 @@
 
 /// The component: which map an entity draws.
 pub const Tilemap = @import("Tilemap.zig");
-/// Tilemaps kept and drawn, each reached by a handle. See `TilemapSet.zig`.
-pub const TilemapSet = @import("TilemapSet.zig");
 
 const quads = @import("quads.zig");
 pub const backdrop_sort_order = quads.backdrop_sort_order;

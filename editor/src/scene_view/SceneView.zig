@@ -45,6 +45,9 @@ pub const scale_snap = 0.25;
 allocator: std.mem.Allocator,
 /// Draws the edit view into the viewport's target.
 renderer: engine.renderer2d.Renderer2D,
+/// How the edit view looks — the scene's environment, unless lighting is off, and its clear colour —
+/// set on it every frame. Everything else the view draws is drawn for that frame alone.
+look: engine.renderer2d.Renderer2D.Group,
 viewport: Viewport,
 camera: engine.camera.Orthographic,
 camera_control: engine.camera.PanZoom,
@@ -88,9 +91,12 @@ pub fn init(
     // No filter to say: each quad carries its art's own, so the view samples as the game does.
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     errdefer renderer.deinit();
+    // Before the renderer is copied into place: made after, it would land in the copy left behind.
+    const look = try renderer.createGroup();
     self.* = .{
         .allocator = allocator,
         .renderer = renderer,
+        .look = look,
         .viewport = Viewport.init(gpu, format),
         // Room to zoom out over a large level and in on one sprite.
         .camera = .init(.{ .projection = .{ .fixed_scale = default_scale } }),
@@ -132,8 +138,8 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
     // Lit as the game will light it (the scene's settings), unless the toolbar says not; behind it, the
     // scene's clear colour and backdrops, as the game draws them.
     const settings = &document.resolved.settings;
-    self.renderer.environment = if (self.show_lighting) settings.environment else .{};
-    self.renderer.clear_color = settings.clear_color;
+    self.renderer.setEnvironment(self.look, if (self.show_lighting) settings.environment else .{});
+    self.renderer.setClearColor(self.look, settings.clear_color);
     for (settings.backdrops.constSlice()) |backdrop| {
         // A texture not built yet draws nothing until it is, as a sprite whose atlas is not.
         const layer = engine.renderer2d.background.resolve(owned, backdrop.texture, backdrop.placement) catch continue;
@@ -158,7 +164,8 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
 /// The edit view into the viewport's image, if it has one.
 pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
     const output = self.viewport.renderTarget() orelse return;
-    try self.renderer.render(frame, self.camera, output);
+    // Everything is drawn for the frame alone, the screen layer already in pixels: no content scale.
+    try self.renderer.render(frame, self.look, self.camera, output, 1);
 }
 
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,

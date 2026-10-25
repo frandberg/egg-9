@@ -8,8 +8,8 @@ The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZo
 controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
 `SpritePass`, `LightPass`, `BloomPass`, `PostPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
-it the components it draws, each a directory with the store that keeps them (`*Set`, the stores
-section below): `sprite/`, the `Sprite` component, `SpriteRef`, turning one into a quad, and the
+it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
+the drawables section below): `sprite/`, the `Sprite` component, `SpriteRef`, turning one into a quad, and the
 `SpriteAnimation` animator with its `Animator`, `AnimatorSet` and `Playback` clock; `tilemap/`, the
 `Tilemap` component and the quads a map makes; `text/`, the `Text` component, laying a string out
 and its distance-field quads; `shape/`, the `Shape` component and the quads a rectangle or a circle
@@ -20,7 +20,8 @@ solid cells make; `scene/`, the authored side — what a scene holds, the engine
 others, above the systems whose components it names, and under `storage/` how authored entities are
 stored and saved in the scene file format, generic over the set — and a scene asset loaded and
 checked; `world/`, `World`, the engine's live world, opt-in, above the scene and the systems: a
-scene's entities spawned into the systems, and the systems updated and rendered as one. What runs an
+scene's entities, the systems they move in, and their drawables in a renderer it borrows, updated
+and rendered as one. What runs an
 app — a game among them — is not the engine's (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary, and
 `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
@@ -165,15 +166,16 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## renderer2d/SpritePass.zig
 
-- **The sprite pass is immediate, not retained: `draw` records, `render` consumes and clears.** Not
-  a retained store of quads addressed by id: a retained store earns its keep by skipping rewrites for
-  unchanged quads, holding persistent GPU-side data, or amortising a culling structure, and it would
-  collect none of them, because `render` rewrites every quad every frame and must — the quad buffer is
-  `max_frames_in_flight` separate allocations. What it would cost is a second copy of data the entity
-  already owns, an id the entity has to carry, and a mirroring discipline where an entity mutation
-  that forgets to write through leaves two sources of truth disagreeing. What is kept from frame to
-  frame is kept above the renderer, by whoever owns it — the stores (below), or an app's own
-  entities — and handed to `draw` each frame.
+- **The sprite pass is immediate: `draw` and `drawPlaced` record, `render` consumes and clears.**
+  What is kept from frame to frame is the renderer's, one level up (the drawables, below): kept ready
+  to draw and handed to the pass at each `render` as `Placed` quads, their matrices already made. The
+  pass itself keeps nothing, because `render` rewrites every quad every frame and must — the quad
+  buffer is `max_frames_in_flight` separate allocations — so a store of its own would hold a second
+  copy of what the drawables hold.
+  - **At one depth and order, what the renderer keeps draws before what `draw` records for the frame
+    alone** (`SortKey.immediate`): a debug line or an app's own quad is an overlay. Kept quads are
+    handed over at `render`, after the frame's own were recorded, so without the key their order
+    would depend on when each was recorded.
   - **The draw buffer is scratch, not storage.** `draws` lives on the renderer only to keep its
     capacity across frames, exactly as `order` does. Nothing holds an index into it past a frame — no
     generations, no free list, no staleness rules.
@@ -193,9 +195,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     subset — its length is its own. `items(.field)` recomputes a slice per call, so hoist it out of
     loops.
   - `Quad.transform` is a **`Transform2D`, not the `Mat4f` it becomes**: 24 bytes against 64, it is
-    what callers already hold (`Atlas.Sprite.transform` returns one), and its linear part is built
-    once per quad in `packQuad`. An arbitrary or skewed matrix is not expressible, which is correct
-    for a 2D quad renderer.
+    what callers already hold (`Atlas.Sprite.transform` returns one), and its matrix is made once,
+    when the quad is recorded. **What the pass keeps of it is an `Affine`**: the matrix's 2D linear
+    part and its origin, seven numbers, exactly what `GpuQuad` reads — so a kept quad is composed
+    once when it moves and copied every frame after, and the GPU never computes a sine. An arbitrary
+    or skewed matrix is not expressible, which is correct for a 2D quad renderer.
   - **Not `begin`/`draw`/`end`**: three calls with an ordering requirement is a state machine, and
     forgetting `begin` piles quads up across frames silently. A consumer that resets cannot be
     mis-sequenced.
@@ -540,7 +544,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **The `Environment` says how a scene is lit and how its light reaches the screen**: an ambient level
   (`null` is unlit), exposure, a tonemap (`none`, `reinhard`, `aces` — Narkowicz's fit) and bloom. One
   per scene, in its settings (`scene.Settings.environment`), so an editor shows a scene as its game
-  does; an app sets `Renderer2D.environment` from it. **Not a component**: a second one on another
+  does; a world sets it on its renderer group (`Renderer2D.setEnvironment`). **Not a component**: a second one on another
   entity would compete, and one of them would silently lose.
 - **Off is exact.** Every default draws as an unlit renderer does — the post pass's exposure is a
   multiply by 1 and `none` returns its input — and a scene with no environment is unlit. The golden
@@ -559,8 +563,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **The `Light` component** is a light at its entity: a colour and an intensity every kind has,
     and a `kind` union holding what one kind has of its own — `point`, its radius, falloff and height,
     the only kind so far. Placed by `placeAt`, a point light's radius and height scaled by the larger
-    axis of the entity's scale. `Renderer2D.drawLight` records one for a frame, immediately, as quads
-    are; lights are culled against the camera by the box they reach.
+    axis of the entity's scale. `Renderer2D.addLight` keeps one in a group, and `drawLight` records
+    one for a frame, as quads are; lights are culled against the camera by the box they reach.
     - **A kind in the data, not in the name.** A bare light with `radius` and `falloff` beside the
       colour leaves nothing in the scene file or the inspector saying it is a point light. One
       component with a kind is Unity's `Light.type`, and an entity casts one light anyway (one of each
@@ -691,7 +695,8 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 - **Sprites animate by an animator** (`renderer2d/sprite/`): the `SpriteAnimation` component — beside
   a `sprite`, whose atlas its states are frame tags of — is states, parameters and transitions; the
   live `Animator` takes the first transition that applies each step, and an `AnimatorSet` keeps them
-  and shows each one's frame on its sprite. The app sets parameters (`AnimatorSet.set`) and never
+  and reports, after each `update`, the sprites that now show another frame — which the world hands
+  to the renderer (`setFrame`), the animators never naming it. The app sets parameters (`AnimatorSet.set`) and never
   chooses a clip: which animation means "running" is the level's data, edited in the inspector.
   - **Parameters are set from a struct of the app's**, a field per parameter —
     `set(handle, .{ .grounded = on_floor, .speed = speed })` — its name the parameter's and its type
@@ -755,28 +760,50 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     the world point under one pixel ends under another — the view follows the mouse — through
     `pixelToWorld`, so a turned or scaled camera drags right too.
 
-## The stores: `SpriteSet`, `AnimatorSet`, `LightSet`, `TextSet`, `ShapeSet`, `TilemapSet`, `TilemapColliderSet`
+## The renderer's drawables: `SpriteSet`, `TextSet`, `ShapeSet`, `LightSet`, `TilemapSet`
 
-- **Each drawable component has a store above the immediate renderer**, in its component's directory:
-  entries kept from frame to frame, each reached by a generational handle (`utils.SlotHandle(.sprite)`,
-  …) an app keeps with its entity; `add`, `setTransform`, `remove`, `get`, and `draw`, which hands
-  every entry to the renderer each frame — the loop every app wrote. What each keeps is what drawing
-  needs, resolved once: a sprite's frame index in its atlas (`lookup`, on `add`), a map's quads, a
-  text's font loaded. An animator shows its frame on its sprite (`SpriteSet.setFrame`); a text's
-  string is set (`TextSet.setString`).
-  - **Physics has one too**: `physics.tilemap.TilemapColliderSet`, a map's merged solid cells as
-    static bodies in a `Simulation`, kept together under one handle so they go together. The bodies
-    are the simulation's; the set only groups them, and is handed the simulation on each call.
-  - **Above the renderer, not in it.** The sprite pass stays immediate (its section): a store is a
-    system's data, as the physics simulation is, and the renderer still only draws what it is handed.
+- **The renderer owns what it draws.** A drawable — a sprite, a text, a shape, a light, a tilemap — is
+  added to it (`Renderer2D.addSprite`, …) and reached by a handle (`Renderer2D.SpriteHandle`, …, or
+  any of them as a `Drawable`), and each kind is kept by a part of the renderer in its component's
+  directory. Not stores above it that an app or a world holds and hands over each frame: a system
+  owns its hot data and decides its layout, and what a frame needs of a drawable is the renderer's
+  question alone.
+  - **Kept ready to draw, resolved when it changes, never per frame.** A sprite keeps its frame's
+    quad in its own frame — texture, rectangle, size, trim, flags — found in its atlas when it is
+    added or shows another frame (`setFrame`), and composed with its placement when it moves; a text
+    its glyphs laid out in its own frame, again when its string changes (`setString`), with the font
+    it keeps — so a string is set with no assets; a shape its quads; a map its tiles in the map's
+    own frame; a light the point light it casts. `render` copies them into the passes: no atlas
+    lookup, no layout, no matrix built in a frame where nothing moved.
+  - **Placed by a matrix** (`math.Mat4f`, what the entity's transform makes), so the renderer never
+    knows whether its entity was 2D or 3D, and keeps whatever form of it it draws by — an `Affine`
+    per quad. A shape and a light read their placement's turn and scale back
+    (`Transform2D.fromMat4`), since a circle stays round and a light's reach is round however its
+    entity is scaled; the rest compose with the matrix.
+  - **Its layout is private.** The parts' entries are not public, and what an app can ask of a
+    drawable is where it is (`transform`); the rest is calls on a handle.
+  - **Groups**: a group (`createGroup`) is one world's drawables and how they look — its environment,
+    clear colour and backdrops — and `render` draws one group, its visible drawables
+    (`setVisible`), culled to the camera. So a renderer can hold several worlds' drawables at once,
+    and one world drawn never draws another's. `destroyGroup` takes everything in it. Rendering
+    several groups into one frame waits for a need (the README's Roadmap).
+  - **The immediate path stays beside it** — `draw`, `drawScreen`, `lines`, `drawLight`,
+    `drawBackground` — for what exists for one frame: a debug view, an editor's view of an authored
+    scene, an app's own quads.
   - **`*Set`, not the plural**: `sprites.zig` and the other namespace files are plural because the
     singular is the component's file, and `Sprites.zig` beside `sprites.zig` is one file on a
     case-insensitive disk. `AssetSet` is the precedent.
-  - **Sprites, texts and shapes may be on the screen layer** (`screen.Space`), placed by
-    `screen.place` and drawn with `drawScreen`; lights and tiles are the world's.
-  - **Draw order is slot order**: the order entries were added, one added after a removal perhaps in
-    the removed one's slot — the order equal depths tie by. `World.draw` draws tiles, shapes, texts,
-    then sprites.
+  - **Sprites, texts and shapes may be on the screen layer** (`screen.Space`), kept in points and
+    placed on the output at each `render` (`screen.computeAffine`, what `screen.place` does as a
+    matrix); lights and tiles are the world's.
+  - **Draw order is slot order**: the order drawables were added, one added after a removal perhaps
+    in the removed one's slot — the order equal depths tie by. `render` hands over tiles, shapes,
+    texts, then sprites.
+- **Animators and tilemap colliders are systems of their own**, beside the renderer and physics:
+  `sprite.AnimatorSet` keeps animators and reports frame changes for the world to carry (Sprites,
+  above); `physics.tilemap.TilemapColliderSet` keeps a map's merged solid cells as static bodies in a
+  `Simulation`, kept together under one handle so they go together — the bodies are the simulation's,
+  and the set is handed the simulation on each call.
 
 ## There is no game interface
 
@@ -1395,7 +1422,7 @@ and never a running system. What runs is `engine.World` (`world/`, below), or an
     world-building. Named `resolve`, not `instantiate`, because nothing live is made. The alternative
     — the app merging instances itself — would have every app write the same merge.
   - **What is on the screen layer** — an entity with a `ScreenAnchor`, and what is under it
-    (`findSpace`) — is placed in points from an output's corner and drawn by the stores on the screen
+    (`findSpace`) — is placed in points from an output's corner and drawn by the renderer on the screen
     layer. It may have a sprite, text and shape; a body, light, tilemap or camera there, or an anchor
     under a parent, fails the load (`findScreenConflict`), and `measureDrawnBounds` leaves it out.
   - The screen layer's rules are tested headless on scenes that load nothing (`space.zig`).
@@ -1414,61 +1441,71 @@ and never a running system. What runs is `engine.World` (`world/`, below), or an
 
 ## world/
 
-**`engine.World(Data)` is the engine's live world, opt-in: the systems and the entities in them.** It
-loads a scene (`load`, or `init` on a `scene.Scene` the app has), applies its settings — gravity, the
-backdrops, the environment, the starting camera, the bounds — and spawns every entity into the
-systems. The systems are its fields: the physics `Simulation` and the renderer's stores (`SpriteSet`,
-`AnimatorSet`, `LightSet`, `TextSet`, `ShapeSet`, `TilemapSet`, and physics' `TilemapColliderSet`),
-each keeping its hot data in a layout of its own behind a handle. An entity is its tag, transform,
-local transform and parent (an `Id`), its `Instance` — a handle into each system it is in — and the
-app's `Data` from a hook at spawn, a role by tag or prefab, in a `SlotMap(.entity, …)`. A frame is the
-app's logic, `update`, then `render`.
+**`engine.World` is the engine's live world, opt-in: a scene's entities, the systems they move in,
+and their drawables in a renderer it borrows.** It loads a scene (`load`, or `init` on a
+`scene.Scene` the app has), applies its settings — gravity, the starting camera, the bounds, and its
+environment, clear colour and backdrops on a renderer group of its own — and spawns every entity into
+the systems. It owns physics (`Simulation`), the animators (`AnimatorSet`) and physics'
+`TilemapColliderSet`, and borrows a `Renderer2D`. An entity is its tag, transform, local transform
+and parent (an `Id`), and its `Instance` — a handle into each system it is in — in a
+`SlotMap(.entity, …)`. A frame is the app's logic, `update`, then `render`.
 
 - **The world, not the scene, is what runs.** `scene/` is the asset (its section); the world reads a
-  scene at `init` and keeps nothing of it — the settings it needs per frame, the environment and the
-  clear colour, are copied. So the authored side imports no running system, and the app holds one
-  thing to update and render.
-- **The entity owns its transform; the systems hold copies.** Every instance is placed by the
-  entity's transform, written by `place` — a copy per store, a `Transform2D` rather than the matrix it
-  becomes, since a quad's depth and culling bounds are read from it and a screen-layer entry is placed
-  in points from its anchor at draw time. **Physics is the one system that moves things itself**, so
-  its output comes back: `update` steps the simulation and the animators, then places every entity
-  whose body moved or turned where its body is, with what is under it — the order fixed, so a step
-  without the carry cannot be written. An app moves an entity through the world, never its body:
-  `place` to put it somewhere, and **`moveAndSlide` for a character**, which slides the body
+  scene at `init` and keeps nothing of it. So the authored side imports no running system, and the
+  app holds one thing to update and render.
+- **The world owns what is per world and borrows what is per device.** A level and a menu over it
+  are two worlds: each steps its own physics and its own animators, and both draw through one
+  renderer, whose pipelines and scene images are the device's — each world a group in it. So the
+  renderer is a pointer, which must outlive the world and stay where it is: an app makes it in place
+  (`self.renderer = …`, then `&self.renderer`), never in a local it then copies.
+- **Systems never call each other; the world carries every result between them.** Physics reports
+  where its bodies went and the world places their entities; an animator reports which frame its
+  sprite shows and the world hands it to the renderer (`setFrame`). The order is fixed in `update` —
+  step, carry what moved, advance the animators, carry what changed — so a step without its carry
+  cannot be written.
+- **The entity owns its transform; each system holds what it needs of it**, written by `place`:
+  physics a body's position and turn, the renderer a matrix (`Transform2D.mat4`) per drawable, a
+  screen-layer drawable's in points. **Physics is the one system that moves things itself**, so its
+  output comes back: `update` places every entity whose body moved or turned where its body is, with
+  what is under it. An app moves an entity through the world, never its body: `place` to put it
+  somewhere, and **`moveAndSlide` for a character**, which slides the body
   (`Simulation.moveAndSlide`) and places the entity where it went at once. Moving the body directly
   would leave the entity's transform behind it until `update`, and the next `place` built from that
-  transform would put the body back.
-- **What one system does stays on that system's store**, reached as a field: physics queries and
-  settings (`physics`), the camera, an animator's parameters (`animators.set`), a text's string. Not a
-  facade forwarding every store's API, because that is the fat entity struct again — every system's
-  operations on one type — and each forward one more spelling of a store's call. `moveAndSlide` is not
-  one: it spans the simulation and every instance of the entity, as `place` and `update` do.
-- **Not the engine's entities fixed for every app, and not a query layer.** The stores are usable on
-  their own, and an app with a layout of its own — an ECS in arrays, entities kept by kind — spawns
-  into them itself, keeping the handles its way; the world is that, written once. Handles ask nothing
-  of the app's layout, and leave each system free to lay its own data out for its own speed.
+  transform would put the body back. `get` hands an entity back read-only for the same reason.
+- **What an entity means is the app's.** The world finds the entities an app names
+  (`findByUuid`, by the build's generated constants) and keeps nothing of the app's per entity: a
+  game's roles and state are its own data, keyed by `Id`.
+- **What one system does stays that system's**, reached as a field: physics queries and settings
+  (`physics`), the camera, an animator's parameters (`animators.set`), and for anything drawn the
+  renderer (`renderer.setString`, `renderer.lines`). Not a facade forwarding every system's API,
+  because that is the fat entity struct again — every system's operations on one type — and each
+  forward one more spelling of a system's call. `moveAndSlide` is not one: it spans the simulation
+  and every instance of the entity, as `place` and `update` do.
+- **Not the engine's entities fixed for every app, and not a query layer.** The systems are usable on
+  their own, and an app with a layout of its own — an ECS in arrays, entities kept by kind — adds
+  into them itself, keeping the handles its way; the world is that, written once.
 - **`Id` is a generational handle, and the simulation's bodies name it**, because physics is the one
-  system that names an entity back — a contact says which entities touched. Nothing else names an
-  entity: an animator names the sprite whose frame it shows. The uuid is the authored identity, used
-  at load to find the generated names (`findByUuid`).
+  system that names an entity back — a contact says which entities touched (`contacts`, the last
+  step's). Nothing else names an entity: an animator carries the renderer's sprite handle, which it
+  never looks inside. The uuid is the authored identity, used to find the generated names.
 - **Every id is reserved before any is filled**, so a parent later in uuid order is an id.
 - **`place` moves an entity and what is under it** (each child's local transform composed on its
-  parent's), and `remove` takes descendants, `false` for one already gone. A tilemap collider's
-  bodies stay where they were made: `place` moves a map's tiles, not its merged rectangles.
-- **The world renders, rather than handing its quads over for the app to render.** Drawing and
-  rendering through its camera is what every frame of every app does; the app's own draws — a debug
-  view — are recorded into the renderer first, since a render consumes what was drawn before it.
-  **`draw` stays public** as the step under `render`, for a frame the world does not end: two worlds
-  in one frame, or a camera of the app's own. `render` takes the canvas, whose size and content scale
-  the screen layer is placed by.
+  parent's), and `remove` takes descendants and their drawables, `false` for one already gone. A
+  tilemap collider's bodies stay where they were made: `place` moves a map's tiles, not its merged
+  rectangles.
+- **`render` is the world's group through its camera, onto a canvas**, whose size and content scale
+  the screen layer is placed by. The app's own one-frame draws — a debug view (`drawDebug`) — go
+  into the renderer first, and are drawn over the world's at an equal depth.
 - **Not policy**: how the camera moves (`camera.Follow` on `world.camera`, within `world.bounds`),
   what a contact means, what input does — the app's.
-- Tested headless on scenes that load nothing: the settings taken, parents as ids — one later in uuid
-  order — data from the hook, bodies naming their ids, a step moving a dynamic body and turning a
-  kinematic one, a turning body turning a child light about it and a bodied grandchild moving once
-  through `update` alone, an entity slid placed where its body went before any step, removal with
-  descendants.
+- **Tested on a real headless device** (`tests/world/world.zig`, `zig build test-gpu`), since a world
+  draws through a renderer: the settings taken, parents as ids — one later in uuid order — bodies
+  naming their ids, a step moving a dynamic body and turning a kinematic one with their drawables, a
+  turning body turning a child light about it and a bodied grandchild moving once through `update`
+  alone, an entity slid placed where its body went before any step, removal with descendants and
+  their drawables, a world's drawables going with it while another's in the same renderer stay, and a
+  scene's prefab instances spawned over the real asset manager, the map their colliders came from
+  held until the world goes.
 
 ## Live entities: `SlotMap`
 

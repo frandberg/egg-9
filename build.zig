@@ -192,6 +192,11 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     // so a cached "passed" may be another queue's.
     gpu_run.has_side_effects = true;
     gpu_step.dependOn(&gpu_run.step);
+    // The engine's live world, which draws through a renderer: the engine on a device, so a root of
+    // its own beside the backend's.
+    const world_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.world }));
+    world_run.has_side_effects = true;
+    gpu_step.dependOn(&world_run.step);
 
     // Not folded into `test-gpu`: the golden test is a different root (the engine sits above
     // `vulkan`, which cannot import it), and it reads and writes reference images on disk.

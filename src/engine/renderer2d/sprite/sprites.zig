@@ -20,8 +20,6 @@ pub const Animator = @import("Animator.zig");
 pub const AnimatorSet = @import("AnimatorSet.zig");
 /// An animation playing — the clock under an animator.
 pub const Playback = @import("Playback.zig");
-/// Sprites kept and drawn, each reached by a handle. See `SpriteSet.zig`.
-pub const SpriteSet = @import("SpriteSet.zig");
 
 const resolution = @import("resolve.zig");
 pub const LoadedSprite = resolution.LoadedSprite;

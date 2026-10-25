@@ -1,6 +1,7 @@
 //! Animators kept and run: each a sprite's `Animator`, reached by a handle the app keeps with its
-//! entity. `update` moves every one on and shows its frame on its sprite (`SpriteSet.setFrame`); the
-//! app tells one what is going on through `set`, a struct of its own a field per parameter.
+//! entity. `update` moves every one on and reports which sprites now show another frame, for whoever
+//! keeps the sprites to show (`Renderer2D.setFrame`); the app tells one what is going on through
+//! `set`, a struct of its own a field per parameter.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -20,17 +21,29 @@ pub const Handle = utils.SlotHandle(.animator);
 pub const Entry = struct {
     animator: Animator,
     atlas: asset.AtlasHandle,
-    /// The sprite whose frame it shows.
+    /// The sprite whose frame it shows: the renderer's handle, which this set only carries.
     sprite: SpriteSet.Handle,
+    /// The frame last reported for it, `null` before the first `update`.
+    shown: ?u32 = null,
 };
 
+/// A sprite showing another frame after an `update`.
+pub const FrameChange = struct {
+    sprite: SpriteSet.Handle,
+    frame: u32,
+};
+
+allocator: std.mem.Allocator,
 entries: utils.SlotMap(.animator, Entry),
+/// The last `update`'s changes, kept for their capacity.
+changes: std.ArrayList(FrameChange) = .empty,
 
 pub fn init(allocator: std.mem.Allocator) AnimatorSet {
-    return .{ .entries = .init(allocator) };
+    return .{ .allocator = allocator, .entries = .init(allocator) };
 }
 
 pub fn deinit(self: *AnimatorSet) void {
+    self.changes.deinit(self.allocator);
     self.entries.deinit();
 }
 
@@ -58,15 +71,20 @@ pub fn set(self: *AnimatorSet, handle: Handle, parameters: anytype) !void {
     try (try self.entries.validate(handle)).animator.set(parameters);
 }
 
-/// Every animator moved on by `dt` seconds (`Animator.advance`), the frame it shows set on its sprite in
-/// `sprites`. One whose atlas `assets` no longer holds stands still.
-pub fn update(self: *AnimatorSet, assets: *const AssetSet, sprites: *SpriteSet, dt: f32) void {
+/// Every animator moved on by `dt` seconds (`Animator.advance`), and the sprites now showing another
+/// frame than last reported — each one's first `update` reports it — valid until the next `update`.
+/// One whose atlas `assets` no longer holds stands still.
+pub fn update(self: *AnimatorSet, assets: *const AssetSet, dt: f32) ![]const FrameChange {
+    self.changes.clearRetainingCapacity();
     var it = self.entries.iterator();
     while (it.next()) |entry| {
         const animated = entry.value;
         const atlas = assets.atlas(animated.atlas) orelse continue;
         animated.animator.advance(atlas, dt);
         const frame = animated.animator.findFrame(atlas) orelse continue;
-        sprites.setFrame(animated.sprite, frame.index);
+        if (animated.shown == frame.index) continue;
+        animated.shown = frame.index;
+        try self.changes.append(self.allocator, .{ .sprite = animated.sprite, .frame = frame.index });
     }
+    return self.changes.items;
 }

@@ -2,20 +2,28 @@
 //! into scene images it owns; lit, bloomed and tonemapped onto whatever output it is handed; then a
 //! screen layer over that, in the output's pixels.
 //!
-//! **Immediate.** Each frame, record what to draw — `drawBackground`, `draw` (sprites, tiles, text
-//! glyphs), `lines`, `drawLight`, `drawScreen` — then call `render` once. `render` draws what was
-//! recorded and forgets it; nothing is kept from one frame to the next, so whoever owns the entities
-//! keeps their quads and hands them over again.
+//! **It keeps what it draws, in groups.** A group (`createGroup`) is one world's drawables and how
+//! they look — its environment, clear colour and backdrops. A drawable — a sprite, a text, a shape, a
+//! light, a tilemap — is added to a group, placed by a matrix (`math.Mat4f`, its entity's placement)
+//! and reached by a handle (`Drawable`): moved (`setTransform`), shown or hidden (`setVisible`), a
+//! sprite's frame (`setFrame`), a text's string (`setString`), removed. Each is kept ready to draw,
+//! resolved when it changes, so `render(…, group, …)` draws the group's visible drawables the camera
+//! sees with nothing handed over that frame. The renderer must outlive the handles into it.
+//!
+//! **And it draws what it is handed for one frame.** `drawBackground`, `draw` (quads), `lines`,
+//! `drawLight` and `drawScreen` record for the next `render`, which draws them over the group's at an
+//! equal depth and forgets them: a debug view, an editor's view of a scene, an app's own quads.
 //!
 //! **Handed its output each frame.** `render` takes any `RenderTarget` — a window's surface, an
 //! offscreen image — and the renderer sizes its scene images to it, recreating them when it changes.
 //! There is no `resize` to call and no event to forward. The world is placed by the `Orthographic`
 //! camera passed to `render`, in world units with y up; the screen layer by the output's pixels.
 //!
-//! **How a scene is lit is `environment`**, which an app sets, usually from its scene
+//! **How a group is lit is its environment** (`setEnvironment`), usually its scene's
 //! (`scene.Settings.environment`); at its defaults the frame is drawn unlit and untonemapped.
 //!
-//! A plain value (`init`/`deinit`); nothing points into it. Its passes are private: an app wanting a
+//! A plain value (`init`/`deinit`); nothing of it points into itself, so it may be moved until
+//! something keeps a pointer to it — a world borrowing it. Its passes are private: an app wanting a
 //! different frame writes a different renderer on the same interfaces (`Gpu.Context`, `Frame`,
 //! `CommandBuffer`).
 
@@ -35,35 +43,71 @@ const Environment = @import("light/Environment.zig");
 const LightPass = @import("LightPass.zig");
 const BloomPass = @import("BloomPass.zig");
 const screen_space = @import("screen/screen.zig");
+const utils = @import("utils");
+const AssetSet = @import("../assets/AssetSet.zig");
+const SpriteSet = @import("sprite/SpriteSet.zig");
+const TextSet = @import("text/TextSet.zig");
+const ShapeSet = @import("shape/ShapeSet.zig");
+const LightSet = @import("light/LightSet.zig");
+const TilemapSet = @import("tilemap/TilemapSet.zig");
+const Sprite = @import("sprite/Sprite.zig");
+const Text = @import("text/Text.zig");
+const Shape = @import("shape/Shape.zig");
+const Light = @import("light/Light.zig");
+const Tilemap = @import("tilemap/Tilemap.zig");
 
 const Renderer2D = @This();
+
+/// One world's drawables and how they look, reached by a handle: `createGroup`.
+pub const Group = utils.SlotHandle(.render_group);
+pub const SpriteHandle = SpriteSet.Handle;
+pub const TextHandle = TextSet.Handle;
+pub const ShapeHandle = ShapeSet.Handle;
+pub const LightHandle = LightSet.Handle;
+pub const TilemapHandle = TilemapSet.Handle;
+
+/// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
+pub const Drawable = union(enum) {
+    sprite: SpriteHandle,
+    text: TextHandle,
+    shape: ShapeHandle,
+    light: LightHandle,
+    tilemap: TilemapHandle,
+};
+
+/// How a group looks, and the backdrops behind it.
+const Look = struct {
+    environment: Environment = .{},
+    clear_color: math.Color = .{ .r = 0.1, .g = 0.1, .b = 0.1, .a = 1 },
+    backdrops: std.ArrayList(BackgroundLayer) = .empty,
+};
 
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 formats: SceneImages.Formats,
 /// Created at the first `render`, at the output's size, and recreated when that changes.
 scene: ?SceneImages = null,
-/// How the scene is lit and tonemapped — an app's to set, usually from its scene
-/// (`scene.Settings.environment`). The defaults draw the scene unlit, exactly.
-environment: Environment = .{},
-/// What shows wherever no background layer covers, linear — an app's to set, usually from its scene
-/// (`scene.Settings.clear_color`), and read at every `render`.
-clear_color: math.Color = .{ .r = 0.1, .g = 0.1, .b = 0.1, .a = 1 },
+groups: utils.SlotMap(.render_group, Look),
+sprites: SpriteSet,
+texts: TextSet,
+shapes: ShapeSet,
+lights: LightSet,
+tilemaps: TilemapSet,
 /// The light the scene is multiplied by: the ambient, and every light added. Made the first time a
 /// frame is lit, at the scene's size, and remade with it — an unlit renderer never has one.
 light_image: ?LightImage = null,
-background: BackgroundPass,
-sprites: SpritePass,
-post: PostPass,
+background_pass: BackgroundPass,
+sprite_pass: SpritePass,
+post_pass: PostPass,
 /// The frame's lights, drawn into `light_image` when the environment has an ambient.
-lights: LightPass,
+light_pass: LightPass,
 /// The environment's bloom, its chain made the first time a frame blooms.
-bloom: BloomPass,
+bloom_pass: BloomPass,
 /// The screen layer: quads placed in the output's pixels, drawn onto it after the post pass — a HUD.
 /// Nothing the post pass does to the scene — light, bloom, exposure, the tonemap — reaches it.
 // A second pass, not a second `render` of `sprites`: a pass writes its frame slot's buffer from the
 // start each time, so it renders once a frame.
-screen: SpritePass,
+screen_pass: SpritePass,
 
 /// A textured, solid or distance-field quad: what `draw` and `drawScreen` take.
 pub const Quad = SpritePass.Quad;
@@ -114,36 +158,186 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !R
         .allocator = allocator,
         .gpu = gpu,
         .formats = options.formats,
-        .background = background,
-        .sprites = sprites,
-        .post = post,
-        .screen = screen,
-        .lights = lights,
-        .bloom = bloom,
+        .groups = .init(allocator),
+        .sprites = .init(allocator),
+        .texts = .init(allocator),
+        .shapes = .init(allocator),
+        .lights = .init(allocator),
+        .tilemaps = .init(allocator),
+        .background_pass = background,
+        .sprite_pass = sprites,
+        .post_pass = post,
+        .screen_pass = screen,
+        .light_pass = lights,
+        .bloom_pass = bloom,
     };
 }
 
-/// In reverse: the passes before the images they use.
+/// In reverse: the passes before the images they use. Every group and drawable still held goes too.
 pub fn deinit(self: *Renderer2D) void {
-    self.bloom.deinit();
+    self.tilemaps.deinit();
     self.lights.deinit();
-    if (self.light_image) |image| self.gpu.destroyOffscreenTarget(image.target);
-    self.screen.deinit();
-    self.post.deinit();
+    self.shapes.deinit();
+    self.texts.deinit();
     self.sprites.deinit();
-    self.background.deinit();
+    var groups = self.groups.iterator();
+    while (groups.next()) |group| group.value.backdrops.deinit(self.allocator);
+    self.groups.deinit();
+    self.bloom_pass.deinit();
+    self.light_pass.deinit();
+    if (self.light_image) |image| self.gpu.destroyOffscreenTarget(image.target);
+    self.screen_pass.deinit();
+    self.post_pass.deinit();
+    self.sprite_pass.deinit();
+    self.background_pass.deinit();
     if (self.scene) |scene| scene.destroy(self.gpu);
 }
 
-/// Record a quad for the next `render`, in the world. Nothing is kept past that `render`.
+/// A new group, empty, unlit, cleared to a dark grey until its look is set.
+pub fn createGroup(self: *Renderer2D) !Group {
+    return self.groups.create(.{});
+}
+
+/// `group` gone, with every drawable in it. A stale handle is logged and ignored: this is a cleanup
+/// path.
+pub fn destroyGroup(self: *Renderer2D, group: Group) void {
+    var look = self.groups.take(group) catch |err| {
+        std.log.scoped(.engine).err("destroy of render group {f}: {t}", .{ group, err });
+        return;
+    };
+    look.backdrops.deinit(self.allocator);
+    self.sprites.removeGroup(group);
+    self.texts.removeGroup(group);
+    self.shapes.removeGroup(group);
+    self.lights.removeGroup(group);
+    self.tilemaps.removeGroup(group);
+}
+
+/// How `group` is lit and tonemapped from the next `render` — usually its scene's
+/// (`scene.Settings.environment`). The defaults draw it unlit, exactly. Nothing for a removed group.
+pub fn setEnvironment(self: *Renderer2D, group: Group, environment: Environment) void {
+    (self.groups.get(group) orelse return).environment = environment;
+}
+
+/// What shows wherever no backdrop covers `group`, linear — usually its scene's
+/// (`scene.Settings.clear_color`). Nothing for a removed group.
+pub fn setClearColor(self: *Renderer2D, group: Group, color: math.Color) void {
+    (self.groups.get(group) orelse return).clear_color = color;
+}
+
+/// `layer` behind everything in `group`, in front of the backdrops added before it.
+/// `error.StaleHandle` for a removed group.
+pub fn addBackdrop(self: *Renderer2D, group: Group, layer: BackgroundLayer) !void {
+    try (try self.groups.validate(group)).backdrops.append(self.allocator, layer);
+}
+
+/// `sprite` drawn in `group` at `placement` — its entity's world placement, or its placement in
+/// points from its anchor on the screen layer — its atlas loaded into `assets` if it was not, which
+/// must hold it while the sprite is drawn. Shows the sprite's own frame. Errors as `sprite.lookup`'s:
+/// a name the atlas lacks is `error.UnknownAtlasSprite`, logged with the name.
+pub fn addSprite(self: *Renderer2D, group: Group, assets: *AssetSet, sprite: Sprite, placement: math.Mat4f, space: screen_space.Space) !SpriteHandle {
+    _ = try self.groups.validate(group);
+    return self.sprites.add(assets, group, sprite, placement, space);
+}
+
+/// `text` written in `group` at `placement`, as a sprite is placed, its font loaded into `assets` if
+/// it was not, which must hold it while the text is drawn. Codepoints the font lacks are logged once
+/// here. Errors: the font's load, and `error.InvalidUtf8`.
+pub fn addText(self: *Renderer2D, group: Group, assets: *AssetSet, text: Text, placement: math.Mat4f, space: screen_space.Space) !TextHandle {
+    _ = try self.groups.validate(group);
+    return self.texts.add(assets, group, text, placement, space);
+}
+
+/// `shape` drawn in `group` at `placement`, as a sprite is placed.
+pub fn addShape(self: *Renderer2D, group: Group, shape: Shape, placement: math.Mat4f, space: screen_space.Space) !ShapeHandle {
+    _ = try self.groups.validate(group);
+    return self.shapes.add(group, shape, placement, space);
+}
+
+/// `light` cast in `group` from `placement`, in the world. It lights only a group whose environment
+/// has an ambient.
+pub fn addLight(self: *Renderer2D, group: Group, light: Light, placement: math.Mat4f) !LightHandle {
+    _ = try self.groups.validate(group);
+    return self.lights.add(group, light, placement);
+}
+
+/// `tilemap`'s tiles drawn in `group` at `placement`, in the world, its map and the atlases its
+/// palette names loaded into `assets` if they were not, which must hold them while it is drawn.
+/// Errors as `tilemap.buildQuads`'s.
+pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: Tilemap, placement: math.Mat4f) !TilemapHandle {
+    _ = try self.groups.validate(group);
+    return self.tilemaps.add(assets, group, tilemap, placement);
+}
+
+/// `drawable` moved, turned or scaled to `placement`, from the next `render`. Nothing for a removed
+/// one.
+pub fn setTransform(self: *Renderer2D, drawable: Drawable, placement: math.Mat4f) void {
+    switch (drawable) {
+        .sprite => |handle| self.sprites.setTransform(handle, placement),
+        .text => |handle| self.texts.setTransform(handle, placement),
+        .shape => |handle| self.shapes.setTransform(handle, placement),
+        .light => |handle| self.lights.setTransform(handle, placement),
+        .tilemap => |handle| self.tilemaps.setTransform(handle, placement),
+    }
+}
+
+/// Where `drawable` is, as last handed over, or `null` once it is removed.
+pub fn transform(self: *const Renderer2D, drawable: Drawable) ?math.Mat4f {
+    return switch (drawable) {
+        .sprite => |handle| self.sprites.transform(handle),
+        .text => |handle| self.texts.transform(handle),
+        .shape => |handle| self.shapes.transform(handle),
+        .light => |handle| self.lights.transform(handle),
+        .tilemap => |handle| self.tilemaps.transform(handle),
+    };
+}
+
+/// `drawable` drawn or not, from the next `render`; it keeps its place either way. Nothing for a
+/// removed one.
+pub fn setVisible(self: *Renderer2D, drawable: Drawable, visible: bool) void {
+    switch (drawable) {
+        .sprite => |handle| self.sprites.setVisible(handle, visible),
+        .text => |handle| self.texts.setVisible(handle, visible),
+        .shape => |handle| self.shapes.setVisible(handle, visible),
+        .light => |handle| self.lights.setVisible(handle, visible),
+        .tilemap => |handle| self.tilemaps.setVisible(handle, visible),
+    }
+}
+
+/// `drawable` gone. A stale handle is logged and ignored: this is a cleanup path.
+pub fn remove(self: *Renderer2D, drawable: Drawable) void {
+    switch (drawable) {
+        .sprite => |handle| self.sprites.remove(handle),
+        .text => |handle| self.texts.remove(handle),
+        .shape => |handle| self.shapes.remove(handle),
+        .light => |handle| self.lights.remove(handle),
+        .tilemap => |handle| self.tilemaps.remove(handle),
+    }
+}
+
+/// The sprite showing frame `frame` of its atlas from the next `render` — what its animator says —
+/// nothing for a frame the atlas lacks. Nothing for a removed sprite.
+pub fn setFrame(self: *Renderer2D, sprite: SpriteHandle, frame: u32) void {
+    self.sprites.setFrame(sprite, frame);
+}
+
+/// The text writing `string` from the next `render` — a score, a counter. `error.CapacityExceeded`
+/// for a string longer than a `Text` holds and `error.InvalidUtf8` for one that is not text, the old
+/// one kept either way; `error.StaleHandle` for a removed text.
+pub fn setString(self: *Renderer2D, text: TextHandle, string: []const u8) !void {
+    try self.texts.setString(text, string);
+}
+
+/// Record a quad for the next `render`, in the world, over what the group draws at its depth.
+/// Nothing is kept past that `render`.
 pub fn draw(self: *Renderer2D, quad: Quad) !void {
-    try self.sprites.draw(quad);
+    try self.sprite_pass.draw(quad);
 }
 
 /// Record a light for the next `render`. It lights only a frame whose environment has an ambient; an
 /// unlit frame drops it.
 pub fn drawLight(self: *Renderer2D, light: PointLight) !void {
-    try self.lights.draw(light);
+    try self.light_pass.draw(light);
 }
 
 /// Record a quad for the next `render`'s screen layer: placed in pixels of the output, from its
@@ -152,7 +346,7 @@ pub fn drawLight(self: *Renderer2D, light: PointLight) !void {
 /// order screen quads among themselves, farthest first, as in the world; there is no depth test.
 /// `renderer2d.screen` places things against the output's corners and edges.
 pub fn drawScreen(self: *Renderer2D, quad: Quad) !void {
-    try self.screen.draw(quad);
+    try self.screen_pass.draw(quad);
 }
 
 /// Lines drawn through this renderer at `style`'s width and depth, recorded for the next `render`
@@ -161,35 +355,48 @@ pub fn lines(self: *Renderer2D, style: Lines.Style) Lines {
     return .{ .renderer = self, .style = style };
 }
 
-/// Record a background layer for the next `render`, in front of the layers already recorded and
-/// behind every quad.
+/// Record a background layer for the next `render`, in front of the group's backdrops and the layers
+/// already recorded, and behind every quad.
 pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) !void {
-    try self.background.draw(layer);
+    try self.background_pass.draw(layer);
 }
 
-/// Draw this frame's background, sprites and lights through `camera`, onto `output`, and the screen
-/// layer over it.
+/// Draw `group` — its backdrops, tiles, shapes, texts, sprites and lights, lit and tonemapped as it
+/// says — and this frame's recorded draws through `camera`, onto `output`, and the screen layer over
+/// it, its drawables placed at `content_scale` pixels to the point (`WindowSystem.Canvas.contentScale`).
+/// `error.StaleHandle` for a removed group.
 ///
 /// Anything recorded into `frame` after this lands on top — command buffers are submitted in the
 /// order they were vended — which is how an overlay (a debug UI) draws to the same output.
 ///
 /// What was recorded is dropped on every path, as after drawing: an output with no area (a
 /// minimised window) draws nothing, and a frame that fails leaves nothing for the next.
-pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: rendering.RenderTarget) !void {
+pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Orthographic, output: rendering.RenderTarget, content_scale: f32) !void {
     // A pass that rendered has forgotten its draws already; one that never ran would keep them, and
     // the next frame would draw them again beside its own.
     defer self.discard();
 
+    const look = try self.groups.validate(group);
     const size = try output.getSize(self.gpu);
     if (size.width == 0 or size.height == 0) return;
     const scene = try self.fitScene(size);
 
+    // The group's drawables, handed to the passes as they are kept: tiles, shapes, texts, sprites —
+    // the order equal depths tie by — then lights.
+    const view: screen_space.View = .{ .size = size, .content_scale = content_scale };
+    try self.tilemaps.draw(group, &self.sprite_pass);
+    try self.shapes.draw(group, &self.sprite_pass, &self.screen_pass, view);
+    try self.texts.draw(group, &self.sprite_pass, &self.screen_pass, view);
+    try self.sprites.draw(group, &self.sprite_pass, &self.screen_pass, view);
+    try self.lights.draw(group, &self.light_pass);
+
     // Each records its own command buffer, and the order is the dependency: the sprites composite
     // over the background, the lights and bloom read the scene, the post pass samples them all, and
     // the screen layer lands on what it wrote.
-    self.background.clear_color = .{ .float = self.clear_color.toArray() };
-    try self.background.render(frame, camera, scene);
-    try self.sprites.render(frame, camera, .{
+    const environment = look.environment;
+    self.background_pass.clear_color = .{ .float = look.clear_color.toArray() };
+    try self.background_pass.render(frame, camera, scene, look.backdrops.items);
+    try self.sprite_pass.render(frame, camera, .{
         .color = scene.colorTarget(),
         .color_format = self.formats.color,
         .depth = scene.depthTarget(),
@@ -198,22 +405,22 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
         .size = scene.size,
     });
     // Lit, the scene is multiplied by a light image the post pass samples; unlit, there is none.
-    const light: ?Gpu.OffscreenTarget.Handle = if (self.environment.ambient) |ambient| lit: {
+    const light: ?Gpu.OffscreenTarget.Handle = if (environment.ambient) |ambient| lit: {
         const image = try self.fitLightImage(size);
-        try self.lights.render(frame, camera, image, scene.normals, size, ambient);
+        try self.light_pass.render(frame, camera, image, scene.normals, size, ambient);
         break :lit image;
     } else null;
     // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.
-    const bloom: ?PostPass.Bloom = if (self.environment.bloom) |settings| .{
-        .image = try self.bloom.render(frame, scene, light, settings.threshold),
+    const bloom: ?PostPass.Bloom = if (environment.bloom) |settings| .{
+        .image = try self.bloom_pass.render(frame, scene, light, settings.threshold),
         .intensity = settings.intensity,
     } else null;
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,
     };
-    try self.post.render(frame, scene, output, output_format, self.environment, light, bloom);
-    try self.screen.render(frame, screen_space.makeCamera(size), .{
+    try self.post_pass.render(frame, scene, output, output_format, environment, light, bloom);
+    try self.screen_pass.render(frame, screen_space.makeCamera(size), .{
         .color = output,
         .color_format = output_format,
         .size = size,
@@ -224,10 +431,10 @@ pub fn render(self: *Renderer2D, frame: Frame, camera: Orthographic, output: ren
 
 /// Drops what every pass has recorded.
 fn discard(self: *Renderer2D) void {
-    self.background.discard();
-    self.sprites.discard();
-    self.lights.discard();
-    self.screen.discard();
+    self.background_pass.discard();
+    self.sprite_pass.discard();
+    self.light_pass.discard();
+    self.screen_pass.discard();
 }
 
 const LightImage = struct {

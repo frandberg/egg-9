@@ -102,10 +102,9 @@ pub const renderer2d = struct {
 /// nothing else, each entity found by its tag, and its settings — how it is stored and saved
 /// (`scene.storage`), prefab instances resolved, the hierarchy, and `scene.load`.
 pub const scene = @import("scene/scenes.zig");
-/// The engine's live world, opt-in: a scene's entities spawned into the systems they draw and collide
-/// in, each keeping its handles and the app's own data, and the systems themselves — updated and
-/// rendered as one. See `world/world.zig`.
-pub const World = @import("world/world.zig").World;
+/// The engine's live world, opt-in: a scene's entities, the systems they move in, and their drawables
+/// in a renderer it borrows — updated and rendered as one. See `world/World.zig`.
+pub const World = @import("world/World.zig");
 /// 2D physics: colliders, a `Simulation` of bodies, their contacts, dynamics and casts, and the components
 /// it consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics = @import("physics/physics.zig");
@@ -137,7 +136,7 @@ test {
     _ = @import("camera/SceneCamera.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
-    _ = @import("world/world.zig");
+    _ = @import("world/World.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics/physics.zig");
     _ = @import("scene/scenes.zig");

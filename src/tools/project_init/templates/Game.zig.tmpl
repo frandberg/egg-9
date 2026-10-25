@@ -3,17 +3,16 @@
 //! scene) provides it.
 //!
 //! It loads the scene it starts on into a live world (`engine.World.load`) — every sprite, animator,
-//! light, text, tile and body spawned — and updates and renders it. What is left is what the game's
-//! things mean:
-//! - give each entity a meaning of its own: `World(Data)`'s `Data`, from a hook at spawn;
-//! - find an entity by its tag (`asset_names.main_entities`, `world.findByUuid`), and move it
-//!   (`world.place`, or `world.moveAndSlide` for a character), remove it (`world.remove`), set its
-//!   animator's parameters (`world.animators.set(handle, .{ .grounded = true })`) or its text
-//!   (`world.texts.setString`);
-//! - read the contacts `world.update` returns, each naming two entities (`contact.other`), and ask
-//!   the physics what is where (`world.physics.castRay`);
+//! light, text, tile and body — drawn by a renderer of its own, and updates and renders it. What is
+//! left is what the game's things mean:
+//! - find an entity by its tag (`asset_names.main_entities`, `world.findByUuid`), read it
+//!   (`world.get`), and move it (`world.place`, or `world.moveAndSlide` for a character) or remove it
+//!   (`world.remove`);
+//! - ask the physics what is where (`world.physics.castRay`), and read what touched what after a
+//!   step (`world.contacts`, each naming two entities: `contact.other`);
+//! - set an animator's parameters (`world.animators.set(handle, .{ .grounded = true })`), a text's
+//!   string (`world.renderer.setString`), or draw something for one frame (`world.renderer.lines`);
 //! - move the camera (`world.camera`, `engine.camera.Follow`).
-//! The platformer example in egg-9 (`examples/platformer/src/game/Game.zig`) does all of it.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -37,24 +36,23 @@ pub const declaration: application.Declaration = .{
 };
 
 ctx: application.Context(declaration),
+/// Draws the world, which borrows it: made before the world and freed after it, and never moved
+/// while the world is alive.
 renderer: engine.renderer2d.Renderer2D,
-/// The scene, live: its entities and the systems they are in.
-world: World,
+/// The scene, live: its entities, the systems they move in, and its drawables in `renderer`.
+world: engine.World,
 
-/// The game's world, its entities holding nothing of their own yet: give `World` a type to keep per
-/// entity.
-const World = engine.World(void);
-
-/// Load `start_scene`, whichever of the game's scenes it is, and spawn it: none means anything yet.
+/// Load `start_scene`, whichever of the game's scenes it is, into a world: none means anything yet.
 pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
-    var world = try World.load(ctx.allocator, ctx.assets, start_scene, {}, null);
-    errdefer world.deinit();
-    var renderer = try engine.renderer2d.Renderer2D.init(ctx.allocator, ctx.gpu(), .{});
-    errdefer renderer.deinit();
-    self.* = .{ .ctx = ctx, .renderer = renderer, .world = world };
+    self.ctx = ctx;
+    // Made in place: the world keeps a pointer to the renderer.
+    self.renderer = try .init(ctx.allocator, ctx.gpu(), .{});
+    errdefer self.renderer.deinit();
+    self.world = try .load(ctx.allocator, ctx.assets, &self.renderer, start_scene);
 }
 
 pub fn onDeinit(self: *Game) void {
+    // The world first: it takes its drawables out of the renderer.
     self.world.deinit();
     self.renderer.deinit();
 }
@@ -62,10 +60,10 @@ pub fn onDeinit(self: *Game) void {
 pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) !application.Request {
     // Asked of the host rather than done: the runtime ends the program, the editor stops playing.
     if (input.wasKeyPressed(.escape)) return .quit;
-    _ = try self.world.update(engine.utils.time.seconds(time_step));
+    try self.world.update(engine.utils.time.seconds(time_step));
     return .none;
 }
 
 pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
-    try self.world.render(frame, &self.renderer, self.ctx.canvas(.main));
+    try self.world.render(frame, self.ctx.canvas(.main));
 }

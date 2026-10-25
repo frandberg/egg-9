@@ -66,16 +66,10 @@ test "a scene loads with each prefab instance made whole, its own components kep
     try testing.expect(overriding.tilemap_collider.?.map.eql(ground));
     // Both still say what they are instances of.
     try testing.expect(plain.prefab.?.eql(fixtures.coin));
-    // Spawned as authored: each casts its own light, and the map's cells collide once per instance.
-    var world: engine.World(void) = try .init(testing.allocator, manager.assets(), &level, {}, null);
-    defer world.deinit();
-    const second_light = world.get(world.findByUuid(second).?).?.instance.light.?;
-    try testing.expectEqual(@as(f32, 5), world.lights.get(second_light).?.light.intensity);
-    try testing.expectEqual(@as(u32, 2), world.tilemap_colliders.count());
-    // The files are gone; the map the colliders were built from is the world's until it goes.
+    // The files are gone once read: what a world spawns from is the scene, not them
+    // (`tests/world/world.zig` spawns this one).
     try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
     try testing.expectEqual(null, manager.prefabBytes(fixtures.coin));
-    try testing.expect(manager.tilemap(ground) != null);
 }
 
 test "a scene loads with a nested prefab's entities under its instance, each file's override applied, and every file unloaded" {

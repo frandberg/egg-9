@@ -143,6 +143,18 @@ In the order the pieces unblock each other:
 
 Then, per area, as a game needs them:
 
+- **The live world**: configured at compile time — which systems a world has, and whether its
+  entities are placed by 2D or 3D transforms, one kind per world (a system that only reads a
+  placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
+  in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from
+  are reloaded (`Assets.revision`), which a world does not support yet.
+- **Animation**: a system of its own (`animation/`), results carried by the world; parameters named by
+  ids generated into `asset_names`, typed per kind, rather than an app's struct; an animator perhaps
+  an asset of its own, shared by entities.
+- **Cameras**: a camera as a union of kinds when perspective arrives — the world's, the scene's
+  camera component and its file format with it.
+- **`anytype` APIs reworked into real types**: physics' debug drawer (`Simulation.debugDraw`), the
+  animators' parameters (`AnimatorSet.set`), the renderer's pipeline cache (`findOrCreate`).
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field
   overrides.
 - **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,

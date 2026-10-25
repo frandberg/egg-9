@@ -62,10 +62,13 @@ At the root:
     hierarchy's world placements, order and broken parents; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; an animation's clock and
     each frame resolved, an animator's transitions — first match, from any state, after a finish —
-    and its parameters set together from a struct, by name and kind, a refused set changing nothing; a world taking its scene's settings, its entities spawned
-    into its systems with their ids, a turning body turning what is under it and a bodied grandchild
-    moving once, an entity slid placed where its body went at once, a removal taking descendants; the screen layer — an entity on it by its anchor or an
-    ancestor's, what it refuses, a placement in points put in pixels and back; a kinematic body
+    and its parameters set together from a struct, by name and kind, a refused set changing nothing;
+    the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
+    for a new frame or place, one hidden or another group's not handed over, a text laid out again for
+    a new string with no assets, a moved map's tiles and a moved shape's quads — what it keeps drawn
+    under the frame's own at one depth, a quad's affine its transform's matrix and bounds; the screen
+    layer — an entity on it by its anchor or an ancestor's, what it refuses, a placement in points put
+    in pixels and back, and the matrix that does it; a kinematic body
     turning by its angular velocity, a dynamic one refused, a contact's other side; a text's shadow
     first and offset; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header;
@@ -113,7 +116,12 @@ At the root:
   cannot hold refused, a second write refused), the frame-scoped-write rejections, validation-clean
   offscreen frames, a cancelled frame and a refused render pass leaving their targets' layouts as
   they were, stencil targets refused at creation, and the driver asked for the messages the log
-  shows. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
+  shows; and the engine's live world on that device (`tests/world/`), since it draws through a
+  renderer — its scene's settings taken, its entities spawned into its systems with their ids, a
+  turning body turning what is under it and a bodied grandchild moving once, an entity slid placed
+  where its body went at once, a removal taking descendants and their drawables, a world's drawables
+  going with it and another's staying, a scene's prefab instances spawned over the real asset
+  manager. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
   see. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
@@ -323,8 +331,9 @@ piece of work is done and where new work goes. Every rule below protects that.
   `renderer2d/`, `physics/`, `camera/`, `assets/`, `scene/` (the authored side: what a scene holds —
   the engine's components, named together above the systems that own them — how authored entities
   are stored and saved, prefabs and the hierarchy, and a scene asset loaded and checked), `world/`
-  (the engine's live world, opt-in, above the scene and the systems: a scene's entities spawned into
-  the systems, and the systems updated and rendered as one). A system's directory holds its
+  (the engine's live world, opt-in, above the scene and the systems: a scene's entities, the systems
+  they move in — it owns physics and the animators — and their drawables in a renderer it borrows,
+  updated and rendered as one). A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.
@@ -363,6 +372,21 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **Subsystems do not import sideways.** The renderer knows nothing of physics, physics nothing of the
   renderer. When work needs both, one side declares an interface the other fills — physics drawing its
   own debug view through a drawer it declares, which the renderer's line drawing fills.
+- **Each system owns its hot data and decides its layout**, behind handles: the renderer its
+  drawables, physics its bodies. Never a store outside a system holding what it works on, and never a
+  central store of every system's data (an ECS): a system that lays its own data out can make it fast
+  without anything outside noticing, so its public API is calls on a handle, never its entries.
+- **Systems meet in three ways, and only three:**
+  1. **Results flow through the world** (`engine.World`): a system reports what changed — bodies
+     moved, frames changed — and the world carries each change to the systems that need it. No
+     system calls another.
+  2. **A question goes through an interface the asking system declares**, in its own namespace and
+     its own terms, which the world fills from the system that knows the answer and passes to the
+     call that needs it — never the answering system itself. A real type — a context pointer and
+     function pointers, as `core`'s interfaces are — never `anytype` (design principles). A method
+     called many times a frame takes a batch (a slice), so the indirect call is paid once per batch.
+  3. **Game code may call any system directly** (`world.physics.castRay`): the game sits above
+     everything.
 - **Layering is enforced by the module graph, not by convention.** What needs two modules neither may
   see sits above both (`vulkan_glfw_integration`; an app, above the engine and the contract). A test that crosses modules lives under
   `tests/`; no module's test root imports a module its own code may not.
@@ -540,6 +564,11 @@ made, and add a line here with it.
   several independent overlays that nothing controls — a console, a profiler — and then as an opt-in
   engine helper, not in the runtime.
 - Subsystems may keep their own subsystem-local data stores instead of a central ECS.
+- **`anytype` is a code smell.** Its signature says nothing about how to call it: the compiler catches
+  a wrong use, but the type teaches nothing. Variants are a tagged union (`Renderer2D.Drawable`),
+  interfaces a real type; a performance cost is taken over it. The exception is a protocol `std`
+  defines (`jsonStringify(jws: anytype)`). The ones still standing are listed in the README's
+  Roadmap.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
 - **A test that passes is not a test that works. Check it fails when inverted** — break the behaviour
@@ -707,8 +736,9 @@ live`).
   `Frame`/`CommandBuffer`, implemented on Vulkan with VMA: offscreen and depth targets, a transfer
   queue apart from frames, per-frame dynamic buffers reached by GPU address, one global bindless table
   of textures and samplers, mip chains, readback.
-- **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — tiled parallax background
-  layers, then immediate-mode depth-sorted sprites (per-quad filter and `sort_order`, view culling,
+- **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — its drawables kept in groups,
+  each ready to draw and reached by a handle, plus what is drawn for one frame alone: tiled parallax
+  background layers, then depth-sorted sprites (per-quad filter and `sort_order`, view culling,
   growing capacity, solid quads, lines, distance-field quads, quads cut to an ellipse), into scene
   images it owns, blitted to whatever output it is handed, then a screen layer over it in the output's
   pixels (a HUD). Sprites animate by their atlas's Aseprite frame tags (a `SpriteAnimation`
@@ -731,11 +761,11 @@ live`).
   load — found by the prefab's, typed apart (`asset.PrefabEntity`) — and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
   is what components are placed by. `scene.load` hands an app the asset deserialized, a
-  `scene.Scene`; what runs is `engine.World`, opt-in: the systems — the physics simulation, and the
-  renderer's sprite, animator, light, text, shape and tilemap stores, each keeping its data behind a
-  handle — and the scene's entities spawned into them, each owning its transform, which every system
-  is placed by, updated with what the physics moved carried and rendered as one; an app with a layout
-  of its own uses the stores itself. Sprites animate by an
+  `scene.Scene`; what runs is `engine.World`, opt-in: the scene's entities, the physics simulation
+  and the animators it owns, and the entities' drawables in a `Renderer2D` it borrows as a group —
+  each entity owning its transform, which every system is placed by, the world carrying each system's
+  results to the others, updated and rendered as one; an app with a layout of its own uses the
+  systems itself. Sprites animate by an
   animator (states, transitions on parameters the app sets from a struct of its own); an entity with
   a screen anchor is on the screen layer, a HUD in the scene.
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
@@ -785,4 +815,11 @@ The roadmap is the README's (`README.md`, Roadmap): what comes next, in the orde
 each other, and per subsystem what waits for a need. Plan from it, and keep it current when work
 lands or a decision changes the order.
 
-**Residue**, for a later pass: none. What a pass leaves undone goes here, with why.
+**Residue**, for a later pass. What a pass leaves undone goes here, with why.
+
+- **The platformer's game logic is out** while the world's common case is settled: the player's
+  movement and its animator's parameters, coins collected and counted, the saw sending the player
+  back, the camera following and zooming, the F1 physics view and ground ray, the sub-step keys. Kept
+  at the local git tag `platformer-game-logic`:
+  `git show platformer-game-logic:examples/platformer/src/game/Game.zig`. It comes back as a game's
+  own data keyed by `World.Id`, the check that custom logic fits the world.

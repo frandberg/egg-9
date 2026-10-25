@@ -155,6 +155,22 @@ pub const Transform2D = struct {
             self.scale.x != 0 and self.scale.y != 0;
     }
 
+    /// The transform whose `mat4` is `matrix`: its translation, the turn of its x axis, and each axis's
+    /// length as the scale — `mat4` undone, for a matrix of a turn, a scale per axis and a move, as
+    /// every `mat4` is. A mirror comes back on y: a matrix mirrored on x is the same placement as one
+    /// turned half a circle and mirrored on y. A shear is not kept.
+    pub fn fromMat4(matrix: Mat4f) Transform2D {
+        const x_axis: Vec2f = .{ .x = matrix[0][0], .y = matrix[0][1] };
+        const y_axis: Vec2f = .{ .x = matrix[1][0], .y = matrix[1][1] };
+        const determinant = x_axis.x * y_axis.y - x_axis.y * y_axis.x;
+        const length_y = @sqrt(y_axis.x * y_axis.x + y_axis.y * y_axis.y);
+        return .{
+            .position = .{ .x = matrix[3][0], .y = matrix[3][1], .z = matrix[3][2] },
+            .rotation = std.math.atan2(x_axis.y, x_axis.x),
+            .scale = .{ .x = @sqrt(x_axis.x * x_axis.x + x_axis.y * x_axis.y), .y = if (determinant < 0) -length_y else length_y },
+        };
+    }
+
     /// `mat4` inverted. A zero scale has no inverse.
     pub fn inverseMat4(self: Transform2D) Mat4f {
         const c = @cos(self.rotation);
@@ -380,6 +396,23 @@ test "a turned quad contains its own area, not its bounding box's corners" {
     const flipped = Transform2D{ .position = .{ .x = 2, .y = 0, .z = 0 }, .rotation = 0, .scale = .{ .x = -2, .y = 1 } };
     try std.testing.expect(flipped.contains(.{ .x = 2.9, .y = 0.4 }));
     try std.testing.expect(!flipped.contains(.{ .x = 3.1, .y = 0 }));
+}
+
+test "fromMat4 gives back a transform whose matrix is the one it was given, mirrored either way" {
+    const cases = [_]Transform2D{
+        .{ .position = .{ .x = 3, .y = -2, .z = 0.4 }, .rotation = 0.5, .scale = .{ .x = 2, .y = 3 } },
+        .{ .position = .{ .x = 0, .y = 1, .z = 0 }, .rotation = -2.5, .scale = .{ .x = -1.5, .y = 0.5 } },
+        .{ .position = .{ .x = 7, .y = 7, .z = 0.9 }, .rotation = 1, .scale = .{ .x = 4, .y = -2 } },
+    };
+    for (cases) |transform| {
+        const matrix = transform.mat4();
+        const back = Transform2D.fromMat4(matrix).mat4();
+        for (matrix, back) |want, got| inline for (0..4) |row| try std.testing.expectApproxEqAbs(want[row], got[row], 1e-5);
+    }
+    // An unmirrored one keeps its own turn and scale, not merely an equal matrix.
+    const plain = Transform2D.fromMat4(cases[0].mat4());
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), plain.rotation, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 3), plain.scale.y, 1e-6);
 }
 
 test "Transform2D inverseMat4" {

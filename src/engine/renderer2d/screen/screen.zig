@@ -10,6 +10,7 @@
 const std = @import("std");
 const math = @import("math");
 const Orthographic = @import("../../camera/Orthographic.zig");
+const SpritePass = @import("../SpritePass.zig");
 
 /// The component that puts an entity, and everything under it, on the screen layer. See
 /// `ScreenAnchor.zig`.
@@ -93,6 +94,14 @@ pub fn place(placement: math.Transform2D, anchor: Anchor, view: View) math.Trans
     };
 }
 
+/// What `place` does, as the matrix a quad kept in points is placed by: points from `anchor` to
+/// `view`'s pixels, scaled by the content scale.
+pub fn computeAffine(anchor: Anchor, view: View) SpritePass.Affine {
+    const origin = locate(view.size, anchor, .{ .x = 0, .y = 0 });
+    const scale = view.content_scale;
+    return .{ .axes = .{ scale, 0, 0, scale }, .origin = .{ origin.x, origin.y, 0 } };
+}
+
 /// Where a placement in `view`'s pixels is in points from `anchor`: `place` undone — what a tool
 /// dragging something on the screen layer writes back.
 pub fn convertToPoints(pixels: math.Transform2D, anchor: Anchor, view: View) math.Transform2D {
@@ -122,6 +131,15 @@ test "a placement in points is put in pixels from its anchor, scaled by the cont
     }
     // A world placement is drawn where it is.
     try std.testing.expectEqual(placement, (Space{ .world = {} }).place(placement, view));
+}
+
+test "the affine a quad in points is placed by puts it where `place` puts its placement" {
+    const view: View = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 };
+    const placement: math.Transform2D = .{ .position = .{ .x = 16, .y = -10, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = 1, .y = -1 } };
+    const by_place = SpritePass.Affine.fromTransform(place(placement, .top_right, view));
+    const by_affine = computeAffine(.top_right, view).compose(.fromTransform(placement));
+    for (by_place.axes, by_affine.axes) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
+    for (by_place.origin, by_affine.origin) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-4);
 }
 
 test "each anchor is its corner, edge or centre of the output, the offset y up from it" {

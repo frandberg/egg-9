@@ -5,8 +5,6 @@
 
 /// The shape component: what an authored entity draws as a plain shape.
 pub const Shape = @import("Shape.zig");
-/// Shapes kept and drawn, each reached by a handle. See `ShapeSet.zig`.
-pub const ShapeSet = @import("ShapeSet.zig");
 const quads = @import("quads.zig");
 /// Where and how a shape is drawn.
 pub const Placement = quads.Placement;

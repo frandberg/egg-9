@@ -140,13 +140,14 @@ pub fn draw(self: *BackgroundPass, layer: Layer) !void {
     try self.layers.append(self.allocator, layer);
 }
 
-/// Clears `scene`'s colour and draws this frame's layers, back first.
-pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, scene: SceneImages) !void {
+/// Clears `scene`'s colour and draws `kept` — the layers the renderer keeps — then this frame's, back
+/// first.
+pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, scene: SceneImages, kept: []const Layer) !void {
     // Every path: a layer surviving into the next frame would draw twice, then keep accumulating.
     defer self.discard();
 
     // Nothing to clear and nothing to draw: no pass at all, rather than an empty one.
-    if (self.clear_color == null and self.layers.items.len == 0) return;
+    if (self.clear_color == null and kept.len == 0 and self.layers.items.len == 0) return;
 
     const cmd_buffer = try frame.commandBuffer();
     try cmd_buffer.beginRenderPass(.{
@@ -158,7 +159,7 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
     });
     defer cmd_buffer.endRenderPass();
 
-    if (self.layers.items.len == 0) return;
+    if (kept.len == 0 and self.layers.items.len == 0) return;
 
     try cmd_buffer.bindPipeline(self.pipeline);
     const linear_index = try self.gpu.samplerIndex(self.linear_sampler);
@@ -166,7 +167,7 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
 
     // The camera's NDC → world map, taken once a frame: the shader applies it per pixel.
     const view = camera.ndcToWorld(scene.size);
-    for (self.layers.items) |layer| {
+    for ([_][]const Layer{ kept, self.layers.items }) |layers| for (layers) |layer| {
         const constants = PushConstants{
             .ndc_x = .{ view.x.x, view.x.y },
             .ndc_y = .{ view.y.x, view.y.y },
@@ -185,5 +186,5 @@ pub fn render(self: *BackgroundPass, frame: Frame, camera: OrthographicCamera, s
         try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&constants));
         // Three vertices, no buffers: `fullscreen.vert`'s triangle.
         try cmd_buffer.draw(3, 1, 0, 0);
-    }
+    };
 }

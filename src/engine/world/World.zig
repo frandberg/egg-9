@@ -1,0 +1,341 @@
+//! The engine's live world, opt-in: a scene's entities, the systems they move in — physics and the
+//! animators — and their drawables in a renderer it borrows, with what a scene has one of applied:
+//! gravity, the starting camera, the environment, the clear colour and the backdrops.
+//!
+//! An entity is its tag, its transform and its parent, and a handle into each system it is in
+//! (`Instance`). **Its transform is the one value every system places it by**: each holds what it
+//! needs of it, written by `place`. An app moves an entity through the world — `place`, or
+//! `moveAndSlide` for a character — never through its body; what the physics step moves is carried
+//! back to the entity, and on to its drawables, by `update`. What an entity means is the app's: it
+//! finds the ones it names (`findByUuid`) and keeps what it knows of them itself.
+//!
+//! **The world carries every result between its systems**; no system calls another. A frame is the
+//! app's own logic, `update`, then `render`. What one system does stays that system's, reached as a
+//! field: physics queries and settings (`physics`), the camera (`camera`), an animator's parameters
+//! (`animators.set`), and for anything drawn, the renderer (`renderer.setString`, `renderer.lines`).
+//!
+//! **The renderer is borrowed, not owned**: a renderer can draw several worlds, each its own group.
+//! It must outlive the world and stay where it is while the world keeps a pointer to it. An app with
+//! a layout of its own uses the systems directly and needs no world.
+
+const std = @import("std");
+const math = @import("math");
+const core = @import("core");
+const asset = @import("asset");
+const utils = @import("utils");
+const scenes = @import("../scene/scenes.zig");
+const AssetSet = @import("../assets/AssetSet.zig");
+const Renderer2D = @import("../renderer2d/Renderer2D.zig");
+const physics_types = @import("../physics/physics.zig");
+const BodyHandle = physics_types.BodyHandle;
+const TilemapColliderSet = physics_types.tilemap.TilemapColliderSet;
+const sprites = @import("../renderer2d/sprite/sprites.zig");
+const screen = @import("../renderer2d/screen/screen.zig");
+const background = @import("../renderer2d/background.zig");
+const cameras = @import("../camera/camera.zig");
+
+const EntityUuid = asset.EntityUuid;
+const Scene = scenes.Scene;
+const Hierarchy = scenes.Hierarchy;
+const rendering = core.rendering;
+
+const World = @This();
+
+/// An entity's identity: a generational handle, so one removed misses rather than reaching whichever
+/// entity took its slot. What the bodies name in a contact.
+pub const Id = utils.SlotHandle(.entity);
+/// The physics simulation the world's bodies are in, each naming its entity.
+pub const Physics = physics_types.Simulation(Id);
+
+/// What an entity is in the world's systems: a handle into each one it has an instance in, the rest
+/// `null`.
+pub const Instance = struct {
+    body: ?BodyHandle = null,
+    sprite: ?Renderer2D.SpriteHandle = null,
+    animator: ?sprites.AnimatorSet.Handle = null,
+    light: ?Renderer2D.LightHandle = null,
+    text: ?Renderer2D.TextHandle = null,
+    shape: ?Renderer2D.ShapeHandle = null,
+    tilemap: ?Renderer2D.TilemapHandle = null,
+    tilemap_collider: ?TilemapColliderSet.Handle = null,
+};
+
+pub const Entity = struct {
+    /// The authored entity it was spawned from; `null` for one the app made itself.
+    uuid: ?EntityUuid,
+    tag: ?scenes.Tag,
+    /// Where it is — in the world, or in points from its anchor on the screen layer: what every
+    /// instance is placed by. Changed through `place` or `moveAndSlide`; written here by `update` for
+    /// a body the step moved.
+    transform: math.Transform2D,
+    /// Where it is relative to its parent — its transform's own, without one.
+    local: math.Transform2D,
+    parent: ?Id,
+    instance: Instance,
+};
+
+allocator: std.mem.Allocator,
+/// What the instances loaded, held while they are drawn and given back by `deinit`.
+assets: AssetSet,
+/// Draws the world's group. Borrowed: see the file's header.
+renderer: *Renderer2D,
+/// The world's drawables in `renderer`, and how they look.
+group: Renderer2D.Group,
+physics: Physics,
+animators: sprites.AnimatorSet,
+tilemap_colliders: TilemapColliderSet,
+/// The view: the starting camera's (`Settings.camera`), or with none a camera at the world's origin —
+/// the app's to move (`camera.Follow`, `camera.PanZoom`).
+camera: cameras.Orthographic,
+/// The box around everything the world draws, as spawned, the screen layer left out: what a camera
+/// keeping to the level keeps inside.
+bounds: math.AABB2f,
+/// The last step's contacts (`update`), each naming two of these entities: the simulation's memory,
+/// valid until the next step.
+contacts: []const Physics.Contact = &.{},
+entries: utils.SlotMap(.entity, Entity),
+/// The authored uuid of each spawned entity's, for the app to find the ones it names by the build's
+/// generated constants.
+uuids: std.AutoHashMapUnmanaged(EntityUuid, Id) = .empty,
+
+/// The scene asset `handle` loaded (`scene.load`) and spawned (`init`), drawn by `renderer`. Errors:
+/// the load's, and `init`'s.
+pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, handle: asset.SceneHandle) !World {
+    var scene = try scenes.load(allocator, assets, handle);
+    defer scene.deinit();
+    return init(allocator, assets, renderer, &scene);
+}
+
+/// `scene`'s settings applied — gravity, the starting camera, and its environment, clear colour and
+/// backdrops on a group of its own in `renderer` — and every entity of it spawned: its instances made
+/// in the systems, in uuid order, so a level is the same world every time, and kept here with its
+/// parent as an `Id`. `scene` is read, not kept; `renderer` is borrowed (the file's header). Errors:
+/// a backdrop or an instance that cannot be made — a sprite, map or font that cannot be loaded
+/// through `assets`, a body the simulation refuses — and a parent naming nothing or a cycle.
+pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, scene: *const Scene) !World {
+    const settings = &scene.settings;
+    const group = try renderer.createGroup();
+    var self: World = .{
+        .allocator = allocator,
+        .assets = .init(allocator, assets),
+        .renderer = renderer,
+        .group = group,
+        .physics = .init(allocator),
+        .animators = .init(allocator),
+        .tilemap_colliders = .init(allocator),
+        .camera = undefined,
+        .bounds = undefined,
+        .entries = .init(allocator),
+    };
+    errdefer self.deinit();
+    var placed = try Hierarchy.build(allocator, scene, .fail);
+    defer placed.deinit();
+
+    self.physics.gravity = settings.gravity;
+    renderer.setEnvironment(group, settings.environment);
+    renderer.setClearColor(group, settings.clear_color);
+    for (settings.backdrops.constSlice()) |backdrop| {
+        try renderer.addBackdrop(group, try background.resolve(&self.assets, backdrop.texture, backdrop.placement));
+    }
+    const default_camera: cameras.SceneCamera = .{};
+    self.camera = default_camera.placeAt(.identity);
+    if (settings.camera) |entity| if (scene.constGet(entity, .camera)) |camera| {
+        self.camera = camera.placeAt(placed.world(entity));
+    };
+    self.bounds = scenes.measureDrawnBounds(scene, &placed, &self.assets);
+
+    // Every id first, so a parent later in uuid order is an id when its child is made.
+    for (scene.uuids()) |uuid| {
+        const id = try self.entries.create(undefined);
+        try self.uuids.put(allocator, uuid, id);
+        self.entries.get(id).?.* = .{ .uuid = uuid, .tag = null, .transform = placed.world(uuid), .local = .identity, .parent = null, .instance = .{} };
+    }
+    for (scene.uuids()) |uuid| {
+        const components = scene.entity(uuid).?;
+        const transform = placed.world(uuid);
+        const id = self.uuids.get(uuid).?;
+        const entity = self.entries.get(id).?;
+        entity.* = .{
+            .uuid = uuid,
+            .tag = components.tag,
+            .transform = transform,
+            .local = components.transform orelse transform,
+            .parent = if (components.parent) |of| self.uuids.get(of) else null,
+            .instance = .{},
+        };
+        entity.instance = try self.instantiate(components, transform, scenes.findSpace(scene, &placed, uuid), id);
+    }
+    return self;
+}
+
+/// The entities and every system freed, the world's drawables taken out of its renderer, and what
+/// they loaded given back — the drawables first, so none outlives what it draws.
+pub fn deinit(self: *World) void {
+    self.renderer.destroyGroup(self.group);
+    self.uuids.deinit(self.allocator);
+    self.entries.deinit();
+    self.tilemap_colliders.deinit();
+    self.animators.deinit();
+    self.physics.deinit();
+    self.assets.deinit();
+}
+
+/// An authored entity's instances made in the systems, its bodies naming `id`: a sprite and its
+/// animator, a light, a text, a shape, a tilemap and its collider, a body — whichever it has. An
+/// animation whose first state its atlas lacks is logged, and the sprite stands still. On an error,
+/// what was made is removed again: a sprite, map or font that cannot be loaded, or a body
+/// `addFromDesc` refuses.
+fn instantiate(self: *World, components: Scene.Entity, transform: math.Transform2D, space: screen.Space, id: Id) !Instance {
+    var instance: Instance = .{};
+    errdefer self.removeInstance(instance);
+    const placement = transform.mat4();
+    const renderer = self.renderer;
+    if (components.sprite) |sprite| {
+        instance.sprite = try renderer.addSprite(self.group, &self.assets, sprite, placement, space);
+        if (components.animation) |animation| {
+            instance.animator = self.animators.add(&self.assets, sprite.ref, animation, instance.sprite.?) catch |err| switch (err) {
+                error.UnknownAtlasAnimation => null,
+                else => return err,
+            };
+        }
+    }
+    if (components.light) |light| instance.light = try renderer.addLight(self.group, light, placement);
+    if (components.text) |text| instance.text = try renderer.addText(self.group, &self.assets, text, placement, space);
+    if (components.shape) |shape| instance.shape = try renderer.addShape(self.group, shape, placement, space);
+    if (components.tilemap) |tilemap| instance.tilemap = try renderer.addTilemap(self.group, &self.assets, tilemap, placement);
+    if (components.body) |desc| instance.body = try self.physics.addFromDesc(desc, transform.xy(), transform.rotation, transform.scale, id);
+    if (components.tilemap_collider) |collider| {
+        const map = try self.assets.loadTilemap(collider.map);
+        instance.tilemap_collider = try self.tilemap_colliders.add(Id, &self.physics, map, collider, .{ .placement = transform, .pitch = map.cell_size }, id);
+    }
+    return instance;
+}
+
+/// Every instance moved, turned or scaled to `transform` — its body moved and turned, never rescaled
+/// (`Simulation.setTransform`), its drawables by its matrix. A tilemap collider's bodies stay where
+/// they were made.
+fn placeInstance(self: *World, instance: Instance, transform: math.Transform2D) void {
+    if (instance.body) |body| self.physics.setTransform(body, transform);
+    const placement = transform.mat4();
+    if (instance.sprite) |sprite| self.renderer.setTransform(.{ .sprite = sprite }, placement);
+    if (instance.light) |light| self.renderer.setTransform(.{ .light = light }, placement);
+    if (instance.text) |text| self.renderer.setTransform(.{ .text = text }, placement);
+    if (instance.shape) |shape| self.renderer.setTransform(.{ .shape = shape }, placement);
+    if (instance.tilemap) |tilemap| self.renderer.setTransform(.{ .tilemap = tilemap }, placement);
+}
+
+fn removeInstance(self: *World, instance: Instance) void {
+    if (instance.body) |body| self.physics.remove(body);
+    if (instance.animator) |animator| self.animators.remove(animator);
+    if (instance.sprite) |sprite| self.renderer.remove(.{ .sprite = sprite });
+    if (instance.light) |light| self.renderer.remove(.{ .light = light });
+    if (instance.text) |text| self.renderer.remove(.{ .text = text });
+    if (instance.shape) |shape| self.renderer.remove(.{ .shape = shape });
+    if (instance.tilemap) |tilemap| self.renderer.remove(.{ .tilemap = tilemap });
+    if (instance.tilemap_collider) |collider| self.tilemap_colliders.remove(Id, &self.physics, collider);
+}
+
+/// The entity `id` names, or `null` once it is removed. A read: an entity is moved through `place`.
+pub fn get(self: *const World, id: Id) ?*const Entity {
+    return self.entries.get(id);
+}
+
+/// The entity spawned from the authored entity `uuid` — an `asset_names.<scene>_entities` constant —
+/// or `null` for one not spawned here, or removed since.
+pub fn findByUuid(self: *const World, uuid: EntityUuid) ?Id {
+    const id = self.uuids.get(uuid) orelse return null;
+    return if (self.entries.get(id) != null) id else null;
+}
+
+/// `id` moved, turned or scaled to `transform`, with everything under it, each keeping its place
+/// relative to its parent; every one's instances follow. Nothing for a removed entity.
+pub fn place(self: *World, id: Id, transform: math.Transform2D) void {
+    const entity = self.entries.get(id) orelse return;
+    entity.transform = transform;
+    entity.local = if (entity.parent) |parent| (self.entries.get(parent) orelse entity).transform.localize(transform) else transform;
+    self.placeInstance(entity.instance, transform);
+    self.placeChildren(id);
+}
+
+fn placeChildren(self: *World, parent: Id) void {
+    const placed = (self.entries.get(parent) orelse return).transform;
+    var it = self.entries.iterator();
+    while (it.next()) |entry| {
+        const child = entry.value;
+        const of = child.parent orelse continue;
+        if (!of.eql(parent)) continue;
+        child.transform = placed.compose(child.local);
+        self.placeInstance(child.instance, child.transform);
+        self.placeChildren(entry.handle);
+    }
+}
+
+/// `id`'s body slid by `velocity` for `dt` seconds (`Simulation.moveAndSlide`: where it can go, what
+/// blocks it, whether it landed), then the entity placed where its body went, with everything under
+/// it — so what it draws is there at once, and its transform is current for the rest of the frame.
+/// The body must be kinematic. Errors: `error.StaleEntityHandle` for an entity removed,
+/// `error.EntityWithoutBody`, and the slide's own.
+pub fn moveAndSlide(self: *World, id: Id, velocity: math.Vec2f, dt: f32, options: Physics.SlideOptions) !Physics.Slide {
+    const entity = self.entries.get(id) orelse return error.StaleEntityHandle;
+    const handle = entity.instance.body orelse return error.EntityWithoutBody;
+    const slide = try self.physics.moveAndSlide(handle, velocity, dt, options);
+    const body = self.physics.get(handle).?;
+    var moved = entity.transform;
+    moved.position.x = body.position.x;
+    moved.position.y = body.position.y;
+    self.place(id, moved);
+    return slide;
+}
+
+/// One step of `dt` seconds: physics stepped, every entity whose body moved or turned placed where
+/// the body now is, with everything under it, so what it draws follows; then every animator moved
+/// on, each frame it now shows handed to the renderer. The step's contacts are `contacts`.
+pub fn update(self: *World, dt: f32) !void {
+    self.contacts = try self.physics.step(dt);
+    self.syncBodies();
+    for (try self.animators.update(&self.assets, dt)) |change| self.renderer.setFrame(change.sprite, change.frame);
+}
+
+/// Every entity whose body is not where it is placed, placed there. Static bodies never move, and are
+/// skipped.
+fn syncBodies(self: *World) void {
+    var it = self.entries.iterator();
+    while (it.next()) |entry| {
+        const entity = entry.value;
+        const body = self.physics.get(entity.instance.body orelse continue) orelse continue;
+        if (body.kind == .static) continue;
+        if (body.position.x == entity.transform.position.x and body.position.y == entity.transform.position.y and body.rotation == entity.transform.rotation) continue;
+        var moved = entity.transform;
+        moved.position.x = body.position.x;
+        moved.position.y = body.position.y;
+        moved.rotation = body.rotation;
+        self.place(entry.handle, moved);
+    }
+}
+
+/// `id` removed, with everything under it, their instances from the systems. Returns whether anything
+/// was: `false` for an entity already gone — a coin two contacts both name.
+pub fn remove(self: *World, id: Id) bool {
+    const entity = self.entries.take(id) catch return false;
+    self.removeInstance(entity.instance);
+    if (entity.uuid) |uuid| _ = self.uuids.remove(uuid);
+    var it = self.entries.iterator();
+    while (it.next()) |entry| {
+        const of = entry.value.parent orelse continue;
+        if (of.eql(id)) _ = self.remove(entry.handle);
+    }
+    return true;
+}
+
+/// The physics simulation drawn over the world for this frame — every collider, those touching in
+/// red, an arrow along each of the last step's contacts (`Simulation.debugDraw`) — through the
+/// renderer's lines.
+pub fn drawDebug(self: *World) !void {
+    try self.physics.debugDraw(self.contacts, self.renderer.lines(.{}), .{});
+}
+
+/// The world rendered onto `canvas` through `camera` — its group, and whatever was drawn into the
+/// renderer for this frame: the last world call of the frame.
+pub fn render(self: *const World, frame: rendering.Frame, canvas: core.WindowSystem.Canvas) !void {
+    try self.renderer.render(frame, self.group, self.camera, try canvas.target(), (try canvas.contentScale()).y);
+}

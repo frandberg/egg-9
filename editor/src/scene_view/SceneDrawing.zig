@@ -265,7 +265,7 @@ pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Render
             for (writing.quads) |quad| try renderer.draw(quad);
         },
         .shape => try shapes.draw(renderer, placeShape(of, item.uuid).?),
-        // Cast whether or not the view is lit: an unlit frame drops them (`Renderer2D.environment`).
+        // Cast whether or not the view is lit: an unlit frame drops them (`Renderer2D.setEnvironment`).
         .light => try renderer.drawLight(placeLight(of, item.uuid).?),
     };
 }

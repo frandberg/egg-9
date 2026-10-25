@@ -1,0 +1,242 @@
+//! The engine's live world (`engine.World`) on a real headless device: `zig build test-gpu`. A world
+//! draws through a `Renderer2D` it borrows, which needs a device, so its tests sit here rather than
+//! beside it; what each checks is the world's own work — entities spawned and found, placements
+//! carried from the physics to the entities and on to their drawables, removals.
+
+const std = @import("std");
+const engine = @import("egg-9");
+const vulkan = @import("vulkan_api");
+const asset_manager = @import("asset_manager");
+
+const math = engine.math;
+const World = engine.World;
+const Scene = engine.scene.Scene;
+const Renderer2D = engine.renderer2d.Renderer2D;
+const EntityUuid = engine.asset.EntityUuid;
+
+fn testUuid(n: u8) EntityUuid {
+    return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
+}
+
+fn at(x: f32, y: f32) math.Transform2D {
+    return .{ .position = .{ .x = x, .y = y, .z = 0 } };
+}
+
+const unit_box: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.5, .y = 0.5 } } } };
+
+/// An `Assets` no test reaches: the scenes here have no sprite, map, text or backdrop, so nothing is
+/// loaded.
+var no_assets_context: u8 = 0;
+const no_assets: engine.Assets = .{ .ctx = &no_assets_context, .vtab = undefined };
+
+/// A renderer on the shared headless device, and a world spawned from a scene into it.
+const Fixture = struct {
+    renderer: Renderer2D,
+    world: World,
+
+    /// Made where it lives: the world keeps a pointer to the renderer.
+    fn init(self: *Fixture, scene: *const Scene) !void {
+        try self.initWith(no_assets, scene);
+    }
+
+    fn initWith(self: *Fixture, assets: engine.Assets, scene: *const Scene) !void {
+        const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+        self.renderer = try .init(std.testing.allocator, backend.gpuContext(), .{});
+        errdefer self.renderer.deinit();
+        self.world = try .init(std.testing.allocator, assets, &self.renderer, scene);
+    }
+
+    fn deinit(self: *Fixture) void {
+        self.world.deinit();
+        self.renderer.deinit();
+    }
+
+    /// Where the light of the entity spawned from `uuid` is drawn: what the renderer was last handed.
+    fn findLight(self: *const Fixture, uuid: EntityUuid) math.Vec3f {
+        const entity = self.world.get(self.world.findByUuid(uuid).?).?;
+        const matrix = self.renderer.transform(.{ .light = entity.instance.light.? }).?;
+        return .{ .x = matrix[3][0], .y = matrix[3][1], .z = matrix[3][2] };
+    }
+};
+
+/// A kinematic box turning by itself with a light under it, a crate under that, and a light under the
+/// crate; and a lamp on its own with a wick under it.
+fn initTurningScene() !Scene {
+    var scene: Scene = .init(std.testing.allocator);
+    errdefer scene.deinit();
+    const box: engine.physics.BodyDesc = .{ .collider = unit_box, .kind = .kinematic, .angular_velocity = std.math.pi / 2.0 };
+    try scene.put(testUuid(1), .{ .tag = try .fromText("spinner"), .transform = at(0, 0), .body = box });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("glow"), .parent = testUuid(1), .transform = at(1, 0), .light = .{} });
+    var crate = box;
+    crate.angular_velocity = 0;
+    try scene.put(testUuid(3), .{ .tag = try .fromText("crate"), .parent = testUuid(1), .transform = at(0, 2), .body = crate });
+    try scene.put(testUuid(4), .{ .tag = try .fromText("crate_glow"), .parent = testUuid(3), .transform = at(0, 1), .light = .{} });
+    try scene.put(testUuid(5), .{ .tag = try .fromText("lamp"), .transform = at(5, 0), .light = .{} });
+    // Before its parent in uuid order, so its parent's id must exist before the lamp is spawned.
+    try scene.put(testUuid(0), .{ .tag = try .fromText("wick"), .parent = testUuid(5), .transform = at(0, 1), .light = .{} });
+    return scene;
+}
+
+test "spawned entities keep their parents as ids, their bodies name them, and their drawables are placed" {
+    var scene = try initTurningScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const spinner = world.findByUuid(testUuid(1)).?;
+    try std.testing.expect(world.get(world.findByUuid(testUuid(2)).?).?.parent.?.eql(spinner));
+    const body = world.physics.get(world.get(spinner).?.instance.body.?).?;
+    try std.testing.expect(body.user.eql(spinner));
+    // A parent later in uuid order is an id too, and its child is placed under it.
+    const wick = world.get(world.findByUuid(testUuid(0)).?).?;
+    try std.testing.expect(wick.parent.?.eql(world.findByUuid(testUuid(5)).?));
+    try std.testing.expectEqual(@as(f32, 1), fixture.findLight(testUuid(0)).y);
+}
+
+test "a turning body turns what is under it about it, and a child with a body of its own moves once" {
+    var scene = try initTurningScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    // A quarter turn in one second: the glow a unit to the right goes a unit up.
+    for (0..60) |_| try fixture.world.update(1.0 / 60.0);
+    const glow = fixture.findLight(testUuid(2));
+    try std.testing.expectApproxEqAbs(@as(f32, 0), glow.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), glow.y, 1e-3);
+    // The crate, two up, is carried round to two left, as a kinematic body placed by its parent; the
+    // light a unit above it is under it, so a unit left of it: three left, not carried a second time.
+    const crate_glow = fixture.findLight(testUuid(4));
+    try std.testing.expectApproxEqAbs(@as(f32, -3), crate_glow.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), crate_glow.y, 1e-3);
+    // The lamp, under nothing, stays.
+    try std.testing.expectEqual(@as(f32, 5), fixture.findLight(testUuid(5)).x);
+}
+
+test "an entity removed takes what is under it and its drawables, and a second removal is nothing" {
+    var scene = try initTurningScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const spinner = world.findByUuid(testUuid(1)).?;
+    const crate_glow = world.get(world.findByUuid(testUuid(4)).?).?.instance.light.?;
+    try std.testing.expect(world.remove(spinner));
+    try std.testing.expect(!world.remove(spinner));
+    try std.testing.expectEqual(@as(?World.Id, null), world.findByUuid(testUuid(4)));
+    try std.testing.expectEqual(@as(?math.Mat4f, null), fixture.renderer.transform(.{ .light = crate_glow }));
+    // The lamp and its wick are left.
+    try std.testing.expectEqual(@as(u32, 2), world.entries.count());
+    try std.testing.expectEqual(@as(u32, 0), world.physics.count());
+}
+
+test "a world's drawables go with it, and another world's in the same renderer stay" {
+    var scene = try initTurningScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    var other: World = try .init(std.testing.allocator, no_assets, &fixture.renderer, &scene);
+    const theirs = other.get(other.findByUuid(testUuid(5)).?).?.instance.light.?;
+    other.deinit();
+    try std.testing.expectEqual(@as(?math.Mat4f, null), fixture.renderer.transform(.{ .light = theirs }));
+    try std.testing.expectEqual(@as(f32, 5), fixture.findLight(testUuid(5)).x);
+}
+
+/// A crate that falls, a light under it, a lamp, a turning saw and two cameras, with a starting camera
+/// and a gravity of its own.
+fn initSettledScene() !Scene {
+    var scene: Scene = .init(std.testing.allocator);
+    errdefer scene.deinit();
+    try scene.put(testUuid(1), .{ .tag = try .fromText("crate"), .transform = at(0, 5), .body = .{ .collider = unit_box, .kind = .dynamic } });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("glow"), .parent = testUuid(1), .transform = at(0, 1), .light = .{} });
+    try scene.put(testUuid(3), .{ .tag = try .fromText("lamp"), .transform = at(3, 0), .light = .{} });
+    try scene.put(testUuid(4), .{ .tag = try .fromText("view"), .transform = at(2, 2), .camera = .{ .projection = .{ .fixed_scale = 48 } } });
+    try scene.put(testUuid(5), .{ .tag = try .fromText("saw"), .transform = at(-4, 0), .body = .{ .collider = unit_box, .kind = .kinematic, .angular_velocity = 2 } });
+    scene.settings.camera = testUuid(4);
+    scene.settings.gravity = .{ .x = 0, .y = -10 };
+    return scene;
+}
+
+test "a world takes its scene's settings, and spawns each entity where its hierarchy places it" {
+    var scene = try initSettledScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    try std.testing.expectEqual(@as(f32, 2), world.camera.transform().position.x);
+    try std.testing.expectEqual(@as(f32, 48), world.camera.projection.fixed_scale);
+    try std.testing.expectEqual(@as(f32, -10), world.physics.gravity.y);
+    try std.testing.expectEqual(@as(u32, 2), world.physics.count());
+    // The glow, a unit above the crate, is spawned there.
+    try std.testing.expectEqual(@as(f32, 6), fixture.findLight(testUuid(2)).y);
+}
+
+test "a step moves the bodies and turns the turning ones, their entities and their drawables with them" {
+    var scene = try initSettledScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    try world.update(0.1);
+    const crate = world.get(world.findByUuid(testUuid(1)).?).?;
+    const fallen = world.physics.get(crate.instance.body.?).?.position.y;
+    try std.testing.expect(fallen < 5);
+    try std.testing.expectEqual(fallen, crate.transform.position.y);
+    try std.testing.expectApproxEqAbs(fallen + 1, fixture.findLight(testUuid(2)).y, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2), world.get(world.findByUuid(testUuid(5)).?).?.transform.rotation, 1e-5);
+}
+
+test "an entity slid is placed where its body went, with what is under it, before any step" {
+    var scene: Scene = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(1), .{ .tag = try .fromText("runner"), .transform = at(0, 0), .body = .{ .collider = unit_box, .kind = .kinematic } });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("lamp"), .parent = testUuid(1), .transform = at(1, 0), .light = .{} });
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const runner = world.findByUuid(testUuid(1)).?;
+
+    _ = try world.moveAndSlide(runner, .{ .x = 2, .y = 0 }, 1, .{});
+    const entity = world.get(runner).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 2), entity.transform.position.x, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 3), fixture.findLight(testUuid(2)).x, 1e-4);
+    // Turned to face left from its transform, it stays where it slid to: the body is not put back.
+    var faced = entity.transform;
+    faced.scale.x = -1;
+    world.place(runner, faced);
+    try std.testing.expectApproxEqAbs(@as(f32, 2), world.physics.get(entity.instance.body.?).?.position.x, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), fixture.findLight(testUuid(2)).x, 1e-4);
+    try std.testing.expectError(error.EntityWithoutBody, world.moveAndSlide(world.findByUuid(testUuid(2)).?, .{ .x = 1, .y = 0 }, 1, .{}));
+}
+
+test "a scene's prefab instances spawn as authored, and the map their colliders were built from is the world's" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const fixtures = asset_manager.testing;
+    const root = try fixtures.makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
+    defer manager.deinit();
+    var level = try engine.scene.load(std.testing.allocator, manager.assets(), fixtures.placed);
+    defer level.deinit();
+
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &level);
+    errdefer fixture.deinit();
+    // Each instance casts its own light, the overriding one its own intensity, and the map's cells
+    // collide once per instance.
+    const second = try engine.asset.EntityUuid.parse("00000000-0000-4000-8000-000000000012");
+    try std.testing.expect(fixture.renderer.transform(.{ .light = fixture.world.get(fixture.world.findByUuid(second).?).?.instance.light.? }) != null);
+    try std.testing.expectEqual(@as(u32, 2), fixture.world.tilemap_colliders.count());
+    try std.testing.expect(manager.tilemap(fixtures.ground) != null);
+    // Given back with the world.
+    fixture.deinit();
+    try std.testing.expectEqual(null, manager.tilemap(fixtures.ground));
+}

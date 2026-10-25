@@ -2,8 +2,9 @@
 //! in one draw call. Private to the renderer, which runs two — the world's and the screen layer's;
 //! its `Quad` is `Renderer2D.Quad`.
 //!
-//! Immediate: `draw` appends to this frame's columns and `render` consumes and clears them
-//! (`src/engine/CLAUDE.md`, the sprite pass).
+//! Immediate: `draw` and `drawPlaced` append to this frame's columns and `render` consumes and
+//! clears them (`src/engine/CLAUDE.md`, the sprite pass). What the renderer keeps from frame to frame
+//! — its drawables — it hands over again each frame as `Placed` quads, their matrices already made.
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
@@ -179,10 +180,14 @@ pub const Quad = struct {
     };
 };
 
-/// What the sort reads, and nothing else: farthest first, then lowest `sort_order`.
+/// What the sort reads, and nothing else: farthest first, then lowest `sort_order`, then what the
+/// renderer keeps before what was drawn for this frame alone.
 const SortKey = struct {
     depth: f32,
     sort_order: i16,
+    /// Recorded with `draw` for this frame alone, rather than kept by the renderer (`drawPlaced`): at
+    /// one depth and order, drawn over what is kept, as an overlay is.
+    immediate: bool,
 };
 
 /// One recorded quad, stored column-wise, the columns split by who reads them (`src/engine/CLAUDE.md`,
@@ -197,8 +202,9 @@ const Draw = struct {
 
 /// Everything `packQuad` reads, and nothing the sort or the batcher does. Kept together so the quad
 /// write is one access into one column rather than three.
-const QuadData = struct {
-    transform: math.Transform2D,
+pub const QuadData = struct {
+    /// Where the unit square goes: its transform as a matrix, as the shader reads it.
+    affine: Affine,
     source: ?math.Rectf,
     source_rotated: bool,
     tint: math.Color,
@@ -207,12 +213,100 @@ const QuadData = struct {
     unlit: bool = false,
 };
 
+/// A quad's placement as the shader reads it: where the unit square's x and y axes go — its 2D
+/// linear part, turn, scale and mirror together — and its centre, `z` its depth. What
+/// `Transform2D.mat4` makes, kept to the seven numbers a 2D quad needs, so a quad kept from frame to
+/// frame is composed once when it moves and copied each frame after.
+pub const Affine = struct {
+    /// `(x_axis.x, x_axis.y, y_axis.x, y_axis.y)`: columns 0 and 1 of the matrix, xy only.
+    axes: [4]f32,
+    origin: [3]f32,
+
+    pub const identity: Affine = .{ .axes = .{ 1, 0, 0, 1 }, .origin = .{ 0, 0, 0 } };
+
+    /// `matrix`'s 2D part: the xy of its first two columns, and its translation. What it does to z
+    /// beyond moving it is left out, as a 2D quad has nothing there.
+    pub fn fromMat4(matrix: math.Mat4f) Affine {
+        return .{
+            .axes = .{ matrix[0][0], matrix[0][1], matrix[1][0], matrix[1][1] },
+            .origin = .{ matrix[3][0], matrix[3][1], matrix[3][2] },
+        };
+    }
+
+    /// `transform`'s matrix (`Transform2D.mat4`), its 2D part.
+    pub fn fromTransform(transform: math.Transform2D) Affine {
+        return fromMat4(transform.mat4());
+    }
+
+    /// `local` placed by `self`: a point of `local`'s space taken through `local`, then `self` — a
+    /// glyph's quad in its text's frame, placed where the text is. Depths add.
+    pub fn compose(self: Affine, local: Affine) Affine {
+        const a = self.axes;
+        const b = local.axes;
+        const o = local.origin;
+        return .{
+            .axes = .{ a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3] },
+            .origin = .{ a[0] * o[0] + a[2] * o[1] + self.origin[0], a[1] * o[0] + a[3] * o[1] + self.origin[1], self.origin[2] + o[2] },
+        };
+    }
+
+    /// The box the unit square covers once placed — what culling tests. For an affine made from a
+    /// `Transform2D`, exactly that transform's `bounds`.
+    pub fn bounds(self: Affine) math.AABB2f {
+        const half_x = (@abs(self.axes[0]) + @abs(self.axes[2])) * 0.5;
+        const half_y = (@abs(self.axes[1]) + @abs(self.axes[3])) * 0.5;
+        return .{
+            .min = .{ .x = self.origin[0] - half_x, .y = self.origin[1] - half_y },
+            .max = .{ .x = self.origin[0] + half_x, .y = self.origin[1] + half_y },
+        };
+    }
+
+    /// The depth: where the sort puts it.
+    pub fn depth(self: Affine) f32 {
+        return self.origin[2];
+    }
+};
+
+/// A quad with its matrix made: what the renderer keeps of each of its drawables' quads, and hands to
+/// `drawPlaced` each frame. `Placed.fromQuad` makes one of a `Quad`.
+pub const Placed = struct {
+    texture: ?Gpu.Texture.Handle,
+    normal_map: ?Gpu.Texture.Handle = null,
+    sort_order: i16 = 0,
+    data: QuadData,
+
+    pub fn fromQuad(quad: Quad) Placed {
+        return .{
+            .texture = quad.texture,
+            .normal_map = quad.normal_map,
+            .sort_order = quad.sort_order,
+            .data = .{
+                .affine = .fromTransform(quad.transform),
+                .source = quad.source,
+                .source_rotated = quad.source_rotated,
+                .tint = quad.tint,
+                .filter = quad.filter,
+                .coverage = quad.coverage,
+                .unlit = quad.unlit,
+            },
+        };
+    }
+
+    /// This quad, made in `placement`'s local space, placed by it (`Affine.compose`).
+    pub fn placeBy(self: Placed, placement: Affine) Placed {
+        var placed = self;
+        placed.data.affine = placement.compose(self.data.affine);
+        return placed;
+    }
+};
+
 /// One quad as the vertex shader reads it — `Quad` in `batch.vert`, in std430 layout. One record per
 /// quad; the shader makes its six vertices from `gl_VertexIndex`. The transform is its 2D linear part
 /// and a translation: the rest of a 2D transform's matrix is constant.
 const GpuQuad = extern struct {
-    /// Columns 0 and 1 of `Transform2D.mat4`, xy only: `(axis_x.x, axis_x.y, axis_y.x, axis_y.y)`.
+    /// `Affine.axes`.
     axes: [4]f32,
+    /// `Affine.origin`.
     origin: [3]f32,
     /// The table index in the low 26 bits (`index_mask`) and six flags above it: `ellipse_bit` for a
     /// quad cut to its ellipse (`Quad.Coverage.ellipse`), `unlit_bit` for a quad the light does not
@@ -327,23 +421,26 @@ pub fn deinit(self: *SpritePass) void {
     self.quads.deinit(self.gpu);
 }
 
-/// Records a quad to be drawn by the next `render`: a plain append, no device call.
+/// Records a quad to be drawn by the next `render`, for that frame alone: a plain append, no device
+/// call.
 pub fn draw(self: *SpritePass, quad: Quad) !void {
+    try self.append(.fromQuad(quad), true);
+}
+
+/// Records a quad the renderer keeps, its matrix already made, for the next `render`. At one depth and
+/// order it draws under what `draw` records.
+pub fn drawPlaced(self: *SpritePass, placed: Placed) !void {
+    try self.append(placed, false);
+}
+
+fn append(self: *SpritePass, placed: Placed, immediate: bool) !void {
     try self.draws.append(self.allocator, .{
         // The depth is the translation's z, not a separate key: `batch.vert` lands every vertex of
         // the quad on exactly that z, so the sort agrees with the depth test.
-        .sort_key = .{ .depth = quad.transform.position.z, .sort_order = quad.sort_order },
-        .texture = quad.texture,
-        .normal_map = quad.normal_map,
-        .quad_data = .{
-            .transform = quad.transform,
-            .source = quad.source,
-            .source_rotated = quad.source_rotated,
-            .tint = quad.tint,
-            .filter = quad.filter,
-            .coverage = quad.coverage,
-            .unlit = quad.unlit,
-        },
+        .sort_key = .{ .depth = placed.data.affine.depth(), .sort_order = placed.sort_order, .immediate = immediate },
+        .texture = placed.texture,
+        .normal_map = placed.normal_map,
+        .quad_data = placed.data,
     });
 }
 
@@ -355,12 +452,14 @@ pub fn discard(self: *SpritePass) void {
     self.order.clearRetainingCapacity();
 }
 
-/// Farthest first; between equal depths, lowest `sort_order` first.
+/// Farthest first; between equal depths, lowest `sort_order` first; then what is kept before what is
+/// drawn for the frame alone.
 fn drawsBefore(keys: []const SortKey, lhs: u32, rhs: u32) bool {
     const a = keys[lhs];
     const b = keys[rhs];
     if (a.depth != b.depth) return a.depth > b.depth;
-    return a.sort_order < b.sort_order;
+    if (a.sort_order != b.sort_order) return a.sort_order < b.sort_order;
+    return !a.immediate and b.immediate;
 }
 
 /// Fills `order` with the draws that overlap `view_bounds`, farthest first, then by `sort_order`.
@@ -376,7 +475,7 @@ fn computeDrawOrder(
 ) !void {
     order.clearRetainingCapacity();
     for (quad_data, 0..) |quad, index| {
-        if (!view_bounds.overlaps(quad.transform.bounds())) continue;
+        if (!view_bounds.overlaps(quad.affine.bounds())) continue;
         try order.append(allocator, @intCast(index));
     }
     std.mem.sort(u32, order.items, keys, drawsBefore);
@@ -471,16 +570,15 @@ pub fn render(self: *SpritePass, frame: Frame, ortho_camera: OrthographicCamera,
 /// corner shift — happens in the shader; this is only the per-quad half. A `null` texture index is a
 /// solid quad; a `null` normal index, a quad lit flat.
 fn packQuad(quad_data: QuadData, texture_index: ?u32, normal_index: ?u32) GpuQuad {
-    // `mat4`, not the linear part re-derived here, so every consumer of the transform agrees.
-    const matrix = quad_data.transform.mat4();
+    const affine = quad_data.affine;
     // The sub-rect, or the whole texture.
     const source = quad_data.source orelse math.Rectf{
         .origin = .{ .x = 0, .y = 0 },
         .size = .{ .width = 1, .height = 1 },
     };
     return .{
-        .axes = .{ matrix[0][0], matrix[0][1], matrix[1][0], matrix[1][1] },
-        .origin = .{ matrix[3][0], matrix[3][1], matrix[3][2] },
+        .axes = affine.axes,
+        .origin = affine.origin,
         .texture_and_flags = (texture_index orelse 0) |
             (if (texture_index == null) GpuQuad.solid_bit else 0) |
             (if (quad_data.filter == .nearest) GpuQuad.nearest_bit else 0) |
@@ -699,6 +797,35 @@ test "at one depth the lower sort order draws first, whatever order they came in
     try std.testing.expectEqualSlices(u32, &.{ 3, 2, 1, 0 }, renderer.order.items);
 }
 
+test "at one depth and order, what the renderer keeps draws before what is drawn for the frame alone" {
+    var renderer = testRenderer(std.testing.allocator);
+    defer testRendererDeinit(&renderer);
+
+    try renderer.draw(testQuad(0.5)); // 0: this frame's, recorded first
+    try renderer.drawPlaced(.fromQuad(testQuad(0.5))); // 1: kept, handed over at `render`
+    try renderer.drawPlaced(.fromQuad(testQuad(0.9))); // 2: kept, and farther
+
+    try testDrawOrder(&renderer, everything_visible);
+
+    // Depth first; then the kept quad, though recorded after, under the frame's own.
+    try std.testing.expectEqualSlices(u32, &.{ 2, 1, 0 }, renderer.order.items);
+}
+
+test "an affine from a transform is its matrix, its bounds the transform's, and composing places a local quad" {
+    const transform: math.Transform2D = .{ .position = .{ .x = 3, .y = -1, .z = 0.25 }, .rotation = 0.75, .scale = .{ .x = -2, .y = 0.5 } };
+    const affine: Affine = .fromTransform(transform);
+    try std.testing.expectEqual(transform.bounds(), affine.bounds());
+    // A quad a unit along its parent's x axis, half its size: placed by the parent, where the parent
+    // puts that point, and scaled with it.
+    const local: Affine = .fromTransform(.{ .position = .{ .x = 1, .y = 0, .z = 0.5 }, .scale = .{ .x = 0.5, .y = 0.5 } });
+    const placed = affine.compose(local);
+    const expected = transform.apply(.{ .x = 1, .y = 0 });
+    try std.testing.expectApproxEqAbs(expected.x, placed.origin[0], 1e-5);
+    try std.testing.expectApproxEqAbs(expected.y, placed.origin[1], 1e-5);
+    try std.testing.expectEqual(@as(f32, 0.75), placed.origin[2]);
+    for (affine.axes, placed.axes) |whole, half| try std.testing.expectApproxEqAbs(whole * 0.5, half, 1e-5);
+}
+
 test "quads outside the view are culled" {
     var renderer = testRenderer(std.testing.allocator);
     defer testRendererDeinit(&renderer);
@@ -762,7 +889,7 @@ test "draws do not survive a frame that failed" {
 
 test "a packed quad carries the transform's linear part and translation as the shader reads them" {
     const quad = packQuad(.{
-        .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0.25 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 3, .y = 5 } },
+        .affine = .fromTransform(.{ .position = .{ .x = 1, .y = 2, .z = 0.25 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 3, .y = 5 } }),
         .source = null,
         .source_rotated = false,
         .tint = .white,
@@ -781,7 +908,7 @@ test "a packed quad carries the transform's linear part and translation as the s
 
 test "the texture word keeps the index, the nearest, solid and rotated flags apart" {
     const quad = packQuad(.{
-        .transform = .identity,
+        .affine = .identity,
         .source = null,
         .source_rotated = true,
         .tint = .white,
@@ -792,40 +919,40 @@ test "the texture word keeps the index, the nearest, solid and rotated flags apa
     try std.testing.expect(quad.texture_and_flags & GpuQuad.nearest_bit != 0);
     try std.testing.expect(quad.texture_and_flags & GpuQuad.rotated_bit != 0);
     // One flag with a small index: it touches neither the index nor the other flag.
-    const nearest = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .filter = .nearest }, 3, null);
+    const nearest = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .filter = .nearest }, 3, null);
     try std.testing.expectEqual(@as(u32, 3), nearest.texture_and_flags & GpuQuad.index_mask);
     try std.testing.expect(nearest.texture_and_flags & GpuQuad.nearest_bit != 0);
     try std.testing.expectEqual(@as(u32, 0), nearest.texture_and_flags & GpuQuad.rotated_bit);
     // Linear is no flag at all.
-    const linear = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, 3, null);
+    const linear = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white }, 3, null);
     try std.testing.expectEqual(@as(u32, 3), linear.texture_and_flags);
     // No texture is the solid flag alone, over index 0, which the shader then never reads.
-    const solid = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest }, null, null);
+    const solid = packQuad(.{ .affine = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest }, null, null);
     try std.testing.expectEqual(GpuQuad.solid_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, solid.texture_and_flags);
 }
 
 test "a distance-field quad sets its own bit, apart from the index and every other flag, and carries its range" {
-    const field = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .distance_field = .{ .range = 8 } } }, GpuQuad.index_mask, null);
+    const field = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .distance_field = .{ .range = 8 } } }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.distance_bit, field.texture_and_flags);
     try std.testing.expectEqual(@as(f32, 8), field.field_range);
     // With every other flag set too, each reads back alone.
-    const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .coverage = .{ .distance_field = .{ .range = 6 } } }, 5, null);
+    const all = packQuad(.{ .affine = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .coverage = .{ .distance_field = .{ .range = 6 } } }, 5, null);
     try std.testing.expectEqual(@as(u32, 5) | GpuQuad.distance_bit | GpuQuad.nearest_bit | GpuQuad.rotated_bit, all.texture_and_flags);
     try std.testing.expectEqual(@as(f32, 6), all.field_range);
 }
 
 test "an ellipse quad sets its own bit, apart from the index and every other flag, and carries its hole" {
-    const ring = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .ellipse = .{ .hole = 0.75 } } }, GpuQuad.index_mask, null);
+    const ring = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .ellipse = .{ .hole = 0.75 } } }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.ellipse_bit, ring.texture_and_flags);
     try std.testing.expectEqual(@as(f32, 0.75), ring.ellipse_hole);
     try std.testing.expectEqual(@as(f32, 0), ring.field_range);
     // A solid one with every other flag but the distance's, which is a coverage of its own: each reads
     // back alone.
-    const all = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .unlit = true, .coverage = .{ .ellipse = .{} } }, null, null);
+    const all = packQuad(.{ .affine = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest, .unlit = true, .coverage = .{ .ellipse = .{} } }, null, null);
     try std.testing.expectEqual(GpuQuad.ellipse_bit | GpuQuad.solid_bit | GpuQuad.nearest_bit | GpuQuad.unlit_bit | GpuQuad.rotated_bit, all.texture_and_flags);
     try std.testing.expectEqual(@as(f32, 0), all.ellipse_hole);
     // Any other coverage leaves it clear.
-    const field = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .distance_field = .{ .range = 4 } } }, GpuQuad.index_mask, null);
+    const field = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .coverage = .{ .distance_field = .{ .range = 4 } } }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(@as(u32, 0), field.texture_and_flags & GpuQuad.ellipse_bit);
     try std.testing.expectEqual(@as(f32, 0), field.ellipse_hole);
 }
@@ -852,24 +979,24 @@ test "the texture word's bits are the ones the shaders read" {
 }
 
 test "an unlit quad sets its own bit, apart from the index and every other flag" {
-    const unlit = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white, .unlit = true }, GpuQuad.index_mask, null);
+    const unlit = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white, .unlit = true }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask | GpuQuad.unlit_bit, unlit.texture_and_flags);
-    const lit = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, GpuQuad.index_mask, null);
+    const lit = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white }, GpuQuad.index_mask, null);
     try std.testing.expectEqual(GpuQuad.index_mask, lit.texture_and_flags);
 }
 
 test "a normal map's index has a word of its own, and none is the sentinel the shaders read" {
-    const mapped = packQuad(.{ .transform = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest }, 5, 9);
+    const mapped = packQuad(.{ .affine = .identity, .source = null, .source_rotated = true, .tint = .white, .filter = .nearest }, 5, 9);
     try std.testing.expectEqual(@as(u32, 9), mapped.normal_index);
     // The texture word is untouched by it.
     try std.testing.expectEqual(@as(u32, 5) | GpuQuad.nearest_bit | GpuQuad.rotated_bit, mapped.texture_and_flags);
-    const flat = packQuad(.{ .transform = .identity, .source = null, .source_rotated = false, .tint = .white }, 5, null);
+    const flat = packQuad(.{ .affine = .identity, .source = null, .source_rotated = false, .tint = .white }, 5, null);
     try std.testing.expectEqual(GpuQuad.no_normal_map, flat.normal_index);
 }
 
 test "a rotated source sets the top bit of the texture word and leaves the index intact" {
     const quad = packQuad(.{
-        .transform = .identity,
+        .affine = .identity,
         .source = .{ .origin = .{ .x = 0.25, .y = 0.5 }, .size = .{ .width = 0.125, .height = 0.0625 } },
         .source_rotated = true,
         .tint = .{ .r = 0.5, .g = 0.25, .b = 1, .a = 0.75 },

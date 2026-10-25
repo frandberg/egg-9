@@ -103,8 +103,9 @@ pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, worl
     return writeQuads(allocator, try set.loadFont(text.font), text, text.placeAt(world));
 }
 
-/// `buildQuads` once the font is loaded: the shadow's quads, then the text's.
-fn writeQuads(allocator: std.mem.Allocator, font: core.Assets.Font, text: Text, placement: Placement) ![]Renderer2D.Quad {
+/// `buildQuads` once the font is loaded: the shadow's quads, then the text's. Codepoints the font lacks
+/// are logged.
+pub fn writeQuads(allocator: std.mem.Allocator, font: core.Assets.Font, text: Text, placement: Placement) ![]Renderer2D.Quad {
     var quads: std.ArrayList(Renderer2D.Quad) = .empty;
     errdefer quads.deinit(allocator);
     if (placement.shadow) |shadow| _ = try appendQuads(allocator, &quads, font, text.string.text(), placement.shadowed(shadow));
