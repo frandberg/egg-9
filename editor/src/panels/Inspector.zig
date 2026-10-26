@@ -98,6 +98,12 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         .tile_edits = &document.tile_edits,
         // An animation is named in its sprite's atlas: as drawn, so an instance's is its prefab's.
         .sprite_atlas = if (document.resolved.get(primary, .sprite)) |drawn| drawn.ref.atlas else null,
+        // A body fits what every selected entity draws: a shape or a sprite, as drawn.
+        .body_fit = .{
+            .fit = document.authoring.findFit(primary),
+            .has_shape = isAllDrawn(document, .shape),
+            .has_sprite = isAllDrawn(document, .sprite),
+        },
     };
     const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
 
@@ -166,6 +172,14 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             if (!keep) for (document.selection.uuids()) |uuid| {
                 instances.removeOwn(&document.scene, &document.resolution, uuid, component);
             };
+            // A fit ticked or unticked is every selected entity's; the frame's refit then fits each to
+            // its own shape or sprite.
+            if (component == .body and widgets.fit_changed) {
+                widgets.fit_changed = false;
+                for (document.selection.uuids()) |uuid| document.authoring.setFit(uuid, widgets.body_fit.?.fit) catch |err| {
+                    document.status.set("cannot fit the body: {t}", .{err});
+                };
+            }
         }
     }
 
@@ -544,6 +558,15 @@ fn findDefiningPrefab(document: *Document) ?engine.asset.PrefabHandle {
 
 fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: Scene.Component) ?*Scene.Type(component) {
     return document.scene.get(instances.findOwn(&document.scene, &document.resolution, uuid) orelse return null, component);
+}
+
+/// Whether every selected entity draws `component`: its own, or its prefabs'.
+fn isAllDrawn(document: *Document, comptime component: Scene.Component) bool {
+    if (document.selection.count() == 0) return false;
+    for (document.selection.uuids()) |uuid| {
+        if (!document.resolved.has(uuid, component)) return false;
+    }
+    return true;
 }
 
 /// Whether `component` comes from the prefab on every selected entity.

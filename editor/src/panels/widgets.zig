@@ -16,6 +16,7 @@ const imgui = @import("imgui_integration");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const payload_kinds = @import("../ui/payload_kinds.zig");
 const TileEdits = @import("../document/TileEdits.zig");
+const Authoring = @import("../document/Authoring.zig");
 const Brush = @import("../scene_view/Brush.zig");
 const theme = @import("../ui/theme.zig");
 
@@ -44,13 +45,28 @@ pub const Widgets = struct {
     /// The animator being drawn, whose states and parameters its transitions and conditions pick
     /// from; set while its panel is.
     animator: ?*const Animator = null,
+    /// What the body being drawn is fitted to and what it could be, for a body component — `null`
+    /// elsewhere, where a body is drawn with no fit. A tick changed is written back here, and
+    /// `fit_changed` set.
+    body_fit: ?BodyFit = null,
+    fit_changed: bool = false,
+
+    /// What a body component is fitted to (`Authoring`), and what its entities have to fit it to.
+    pub const BodyFit = struct {
+        /// The primary entity's fit.
+        fit: ?Authoring.Fit,
+        /// Whether every selected entity has a shape, as drawn.
+        has_shape: bool,
+        /// Whether every selected entity has a sprite, as drawn.
+        has_sprite: bool,
+    };
 
     pub fn handles(comptime T: type) bool {
         return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
             T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider or
             T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.TextureHandle or
             T == engine.asset.AnimatorHandle or T == Animator or T == Animator.State or T == Animator.Transition or
-            T == Animator.Condition;
+            T == Animator.Condition or T == engine.physics.BodyDesc;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -61,6 +77,8 @@ pub const Widgets = struct {
             // Nothing drags a texture: the Assets panel lists none to place.
             engine.asset.TextureHandle => return pickAsset(RegistryIndex.Texture, label orelse "Texture", self.registry_index.textures, null, value),
             engine.asset.AnimatorHandle => return pickAsset(RegistryIndex.Animator, label orelse "Animator", self.registry_index.animators, payload_kinds.animator, value),
+            // The integration's panel, which opens its own group, with the fit above it.
+            engine.physics.BodyDesc => return self.editBody(label, value),
             else => {},
         }
         if (!inspector.beginGroup(label)) return false;
@@ -76,6 +94,32 @@ pub const Widgets = struct {
             Animator.Condition => self.editAnimationCondition(value),
             else => comptime unreachable,
         };
+    }
+
+    /// A body as the integration draws it, under "Fit to": Shape and Sprite, one ticked at most, each
+    /// offered only while every selected entity has one. While one is ticked, the collider is the
+    /// shape's or the sprite's, and is shown, not edited.
+    fn editBody(self: *Self, label: ?[:0]const u8, value: *engine.physics.BodyDesc) bool {
+        const fitting = if (label == null) if (self.body_fit) |*held| held else null else null;
+        if (fitting) |held| {
+            inspector.row("Fit to");
+            inline for (.{
+                .{ Authoring.Fit.shape, "Shape", held.has_shape, "Give the entity a shape to fit its body to it", "The collider follows the shape: change the shape to change the body" },
+                .{ Authoring.Fit.sprite, "Sprite", held.has_sprite, "Give the entity a sprite to fit its body to it", "The collider follows the sprite's trimmed content: change the sprite to change the body" },
+            }, 0..) |choice, index| {
+                if (index > 0) ig.sameLine();
+                var ticked = if (held.fit) |fit| fit == choice[0] else false;
+                ig.beginDisabled(!choice[2]);
+                if (ig.checkbox(choice[1], &ticked)) {
+                    held.fit = if (ticked) choice[0] else null;
+                    self.fit_changed = true;
+                }
+                ig.endDisabled();
+                ig.setItemTooltip(if (choice[2]) choice[4] else choice[3]);
+            }
+        }
+        const fitted = if (fitting) |held| held.fit != null else false;
+        return inspector.editBody(label, value, .{ .collider_read_only = fitted });
     }
 
     /// The engine's sprite component flat — the picker's rows, then the tint — rather than the

@@ -110,7 +110,7 @@ pub fn Inspector(comptime Overrides: type) type {
 
             if (comptime isOverridden(T)) return self.overrides.edit(T, label, value);
             if (T == math.Transform2D) return editTransform(label, value);
-            if (T == BodyDesc) return editBody(label, value);
+            if (T == BodyDesc) return editBody(label, value, .{});
             if (comptime isOneWidget(T)) {
                 row(label orelse "Value");
                 return self.widget(T, value);
@@ -373,14 +373,24 @@ fn editDegrees(id: [:0]const u8, radians: *f32) bool {
     return true;
 }
 
-/// The body's kind and shape up front, its material and filtering under a collapsed "Advanced".
-fn editBody(label: ?[:0]const u8, body: *BodyDesc) bool {
+/// How `editBody` draws a body.
+pub const BodyOptions = struct {
+    /// The collider's shape, size and offset shown but not edited — set elsewhere — while its kind,
+    /// filtering and material stay editable.
+    collider_read_only: bool = false,
+};
+
+/// The panel a `physics.BodyDesc` is drawn with: its kind and shape up front, its material and
+/// filtering under a collapsed "Advanced". What an override drawing a body calls, with rows of its own
+/// around it; `label` as `Inspector.edit`'s. Whether anything changed.
+pub fn editBody(label: ?[:0]const u8, body: *BodyDesc, options: BodyOptions) bool {
     if (!beginGroup(label)) return false;
     defer endGroup(label);
     var changed = false;
     row("Kind");
     changed = editEnum(@TypeOf(body.kind), &body.kind) or changed;
 
+    ig.beginDisabled(options.collider_read_only);
     row("Shape");
     const collider = &body.collider;
     if (ig.beginCombo("##shape", titleOfTag(std.meta.activeTag(collider.shape)), .{})) {
@@ -414,6 +424,7 @@ fn editBody(label: ?[:0]const u8, body: *BodyDesc) bool {
     ig.pushID("offset");
     changed = editAxes(2, @ptrCast(&collider.offset), 0, 0.01) or changed;
     ig.popID();
+    ig.endDisabled();
     row("Sensor");
     changed = ig.checkbox("##sensor", &body.sensor) or changed;
     row("One way");
@@ -768,4 +779,18 @@ test "the built-in panels and reflection draw every engine component without an 
             _ = editFields(engine.scene.Tag, &v.components.tag);
         }
     }.draw, .{&value});
+}
+
+test "a body drawn with its collider read-only draws every row and stays balanced" {
+    // An unbalanced disabled scope asserts in ImGui's `end`; both shapes, so each branch is inside it.
+    var round: BodyDesc = .{ .collider = .{ .shape = .{ .circle = .{ .radius = 0.5 } } } };
+    var square: BodyDesc = .{ .collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1 } } } } };
+    try testFrame(struct {
+        fn draw(first: *BodyDesc, second: *BodyDesc) void {
+            if (!beginTable()) return;
+            defer ig.endTable();
+            _ = editBody(null, first, .{ .collider_read_only = true });
+            _ = editBody("Second", second, .{ .collider_read_only = true });
+        }
+    }.draw, .{ &round, &square });
 }

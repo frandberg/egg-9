@@ -111,6 +111,10 @@ any app may import it.
     the transform (`math.Transform2D`) and `physics.BodyDesc`. Not reflection, because it shows the rotation in
     radians, the shape as a union with a zero-sized payload on every switch, and a full mask as
     4294967295. Switching a body's shape keeps its size (a circle becomes the box around it).
+    The body's panel is public (`editBody`), so an override drawing a body adds rows around it rather
+    than redrawing it, and `BodyOptions.collider_read_only` shows the collider's shape, size and
+    offset without editing them — for a collider set from elsewhere — its kind, filtering and
+    material still editable.
   - **A colour is edited as a colour and an intensity** (`editColor`): the colour in 0..1, picked
     and shown as sRGB display values, and an intensity in stops under it, each doubling the colour;
     stored as their product, the linear floats the scene file holds, so a tint or a light can be

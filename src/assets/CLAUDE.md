@@ -76,7 +76,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     and `checkEnvelope` is the one check of them — the build's reader and `engine.scene.storage`' load both
     call it, and agree on a version kept as text. It is the scene's naming of `format/envelope.zig`,
     the one check of the `"format"`/`"version"` envelope every format of ours opens with — a scene, a
-    tilemap, a baked font — each naming its failures its own way (`NotATilemapFile`, …). `readEntityTags` reads the envelope and each
+    tilemap, a baked font, and an app's own files through `asset.envelope` — each naming its failures
+    its own way (`NotATilemapFile`, …). `readEntityTags` reads the envelope and each
     entity's uuid and `tag` — nothing else — for the build to generate a constant per entity, refusing
     an empty tag (`error.EmptyTag`) and an entity with none (`error.UntaggedEntity`): every entity of a
     scene has a tag, since it is what code and an editor know the entity by. An override entry is not

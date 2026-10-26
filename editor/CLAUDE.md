@@ -50,7 +50,8 @@ the ImGui integration's rules.
   `*Status`, the registry index), which in-place init makes safe (`src/application/CLAUDE.md`).
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
   `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `parenting`,
-  `TileEdits`, `AnimatorEdits`), `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `Brush` — the tile
+  `TileEdits`, `AnimatorEdits`, `Authoring` — what the editor keeps beside a scene or prefab — and
+  `fitting`, bodies fitted to their shape or sprite), `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `Brush` — the tile
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
   hand back), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`), `project/` (`Project`,
   `Process`), `panels/` (with `widgets`, the inspector's overrides; `MetaDataForm`, the registration
@@ -297,8 +298,8 @@ stopped: what that means is the host's to decide.
   history and the selection, which were about the old scene, keeps the painted maps and the edited
   animators, which are theirs, and frames the view afresh. A file that cannot be read leaves everything as it was,
   the reason in the status line and the edits still unsaved. Not while the game plays.
-- **Saves are atomic** (`utils.file.writeAtomically`): the scene, every painted map and every edited
-  animator are written to a
+- **Saves are atomic** (`utils.file.writeAtomically`): the scene, its editor file (fitted bodies,
+  below), every painted map and every edited animator are written to a
   temporary file beside the source, synced and renamed over it, so a crash or a full disk mid-save
   never leaves a level half written. Across files it is one file at a time: a map that fails to save
   after the scene did is named in the status line.
@@ -336,6 +337,8 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
   is undone, redone and counted unsaved with nothing reporting it. One read during a session is in no
   snapshot, being no change, so the document reads them before the frame's session begins
   (`Document.seedAnimators`).
+- **So is the editor file** (`Authoring`, fitted bodies below), a fourth thing a session snapshots and a
+  commit compares beside the entities, the settings and the collections — a prefab's document's too.
 - **A session is a gesture**: opened as the frame's UI starts, committed once no widget is held
   (`ig.isAnyItemActive`) and no gizmo handle is (`imgui.gizmo.isUsing`), so dragging a value for two
   seconds is one step back. A session that changed nothing records nothing — compared by
@@ -723,6 +726,41 @@ following at once, and saved to its own file.
   picker, or the animator dragged from the Assets panel's Animators onto it — and that entity's
   inspector edits it.
 
+### Fitted bodies (`document/fitting.zig`, `document/Authoring.zig`)
+
+A body can be fitted to its entity's shape or sprite: the Body header's "Fit to" row, Shape and
+Sprite, one ticked at most. While one is ticked, the collider is the shape's — a rectangle's box of its
+size, a circle of its radius, centred — or the sprite's — the box around its trimmed content, offset by
+the trim, the whole frame for an untrimmed export — and its shape, size and offset are shown, not
+edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is fitted to.
+
+- **The body keeps its own numbers.** The game reads its `BodyDesc` and knows nothing of fitting; what
+  is fitted to what is the editor's alone. Not a link the scene stores and a game's load resolves:
+  physics cannot be told about a shape or a sprite, a load-time link would leave the body's own collider
+  a number nothing reads, and a collider is usually meant to differ from its art, which a fit only
+  starts.
+- **Kept in a file of the editor's beside the document's**, `<stem>.editor.json`
+  (`Authoring`: `{"format":"egg9.editor","version":1,"fitted_bodies":[…]}`, in uuid order, one per
+  line): committed with the scene or prefab, never registered, never read by a build or a game, read
+  with the document and saved after it — written once it holds anything, never made empty. The Assets
+  panel's Unregistered never offers one.
+- **Refitted once a frame, after everything that edits** (`Document.refitBodies`, after the commands
+  run and before the history commits), so a body following its shape is part of the edit's undo step:
+  dragging a shape's size and undoing takes both back. A body found fitted is written as it was, which
+  the history's diff sees as no change, so the refit after an undo leaves the redo.
+- **What is fitted to**: the entity's own shape or sprite, or what its prefabs give it, which cannot
+  change while its scene is edited (`fitting.findSource`). The sprite is the one its `Sprite` names —
+  an animated sprite is not fitted to the frames it plays — read from an atlas the edit view has already
+  loaded, so nothing is loaded or logged; one not loaded yet is fitted the frame it is.
+- **A fit goes with what it fits**: one whose entity has no body of its own or nothing to fit to is
+  dropped by the refit — a deleted entity, a removed shape, a reverted override. Delete takes it out at
+  once, a duplicate or a paste of a fitted body is fitted as its original, and each is undone with the
+  edit.
+- **A tick is the selection's**: Shape is offered only while every selected entity draws a shape, and
+  Sprite a sprite; ticking one fits each selected entity to its own. An entity is keyed as it is
+  selected — an instance's entity by its derived uuid — and a body its prefab gives has no header of
+  the instance's, so it is fitted in the prefab's own document, its file beside the prefab's.
+
 ### What the edit view shows
 
 - **Animated sprites play in the edit view**, on the view's own clock (`SceneDrawing.clock`, advanced
@@ -780,7 +818,7 @@ following at once, and saved to its own file.
 
 - **One collapsing header per component, through `imgui_integration.inspector`** (`src/imgui/CLAUDE.md`):
   the integration's panels for the transform (`math.Transform2D`: X/Y/Z, degrees, scale), `BodyDesc` and `Color`, reflection
-  for the rest, so a new component or field is editable with no editor change. Closing a header removes
+  for the rest — the body's under the editor's "Fit to" row (fitted bodies, above) — so a new component or field is editable with no editor change. Closing a header removes
   the component; "Add component", with a filter, lists the absent ones and fills a new one with
   `engine.scene.storage.makeDefault`, each asset it names but leaves unset — the zero handle — taking the
   registry's first of that kind (`fillUnsetAssets`): a text gets a font it can be drawn in, rather

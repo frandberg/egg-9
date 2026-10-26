@@ -84,7 +84,7 @@ At the root:
     engine's `AssetSet`, scene loading and drawn bounds against the real manager;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
     mapping, viewports' mapping, drag payloads, the gizmo's matrices, a colour split into a picker's
-    sRGB colour and its intensity in stops and joined back;
+    sRGB colour and its intensity in stops and joined back, a body drawn with its collider read-only;
   - **the editor** (`editor/src/tests.zig`): selection, history — a settings change undone and
     redone — the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
@@ -96,7 +96,9 @@ At the root:
     registry lacks — carrying an edit across a selection, a scene's collections — opened with it, what
     they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
     duplicate joining after its original and a paste joining none, the first save writing them and
-    recording their file — the registry index, text's
+    recording their file — bodies fitted to a shape or a sprite — its trimmed content, colliding where
+    each draws at any turn, stretch and flip, refitted in the edit's undo step, dropped with what they
+    fit and kept in the editor's file beside the scene or prefab, in uuid order — the registry index, text's
     drawing cache, the commands the Game and File menus run on a project and the level of a build's line.
 
   What it leaves out needs a device or a window: the next two steps and the smoke tests. Add
@@ -794,8 +796,8 @@ live`).
 - **The editor** (`editor/CLAUDE.md`): a project's scenes in a dockable viewport, played unsaved;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
   panel, a tile brush, prefab placement and overrides, an override applied to its prefab and a prefab
-  edited over its scene, text placed in a font, animators edited in the inspector and playing, the
-  scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
+  edited over its scene, text placed in a font, animators edited in the inspector and playing, bodies
+  fitted to their shape or sprite, the scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
   the world and reparented in place, copied and deleted with their parents. Every action a command,
   defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a
   filter, drag-to-reparent and retagging in place; a scene's settings edited with nothing selected,

@@ -1,7 +1,7 @@
 //! Undo and redo for a scene: every change recorded as what each entity it touched was before and
-//! after, what its settings were if they changed, what its collections and each animator being edited
-//! were if they changed, and what each tilemap a brush stroke painted was (`editor/CLAUDE.md`, undo by
-//! diffing).
+//! after, what its settings were if they changed, what its collections, its authoring (`Authoring`) and
+//! each animator being edited were if they changed, and what each tilemap a brush stroke painted was
+//! (`editor/CLAUDE.md`, undo by diffing).
 //!
 //! A session (`begin`, then `commit`) records everything that differs between its `Subject` at its
 //! start and at its end as one command — created, destroyed or edited, compared by
@@ -15,6 +15,7 @@ const math = engine.math;
 const TileEdits = @import("TileEdits.zig");
 const AnimatorEdits = @import("AnimatorEdits.zig");
 const Collections = @import("Collections.zig");
+const Authoring = @import("Authoring.zig");
 
 const EntityUuid = engine.asset.EntityUuid;
 const Scene = engine.scene.Scene;
@@ -32,6 +33,9 @@ pub const TileChange = struct { map: engine.asset.TilemapHandle, before: []u16, 
 pub const SettingsChange = struct { before: Settings, after: Settings };
 /// The scene's collections before and after a command that changed them, each a copy the command owns.
 pub const CollectionsChange = struct { before: Collections, after: Collections };
+/// What the editor kept of how the document is authored before and after a command that changed it,
+/// each a copy the command owns.
+pub const AuthoringChange = struct { before: Authoring, after: Authoring };
 /// One animator's value before and after a command that changed it.
 pub const AnimatorChange = struct { animator: engine.asset.AnimatorHandle, before: Animator, after: Animator };
 pub const Command = struct {
@@ -39,16 +43,18 @@ pub const Command = struct {
     tiles: []TileChange,
     settings: ?SettingsChange = null,
     collections: ?CollectionsChange = null,
+    authoring: ?AuthoringChange = null,
     animators: []AnimatorChange = &.{},
 };
 
 /// What a session diffs and an undo or a redo writes back: the scene, and what is edited beside it —
-/// the tilemaps a stroke paints, and a scene's collections and the animators being edited, `null` for
-/// a prefab, which has neither.
+/// the tilemaps a stroke paints, its authoring, and a scene's collections and the animators being
+/// edited, `null` for a prefab, which has neither.
 pub const Subject = struct {
     scene: *Scene,
     tiles: ?*TileEdits = null,
     collections: ?*Collections = null,
+    authoring: ?*Authoring = null,
     animators: ?*AnimatorEdits = null,
 };
 
@@ -68,6 +74,8 @@ snapshot: ?std.AutoArrayHashMapUnmanaged(EntityUuid, Entity) = null,
 snapshot_settings: Settings = .{},
 /// The scene's collections when the open session began — a prefab has none.
 snapshot_collections: ?Collections = null,
+/// Its authoring when the open session began.
+snapshot_authoring: ?Authoring = null,
 /// Each animator being edited when the open session began. One seeded during the session is not in it,
 /// being no change.
 snapshot_animators: std.AutoArrayHashMapUnmanaged(engine.asset.AnimatorHandle, Animator) = .empty,
@@ -81,6 +89,7 @@ pub fn init(allocator: std.mem.Allocator) History {
 pub fn deinit(self: *History) void {
     if (self.snapshot) |*snapshot| snapshot.deinit(self.allocator);
     if (self.snapshot_collections) |*snapshot| snapshot.deinit();
+    if (self.snapshot_authoring) |*snapshot| snapshot.deinit();
     self.snapshot_animators.deinit(self.allocator);
     for (self.commands.items) |command| self.free(command);
     self.commands.deinit(self.allocator);
@@ -90,6 +99,12 @@ pub fn deinit(self: *History) void {
 
 fn free(self: *History, command: Command) void {
     if (command.collections) |change| {
+        var before = change.before;
+        before.deinit();
+        var after = change.after;
+        after.deinit();
+    }
+    if (command.authoring) |change| {
         var before = change.before;
         before.deinit();
         var after = change.after;
@@ -113,6 +128,8 @@ pub fn reset(self: *History) void {
     self.snapshot = null;
     if (self.snapshot_collections) |*snapshot| snapshot.deinit();
     self.snapshot_collections = null;
+    if (self.snapshot_authoring) |*snapshot| snapshot.deinit();
+    self.snapshot_authoring = null;
     self.snapshot_animators.clearRetainingCapacity();
     for (self.commands.items) |command| self.free(command);
     self.commands.clearRetainingCapacity();
@@ -136,6 +153,11 @@ pub fn begin(self: *History, subject: Subject) !void {
         if (held) |edited| try self.snapshot_animators.put(self.allocator, handle, edited.animator);
     };
     self.snapshot_collections = if (subject.collections) |held| try held.clone(self.allocator) else null;
+    errdefer if (self.snapshot_collections) |*held| {
+        held.deinit();
+        self.snapshot_collections = null;
+    };
+    self.snapshot_authoring = if (subject.authoring) |held| try held.clone(self.allocator) else null;
     self.snapshot = snapshot;
     self.snapshot_settings = scene.settings;
 }
@@ -158,13 +180,17 @@ pub fn commit(self: *History, subject: Subject) !void {
     const collections = subject.collections;
     var snapshot_collections = self.snapshot_collections;
     self.snapshot_collections = null;
+    var snapshot_authoring = self.snapshot_authoring;
+    self.snapshot_authoring = null;
     // Whichever copy the command does not take is freed here, as the scene's snapshot is.
     var kept_collections = false;
+    var kept_authoring = false;
     defer {
         snapshot.deinit(self.allocator);
         self.snapshot = null;
         self.snapshot_animators.clearRetainingCapacity();
         if (!kept_collections) if (snapshot_collections) |*held| held.deinit();
+        if (!kept_authoring) if (snapshot_authoring) |*held| held.deinit();
     }
     var changes: std.ArrayList(Change) = .empty;
     errdefer changes.deinit(self.allocator);
@@ -180,6 +206,7 @@ pub fn commit(self: *History, subject: Subject) !void {
     }
     const settings: ?SettingsChange = if (engine.scene.storage.eql(Settings, self.snapshot_settings, scene.settings)) null else .{ .before = self.snapshot_settings, .after = scene.settings };
     const collections_changed = if (snapshot_collections) |*before| if (collections) |after| !before.eql(after) else false else false;
+    const authoring_changed = if (snapshot_authoring) |*before| if (subject.authoring) |after| !before.eql(after) else false else false;
     var animator_changes: std.ArrayList(AnimatorChange) = .empty;
     errdefer animator_changes.deinit(self.allocator);
     if (subject.animators) |animators| for (self.snapshot_animators.keys(), self.snapshot_animators.values()) |handle, before| {
@@ -187,11 +214,13 @@ pub fn commit(self: *History, subject: Subject) !void {
         if (engine.scene.storage.eql(Animator, before, edited.animator)) continue;
         try animator_changes.append(self.allocator, .{ .animator = handle, .before = before, .after = edited.animator });
     };
-    if (changes.items.len == 0 and self.pending_tiles.items.len == 0 and settings == null and !collections_changed and animator_changes.items.len == 0) return;
+    if (changes.items.len == 0 and self.pending_tiles.items.len == 0 and settings == null and !collections_changed and !authoring_changed and animator_changes.items.len == 0) return;
     // Room first, so nothing below fails once the command owns what it records.
     try self.commands.ensureUnusedCapacity(self.allocator, 1);
     var collections_after: ?Collections = if (collections_changed) try collections.?.clone(self.allocator) else null;
     errdefer if (collections_after) |*after| after.deinit();
+    var authoring_after: ?Authoring = if (authoring_changed) try subject.authoring.?.clone(self.allocator) else null;
+    errdefer if (authoring_after) |*after| after.deinit();
     const owned = try changes.toOwnedSlice(self.allocator);
     errdefer self.allocator.free(owned);
     const animators_owned = try animator_changes.toOwnedSlice(self.allocator);
@@ -199,7 +228,9 @@ pub fn commit(self: *History, subject: Subject) !void {
     const tiles = try self.pending_tiles.toOwnedSlice(self.allocator);
     const collections_change: ?CollectionsChange = if (collections_after) |after| .{ .before = snapshot_collections.?, .after = after } else null;
     kept_collections = collections_change != null;
-    self.push(.{ .changes = owned, .tiles = tiles, .settings = settings, .collections = collections_change, .animators = animators_owned });
+    const authoring_change: ?AuthoringChange = if (authoring_after) |after| .{ .before = snapshot_authoring.?, .after = after } else null;
+    kept_authoring = authoring_change != null;
+    self.push(.{ .changes = owned, .tiles = tiles, .settings = settings, .collections = collections_change, .authoring = authoring_change, .animators = animators_owned });
 }
 
 /// Record `command` after the commands applied. The room for it is the caller's to make.
@@ -240,6 +271,7 @@ pub fn undo(self: *History, subject: Subject) !void {
     }
     if (command.settings) |settings| scene.settings = settings.before;
     if (command.collections) |change| if (subject.collections) |held| try restoreCollections(held, &change.before);
+    if (command.authoring) |change| if (subject.authoring) |held| try restoreAuthoring(held, &change.before);
     if (subject.animators) |animators| for (command.animators) |change| animators.set(change.animator, change.before);
     self.done -= 1;
 }
@@ -253,6 +285,7 @@ pub fn redo(self: *History, subject: Subject) !void {
     if (subject.tiles) |tiles| for (command.tiles) |change| tiles.setCells(change.map, change.after);
     if (command.settings) |settings| scene.settings = settings.after;
     if (command.collections) |change| if (subject.collections) |held| try restoreCollections(held, &change.after);
+    if (command.authoring) |change| if (subject.authoring) |held| try restoreAuthoring(held, &change.after);
     if (subject.animators) |animators| for (command.animators) |change| animators.set(change.animator, change.after);
     self.done += 1;
 }
@@ -262,6 +295,13 @@ fn restoreCollections(collections: *Collections, value: *const Collections) !voi
     const copy = try value.clone(collections.allocator);
     collections.deinit();
     collections.* = copy;
+}
+
+/// Make `authoring` hold exactly `value`, a copy of it: the command keeps its own.
+fn restoreAuthoring(authoring: *Authoring, value: *const Authoring) !void {
+    const copy = try value.clone(authoring.allocator);
+    authoring.deinit();
+    authoring.* = copy;
 }
 
 pub fn canUndo(self: *const History) bool {

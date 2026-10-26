@@ -18,6 +18,8 @@ test {
     _ = @import("scene_view/SceneDrawing.zig");
     _ = @import("document/tags.zig");
     _ = @import("document/instances.zig");
+    _ = @import("document/Authoring.zig");
+    _ = @import("document/fitting.zig");
     _ = @import("document/parenting.zig");
     _ = @import("play/play_session.zig");
     _ = @import("play/ServedScene.zig");

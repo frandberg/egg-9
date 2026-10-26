@@ -1,0 +1,199 @@
+//! What the editor keeps of how a scene or a prefab is authored that its game never reads: so far,
+//! which entities' bodies are fitted to their shape or their sprite (`fitting.zig`). A file of its own
+//! beside the document's, `<stem>.editor.json` — `{"format":"egg9.editor","version":1,
+//! "fitted_bodies":[{"entity","to"}]}` — committed with it, read with it and saved after it, and kept
+//! in step with its entities (`editor/CLAUDE.md`, fitted bodies).
+//!
+//! A value the history snapshots and diffs as it does the collections (`History`): `clone` and `eql`.
+
+const std = @import("std");
+const engine = @import("egg-9");
+const asset = @import("asset");
+
+const EntityUuid = engine.asset.EntityUuid;
+
+const Authoring = @This();
+
+/// The `"format"` the file carries.
+pub const format_name = "egg9.editor";
+pub const format_version = 1;
+
+/// What a body is fitted to: its entity's shape, or its entity's sprite.
+pub const Fit = enum { shape, sprite };
+
+/// One fitted body: its entity — as selected and drawn, an instance's entity by its derived uuid — and
+/// what it is fitted to.
+pub const FittedBody = struct {
+    entity: EntityUuid,
+    to: Fit,
+};
+
+allocator: std.mem.Allocator,
+/// Each fitted body once, in uuid order: the file's order, so an unchanged save is byte-identical.
+fitted: std.ArrayList(FittedBody) = .empty,
+
+pub fn init(allocator: std.mem.Allocator) Authoring {
+    return .{ .allocator = allocator };
+}
+
+pub fn deinit(self: *Authoring) void {
+    self.fitted.deinit(self.allocator);
+}
+
+/// A copy owning its own list, in `allocator`.
+pub fn clone(self: *const Authoring, allocator: std.mem.Allocator) !Authoring {
+    return .{ .allocator = allocator, .fitted = try self.fitted.clone(allocator) };
+}
+
+/// Whether `a` and `b` fit the same bodies to the same things.
+pub fn eql(a: *const Authoring, b: *const Authoring) bool {
+    if (a.fitted.items.len != b.fitted.items.len) return false;
+    for (a.fitted.items, b.fitted.items) |one, other| {
+        if (!one.entity.eql(other.entity) or one.to != other.to) return false;
+    }
+    return true;
+}
+
+pub fn isEmpty(self: *const Authoring) bool {
+    return self.fitted.items.len == 0;
+}
+
+/// What `entity`'s body is fitted to, if it is.
+pub fn findFit(self: *const Authoring, entity: EntityUuid) ?Fit {
+    const index = self.search(entity);
+    if (index < self.fitted.items.len and self.fitted.items[index].entity.eql(entity)) return self.fitted.items[index].to;
+    return null;
+}
+
+/// `entity`'s body fitted to `fit`, or to nothing for `null`.
+pub fn setFit(self: *Authoring, entity: EntityUuid, fit: ?Fit) !void {
+    const index = self.search(entity);
+    const present = index < self.fitted.items.len and self.fitted.items[index].entity.eql(entity);
+    if (fit) |to| {
+        if (present) {
+            self.fitted.items[index].to = to;
+        } else try self.fitted.insert(self.allocator, index, .{ .entity = entity, .to = to });
+    } else if (present) _ = self.fitted.orderedRemove(index);
+}
+
+/// `entities` fitted to nothing: what deleting them does.
+pub fn removeEntities(self: *Authoring, entities: []const EntityUuid) void {
+    for (entities) |entity| self.setFit(entity, null) catch unreachable;
+}
+
+/// Each of `copies` fitted as its original — `originals`, one for one — is: a duplicate of a fitted
+/// crate is a fitted crate. An original fitted to nothing fits its copy to nothing.
+pub fn joinCopies(self: *Authoring, originals: []const EntityUuid, copies: []const EntityUuid) !void {
+    for (originals, copies) |original, copy| {
+        if (self.findFit(original)) |fit| try self.setFit(copy, fit);
+    }
+}
+
+/// The index `entity` is at, or would be put at, in `fitted`.
+fn search(self: *const Authoring, entity: EntityUuid) usize {
+    return std.sort.lowerBound(FittedBody, self.fitted.items, entity, struct {
+        fn order(key: EntityUuid, item: FittedBody) std.math.Order {
+            return std.math.order(key.value, item.entity.value);
+        }
+    }.order);
+}
+
+/// The file `bytes` holds, its list owned by `allocator`. Its envelope is checked by name
+/// (`error.NotAnEditorFile`, `error.UnsupportedEditorVersion`) and its shape by `std.json`; an entity
+/// listed twice keeps its last fit.
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Authoring {
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const root = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), bytes, .{});
+    _ = asset.envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
+        error.OtherFormat => error.NotAnEditorFile,
+        error.UnsupportedVersion => error.UnsupportedEditorVersion,
+    };
+    const File = struct { fitted_bodies: []const FittedBody = &.{} };
+    const file = try std.json.parseFromValueLeaky(File, arena.allocator(), root, .{ .ignore_unknown_fields = true });
+    var authoring: Authoring = .init(allocator);
+    errdefer authoring.deinit();
+    for (file.fitted_bodies) |fitted| try authoring.setFit(fitted.entity, fitted.to);
+    return authoring;
+}
+
+/// The file, in the shape `parse` reads, one fitted body per line — so fitting or freeing one is a
+/// one-line diff. Does not flush.
+pub fn write(self: *const Authoring, writer: *std.Io.Writer) !void {
+    try writer.print("{{\n  \"format\": \"{s}\",\n  \"version\": {d},\n  \"fitted_bodies\": [", .{ format_name, format_version });
+    for (self.fitted.items, 0..) |fitted, index| {
+        var text: [36]u8 = undefined;
+        try writer.print("{s}\n    {{ \"entity\": \"{s}\", \"to\": \"{t}\" }}", .{ if (index == 0) "" else ",", fitted.entity.toString(&text), fitted.to });
+    }
+    try writer.writeAll(if (self.fitted.items.len == 0) "]\n}\n" else "\n  ]\n}\n");
+}
+
+const crate: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000002);
+const player: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000001);
+const crate_copy: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000003);
+
+const test_file =
+    \\{
+    \\  "format": "egg9.editor",
+    \\  "version": 1,
+    \\  "fitted_bodies": [
+    \\    { "entity": "00000000-0000-4000-8000-000000000001", "to": "sprite" },
+    \\    { "entity": "00000000-0000-4000-8000-000000000002", "to": "shape" }
+    \\  ]
+    \\}
+    \\
+;
+
+test "fitted bodies are kept in uuid order, so the file is written back to the same bytes" {
+    var authoring: Authoring = .init(std.testing.allocator);
+    defer authoring.deinit();
+    // Set out of order: the file is in uuid order whatever order the fits were made in.
+    try authoring.setFit(crate, .shape);
+    try authoring.setFit(player, .sprite);
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try authoring.write(&out.writer);
+    try std.testing.expectEqualStrings(test_file, out.written());
+
+    var read = try parse(std.testing.allocator, out.written());
+    defer read.deinit();
+    try std.testing.expect(read.eql(&authoring));
+    try std.testing.expectEqual(@as(?Fit, .sprite), read.findFit(player));
+    try std.testing.expectEqual(@as(?Fit, .shape), read.findFit(crate));
+}
+
+test "a file of no fitted bodies writes and reads back, and another format or version is refused" {
+    var empty: Authoring = .init(std.testing.allocator);
+    defer empty.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try empty.write(&out.writer);
+    var read = try parse(std.testing.allocator, out.written());
+    defer read.deinit();
+    try std.testing.expect(read.isEmpty());
+
+    try std.testing.expectError(error.NotAnEditorFile, parse(std.testing.allocator, "{\"format\":\"egg9.collections\",\"version\":1}"));
+    try std.testing.expectError(error.UnsupportedEditorVersion, parse(std.testing.allocator, "{\"format\":\"egg9.editor\",\"version\":2}"));
+}
+
+test "a fit is changed and freed in place, a deleted entity is fitted to nothing, and a copy is fitted as its original" {
+    var authoring: Authoring = .init(std.testing.allocator);
+    defer authoring.deinit();
+    try authoring.setFit(player, .sprite);
+    try authoring.setFit(crate, .shape);
+    try authoring.setFit(player, .shape);
+    try std.testing.expectEqual(@as(?Fit, .shape), authoring.findFit(player));
+    try std.testing.expectEqual(@as(usize, 2), authoring.fitted.items.len);
+
+    var before = try authoring.clone(std.testing.allocator);
+    defer before.deinit();
+    try authoring.joinCopies(&.{ crate, player }, &.{ crate_copy, .fromInt(0x00000000_0000_4000_8000_000000000004) });
+    try std.testing.expectEqual(@as(?Fit, .shape), authoring.findFit(crate_copy));
+    try std.testing.expect(!authoring.eql(&before));
+
+    authoring.removeEntities(&.{ crate, crate_copy });
+    try std.testing.expectEqual(@as(?Fit, null), authoring.findFit(crate));
+    try std.testing.expectEqual(@as(?Fit, null), authoring.findFit(crate_copy));
+    try authoring.setFit(player, null);
+    try std.testing.expectEqual(@as(?Fit, null), authoring.findFit(player));
+}

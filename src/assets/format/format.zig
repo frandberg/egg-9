@@ -31,6 +31,8 @@ pub const font = @import("font.zig");
 pub const FontLayout = @import("FontLayout.zig");
 /// What every packed page shares — an atlas's and a font's.
 pub const pages = @import("pages.zig");
+/// The `"format"`/`"version"` envelope every JSON format of ours opens with, checked once for all.
+pub const envelope = @import("envelope.zig");
 /// A project's description, its `project.zon`, and where its build installs its game.
 pub const Project = @import("Project.zig");
 

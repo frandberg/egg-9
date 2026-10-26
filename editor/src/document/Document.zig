@@ -22,6 +22,8 @@ const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const TileEdits = @import("TileEdits.zig");
 const AnimatorEdits = @import("AnimatorEdits.zig");
 const Collections = @import("Collections.zig");
+const Authoring = @import("Authoring.zig");
+const fitting = @import("fitting.zig");
 const registering = @import("../assets/registering.zig");
 const Status = @import("../ui/Status.zig");
 
@@ -76,8 +78,12 @@ selection: Selection = .{},
 /// The scene's collections, from the file its registry entry names, saved with it — empty for a
 /// prefab, which has none (`Collections`).
 collections: Collections,
-/// Every change to the scene, its collections and the animators edited, for undo and redo, and whether
-/// it differs from what was saved.
+/// What the editor keeps of how the scene or prefab is authored that its game never reads — which
+/// bodies are fitted to their shape or sprite — from `<stem>.editor.json` beside its file, saved with it
+/// (`Authoring`).
+authoring: Authoring,
+/// Every change to the scene, its collections, its authoring and the animators edited, for undo and
+/// redo, and whether it differs from what was saved.
 history: History,
 /// Each tilemap drawn, as read from its source and painted since — and served, as painted, to
 /// whatever is handed `tile_edits.assets()`.
@@ -127,6 +133,13 @@ pub fn init(
         allocator.free(path);
         return err;
     } else Collections.init(allocator);
+    const authoring = readAuthoring(allocator, io, path) catch |err| {
+        var held = collections;
+        held.deinit();
+        scene.deinit();
+        allocator.free(path);
+        return err;
+    };
     var seed: [8]u8 = undefined;
     io.random(&seed);
     self.* = .{
@@ -140,6 +153,7 @@ pub fn init(
         .scene_path = path,
         .scene = scene,
         .collections = collections,
+        .authoring = authoring,
         .resolved = .init(allocator),
         .hierarchy = .init(allocator),
         .prefabs = .init(allocator, assets),
@@ -181,6 +195,7 @@ pub fn deinit(self: *Document) void {
     self.animator_edits.deinit();
     self.selection.deinit(self.allocator);
     self.collections.deinit();
+    self.authoring.deinit();
     self.history.deinit();
     self.hierarchy.deinit();
     self.resolved.deinit();
@@ -452,6 +467,9 @@ fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8, 
     // Each copy after its original in every collection the original is in: a duplicated coin is a
     // coin. An override entry is in none, and its copy joins none.
     if (collections == .join_originals) try self.collections.joinCopies(pasted.originals, copies);
+    // A copy of a fitted body is fitted as its original — pasted too, since a fit names an entity of
+    // this document only, and another scene's originals are in none.
+    try self.authoring.joinCopies(pasted.originals, copies);
     // A copy is tagged as its original, so numbered past it: a tag is one entity's.
     tags.freeCopies(&self.scene, copies);
     try parenting.settleCopies(self.allocator, &self.scene, copies, copy_offset);
@@ -505,8 +523,9 @@ pub fn deleteSelection(self: *Document) !void {
     const doomed = try self.collectSelectedWithDescendants();
     defer self.allocator.free(doomed);
     for (doomed) |uuid| _ = self.scene.destroy(uuid);
-    // Out of every collection too: a list names what the scene has.
+    // Out of every collection too: a list names what the scene has. And fitted to nothing.
     self.collections.removeEntities(doomed);
+    self.authoring.removeEntities(doomed);
     self.selection.clear();
 }
 
@@ -542,8 +561,15 @@ pub fn removeSelectionFrom(self: *Document, index: usize) void {
     for (self.selection.uuids()) |uuid| self.collections.removeMember(index, uuid);
 }
 
-/// A history session opened over what the document edits: the scene, and a scene's collections and
-/// animators.
+/// Every fitted body refitted to its entity's shape or sprite as the scene now has it
+/// (`fitting.refitBodies`): by the application once a frame, inside the frame's session and after
+/// whatever edited the scene, so a body follows the edit that changed its shape in the same undo step.
+pub fn refitBodies(self: *Document, owned: *const engine.AssetSet) void {
+    fitting.refitBodies(&self.scene, &self.resolution, &self.authoring, owned);
+}
+
+/// A history session opened over what the document edits: the scene, its authoring, and a scene's
+/// collections and animators.
 pub fn beginEdit(self: *Document) !void {
     try self.history.begin(self.subject());
 }
@@ -553,13 +579,14 @@ pub fn commitEdit(self: *Document) !void {
     try self.history.commit(self.subject());
 }
 
-/// What the history diffs and writes back: the scene and its painted maps, and a scene's collections
-/// and animators — none for a prefab.
+/// What the history diffs and writes back: the scene, its painted maps and its authoring, and a
+/// scene's collections and animators — none for a prefab.
 fn subject(self: *Document) History.Subject {
     const is_scene = self.kind == .scene;
     return .{
         .scene = &self.scene,
         .tiles = &self.tile_edits,
+        .authoring = &self.authoring,
         .collections = if (is_scene) &self.collections else null,
         .animators = if (is_scene) &self.animator_edits else null,
     };
@@ -603,6 +630,7 @@ pub fn save(self: *Document) !void {
     // The collections after the scene: a crash between the two leaves a list naming what the saved
     // scene may lack, which the build names and the next open drops.
     if (!try self.saveCollections()) return;
+    if (!try self.saveAuthoring()) return;
     // Every painted map to its source, which the next build turns into the artifact the game ships.
     var maps_saved: usize = 0;
     for (self.tile_edits.maps.values()) |held| {
@@ -645,6 +673,7 @@ pub fn save(self: *Document) !void {
 /// prefab, as File → New prefab makes one.
 fn savePrefab(self: *Document) !void {
     if (!try self.writePrefab(self.scene_path, &self.scene)) return;
+    if (!try self.saveAuthoring()) return;
     self.history.markSaved();
     self.status.set("saved {s}", .{self.findName()});
 }
@@ -823,10 +852,18 @@ pub fn revert(self: *Document) !void {
         reloaded.deinit();
         return err;
     } else Collections.init(self.allocator);
+    const authoring = readAuthoring(self.allocator, self.io, self.scene_path) catch |err| {
+        var held = collections;
+        held.deinit();
+        reloaded.deinit();
+        return err;
+    };
     self.scene.deinit();
     self.scene = reloaded;
     self.collections.deinit();
     self.collections = collections;
+    self.authoring.deinit();
+    self.authoring = authoring;
     // The painted maps back to their sources, too: a revert is of everything unsaved.
     try self.endStroke();
     for (self.tile_edits.maps.keys()) |handle| self.seedTiles(handle);
@@ -844,7 +881,7 @@ pub fn revert(self: *Document) !void {
 /// the reason in the status line.
 pub fn open(self: *Document, path: []const u8) !void {
     try self.endStroke();
-    const opened, const owned, const collections = read: {
+    const opened, const owned, const collections, const authoring = read: {
         var scene = readScene(self.allocator, self.io, path) catch |err| {
             self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err });
             return;
@@ -852,13 +889,17 @@ pub fn open(self: *Document, path: []const u8) !void {
         errdefer scene.deinit();
         var collections = try readCollections(self.allocator, self.io, self.registry_index, path, &scene);
         errdefer collections.deinit();
-        break :read .{ scene, try self.allocator.dupeSentinel(u8, path, 0), collections };
+        var authoring = try readAuthoring(self.allocator, self.io, path);
+        errdefer authoring.deinit();
+        break :read .{ scene, try self.allocator.dupeSentinel(u8, path, 0), collections, authoring };
     };
-    // From here the document owns all three.
+    // From here the document owns all four.
     self.scene.deinit();
     self.scene = opened;
     self.collections.deinit();
     self.collections = collections;
+    self.authoring.deinit();
+    self.authoring = authoring;
     self.allocator.free(self.scene_path);
     self.scene_path = owned;
     self.selection.clear();
@@ -1013,6 +1054,54 @@ fn saveCollections(self: *Document) !bool {
 fn findCollectionsPath(buffer: []u8, scene_source: []const u8) ?[]const u8 {
     const stem = if (std.mem.endsWith(u8, scene_source, ".json")) scene_source[0 .. scene_source.len - ".json".len] else scene_source;
     return std.fmt.bufPrint(buffer, "{s}.collections.json", .{stem}) catch null;
+}
+
+/// What the editor kept of how the scene or prefab at `scene_path` is authored, from the file beside
+/// it (`findAuthoringPath`): nothing for one with no such file, and nothing, with a warning, for a file
+/// that cannot be read or parsed — which the next save then writes over.
+fn readAuthoring(allocator: std.mem.Allocator, io: std.Io, scene_path: []const u8) !Authoring {
+    const path = try findAuthoringPath(allocator, scene_path);
+    defer allocator.free(path);
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| switch (err) {
+        error.FileNotFound => return .init(allocator),
+        else => {
+            log.warn("{s}: cannot read it ({t}); nothing is fitted until it is saved", .{ path, err });
+            return .init(allocator);
+        },
+    };
+    defer allocator.free(bytes);
+    return Authoring.parse(allocator, bytes) catch |err| switch (err) {
+        error.OutOfMemory => err,
+        else => {
+            log.warn("{s}: {t}; nothing is fitted until it is saved", .{ path, err });
+            return .init(allocator);
+        },
+    };
+}
+
+/// The authoring to its file beside the scene or prefab: written while it holds anything, or once it
+/// has a file, and never made empty. Whether the save may go on; the reason in the status when not.
+fn saveAuthoring(self: *Document) !bool {
+    const path = try findAuthoringPath(self.allocator, self.scene_path);
+    defer self.allocator.free(path);
+    if (self.authoring.isEmpty()) {
+        std.Io.Dir.cwd().access(self.io, path, .{}) catch return true;
+    }
+    var out: std.Io.Writer.Allocating = .init(self.allocator);
+    defer out.deinit();
+    try self.authoring.write(&out.writer);
+    utils.file.writeAtomically(self.io, path, out.written()) catch |err| {
+        self.status.set("save failed: {s}: {t}", .{ std.fs.path.basename(path), err });
+        return false;
+    };
+    return true;
+}
+
+/// Where a scene's or prefab's authoring file goes, beside it: `scenes/level.json` →
+/// `scenes/level.editor.json`. Owned by `allocator`.
+fn findAuthoringPath(allocator: std.mem.Allocator, scene_path: []const u8) ![]u8 {
+    const stem = if (std.mem.endsWith(u8, scene_path, ".json")) scene_path[0 .. scene_path.len - ".json".len] else scene_path;
+    return std.fmt.allocPrint(allocator, "{s}.editor.json", .{stem});
 }
 
 /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
@@ -1782,4 +1871,62 @@ test "a scene saved with its animator unchanged leaves the animator's file as it
     const written = try tmp.dir.readFileAlloc(io, "animators/spin.json", allocator, .limited(1 << 16));
     defer allocator.free(written);
     try std.testing.expectEqualStrings(hand_written, written);
+}
+
+test "what the editor fits is saved beside its scene, read back by a revert, and a scene fitting nothing writes no file" {
+    var fixture: CollectionsFixture = undefined;
+    try fixture.init(false);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const io = std.testing.io;
+    try document.save();
+    if (fixture.tmp.dir.access(io, "scenes/level.editor.json", .{})) |_| return error.TestUnexpectedFile else |_| {}
+
+    try document.beginEdit();
+    try document.scene.set(CollectionsFixture.saw, .shape, .{});
+    try document.scene.set(CollectionsFixture.saw, .body, .{ .collider = .{ .shape = .{ .circle = .{ .radius = 2 } } } });
+    try document.authoring.setFit(CollectionsFixture.saw, .shape);
+    try document.save();
+    const written = try fixture.tmp.dir.readFileAlloc(io, "scenes/level.editor.json", std.testing.allocator, .limited(1 << 16));
+    defer std.testing.allocator.free(written);
+    try std.testing.expect(std.mem.find(u8, written, "{ \"entity\": \"00000000-0000-4000-8000-000000000003\", \"to\": \"shape\" }") != null);
+
+    try document.beginEdit();
+    try document.authoring.setFit(CollectionsFixture.saw, null);
+    try document.commitEdit();
+    try document.revert();
+    try std.testing.expectEqual(@as(?Authoring.Fit, .shape), document.authoring.findFit(CollectionsFixture.saw));
+}
+
+test "a prefab document saves what it fits beside the prefab's file" {
+    var lamp = try PrefabFixture.lamp();
+    defer lamp.deinit();
+    var fixture: PrefabFixture = undefined;
+    try fixture.init(&lamp);
+    defer fixture.deinit();
+    var prefab: Document = undefined;
+    try fixture.openPrefab(&prefab);
+    defer prefab.deinit();
+    try prefab.beginEdit();
+    try prefab.scene.set(PrefabFixture.root_key, .body, .{ .collider = .{ .shape = .{ .circle = .{ .radius = 2 } } } });
+    try prefab.authoring.setFit(PrefabFixture.root_key, .shape);
+    try prefab.save();
+    const written = try fixture.tmp.dir.readFileAlloc(std.testing.io, "lamp.editor.json", std.testing.allocator, .limited(1 << 16));
+    defer std.testing.allocator.free(written);
+    try std.testing.expect(std.mem.find(u8, written, "00000000-0000-4000-8000-0000000000d1") != null);
+}
+
+test "a duplicate of a fitted body is fitted as its original, and a deleted one is fitted to nothing" {
+    var fixture: CollectionsFixture = undefined;
+    try fixture.init(false);
+    defer fixture.deinit();
+    const document = &fixture.document;
+    try document.authoring.setFit(CollectionsFixture.saw, .sprite);
+    try document.selection.set(std.testing.allocator, CollectionsFixture.saw);
+    try document.duplicateSelection();
+    const copy = document.selection.primary.?;
+    try std.testing.expectEqual(@as(?Authoring.Fit, .sprite), document.authoring.findFit(copy));
+    try document.deleteSelection();
+    try std.testing.expectEqual(@as(?Authoring.Fit, null), document.authoring.findFit(copy));
+    try std.testing.expectEqual(@as(?Authoring.Fit, .sprite), document.authoring.findFit(CollectionsFixture.saw));
 }

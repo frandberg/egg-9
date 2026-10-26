@@ -773,6 +773,9 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     if (self.show_demo) ig.showDemoWindow(&self.show_demo);
     self.play.showPanels(self.gui);
     try self.commands.runAsked(self);
+    // Fitted bodies after everything that edits, so one that follows its shape is part of the edit's
+    // undo step.
+    editing_document.refitBodies(&self.owned);
 
     // A gesture ends when nothing is held — no widget, no handle: a drag is one step back, not one per
     // frame. ImGuizmo is not an ImGui item, so its drag is asked about separately.
