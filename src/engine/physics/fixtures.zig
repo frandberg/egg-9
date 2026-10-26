@@ -6,10 +6,10 @@ const physics = @import("physics.zig");
 
 pub const TestSimulation = physics.Simulation(u32);
 
-/// A box body of half extents `half_x` by `half_y` at `(x, y)`, unturned, its user 0.
-pub fn box(x: f32, y: f32, half_x: f32, half_y: f32, kind: physics.Kind) TestSimulation.Body {
+/// A box body `width` by `height` at `(x, y)`, unturned, its user 0.
+pub fn box(x: f32, y: f32, width: f32, height: f32, kind: physics.Kind) TestSimulation.Body {
     return .{
-        .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = half_x, .y = half_y } } } },
+        .collider = .{ .shape = .{ .box = .{ .size = .{ .x = width, .y = height } } } },
         .position = .{ .x = x, .y = y },
         .kind = kind,
         .user = 0,
@@ -37,6 +37,6 @@ pub fn placedCircle(x: f32, y: f32, radius: f32) shapes.Placed {
     return .place(.{ .shape = .{ .circle = .{ .radius = radius } } }, .{ .x = x, .y = y }, 0);
 }
 
-pub fn placedBox(x: f32, y: f32, half_x: f32, half_y: f32, rotation: f32) shapes.Placed {
-    return .place(.{ .shape = .{ .box = .{ .half_extents = .{ .x = half_x, .y = half_y } } } }, .{ .x = x, .y = y }, rotation);
+pub fn placedBox(x: f32, y: f32, width: f32, height: f32, rotation: f32) shapes.Placed {
+    return .place(.{ .shape = .{ .box = .{ .size = .{ .x = width, .y = height } } } }, .{ .x = x, .y = y }, rotation);
 }

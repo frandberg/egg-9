@@ -187,19 +187,19 @@ test "a ray meets a circle where it first crosses it, facing back along the radi
 
 test "a ray meets a box through the face it enters by, in the box's own frame" {
     // Straight down onto a 2x1 box's top at y = 0.5, from y = 4: 3.5 of 7.
-    try expectCast(0.5, .{ .x = 0, .y = 1 }, castPoint(.{ .x = 0.9, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 1, 0.5, 0)));
+    try expectCast(0.5, .{ .x = 0, .y = 1 }, castPoint(.{ .x = 0.9, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 2, 1, 0)));
     // Diagonally into the left face (x = -1) at y = 0.25: from (-3, 2.25) by (4, -4), half way.
-    try expectCast(0.5, .{ .x = -1, .y = 0 }, castPoint(.{ .x = -3, .y = 2.25 }, .{ .x = 4, .y = -4 }, testBox(0, 0, 1, 0.5, 0)));
+    try expectCast(0.5, .{ .x = -1, .y = 0 }, castPoint(.{ .x = -3, .y = 2.25 }, .{ .x = 4, .y = -4 }, testBox(0, 0, 2, 1, 0)));
     // The same box turned a quarter: its long side is upright, so the top is at y = 1 and faces +y.
-    try expectCast(3.0 / 7.0, .{ .x = 0, .y = 1 }, castPoint(.{ .x = 0, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 1, 0.5, std.math.pi / 2.0)));
+    try expectCast(3.0 / 7.0, .{ .x = 0, .y = 1 }, castPoint(.{ .x = 0, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 2, 1, std.math.pi / 2.0)));
     // Beside the turned box, where the unturned one would have been.
-    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = 0.9, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 1, 0.5, std.math.pi / 2.0)));
+    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = 0.9, .y = 4 }, .{ .x = 0, .y = -7 }, testBox(0, 0, 2, 1, std.math.pi / 2.0)));
     // Along the top face exactly, grazing: touching is not a hit.
-    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = -3, .y = 0.5 }, .{ .x = 6, .y = 0 }, testBox(0, 0, 1, 0.5, 0)));
+    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = -3, .y = 0.5 }, .{ .x = 6, .y = 0 }, testBox(0, 0, 2, 1, 0)));
 }
 
 test "a cast that starts inside meets at 0, along the way out" {
-    try expectCast(0, .{ .x = 0, .y = 1 }, castPoint(.{ .x = 0, .y = 0.4 }, .{ .x = 5, .y = 0 }, testBox(0, 0, 1, 0.5, 0)));
+    try expectCast(0, .{ .x = 0, .y = 1 }, castPoint(.{ .x = 0, .y = 0.4 }, .{ .x = 5, .y = 0 }, testBox(0, 0, 2, 1, 0)));
     try expectCast(0, .{ .x = 1, .y = 0 }, cast(testCircle(1.5, 0, 1), .{ .x = 0, .y = 5 }, testCircle(0, 0, 1)));
     // Touching is not inside: moving away from a touch never meets it, moving into one meets it at 0.
     try std.testing.expectEqual(@as(?Cast, null), cast(testCircle(2, 0, 1), .{ .x = 1, .y = 0 }, testCircle(0, 0, 1)));
@@ -214,41 +214,41 @@ test "a circle swept against a circle meets it at their summed radius" {
 test "a circle swept against a box meets a face square on, and a corner round" {
     // Falling onto the top (y = 0.5) of a 2x1 box: the centre stops 0.25 above it, at y = 0.75, 3.25
     // of 6.5.
-    try expectCast(0.5, .{ .x = 0, .y = 1 }, cast(testCircle(0.5, 4, 0.25), .{ .x = 0, .y = -6.5 }, testBox(0, 0, 1, 0.5, 0)));
+    try expectCast(0.5, .{ .x = 0, .y = 1 }, cast(testCircle(0.5, 4, 0.25), .{ .x = 0, .y = -6.5 }, testBox(0, 0, 2, 1, 0)));
     // Falling past the corner (1, 0.5) 0.15 to its right with radius 0.25: it clips the corner, where
     // the centre is 0.25 from it — 0.2 above, so at y = 0.7 — and the normal is (0.15, 0.2) / 0.25.
-    try expectCast((4 - 0.7) / 6.5, .{ .x = 0.6, .y = 0.8 }, cast(testCircle(1.15, 4, 0.25), .{ .x = 0, .y = -6.5 }, testBox(0, 0, 1, 0.5, 0)));
+    try expectCast((4 - 0.7) / 6.5, .{ .x = 0.6, .y = 0.8 }, cast(testCircle(1.15, 4, 0.25), .{ .x = 0, .y = -6.5 }, testBox(0, 0, 2, 1, 0)));
     // Cutting diagonally past the corner along x + y = 1.94: through the square corner of the box
     // grown by the radius, at (1.22, 0.72), but 0.311 from the box's corner (1, 0.5) at its nearest —
     // outside the rounding. A test against the grown box alone would hit here.
-    try std.testing.expectEqual(@as(?Cast, null), cast(testCircle(-1.78, 3.72, 0.25), .{ .x = 6, .y = -6 }, testBox(0, 0, 1, 0.5, 0)));
+    try std.testing.expectEqual(@as(?Cast, null), cast(testCircle(-1.78, 3.72, 0.25), .{ .x = 6, .y = -6 }, testBox(0, 0, 2, 1, 0)));
 }
 
 test "a box swept against a box meets on the axis it reaches last" {
     // A unit box falling onto a wide floor whose top is y = 0: its bottom (y − 0.5) reaches 0 at y = 0.5,
     // 3.5 of 7.
-    try expectCast(0.5, .{ .x = 0, .y = 1 }, cast(testBox(0, 4, 0.5, 0.5, 0), .{ .x = 0, .y = -7 }, testBox(0, -1, 10, 1, 0)));
+    try expectCast(0.5, .{ .x = 0, .y = 1 }, cast(testBox(0, 4, 1, 1, 0), .{ .x = 0, .y = -7 }, testBox(0, -1, 20, 2, 0)));
     // Sliding diagonally toward a wall's left face (x = 2.5): along x the faces meet when the mover's
     // centre is at 2, 2 of 4; along y they overlap throughout — so x decides, and the wall faces −x.
-    try expectCast(0.5, .{ .x = -1, .y = 0 }, cast(testBox(0, 0, 0.5, 0.5, 0), .{ .x = 4, .y = 1 }, testBox(3, 0, 0.5, 3, 0)));
+    try expectCast(0.5, .{ .x = -1, .y = 0 }, cast(testBox(0, 0, 1, 1, 0), .{ .x = 4, .y = 1 }, testBox(3, 0, 1, 6, 0)));
     // Rising past a block's corner: overlapping along y at the start, but out of it at 0.4 / 1.5 =
     // 0.27, before x overlaps at 2 / 6 = 0.33.
-    try std.testing.expectEqual(@as(?Cast, null), cast(testBox(-3, 0.6, 0.5, 0.5, 0), .{ .x = 6, .y = 1.5 }, testBox(0, 0, 0.5, 0.5, 0)));
+    try std.testing.expectEqual(@as(?Cast, null), cast(testBox(-3, 0.6, 1, 1, 0), .{ .x = 6, .y = 1.5 }, testBox(0, 0, 1, 1, 0)));
     // A diamond falling past a square's top-left corner (0.1, 0.5) meets it on its own lower-right
     // face, whose outward normal is (1, −1)/sqrt(2), half a unit from its centre: the corner is on that
     // face when ((0.1, 0.5) − (0, cy))·(1, −1)/sqrt(2) = 0.5, at cy = 0.4 + sqrt(0.5), so 4 − cy of 4.
     // The square's own axes alone put the contact earlier, when the diamond's tip passes y = 0.5 —
     // beside the square, not over it.
-    const diamond = testBox(0, 4, 0.5, 0.5, std.math.pi / 4.0);
-    try expectCast((4.0 - (0.4 + std.math.sqrt1_2)) / 4.0, .{ .x = -std.math.sqrt1_2, .y = std.math.sqrt1_2 }, cast(diamond, .{ .x = 0, .y = -4 }, testBox(0.6, 0, 0.5, 0.5, 0)));
+    const diamond = testBox(0, 4, 1, 1, std.math.pi / 4.0);
+    try expectCast((4.0 - (0.4 + std.math.sqrt1_2)) / 4.0, .{ .x = -std.math.sqrt1_2, .y = std.math.sqrt1_2 }, cast(diamond, .{ .x = 0, .y = -4 }, testBox(0.6, 0, 1, 1, 0)));
     // The same contact the other way up: a square falling onto a still diamond meets it when its
     // bottom-left corner (0.1, cy − 0.5) reaches the diamond's upper-right face, at cy = 0.4 + sqrt(0.5)
     // again — so each box's axes are needed, the mover's and the still one's.
-    try expectCast((4.0 - (0.4 + std.math.sqrt1_2)) / 4.0, .{ .x = std.math.sqrt1_2, .y = std.math.sqrt1_2 }, cast(testBox(0.6, 4, 0.5, 0.5, 0), .{ .x = 0, .y = -4 }, testBox(0, 0, 0.5, 0.5, std.math.pi / 4.0)));
+    try expectCast((4.0 - (0.4 + std.math.sqrt1_2)) / 4.0, .{ .x = std.math.sqrt1_2, .y = std.math.sqrt1_2 }, cast(testBox(0.6, 4, 1, 1, 0), .{ .x = 0, .y = -4 }, testBox(0, 0, 1, 1, std.math.pi / 4.0)));
 }
 
 test "a box swept against a circle is the circle swept back" {
     // A unit box moving right toward a circle of radius 0.5 at x = 3: its right face (x + 0.5) meets
     // the circle's left (2.5) at x = 2, 2 of 4, and the circle faces −x.
-    try expectCast(0.5, .{ .x = -1, .y = 0 }, cast(testBox(0, 0, 0.5, 0.5, 0), .{ .x = 4, .y = 0 }, testCircle(3, 0, 0.5)));
+    try expectCast(0.5, .{ .x = -1, .y = 0 }, cast(testBox(0, 0, 1, 1, 0), .{ .x = 4, .y = 0 }, testCircle(3, 0, 0.5)));
 }

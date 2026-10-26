@@ -388,13 +388,13 @@ fn editBody(label: ?[:0]const u8, body: *BodyDesc) bool {
         // Switching keeps the size: a circle becomes the box around it, a box the circle reaching its
         // longer side — not a zero-sized shape the user then has to find.
         if (ig.selectableEx("Circle", collider.shape == .circle, .{}, .{ .x = 0, .y = 0 }) and collider.shape != .circle) {
-            const half = collider.shape.box.half_extents;
-            collider.shape = .{ .circle = .{ .radius = @max(half.x, half.y) } };
+            const size = collider.shape.box.size;
+            collider.shape = .{ .circle = .{ .radius = @max(size.x, size.y) / 2 } };
             changed = true;
         }
         if (ig.selectableEx("Box", collider.shape == .box, .{}, .{ .x = 0, .y = 0 }) and collider.shape != .box) {
             const radius = collider.shape.circle.radius;
-            collider.shape = .{ .box = .{ .half_extents = .{ .x = radius, .y = radius } } };
+            collider.shape = .{ .box = .{ .size = .{ .x = 2 * radius, .y = 2 * radius } } };
             changed = true;
         }
     }
@@ -404,9 +404,9 @@ fn editBody(label: ?[:0]const u8, body: *BodyDesc) bool {
             changed = ig.dragFloatEx("##radius", &circle.radius, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
         },
         .box => |*box| {
-            row("Half extents");
-            ig.pushID("half_extents");
-            changed = editAxes(2, @ptrCast(&box.half_extents), 0.5, 0.01) or changed;
+            row("Size");
+            ig.pushID("size");
+            changed = editAxes(2, @ptrCast(&box.size), 1, 0.01) or changed;
             ig.popID();
         },
     }
@@ -755,7 +755,7 @@ test "the built-in panels and reflection draw every engine component without an 
     };
     var value = engine.scene.storage.makeDefault(Everything);
     // The body's other shape, so both of its panel's branches are drawn.
-    value.components.body.collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
+    value.components.body.collider = .{ .shape = .{ .box = .{ .size = .{ .x = 2, .y = 2 } } } };
     // Lists with items, nested two deep, so each item's row and its Remove button are drawn too.
     const animator = &value.animator;
     try animator.states.append(.{ .name = try .fromText("idle") });

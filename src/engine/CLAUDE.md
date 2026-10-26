@@ -971,7 +971,7 @@ carries and never looks inside.
   slops (a speculative contact's negative depth always qualifies). The depth bound is what stops a
   body that rose halfway through and started falling from being snapped up on top.
 - **`moveAndSlide` is the character controller, and it is not the solver.** Sub-steps no longer than
-  half the body's smallest extent (so the centre never crosses a surface within one, and nothing is
+  half the body's smallest width (so the centre never crosses a surface within one, and nothing is
   tunnelled through), push out along each contact normal, remove the motion and velocity into what
   cannot move. That is the slide; the returned velocity has the blocked part removed, so landing
   zeroes a player's fall for free. It reports floor, wall and ceiling by normal angle, and the floor's
@@ -1244,7 +1244,7 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   light's two,
   `renderer2d.light.Light` and `Environment`.
   - **Scale is the entity's own, beside two sizes that are not.** A sprite's size is its art (an
-    atlas's `pixels_per_unit`) and a collider's its own extents; scale is a third thing, an authored
+    atlas's `pixels_per_unit`) and a collider's its own `size` or `radius`; scale is a third thing, an authored
     choice about one entity, which an editor's scale handle has to land in. It flips with sign: a
     sprite mirrors, its trim offset with it (`Atlas.Sprite.transform` scales the offset by the base's
     signed scale), and a tilemap mirrors its grid.

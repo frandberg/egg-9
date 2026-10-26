@@ -20,7 +20,7 @@ fn stepFor(simulation: *TestSimulation, steps: usize) !void {
 
 /// A 20-wide static floor whose top is at y = 0.
 fn addFloor(simulation: *TestSimulation) !physics.BodyHandle {
-    return simulation.add(box(0, -0.5, 10, 0.5, .static));
+    return simulation.add(box(0, -0.5, 20, 1, .static));
 }
 
 test "free fall follows semi-implicit Euler exactly" {
@@ -60,7 +60,7 @@ test "a box dropped on the floor comes to rest on it and stays" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
-    const crate = try simulation.add(box(0, 3, 0.5, 0.5, .dynamic));
+    const crate = try simulation.add(box(0, 3, 1, 1, .dynamic));
 
     try stepFor(&simulation, 180);
     // Resting: its bottom (y - 0.5) on the floor top, within the slop the solver leaves.
@@ -78,7 +78,7 @@ test "a stack of three settles without sinking" {
     defer simulation.deinit();
     _ = try addFloor(&simulation);
     var crates: [3]physics.BodyHandle = undefined;
-    for (&crates, 0..) |*c, i| c.* = try simulation.add(box(0, 0.5 + @as(f32, @floatFromInt(i)) * 1.05, 0.5, 0.5, .dynamic));
+    for (&crates, 0..) |*c, i| c.* = try simulation.add(box(0, 0.5 + @as(f32, @floatFromInt(i)) * 1.05, 1, 1, .dynamic));
 
     try stepFor(&simulation, 300);
     // Centres at 0.5, 1.5, 2.5: each crate's slop compounds, so allow one slop per level.
@@ -120,14 +120,14 @@ test "friction stops a sliding box; without it the box keeps going" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     const floor_handle = try addFloor(&simulation);
-    var rough = box(-5, 0.5, 0.5, 0.5, .dynamic);
+    var rough = box(-5, 0.5, 1, 1, .dynamic);
     rough.velocity = .{ .x = 3, .y = 0 };
     const sliding = try simulation.add(rough);
-    var slick = box(-5, 3, 0.5, 0.5, .dynamic);
+    var slick = box(-5, 3, 1, 1, .dynamic);
     slick.velocity = .{ .x = 3, .y = 0 };
     slick.collider.friction = 0;
     // On a frictionless shelf of its own, so the two boxes cannot meet.
-    var shelf = box(0, 2, 10, 0.5, .static);
+    var shelf = box(0, 2, 20, 1, .static);
     shelf.collider.friction = 0;
     _ = try simulation.add(shelf);
     const gliding = try simulation.add(slick);
@@ -174,12 +174,12 @@ test "equal masses exchange velocities head on; a heavy body barely notices a li
 test "a static body never moves; a kinematic one moves by its velocity alone, whatever pushes on it" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    const ground = try simulation.add(box(0, 0, 2, 0.5, .static));
-    var mover = box(0, 0.8, 0.5, 0.5, .kinematic);
+    const ground = try simulation.add(box(0, 0, 4, 1, .static));
+    var mover = box(0, 0.8, 1, 1, .kinematic);
     mover.velocity = .{ .x = 1, .y = 0 };
     const kinematic = try simulation.add(mover);
     // Overlapping both, dynamic, so the solver has every reason to push.
-    _ = try simulation.add(box(0, 0.6, 0.5, 0.5, .dynamic));
+    _ = try simulation.add(box(0, 0.6, 1, 1, .dynamic));
     try stepFor(&simulation, 30);
     try std.testing.expectEqual(Vec2f{ .x = 0, .y = 0 }, simulation.get(ground).?.position);
     // Half a second at 1 unit/s along x, and not pushed up or down by the crate under gravity.
@@ -191,7 +191,7 @@ test "moveAndSlide leaves the mover's velocity at zero, so the step neither move
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
-    const crate = try simulation.add(box(0, 0.5, 0.5, 0.5, .dynamic));
+    const crate = try simulation.add(box(0, 0.5, 1, 1, .dynamic));
     const player = try simulation.add(circle(0, 1.6, 0.375, .kinematic));
     // Falling fast onto the crate: one frame's move lands it.
     _ = try simulation.moveAndSlide(player, .{ .x = 0, .y = -15 }, dt, .{});
@@ -226,7 +226,7 @@ test "a contact the app disables between the phases is not resolved" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
-    var crate = box(0, 0.4, 0.5, 0.5, .dynamic);
+    var crate = box(0, 0.4, 1, 1, .dynamic);
     crate.gravity_scale = 0;
     const handle = try simulation.add(crate);
 
@@ -246,12 +246,12 @@ test "a contact the app disables between the phases is not resolved" {
 test "a one-way platform is landed on from above and passed through from below" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    var platform = box(0, 0, 2, 0.1, .static);
+    var platform = box(0, 0, 4, 0.2, .static);
     platform.one_way = true;
     _ = try simulation.add(platform);
 
-    const landing = try simulation.add(box(-1, 2, 0.25, 0.25, .dynamic));
-    var rising = box(1, -1, 0.25, 0.25, .dynamic);
+    const landing = try simulation.add(box(-1, 2, 0.5, 0.5, .dynamic));
+    var rising = box(1, -1, 0.5, 0.5, .dynamic);
     rising.velocity = .{ .x = 0, .y = 8 };
     const jumper = try simulation.add(rising);
 
@@ -266,11 +266,11 @@ test "a one-way platform is landed on from above and passed through from below" 
 test "a body inside a one-way platform is not snapped up onto it" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    var platform = box(0, 0, 2, 0.5, .static);
+    var platform = box(0, 0, 4, 1, .static);
     platform.one_way = true;
     _ = try simulation.add(platform);
     // Halfway through, at the top of a jump: depth 0.5, which no single step's fall explains.
-    var inside = box(0, 0.25, 0.25, 0.25, .dynamic);
+    var inside = box(0, 0.25, 0.5, 0.5, .dynamic);
     inside.velocity = .{ .x = 0, .y = 0 };
     const handle = try simulation.add(inside);
     const contacts = try simulation.step(dt);
@@ -281,7 +281,7 @@ test "a body inside a one-way platform is not snapped up onto it" {
 test "moveAndSlide stops at a wall and keeps the motion along it" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    _ = try simulation.add(box(2, 0, 0.5, 5, .static)); // a wall whose face is at x = 1.5
+    _ = try simulation.add(box(2, 0, 1, 10, .static)); // a wall whose face is at x = 1.5
     const player = try simulation.add(circle(0, 0, 0.5, .kinematic));
 
     // Diagonal into the wall: x stops at the face, y carries on.
@@ -303,7 +303,7 @@ test "moveAndSlide reports the floor only when standing on one" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
-    const player = try simulation.add(box(0, 0.5, 0.4, 0.5, .kinematic));
+    const player = try simulation.add(box(0, 0.5, 0.8, 1, .kinematic));
 
     // Gravity-like motion into the floor: blocked, on the floor, vertical velocity removed.
     var slide = try simulation.moveAndSlide(player, .{ .x = 1, .y = -5 }, dt, .{});
@@ -320,7 +320,7 @@ test "moveAndSlide reports the floor only when standing on one" {
 test "moveAndSlide does not tunnel through a thin wall at speed" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    _ = try simulation.add(box(5, 0, 0.05, 5, .static)); // 0.1 thick
+    _ = try simulation.add(box(5, 0, 0.1, 10, .static)); // 0.1 thick
     const player = try simulation.add(circle(0, 0, 0.25, .kinematic));
     // 100 units in one call: without sub-steps the body lands at x = 100, far past the wall.
     _ = try simulation.moveAndSlide(player, .{ .x = 100, .y = 0 }, 1, .{});
@@ -331,8 +331,8 @@ test "moveAndSlide pushes a dynamic crate from the side by velocity, and the ste
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
-    const player = try simulation.add(box(0, 0.5, 0.5, 0.5, .kinematic));
-    const crate = try simulation.add(box(1.2, 0.5, 0.5, 0.5, .dynamic));
+    const player = try simulation.add(box(0, 0.5, 1, 1, .kinematic));
+    const crate = try simulation.add(box(1.2, 0.5, 1, 1, .dynamic));
 
     // Walking into it: blocked at its face like a wall, and the crate is handed the walking speed.
     const slide = try simulation.moveAndSlide(player, .{ .x = 3, .y = 0 }, 0.1, .{});
@@ -359,7 +359,7 @@ test "a player landing off-centre on a crate stands on it without moving it" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
-    const crate = try simulation.add(box(0, 0.5, 0.5, 0.5, .dynamic));
+    const crate = try simulation.add(box(0, 0.5, 1, 1, .dynamic));
     // Dropped 0.3 off-centre: the landing normal tilts. Fails if that shoves the crate sideways, or
     // if standing on it drives it into the floor.
     const player = try simulation.add(circle(0.3, 3, 0.375, .kinematic));
@@ -379,9 +379,9 @@ test "a hard landing across several crates does not push them through the floor"
     defer simulation.deinit();
     _ = try addFloor(&simulation);
     var crates: [3]physics.BodyHandle = undefined;
-    for (&crates, 0..) |*c, i| c.* = try simulation.add(box(@as(f32, @floatFromInt(i)) - 1, 0.5, 0.5, 0.5, .dynamic));
+    for (&crates, 0..) |*c, i| c.* = try simulation.add(box(@as(f32, @floatFromInt(i)) - 1, 0.5, 1, 1, .dynamic));
     // A wide player arriving fast across the seam between the first two.
-    const player = try simulation.add(box(-0.5, 4, 0.6, 0.4, .kinematic));
+    const player = try simulation.add(box(-0.5, 4, 1.2, 0.8, .kinematic));
     var velocity = Vec2f{ .x = 0, .y = -15 };
     for (0..240) |_| _ = try playerFrame(&simulation, player, &velocity);
 
@@ -394,10 +394,10 @@ test "a hard landing across several crates does not push them through the floor"
 test "moveAndSlide lands on a one-way platform from above, rises through it, and can drop through" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    var platform = box(0, 0, 2, 0.1, .static);
+    var platform = box(0, 0, 4, 0.2, .static);
     platform.one_way = true;
     _ = try simulation.add(platform);
-    const player = try simulation.add(box(0, -1, 0.25, 0.25, .kinematic));
+    const player = try simulation.add(box(0, -1, 0.5, 0.5, .kinematic));
 
     // Up through it from below.
     var slide = try simulation.moveAndSlide(player, .{ .x = 0, .y = 2 }, 1, .{});
@@ -416,7 +416,7 @@ test "moveAndSlide lands on a one-way platform from above, rises through it, and
 test "moveAndSlide refuses a dynamic body" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    const crate = try simulation.add(box(0, 0, 0.5, 0.5, .dynamic));
+    const crate = try simulation.add(box(0, 0, 1, 1, .dynamic));
     try std.testing.expectError(error.NotKinematic, simulation.moveAndSlide(crate, .{ .x = 1, .y = 0 }, 1, .{}));
 }
 
@@ -443,7 +443,7 @@ test "the same simulation stepped the same way gives bit-identical results" {
             var body = if (random.boolean())
                 circle(random.float(f32) * 8 - 4, 1 + random.float(f32) * 10, 0.2 + random.float(f32) * 0.3, .dynamic)
             else
-                box(random.float(f32) * 8 - 4, 1 + random.float(f32) * 10, 0.2 + random.float(f32) * 0.3, 0.2 + random.float(f32) * 0.3, .dynamic);
+                box(random.float(f32) * 8 - 4, 1 + random.float(f32) * 10, 0.4 + random.float(f32) * 0.6, 0.4 + random.float(f32) * 0.6, .dynamic);
             body.collider.restitution = random.float(f32) * 0.5;
             _ = try w.add(body);
         }
@@ -482,9 +482,9 @@ test "crates dropped side by side and stacked stay on the floor" {
     defer simulation.deinit();
     _ = try addFloor(&simulation);
     var row: [4]physics.BodyHandle = undefined;
-    for (&row, 0..) |*c, i| c.* = try simulation.add(box(@as(f32, @floatFromInt(i)) - 4, 2, 0.5, 0.5, .dynamic));
+    for (&row, 0..) |*c, i| c.* = try simulation.add(box(@as(f32, @floatFromInt(i)) - 4, 2, 1, 1, .dynamic));
     var stack: [3]physics.BodyHandle = undefined;
-    for (&stack, 0..) |*c, i| c.* = try simulation.add(box(3, 0.5 + @as(f32, @floatFromInt(i)) * 1.05, 0.5, 0.5, .dynamic));
+    for (&stack, 0..) |*c, i| c.* = try simulation.add(box(3, 0.5 + @as(f32, @floatFromInt(i)) * 1.05, 1, 1, .dynamic));
 
     try stepFor(&simulation, 600);
     for (row, 0..) |c, i| {
@@ -506,9 +506,9 @@ test "a crate squeezed between a moving kinematic body and a wall stays out of t
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     simulation.gravity = .{ .x = 0, .y = 0 };
-    _ = try simulation.add(box(2, 0, 0.5, 5, .static)); // face at x = 1.5
-    const crate = try simulation.add(box(1, 0, 0.5, 0.5, .dynamic)); // touching it
-    var pusher = box(-0.1, 0, 0.5, 0.5, .kinematic);
+    _ = try simulation.add(box(2, 0, 1, 10, .static)); // face at x = 1.5
+    const crate = try simulation.add(box(1, 0, 1, 1, .dynamic)); // touching it
+    var pusher = box(-0.1, 0, 1, 1, .kinematic);
     pusher.velocity = .{ .x = 3, .y = 0 };
     const kinematic = try simulation.add(pusher);
 
@@ -537,7 +537,7 @@ test "a push reaches the end of a touching chain in the same step" {
     defer simulation.deinit();
     simulation.gravity = .{ .x = 0, .y = 0 };
     var crates: [3]physics.BodyHandle = undefined;
-    for (&crates, 0..) |*c, i| c.* = try simulation.add(box(@floatFromInt(i), 0, 0.5, 0.5, .dynamic));
+    for (&crates, 0..) |*c, i| c.* = try simulation.add(box(@floatFromInt(i), 0, 1, 1, .dynamic));
     simulation.get(crates[0]).?.velocity = .{ .x = 3, .y = 0 };
     _ = try simulation.step(dt);
     for (crates) |c| try std.testing.expect(simulation.get(c).?.velocity.x > 0.5);
@@ -547,7 +547,7 @@ test "a fast dynamic ball does not tunnel through a thin wall" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     simulation.gravity = .{ .x = 0, .y = 0 };
-    _ = try simulation.add(box(2, 0, 0.05, 2, .static)); // 0.1 thick, face at 1.95
+    _ = try simulation.add(box(2, 0, 0.1, 4, .static)); // 0.1 thick, face at 1.95
     var fast = circle(0, 0, 0.1, .dynamic);
     // A unit per step at 60 Hz: ten times the wall's thickness plus the ball's diameter.
     fast.velocity = .{ .x = 60, .y = 0 };
@@ -558,7 +558,7 @@ test "a fast dynamic ball does not tunnel through a thin wall" {
 
 /// A tiled floor of separate 1x1 static boxes, tops at y = 0, from x = -5 to 30.
 fn addTiledFloor(simulation: *TestSimulation) !void {
-    for (0..36) |i| _ = try simulation.add(box(@as(f32, @floatFromInt(i)) - 5, -0.5, 0.5, 0.5, .static));
+    for (0..36) |i| _ = try simulation.add(box(@as(f32, @floatFromInt(i)) - 5, -0.5, 1, 1, .static));
 }
 
 /// A platformer's player, holding right: run speed 6, ground acceleration 60, gravity 30.
@@ -580,7 +580,7 @@ test "pushing two and three crates along tiled ground moves them every time" {
         // speed and phase against the tile seams.
         const start = 2 + @as(f32, @floatFromInt(trial)) * 0.137;
         var crates: [3]physics.BodyHandle = undefined;
-        for (crates[0..count], 0..) |*c, i| c.* = try simulation.add(box(start + @as(f32, @floatFromInt(i)), 0.5, 0.5, 0.5, .dynamic));
+        for (crates[0..count], 0..) |*c, i| c.* = try simulation.add(box(start + @as(f32, @floatFromInt(i)), 0.5, 1, 1, .dynamic));
         const player = try simulation.add(circle(0, 0.375, 0.375, .kinematic));
         var velocity = Vec2f{ .x = 0, .y = 0 };
         for (0..120) |_| try runRight(&simulation, player, &velocity);
@@ -600,7 +600,7 @@ test "a crate sliding across tile seams does not snag on them" {
     defer simulation.deinit();
     simulation.gravity = .{ .x = 0, .y = -30 };
     try addTiledFloor(&simulation);
-    var sliding = box(0, 0.5, 0.5, 0.5, .dynamic);
+    var sliding = box(0, 0.5, 1, 1, .dynamic);
     sliding.collider.friction = 0;
     sliding.velocity = .{ .x = 3, .y = 0 };
     const crate = try simulation.add(sliding);
@@ -618,7 +618,7 @@ fn tallStackPenetration(substeps: u32) !f32 {
     simulation.substeps = substeps;
     _ = try addFloor(&simulation);
     var crates: [10]physics.BodyHandle = undefined;
-    for (&crates, 0..) |*c, i| c.* = try simulation.add(box(0, 0.5 + @as(f32, @floatFromInt(i)) * 1.01, 0.5, 0.5, .dynamic));
+    for (&crates, 0..) |*c, i| c.* = try simulation.add(box(0, 0.5 + @as(f32, @floatFromInt(i)) * 1.01, 1, 1, .dynamic));
     try stepFor(&simulation, 240);
     var deepest: f32 = 0;
     var below: f32 = 0; // the floor's top
@@ -654,7 +654,7 @@ test "results are bit-identical between runs at one and at eight substeps" {
             try addTiledFloor(w);
             var prng: std.Random.DefaultPrng = .init(0x5eed + substeps);
             const random = prng.random();
-            for (0..30) |_| _ = try w.add(box(random.float(f32) * 20 - 5, 1 + random.float(f32) * 8, 0.3, 0.3, .dynamic));
+            for (0..30) |_| _ = try w.add(box(random.float(f32) * 20 - 5, 1 + random.float(f32) * 8, 0.6, 0.6, .dynamic));
         }
         try stepFor(&worlds[0], 200);
         try stepFor(&worlds[1], 200);

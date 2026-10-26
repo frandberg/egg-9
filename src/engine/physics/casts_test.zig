@@ -19,8 +19,8 @@ test "a ray meets the nearest body, and every body in order" {
     defer simulation.deinit();
     // A floor whose top is y = 0, and a crate on it whose top is y = 1. The floor first, so handle
     // order is not the answer.
-    const floor = try simulation.add(withUser(box(0, -1, 10, 1, .static), 1));
-    const crate = try simulation.add(withUser(box(2, 0.5, 0.5, 0.5, .static), 2));
+    const floor = try simulation.add(withUser(box(0, -1, 20, 2, .static), 1));
+    const crate = try simulation.add(withUser(box(2, 0.5, 1, 1, .static), 2));
 
     // Straight down from y = 5 over the crate: its top, 4 of 10.
     const hit = simulation.castRay(.{ .x = 2, .y = 5 }, .{ .x = 0, .y = -10 }, .{}) orelse return error.TestExpectedHit;
@@ -51,8 +51,8 @@ test "bodies met at one fraction come in handle order" {
     // end — so neither user order nor the sort's input order is the answer, and enough of them that
     // an unstable sort reorders the tie.
     const count = 64;
-    for (0..count) |index| _ = try simulation.add(withUser(box(0, 0, 0.5, 0.5, .static), @intCast(count - index)));
-    _ = try simulation.add(withUser(box(0, 2, 0.5, 0.5, .static), 0));
+    for (0..count) |index| _ = try simulation.add(withUser(box(0, 0, 1, 1, .static), @intCast(count - index)));
+    _ = try simulation.add(withUser(box(0, 2, 1, 1, .static), 0));
     const first = simulation.castRay(.{ .x = 0, .y = 5 }, .{ .x = 0, .y = -10 }, .{}).?;
     try std.testing.expectEqual(@as(u32, 0), first.user);
     var hits: std.ArrayList(TestSimulation.RayHit) = .empty;
@@ -70,10 +70,10 @@ test "the filter leaves out sensors, bodies off its mask and the one excluded" {
     var coin = withUser(circle(0, 2, 0.5, .static), 1);
     coin.sensor = true;
     const sensor = try simulation.add(coin);
-    var glass = withUser(box(0, 1, 1, 0.1, .static), 2);
+    var glass = withUser(box(0, 1, 2, 0.2, .static), 2);
     glass.layer = .{ .bits = 0b10 };
     const pane = try simulation.add(glass);
-    const floor = try simulation.add(withUser(box(0, -1, 10, 1, .static), 3));
+    const floor = try simulation.add(withUser(box(0, -1, 20, 2, .static), 3));
 
     const down = Vec2f{ .x = 0, .y = -10 };
     const from = Vec2f{ .x = 0, .y = 5 };
@@ -96,7 +96,7 @@ test "the filter leaves out sensors, bodies off its mask and the one excluded" {
 test "a one-way body is met from above only" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    var plank = withUser(box(0, 0, 2, 0.1, .static), 1);
+    var plank = withUser(box(0, 0, 4, 0.2, .static), 1);
     plank.one_way = true;
     const platform = try simulation.add(plank);
 
@@ -106,7 +106,7 @@ test "a one-way body is met from above only" {
     // Into its end from the side: passed, as `moveAndSlide` lets a body clip a platform's end.
     try std.testing.expectEqual(@as(?TestSimulation.RayHit, null), simulation.castRay(.{ .x = -5, .y = 0 }, .{ .x = 10, .y = 0 }, .{}));
     // A shape half way up through it, falling again: still inside, so not snapped onto it.
-    const crate: physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.5, .y = 0.5 } } } };
+    const crate: physics.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1 } } } };
     try std.testing.expectEqual(@as(?TestSimulation.ShapeHit, null), simulation.castShape(crate, .{ .x = 0, .y = 0.3 }, 0, .{ .x = 0, .y = -2 }, .{}));
     // From above, it lands on the top: its bottom at y = 0.1, so its centre at 0.6.
     const landed = simulation.castShape(crate, .{ .x = 0, .y = 3 }, 0, .{ .x = 0, .y = -4 }, .{}) orelse return error.TestExpectedHit;
@@ -116,9 +116,9 @@ test "a one-way body is met from above only" {
 test "a body cast as itself meets what it collides with, never itself" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    _ = try simulation.add(withUser(box(0, -1, 10, 1, .static), 1));
+    _ = try simulation.add(withUser(box(0, -1, 20, 2, .static), 1));
     // A ghost on a layer the player's mask leaves out, in the way.
-    var ghost = withUser(box(0, 2, 2, 0.2, .static), 2);
+    var ghost = withUser(box(0, 2, 4, 0.4, .static), 2);
     ghost.layer = .{ .bits = 0b100 };
     _ = try simulation.add(ghost);
     var player = withUser(circle(0, 4, 0.5, .static), 3);
@@ -153,7 +153,7 @@ fn randomShape(random: std.Random) physics.Collider {
     return if (random.boolean())
         .{ .shape = .{ .circle = .{ .radius = 0.2 + random.float(f32) * 1.3 } } }
     else
-        .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.2 + random.float(f32) * 1.8, .y = 0.2 + random.float(f32) * 1.8 } } } };
+        .{ .shape = .{ .box = .{ .size = .{ .x = 0.4 + random.float(f32) * 3.6, .y = 0.4 + random.float(f32) * 3.6 } } } };
 }
 
 fn randomPoint(random: std.Random, extent: f32) Vec2f {

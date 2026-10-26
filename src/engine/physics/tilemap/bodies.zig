@@ -96,9 +96,9 @@ pub fn describeBodies(allocator: std.mem.Allocator, map: *const Map, component: 
             .position = cells.cellToWorld(@as(f32, @floatFromInt(rect.x)) + (w - 1) / 2, @as(f32, @floatFromInt(rect.y)) + (h - 1) / 2),
             .desc = .{
                 .collider = .{
-                    .shape = .{ .box = .{ .half_extents = .{
-                        .x = (w - inset.left - inset.right) * cells.pitch / 2,
-                        .y = (h - inset.top - inset.bottom) * cells.pitch / 2,
+                    .shape = .{ .box = .{ .size = .{
+                        .x = (w - inset.left - inset.right) * cells.pitch,
+                        .y = (h - inset.top - inset.bottom) * cells.pitch,
                     } } },
                     // In the map's frame, y up: an inset from the bottom lifts the collider's centre.
                     .offset = .{
@@ -272,9 +272,9 @@ test "a plank's body is the top of its cell and lets things up through it" {
     defer std.testing.allocator.free(descs);
     try std.testing.expectEqual(@as(usize, 1), descs.len);
     const collider = descs[0].desc.collider;
-    // The top three eighths of the two cells, merged: half a cell wide per cell, 3/16 tall, its centre
-    // 5/16 above the cell's.
-    try std.testing.expectEqual(math.Vec2f{ .x = 1, .y = 0.1875 }, collider.shape.box.half_extents);
+    // The top three eighths of the two cells, merged: two cells wide, 3/8 tall, its centre 5/16 above
+    // the cell's.
+    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 0.375 }, collider.shape.box.size);
     try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0.3125 }, collider.offset);
     try std.testing.expect(descs[0].desc.one_way);
     try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0 }, descs[0].position);
@@ -299,8 +299,8 @@ test "bodies sit on their cells under a moved and turned map" {
     const run = simulation.get(handles[0]).?;
     try std.testing.expectApproxEqAbs(@as(f32, 10), run.position.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 6), run.position.y, 1e-5);
-    try std.testing.expectEqual(@as(f32, 2), run.collider.shape.box.half_extents.x);
-    try std.testing.expectEqual(@as(f32, 1), run.collider.shape.box.half_extents.y);
+    try std.testing.expectEqual(@as(f32, 4), run.collider.shape.box.size.x);
+    try std.testing.expectEqual(@as(f32, 2), run.collider.shape.box.size.y);
     try std.testing.expectEqual(cells.placement.rotation, run.rotation);
     try std.testing.expectEqual(@as(u32, 42), run.user);
     try std.testing.expectEqual(Kind.static, run.kind);
@@ -323,5 +323,5 @@ test "a scaled map grows its bodies with the scale" {
     const run = simulation.get(handles[0]).?;
     // Its centre is half a cell right of the first cell's centre, stretched: x = 0.5 · 2.
     try std.testing.expectApproxEqAbs(@as(f32, 1), run.position.x, 1e-6);
-    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 1.5 }, run.collider.shape.box.half_extents);
+    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 3 }, run.collider.shape.box.size);
 }

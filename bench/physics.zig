@@ -65,7 +65,7 @@ pub fn main(init: std.process.Init) !void {
             const collider: physics.Collider = if (random.boolean())
                 .{ .shape = .{ .circle = .{ .radius = 0.1 + random.float(f32) * 0.4 } } }
             else
-                .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.1 + random.float(f32) * 0.4, .y = 0.1 + random.float(f32) * 0.4 } } } };
+                .{ .shape = .{ .box = .{ .size = .{ .x = 0.2 + random.float(f32) * 0.8, .y = 0.2 + random.float(f32) * 0.8 } } } };
             handle.* = try simulation.add(.{
                 .collider = collider,
                 .position = .{ .x = random.float(f32) * side, .y = random.float(f32) * side },
@@ -99,7 +99,7 @@ pub fn main(init: std.process.Init) !void {
 
         // Casts from random points in random directions, a quarter of the world long.
         const reach = side / 4;
-        const crate: physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.3, .y = 0.3 } } } };
+        const crate: physics.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 0.6, .y = 0.6 } } } };
         var ray_total: u64 = 0;
         var shape_total: u64 = 0;
         for (0..cast_count) |_| {

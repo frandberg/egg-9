@@ -34,7 +34,7 @@ pub const Collider = struct {
     pub fn area(self: Collider) f32 {
         return switch (self.shape) {
             .circle => |circle| std.math.pi * circle.radius * circle.radius,
-            .box => |box| 4 * box.half_extents.x * box.half_extents.y,
+            .box => |box| box.size.x * box.size.y,
         };
     }
 
@@ -42,26 +42,26 @@ pub const Collider = struct {
     /// per axis; a circle stays a circle, by the larger of the two — a non-uniformly scaled circle
     /// would be an ellipse, which is not a shape here, and the larger axis is the one that keeps it
     /// covering what it scaled. The offset scales *with sign*, so a flipped entity's collider sits on
-    /// the mirrored side; the extents take the magnitude, since a negative extent is no extent.
+    /// the mirrored side; the size takes the magnitude, since a negative size is no size.
     pub fn scaled(self: Collider, scale: Vec2f) Collider {
         var result = self;
         result.offset = .{ .x = self.offset.x * scale.x, .y = self.offset.y * scale.y };
         result.shape = switch (self.shape) {
             .circle => |circle| .{ .circle = .{ .radius = circle.radius * @max(@abs(scale.x), @abs(scale.y)) } },
-            .box => |box| .{ .box = .{ .half_extents = .{
-                .x = box.half_extents.x * @abs(scale.x),
-                .y = box.half_extents.y * @abs(scale.y),
+            .box => |box| .{ .box = .{ .size = .{
+                .x = box.size.x * @abs(scale.x),
+                .y = box.size.y * @abs(scale.y),
             } } },
         };
         return result;
     }
 
-    /// Half the shape's smallest width: the radius, or a box's smaller half extent. The longest
+    /// Half the shape's smallest width: the radius, or half a box's smaller side. The longest
     /// sub-step `Simulation.moveAndSlide` may take without skipping through something thin.
     pub fn minExtent(self: Collider) f32 {
         return switch (self.shape) {
             .circle => |circle| circle.radius,
-            .box => |box| @min(box.half_extents.x, box.half_extents.y),
+            .box => |box| @min(box.size.x, box.size.y) / 2,
         };
     }
 };
@@ -70,7 +70,10 @@ pub const Shape = union(enum) {
     circle: struct { radius: f32 },
     /// A rectangle turning with its body. Axis-aligned is the special case of a body at rotation 0;
     /// there is no shape that ignores its body's rotation.
-    box: struct { half_extents: Vec2f },
+    box: struct {
+        /// Its width and height, in world units before the entity's scale.
+        size: Vec2f,
+    },
 };
 
 /// A collider placed in the world: what the narrow phase tests. Resolved once per body per query, so
@@ -136,7 +139,7 @@ pub const Placed = union(enum) {
             .box => |box| .{ .box = .{
                 .center = center,
                 .axes = .{ math.rotate(.{ .x = 1, .y = 0 }, rotation), math.rotate(.{ .x = 0, .y = 1 }, rotation) },
-                .half_extents = box.half_extents,
+                .half_extents = .{ .x = box.size.x / 2, .y = box.size.y / 2 },
             } },
         };
     }
@@ -195,9 +198,9 @@ pub const Placed = union(enum) {
 };
 
 test "a scaled box scales per axis, a circle by its larger axis, and an offset mirrors with a flip" {
-    const box = Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 0.5 } } }, .offset = .{ .x = 0.5, .y = 0.25 } };
+    const box = Collider{ .shape = .{ .box = .{ .size = .{ .x = 2, .y = 1 } } }, .offset = .{ .x = 0.5, .y = 0.25 } };
     const flipped = box.scaled(.{ .x = 2, .y = -3 });
-    try std.testing.expectEqual(Vec2f{ .x = 2, .y = 1.5 }, flipped.shape.box.half_extents);
+    try std.testing.expectEqual(Vec2f{ .x = 4, .y = 3 }, flipped.shape.box.size);
     try std.testing.expectEqual(Vec2f{ .x = 1, .y = -0.75 }, flipped.offset);
     try std.testing.expectEqual(box.friction, flipped.friction);
 
@@ -206,7 +209,7 @@ test "a scaled box scales per axis, a circle by its larger axis, and an offset m
 }
 
 test "a box's outline is its corners, anticlockwise from its own bottom left" {
-    const box = Placed.place(.{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 1 } } } }, .{ .x = 1, .y = 2 }, 0);
+    const box = Placed.place(.{ .shape = .{ .box = .{ .size = .{ .x = 4, .y = 2 } } } }, .{ .x = 1, .y = 2 }, 0);
     var buffer: [16]Vec2f = undefined;
     const points = box.outline(&buffer);
     try std.testing.expectEqual(@as(usize, 4), points.len);
@@ -227,7 +230,7 @@ test "a circle's outline goes evenly round it on its radius" {
 }
 
 test "a box's corners are on its boundary" {
-    const collider = Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 1 } } }, .offset = .{ .x = 0.5, .y = 0 } };
+    const collider = Collider{ .shape = .{ .box = .{ .size = .{ .x = 4, .y = 2 } } }, .offset = .{ .x = 0.5, .y = 0 } };
     const placed = Placed.place(collider, .{ .x = 1, .y = -1 }, 0.4);
     for (placed.box.corners()) |corner| {
         // Inside, as the boundary counts, and a hair further out is not: each is a corner, not merely
@@ -247,16 +250,16 @@ test "an offset turns with the body" {
 }
 
 test "a rotated box's bounds grow to hold its corners" {
-    const collider = Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
+    const collider = Collider{ .shape = .{ .box = .{ .size = .{ .x = 2, .y = 2 } } } };
     const bounds = Placed.place(collider, .{ .x = 0, .y = 0 }, std.math.pi / 4.0).bounds();
-    // A unit-half-extent square at 45° reaches sqrt(2) along each axis — and no further, so the bound
+    // A square of side 2 at 45° reaches sqrt(2) along each axis — and no further, so the bound
     // is tight rather than merely containing.
     try std.testing.expectApproxEqAbs(std.math.sqrt2, bounds.max.x, 1e-5);
     try std.testing.expectApproxEqAbs(-std.math.sqrt2, bounds.min.y, 1e-5);
 }
 
 test "point containment respects rotation and counts the boundary" {
-    const collider = Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 0.5 } } } };
+    const collider = Collider{ .shape = .{ .box = .{ .size = .{ .x = 4, .y = 1 } } } };
     const flat = Placed.place(collider, .{ .x = 0, .y = 0 }, 0);
     const upright = Placed.place(collider, .{ .x = 0, .y = 0 }, std.math.pi / 2.0);
     try std.testing.expect(flat.containsPoint(.{ .x = 1.5, .y = 0 }));

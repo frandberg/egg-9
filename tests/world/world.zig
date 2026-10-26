@@ -22,7 +22,7 @@ fn at(x: f32, y: f32) math.Transform2D {
     return .{ .position = .{ .x = x, .y = y, .z = 0 } };
 }
 
-const unit_box: engine.physics.Collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 0.5, .y = 0.5 } } } };
+const unit_box: engine.physics.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1 } } } };
 
 /// An `Assets` no test reaches: the scenes here have no sprite, map, text or backdrop, so nothing is
 /// loaded.

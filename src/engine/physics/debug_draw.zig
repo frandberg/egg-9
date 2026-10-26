@@ -79,7 +79,7 @@ test "every collider is outlined, a touching pair again, and its normal drawn fr
     const TestSimulation = Simulation(u32);
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    const box = shapes.Collider{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 1 } } } };
+    const box = shapes.Collider{ .shape = .{ .box = .{ .size = .{ .x = 2, .y = 2 } } } };
     _ = try simulation.add(.{ .collider = box, .position = .{ .x = 0, .y = 0 }, .user = 1 });
     _ = try simulation.add(.{ .collider = box, .position = .{ .x = 1.5, .y = 0 }, .user = 2 });
     _ = try simulation.add(.{ .collider = box, .position = .{ .x = 10, .y = 0 }, .user = 3 }); // touches nothing

@@ -41,7 +41,7 @@ const circle = fixtures.circle;
 fn halfHeight(collider: physics.Collider) f32 {
     return switch (collider.shape) {
         .circle => |c| c.radius,
-        .box => |b| b.half_extents.y,
+        .box => |b| b.size.y / 2,
     };
 }
 
@@ -64,11 +64,11 @@ fn runScenario(seed: u64, outcome: *Outcome) !void {
     // The level: tiles with tops at y = 0, a wall at each end, and a few static ledges above where
     // anything spawns (crates start below y = 8), for what is thrown up to land on.
     var x = floor_left;
-    while (x <= floor_right) : (x += 1) _ = try simulation.add(box(x, -0.5, 0.5, 0.5, .static));
-    _ = try simulation.add(box(floor_left - 1, 5, 0.5, 5.5, .static));
-    _ = try simulation.add(box(floor_right + 1, 5, 0.5, 5.5, .static));
+    while (x <= floor_right) : (x += 1) _ = try simulation.add(box(x, -0.5, 1, 1, .static));
+    _ = try simulation.add(box(floor_left - 1, 5, 1, 11, .static));
+    _ = try simulation.add(box(floor_right + 1, 5, 1, 11, .static));
     for (0..random.uintLessThan(usize, 4)) |_| {
-        _ = try simulation.add(box(@round(random.float(f32) * 24 - 4), 11 + @round(random.float(f32) * 2), 0.5 + @round(random.float(f32) * 2), 0.5, .static));
+        _ = try simulation.add(box(@round(random.float(f32) * 24 - 4), 11 + @round(random.float(f32) * 2), 1 + 2 * @round(random.float(f32) * 2), 1, .static));
     }
 
     // Crates and balls on a grid of slots, so none starts inside another: columns 1.2 apart for bodies
@@ -84,7 +84,7 @@ fn runScenario(seed: u64, outcome: *Outcome) !void {
         var body = if (random.uintLessThan(u8, 3) == 0)
             circle(cx, cy, 0.2 + random.float(f32) * 0.3, .dynamic)
         else
-            box(cx, cy, 0.25 + random.float(f32) * 0.25, 0.25 + random.float(f32) * 0.25, .dynamic);
+            box(cx, cy, 0.5 + random.float(f32) * 0.5, 0.5 + random.float(f32) * 0.5, .dynamic);
         body.collider.restitution = if (random.boolean()) 0 else random.float(f32) * 0.6;
         body.collider.friction = random.float(f32);
         _ = try simulation.add(body);

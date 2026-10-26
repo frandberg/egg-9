@@ -984,7 +984,7 @@ test "a body from a description carries every authored field, and its placement 
 
     // Every field away from its default, so a field `addFromDesc` forgot shows up as the default.
     const desc = BodyDesc{
-        .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 0.5 } } } },
+        .collider = .{ .shape = .{ .box = .{ .size = .{ .x = 4, .y = 1 } } } },
         .kind = .kinematic,
         .sensor = true,
         .one_way = true,
@@ -1004,8 +1004,8 @@ test "a body from a description carries every authored field, and its placement 
 
     // A scaled entity's body has its collider scaled — the description itself is untouched.
     const big = simulation.get(try simulation.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0, .{ .x = 2, .y = -1 }, 78)).?;
-    try std.testing.expectEqual(Vec2f{ .x = 4, .y = 0.5 }, big.collider.shape.box.half_extents);
-    try std.testing.expectEqual(Vec2f{ .x = 2, .y = 0.5 }, desc.collider.shape.box.half_extents);
+    try std.testing.expectEqual(Vec2f{ .x = 8, .y = 1 }, big.collider.shape.box.size);
+    try std.testing.expectEqual(Vec2f{ .x = 4, .y = 1 }, desc.collider.shape.box.size);
 }
 
 test "a kinematic body turns by its angular velocity, however many sub-steps a step has" {
@@ -1013,7 +1013,7 @@ test "a kinematic body turns by its angular velocity, however many sub-steps a s
         var simulation = TestSimulation.init(std.testing.allocator);
         defer simulation.deinit();
         simulation.substeps = substeps;
-        const desc = BodyDesc{ .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 0.25 } } } }, .kind = .kinematic, .angular_velocity = 3 };
+        const desc = BodyDesc{ .collider = .{ .shape = .{ .box = .{ .size = .{ .x = 2, .y = 0.5 } } } }, .kind = .kinematic, .angular_velocity = 3 };
         const saw = try simulation.addFromDesc(desc, .{ .x = 0, .y = 0 }, 0.5, .{ .x = 1, .y = 1 }, 1);
         _ = try simulation.step(0.1);
         // 0.5 to start, plus 3 rad/s for 0.1 s; the position is untouched.
@@ -1047,7 +1047,7 @@ test "a contact's other side is the user it does not name, either way round" {
 test "a description placed is where the body made from it collides" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
-    const desc = BodyDesc{ .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 1, .y = 0.5 } } }, .offset = .{ .x = 0.5, .y = 0 } } };
+    const desc = BodyDesc{ .collider = .{ .shape = .{ .box = .{ .size = .{ .x = 2, .y = 1 } } }, .offset = .{ .x = 0.5, .y = 0 } } };
     const position = Vec2f{ .x = 3, .y = -1 };
     const entity_scale = Vec2f{ .x = -2, .y = 1.5 };
     const handle = try simulation.addFromDesc(desc, position, 0.3, entity_scale, 7);
@@ -1119,7 +1119,7 @@ test "a point query finds the bodies containing the point, filtered by layer" {
 
     const near = try simulation.add(circleBody(0, 0, 1, 1));
     var boxed: TestSimulation.Body = .{
-        .collider = .{ .shape = .{ .box = .{ .half_extents = .{ .x = 2, .y = 0.25 } } } },
+        .collider = .{ .shape = .{ .box = .{ .size = .{ .x = 4, .y = 0.5 } } } },
         .position = .{ .x = 0, .y = 0 },
         .rotation = std.math.pi / 2.0,
         .layer = .{ .bits = 0b10 },

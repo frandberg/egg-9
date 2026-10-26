@@ -196,51 +196,51 @@ test "circles that are apart or only touching report nothing" {
 
 test "a circle beside a box is pushed out of the nearest face" {
     // Box spans x in [-1, 1]; a radius-1 circle at x = -1.5 reaches 0.5 into it.
-    try expectManifold(.{ .x = 1, .y = 0 }, 0.5, collide(testCircle(-1.5, 0, 1), testBox(0, 0, 1, 1, 0)));
-    try expectManifold(.{ .x = -1, .y = 0 }, 0.5, collide(testBox(0, 0, 1, 1, 0), testCircle(-1.5, 0, 1)));
+    try expectManifold(.{ .x = 1, .y = 0 }, 0.5, collide(testCircle(-1.5, 0, 1), testBox(0, 0, 2, 2, 0)));
+    try expectManifold(.{ .x = -1, .y = 0 }, 0.5, collide(testBox(0, 0, 2, 2, 0), testCircle(-1.5, 0, 1)));
 }
 
 test "a circle near a box corner is measured to the corner, not the face planes" {
     // Diagonally off the corner (1, 1) by 0.6 on each axis: 0.849 away, so a radius-0.8 circle misses
     // even though it overlaps both face planes — the case a plane-only test gets wrong.
-    try std.testing.expectEqual(@as(?Manifold, null), collide(testCircle(1.6, 1.6, 0.8), testBox(0, 0, 1, 1, 0)));
+    try std.testing.expectEqual(@as(?Manifold, null), collide(testCircle(1.6, 1.6, 0.8), testBox(0, 0, 2, 2, 0)));
     const reach = 0.9 - 0.6 * std.math.sqrt2;
-    try expectManifold(.{ .x = -std.math.sqrt1_2, .y = -std.math.sqrt1_2 }, reach, collide(testCircle(1.6, 1.6, 0.9), testBox(0, 0, 1, 1, 0)));
+    try expectManifold(.{ .x = -std.math.sqrt1_2, .y = -std.math.sqrt1_2 }, reach, collide(testCircle(1.6, 1.6, 0.9), testBox(0, 0, 2, 2, 0)));
 }
 
 test "a circle whose centre is inside a box leaves through the nearest face" {
     // Centre 0.2 from the right face: the circle must travel 0.2 + its radius to clear it, and the
     // normal points from the circle into the box, away from that face.
-    try expectManifold(.{ .x = -1, .y = 0 }, 0.7, collide(testCircle(0.8, 0, 0.5), testBox(0, 0, 1, 1, 0)));
+    try expectManifold(.{ .x = -1, .y = 0 }, 0.7, collide(testCircle(0.8, 0, 0.5), testBox(0, 0, 2, 2, 0)));
 }
 
 test "a rotated box is tested in its own frame" {
     // A thin box turned upright: unrotated it would reach x = 2 and swallow the circle at x = 1.5.
-    try std.testing.expectEqual(@as(?Manifold, null), collide(testCircle(1.5, 0, 0.25), testBox(0, 0, 2, 0.5, std.math.pi / 2.0)));
-    try std.testing.expect(collide(testCircle(0, 1.5, 0.25), testBox(0, 0, 2, 0.5, std.math.pi / 2.0)) != null);
+    try std.testing.expectEqual(@as(?Manifold, null), collide(testCircle(1.5, 0, 0.25), testBox(0, 0, 4, 1, std.math.pi / 2.0)));
+    try std.testing.expect(collide(testCircle(0, 1.5, 0.25), testBox(0, 0, 4, 1, std.math.pi / 2.0)) != null);
 }
 
 test "axis-aligned boxes separate along the axis of least overlap" {
     // Overlap 0.5 in x and 1.5 in y: x is the cheaper way out.
-    try expectManifold(.{ .x = 1, .y = 0 }, 0.5, collide(testBox(0, 0, 1, 1, 0), testBox(1.5, 0.5, 1, 1, 0)));
-    try expectManifold(.{ .x = -1, .y = 0 }, 0.5, collide(testBox(1.5, 0.5, 1, 1, 0), testBox(0, 0, 1, 1, 0)));
+    try expectManifold(.{ .x = 1, .y = 0 }, 0.5, collide(testBox(0, 0, 2, 2, 0), testBox(1.5, 0.5, 2, 2, 0)));
+    try expectManifold(.{ .x = -1, .y = 0 }, 0.5, collide(testBox(1.5, 0.5, 2, 2, 0), testBox(0, 0, 2, 2, 0)));
 }
 
 test "boxes that are apart or touching edge to edge report nothing" {
-    try std.testing.expectEqual(@as(?Manifold, null), collide(testBox(0, 0, 1, 1, 0), testBox(2, 0, 1, 1, 0)));
-    try std.testing.expectEqual(@as(?Manifold, null), collide(testBox(0, 0, 1, 1, 0), testBox(3, 0, 1, 1, 0)));
+    try std.testing.expectEqual(@as(?Manifold, null), collide(testBox(0, 0, 2, 2, 0), testBox(2, 0, 2, 2, 0)));
+    try std.testing.expectEqual(@as(?Manifold, null), collide(testBox(0, 0, 2, 2, 0), testBox(3, 0, 2, 2, 0)));
 }
 
 test "a diamond off a square's corner is separated by the diamond's own face" {
     // The diamond's bounds overlap the square's, and so do their projections on the square's axes —
     // only the diamond's 45° face normal separates them. A test using one box's axes misses this.
-    const square = testBox(0, 0, 1, 1, 0);
-    const diamond = testBox(2.3, 2.3, 1, 1, std.math.pi / 4.0);
+    const square = testBox(0, 0, 2, 2, 0);
+    const diamond = testBox(2.3, 2.3, 2, 2, std.math.pi / 4.0);
     try std.testing.expect(square.bounds().overlaps(diamond.bounds()));
     try std.testing.expectEqual(@as(?Manifold, null), collide(square, diamond));
     try std.testing.expectEqual(@as(?Manifold, null), collide(diamond, square));
     // Moved closer, the diamond's tip enters the corner and the 45° axis is the way out.
-    const touching = testBox(1.6, 1.6, 1, 1, std.math.pi / 4.0);
+    const touching = testBox(1.6, 1.6, 2, 2, std.math.pi / 4.0);
     const m = collide(square, touching) orelse return error.TestExpectedContact;
     try std.testing.expectApproxEqAbs(std.math.sqrt1_2, m.normal.x, 1e-5);
     try std.testing.expectApproxEqAbs(std.math.sqrt1_2, m.normal.y, 1e-5);
@@ -257,29 +257,29 @@ test "separation reports a gap under the margin, with a negative depth, and noth
 
 test "a circle's gap to a box is measured to the face, or to the corner" {
     // Above the top face (at y = 1) by 0.25: normal straight down into the box.
-    try expectManifold(.{ .x = 0, .y = -1 }, -0.25, measureSeparation(testCircle(0, 1.75, 0.5), testBox(0, 0, 1, 1, 0), 1));
+    try expectManifold(.{ .x = 0, .y = -1 }, -0.25, measureSeparation(testCircle(0, 1.75, 0.5), testBox(0, 0, 2, 2, 0), 1));
     // Off the corner (1, 1) diagonally: the closest point is the corner, at distance sqrt(2)·0.5.
     const d = std.math.sqrt1_2;
     // Gap: 0.5·sqrt(2) − 0.5 = 0.2071.
-    try expectManifold(.{ .x = -d, .y = -d }, 0.5 - 0.5 * std.math.sqrt2, measureSeparation(testCircle(1.5, 1.5, 0.5), testBox(0, 0, 1, 1, 0), 1));
+    try expectManifold(.{ .x = -d, .y = -d }, 0.5 - 0.5 * std.math.sqrt2, measureSeparation(testCircle(1.5, 1.5, 0.5), testBox(0, 0, 2, 2, 0), 1));
 }
 
 test "two separated boxes report the gap along the separating face" {
     // A to the left, B to the right, faces 0.3 apart.
-    try expectManifold(.{ .x = 1, .y = 0 }, -0.3, measureSeparation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.5));
-    try std.testing.expectEqual(@as(?Manifold, null), measureSeparation(testBox(0, 0, 1, 1, 0), testBox(2.3, 0.2, 1, 1, 0), 0.2));
+    try expectManifold(.{ .x = 1, .y = 0 }, -0.3, measureSeparation(testBox(0, 0, 2, 2, 0), testBox(2.3, 0.2, 2, 2, 0), 0.5));
+    try std.testing.expectEqual(@as(?Manifold, null), measureSeparation(testBox(0, 0, 2, 2, 0), testBox(2.3, 0.2, 2, 2, 0), 0.2));
 }
 
 test "a contact never comes through an internal face" {
     // A crate exactly at the seam between two tiles: to the right-hand tile it touches a side face
     // and a top face at once, and the side face wins the tie — a ghost wall.
-    const crate = testBox(0, 0.5, 0.5, 0.5, 0);
-    const right_tile = testBox(1, -0.5, 0.5, 0.5, 0);
+    const crate = testBox(0, 0.5, 1, 1, 0);
+    const right_tile = testBox(1, -0.5, 1, 1, 0);
     try expectManifold(.{ .x = 1, .y = 0 }, 0, measureSeparation(crate, right_tile, 0.1));
     // With the tile's left face (-x, bit 1) marked internal, only the top face remains.
     try expectManifold(.{ .x = 0, .y = -1 }, 0, measureSeparationCulled(crate, right_tile, 0.1, 0, 0b0010));
     // A circle inside a box nearest an internal face leaves through the other.
     const inside = testCircle(0.45, 0.2, 0.1);
-    try expectManifold(.{ .x = -1, .y = 0 }, 0.15, measureSeparation(inside, testBox(0, 0, 0.5, 0.5, 0), 0));
-    try expectManifold(.{ .x = 0, .y = -1 }, 0.4, measureSeparationCulled(inside, testBox(0, 0, 0.5, 0.5, 0), 0, 0, 0b0001));
+    try expectManifold(.{ .x = -1, .y = 0 }, 0.15, measureSeparation(inside, testBox(0, 0, 1, 1, 0), 0));
+    try expectManifold(.{ .x = 0, .y = -1 }, 0.4, measureSeparationCulled(inside, testBox(0, 0, 1, 1, 0), 0, 0, 0b0001));
 }
