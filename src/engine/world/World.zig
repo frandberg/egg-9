@@ -246,6 +246,12 @@ fn placeInstance(self: *World, instance: Instance, transform: math.Transform2D) 
     if (instance.tilemap) |tilemap| self.renderer.setTransform(.{ .tilemap = tilemap }, placement);
 }
 
+/// Whether `instance` has a body physics moves.
+fn isDynamic(self: *const World, instance: Instance) bool {
+    const body = self.physics.get(instance.body orelse return false) orelse return false;
+    return body.kind == .dynamic;
+}
+
 fn removeInstance(self: *World, instance: Instance) void {
     if (instance.body) |body| self.physics.remove(body);
     if (instance.animator) |animator| self.animators.remove(animator);
@@ -270,7 +276,9 @@ pub fn findByUuid(self: *const World, uuid: EntityUuid) ?Id {
 }
 
 /// `id` moved, turned or scaled to `transform`, with everything under it, each keeping its place
-/// relative to its parent; every one's instances follow. Nothing for a removed entity.
+/// relative to its parent; every one's instances follow — except an entity under it with a dynamic
+/// body, which is physics' to move: it stays where it is, its place relative to `id` taken anew, and
+/// what is under it with it. Nothing for a removed entity.
 pub fn place(self: *World, id: Id, transform: math.Transform2D) void {
     const entity = self.entries.get(id) orelse return;
     entity.transform = transform;
@@ -286,6 +294,13 @@ fn placeChildren(self: *World, parent: Id) void {
         const child = entry.value;
         const of = child.parent orelse continue;
         if (!of.eql(parent)) continue;
+        // A dynamic body is moved by physics alone; its entity follows it (`syncBodies`), never its
+        // parent, or a tipping crate under a moving platform would snap back to where the platform
+        // puts it.
+        if (self.isDynamic(child.instance)) {
+            child.local = placed.localize(child.transform);
+            continue;
+        }
         child.transform = placed.compose(child.local);
         self.placeInstance(child.instance, child.transform);
         self.placeChildren(entry.handle);

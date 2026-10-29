@@ -131,7 +131,8 @@ At the root:
   they were, stencil targets refused at creation, and the driver asked for the messages the log
   shows; and the engine's live world on that device (`tests/world/`), since it draws through a
   renderer — its scene's settings taken, its entities spawned into its systems with their ids, a
-  turning body turning what is under it and a bodied grandchild moving once, an entity slid placed
+  turning body turning what is under it and a bodied grandchild moving once, a dynamic body under a
+  moved parent left where physics put it, an entity slid placed
   where its body went at once, a removal taking descendants and their drawables, a world's drawables
   going with it and another's staying, a scene's prefab instances spawned over the real asset
   manager, its physics view drawn through its renderer's lines. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot

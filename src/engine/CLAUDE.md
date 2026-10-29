@@ -1483,7 +1483,7 @@ and never a running system. What runs is `engine.World` (`world/`, below), or an
   - **Bodies: a body is placed at its entity's world placement when it is added.** A dynamic body is
     physics' from then on; only a kinematic or a static body follows a moving parent, moved by the
     app. Following is the live world's, as building it is: `World.place` keeps each child's own transform and places it again on its parent's after whatever moves the
-    parent.
+    parent, and leaves a child with a dynamic body where physics put it.
   - **A prefab's root has no parent**, and `resolve` never takes one: where an instance is placed is
     the instance's own, as its tag is.
 - **App data that differs per entity is app code keyed by tag** — the saw's spin speed in the
@@ -1607,7 +1607,11 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
   never looks inside. The uuid is the authored identity, used to find the generated names.
 - **Every id is reserved before any is filled**, so a parent later in uuid order is an id.
 - **`place` moves an entity and what is under it** (each child's local transform composed on its
-  parent's), and `remove` takes descendants and their drawables, `false` for one already gone. A
+  parent's) — **except a child with a dynamic body**, which is physics' to move: it stays where it is,
+  its local transform taken anew against the moved parent, and what is under it stays with it,
+  following when physics moves it (`syncBodies`). Following its parent instead, a crate tipping on a
+  moving platform would snap back each time the platform moved. `remove` takes descendants and their
+  drawables, `false` for one already gone. A
   tilemap collider's bodies stay where they were made: `place` moves a map's tiles, not its merged
   rectangles.
 - **`render` is the world's group through its camera, onto a canvas**, whose size and content scale

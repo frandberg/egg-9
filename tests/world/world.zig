@@ -114,6 +114,32 @@ test "a turning body turns what is under it about it, and a child with a body of
     try std.testing.expectEqual(@as(f32, 5), fixture.findLight(testUuid(5)).x);
 }
 
+test "a dynamic body under a moved parent stays where physics put it, and what is under it with it" {
+    var scene: Scene = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(1), .{ .tag = try .fromText("platform"), .transform = at(0, 0), .body = .{ .collider = unit_box, .kind = .kinematic } });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("crate"), .parent = testUuid(1), .transform = at(0, 2), .body = .{ .collider = unit_box, .kind = .dynamic } });
+    try scene.put(testUuid(3), .{ .tag = try .fromText("crate_glow"), .parent = testUuid(2), .transform = at(0, 1), .light = .{} });
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const crate = world.get(world.findByUuid(testUuid(2)).?).?;
+
+    // The platform moved five right: the crate, physics', stays at x = 0 — its body and its light —
+    // and is now five left of its parent.
+    world.place(world.findByUuid(testUuid(1)).?, at(5, 0));
+    try std.testing.expectEqual(@as(f32, 0), world.physics.get(crate.instance.body.?).?.position.x);
+    try std.testing.expectEqual(@as(f32, 0), crate.transform.position.x);
+    try std.testing.expectEqual(@as(f32, -5), crate.local.position.x);
+    try std.testing.expectEqual(@as(f32, 0), fixture.findLight(testUuid(3)).x);
+    // Physics moves it — it falls — and its light follows it, a unit above.
+    try world.update(1.0 / 60.0);
+    const fallen = world.physics.get(crate.instance.body.?).?.position;
+    try std.testing.expect(fallen.y < 2);
+    try std.testing.expectApproxEqAbs(fallen.y + 1, fixture.findLight(testUuid(3)).y, 1e-5);
+}
+
 test "an entity removed takes what is under it and its drawables, and a second removal is nothing" {
     var scene = try initTurningScene();
     defer scene.deinit();
