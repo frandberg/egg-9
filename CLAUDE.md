@@ -53,7 +53,8 @@ At the root:
     anywhere the state reaches;
   - **`engine`**: the sprite pass's draw order, quad packing and view culling — in clip space,
     through a perspective matrix too — the camera and its controllers, a camera's answers through its
-    union, collision, dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
+    union, collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
+    one point — dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
     loaded and every rule of what a scene may hold — its settings written only when set, read back to

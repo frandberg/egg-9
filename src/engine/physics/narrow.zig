@@ -1,7 +1,8 @@
-//! Narrow phase: whether two placed shapes overlap, and if so along which direction and how far.
+//! Narrow phase: whether two placed shapes overlap, and if so along which direction, how far, and where.
 
 const std = @import("std");
 const math = @import("math");
+const utils = @import("utils");
 const shapes = @import("shapes.zig");
 
 const Vec2f = math.Vec2f;
@@ -9,15 +10,27 @@ const Placed = shapes.Placed;
 const sub = math.Vector.sub;
 const dot = math.Vector.dot;
 const scale = math.Vector.mulScalar;
+const add = math.Vector.add;
 
 /// How two shapes overlap.
 ///
 /// `normal` is a unit vector pointing **from the first shape toward the second**, and `depth` is how
 /// far the second must move along it (or the first against it) to separate them: push apart by
-/// `depth` along `normal`.
+/// `depth` along `normal`. `points` are where they meet — one for a circle, up to two for two boxes,
+/// a face against a face — each with its own depth: what turns them, where a push lands off a body's
+/// centre.
 pub const Manifold = struct {
     normal: Vec2f,
     depth: f32,
+    /// At least one.
+    points: utils.BoundedArray(Point, 2) = .{},
+
+    /// Where two shapes meet: midway between their surfaces along the normal, in the world, and how far
+    /// they overlap there — negative for a gap, as the manifold's `depth` is.
+    pub const Point = struct {
+        position: Vec2f,
+        depth: f32,
+    };
 };
 
 /// Overlap of `a` and `b`, or `null` if they are apart. **Shapes that only touch do not overlap**: a
@@ -80,9 +93,20 @@ fn isInternal(box_shape: Placed, faces: Faces, normal: Vec2f) bool {
     return faces & (@as(Faces, 1) << face) != 0;
 }
 
+/// The same contact seen from the other shape: the normal reversed, the points where they were.
 fn flip(manifold: ?Manifold) ?Manifold {
-    const m = manifold orelse return null;
-    return .{ .normal = scale(m.normal, -1), .depth = m.depth };
+    var m = manifold orelse return null;
+    m.normal = scale(m.normal, -1);
+    return m;
+}
+
+/// A manifold of one point, for a circle of `radius` at `center` meeting another shape along `normal`
+/// (from the circle) by `depth`: its surface is at `center + normal·radius`, the other's `depth` back
+/// along the normal, and the point is midway.
+fn atCircle(center: Vec2f, radius: f32, normal: Vec2f, depth: f32) Manifold {
+    var m: Manifold = .{ .normal = normal, .depth = depth };
+    m.points.append(.{ .position = add(center, scale(normal, radius - depth / 2)), .depth = depth }) catch unreachable;
+    return m;
 }
 
 fn circleCircle(center_a: Vec2f, radius_a: f32, center_b: Vec2f, radius_b: f32, margin: f32) ?Manifold {
@@ -94,7 +118,7 @@ fn circleCircle(center_a: Vec2f, radius_a: f32, center_b: Vec2f, radius_b: f32, 
     // Coincident centres have no direction between them. Any unit vector is a correct answer; a fixed
     // one keeps the result deterministic.
     const normal = if (distance > 0) scale(d, 1 / distance) else Vec2f{ .x = 1, .y = 0 };
-    return .{ .normal = normal, .depth = reach - distance };
+    return atCircle(center_a, radius_a, normal, reach - distance);
 }
 
 /// Circle first, box second; `measureSeparationCulled` flips the result for the other order.
@@ -120,10 +144,10 @@ fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32, interna
         if (y_internal and !x_internal) to_face_y = std.math.inf(f32);
         if (to_face_x <= to_face_y) {
             const outward = if (local.x >= 0) box.axes[0] else scale(box.axes[0], -1);
-            return .{ .normal = scale(outward, -1), .depth = to_face_x + radius };
+            return atCircle(center, radius, scale(outward, -1), to_face_x + radius);
         }
         const outward = if (local.y >= 0) box.axes[1] else scale(box.axes[1], -1);
-        return .{ .normal = scale(outward, -1), .depth = to_face_y + radius };
+        return atCircle(center, radius, scale(outward, -1), to_face_y + radius);
     }
 
     const closest = Vec2f{
@@ -136,22 +160,25 @@ fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32, interna
     const distance = @sqrt(distance_squared);
     // From the circle toward the box: the reverse of the closest point's offset, back in world space.
     const away = box.toWorld(offset_local);
-    return .{ .normal = scale(away, -1 / distance), .depth = radius - distance };
+    return atCircle(center, radius, scale(away, -1 / distance), radius - distance);
 }
 
 /// Separating axis test over the four face normals. Two convex polygons are apart exactly when one of
 /// their face normals separates them, so for two rectangles four axes are the whole test — not an
-/// approximation. The axis of least overlap is the contact normal.
+/// approximation. The axis of least overlap is the contact normal, and its face the reference face the
+/// other box's points are found against (`clipPoints`).
 fn boxBox(a_shape: Placed, b_shape: Placed, margin: f32, internal_a: Faces, internal_b: Faces) ?Manifold {
     const a = a_shape.box;
     const b = b_shape.box;
     const between = sub(b.center, a.center);
     const axes = [4]Vec2f{ a.axes[0], a.axes[1], b.axes[0], b.axes[1] };
 
-    var best: ?Manifold = null;
+    // The chosen normal, with whether its axis is `a`'s (the first two) — whose box has the face.
+    const Choice = struct { manifold: Manifold, of_a: bool };
+    var best: ?Choice = null;
     // The same choice among faces neither box has marked internal; used whenever there is one.
-    var best_external: ?Manifold = null;
-    for (axes) |axis| {
+    var best_external: ?Choice = null;
+    for (axes, 0..) |axis, index| {
         const reach_a = a.reachAlong(axis);
         const reach_b = b.reachAlong(axis);
         const along = dot(between, axis);
@@ -162,13 +189,86 @@ fn boxBox(a_shape: Placed, b_shape: Placed, margin: f32, internal_a: Faces, inte
         if (overlap <= -margin) return null;
         // Strictly smaller, so a tie keeps the earlier axis and the result does not depend on float
         // noise between equal overlaps.
-        const candidate = Manifold{ .normal = if (along >= 0) axis else scale(axis, -1), .depth = overlap };
-        if (best == null or overlap < best.?.depth) best = candidate;
+        const candidate: Choice = .{ .manifold = .{ .normal = if (along >= 0) axis else scale(axis, -1), .depth = overlap }, .of_a = index < 2 };
+        if (best == null or overlap < best.?.manifold.depth) best = candidate;
         // The contact face on `a` faces along the normal; on `b`, against it.
-        const internal = isInternal(a_shape, internal_a, candidate.normal) or isInternal(b_shape, internal_b, scale(candidate.normal, -1));
-        if (!internal and (best_external == null or overlap < best_external.?.depth)) best_external = candidate;
+        const normal = candidate.manifold.normal;
+        const internal = isInternal(a_shape, internal_a, normal) or isInternal(b_shape, internal_b, scale(normal, -1));
+        if (!internal and (best_external == null or overlap < best_external.?.manifold.depth)) best_external = candidate;
     }
-    return best_external orelse best;
+    const chosen = best_external orelse best.?;
+    var m = chosen.manifold;
+    // The reference face is the chosen axis's box's, facing the other; the other box's face is clipped
+    // against it.
+    m.points = if (chosen.of_a)
+        clipPoints(a, b, m.normal, m.depth, margin)
+    else
+        clipPoints(b, a, scale(m.normal, -1), m.depth, margin);
+    return m;
+}
+
+/// `v`'s component along axis `index`: its x for 0, its y for 1.
+fn component(v: Vec2f, index: usize) f32 {
+    return if (index == 0) v.x else v.y;
+}
+
+/// Where `incident` meets `reference`'s face whose outward normal is `normal`: the face of `incident`
+/// most against that normal, cut to the reference face's width, each end kept while it is within
+/// `margin` of the face — at least the deepest, so a contact always has a point. Each point is midway
+/// between the incident end and the reference face; its depth is how far that end is past the face.
+fn clipPoints(reference: shapes.Placed.Box, incident: shapes.Placed.Box, normal: Vec2f, depth: f32, margin: f32) utils.BoundedArray(Manifold.Point, 2) {
+    // The reference face: its centre, its direction along it, and its half-width.
+    const ref_axis: usize = if (@abs(dot(normal, reference.axes[0])) >= @abs(dot(normal, reference.axes[1]))) 0 else 1;
+    const face_center = add(reference.center, scale(normal, component(reference.half_extents, ref_axis)));
+    const tangent = reference.axes[1 - ref_axis];
+    const half_width = component(reference.half_extents, 1 - ref_axis);
+
+    // The incident face: the one whose outward normal is most against `normal`.
+    var inc_axis: usize = 0;
+    var inc_sign: f32 = 1;
+    var most_against: f32 = std.math.inf(f32);
+    for (incident.axes, 0..) |axis, index| {
+        for ([_]f32{ 1, -1 }) |sign| {
+            const facing = dot(scale(axis, sign), normal);
+            if (facing < most_against) {
+                most_against = facing;
+                inc_axis = index;
+                inc_sign = sign;
+            }
+        }
+    }
+    const inc_center = add(incident.center, scale(incident.axes[inc_axis], inc_sign * component(incident.half_extents, inc_axis)));
+    const inc_along = scale(incident.axes[1 - inc_axis], component(incident.half_extents, 1 - inc_axis));
+    var ends = [2]Vec2f{ sub(inc_center, inc_along), add(inc_center, inc_along) };
+
+    // Cut the incident face to the reference face's two sides, where it reaches past them.
+    for ([_]f32{ 1, -1 }) |side| {
+        const limit = half_width;
+        const reach = [2]f32{ side * dot(sub(ends[0], face_center), tangent), side * dot(sub(ends[1], face_center), tangent) };
+        if (reach[0] > limit and reach[1] > limit) continue;
+        if (reach[0] > limit) ends[0] = add(ends[0], scale(sub(ends[1], ends[0]), (reach[0] - limit) / (reach[0] - reach[1])));
+        if (reach[1] > limit) ends[1] = add(ends[1], scale(sub(ends[0], ends[1]), (reach[1] - limit) / (reach[1] - reach[0])));
+    }
+
+    var points: utils.BoundedArray(Manifold.Point, 2) = .{};
+    var deepest: Manifold.Point = undefined;
+    var deepest_depth = -std.math.inf(f32);
+    for (ends) |end| {
+        const end_depth = -dot(sub(end, face_center), normal);
+        const point: Manifold.Point = .{ .position = add(end, scale(normal, end_depth / 2)), .depth = end_depth };
+        if (end_depth > deepest_depth) {
+            deepest_depth = end_depth;
+            deepest = point;
+        }
+        if (end_depth > -margin) points.append(point) catch unreachable;
+    }
+    // A pair the axes call touching has at least its deepest end; a margin of 0 with an end exactly on
+    // the face would otherwise leave it with none.
+    if (points.len == 0) {
+        deepest.depth = depth;
+        points.append(deepest) catch unreachable;
+    }
+    return points;
 }
 
 const fixtures = @import("fixtures.zig");
@@ -282,4 +382,65 @@ test "a contact never comes through an internal face" {
     const inside = testCircle(0.45, 0.2, 0.1);
     try expectManifold(.{ .x = -1, .y = 0 }, 0.15, measureSeparation(inside, testBox(0, 0, 1, 1, 0), 0));
     try expectManifold(.{ .x = 0, .y = -1 }, 0.4, measureSeparationCulled(inside, testBox(0, 0, 1, 1, 0), 0, 0, 0b0001));
+}
+
+/// That `actual` meets at exactly `expected`, in order, each point at its position and depth.
+fn expectPoints(expected: []const Manifold.Point, actual: ?Manifold) !void {
+    const m = actual orelse return error.TestExpectedContact;
+    const points = m.points.constSlice();
+    try std.testing.expectEqual(expected.len, points.len);
+    for (expected, points) |want, got| {
+        try std.testing.expectApproxEqAbs(want.position.x, got.position.x, 1e-5);
+        try std.testing.expectApproxEqAbs(want.position.y, got.position.y, 1e-5);
+        try std.testing.expectApproxEqAbs(want.depth, got.depth, 1e-5);
+    }
+}
+
+test "a box resting flat on a box meets it at both ends of its bottom face" {
+    // A 1x1 box over x in [0, 1], its bottom at y = 0.9: 0.1 into the top of a 2x2 box (top at y = 1).
+    // Its bottom face's ends, each 0.1 deep, are the points, midway between the faces at y = 0.95.
+    const resting = testBox(0.5, 1.4, 1, 1, 0);
+    try expectPoints(&.{
+        .{ .position = .{ .x = 0, .y = 0.95 }, .depth = 0.1 },
+        .{ .position = .{ .x = 1, .y = 0.95 }, .depth = 0.1 },
+    }, collide(testBox(0, 0, 2, 2, 0), resting));
+}
+
+test "a face wider than the face it meets is cut to that face's width" {
+    // A 1x1 box over x in [-0.5, 0.5] sitting 0.1 into a 4x2 floor: the floor's top face runs from
+    // x = -2 to 2, and only the part under the small box is in contact.
+    try expectPoints(&.{
+        .{ .position = .{ .x = -0.5, .y = 0.95 }, .depth = 0.1 },
+        .{ .position = .{ .x = 0.5, .y = 0.95 }, .depth = 0.1 },
+    }, collide(testBox(0, 1.4, 1, 1, 0), testBox(0, 0, 4, 2, 0)));
+}
+
+test "a box standing on its corner meets the face at that corner alone" {
+    // A 2x2 box turned 45°, its lowest corner 0.1 into the top of a 2x2 box: one point, at the corner's
+    // x, midway between the corner (y = 0.9) and the face (y = 1). Its other end is far above the face.
+    const diamond = testBox(0, 1 + std.math.sqrt2 - 0.1, 2, 2, std.math.pi / 4.0);
+    try expectPoints(&.{.{ .position = .{ .x = 0, .y = 0.95 }, .depth = 0.1 }}, collide(testBox(0, 0, 2, 2, 0), diamond));
+}
+
+test "a circle meets a shape at one point, midway between their surfaces, from either side" {
+    // A radius-0.5 circle 0.1 into the top of a 2x2 box: its lowest point is at y = 0.9, the face at 1.
+    const point: Manifold.Point = .{ .position = .{ .x = 0, .y = 0.95 }, .depth = 0.1 };
+    try expectPoints(&.{point}, collide(testCircle(0, 1.4, 0.5), testBox(0, 0, 2, 2, 0)));
+    try expectPoints(&.{point}, collide(testBox(0, 0, 2, 2, 0), testCircle(0, 1.4, 0.5)));
+    // Off the corner (1, 1): midway between the corner, 0.6·sqrt(2) from the centre along the normal,
+    // and the circle's surface, 0.9 from it.
+    const d = std.math.sqrt1_2;
+    const along: f32 = (0.9 + 0.6 * std.math.sqrt2) / 2.0;
+    try expectPoints(&.{.{ .position = .{ .x = 1.6 - d * along, .y = 1.6 - d * along }, .depth = 0.9 - 0.6 * std.math.sqrt2 }}, collide(testCircle(1.6, 1.6, 0.9), testBox(0, 0, 2, 2, 0)));
+    // Two circles: 3-4-5, 1 deep; midway between a's surface (2 along) and b's (1 along).
+    try expectPoints(&.{.{ .position = .{ .x = 0.6 * 1.5, .y = 0.8 * 1.5 }, .depth = 1 }}, collide(testCircle(0, 0, 2), testCircle(3, 4, 4)));
+}
+
+test "boxes apart by less than the margin meet at points with the gap as a negative depth" {
+    // Faces 0.3 apart, the right box 0.2 higher: its left face spans y in [-0.8, 1.2], cut to the left
+    // box's right face, y in [-1, 1], at x midway, 1.15.
+    try expectPoints(&.{
+        .{ .position = .{ .x = 1.15, .y = -0.8 }, .depth = -0.3 },
+        .{ .position = .{ .x = 1.15, .y = 1 }, .depth = -0.3 },
+    }, measureSeparation(testBox(0, 0, 2, 2, 0), testBox(2.3, 0.2, 2, 2, 0), 0.5));
 }

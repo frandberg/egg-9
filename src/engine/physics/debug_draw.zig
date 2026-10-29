@@ -40,9 +40,11 @@ pub fn draw(comptime User: type, simulation: *const Simulation(User), contacts: 
         for ([_]BodyHandle{ contact.a, contact.b }) |handle| {
             if (simulation.get(handle)) |body| try outline(body.placed(), buffer[0..sides], drawer, style.touching);
         }
-        const b = simulation.get(contact.b) orelse continue;
-        const tip = Vec2f{ .x = b.position.x + contact.normal.x * style.normal_length, .y = b.position.y + contact.normal.y * style.normal_length };
-        try drawer.drawArrow(b.position, tip, style.normal);
+        // At each point where they meet, along the normal from `a` toward `b`.
+        for (contact.points.constSlice()) |point| {
+            const tip = Vec2f{ .x = point.position.x + contact.normal.x * style.normal_length, .y = point.position.y + contact.normal.y * style.normal_length };
+            try drawer.drawArrow(point.position, tip, style.normal);
+        }
     }
 }
 
@@ -75,7 +77,7 @@ const Recorder = struct {
     }
 };
 
-test "every collider is outlined, a touching pair again, and its normal drawn from b" {
+test "every collider is outlined, a touching pair again, and its normal drawn at each point they meet" {
     const TestSimulation = Simulation(u32);
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
@@ -99,10 +101,13 @@ test "every collider is outlined, a touching pair again, and its normal drawn fr
         try std.testing.expectEqual(@as(usize, 4), drawn.corners);
         try std.testing.expect(drawn.closed);
     }
-    // From `b`, the second box, along the normal from `a` toward `b`: +x.
-    try std.testing.expectEqual(@as(usize, 1), recorder.arrows.items.len);
-    const arrow = recorder.arrows.items[0];
-    try std.testing.expectEqual(Vec2f{ .x = 1.5, .y = 0 }, arrow.from);
-    try std.testing.expectApproxEqAbs(1.5 + style.normal_length, arrow.to.x, 1e-6);
-    try std.testing.expectApproxEqAbs(@as(f32, 0), arrow.to.y, 1e-6);
+    // The boxes meet face to face, 0.5 deep, so at the two ends of the overlap: midway between the
+    // faces at x = 0.5 and 1, at y = -1 and 1. Each arrow points along the normal from `a` to `b`: +x.
+    try std.testing.expectEqual(@as(usize, 2), recorder.arrows.items.len);
+    for (recorder.arrows.items, [_]f32{ -1, 1 }) |arrow, y| {
+        try std.testing.expectApproxEqAbs(@as(f32, 0.75), arrow.from.x, 1e-6);
+        try std.testing.expectApproxEqAbs(y, arrow.from.y, 1e-6);
+        try std.testing.expectApproxEqAbs(0.75 + style.normal_length, arrow.to.x, 1e-6);
+        try std.testing.expectApproxEqAbs(y, arrow.to.y, 1e-6);
+    }
 }

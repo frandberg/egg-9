@@ -896,11 +896,18 @@ carries and never looks inside.
   `drawPolyline` and `drawArrow` — which the world fills from its renderer's `Lines` (`World.drawDebug`):
   physics names no renderer and the renderer no physics (root `CLAUDE.md`, How subsystems meet);
   Box2D's `b2DebugDraw` is the same shape. Not `anytype`: a type says what a drawer is. The outlines
-  are `Placed.outline`, so a debug view and an editor trace what the narrow phase tests. It is tested
+  are `Placed.outline`, so a debug view and an editor trace what the narrow phase tests, and each
+  normal is drawn at the points its contact meets at. It is tested
   headless with a recording drawer, and through a world on a device.
 - **Detection first, then dynamics on exactly those contacts.** `findContacts` reports every
-  overlapping pair with a unit normal (from `a` toward `b`) and a depth, and the solver consumes the
-  same normal and depth. What a contact *means* beyond a push — a trigger, damage, a pickup — is the
+  overlapping pair with a unit normal (from `a` toward `b`), a depth and the points where they meet,
+  and the solver consumes the same normal and depth.
+  - **Points come from the narrow phase** (`narrow.Manifold.points`), each midway between the two
+    surfaces with its own depth: one for a circle; for two boxes, the other box's face most against
+    the reference face — the face of the axis the separating test chose — cut to the reference face's
+    width, each end kept while it is within the margin, so a box flat on a box meets it at two
+    points and one on its corner at one (Box2D's clipping). They cost `findContacts` about an eighth
+    at 16k bodies. The casts and `moveAndSlide` read the normal and depth alone. What a contact *means* beyond a push — a trigger, damage, a pickup — is the
   app's call.
 - **`step(dt)` is one call by default and two public phases when the caller needs a say:**
   `predictContacts`, then `solve`, with the caller clearing `Contact.enabled` between them. That is
@@ -1050,7 +1057,7 @@ carries and never looks inside.
 - **The broad phase is sort-and-sweep on x, not a spatial hash.** No tuning knob: a hash needs a cell
   size that is wrong for any simulation mixing large and small bodies. It degrades when many bodies share
   an x-range: in a column four units wide, `findContacts` at 16k bodies takes about 25 ms static and
-  14 ms moving, against 1.6 and 1.9 spread out — and under 12 µs at 256 (`bench-physics`, M4). A
+  14 ms moving, against 1.8 and 2.1 spread out — and under 12 µs at 256 (`bench-physics`, M4). A
   dynamic tree of fattened bounds (Box2D's) is the answer then, for queries too (casts, below); not a
   quadtree, which keeps a large body high in the tree, tested against everything beneath it. Tested
   against brute force on random boxes.
@@ -1060,7 +1067,7 @@ carries and never looks inside.
   repairs the order, falling back to a full sort after `16 × n` moves so a teleporting simulation costs a
   sort, not a quadratic. Pairs are put in `(a, b)` order by a counting sort on `a` and an insertion
   pass over the tiny per-`a` buckets, not a comparison sort. `findContacts` at 16k bodies takes about
-  1.4 ms on a static simulation and 1.7 ms on a moving one (`zig build bench-physics --release=fast`, M4);
+  1.8 ms on a static simulation and 2.1 ms on a moving one, contact points included (`zig build bench-physics --release=fast`, M4);
   the sweep is most of what remains.
   - **The carried order is a hint, so it cannot be wrong.** It is a permutation of `0..n-1` and every
     key is re-read, so after moves — or a remove and add that reshuffled slots — the sort still yields

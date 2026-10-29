@@ -149,6 +149,10 @@ pub fn Simulation(comptime User: type) type {
             /// positive — touching is not a contact. From `predictContacts` it may be zero or negative:
             /// the gap of a speculative contact.
             depth: f32,
+            /// Where they meet, in the world, each with its own depth: one for a circle, up to two for
+            /// two boxes face to face (`Manifold`). Where a spark goes, and where a push lands off a
+            /// body's centre.
+            points: @FieldType(narrow.Manifold, "points"),
             /// Cleared by the caller between `predictContacts` and `solve` to have this contact
             /// ignored. `solve` clears it too, on a one-way contact it lets through, so the caller can
             /// see which.
@@ -400,6 +404,7 @@ pub fn Simulation(comptime User: type) type {
                     .users = .{ a.user, b.user },
                     .normal = manifold.normal,
                     .depth = manifold.depth,
+                    .points = manifold.points,
                 });
             }
             return self.contacts.items;
