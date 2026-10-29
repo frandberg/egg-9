@@ -82,6 +82,9 @@ writing: std.AutoHashMapUnmanaged(EntityUuid, Writing) = .empty,
 /// again only once either changes or the assets are reloaded, so a name its atlas lacks is logged
 /// once rather than every frame. Pruned as tiles are.
 refused: std.AutoHashMapUnmanaged(EntityUuid, Refused) = .empty,
+/// Each backdrop texture that could not be loaded, with why: asked again only once the assets are
+/// reloaded, so a texture that cannot be decoded is read and logged once rather than every frame.
+refused_backdrops: std.AutoHashMapUnmanaged(engine.asset.TextureHandle, anyerror) = .empty,
 /// Each animator a sprite is drawn by that is not being edited, read once from its file — `null` for one
 /// that could not be, logged once — until the assets are reloaded.
 animators: std.AutoHashMapUnmanaged(engine.asset.AnimatorHandle, ?Animator) = .empty,
@@ -212,14 +215,16 @@ pub fn deinit(self: *SceneDrawing) void {
     self.tile_bodies.deinit(self.allocator);
     self.writing.deinit(self.allocator);
     self.refused.deinit(self.allocator);
+    self.refused_backdrops.deinit(self.allocator);
     self.animators.deinit(self.allocator);
 }
 
-/// Drop everything built from assets — maps' and texts' quads, maps' bodies, the sprites refused — so
-/// the next `draw` builds them again: the assets were reloaded, a quad names a page that is gone, and a
-/// sprite refused may be there now.
+/// Drop everything built from assets — maps' and texts' quads, maps' bodies, the sprites and backdrops
+/// refused — so the next `draw` builds them again: the assets were reloaded, a quad names a page that
+/// is gone, and what was refused may be there now.
 pub fn forgetBuilt(self: *SceneDrawing) void {
     self.refused.clearRetainingCapacity();
+    self.refused_backdrops.clearRetainingCapacity();
     self.animators.clearRetainingCapacity();
     var cached = self.tiles.valueIterator();
     while (cached.next()) |tiles| self.allocator.free(tiles.quads);
@@ -482,6 +487,21 @@ fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet)
 
 /// Why an entity's tilemap or text drew nothing, if it did not. A sprite is resolved each frame
 /// (`resolveSprite`), so its failure is that call's.
+/// The layer `backdrop` draws, its texture loaded through `assets` — or the error its texture was
+/// refused with, kept until the assets reload (`forgetBuilt`) rather than loaded again each frame.
+pub fn resolveBackdrop(self: *SceneDrawing, assets: *AssetSet, backdrop: engine.renderer2d.background.Backdrop) anyerror!Renderer2D.BackgroundLayer {
+    if (self.refused_backdrops.get(backdrop.texture)) |failure| return failure;
+    return engine.renderer2d.background.resolve(assets, backdrop.texture, backdrop.placement) catch |failure| {
+        try self.refused_backdrops.put(self.allocator, backdrop.texture, failure);
+        return failure;
+    };
+}
+
+/// Why a backdrop of `texture` is not drawn, or `null` if it is or has not been tried.
+pub fn findBackdropFailure(self: *const SceneDrawing, texture: engine.asset.TextureHandle) ?anyerror {
+    return self.refused_backdrops.get(texture);
+}
+
 pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?anyerror {
     return switch (kind) {
         .tilemap => (self.tiles.get(uuid) orelse return null).failure,
@@ -847,6 +867,42 @@ test "a sprite that cannot be resolved is asked again only once it changes or th
     drawing.forgetBuilt();
     try std.testing.expectError(error.AssetNotFound, drawing.resolveSprite(of, &owned, testUuid(1)));
     try std.testing.expectEqual(@as(u32, 3), missing.loads);
+}
+
+test "a backdrop whose texture cannot be loaded is asked again only once the assets are reloaded" {
+    // A texture that never loads, its loads counted: a backdrop is resolved every frame, and a texture
+    // that cannot be decoded would otherwise be read from disk and decoded again each time.
+    const Undecodable = struct {
+        loads: u32 = 0,
+        fn loadTexture(ctx: *anyopaque, _: engine.asset.TextureHandle) anyerror!void {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            self.loads += 1;
+            return error.Unsupported;
+        }
+    };
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
+        pub const loadTexture = Undecodable.loadTexture;
+    });
+    var undecodable: Undecodable = .{};
+    var owned = AssetSet.init(std.testing.allocator, .{ .ctx = &undecodable, .vtab = &vtab });
+    defer owned.deinit();
+    var edits: TileEdits = .init(std.testing.allocator, undefined);
+    defer edits.deinit();
+    var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
+    defer animator_edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    defer drawing.deinit();
+    const backdrop: engine.renderer2d.background.Backdrop = .{ .texture = .fromInt(0x00000000_0000_4000_8000_0000000000a4) };
+
+    try std.testing.expectEqual(@as(?anyerror, null), drawing.findBackdropFailure(backdrop.texture));
+    for (0..3) |_| try std.testing.expectError(error.Unsupported, drawing.resolveBackdrop(&owned, backdrop));
+    try std.testing.expectEqual(@as(u32, 1), undecodable.loads);
+    try std.testing.expectEqual(@as(?anyerror, error.Unsupported), drawing.findBackdropFailure(backdrop.texture));
+    // A reload may have brought a texture that decodes.
+    drawing.forgetBuilt();
+    try std.testing.expectEqual(@as(?anyerror, null), drawing.findBackdropFailure(backdrop.texture));
+    try std.testing.expectError(error.Unsupported, drawing.resolveBackdrop(&owned, backdrop));
+    try std.testing.expectEqual(@as(u32, 2), undecodable.loads);
 }
 
 test "a tilemap's cache goes when its entity or component does, and only then" {

@@ -770,8 +770,9 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   being edited moves as it will in play — its animator's first state, since nothing sets its
   parameters while editing. No live state is kept: the time is all a frame needs.
 - **The edit view shows the scene's settings as the game does**: its clear colour and backdrops behind
-  it (`background.resolve`, as `engine.World` resolves them; a texture not built yet draws
-  nothing until it is), and **each camera entity's view as a frame** — what it shows at its depth at the viewport's size, which is
+  it (`background.resolve`, as `engine.World` resolves them; a texture not built yet, or one that
+  cannot be read, draws nothing, the Scene panel saying why under its backdrop — tried once and kept
+  until the assets reload, `SceneDrawing.resolveBackdrop`, as a refused sprite is), and **each camera entity's view as a frame** — what it shows at its depth at the viewport's size, which is
   what the game shows when played here — the starting camera's stronger. A camera is picked in the
   Hierarchy; it draws nothing to click.
 - **The edit view is lit as the game lights it**: the scene's environment (its settings, as drawn) set

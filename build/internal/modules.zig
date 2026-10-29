@@ -280,6 +280,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             // the engine into the manager is `asset_set_tests`, under `tests/`.
             .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
         });
+        // A progressive JPEG for the image loader's decode test: a fixture beside the pipeline's,
+        // embedded since the test root's own directory cannot reach `tests/`.
+        runtime_tests.addAnonymousImport("progressive_jpeg_fixture", .{ .root_source_file = b.path("tests/assets/textures/progressive.jpg") });
 
         // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —
         // the runtime module itself is a per-app template no test can import.

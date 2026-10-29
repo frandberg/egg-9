@@ -145,8 +145,8 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
     self.renderer.setEnvironment(self.look, if (self.show_lighting) settings.environment else .{});
     self.renderer.setClearColor(self.look, settings.clear_color);
     for (settings.backdrops.constSlice()) |backdrop| {
-        // A texture not built yet draws nothing until it is, as a sprite whose atlas is not.
-        const layer = engine.renderer2d.background.resolve(owned, backdrop.texture, backdrop.placement) catch continue;
+        // A texture not built yet, or that cannot be read, draws nothing, the Scene panel saying why.
+        const layer = self.drawing.resolveBackdrop(owned, backdrop) catch continue;
         try self.renderer.drawBackground(layer);
     }
     // Every instance made whole from its prefab, as the game will load it (`Document.resolved`): what is

@@ -9,6 +9,7 @@ const imgui = @import("imgui_integration");
 const instances = @import("../document/instances.zig");
 const Document = @import("../document/Document.zig");
 const SceneView = @import("../scene_view/SceneView.zig");
+const SceneDrawing = @import("../scene_view/SceneDrawing.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const Widgets = @import("widgets.zig").Widgets;
 const panels = @import("../ui/panels.zig");
@@ -55,7 +56,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
                 .brush = &view.brush,
                 .tile_edits = &document.tile_edits,
             };
-            self.showSettings(document, &widgets);
+            self.showSettings(document, &widgets, &view.drawing);
             return null;
         }
         ig.textDisabled(icons.inspector ++ "  Nothing selected.");
@@ -353,8 +354,8 @@ fn componentIcon(comptime name: []const u8) [:0]const u8 {
 
 /// The scene's settings (`engine.scene.Settings`): what it has one of, each part under a header of its
 /// own, and its collections. Edited in place, inside the frame's history session, so each edit is one
-/// undo step.
-fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets) void {
+/// undo step. A backdrop the edit view could not draw says why (`drawing`).
+fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets, drawing: *const SceneDrawing) void {
     const settings = &document.scene.settings;
     const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = widgets };
     ig.text(icons.environment ++ "  Scene %s", document.findName().ptr);
@@ -373,7 +374,9 @@ fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets) void {
             defer ig.popID();
             var label: [24]u8 = undefined;
             ig.separatorText((std.fmt.bufPrintSentinel(&label, "Backdrop {d}", .{index + 1}, 0) catch unreachable).ptr);
-            _ = inspector.editFields(engine.renderer2d.background.Backdrop, &settings.backdrops.slice()[index]);
+            const backdrop = &settings.backdrops.slice()[index];
+            _ = inspector.editFields(engine.renderer2d.background.Backdrop, backdrop);
+            if (drawing.findBackdropFailure(backdrop.texture)) |err| ig.textColored(theme.error_text, "cannot draw: %s", @errorName(err).ptr);
             if (ig.smallButton(icons.delete ++ "  Remove")) {
                 _ = settings.backdrops.orderedRemove(index);
                 continue;

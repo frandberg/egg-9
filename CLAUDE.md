@@ -76,7 +76,8 @@ At the root:
     and the texture word's bits against the shaders' header;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept —
-    and mip levels made on the CPU;
+    mip levels made on the CPU, and a progressive JPEG with subsampled colour and a part block decoded to
+    its pixels;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with
@@ -99,7 +100,7 @@ At the root:
     recording their file — bodies fitted to a shape or a sprite — its trimmed content, colliding where
     each draws at any turn, stretch and flip, refitted in the edit's undo step, dropped with what they
     fit and kept in the editor's file beside the scene or prefab, in uuid order — the registry index, text's
-    drawing cache, the commands the Game and File menus run on a project and the level of a build's line.
+    drawing cache, a backdrop refused once until the assets reload, the commands the Game and File menus run on a project and the level of a build's line.
 
   What it leaves out needs a device or a window: the next two steps and the smoke tests. Add
   roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
