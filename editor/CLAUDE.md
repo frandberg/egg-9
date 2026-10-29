@@ -558,15 +558,23 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   takes the one derived from the file) and the kind's metadata, each field by its type, as `asset-reg --
   add` takes them as flags — enums, bools, numbers, strings and optional strings, a compile error for
   any other type, so a new field cannot be left out. Not the inspector's reflection, which refuses the
-  slices metadata holds strings in. Register goes through the one write path; scenes, prefabs,
+  slices metadata holds strings in. **An image registered as a texture is suggested as sRGB**
+  (`MetaDataForm.resetFor`): a picked PNG or JPEG is colour art, which declared linear — the format's
+  default, right for data — draws washed out; linear stays a click away for a normal map or a mask. The
+  form, not the format, makes the suggestion: the command line keeps the default and echoes it
+  (`src/tools/asset_registry/CLAUDE.md`). Register goes through the one write path; scenes, prefabs,
   tilemaps and animators are used at once, and textures, atlases, fonts and shaders after the next build, which the
   form says. Scanned when the panel opens, on request and after a registration, never each frame.
-- **The Assets panel (`panels/AssetBrowser.zig`) lists the game's scenes, atlases, tilemaps, prefabs,
-  fonts and animators** from the registry, and an atlas's sprites as thumbnails, filtered by name, at a size the
-  slider sets. A scene double-clicked opens. The panel loads an atlas the first time it is shown,
-  through the editor's `AssetSet`, so the editor holds one reference per atlas it has shown.
-  - **Its assets are dragged, not clicked into place**: a sprite, a tilemap, a prefab or a font dropped
-    on the viewport becomes an entity under the cursor (snapped to the grid while snapping is on), named
+- **The Assets panel (`panels/AssetBrowser.zig`) lists the game's scenes, atlases, textures, tilemaps,
+  prefabs, fonts and animators** from the registry, and an atlas's sprites as thumbnails, filtered by
+  name, at a size the slider sets, or a texture chosen, as large as the panel allows with its size. A
+  scene double-clicked opens. The panel loads an atlas or a texture the first time it is shown, through
+  the editor's `AssetSet`, so the editor holds one reference per atlas and texture it has shown. A
+  texture that cannot be loaded — not built yet, or not decodable — says why and is tried again only
+  once the assets reload (`AssetBrowser.loadTexture`), as a refused backdrop is.
+  - **Its assets are dragged, not clicked into place**: a sprite, a texture, a tilemap, a prefab or a
+    font dropped on the viewport becomes an entity under the cursor — a texture, a sprite of the whole
+    texture — (snapped to the grid while snapping is on), named
     after what was dropped, at depth 0 — in front, where it is seen — and selected; dropped on a
     Hierarchy row, a new child of it; dropped on a field of its kind in the inspector, it sets that
     field. Either is one undo step, by being an edit. `Document.addAsset` is the one way an entity is
@@ -750,8 +758,9 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   the history's diff sees as no change, so the refit after an undo leaves the redo.
 - **What is fitted to**: the entity's own shape or sprite, or what its prefabs give it, which cannot
   change while its scene is edited (`fitting.findSource`). The sprite is the one its `Sprite` names —
-  an animated sprite is not fitted to the frames it plays — read from an atlas the edit view has already
-  loaded, so nothing is loaded or logged; one not loaded yet is fitted the frame it is.
+  an animated sprite is not fitted to the frames it plays; a texture sprite, to the whole texture
+  (`fitToTexture`) — read from an atlas or a texture the edit view has already loaded, so nothing is
+  loaded or logged; one not loaded yet is fitted the frame it is.
 - **A fit goes with what it fits**: one whose entity has no body of its own or nothing to fit to is
   dropped by the refit — a deleted entity, a removed shape, a reverted override. Delete takes it out at
   once, a duplicate or a paste of a fitted body is fitted as its original, and each is undone with the
@@ -846,9 +855,15 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map, a
   `TilemapCollider`'s, a prefab and a font are picked by name, the collider's friction drawn with its
   range, and the rest of each handed back to reflection (`inspector.editOtherFields`). The engine's
-  `Sprite` is drawn flat — atlas, sprite, preview, tint — rather than as a row called "Ref" that opens.
+  `Sprite` is drawn flat — From (an atlas sprite or a texture), then atlas, sprite and preview, or the
+  texture and its preview, then the tint — rather than as a row called "Source" that opens; a sprite or
+  a texture dropped on its From row or its preview replaces what it is drawn from, and switching starts
+  from the registry's first atlas sprite or texture, so it draws at once. A texture's preview is what
+  the edit view loaded (`AssetSet.texture`), never a load of its own. A texture sprite with an
+  animation says it stands still: an animator plays an atlas's frames.
   A handle the registry lacks shows as its uuid and is never loaded, which would only fail every frame.
-- **Thumbnails are `Gui.drawSprite`** — upright and trimmed (`src/imgui/CLAUDE.md`).
+- **Thumbnails are `Gui.drawSprite`** — upright and trimmed — **and a texture's `Gui.drawTexture`**
+  (`src/imgui/CLAUDE.md`).
 
 ## The Hierarchy (`panels/Hierarchy.zig`)
 

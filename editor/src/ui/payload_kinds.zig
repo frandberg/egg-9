@@ -6,6 +6,9 @@
 
 /// An `engine.renderer2d.sprite.SpriteRef`: an atlas and a sprite in it.
 pub const sprite = "EGG9_SPRITE";
+/// An `asset.TextureHandle`: placed as a sprite of the whole texture, or set on a texture field — a
+/// backdrop's, a sprite's.
+pub const texture = "EGG9_TEXTURE";
 /// An `asset.TilemapHandle`.
 pub const tilemap = "EGG9_TILEMAP";
 /// An `asset.PrefabHandle`.
@@ -28,6 +31,7 @@ const RegistryIndex = @import("../assets/RegistryIndex.zig");
 /// Inside `beginDragDropTarget`. The one reading of them, for every target that makes an entity.
 pub fn acceptAsset() ?Document.Asset {
     if (imgui.payload.accept(engine.renderer2d.sprite.SpriteRef, sprite)) |ref| return .{ .sprite = ref };
+    if (imgui.payload.accept(engine.asset.TextureHandle, texture)) |handle| return .{ .texture = handle };
     if (imgui.payload.accept(engine.asset.TilemapHandle, tilemap)) |map| return .{ .tilemap = map };
     if (imgui.payload.accept(engine.asset.PrefabHandle, prefab)) |handle| return .{ .prefab = handle };
     if (imgui.payload.accept(engine.asset.FontHandle, font)) |handle| return .{ .font = handle };
@@ -39,8 +43,38 @@ pub fn acceptAsset() ?Document.Asset {
 pub fn findLabel(asset: *const Document.Asset, registry_index: *const RegistryIndex) []const u8 {
     return switch (asset.*) {
         .sprite => |*ref| ref.name.text(),
+        .texture => |handle| if (RegistryIndex.find(RegistryIndex.Texture, registry_index.textures, handle)) |found| found.name else "texture",
         .tilemap => |map| if (RegistryIndex.find(RegistryIndex.Tilemap, registry_index.tilemaps, map)) |found| found.name else "tilemap",
         .prefab => |handle| if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, handle)) |found| found.name else "prefab",
         .font => "text",
     };
+}
+
+test "a texture dropped is an entity drawing the whole texture, tagged after its name" {
+    const std = @import("std");
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var empty = engine.scene.Scene.init(std.testing.allocator);
+    defer empty.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try empty.save(&out.writer, null);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "level.json", .data = out.written() });
+    const path = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "level.json" });
+    defer std.testing.allocator.free(path);
+    var registry_index = try RegistryIndex.parse(std.testing.allocator, ".",
+        \\[{"name": "butterfly", "uuid": "00000000-0000-4000-8000-0000000000b1", "source_path": "butterfly.jpg", "metadata": {"texture": {}}}]
+    );
+    defer registry_index.deinit();
+    var status: @import("Status.zig") = .{};
+    var document: Document = undefined;
+    try document.init(std.testing.allocator, std.testing.io, undefined, undefined, &registry_index, "registry.json", &status, path, .scene);
+    defer document.deinit();
+
+    const butterfly: engine.asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
+    const dropped: Document.Asset = .{ .texture = butterfly };
+    try document.addAsset(dropped, findLabel(&dropped, &registry_index), .{ .position = .{ .x = 1, .y = 2, .z = 0 } }, null);
+    const placed = document.selection.primary.?;
+    try std.testing.expectEqualStrings("butterfly", document.scene.get(placed, .tag).?.text());
+    try std.testing.expect(document.scene.get(placed, .sprite).?.source.texture.eql(butterfly));
 }

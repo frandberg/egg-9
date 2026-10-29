@@ -394,13 +394,15 @@ pub fn findLabel(self: *Document, uuid: EntityUuid) ?[]const u8 {
 /// An asset an entity is made from: what is dropped from the Assets panel.
 pub const Asset = union(enum) {
     sprite: engine.renderer2d.sprite.SpriteRef,
+    texture: engine.asset.TextureHandle,
     tilemap: TilemapHandle,
     prefab: engine.asset.PrefabHandle,
     font: engine.asset.FontHandle,
 };
 
 /// A new entity made from `asset`, placed by `transform` — relative to `parent`, when it has one —
-/// tagged after `label` and selected (`add`). A tilemap gets both its components, naming the one map:
+/// tagged after `label` and selected (`add`). A texture is a sprite of the whole texture. A tilemap
+/// gets both its components, naming the one map:
 /// a map is usually drawn and collided, and taking the collider off scenery is one click. A prefab
 /// makes an instance, its place its own and everything else the prefab's until overridden; a font,
 /// words to edit.
@@ -408,6 +410,7 @@ pub fn addAsset(self: *Document, asset: Asset, label: []const u8, transform: mat
     var entity: Entity = .{ .transform = transform, .parent = parent };
     switch (asset) {
         .sprite => |ref| entity.sprite = .{ .source = .{ .atlas_sprite = ref } },
+        .texture => |texture| entity.sprite = .{ .source = .{ .texture = texture } },
         .tilemap => |map| {
             entity.tilemap = .{ .map = map };
             entity.tilemap_collider = .{ .map = map };

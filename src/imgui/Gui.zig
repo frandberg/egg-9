@@ -224,6 +224,26 @@ pub fn drawSprite(self: *Gui, draw_list: *ig.DrawList, atlas: core.Assets.Atlas,
     );
 }
 
+/// The whole of `texture`, fitted into the `size` square at `origin` on `draw_list` and centred — a
+/// thumbnail, as `drawSprite` draws a sprite's. Draws only; the caller lays out the item it belongs to.
+/// Drawn with the app images' sampler (`Desc.image_filter`).
+pub fn drawTexture(self: *Gui, draw_list: *ig.DrawList, texture: core.Assets.Texture, origin: ig.Vec2, size: f32) void {
+    const ref = self.textureRef(texture.handle) catch return;
+    const rect = textureFit(texture.size, size);
+    draw_list.addImage(
+        ref,
+        .{ .x = origin.x + rect.origin.x, .y = origin.y + rect.origin.y },
+        .{ .x = origin.x + rect.origin.x + rect.size.width, .y = origin.y + rect.origin.y + rect.size.height },
+    );
+}
+
+/// Where a texture of `pixels` sits in a `size` square: scaled to fit and centred, as an untrimmed
+/// sprite of its size does (`spriteFit`).
+fn textureFit(pixels: math.Size2Du, size: f32) math.Rectf {
+    const whole: math.Rectf = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 1, .height = 1 } };
+    return spriteFit(.{ .uv = whole, .local = whole, .size = pixels, .rotated = false }, size);
+}
+
 /// Where a sprite's surviving pixels sit in a `size` square that holds its untrimmed bounds, centred
 /// and scaled to fit — so a trimmed sprite is drawn where its content is, not stretched to fill.
 fn spriteFit(sprite: core.Assets.Atlas.Sprite, size: f32) math.Rectf {
@@ -366,6 +386,13 @@ test "the style grows by the display's scale only where the window's coordinates
     try std.testing.expectEqual(@as(f32, 1), styleScale(.{ .x = 1, .y = 1 }, .{ .x = 1, .y = 1 }));
     // A window with no area yet has no ratio; the content scale stands alone.
     try std.testing.expectEqual(@as(f32, 2), styleScale(.{ .x = 2, .y = 2 }, .{ .x = 0, .y = 0 }));
+}
+
+test "a texture fills its square along its longer side and is centred along the other" {
+    // 32 by 16 in a 64 square: 64 wide, 32 tall, 16 down from the top.
+    try std.testing.expectEqual(math.Rectf{ .origin = .{ .x = 0, .y = 16 }, .size = .{ .width = 64, .height = 32 } }, textureFit(.{ .width = 32, .height = 16 }, 64));
+    // Taller than wide: the other way round.
+    try std.testing.expectEqual(math.Rectf{ .origin = .{ .x = 24, .y = 0 }, .size = .{ .width = 16, .height = 64 } }, textureFit(.{ .width = 8, .height = 32 }, 64));
 }
 
 test "a trimmed sprite's content sits where it was in its fitted bounds" {

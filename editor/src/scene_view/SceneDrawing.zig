@@ -936,3 +936,48 @@ test "a tilemap's cache goes when its entity or component does, and only then" {
     try std.testing.expect(!drawing.tiles.contains(testUuid(1)) and drawing.tiles.contains(testUuid(2)));
     try std.testing.expect(!drawing.tile_bodies.contains(testUuid(1)) and !drawing.tile_bodies.contains(testUuid(2)));
 }
+
+test "a texture sprite is drawn as the whole texture at its own size, and an animator leaves it standing" {
+    // An `Assets` holding one texture, 64 by 32 pixels at 16 a unit; asked for an atlas or an animator,
+    // it would not answer, which a sprite drawn standing never asks for.
+    const OneTexture = struct {
+        var texture: engine.Assets.Texture = undefined;
+        fn loadTexture(_: *anyopaque, _: engine.asset.TextureHandle) anyerror!void {}
+        fn waitUntilResident(_: *anyopaque, _: engine.asset.Handle) anyerror!void {}
+        fn get(_: *anyopaque, _: engine.asset.TextureHandle) ?engine.Assets.Texture {
+            return texture;
+        }
+        fn unload(_: *anyopaque, _: engine.asset.Handle) void {}
+    };
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
+        pub const loadTexture = OneTexture.loadTexture;
+        pub const waitUntilResident = OneTexture.waitUntilResident;
+        pub const texture = OneTexture.get;
+        pub const unload = OneTexture.unload;
+    });
+    OneTexture.texture = .{ .handle = .next(), .size = .{ .width = 64, .height = 32 }, .pixels_per_unit = 16, .filter = .nearest };
+    var context: u8 = 0;
+    var owned = AssetSet.init(std.testing.allocator, .{ .ctx = &context, .vtab = &vtab });
+    defer owned.deinit();
+    var authored = Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    const photo: Sprite = .{ .source = .{ .texture = .fromInt(0x00000000_0000_4000_8000_0000000000b1) } };
+    try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0 }, .scale = .{ .x = -1, .y = 1 } }, .sprite = photo });
+    try authored.put(testUuid(2), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .sprite = photo, .animation = .{ .animator = .fromInt(0x00000000_0000_4000_8000_0000000000c1) } });
+    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    defer placed.deinit();
+    var edits: TileEdits = .init(std.testing.allocator, undefined);
+    defer edits.deinit();
+    var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
+    defer animator_edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    defer drawing.deinit();
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
+
+    const quad = try drawing.resolveSprite(of, &owned, testUuid(1));
+    try std.testing.expectEqual(@as(f32, -4), quad.transform.scale.x);
+    try std.testing.expectEqual(@as(f32, 2), quad.transform.scale.y);
+    try std.testing.expectEqual(OneTexture.texture.handle, quad.texture.?);
+    const animated = try drawing.resolveSprite(of, &owned, testUuid(2));
+    try std.testing.expectEqual(@as(f32, 4), animated.transform.scale.x);
+}

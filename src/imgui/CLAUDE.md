@@ -198,6 +198,8 @@ any app may import it.
     non-optional pointer may be folded to non-zero, so `hasUserCallback` reads the field's raw word.
 - **`Gui.drawSprite` draws an atlas sprite as a thumbnail**, upright however the page stores it:
   the rotation rule is the atlas's own (`Atlas.Sprite.pageCorners`), not restated here.
+  **`Gui.drawTexture` draws a whole texture as one**, fitted and centred by the same rule
+  (`textureFit` is `spriteFit` of an untrimmed sprite the texture's size).
 - **An offscreen target is an image too: `Gui.imageRef(target)`** — how an app shows its scene in a
   dockable window. Its id is the target's *handle* with the top bit set (`Renderer.offscreenTextureId`),
   not a table index, because a sampled target has one table element per frame slot and which one this
@@ -217,7 +219,7 @@ any app may import it.
   thumbnail and a pixel-art viewport stay crisp — while ImGui's own textures (the font atlas, the ones
   it asked the renderer to make) keep the linear sampler their anti-aliasing assumes.
 - **Tests.** `zig build test` covers the device-free parts — key and cursor mapping, clip-rect
-  conversion, texture ids, inspector type recognition, a sprite's thumbnail fit, the style's scale per platform, the theme surviving
+  conversion, texture ids, inspector type recognition, a sprite's and a texture's thumbnail fit, the style's scale per platform, the theme surviving
   a rescale, the viewport's mappings, event rewrite and resize settling, payload decoding, the gizmo's
   matrices and write-back — and the inspector's walk through a headless ImGui frame.
   `zig build test-golden` (`tests/rendering/imgui.zig`) renders a fixed frame — fills, an alpha

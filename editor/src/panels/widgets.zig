@@ -74,8 +74,7 @@ pub const Widgets = struct {
         switch (T) {
             engine.asset.PrefabHandle => return pickAsset(RegistryIndex.Prefab, label orelse "Prefab", self.registry_index.prefabs, payload_kinds.prefab, value),
             engine.asset.FontHandle => return pickAsset(RegistryIndex.Font, label orelse "Font", self.registry_index.fonts, payload_kinds.font, value),
-            // Nothing drags a texture: the Assets panel lists none to place.
-            engine.asset.TextureHandle => return pickAsset(RegistryIndex.Texture, label orelse "Texture", self.registry_index.textures, null, value),
+            engine.asset.TextureHandle => return pickAsset(RegistryIndex.Texture, label orelse "Texture", self.registry_index.textures, payload_kinds.texture, value),
             engine.asset.AnimatorHandle => return pickAsset(RegistryIndex.Animator, label orelse "Animator", self.registry_index.animators, payload_kinds.animator, value),
             // The integration's panel, which opens its own group, with the fit above it.
             engine.physics.BodyDesc => return self.editBody(label, value),
@@ -105,7 +104,7 @@ pub const Widgets = struct {
             inspector.row("Fit to");
             inline for (.{
                 .{ Authoring.Fit.shape, "Shape", held.has_shape, "Give the entity a shape to fit its body to it", "The collider follows the shape: change the shape to change the body" },
-                .{ Authoring.Fit.sprite, "Sprite", held.has_sprite, "Give the entity a sprite to fit its body to it", "The collider follows the sprite's trimmed content: change the sprite to change the body" },
+                .{ Authoring.Fit.sprite, "Sprite", held.has_sprite, "Give the entity a sprite to fit its body to it", "The collider follows the sprite's trimmed content, or its whole texture: change the sprite to change the body" },
             }, 0..) |choice, index| {
                 if (index > 0) ig.sameLine();
                 var ticked = if (held.fit) |fit| fit == choice[0] else false;
@@ -122,14 +121,57 @@ pub const Widgets = struct {
         return inspector.editBody(label, value, .{ .collider_read_only = fitted });
     }
 
-    /// The engine's sprite component flat — the picker's rows, then the tint — rather than the
-    /// picker folded under a row called "Ref".
+    /// The engine's sprite component flat — what it is drawn from, that source's rows, then the tint —
+    /// rather than the picker folded under a row called "Source". A sprite or a texture dragged from
+    /// the Assets panel onto its From row or its preview replaces what it is drawn from.
     fn editSprite(self: *Self, value: *engine.renderer2d.sprite.Sprite) bool {
-        const changed = switch (value.source) {
-            .atlas_sprite => |*ref| self.editSpriteRef(ref),
-            .texture => |*texture| pickAsset(RegistryIndex.Texture, "Texture", self.registry_index.textures, null, texture),
-        };
+        var changed = self.pickSource(value);
+        switch (value.source) {
+            .atlas_sprite => |*ref| changed = self.editSpriteRef(ref) or changed,
+            .texture => |*texture| {
+                changed = pickAsset(RegistryIndex.Texture, "Texture", self.registry_index.textures, payload_kinds.texture, texture) or changed;
+                // As drawn: the edit view loads what it draws, and a texture it could not load says
+                // why under the inspector.
+                if (self.owned.texture(texture.*)) |loaded| {
+                    inspector.row("Preview");
+                    const size = 4 * ig.getFrameHeight();
+                    const origin = ig.getCursorScreenPos();
+                    ig.dummy(.{ .x = size, .y = size });
+                    self.gui.drawTexture(ig.getWindowDrawList().?, loaded, origin, size);
+                    changed = dropSource(value) or changed;
+                }
+            },
+        }
         return inspector.edit(math.Color, "Tint", &value.tint) or changed;
+    }
+
+    /// What a sprite is drawn from: an atlas's sprite or a whole texture. Switching starts from the
+    /// registry's first of the kind — an atlas's first sprite — so the sprite draws at once.
+    fn pickSource(self: *Self, value: *engine.renderer2d.sprite.Sprite) bool {
+        var changed = false;
+        inspector.row("From");
+        const kind = std.meta.activeTag(value.source);
+        if (ig.beginCombo("##from", sourceLabel(kind), .{})) {
+            defer ig.endCombo();
+            if (ig.selectableEx(sourceLabel(.atlas_sprite), kind == .atlas_sprite, .{}, .{ .x = 0, .y = 0 }) and kind != .atlas_sprite) {
+                var ref: engine.renderer2d.sprite.SpriteRef = .{ .atlas = self.registry_index.findFirst(engine.asset.AtlasHandle) orelse .{ .value = 0 }, .name = .{} };
+                if (self.loadListedAtlas(ref.atlas)) |atlas| if (atlas.layout.frames.len > 0) ref.name.set(atlas.layout.frames[0].filename) catch {};
+                value.source = .{ .atlas_sprite = ref };
+                changed = true;
+            }
+            if (ig.selectableEx(sourceLabel(.texture), kind == .texture, .{}, .{ .x = 0, .y = 0 }) and kind != .texture) {
+                value.source = .{ .texture = self.registry_index.findFirst(engine.asset.TextureHandle) orelse .{ .value = 0 } };
+                changed = true;
+            }
+        }
+        return dropSource(value) or changed;
+    }
+
+    fn sourceLabel(kind: @typeInfo(engine.renderer2d.sprite.Sprite.Source).@"union".tag_type.?) [:0]const u8 {
+        return switch (kind) {
+            .atlas_sprite => "Atlas sprite",
+            .texture => "Texture",
+        };
     }
 
     fn editSpriteRef(self: *Self, ref: *engine.renderer2d.sprite.SpriteRef) bool {
@@ -202,7 +244,7 @@ pub const Widgets = struct {
         ig.beginDisabled(atlas == null);
         var changed = pickName("Animation", &value.name, tags[0..count], null);
         ig.endDisabled();
-        if (atlas == null) ig.setItemTooltip("Give the entity a sprite: an animation plays its atlas's frame tags");
+        if (atlas == null) ig.setItemTooltip("Give the entity a sprite from an atlas: an animation plays its atlas's frame tags");
         changed = self.walk().editOtherFields(Animator.State, value, &.{"name"}) or changed;
         return changed;
     }
@@ -379,6 +421,22 @@ pub const Widgets = struct {
         self.gui.drawSprite(ig.getWindowDrawList().?, atlas, index, origin, size);
     }
 };
+
+/// A sprite or a texture dragged from the Assets panel and dropped on the last item, made what `sprite`
+/// is drawn from.
+fn dropSource(sprite: *engine.renderer2d.sprite.Sprite) bool {
+    if (!ig.beginDragDropTarget()) return false;
+    defer ig.endDragDropTarget();
+    if (imgui.payload.accept(engine.renderer2d.sprite.SpriteRef, payload_kinds.sprite)) |ref| {
+        sprite.source = .{ .atlas_sprite = ref };
+        return true;
+    }
+    if (imgui.payload.accept(engine.asset.TextureHandle, payload_kinds.texture)) |texture| {
+        sprite.source = .{ .texture = texture };
+        return true;
+    }
+    return false;
+}
 
 /// A sprite dragged from the Assets panel and dropped on the last item, written into `ref`.
 fn dropSprite(ref: *engine.renderer2d.sprite.SpriteRef) bool {

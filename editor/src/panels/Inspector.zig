@@ -277,6 +277,10 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         if (view.drawing.resolveSprite(view.drawnOf(document), owned, primary)) |_| {} else |err| {
             ig.textColored(theme.error_text, "cannot draw: %s", @errorName(err).ptr);
         }
+        // An animator plays an atlas's frame tags; a whole texture stands still, in the game as here.
+        if (document.resolved.get(primary, .sprite).?.source == .texture and document.resolved.has(primary, .animation)) {
+            ig.textColored(theme.error_text, "not animated: an animator plays an atlas's frames, and this sprite is a whole texture");
+        }
     }
     if (document.resolved.has(primary, .tilemap) and document.resolved.has(primary, .transform)) {
         if (view.drawing.findFailure(primary, .tilemap)) |err| {
@@ -594,8 +598,9 @@ fn isAllOverride(document: *Document, comptime component: Scene.Component) bool 
 }
 
 /// `value`, a component just added, with each asset it names left unset — the zero handle, which names
-/// nothing — naming the registry's first of that kind instead: a text gets a font, a map a map, which
-/// their pickers then change. Left unset when the registry has none.
+/// nothing — naming the registry's first of that kind instead: a text gets a font, a map a map, a
+/// sprite its source's atlas or texture, which their pickers then change. Left unset when the registry
+/// has none. A union's active variant is walked, as a struct's fields are.
 fn fillUnsetAssets(comptime T: type, value: *T, registry_index: *const RegistryIndex) void {
     if (comptime RegistryIndex.isListed(T)) {
         if (value.value == 0) if (registry_index.findFirst(T)) |first| {
@@ -606,6 +611,9 @@ fn fillUnsetAssets(comptime T: type, value: *T, registry_index: *const RegistryI
     switch (@typeInfo(T)) {
         .@"struct" => |info| inline for (info.field_names, info.field_types) |name, Field| {
             fillUnsetAssets(Field, &@field(value, name), registry_index);
+        },
+        .@"union" => |info| if (info.tag_type != null) switch (value.*) {
+            inline else => |*payload| fillUnsetAssets(@TypeOf(payload.*), payload, registry_index),
         },
         else => {},
     }
@@ -740,4 +748,18 @@ test "a component added names the registry's first asset of each kind it leaves 
     var map: engine.renderer2d.tilemap.Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a9) };
     fillUnsetAssets(engine.renderer2d.tilemap.Tilemap, &map, &registry_index);
     try std.testing.expect(map.map.eql(.fromInt(0x00000000_0000_4000_8000_0000000000a9)));
+}
+
+test "a sprite added names the registry's first atlas through its source, and a texture sprite its first texture" {
+    var registry_index = try RegistryIndex.parse(std.testing.allocator, ".",
+        \\[{"name": "art", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/art.json", "metadata": {"atlas": {}}},
+        \\ {"name": "photo", "uuid": "00000000-0000-4000-8000-0000000000b1", "source_path": "textures/photo.png", "metadata": {"texture": {}}}]
+    );
+    defer registry_index.deinit();
+    var sprite = engine.scene.storage.makeDefault(engine.renderer2d.sprite.Sprite);
+    fillUnsetAssets(engine.renderer2d.sprite.Sprite, &sprite, &registry_index);
+    try std.testing.expect(sprite.source.atlas_sprite.atlas.eql(.fromInt(0x00000000_0000_4000_8000_0000000000a1)));
+    var photo: engine.renderer2d.sprite.Sprite = .{ .source = .{ .texture = .{ .value = 0 } } };
+    fillUnsetAssets(engine.renderer2d.sprite.Sprite, &photo, &registry_index);
+    try std.testing.expect(photo.source.texture.eql(.fromInt(0x00000000_0000_4000_8000_0000000000b1)));
 }

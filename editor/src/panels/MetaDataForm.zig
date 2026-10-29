@@ -10,6 +10,7 @@
 const std = @import("std");
 const asset = @import("asset");
 const imgui = @import("imgui_integration");
+const unregistered = @import("../assets/unregistered.zig");
 
 const ig = imgui.ig;
 
@@ -41,6 +42,20 @@ pub fn reset(self: *MetaDataForm, kind: asset.Kind) void {
         },
     }
     self.pointStrings();
+}
+
+/// `reset` for registering the file at `source_path`, with an image's colour space suggested as sRGB:
+/// a PNG or JPEG picked to register is colour art, which declared linear draws washed out
+/// (`src/runtime/CLAUDE.md`); linear, for a normal map or a mask, is one click away. The command line
+/// keeps the format's default and echoes what it wrote (`src/tools/asset_registry/CLAUDE.md`).
+pub fn resetFor(self: *MetaDataForm, kind: asset.Kind, source_path: []const u8) void {
+    self.reset(kind);
+    if (unregistered.guessKind(source_path) != .texture) return;
+    switch (self.value) {
+        inline else => |*value| if (@hasField(@TypeOf(value.*), "color_space")) {
+            value.color_space = .srgb;
+        },
+    }
 }
 
 /// The form's fields; returns whether one changed. Each metadata slice points into this form, so the
@@ -158,4 +173,18 @@ test "a form starts at each kind's defaults, an enum with none at its first, and
     try std.testing.expectEqual(@as(f32, 100), form.value.atlas.pixels_per_unit);
     form.reset(.texture);
     try std.testing.expectEqual(asset.texture.ColorSpace.linear, form.value.texture.color_space);
+}
+
+test "an image registered as a texture is suggested as sRGB, and nothing else is" {
+    var form: MetaDataForm = .{};
+    form.resetFor(.texture, "textures/butterfly.JPG");
+    try std.testing.expectEqual(asset.texture.ColorSpace.srgb, form.value.texture.color_space);
+    // Everything else at its default, as `reset` leaves it.
+    try std.testing.expectEqual(@as(f32, 100), form.value.texture.pixels_per_unit);
+    // An atlas is registered from its layout, which is no image: the format's default.
+    form.resetFor(.atlas, "atlases/hero.json");
+    try std.testing.expectEqual(asset.texture.ColorSpace.linear, form.value.atlas.color_space);
+    // A kind without a colour space is left as it is.
+    form.resetFor(.font, "fonts/inter.ttf");
+    try std.testing.expectEqual(asset.Kind.font, std.meta.activeTag(form.value));
 }

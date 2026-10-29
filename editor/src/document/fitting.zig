@@ -43,10 +43,21 @@ pub fn fitToSprite(collider: Collider, atlas: Atlas, sprite: Atlas.Sprite) Colli
     return fitted;
 }
 
+/// `collider` the box around the whole of `texture`, centred, at the texture's `pixels_per_unit` —
+/// what a sprite of the whole texture draws. Its material is kept.
+pub fn fitToTexture(collider: Collider, texture: engine.Assets.Texture) Collider {
+    // The quad the renderer draws it with, for an entity at the origin, unturned and unscaled.
+    const drawn = engine.renderer2d.sprite.makeTextureQuad(texture, .{ .position = .{ .x = 0, .y = 0, .z = 0 } }).transform;
+    var fitted = collider;
+    fitted.shape = .{ .box = .{ .size = .{ .x = @abs(drawn.scale.x), .y = @abs(drawn.scale.y) } } };
+    fitted.offset = .{ .x = drawn.position.x, .y = drawn.position.y };
+    return fitted;
+}
+
 /// Every body `authoring` fits refitted to its entity's shape or sprite as `scene` now has it — each
 /// entity's own component, or what its prefabs give it (`resolution`). A body found fitted already is
-/// written as it was, which the history's diff sees as no change. A sprite's atlas is read only if
-/// `owned` already holds it, so nothing is loaded or logged here; one not loaded yet is fitted once it
+/// written as it was, which the history's diff sees as no change. A sprite's atlas or texture is read
+/// only if `owned` already holds it, so nothing is loaded or logged here; one not loaded yet is fitted once it
 /// is. A fit whose entity has no body of its own, or nothing to fit to, is dropped: the entity was
 /// deleted, or what it was fitted to removed.
 pub fn refitBodies(scene: *Scene, resolution: *const Resolution, authoring: *Authoring, owned: *const engine.AssetSet) void {
@@ -60,7 +71,7 @@ pub fn refitBodies(scene: *Scene, resolution: *const Resolution, authoring: *Aut
             .sprite => if (findSource(scene, resolution, fitted.entity, own.?, .sprite)) |sprite| found: {
                 const ref = switch (sprite.source) {
                     .atlas_sprite => |ref| ref,
-                    .texture => break :found found.collider,
+                    .texture => |handle| break :found fitToTexture(found.collider, owned.texture(handle) orelse break :found found.collider),
                 };
                 const atlas = owned.atlas(ref.atlas) orelse break :found found.collider;
                 const frame = atlas.find(ref.name.text()) orelse break :found found.collider;
@@ -153,6 +164,20 @@ test "a body fitted to a sprite collides where the sprite draws on a turned and 
     const placement: engine.renderer2d.sprite.Placement = .{ .position = .{ .x = 1, .y = 2, .z = 0 }, .rotation = 0.4, .scale = .{ .x = -2, .y = 3 } };
     const drawn = engine.renderer2d.sprite.makeQuad(atlas.page, atlas.pixels_per_unit, trimmed, placement).transform;
     const placed = (BodyDesc{ .collider = fitToSprite(material, atlas, trimmed) }).placeAt(.{ .x = 1, .y = 2 }, placement.rotation, placement.scale).box;
+    try expectSameCorners(drawn.corners(), placed.corners());
+}
+
+test "a texture sprite's collider is the whole texture, colliding where it draws on a turned and flipped entity" {
+    // 64 by 32 pixels at 16 a unit: four units by two, centred.
+    const texture: engine.Assets.Texture = .{ .handle = .next(), .size = .{ .width = 64, .height = 32 }, .pixels_per_unit = 16, .filter = .nearest };
+    const whole = fitToTexture(material, texture);
+    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 2 }, whole.shape.box.size);
+    try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, whole.offset);
+    try std.testing.expectEqual(@as(f32, 3), whole.density);
+
+    const placement: engine.renderer2d.sprite.Placement = .{ .position = .{ .x = 1, .y = 2, .z = 0 }, .rotation = 0.4, .scale = .{ .x = -2, .y = 3 } };
+    const drawn = engine.renderer2d.sprite.makeTextureQuad(texture, placement).transform;
+    const placed = (BodyDesc{ .collider = whole }).placeAt(.{ .x = 1, .y = 2 }, placement.rotation, placement.scale).box;
     try expectSameCorners(drawn.corners(), placed.corners());
 }
 
@@ -263,4 +288,47 @@ test "a body fitted to a sprite whose atlas is not loaded yet is left as it is, 
     refitBodies(&scene, &resolution, &authoring, &owned);
     try std.testing.expectEqual(@as(?Authoring.Fit, .sprite), authoring.findFit(crate));
     try std.testing.expect(engine.scene.storage.eql(Collider, material, scene.get(crate, .body).?.collider));
+}
+
+test "a body fitted to a texture sprite the editor holds is refitted to the whole texture" {
+    const allocator = std.testing.allocator;
+    // An `Assets` holding one texture, 64 by 32 pixels at 16 a unit.
+    const OneTexture = struct {
+        var texture: engine.Assets.Texture = undefined;
+        fn loadTexture(_: *anyopaque, _: engine.asset.TextureHandle) anyerror!void {}
+        fn waitUntilResident(_: *anyopaque, _: engine.asset.Handle) anyerror!void {}
+        fn get(_: *anyopaque, _: engine.asset.TextureHandle) ?engine.Assets.Texture {
+            return texture;
+        }
+        fn unload(_: *anyopaque, _: engine.asset.Handle) void {}
+    };
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
+        pub const loadTexture = OneTexture.loadTexture;
+        pub const waitUntilResident = OneTexture.waitUntilResident;
+        pub const texture = OneTexture.get;
+        pub const unload = OneTexture.unload;
+    });
+    OneTexture.texture = .{ .handle = .next(), .size = .{ .width = 64, .height = 32 }, .pixels_per_unit = 16, .filter = .nearest };
+    var context: u8 = 0;
+    var owned: engine.AssetSet = .init(allocator, .{ .ctx = &context, .vtab = &vtab });
+    defer owned.deinit();
+    const photo: engine.asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
+    // As the edit view holds what it draws.
+    _ = try owned.loadTexture(photo);
+
+    var scene: Scene = .init(allocator);
+    defer scene.deinit();
+    var authoring: Authoring = .init(allocator);
+    defer authoring.deinit();
+    const resolution: Resolution = .{};
+    try scene.put(crate, .{
+        .tag = try .fromText("photo"),
+        .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } },
+        .sprite = .{ .source = .{ .texture = photo } },
+        .body = .{ .collider = material },
+    });
+    try authoring.setFit(crate, .sprite);
+    refitBodies(&scene, &resolution, &authoring, &owned);
+    try std.testing.expect(engine.scene.storage.eql(Collider, fitToTexture(material, OneTexture.texture), scene.get(crate, .body).?.collider));
+    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 2 }, scene.get(crate, .body).?.collider.shape.box.size);
 }

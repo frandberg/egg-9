@@ -1,14 +1,15 @@
-//! The Assets panel: the game's scenes, to open with a double-click, and its atlases, tilemaps,
-//! prefabs and fonts, to drag into the scene.
+//! The Assets panel: the game's scenes, to open with a double-click, and its atlases, textures,
+//! tilemaps, prefabs and fonts, to drag into the scene.
 //!
-//! **Dragged, not clicked into place.** A sprite, a tilemap, a prefab or a font dragged onto the
-//! viewport becomes an entity where it is dropped — a font, text written in it; dropped on a field of
-//! its kind in the inspector, it sets that field. The drag carries a value (`imgui.payload`), so the
+//! **Dragged, not clicked into place.** A sprite, a texture, a tilemap, a prefab or a font dragged onto
+//! the viewport becomes an entity where it is dropped — a texture, a sprite of the whole texture; a
+//! font, text written in it; dropped on a field of its kind in the inspector, it sets that field. The drag carries a value (`imgui.payload`), so the
 //! panel keeps no state a drop depends on.
 //!
 //! What is listed comes from the registry (`RegistryIndex`); an atlas's sprites are read from the atlas
-//! itself, loaded the first time it is opened, through the editor's own `AssetSet` — so the editor
-//! holds a reference to every atlas it has shown, as it does for every atlas it draws.
+//! itself, and a texture shown from the texture, each loaded the first time it is opened, through the
+//! editor's own `AssetSet` — so the editor holds a reference to every atlas and texture it has shown,
+//! as it does for every one it draws.
 //!
 //! **Unregistered** lists the files under the registry's directory no entry names
 //! (`assets/unregistered.zig`), and one chosen is registered from a form of its kind's metadata
@@ -33,8 +34,13 @@ const payload_kinds = @import("../ui/payload_kinds.zig");
 
 const AssetBrowser = @This();
 
-/// Which atlas's sprites are shown, as an index into the registry index's atlases.
-atlas: usize = 0,
+/// What the right of the panel shows: an atlas's sprites or a texture, as an index into the registry
+/// index's atlases or textures.
+shown: Shown = .{ .atlas = 0 },
+/// The texture shown that could not be loaded — not built yet, or not decodable — with why and the
+/// assets' revision it failed at: tried again only once the assets reload, rather than read from
+/// disk every frame.
+refused_texture: ?Refused = null,
 filter: [32:0]u8 = @splat(0),
 /// A sprite tile's side, in points.
 tile_size: f32 = 56,
@@ -45,6 +51,17 @@ scan_due: bool = true,
 /// The unregistered file being registered, an index into `found`, and its form.
 registering: ?usize = null,
 form: MetaDataForm = .{},
+
+pub const Shown = union(enum) {
+    atlas: usize,
+    texture: usize,
+};
+
+pub const Refused = struct {
+    texture: engine.asset.TextureHandle,
+    failure: anyerror,
+    revision: u64,
+};
 
 /// What the panel asks of the application: a scene opened, a file registered — each the
 /// application's to do, since opening asks about unsaved edits and registering rereads the registry.
@@ -97,9 +114,14 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         for (registry_index.atlases, 0..) |entry, index| {
             ig.pushIDInt(@intCast(index));
             defer ig.popID();
-            if (ig.selectableEx(entry.name, self.atlas == index, .{}, .{ .x = 0, .y = 0 })) self.atlas = index;
+            const chosen = switch (self.shown) {
+                .atlas => |at| at == index,
+                .texture => false,
+            };
+            if (ig.selectableEx(entry.name, chosen, .{}, .{ .x = 0, .y = 0 })) self.shown = .{ .atlas = index };
         }
         ig.popID();
+        self.listTextures(registry_index.textures);
         _ = listDraggable(RegistryIndex.Tilemap, "Tilemaps", registry_index.tilemaps, payload_kinds.tilemap, null, "Drag into the viewport to place it, or onto a tilemap's Map");
         if (listDraggable(RegistryIndex.Prefab, "Prefabs", registry_index.prefabs, payload_kinds.prefab, "Edit prefab", "Drag into the viewport to place an instance of it; double-click to edit it")) |prefab| request = .{ .edit_prefab = prefab };
         _ = listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, null, "Drag into the viewport to write text in it, or onto a text's Font");
@@ -115,7 +137,10 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
     if (ig.beginChild("##sprites", .{ .x = 0, .y = 0 }, .{}, .{})) {
         if (self.registering) |index| {
             if (self.showRegistrationForm(index)) |asked| request = asked;
-        } else if (self.atlas < registry_index.atlases.len) self.showSprites(registry_index.atlases[self.atlas], owned, gui);
+        } else switch (self.shown) {
+            .atlas => |index| if (index < registry_index.atlases.len) self.showSprites(registry_index.atlases[index], owned, gui),
+            .texture => |index| if (index < registry_index.textures.len) self.showTexture(registry_index.textures[index], owned, gui),
+        }
     }
     ig.endChild();
     return request;
@@ -149,6 +174,33 @@ fn listDraggable(comptime Entry: type, comptime title: [:0]const u8, entries: []
     return chosen;
 }
 
+/// The textures, each chosen to be shown and a drag source offering its handle: placed as a sprite of
+/// the whole texture, or set on a texture field.
+fn listTextures(self: *AssetBrowser, textures: []const RegistryIndex.Texture) void {
+    ig.separatorText("Textures");
+    ig.pushID("textures");
+    defer ig.popID();
+    for (textures, 0..) |entry, index| {
+        ig.pushIDInt(@intCast(index));
+        defer ig.popID();
+        const chosen = switch (self.shown) {
+            .texture => |at| at == index,
+            .atlas => false,
+        };
+        if (ig.selectableEx(entry.name, chosen, .{}, .{ .x = 0, .y = 0 })) self.shown = .{ .texture = index };
+        offerTexture(entry);
+    }
+}
+
+/// The last item a drag source offering `entry` — what a texture's row and its picture both are.
+fn offerTexture(entry: RegistryIndex.Texture) void {
+    if (ig.beginDragDropSource(.{})) {
+        imgui.payload.offer(payload_kinds.texture, entry.handle);
+        ig.text("%s", entry.name.ptr);
+        ig.endDragDropSource();
+    } else ig.setItemTooltip("Drag into the viewport to place it as a sprite, or onto a backdrop's or a sprite's texture");
+}
+
 /// The files no entry names, each chosen to be registered; a button to look again.
 fn listUnregistered(self: *AssetBrowser) void {
     ig.separatorText("Unregistered");
@@ -163,7 +215,7 @@ fn listUnregistered(self: *AssetBrowser) void {
         const chosen = if (self.registering) |at| at == index else false;
         if (ig.selectableEx(candidate.source_path, chosen, .{}, .{ .x = 0, .y = 0 })) {
             self.registering = index;
-            self.form.reset(candidate.kind);
+            self.form.resetFor(candidate.kind, candidate.source_path);
         }
         ig.setItemTooltip("Register it");
     }
@@ -183,7 +235,7 @@ fn showRegistrationForm(self: *AssetBrowser, index: usize) ?Request {
         defer ig.endCombo();
         inline for (@typeInfo(asset.Kind).@"enum".field_names) |name| {
             const other = @field(asset.Kind, name);
-            if (ig.selectableEx(name, other == kind, .{}, .{ .x = 0, .y = 0 })) self.form.reset(other);
+            if (ig.selectableEx(name, other == kind, .{}, .{ .x = 0, .y = 0 })) self.form.resetFor(other, candidate.source_path);
         }
     }
     _ = self.form.show();
@@ -249,4 +301,66 @@ fn showSprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.A
             ig.endTooltip();
         }
     }
+}
+
+/// One texture, as large as the panel allows, its size beneath, and a drag source.
+fn showTexture(self: *AssetBrowser, entry: RegistryIndex.Texture, owned: *engine.AssetSet, gui: *imgui.Gui) void {
+    const texture = self.loadTexture(owned, entry.handle) catch |err| {
+        ig.textDisabled("cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
+        return;
+    };
+    ig.text("%s  %u x %u", entry.name.ptr, texture.size.width, texture.size.height);
+    const available = ig.getContentRegionAvail();
+    const side = @max(@min(available.x, available.y), 1);
+    const origin = ig.getCursorScreenPos();
+    _ = ig.invisibleButton("##texture", .{ .x = side, .y = side }, .{});
+    gui.drawTexture(ig.getWindowDrawList().?, texture, origin, side);
+    offerTexture(entry);
+}
+
+/// `handle` loaded through `owned`, or the failure it was refused with since the assets last reloaded.
+fn loadTexture(self: *AssetBrowser, owned: *engine.AssetSet, handle: engine.asset.TextureHandle) !engine.Assets.Texture {
+    const revision = owned.assets.revision();
+    if (self.refused_texture) |refused| {
+        if (refused.texture.eql(handle) and refused.revision == revision) return refused.failure;
+    }
+    return owned.loadTexture(handle) catch |failure| {
+        self.refused_texture = .{ .texture = handle, .failure = failure, .revision = revision };
+        return failure;
+    };
+}
+
+test "a texture that cannot be loaded is asked for again only once the assets reload" {
+    const Undecodable = struct {
+        loads: u32 = 0,
+        reloads: u64 = 1,
+        fn loadTexture(ctx: *anyopaque, _: engine.asset.TextureHandle) anyerror!void {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            self.loads += 1;
+            return error.Unsupported;
+        }
+        fn revision(ctx: *anyopaque) u64 {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            return self.reloads;
+        }
+    };
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
+        pub const loadTexture = Undecodable.loadTexture;
+        pub const revision = Undecodable.revision;
+    });
+    var undecodable: Undecodable = .{};
+    var owned = engine.AssetSet.init(std.testing.allocator, .{ .ctx = &undecodable, .vtab = &vtab });
+    defer owned.deinit();
+    var browser: AssetBrowser = .{};
+    const photo: engine.asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
+
+    for (0..3) |_| try std.testing.expectError(error.Unsupported, browser.loadTexture(&owned, photo));
+    try std.testing.expectEqual(@as(u32, 1), undecodable.loads);
+    // Another texture is another question.
+    try std.testing.expectError(error.Unsupported, browser.loadTexture(&owned, .fromInt(0x00000000_0000_4000_8000_0000000000b2)));
+    try std.testing.expectEqual(@as(u32, 2), undecodable.loads);
+    // A reload may have built it.
+    undecodable.reloads += 1;
+    try std.testing.expectError(error.Unsupported, browser.loadTexture(&owned, .fromInt(0x00000000_0000_4000_8000_0000000000b2)));
+    try std.testing.expectEqual(@as(u32, 3), undecodable.loads);
 }
