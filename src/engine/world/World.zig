@@ -42,6 +42,8 @@ const rendering = core.rendering;
 
 const World = @This();
 
+const log = std.log.scoped(.engine);
+
 /// An entity's identity: a generational handle, so one removed misses rather than reaching whichever
 /// entity took its slot. What the bodies name in a contact.
 pub const Id = utils.SlotHandle(.entity);
@@ -183,7 +185,8 @@ pub fn deinit(self: *World) void {
 
 /// An authored entity's instances made in the systems, its bodies naming `id`: a sprite and its
 /// animator, a light, a text, a shape, a tilemap and its collider, a body — whichever it has. An
-/// animation whose first state its atlas lacks is logged, and the sprite stands still. On an error,
+/// animation whose first state its atlas lacks, or on a sprite that is a whole texture, is logged, and
+/// the sprite stands still. On an error,
 /// what was made is removed again: a sprite, map or font that cannot be loaded, or a body
 /// `addFromDesc` refuses.
 fn instantiate(self: *World, components: Scene.Entity, transform: math.Transform2D, space: screen.Space, id: Id) !Instance {
@@ -196,6 +199,10 @@ fn instantiate(self: *World, components: Scene.Entity, transform: math.Transform
         if (components.animation) |animation| {
             instance.animator = self.addAnimator(sprite, animation, instance.sprite.?) catch |err| switch (err) {
                 error.UnknownAtlasAnimation => null,
+                error.AnimatedTextureSprite => animated: {
+                    log.warn("{s}: an animator plays an atlas's frames, and its sprite is a whole texture; it stands still", .{if (components.tag) |tag| tag.text() else "an entity"});
+                    break :animated null;
+                },
                 else => return err,
             };
         }
@@ -213,11 +220,16 @@ fn instantiate(self: *World, components: Scene.Entity, transform: math.Transform
 }
 
 /// The animator `animation` names, run on `sprite` — its states' clips found in the atlas the sprite is
-/// drawn from, loaded and held by the world's assets. Errors: the animator's load, and
+/// drawn from, loaded and held by the world's assets. Errors: `error.AnimatedTextureSprite` for a
+/// sprite that is a whole texture, which has no frames to play; the animator's load, and
 /// `AnimatorSet.add`'s.
 fn addAnimator(self: *World, sprite: Sprite, animation: animations.Animation, drawn: Renderer2D.SpriteHandle) !animations.AnimatorSet.Handle {
+    const ref = switch (sprite.source) {
+        .atlas_sprite => |ref| ref,
+        .texture => return error.AnimatedTextureSprite,
+    };
     const animator = try scenes.loadAnimator(self.allocator, self.assets.assets, animation.animator);
-    const atlas = try self.assets.loadAtlas(sprite.ref.atlas);
+    const atlas = try self.assets.loadAtlas(ref.atlas);
     return self.animators.add(atlas, &animator, animation.animator, animation.playing, drawn);
 }
 

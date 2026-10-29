@@ -211,7 +211,7 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
     // A sprite a headless manager cannot draw — its atlas needs a GPU — far outside the rest.
     try level.put(try .parse("00000000-0000-4000-8000-000000000023"), .{
         .transform = .{ .position = .{ .x = 100, .y = 100, .z = 0 } },
-        .sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("ground") } },
+        .sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("ground") } } },
     });
 
     // A circle of radius 1 at (6, 0), past the ground's right end: x to 7. And a rectangle 2 by 1 turned

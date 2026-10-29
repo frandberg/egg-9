@@ -58,8 +58,12 @@ pub fn refitBodies(scene: *Scene, resolution: *const Resolution, authoring: *Aut
         const target: ?Collider = if (body) |found| switch (fitted.to) {
             .shape => if (findSource(scene, resolution, fitted.entity, own.?, .shape)) |shape| fitToShape(found.collider, shape) else null,
             .sprite => if (findSource(scene, resolution, fitted.entity, own.?, .sprite)) |sprite| found: {
-                const atlas = owned.atlas(sprite.ref.atlas) orelse break :found found.collider;
-                const frame = atlas.find(sprite.ref.name.text()) orelse break :found found.collider;
+                const ref = switch (sprite.source) {
+                    .atlas_sprite => |ref| ref,
+                    .texture => break :found found.collider,
+                };
+                const atlas = owned.atlas(ref.atlas) orelse break :found found.collider;
+                const frame = atlas.find(ref.name.text()) orelse break :found found.collider;
                 break :found fitToSprite(found.collider, atlas, atlas.sprite(frame) orelse break :found found.collider);
             } else null,
         } else null;
@@ -252,7 +256,7 @@ test "a body fitted to a sprite whose atlas is not loaded yet is left as it is, 
     try scene.put(crate, .{
         .tag = try .fromText("crate"),
         .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } },
-        .sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("crate") } },
+        .sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("crate") } } },
         .body = .{ .collider = material },
     });
     try authoring.setFit(crate, .sprite);

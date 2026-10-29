@@ -1,7 +1,7 @@
-//! The renderer's sprites: each an atlas frame placed by its entity, in a group, reached by a handle
-//! (`Renderer2D.addSprite`). Kept ready to draw — the frame's quad resolved in the sprite's own frame
-//! when it is added or shows another frame, composed with its placement when it moves — so a frame
-//! only copies it. In the order they were added: the order equal depths tie by.
+//! The renderer's sprites: each an atlas frame or a whole texture placed by its entity, in a group,
+//! reached by a handle (`Renderer2D.addSprite`). Kept ready to draw — the frame's quad resolved in the
+//! sprite's own frame when it is added or shows another frame, composed with its placement when it
+//! moves — so a frame only copies it. In the order they were added: the order equal depths tie by.
 
 const std = @import("std");
 const math = @import("math");
@@ -23,8 +23,9 @@ pub const Handle = utils.SlotHandle(.sprite);
 const Entry = struct {
     group: Renderer2D.Group,
     visible: bool = true,
-    /// The atlas its frames are found in, held loaded by whoever added it.
-    atlas: core.Assets.Atlas,
+    /// The atlas its frames are found in, held loaded by whoever added it; `null` for a texture sprite,
+    /// which has one frame, the whole texture.
+    atlas: ?core.Assets.Atlas,
     sprite: Sprite,
     space: screen.Space,
     /// Where its entity is, as it was handed over: in the world, or in points from its anchor.
@@ -46,13 +47,22 @@ pub fn deinit(self: *SpriteSet) void {
     self.entries.deinit();
 }
 
-/// `sprite` added to `group` at `placement`, its atlas loaded into `assets` if it was not, showing
-/// its own frame. Errors as `sprite.lookup`'s — a name the atlas lacks is `error.UnknownAtlasSprite`,
-/// logged with the name.
+/// `sprite` added to `group` at `placement`, its asset loaded into `assets` if it was not: an atlas
+/// sprite showing its own frame, a texture sprite the whole texture. Errors as `sprite.resolve`'s — a
+/// name the atlas lacks is `error.UnknownAtlasSprite`, logged with the name.
 pub fn add(self: *SpriteSet, assets: *AssetSet, group: Renderer2D.Group, sprite: Sprite, placement: math.Mat4f, space: screen.Space) !Handle {
-    const found = try resolution.lookup(assets, sprite.ref);
-    var entry: Entry = .{ .group = group, .atlas = found.atlas, .sprite = sprite, .space = space, .placement = placement, .local = null, .placed = null };
-    showFrame(&entry, found.index);
+    var entry: Entry = .{ .group = group, .atlas = null, .sprite = sprite, .space = space, .placement = placement, .local = null, .placed = null };
+    switch (sprite.source) {
+        .atlas_sprite => |ref| {
+            const found = try resolution.lookup(assets, ref);
+            entry.atlas = found.atlas;
+            showFrame(&entry, found.index);
+        },
+        .texture => |handle| {
+            entry.local = .fromQuad(resolution.makeTextureQuad(try assets.loadTexture(handle), sprite.placeAt(.identity)));
+            place(&entry);
+        },
+    }
     return self.entries.create(entry);
 }
 
@@ -80,7 +90,7 @@ pub fn setTransform(self: *SpriteSet, handle: Handle, placement: math.Mat4f) voi
 }
 
 /// The sprite showing frame `frame` of its atlas, nothing for a frame the atlas lacks. Nothing for a
-/// removed one.
+/// removed one, or a texture sprite, which has one frame.
 pub fn setFrame(self: *SpriteSet, handle: Handle, frame: u32) void {
     showFrame(self.entries.get(handle) orelse return, frame);
 }
@@ -106,9 +116,10 @@ pub fn draw(self: *const SpriteSet, group: Renderer2D.Group, world: *SpritePass,
 }
 
 fn showFrame(entry: *Entry, frame: u32) void {
+    const atlas = entry.atlas orelse return;
     // At the origin, unturned and unscaled: the frame's size, trim and flip in the sprite's own frame,
     // which its placement then takes into the world.
-    const quad = resolution.resolveFrame(entry.atlas, frame, entry.sprite.placeAt(.identity));
+    const quad = resolution.resolveFrame(atlas, frame, entry.sprite.placeAt(.identity));
     entry.local = if (quad) |made| .fromQuad(made) else null;
     place(entry);
 }
@@ -127,7 +138,7 @@ const test_layout: @import("asset").AtlasLayout = .{
 };
 
 fn testEntry(atlas: core.Assets.Atlas, placement: math.Transform2D) !Entry {
-    return .{ .group = .{ .index = 0, .generation = 0 }, .atlas = atlas, .sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .name = try .fromText("wide") } }, .space = .world, .placement = placement.mat4(), .local = null, .placed = null };
+    return .{ .group = .{ .index = 0, .generation = 0 }, .atlas = atlas, .sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_000000000001), .name = try .fromText("wide") } } }, .space = .world, .placement = placement.mat4(), .local = null, .placed = null };
 }
 
 /// A sprite pass with no device behind it, which records and nothing else.
@@ -190,4 +201,50 @@ test "a frame its atlas lacks draws nothing, and a hidden sprite or another grou
     set.removeGroup(group);
     try std.testing.expectEqual(@as(?math.Mat4f, null), set.transform(shown));
     try std.testing.expect(set.transform(in_other) != null);
+}
+
+test "a texture sprite is added as the whole texture at its placement, moves with it, and has no frames to show" {
+    // An `Assets` holding one texture, 32 by 16 pixels at 16 to a unit: the four calls a set makes to
+    // load, wait for, read and give back a texture, and nothing else.
+    const OneTexture = struct {
+        var texture: core.Assets.Texture = undefined;
+        fn loadTexture(_: *anyopaque, _: @import("asset").TextureHandle) core.Assets.Error!void {}
+        fn waitUntilResident(_: *anyopaque, _: @import("asset").Handle) core.Assets.Error!void {}
+        fn get(_: *anyopaque, _: @import("asset").TextureHandle) ?core.Assets.Texture {
+            return texture;
+        }
+        fn unload(_: *anyopaque, _: @import("asset").Handle) void {}
+        const vtab: core.Assets.VTab = vtab: {
+            var table: core.Assets.VTab = undefined;
+            table.loadTexture = &loadTexture;
+            table.waitUntilResident = &waitUntilResident;
+            table.texture = &get;
+            table.unload = &unload;
+            break :vtab table;
+        };
+    };
+    OneTexture.texture = .{ .handle = .next(), .size = .{ .width = 32, .height = 16 }, .pixels_per_unit = 16, .filter = .nearest };
+    var context: u8 = 0;
+    var assets: AssetSet = .init(std.testing.allocator, .{ .ctx = &context, .vtab = &OneTexture.vtab });
+    defer assets.deinit();
+    const sprite: Sprite = .{ .source = .{ .texture = .fromInt(0x00000000_0000_4000_8000_000000000002) } };
+    const at: math.Transform2D = .{ .position = .{ .x = 3, .y = -2, .z = 0.4 }, .rotation = 0.5, .scale = .{ .x = -1, .y = 2 } };
+    var set: SpriteSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const handle = try set.add(&assets, .{ .index = 0, .generation = 0 }, sprite, at.mat4(), .world);
+
+    // What drawing the whole texture at that placement makes, the way an immediate draw makes it.
+    const expected = SpritePass.Placed.fromQuad(resolution.makeTextureQuad(OneTexture.texture, sprite.placeAt(at)));
+    const kept = set.entries.get(handle).?.placed.?;
+    for (expected.data.affine.axes, kept.data.affine.axes) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
+    for (expected.data.affine.origin, kept.data.affine.origin) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
+    try std.testing.expectEqual(@as(?math.Rectf, null), kept.data.source);
+
+    // A frame is an atlas's: asked for one, it stays the whole texture.
+    set.setFrame(handle, 1);
+    try std.testing.expectEqual(kept, set.entries.get(handle).?.placed.?);
+
+    // Moved: the same quad, somewhere else.
+    set.setTransform(handle, (math.Transform2D{ .position = .{ .x = 10, .y = 0, .z = 0.4 } }).mat4());
+    try std.testing.expectApproxEqAbs(@as(f32, 10), set.entries.get(handle).?.placed.?.data.affine.origin[0], 1e-5);
 }

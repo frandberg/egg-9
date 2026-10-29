@@ -35,7 +35,7 @@ pub fn buildQuads(
     // Resolved at the map's scale, so each palette quad is already the size — and, flipped, the
     // mirror — of a tile on this map; `placeTile` only moves and turns it.
     for (palette, map.palette) |*quad, tile| {
-        quad.* = try sprites.resolve(assets, .{ .atlas = atlas, .name = try .fromText(tile.sprite) }, .{
+        quad.* = try sprites.resolve(assets, .{ .atlas_sprite = .{ .atlas = atlas, .name = try .fromText(tile.sprite) } }, .{
             .position = .{ .x = 0, .y = 0, .z = 0 },
             .scale = cells.placement.scale,
         });

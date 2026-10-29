@@ -22,7 +22,7 @@ pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy
     var drawn = authored.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |entity| {
         if (findSpace(authored, placed, entity.uuid) != .world) continue;
-        const quad = sprites.resolve(assets, entity.sprite.ref, entity.sprite.placeAt(placed.world(entity.uuid))) catch continue;
+        const quad = sprites.resolve(assets, entity.sprite.source, entity.sprite.placeAt(placed.world(entity.uuid))) catch continue;
         bounds = bounds.merge(quad.transform.bounds());
     }
     var maps = authored.constQuery(&.{ .transform, .tilemap });

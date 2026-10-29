@@ -20,9 +20,11 @@
           }
         },
         "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "glow"
+          "source": {
+            "atlas_sprite": {
+              "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+              "name": "glow"
+            }
           },
           "tint": {
             "r": 1,
@@ -38,9 +40,11 @@
       "uuid": "af6f18cb-6b0f-4405-8b32-96147c27228d",
       "components": {
         "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "coin"
+          "source": {
+            "atlas_sprite": {
+              "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+              "name": "coin"
+            }
           },
           "tint": {
             "r": 1,

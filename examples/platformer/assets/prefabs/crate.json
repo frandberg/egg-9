@@ -6,9 +6,11 @@
       "uuid": "1f1096c5-414c-4628-b188-986cee32b05c",
       "components": {
         "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "crate"
+          "source": {
+            "atlas_sprite": {
+              "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+              "name": "crate"
+            }
           },
           "tint": {
             "r": 1,

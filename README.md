@@ -14,7 +14,8 @@ there is to learn here.
 
 ## What's in it
 
-- **Rendering** — depth-sorted sprites with per-quad filtering, view culling and growing capacity;
+- **Rendering** — depth-sorted sprites, each a named sprite of an atlas or a whole texture, with
+  per-quad filtering, view culling and growing capacity;
   tiled parallax backgrounds; tilemaps; lines; rectangles and circles, filled or outlined, their
   edges smooth at any size; a screen layer for HUDs, anchored to the output's corners and scaled
   with the display; text with shadows; sprites animated by an animator — an asset shared by every
@@ -159,7 +160,7 @@ Then, per area, as a game needs them:
   interpolated rendering between fixed steps, crush reporting.
 - **The editor**: mixed values in a multi-selection; a brush that grows a
   map; a free camera during play.
-- **Light**: shadows; spot and area lights.
+- **Light**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
 - **3D**: the renderer, physics and editor grow a third dimension.

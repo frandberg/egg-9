@@ -9,8 +9,8 @@ controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes
 `SpritePass`, `LightPass`, `BloomPass`, `PostPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
 it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
-the drawables section below): `sprite/`, the `Sprite` component, `SpriteRef`, and turning one, or
-one frame of an atlas, into a quad; `tilemap/`, the
+the drawables section below): `sprite/`, the `Sprite` component — an atlas sprite named by
+`SpriteRef`, or a whole texture — and turning one, or one frame of an atlas, into a quad; `tilemap/`, the
 `Tilemap` component and the quads a map makes; `text/`, the `Text` component, laying a string out
 and its distance-field quads; `shape/`, the `Shape` component and the quads a rectangle or a circle
 makes; `light/`, the `Light` and `Environment` components; and `screen/`, the screen layer's space
@@ -704,16 +704,19 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   the game does. On the asset, a sprite (`makeQuad`), a tile (`buildQuads`) and a background tile
   (`background.makeLayer`, by `Texture.worldSize`) are sized the same in every program with nothing
   to restate, and sampled the same (the sprite pass's filter bullet).
-- **`engine.renderer2d.sprite` turns a named sprite into something drawable.** `lookup(set, ref)`
-  loads the atlas through the set, finds the name and logs an unknown one (the error alone cannot say
-  which); `resolve(set, ref, placement)` is `lookup` plus `makeQuad`: size from the **untrimmed**
-  bounds → `Atlas.Sprite.transform`. `lookup` alone is for what needs a sprite's rects without a quad
-  — swapping a player's pose by source rect, without resolving whole quads to read `.source` off them.
+- **`engine.renderer2d.sprite` turns a sprite's source into something drawable.** `lookup(set, ref)`
+  loads an atlas through the set, finds the name and logs an unknown one (the error alone cannot say
+  which); `resolve(set, source, placement)` is, for an atlas sprite, `lookup` plus `makeQuad`: size
+  from the **untrimmed** bounds → `Atlas.Sprite.transform`; for a texture, its load plus
+  `makeTextureQuad`: the whole image, sized by `Texture.worldSize` and sampled by its `filter`, as a
+  backdrop's tile is. `lookup` alone is for what needs a sprite's rects without a quad — swapping a
+  player's pose by source rect, without resolving whole quads to read `.source` off them.
   - **`resolve` returns a `Renderer2D.Quad`, not a drawable sprite type of its own.** A drawable
     sprite *is* a quad — the same fields — and a second struct with identical fields would be a
     mirror to keep in step. (`engine.renderer2d.sprite.Sprite` is the *authored* component, which
     names a sprite rather than drawing one.)
-  - `makeQuad` is the pure part and is what the unit tests drive, with a hand-built `Atlas.Sprite`;
+  - `makeQuad` and `makeTextureQuad` are the pure parts and are what the unit tests drive, with a
+    hand-built `Atlas.Sprite` or `Assets.Texture`;
     `lookup` and `resolve` need a loaded atlas and so a device, and log at `.err` on an unknown name,
     which a unit test cannot (it would fail the test); both compose tested parts — the set's loads and
     `Atlas.find`.
@@ -730,8 +733,15 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   - **A file beside the component directories, not one of them**: a background layer is a renderer value, not a
     component an entity holds, and the helper is one file. `makeLayer` is what the unit test drives,
     with a hand-built `Assets.Texture`; `resolve` composes it with the set's load.
-- **`renderer2d/sprite/Sprite.zig` is the standard sprite component**: a `SpriteRef` and a tint, its
-  `placeAt(world)` the `Placement` that `sprite.resolve` takes. **Tints are `math.Color` throughout**
+- **`renderer2d/sprite/Sprite.zig` is the standard sprite component**: a source and a tint, its
+  `placeAt(world)` the `Placement` that `sprite.resolve` takes.
+  - **Its source is a union, `Sprite.Source`: an atlas sprite (`SpriteRef`) or a whole texture.** A
+    plain image is a sprite of its own, as a texture is to Godot's `Sprite2D`, not an "atlas of one"
+    that an app would have to register it as for the engine's sake. Not a texture field beside the
+    reference, which would leave one of the two meaningless on every sprite. A texture sprite is one
+    frame, untrimmed, with no normal map: an animator plays an atlas's frame tags, so `World` logs an
+    animated one and leaves it standing, and `setFrame` leaves it as it is. A file whose sprite still names
+    a `ref` is refused at `components.sprite.source` (`MissingField`), never read as another sprite. **Tints are `math.Color` throughout**
   — quads, background layers, placements — not `Vec4f`, so a reflected editor knows a colour by its
   type rather than guessing from a field called `tint` or `color`.
 - **What animates a sprite is the animation system** (`animation/`, its section); `resolveFrame`
@@ -789,7 +799,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   question alone.
   - **Kept ready to draw, resolved when it changes, never per frame.** A sprite keeps its frame's
     quad in its own frame — texture, rectangle, size, trim, flags — found in its atlas when it is
-    added or shows another frame (`setFrame`), and composed with its placement when it moves; a text
+    added or shows another frame (`setFrame`), or a texture sprite the whole texture's, made once, and composed with its placement when it moves; a text
     its glyphs laid out in its own frame, again when its string changes (`setString`), with the font
     it keeps — so a string is set with no assets; a shape its quads; a map its tiles in the map's
     own frame; a light the point light it casts. `render` copies them into the passes: no atlas
@@ -826,7 +836,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 
 ## animation/
 
-**Animation is a system of its own**: an entity's sprite animated by an animator — an asset of its
+**Animation is a system of its own**: an entity's atlas sprite animated by an animator — an asset of its
 own (`Animator`: states, parameters, transitions), named by the entity's `Animation` component and
 shared by every entity of a kind — run as a `StateMachine` per sprite and kept by an `AnimatorSet`.
 Its one result is which frame a sprite shows; whoever owns both — `engine.World` — hands it to the
@@ -1237,8 +1247,8 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   `transform`, a `math.Transform2D` (`position` with `z` as depth, `rotation`, and `scale` per axis —
   applied to what the entity draws and collides with, negative to flip; a file without it loads at
   `{1, 1}`), `scene.Tag` (what code finds the entity by — see `scene/`), `renderer2d.sprite.Sprite` (a
-  `SpriteRef` and a `Color` tint, placed by the transform: the art's size is its atlas's
-  `pixels_per_unit`, the entity's `scale` on top of it), `animation.Animation` (its animator asset),
+  source — an atlas sprite by `SpriteRef`, or a whole texture — and a `Color` tint, placed by the
+  transform: the art's size is its asset's `pixels_per_unit`, the entity's `scale` on top of it), `animation.Animation` (its animator asset),
   `physics.BodyDesc` (physics' section), a tilemap's two — `renderer2d.tilemap.Tilemap` and
   `physics.tilemap.TilemapCollider` (below) — `renderer2d.text.Text`, `renderer2d.shape.Shape` and the
   light's two,

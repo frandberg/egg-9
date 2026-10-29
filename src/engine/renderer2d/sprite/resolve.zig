@@ -1,5 +1,6 @@
-//! Turning a named sprite into something drawable: `lookup` finds it in its atlas, `resolve` builds the
-//! quad that draws it, `makeQuad` is the pure half of that.
+//! Turning a sprite into something drawable: `lookup` finds an atlas sprite in its atlas, `resolve`
+//! builds the quad that draws a sprite's source, and `makeQuad` and `makeTextureQuad` are the pure
+//! halves of that.
 
 const std = @import("std");
 const math = @import("math");
@@ -8,6 +9,7 @@ const core = @import("core");
 const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
 const SpriteRef = @import("SpriteRef.zig");
+const Sprite = @import("Sprite.zig");
 
 const log = std.log.scoped(.engine);
 
@@ -31,15 +33,21 @@ pub fn lookup(set: *AssetSet, ref: SpriteRef) !LoadedSprite {
     return .{ .atlas = atlas, .index = index, .sprite = atlas.sprite(index) orelse return error.UnknownAtlasSprite };
 }
 
-/// The quad that draws `ref`'s sprite at `placement`, its atlas loaded into `set` if it was not:
-/// sized by the atlas's `pixels_per_unit`, sampled by its `filter`, lit by its normal page if it has
-/// one. Errors as `lookup`.
+/// The quad that draws `source` at `placement`, its asset loaded into `set` if it was not. An atlas
+/// sprite is sized by the atlas's `pixels_per_unit`, sampled by its `filter` and lit by its normal page
+/// if it has one, its errors `lookup`'s; a texture is the whole image, sized by its own
+/// `pixels_per_unit` and sampled by its own `filter` (`makeTextureQuad`), its errors the texture's load.
 ///
-/// The quad holds the page's texture handle, valid while the atlas stays loaded; a sprite that must
-/// survive an unload keeps its `SpriteRef` and resolves again.
-pub fn resolve(set: *AssetSet, ref: SpriteRef, placement: Placement) !Renderer2D.Quad {
-    const found = try lookup(set, ref);
-    return resolveSprite(found.atlas, found.sprite, placement);
+/// The quad holds the page's or the texture's handle, valid while the asset stays loaded; a sprite
+/// that must survive an unload keeps its `Sprite.Source` and resolves again.
+pub fn resolve(set: *AssetSet, source: Sprite.Source, placement: Placement) !Renderer2D.Quad {
+    switch (source) {
+        .atlas_sprite => |ref| {
+            const found = try lookup(set, ref);
+            return resolveSprite(found.atlas, found.sprite, placement);
+        },
+        .texture => |handle| return makeTextureQuad(try set.loadTexture(handle), placement),
+    }
 }
 
 /// The quad that draws frame `index` of `atlas` at `placement` — what an animation shows, each frame its
@@ -94,6 +102,45 @@ pub fn makeQuad(page: core.Gpu.Texture.Handle, pixels_per_unit: f32, sprite: cor
         .tint = placement.tint,
         .unlit = placement.unlit,
     };
+}
+
+/// The quad that draws the whole of `texture` at `placement`: its size the texture's in world units
+/// (`Assets.Texture.worldSize`, by its `pixels_per_unit`) times the placement's scale, which flips it
+/// where negative; sampled by the texture's `filter`; no source rect and no normal map. The pure half of
+/// `resolve` for a texture sprite.
+pub fn makeTextureQuad(texture: core.Assets.Texture, placement: Placement) Renderer2D.Quad {
+    const size = texture.worldSize();
+    return .{
+        .transform = .{
+            .position = placement.position,
+            .rotation = placement.rotation,
+            .scale = .{ .x = size.x * placement.scale.x, .y = size.y * placement.scale.y },
+        },
+        .texture = texture.handle,
+        .filter = texture.filter,
+        .tint = placement.tint,
+        .unlit = placement.unlit,
+    };
+}
+
+test "a texture sprite is the whole texture at its own size and filter, scaled and flipped by its placement" {
+    // 64 by 32 pixels at 16 to a unit: four units by two, drawn nearest as the texture asks.
+    const texture: core.Assets.Texture = .{ .handle = .next(), .size = .{ .width = 64, .height = 32 }, .pixels_per_unit = 16, .filter = .nearest };
+    const tint = math.Color{ .r = 1, .g = 0.5, .b = 0.25, .a = 1 };
+    const quad = makeTextureQuad(texture, .{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = -2, .y = 1 }, .tint = tint, .unlit = true });
+
+    try std.testing.expectEqual(@as(f32, -8), quad.transform.scale.x);
+    try std.testing.expectEqual(@as(f32, 2), quad.transform.scale.y);
+    try std.testing.expectEqual(math.Vec3f{ .x = 1, .y = 2, .z = 0.5 }, quad.transform.position);
+    try std.testing.expectEqual(@as(f32, 0.25), quad.transform.rotation);
+    try std.testing.expectEqual(texture.handle, quad.texture.?);
+    try std.testing.expectEqual(core.Gpu.Sampler.Filter.nearest, quad.filter);
+    // The whole texture, upright, with nothing of an atlas's.
+    try std.testing.expectEqual(@as(?math.Rectf, null), quad.source);
+    try std.testing.expect(!quad.source_rotated);
+    try std.testing.expectEqual(@as(?core.Gpu.Texture.Handle, null), quad.normal_map);
+    try std.testing.expectEqual(tint, quad.tint);
+    try std.testing.expect(quad.unlit);
 }
 
 test "a sprite is sized from its untrimmed pixels, with the trim offset applied" {

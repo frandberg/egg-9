@@ -127,9 +127,11 @@
           }
         },
         "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "flower"
+          "source": {
+            "atlas_sprite": {
+              "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+              "name": "flower"
+            }
           },
           "tint": {
             "r": 1,
@@ -288,9 +290,11 @@
           }
         },
         "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "player_idle"
+          "source": {
+            "atlas_sprite": {
+              "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+              "name": "player_idle"
+            }
           },
           "tint": {
             "r": 1,
@@ -363,9 +367,11 @@
           }
         },
         "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "saw"
+          "source": {
+            "atlas_sprite": {
+              "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+              "name": "saw"
+            }
           },
           "tint": {
             "r": 1,
@@ -515,9 +521,11 @@
           }
         },
         "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "bush"
+          "source": {
+            "atlas_sprite": {
+              "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+              "name": "bush"
+            }
           },
           "tint": {
             "r": 1,
@@ -573,9 +581,11 @@
           }
         },
         "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "bush"
+          "source": {
+            "atlas_sprite": {
+              "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+              "name": "bush"
+            }
           },
           "tint": {
             "r": 1,
@@ -605,9 +615,11 @@
           }
         },
         "sprite": {
-          "ref": {
-            "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
-            "name": "crate"
+          "source": {
+            "atlas_sprite": {
+              "atlas": "23d87d0e-cb5a-4e3e-b8c0-63e03bee5ff8",
+              "name": "crate"
+            }
           },
           "tint": {
             "r": 0.5,

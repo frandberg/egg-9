@@ -66,7 +66,8 @@ At the root:
     a trigger spent once, a parameter of the wrong kind or another animator refused, a frame reported
     only when it changes, the animator file round-tripped with its parameters read by the build;
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
-    for a new frame or place, one hidden or another group's not handed over, a text laid out again for
+    for a new frame or place, a texture sprite the whole texture at its own size and filter, with no
+    frames to show, a sprite of either source saved and one with the old reference refused, one hidden or another group's not handed over, a text laid out again for
     a new string with no assets, a moved map's tiles and a moved shape's quads — what it keeps drawn
     under the frame's own at one depth, a quad's affine its transform's matrix and bounds; the screen
     layer — an entity on it by its anchor or an ancestor's, what it refuses, a placement in points put
@@ -757,8 +758,8 @@ live`).
   background layers, then depth-sorted sprites (per-quad filter and `sort_order`, view culling,
   growing capacity, solid quads, lines, distance-field quads, quads cut to an ellipse), into scene
   images it owns, blitted to whatever output it is handed, then a screen layer over it in the output's
-  pixels (a HUD). Sprites animate by their atlas's Aseprite frame tags through the animation
-  system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
+  pixels (a HUD). A sprite is a named sprite of an atlas or a whole texture (`Sprite.Source`);
+  atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
   `Shape` component. Cameras in `camera/`: `Camera`, a tagged union of kinds — `Orthographic` the one
   so far — and the `PanZoom` and `Follow` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
@@ -837,4 +838,8 @@ lands or a decision changes the order.
 
 **Residue**, for a later pass. What a pass leaves undone goes here, with why.
 
-- Nothing at present.
+- **`World` with a texture sprite has no device test**: spawning one, and the warning that leaves an
+  animated one standing (`World.instantiate`, `addAnimator`). The world tests' asset manager is
+  headless (`Manager(.{})`, `tests/world/world.zig`), and a texture loads only on the device: the test
+  needs a GPU manager over an artifact root holding an image, which the world tests do not have yet.
+  The texture sprite itself is covered by `SpriteSet`'s and `makeTextureQuad`'s unit tests.

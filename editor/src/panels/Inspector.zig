@@ -98,7 +98,10 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         .brush = &view.brush,
         .tile_edits = &document.tile_edits,
         // An animation is named in its sprite's atlas: as drawn, so an instance's is its prefab's.
-        .sprite_atlas = if (document.resolved.get(primary, .sprite)) |drawn| drawn.ref.atlas else null,
+        .sprite_atlas = if (document.resolved.get(primary, .sprite)) |drawn| switch (drawn.source) {
+            .atlas_sprite => |ref| ref.atlas,
+            .texture => null,
+        } else null,
         // A body fits what every selected entity draws: a shape or a sprite, as drawn.
         .body_fit = .{
             .fit = document.authoring.findFit(primary),
@@ -729,10 +732,10 @@ test "a component added names the registry's first asset of each kind it leaves 
     fillUnsetAssets(engine.renderer2d.text.Text, &text, &registry_index);
     try std.testing.expect(text.font.eql(.fromInt(0x00000000_0000_4000_8000_0000000000f1)));
     try std.testing.expectEqual(@as(f32, 1), text.size);
-    // A sprite's atlas, inside its reference: none listed, so left unset.
+    // A sprite's atlas, inside its source: none listed, so left unset.
     var sprite = engine.scene.storage.makeDefault(engine.renderer2d.sprite.Sprite);
     fillUnsetAssets(engine.renderer2d.sprite.Sprite, &sprite, &registry_index);
-    try std.testing.expectEqual(@as(u128, 0), sprite.ref.atlas.value);
+    try std.testing.expectEqual(@as(u128, 0), sprite.source.atlas_sprite.atlas.value);
     // One already named is kept.
     var map: engine.renderer2d.tilemap.Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a9) };
     fillUnsetAssets(engine.renderer2d.tilemap.Tilemap, &map, &registry_index);

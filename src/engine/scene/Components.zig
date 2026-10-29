@@ -41,7 +41,7 @@ prefab: asset.PrefabHandle,
 override_entry: OverrideEntry,
 /// Where it is: `z` is depth, farther is larger, and `Renderer2D` draws farthest first.
 transform: math.Transform2D,
-/// What it looks like: a sprite of an atlas, placed by the transform.
+/// What it looks like: a sprite of an atlas or a whole texture, placed by the transform.
 sprite: sprites.Sprite,
 /// Which animator its sprite is animated by — an asset its kind shares — and whether it plays.
 animation: animations.Animation,
@@ -91,4 +91,43 @@ test "a shape of either kind, filled or outlined, is saved and read back as it w
     for ([_]asset.EntityUuid{ box, ring }) |uuid| {
         try std.testing.expect(storage.eql(Scene.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
     }
+}
+
+test "a sprite of either source is saved and read back as it was, and the old reference is refused" {
+    const std = @import("std");
+    const Scene = @import("scenes.zig").Scene;
+    var authored: Scene = .init(std.testing.allocator);
+    defer authored.deinit();
+    const flower = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000001");
+    const photo = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000002");
+    try authored.put(flower, .{
+        .tag = try .fromText("flower"),
+        .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0 } },
+        .sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("flower") } } },
+    });
+    try authored.put(photo, .{
+        .tag = try .fromText("photo"),
+        .transform = .{ .position = .{ .x = -1, .y = 0, .z = 0 } },
+        .sprite = .{ .source = .{ .texture = .fromInt(0x00000000_0000_4000_8000_0000000000b1) }, .tint = .{ .r = 1, .g = 0.5, .b = 0.25, .a = 1 }, .unlit = true },
+    });
+
+    var written: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer written.deinit();
+    try authored.save(&written.writer, null);
+    var loaded = try Scene.parse(std.testing.allocator, written.written(), null);
+    defer loaded.deinit();
+    for ([_]asset.EntityUuid{ flower, photo }) |uuid| {
+        try std.testing.expect(storage.eql(Scene.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
+    }
+
+    // A sprite saved as an atlas and a name with no source: a file from before a sprite had a source
+    // is refused where its source should be, rather than read as some other sprite.
+    const old =
+        \\{ "format": "egg9.scene", "version": 2, "entities": [ { "uuid": "00000000-0000-4000-8000-000000000001",
+        \\  "components": { "tag": "flower", "transform": { "position": { "x": 0, "y": 0, "z": 0 } },
+        \\    "sprite": { "ref": { "atlas": "00000000-0000-4000-8000-0000000000a1", "name": "flower" } } } } ] }
+    ;
+    var diagnostics: storage.Diagnostics = .{};
+    try std.testing.expectError(error.MissingField, Scene.parse(std.testing.allocator, old, &diagnostics));
+    try std.testing.expectEqualStrings("components.sprite.source", diagnostics.path);
 }

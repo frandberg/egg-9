@@ -407,7 +407,7 @@ pub const Asset = union(enum) {
 pub fn addAsset(self: *Document, asset: Asset, label: []const u8, transform: math.Transform2D, parent: ?EntityUuid) !void {
     var entity: Entity = .{ .transform = transform, .parent = parent };
     switch (asset) {
-        .sprite => |ref| entity.sprite = .{ .ref = ref },
+        .sprite => |ref| entity.sprite = .{ .source = .{ .atlas_sprite = ref } },
         .tilemap => |map| {
             entity.tilemap = .{ .map = map };
             entity.tilemap_collider = .{ .map = map };

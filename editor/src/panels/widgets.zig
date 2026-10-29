@@ -125,7 +125,10 @@ pub const Widgets = struct {
     /// The engine's sprite component flat — the picker's rows, then the tint — rather than the
     /// picker folded under a row called "Ref".
     fn editSprite(self: *Self, value: *engine.renderer2d.sprite.Sprite) bool {
-        const changed = self.editSpriteRef(&value.ref);
+        const changed = switch (value.source) {
+            .atlas_sprite => |*ref| self.editSpriteRef(ref),
+            .texture => |*texture| pickAsset(RegistryIndex.Texture, "Texture", self.registry_index.textures, null, texture),
+        };
         return inspector.edit(math.Color, "Tint", &value.tint) or changed;
     }
 

@@ -373,16 +373,17 @@ fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Enti
     const animator_revision = if (entity.animation) |animation| self.animator_edits.revision(animation.animator) else 0;
     const known = if (self.refused.get(uuid)) |refused| (if (refused.isFor(authored, entity.animation, animator_revision)) refused else null) else null;
     if (known) |refused| if (refused.failure) |failure| return failure;
-    const standing = known != null or entity.animation == null;
-    if (standing) return sprites.resolve(assets, authored.ref, placement) catch |err| return self.refuse(uuid, entity, err);
+    // An animator plays an atlas's frames: a whole texture stands, as the game's world leaves it.
+    const standing = known != null or entity.animation == null or authored.source == .texture;
+    if (standing) return sprites.resolve(assets, authored.source, placement) catch |err| return self.refuse(uuid, entity, err);
     const animation = entity.animation.?;
-    const atlas = assets.loadAtlas(authored.ref.atlas) catch |err| return self.refuse(uuid, entity, err);
+    const atlas = assets.loadAtlas(authored.source.atlas_sprite.atlas) catch |err| return self.refuse(uuid, entity, err);
     const animator = try self.findAnimator(assets, animation.animator);
     const frame = if (animator) |found| found.findStartFrame(atlas, if (animation.playing) self.clock else 0) else null;
     if (frame == null) {
         if (animator != null) log.warn("animator {f}: its atlas has no frame tag for its first state; the sprite is drawn standing", .{animation.animator});
         try self.refused.put(self.allocator, uuid, .{ .sprite = authored, .animation = entity.animation, .animator_revision = animator_revision, .failure = null });
-        return sprites.resolve(assets, authored.ref, placement) catch |failure| return self.refuse(uuid, entity, failure);
+        return sprites.resolve(assets, authored.source, placement) catch |failure| return self.refuse(uuid, entity, failure);
     }
     return sprites.resolveFrame(atlas, frame.?, placement) orelse error.UnknownAtlasSprite;
 }
@@ -659,7 +660,7 @@ test "each kind is walked in uuid order" {
     var authored = Scene.init(std.testing.allocator);
     defer authored.deinit();
     const transform: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } };
-    const drawn: Sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = .{} } };
+    const drawn: Sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = .{} } } };
     const tilemap: Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a2) };
     try authored.put(testUuid(5), .{ .transform = transform, .tilemap = tilemap });
     try authored.put(testUuid(3), .{ .transform = transform, .sprite = drawn });
@@ -845,7 +846,7 @@ test "a sprite that cannot be resolved is asked again only once it changes or th
     defer owned.deinit();
     var authored = Scene.init(std.testing.allocator);
     defer authored.deinit();
-    const sprite: Sprite = .{ .ref = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("crate") } };
+    const sprite: Sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("crate") } } };
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .sprite = sprite });
     var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
     defer placed.deinit();
@@ -860,7 +861,7 @@ test "a sprite that cannot be resolved is asked again only once it changes or th
     for (0..3) |_| try std.testing.expectError(error.AssetNotFound, drawing.resolveSprite(of, &owned, testUuid(1)));
     try std.testing.expectEqual(@as(u32, 1), missing.loads);
     // Another name is another question.
-    try authored.get(testUuid(1), .sprite).?.ref.name.set("barrel");
+    try authored.get(testUuid(1), .sprite).?.source.atlas_sprite.name.set("barrel");
     try std.testing.expectError(error.AssetNotFound, drawing.resolveSprite(of, &owned, testUuid(1)));
     try std.testing.expectEqual(@as(u32, 2), missing.loads);
     // A reload may have brought the atlas.

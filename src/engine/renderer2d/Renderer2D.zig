@@ -233,9 +233,10 @@ pub fn addBackdrop(self: *Renderer2D, group: Group, layer: BackgroundLayer) !voi
 }
 
 /// `sprite` drawn in `group` at `placement` — its entity's world placement, or its placement in
-/// points from its anchor on the screen layer — its atlas loaded into `assets` if it was not, which
-/// must hold it while the sprite is drawn. Shows the sprite's own frame. Errors as `sprite.lookup`'s:
-/// a name the atlas lacks is `error.UnknownAtlasSprite`, logged with the name.
+/// points from its anchor on the screen layer — its atlas or texture loaded into `assets` if it was
+/// not, which must hold it while the sprite is drawn. Shows an atlas sprite's own frame, or the whole
+/// texture. Errors as `sprite.resolve`'s: a name the atlas lacks is `error.UnknownAtlasSprite`, logged
+/// with the name.
 pub fn addSprite(self: *Renderer2D, group: Group, assets: *AssetSet, sprite: Sprite, placement: math.Mat4f, space: screen_space.Space) !SpriteHandle {
     _ = try self.groups.validate(group);
     return self.sprites.add(assets, group, sprite, placement, space);
@@ -317,7 +318,7 @@ pub fn remove(self: *Renderer2D, drawable: Drawable) void {
 }
 
 /// The sprite showing frame `frame` of its atlas from the next `render` — what its animator says —
-/// nothing for a frame the atlas lacks. Nothing for a removed sprite.
+/// nothing for a frame the atlas lacks. Nothing for a removed sprite, or one that is a whole texture.
 pub fn setFrame(self: *Renderer2D, sprite: SpriteHandle, frame: u32) void {
     self.sprites.setFrame(sprite, frame);
 }
