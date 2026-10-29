@@ -136,7 +136,8 @@ At the root:
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
   a static and a moving simulation, `Simulation.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
-  `castRay` and one `castShape` (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
+  `castRay` and one `castShape`; then what a tree in the broad phase would change — the bodies in a
+  narrow column, sort-and-sweep's worst case, and a frame of 1024 short rays (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
   `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers

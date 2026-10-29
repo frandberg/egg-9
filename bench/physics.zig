@@ -14,6 +14,14 @@
 //!   a batch of seeded casts a quarter of the world long. Every body is visited per cast, so these
 //!   grow with the count; they are the figures that say when a broad-phase query is due.
 //!
+//! A second table times what a tree in the broad phase would change (`src/engine/CLAUDE.md`, physics):
+//!
+//! - **column** — the same bodies in a column four units wide, at the same density: every body shares
+//!   an x-range with most others, sort-and-sweep's worst case, static and moving as above;
+//! - **short rays** — a frame of 1024 rays one unit long, as a game casts for the ground under each of
+//!   its characters: every body is visited per cast however short it is, so this is the cost a query
+//!   through the broad phase would remove.
+//!
 //! Bodies are a seeded random mix of circles and rotated boxes, spread so density (and so contacts
 //! per body) stays roughly constant as the count grows. The static figure is the fastest of several
 //! runs, the least noisy estimate of what the code costs; the moving figure is the mean over a
@@ -31,6 +39,9 @@ const counts = [_]usize{ 256, 1024, 4096, 16384 };
 const static_runs = 25;
 const moving_frames = 120;
 const cast_count = 256;
+const short_rays = 1024;
+/// Bodies to a square unit, as the main scene spreads them (`side`).
+const density: f32 = 1.0 / (0.9 * 0.9);
 
 pub fn main(init: std.process.Init) !void {
     const io = init.io;
@@ -54,48 +65,15 @@ pub fn main(init: std.process.Init) !void {
         const random = prng.random();
 
         // Side length grows with sqrt(count), keeping density constant.
-        const side: f32 = @sqrt(@as(f32, @floatFromInt(count))) * 0.9;
+        const side: f32 = @sqrt(@as(f32, @floatFromInt(count)) / density);
         var simulation = physics.Simulation(u32).init(allocator);
         defer simulation.deinit();
         const handles = try allocator.alloc(physics.BodyHandle, count);
         defer allocator.free(handles);
         const velocities = try allocator.alloc(math.Vec2f, count);
         defer allocator.free(velocities);
-        for (handles, velocities, 0..) |*handle, *velocity, index| {
-            const collider: physics.Collider = if (random.boolean())
-                .{ .shape = .{ .circle = .{ .radius = 0.1 + random.float(f32) * 0.4 } } }
-            else
-                .{ .shape = .{ .box = .{ .size = .{ .x = 0.2 + random.float(f32) * 0.8, .y = 0.2 + random.float(f32) * 0.8 } } } };
-            handle.* = try simulation.add(.{
-                .collider = collider,
-                .position = .{ .x = random.float(f32) * side, .y = random.float(f32) * side },
-                .rotation = random.float(f32) * std.math.tau,
-                .user = @intCast(index),
-            });
-            // Up to a twentieth of a unit per frame: small next to a body, as at 60 Hz.
-            velocity.* = .{ .x = (random.float(f32) - 0.5) * 0.1, .y = (random.float(f32) - 0.5) * 0.1 };
-        }
-
-        var static_best: u64 = std.math.maxInt(u64);
-        var contacts: usize = 0;
-        for (0..static_runs) |_| {
-            const start = std.Io.Timestamp.now(io, .awake);
-            contacts = (try simulation.findContacts()).len;
-            static_best = @min(static_best, elapsed(io, start));
-        }
-
-        var moving_total: u64 = 0;
-        for (0..moving_frames) |_| {
-            // Moving the bodies is the app's work, not the query's, so it is outside the timing.
-            for (handles, velocities) |handle, velocity| {
-                const body = simulation.get(handle).?;
-                body.position.x += velocity.x;
-                body.position.y += velocity.y;
-            }
-            const start = std.Io.Timestamp.now(io, .awake);
-            std.mem.doNotOptimizeAway((try simulation.findContacts()).len);
-            moving_total += elapsed(io, start);
-        }
+        try fill(&simulation, random, handles, velocities, side, side);
+        const found = try timeContacts(io, &simulation, handles, velocities);
 
         // Casts from random points in random directions, a quarter of the world long.
         const reach = side / 4;
@@ -137,9 +115,9 @@ pub fn main(init: std.process.Init) !void {
 
         try out.print("{d: >7} {d: >9} | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us | {d: >9.1} us\n", .{
             count,
-            contacts,
-            micros(static_best),
-            micros(moving_total / moving_frames),
+            found.contacts,
+            found.static_best,
+            found.moving_mean,
             step_means[0],
             step_means[1],
             step_means[2],
@@ -147,6 +125,81 @@ pub fn main(init: std.process.Init) !void {
             micros(shape_total / cast_count),
         });
     }
+
+    try out.print("\nWhat a tree in the broad phase would change: a column four units wide, and a frame of {d} rays one unit long\n\n", .{short_rays});
+    try out.print("{s: >7} {s: >9} | {s: >14} | {s: >14} | {s: >14}\n", .{ "bodies", "contacts", "column static", "column moving", "short rays" });
+    for (counts) |count| {
+        var prng: std.Random.DefaultPrng = .init(0x7f4a7c15 + count);
+        const random = prng.random();
+        const width: f32 = 4;
+        const height = @as(f32, @floatFromInt(count)) / density / width;
+        var simulation = physics.Simulation(u32).init(allocator);
+        defer simulation.deinit();
+        const handles = try allocator.alloc(physics.BodyHandle, count);
+        defer allocator.free(handles);
+        const velocities = try allocator.alloc(math.Vec2f, count);
+        defer allocator.free(velocities);
+        try fill(&simulation, random, handles, velocities, width, height);
+        const column = try timeContacts(io, &simulation, handles, velocities);
+
+        // The rays over the main scene's square, as many characters each checking under its feet.
+        const side: f32 = @sqrt(@as(f32, @floatFromInt(count)) / density);
+        var square = physics.Simulation(u32).init(allocator);
+        defer square.deinit();
+        try fill(&square, random, handles, velocities, side, side);
+        const start = std.Io.Timestamp.now(io, .awake);
+        for (0..short_rays) |_| {
+            const origin = math.Vec2f{ .x = random.float(f32) * side, .y = random.float(f32) * side };
+            std.mem.doNotOptimizeAway(square.castRay(origin, .{ .x = 0, .y = -1 }, .{}));
+        }
+        const rays = micros(elapsed(io, start));
+
+        try out.print("{d: >7} {d: >9} | {d: >11.1} us | {d: >11.1} us | {d: >11.1} us\n", .{ count, column.contacts, column.static_best, column.moving_mean, rays });
+    }
+}
+
+/// `handles.len` bodies in `simulation`, a seeded random mix of circles and rotated boxes spread over
+/// `width` by `height`, each with a drift in `velocities` of up to a twentieth of a unit a frame.
+fn fill(simulation: *physics.Simulation(u32), random: std.Random, handles: []physics.BodyHandle, velocities: []math.Vec2f, width: f32, height: f32) !void {
+    for (handles, velocities, 0..) |*handle, *velocity, index| {
+        const collider: physics.Collider = if (random.boolean())
+            .{ .shape = .{ .circle = .{ .radius = 0.1 + random.float(f32) * 0.4 } } }
+        else
+            .{ .shape = .{ .box = .{ .size = .{ .x = 0.2 + random.float(f32) * 0.8, .y = 0.2 + random.float(f32) * 0.8 } } } };
+        handle.* = try simulation.add(.{
+            .collider = collider,
+            .position = .{ .x = random.float(f32) * width, .y = random.float(f32) * height },
+            .rotation = random.float(f32) * std.math.tau,
+            .user = @intCast(index),
+        });
+        // Up to a twentieth of a unit per frame: small next to a body, as at 60 Hz.
+        velocity.* = .{ .x = (random.float(f32) - 0.5) * 0.1, .y = (random.float(f32) - 0.5) * 0.1 };
+    }
+}
+
+/// `Simulation.findContacts` timed on `simulation` as it is — the fastest of several runs — and then
+/// with every body drifting by its velocity between queries — the mean over a sequence of frames.
+fn timeContacts(io: std.Io, simulation: *physics.Simulation(u32), handles: []const physics.BodyHandle, velocities: []const math.Vec2f) !struct { contacts: usize, static_best: f64, moving_mean: f64 } {
+    var static_best: u64 = std.math.maxInt(u64);
+    var contacts: usize = 0;
+    for (0..static_runs) |_| {
+        const start = std.Io.Timestamp.now(io, .awake);
+        contacts = (try simulation.findContacts()).len;
+        static_best = @min(static_best, elapsed(io, start));
+    }
+    var moving_total: u64 = 0;
+    for (0..moving_frames) |_| {
+        // Moving the bodies is the app's work, not the query's, so it is outside the timing.
+        for (handles, velocities) |handle, velocity| {
+            const body = simulation.get(handle).?;
+            body.position.x += velocity.x;
+            body.position.y += velocity.y;
+        }
+        const start = std.Io.Timestamp.now(io, .awake);
+        std.mem.doNotOptimizeAway((try simulation.findContacts()).len);
+        moving_total += elapsed(io, start);
+    }
+    return .{ .contacts = contacts, .static_best = micros(static_best), .moving_mean = micros(moving_total / moving_frames) };
 }
 
 fn elapsed(io: std.Io, start: std.Io.Timestamp) u64 {

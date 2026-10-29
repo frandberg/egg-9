@@ -1049,8 +1049,11 @@ carries and never looks inside.
   off a square's corner is separated by the diamond's own face"`).
 - **The broad phase is sort-and-sweep on x, not a spatial hash.** No tuning knob: a hash needs a cell
   size that is wrong for any simulation mixing large and small bodies. It degrades when many bodies share
-  an x-range (a tall column); a second axis or a tree is the answer then. Tested against brute force on
-  random boxes.
+  an x-range: in a column four units wide, `findContacts` at 16k bodies takes about 25 ms static and
+  14 ms moving, against 1.6 and 1.9 spread out — and under 12 µs at 256 (`bench-physics`, M4). A
+  dynamic tree of fattened bounds (Box2D's) is the answer then, for queries too (casts, below); not a
+  quadtree, which keeps a large body high in the tree, tested against everything beneath it. Tested
+  against brute force on random boxes.
 - **`broad.SweepAndPrune` carries its sort order between calls (temporal coherence)**, because the
   time is in sorting and memory traffic, not arithmetic. Bodies barely move between frames, so last
   call's order is nearly right: keys are recomputed from the current bounds and an insertion sort
@@ -1108,8 +1111,10 @@ carries and never looks inside.
     nearly always asks what is in the way, and a coin is not ground — Godot's default too), and one
     `exclude`d body, usually the asker's.
   - **Every body is visited per cast**, behind a bounds check against the box the motion sweeps, which
-    makes casts about three times faster: at 16k bodies a ray takes about 105 µs (`bench-physics`, M4).
-    A query through the broad phase is the change for a simulation where that shows; a level is a few
+    makes casts about three times faster: at 16k bodies a ray takes about 120 µs (`bench-physics`, M4),
+    and one a unit long — a ground check — about the same, since its length does not change what is
+    visited: a frame of 1024 of them takes 1.3 ms at 256 bodies, 20 ms at 4096 and 120 ms at 16k. A
+    query through the broad phase is the change for a simulation where that shows; a level is a few
     hundred bodies.
   - Tested on hand-derived numbers per shape pair — a corner clipped and a corner just missed, a
     diamond meeting a square on its own face either way up — and against the narrow phase: 300 seeded
