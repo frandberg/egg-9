@@ -157,6 +157,9 @@ At the root:
   engine (with what it forwards: `math`, `utils`, the `asset` vocabulary, `core`'s interfaces) and
   `application`, into `zig-out/docs/`. Autodoc loads wasm, so serve it to read it:
   `python3 -m http.server -d zig-out/docs`. Never part of the default build.
+- `zig build imgui-bindings` — regenerate Dear ImGui's C wrapper and its description from the pinned
+  ImGui and dear_bindings; needs a `python3` with `ply`. What moving ImGui to a new version starts with
+  (`src/tools/imgui_bindings/CLAUDE.md`). Writes committed sources; never part of the default build.
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
 
 In a project (an example, or one `new-project` made):

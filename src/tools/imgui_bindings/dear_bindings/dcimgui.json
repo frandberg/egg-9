@@ -58827,13 +58827,71 @@
             }
         },
         {
-            "name": "ImStr_FromCharStr",
-            "original_fully_qualified_name": "ImStr_FromCharStr",
+            "name": "DearBindings_GetVersion",
+            "original_fully_qualified_name": "DearBindings_GetVersion",
             "return_type": {
-                "declaration": "ImStr",
+                "declaration": "const char*",
+                "description": {
+                    "kind": "Pointer",
+                    "inner_type": {
+                        "kind": "Builtin",
+                        "builtin_type": "char",
+                        "storage_classes": [
+                            "const"
+                        ]
+                    }
+                }
+            },
+            "arguments": [],
+            "is_default_argument_helper": false,
+            "is_manual_helper": true,
+            "is_imstr_helper": false,
+            "has_imstr_helper": false,
+            "is_unformatted_helper": false,
+            "is_static": false,
+            "comments": {
+                "attached": "// Get the Dear Bindings version which generated these bindings as a string."
+            },
+            "is_internal": false,
+            "source_location": {
+                "filename": "imgui.h",
+                "line": 1
+            }
+        },
+        {
+            "name": "DearBindings_GetVersionNumber",
+            "original_fully_qualified_name": "DearBindings_GetVersionNumber",
+            "return_type": {
+                "declaration": "int",
+                "description": {
+                    "kind": "Builtin",
+                    "builtin_type": "int"
+                }
+            },
+            "arguments": [],
+            "is_default_argument_helper": false,
+            "is_manual_helper": true,
+            "is_imstr_helper": false,
+            "has_imstr_helper": false,
+            "is_unformatted_helper": false,
+            "is_static": false,
+            "comments": {
+                "attached": "// Get the Dear Bindings version which generated these bindings as an integer."
+            },
+            "is_internal": false,
+            "source_location": {
+                "filename": "imgui.h",
+                "line": 1
+            }
+        },
+        {
+            "name": "ImStrv_FromCharStr",
+            "original_fully_qualified_name": "ImStrv_FromCharStr",
+            "return_type": {
+                "declaration": "ImStrv",
                 "description": {
                     "kind": "User",
-                    "name": "ImStr"
+                    "name": "ImStrv"
                 }
             },
             "arguments": [
@@ -58864,16 +58922,12 @@
             "is_unformatted_helper": false,
             "is_static": false,
             "comments": {
-                "attached": "// Build an ImStr from a regular const char* (no data is copied, so you need to make sure the original char* isn't altered as long as you are using the ImStr)."
+                "attached": "// Build an ImStrv from a regular const char* (no data is copied, so you need to make sure the original char* isn't altered as long as you are using the ImStrv)."
             },
             "conditionals": [
                 {
                     "condition": "if",
                     "expression": "defined(IMGUI_HAS_IMSTR)"
-                },
-                {
-                    "condition": "if",
-                    "expression": "IMGUI_HAS_IMSTR"
                 }
             ],
             "is_internal": false,

@@ -24,5 +24,22 @@ licence is `LICENSE` here).
   ask for (enum tags read as values, packed flags) and which `[*c]` pointers and integer flags lose.
 - **Only ImGui itself is wrapped**: no stock backend, since the integration draws and reads input
   through the engine's own interfaces (`src/imgui/CLAUDE.md`).
+- **`zig build imgui-bindings` regenerates `dear_bindings/`** from the pinned ImGui's headers with
+  the pinned dear_bindings (a lazy dependency, so nothing else fetches it), run into the cache and
+  copied back file by file: dear_bindings also describes every header a wrapped one includes, a few
+  megabytes nothing reads, which are left behind. It needs a `python3` with `ply==3.11` on the path —
+  a throwaway venv does: `python3 -m venv <dir> && <dir>/bin/pip install ply==3.11`, then
+  `PATH="<dir>/bin:$PATH" zig build imgui-bindings`.
+- **Moving ImGui to a new version**, in order:
+  1. Repin `imgui` in `build.zig.zon` (the docking branch's tag, `v<version>-docking`), and
+     `dear_bindings` to a release that knows the new headers.
+  2. `zig build imgui-bindings`, and read the diff of `dear_bindings/`.
+  3. `zig build`: the generator may need a new enum member or type (below), and the integration and
+     the editor whatever ImGui changed in its API.
+  4. Compare `Gui.defaultFontConfig` with the new `ImFontConfig` constructor (`src/imgui/CLAUDE.md`).
+  5. Every test step, `test-golden` included — ImGui's drawing moves between versions, so its
+     references are regenerated (`EGG9_UPDATE_GOLDEN=1`) and looked at — and the editor run and
+     looked at: its own drawing and ImGuizmo's handles. ImGuizmo may need moving too
+     (`build/CLAUDE.md`).
 - **The generator needs a value for every enum member it meets.** A version that adds one to an enum
   the generator lists fails at build time; the generator's own diagnostics name the declaration.

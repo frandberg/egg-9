@@ -2,7 +2,16 @@
 // **DO NOT EDIT DIRECTLY**
 // https://github.com/dearimgui/dear_bindings
 
-// dear imgui, v1.92.5
+// Dear Bindings version as a string
+#ifndef DEAR_BINDINGS_VERSION
+#define DEAR_BINDINGS_VERSION "0.26"
+#endif
+
+// Dear Bindings version as an integer
+#ifndef DEAR_BINDINGS_VERSION_NUMBER
+#define DEAR_BINDINGS_VERSION_NUMBER 26
+#endif
+
 // (headers)
 
 // Help:
@@ -2406,10 +2415,11 @@ CIMGUI_API void ImGuiPlatformIO_SetPlatform_GetWindowFramebufferScale(void (*get
 CIMGUI_API void ImGuiPlatformIO_SetPlatform_GetWindowPos(void (*getWindowPosFunc)(ImGuiViewport* vp, ImVec2* result));    // Set ImGuiPlatformIO::Platform_GetWindowPos in a C-compatible mannner
 CIMGUI_API void ImGuiPlatformIO_SetPlatform_GetWindowSize(void (*getWindowSizeFunc)(ImGuiViewport* vp, ImVec2* result));  // Set ImGuiPlatformIO::Platform_GetWindowSize in a C-compatible mannner
 
+CIMGUI_API const char* DearBindings_GetVersion(void);        // Get the Dear Bindings version which generated these bindings as a string.
+CIMGUI_API int         DearBindings_GetVersionNumber(void);  // Get the Dear Bindings version which generated these bindings as an integer.
+
 #if defined(IMGUI_HAS_IMSTR)
-#if IMGUI_HAS_IMSTR
-CIMGUI_API ImStr ImStr_FromCharStr(const char* b);  // Build an ImStr from a regular const char* (no data is copied, so you need to make sure the original char* isn't altered as long as you are using the ImStr).
-#endif // #if IMGUI_HAS_IMSTR
+CIMGUI_API ImStrv ImStrv_FromCharStr(const char* b);  // Build an ImStrv from a regular const char* (no data is copied, so you need to make sure the original char* isn't altered as long as you are using the ImStrv).
 #endif // #if defined(IMGUI_HAS_IMSTR)
 
 //-----------------------------------------------------------------------------

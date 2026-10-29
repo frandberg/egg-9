@@ -81,6 +81,13 @@
             .url = "https://github.com/MasonRemaley/imgui/archive/6b55a006a469f85e788d91af02aa63cbb5ede6d4.tar.gz",
             .hash = "N-V-__8AALfOfQAZ-fEyLsQFoSvmtGxQCT4wUQ6SdhMsBodJ",
         },
+        // What made `src/tools/imgui_bindings/dear_bindings/` from `imgui`'s headers: run only by
+        // `zig build imgui-bindings`, so lazy — never fetched by a project depending on egg-9.
+        .dear_bindings = .{
+            .url = "git+https://github.com/dearimgui/dear_bindings?ref=v0.26#437a02b043fe1a48ce168d4f61962c361323c1df",
+            .hash = "N-V-__8AAM6PCQA5k3ChbrCxvGbLg2KTPMpNI5glZCPq-QEM",
+            .lazy = true,
+        },
     },
     .paths = .{
         "build.zig",

@@ -58,6 +58,46 @@ pub fn build(b: *std.Build) void {
 
     addProjectSteps(b, engine_modules.project_init);
     addDocs(b, engine_modules);
+    addImguiBindingsStep(b);
+}
+
+/// `zig build imgui-bindings`: dear_bindings run on the pinned ImGui's headers, rewriting the C wrapper
+/// and its description committed in `src/tools/imgui_bindings/dear_bindings/` — what moving ImGui to a
+/// new version takes (`src/tools/imgui_bindings/CLAUDE.md`). Writes committed sources, so opt-in and
+/// root-only, never part of the default build; needs a `python3` with dear_bindings' `ply` on the path.
+fn addImguiBindingsStep(b: *std.Build) void {
+    const step = b.step("imgui-bindings", "Regenerate Dear ImGui's C wrapper and its description from the pinned ImGui (needs python3 with ply 3.11)");
+    const dear_bindings = b.lazyDependency("dear_bindings", .{}) orelse return;
+    const imgui = b.dependency("imgui", .{});
+    const committed = "src/tools/imgui_bindings/dear_bindings/";
+    // Run into the cache and copied back file by file: dear_bindings also describes every header a
+    // wrapped one includes, a few megabytes nothing reads.
+    const update = b.addUpdateSourceFiles();
+    // `imgui.h`, then `imgui_internal.h`, which includes it and is wrapped without its declarations.
+    for ([_]struct { header: []const u8, out: []const u8, includes_imgui: bool }{
+        .{ .header = "imgui.h", .out = "dcimgui", .includes_imgui = false },
+        .{ .header = "imgui_internal.h", .out = "dcimgui_internal", .includes_imgui = true },
+    }) |wrapped| {
+        const run = b.addSystemCommand(&.{"python3"});
+        run.addFileArg(dear_bindings.path("dear_bindings.py"));
+        run.addArg("--imconfig-path");
+        run.addFileArg(b.path("src/tools/imgui_bindings/include/imconfig_zig.h"));
+        if (wrapped.includes_imgui) {
+            run.addArg("--include");
+            run.addFileArg(imgui.path("imgui.h"));
+        }
+        run.addArg("-o");
+        // A path prefix, not a file: dear_bindings writes `<prefix>.h`, `.cpp` and `.json` beside it.
+        const prefix = run.addOutputFileArg(wrapped.out);
+        run.addFileArg(imgui.path(wrapped.header));
+        // Which python and ply run it are inputs no step can see.
+        run.has_side_effects = true;
+        for ([_][]const u8{ ".h", ".cpp", ".json" }) |extension| {
+            const name = b.fmt("{s}{s}", .{ wrapped.out, extension });
+            update.addCopyFileToSource(prefix.dirname().path(b, name), b.fmt("{s}{s}", .{ committed, name }));
+        }
+    }
+    step.dependOn(&update.step);
 }
 
 /// `zig build docs`: the API reference a game is written against, from the doc comments, installed to

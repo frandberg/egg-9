@@ -240,8 +240,12 @@ in `std.json.Value` calls.
   dependencies pinned in lockstep (cimgui's tag names the imgui it was generated from), a `WriteFile`
   staging imgui's sources in the layout `cimgui.cpp` expects, and a tool rewriting `[*c]` pointers to
   the internal structs translate-c demotes to opaque.
-- **The generator is a host tool** (`imgui_bindings`, `b.graph.host`), run on every configure that
-  changes its inputs; its output is cached like any `Run`'s.
+- **The generator is a host tool** (`imgui_bindings`, `b.graph.host`), run when its inputs change;
+  its output is cached like any `Run`'s. **`zig build imgui-bindings`** (root `build.zig`'s
+  `addImguiBindingsStep`) is the one step that writes the committed wrapper: dear_bindings run into the
+  cache, its files copied back into the source tree (`addUpdateSourceFiles`), opt-in like `asset-reg`.
+  dear_bindings is a lazy dependency, so a project depending on egg-9 never fetches it; the root build
+  asks for it, so a fresh checkout fetches it once.
 - **`imgui_flags` is the one definition of how ImGui is compiled** — ImGui, its wrapper and ImGuizmo
   alike: `IMGUI_USER_CONFIG` names `imconfig_zig.h`, which routes ImGui's asserts to
   `std.debug.assert` and its log to `std.log.scoped(.imgui)`; `[imgui-error]` messages log at `.err`,
