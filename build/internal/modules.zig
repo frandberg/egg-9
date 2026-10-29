@@ -3,6 +3,7 @@
 const std = @import("std");
 const shaders = @import("shaders.zig");
 const imgui_build = @import("imgui.zig");
+const file_dialog_build = @import("file_dialog.zig");
 const asset_pipeline = @import("../assets/assets.zig");
 
 /// The engine's build products: the modules an app links against, the build tools the asset pipeline
@@ -610,50 +611,12 @@ fn createImgui(
 }
 
 /// The platform's own file dialogs, as the public `file_dialog` module (`src/file_dialog/`), with
-/// nativefiledialog-extended linked into it (`build/CLAUDE.md`).
+/// nativefiledialog-extended linked into it (`file_dialog.zig`, `build/CLAUDE.md`).
 fn createFileDialog(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) void {
     const file_dialog = b.addModule("file_dialog", .{
         .root_source_file = b.path("src/file_dialog/root.zig"),
         .target = target,
         .optimize = optimize,
     });
-    file_dialog.linkLibrary(createNfd(b, target, optimize));
-}
-
-/// nativefiledialog-extended (zlib), a plain source package pinned by tag: the one source per OS its
-/// own CMake build picks, Linux's the desktop portal's (`build/CLAUDE.md`).
-fn createNfd(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) *std.Build.Step.Compile {
-    const upstream = b.dependency("nfd", .{});
-    const library = b.addLibrary(.{
-        .name = "nfd",
-        .root_module = b.createModule(.{
-            .target = target,
-            // As ImGuizmo: C++ in debug is slow, and the library's own checks are what matter.
-            .optimize = if (optimize == .debug) .safe else optimize,
-            .link_libc = true,
-        }),
-    });
-    const module = library.root_module;
-    module.addIncludePath(upstream.path("src/include"));
-    // As its CMake build compiles it with GCC or Clang.
-    const cpp_flags: []const []const u8 = &.{ "-fno-exceptions", "-fno-rtti" };
-    switch (target.result.os.tag) {
-        .macos => {
-            // No type filters are asked for: the filter API of macOS 11 and its framework go unused.
-            module.addCSourceFile(.{ .file = upstream.path("src/nfd_cocoa.m"), .flags = &.{"-DNFD_MACOS_ALLOWEDCONTENTTYPES=0"} });
-            module.linkFramework("AppKit", .{});
-        },
-        .windows => {
-            module.link_libcpp = true;
-            module.addCSourceFile(.{ .file = upstream.path("src/nfd_win.cpp"), .flags = cpp_flags });
-            for ([_][]const u8{ "ole32", "uuid", "shell32" }) |system| module.linkSystemLibrary(system, .{});
-        },
-        .linux => {
-            module.link_libcpp = true;
-            module.addCSourceFile(.{ .file = upstream.path("src/nfd_portal.cpp"), .flags = cpp_flags ++ &[_][]const u8{"-DNFD_PORTAL"} });
-            module.linkSystemLibrary("dbus-1", .{});
-        },
-        else => std.debug.panic("file_dialog: nativefiledialog-extended has no backend for {t}", .{target.result.os.tag}),
-    }
-    return library;
+    file_dialog.linkLibrary(file_dialog_build.createNfd(b, target, optimize));
 }

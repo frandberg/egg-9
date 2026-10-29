@@ -86,7 +86,8 @@ by relative path.
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader`;
-  `internal/imgui.zig` — Dear ImGui's C build and its bindings (below). `internal/`
+  `internal/imgui.zig` — Dear ImGui's C build and its bindings, and `internal/file_dialog.zig` — the
+  file dialogs' C library (both below). `internal/`
   holds what a downstream consumer would never call directly (`createModules` isn't even
   cross-package callable: its `b.path("src/…")` would resolve against the *consumer's* tree).
 - `app/install.zig` — the packaging implementation (plain install, portable, macOS `.app` bundle
@@ -273,7 +274,7 @@ in `std.json.Value` calls.
   Linking the ImGui library supplies the headers. The pinned commit compiles against 1.93.0-docking
   unmodified; an ImGui bump may need ImGuizmo moved too.
 
-## The file dialogs (`createFileDialog` in `internal/modules.zig`)
+## The file dialogs (`internal/file_dialog.zig`)
 
 - **nativefiledialog-extended** (zlib), a plain source package pinned by tag, compiled into a static
   library and linked into the public `file_dialog` module (`src/file_dialog/CLAUDE.md`), as
