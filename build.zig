@@ -173,7 +173,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     // no device and belongs in `test` rather than beside the device steps below.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.runtime })).step);
     // The ImGui integration's device-free parts: key and cursor mapping, clip-rect conversion, texture
-    // ids, inspector type recognition. Links Dear ImGui through `dear_imgui_zig`.
+    // ids, inspector type recognition. Links Dear ImGui, built from source.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.imgui })).step);
     // The asset pipeline end to end, on fixtures of its own (`tests/assets/`).
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.asset_pipeline })).step);

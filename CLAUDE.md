@@ -351,8 +351,9 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **Recorded exception: a module that is one small concern keeps its files at its root.** `math`,
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
   none a subsystem of the others; `glfw` (a backend and the two parts it owns), `application` (the
-  contract), `file_dialog` (the dialogs and the C library's entry points), `asset_registry` and
-  `project_init` (each a tool and its parts) are one concern of a few files — not
+  contract), `file_dialog` (the dialogs and the C library's entry points), `asset_registry`,
+  `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
+  generated wrapper it reads, its templates and its config) are one concern of a few files — not
   `asset_baker`, which bakes one kind of asset per directory (`font/`, and sounds to come). A directory per
   file there would say nothing its file name does not. The rule above is for modules of several
   concerns — the engine, the backend, the runtime, the editor — whose root is for everything.
@@ -468,6 +469,8 @@ and nothing else — **read the ones your change touches before you edit anythin
   host-targeted module instances.
 - `src/tools/project_init/CLAUDE.md` — the project generator: what a new project is, its templates,
   the names and the fingerprint, the path to egg-9.
+- `src/tools/imgui_bindings/CLAUDE.md` — Dear ImGui's Zig bindings, owned: dear_bindings' wrapper
+  committed for one ImGui version, the generator, the config, and why they are not a package's.
 - `build/CLAUDE.md` — the build graph, `App` and `install.zig` packaging, the asset build graph and
   its host tools, shader includes, ImGui's and ImGuizmo's C builds, and the hazards that are not
   compile errors.

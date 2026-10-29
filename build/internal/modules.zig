@@ -33,7 +33,7 @@ pub const Modules = struct {
     /// Exported only so `build.zig` can give it a test step: `engine` merely imports it, and a
     /// module's tests are not collected by a root that merely imports it.
     math: *std.Build.Module,
-    /// Dear ImGui on the engine — `src/imgui/`, with ImGui from `dear_imgui_zig`. What the editor builds its
+    /// Dear ImGui on the engine — `src/imgui/`, with ImGui built here (`createDearImgui`). What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
     /// The test and benchmark roots — this repository's own, built only when it is the root build. A
@@ -498,7 +498,9 @@ fn makeFingerprint(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/tools/fingerprint/main.zig"),
             .target = b.graph.host,
-            .optimize = optimize,
+            // Optimised whatever the mode: it hashes all of `src/` on every build, about ten times
+            // slower in a debug build.
+            .optimize = .ReleaseFast,
         }),
     });
     const run = b.addRunArtifact(tool);
@@ -574,9 +576,9 @@ fn attachInternalShaders(
 
 /// Dear ImGui and the engine's integration of it, as the public `imgui_integration` module.
 ///
-/// ImGui comes from `dear_imgui_zig`, which compiles it from source and generates Zig bindings from
-/// dear_bindings' metadata (`build/CLAUDE.md`). Engine-owned, so it is resolved against this builder
-/// and a consumer reaches it as `dep.module("imgui_integration")`.
+/// ImGui is compiled from source with the C wrapper dear_bindings made of it, and its Zig bindings
+/// generated from that wrapper's description (`createDearImgui`, `build/CLAUDE.md`). Engine-owned, so
+/// it is resolved against this builder and a consumer reaches it as `dep.module("imgui_integration")`.
 fn createImgui(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
@@ -587,14 +589,13 @@ fn createImgui(
     utils_import: std.Build.Module.Import,
     shader_compiler: *std.Build.Step.Compile,
 ) *std.Build.Module {
-    const dear_imgui_dep = b.dependency("dear_imgui_zig", .{ .target = target, .optimize = optimize });
-    const dear_imgui = dear_imgui_dep.module("dear_imgui");
+    const dear_imgui = createDearImgui(b, target, optimize);
 
     const integration = b.addModule("imgui_integration", .{
         .root_source_file = b.path("src/imgui/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ engine_import, core_import, math_import, utils_import, .{ .name = "dear_imgui", .module = dear_imgui } },
+        .imports = &.{ engine_import, core_import, math_import, utils_import, .{ .name = "dear_imgui", .module = dear_imgui.module } },
     });
     const engine_includes = [_]std.Build.LazyPath{b.path("src/core/gpu")};
     integration.addAnonymousImport("imgui_vert_shader", .{
@@ -603,8 +604,81 @@ fn createImgui(
     integration.addAnonymousImport("imgui_frag_shader", .{
         .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/gui/shaders/imgui.frag"), .fragment, "imgui.frag.spv", &engine_includes),
     });
-    integration.linkLibrary(createImGuizmo(b, target, optimize, dear_imgui_dep));
+    integration.linkLibrary(createImGuizmo(b, target, optimize, dear_imgui.library));
     return integration;
+}
+
+/// How Dear ImGui is compiled — ImGui, its C wrapper and ImGuizmo alike. ImGuizmo reads ImGui's
+/// structs directly (`imgui_internal.h`), so a different `IMGUI_USER_CONFIG`,
+/// `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` or `IMGUI_USE_WCHAR32` would change their layouts with no error.
+const imgui_flags: []const []const u8 = &.{
+    "-fno-exceptions",
+    "-fno-rtti",
+    "-fno-threadsafe-statics",
+    "-DIMGUI_USER_CONFIG=\"imconfig_zig.h\"",
+    "-DIMGUI_DISABLE_OBSOLETE_FUNCTIONS=1",
+    "-DIMGUI_USE_WCHAR32=1",
+};
+
+/// Where Dear ImGui's bindings live: the generator, its templates, the C wrapper dear_bindings made
+/// and the config every ImGui source is compiled with (`src/tools/imgui_bindings/CLAUDE.md`).
+const imgui_bindings_dir = "src/tools/imgui_bindings/";
+
+const DearImgui = struct {
+    /// The generated Zig bindings, with the library linked.
+    module: *std.Build.Module,
+    /// ImGui and its C wrapper, for what else links against ImGui (ImGuizmo); its headers installed.
+    library: *std.Build.Step.Compile,
+};
+
+/// Dear ImGui from source (`imgui`, the docking branch) with its C wrapper
+/// (`src/tools/imgui_bindings/dear_bindings/`), and Zig bindings generated from the wrapper's
+/// description by `generate.zig`, a host tool run at build time.
+fn createDearImgui(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) DearImgui {
+    const upstream = b.dependency("imgui", .{});
+    const library = b.addLibrary(.{
+        .name = "dear_imgui",
+        .root_module = b.createModule(.{
+            .target = target,
+            // C++ in debug is slow, and ImGui's own asserts are what matter.
+            .optimize = if (optimize == .debug) .safe else optimize,
+            .link_libc = true,
+        }),
+    });
+    const include = b.path(imgui_bindings_dir ++ "include");
+    library.root_module.addIncludePath(upstream.path(""));
+    library.root_module.addIncludePath(include);
+    library.installHeadersDirectory(include, "", .{});
+    library.installHeadersDirectory(upstream.path(""), "", .{});
+    library.root_module.addCSourceFiles(.{
+        .root = upstream.path(""),
+        // The demo too: the wrapper calls it, so it must link, and an app may show it.
+        .files = &.{ "imgui.cpp", "imgui_demo.cpp", "imgui_draw.cpp", "imgui_tables.cpp", "imgui_widgets.cpp" },
+        .flags = imgui_flags,
+    });
+    library.root_module.addCSourceFiles(.{
+        .root = b.path(imgui_bindings_dir ++ "dear_bindings"),
+        .files = &.{ "dcimgui.cpp", "dcimgui_internal.cpp" },
+        .flags = imgui_flags,
+    });
+
+    const generator = b.addExecutable(.{
+        .name = "imgui_bindings",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path(imgui_bindings_dir ++ "generate.zig"),
+            .target = b.graph.host,
+            .optimize = optimize,
+        }),
+    });
+    const generate = b.addRunArtifact(generator);
+    generate.addFileArg(b.path(imgui_bindings_dir ++ "dear_bindings/dcimgui.json"));
+    const bindings = generate.addOutputFileArg("dear_imgui.zig");
+    generate.addFileArg(b.path(imgui_bindings_dir ++ "templates/cimgui_prefix.zig.template"));
+    generate.addFileArg(b.path(imgui_bindings_dir ++ "templates/cimgui_postfix.zig.template"));
+    generate.addFileArg(b.path(imgui_bindings_dir ++ "dear_bindings/dcimgui_internal.json"));
+    const module = b.createModule(.{ .root_source_file = bindings, .target = target, .optimize = optimize });
+    module.linkLibrary(library);
+    return .{ .module = module, .library = library };
 }
 
 /// The platform's own file dialogs, as the public `file_dialog` module (`src/file_dialog/`), with
@@ -658,31 +732,29 @@ fn createNfd(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.buil
 
 /// ImGuizmo — transform gizmos drawn with ImGui — plus the C shim `src/imgui/gizmo/gizmo.zig` calls.
 ///
-/// **Compiled against dear_imgui_zig's own ImGui, with its exact flags.** ImGuizmo reads ImGui's
-/// structs directly (`imgui_internal.h`), so a different `IMGUI_USER_CONFIG`,
-/// `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` or `IMGUI_USE_WCHAR32` changes their layouts with no error.
-/// Linking the `dear_imgui` artifact brings its headers; the flags are the package's own. ImGuizmo
-/// has no `build.zig`, so it is a plain source package pinned by commit (MIT licence).
+/// **Compiled against our ImGui, with its exact flags** (`imgui_flags`): ImGuizmo reads ImGui's
+/// structs directly, so a different config would change their layouts with no error. Linking the
+/// ImGui library brings its headers. ImGuizmo has no `build.zig`, so it is a plain source package
+/// pinned by commit (MIT licence).
 fn createImGuizmo(
     b: *std.Build,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
-    dear_imgui_dep: *std.Build.Dependency,
+    imgui_library: *std.Build.Step.Compile,
 ) *std.Build.Step.Compile {
     const upstream = b.dependency("imguizmo", .{});
-    const flags = @import("dear_imgui_zig").flags;
     const library = b.addLibrary(.{
         .name = "imguizmo",
         .root_module = b.createModule(.{
             .target = target,
-            // As dear_imgui_zig builds ImGui: C++ in debug is slow and its own asserts are what matter.
+            // As ImGui is built: C++ in debug is slow and its own asserts are what matter.
             .optimize = if (optimize == .debug) .safe else optimize,
             .link_libc = true,
         }),
     });
-    library.root_module.linkLibrary(dear_imgui_dep.artifact("dear_imgui"));
+    library.root_module.linkLibrary(imgui_library);
     library.root_module.addIncludePath(upstream.path("src"));
-    library.root_module.addCSourceFile(.{ .file = upstream.path("src/ImGuizmo.cpp"), .flags = flags });
-    library.root_module.addCSourceFile(.{ .file = b.path("src/imgui/gizmo/shim.cpp"), .flags = flags });
+    library.root_module.addCSourceFile(.{ .file = upstream.path("src/ImGuizmo.cpp"), .flags = imgui_flags });
+    library.root_module.addCSourceFile(.{ .file = b.path("src/imgui/gizmo/shim.cpp"), .flags = imgui_flags });
     return library;
 }

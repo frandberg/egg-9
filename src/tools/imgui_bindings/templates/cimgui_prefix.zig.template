@@ -1,0 +1,41 @@
+//! We provide these as part of the main library since code linking the backends needs it anyway. We
+//! don't provide these in the static libraries as the logger needs to be in the main Zig
+//! compilation unit to find `std_options`.
+
+const std = @import("std");
+const assert = std.debug.assert;
+const log = std.log.scoped(.imgui);
+
+pub export fn __imgui_zig_assert(cond: bool) callconv(.c) void {
+    std.debug.assert(cond);
+}
+
+pub export fn __imgui_zig_log(msgz: [*:0]const u8) callconv(.c) void {
+    if (zig.silence_logs > 0) return;
+    const msg = std.mem.trim(u8, std.mem.span(msgz), "\n\r");
+    if (std.mem.find(u8, msg, "[imgui-error]") != null) {
+        log.err("{s}", .{msg});
+    } else {
+        log.info("{s}", .{msg});
+    }
+}
+
+/// Zig specific helpers not part of the offical Dear ImGUI API.
+pub const zig = struct {
+    /// How many `beginSilenceLogs` scopes deep are we.
+    pub var silence_logs: usize = 0;
+
+    /// Turns off Dear ImGUI logs until `endSilenceLogs`. May be useful to avoid Dear ImGUI from
+    /// logging from the implementation of a logger UI. Locks are not sufficient in this case since
+    /// a recursive lock would fail to protect against this case, and a non-recursive lock would
+    /// result in a deadlock. May be called recurseively.
+    pub fn beginSilenceLogs() void {
+        silence_logs += 1;
+    }
+
+    /// See `beginSilenceLogs`.
+    pub fn endSilenceLogs() void {
+        silence_logs -= 1;
+    }
+};
+

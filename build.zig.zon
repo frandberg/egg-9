@@ -65,10 +65,6 @@
             .url = "git+https://github.com/Hejsil/zig-clap#05faf3905e8548f5cc269a8836e154065e70128d",
             .hash = "clap-0.12.0-oBajB4XpAQCF1WRKnD5KOKPsnwwT_NNdAJ7Ww3irYJac",
         },
-        .dear_imgui_zig = .{
-            .url = "git+https://codeberg.org/Games-by-Mason/dear_imgui_zig#c0930d1db4249dada6a957335a0c576af1e1b332",
-            .hash = "dear_imgui-1.1.0+1.92.5-docking-patched-vUBA9ZXeoAA5FNmNSeS_HhW-5iiOpmjGk3XJio5os4Cw",
-        },
         .imguizmo = .{
             .url = "git+https://github.com/CedricGuillemet/ImGuizmo#105e4fde45e4e74aae8973d98750820ef7aca7e2",
             .hash = "N-V-__8AALUZeADQ5El3nUvF-izKYeoNP6IiIDAfTyAJ2BEq",
@@ -80,6 +76,10 @@
         .nfd = .{
             .url = "git+https://github.com/btzy/nativefiledialog-extended?ref=v1.2.1#86d5f2005fe1c00747348a12070fec493ea2407e",
             .hash = "N-V-__8AAN9tCgD3-w1k2cbga_852Tq67XM6_vfGQoHt_T5D",
+        },
+        .imgui = .{
+            .url = "https://github.com/MasonRemaley/imgui/archive/6b55a006a469f85e788d91af02aa63cbb5ede6d4.tar.gz",
+            .hash = "N-V-__8AALfOfQAZ-fEyLsQFoSvmtGxQCT4wUQ6SdhMsBodJ",
         },
     },
     .paths = .{

@@ -22,7 +22,8 @@ project (`examples/platformer/project.zon` for the platformer).
   a library whose fingerprint differs from its own (`src/application/CLAUDE.md`). Within one
   fingerprint, Zig's layouts and calling convention are trusted to match across the two binaries.
   **Run on every build** (`has_side_effects`): its input is a source tree, which no step can list —
-  a directory argument hashes only its path — and hashing a few megabytes costs about 40 ms. Its output
+  a directory argument hashes only its path — and hashing its ten megabytes takes about 10 ms, the
+  tool built `ReleaseFast` whatever the mode (ten times that in a debug build). Its output
   is the same bytes while nothing changed, so nothing that imports it is rebuilt: a no-change `zig build`
   leaves the game and the editor cached. `src/` and not the editor's sources: what the two binaries
   share is the engine's types.
@@ -228,27 +229,38 @@ in `std.json.Value` calls.
   `addDepFileOutputArg`). A directory argument hashes its path, not its contents (see the hazard
   above), so without it an edit to `bindless.glsl` would recompile nothing.
 
-## Dear ImGui (`createImgui` in `internal/modules.zig`)
+## Dear ImGui (`createImgui` and `createDearImgui` in `internal/modules.zig`)
 
-- **ImGui comes from `dear_imgui_zig`** (Games-by-Mason), one pinned dependency that compiles Dear
-  ImGui from source and generates Zig bindings from dear_bindings' metadata at build time: real Zig —
-  typed enums, packed-struct flags, methods on the structs. Not cimgui plus translate-c, which needs
-  two dependencies pinned in lockstep (cimgui's tag names the imgui it was generated from), a
-  `WriteFile` staging imgui's sources in the layout `cimgui.cpp` expects, and a tool rewriting `[*c]`
-  pointers to the internal structs translate-c demotes to opaque.
-- The package routes ImGui's asserts to `std.debug.assert` and its log to `std.log.scoped(.imgui)`;
-  `[imgui-error]` messages log at `.err`, so a test that provokes one fails, which is the point.
+- **ImGui is compiled here from its source** (`imgui`, the docking branch, a plain source package
+  pinned by commit), with the C wrapper dear_bindings made of it and the Zig bindings generated from that
+  wrapper's description at build time (`createDearImgui`): real Zig — typed enums, packed-struct
+  flags, methods on the structs. The wrapper, its description, the generator and the config are
+  committed in `src/tools/imgui_bindings/`, which holds why they are ours and how ImGui is moved to a
+  new version (`src/tools/imgui_bindings/CLAUDE.md`). Not cimgui plus translate-c, which needs two
+  dependencies pinned in lockstep (cimgui's tag names the imgui it was generated from), a `WriteFile`
+  staging imgui's sources in the layout `cimgui.cpp` expects, and a tool rewriting `[*c]` pointers to
+  the internal structs translate-c demotes to opaque.
+- **The generator is a host tool** (`imgui_bindings`, `b.graph.host`), run on every configure that
+  changes its inputs; its output is cached like any `Run`'s.
+- **`imgui_flags` is the one definition of how ImGui is compiled** — ImGui, its wrapper and ImGuizmo
+  alike: `IMGUI_USER_CONFIG` names `imconfig_zig.h`, which routes ImGui's asserts to
+  `std.debug.assert` and its log to `std.log.scoped(.imgui)`; `[imgui-error]` messages log at `.err`,
+  so a test that provokes one fails, which is the point.
+  - **ImGui's asserts are on wherever Zig's are.** Zig defines `NDEBUG` for C in ReleaseFast and
+    ReleaseSmall only, so `imconfig_zig.h` checks under `#ifndef NDEBUG`; the other way round turns
+    every ImGui check off in the builds that run them and into undefined behaviour in the ones that
+    do not (`std.debug.assert` is an optimiser hint there).
+- **ImGui and everything built against it compile `ReleaseSafe` in a debug build**: C++ in debug is
+  slow, and ImGui's own asserts are what matter. ReleaseSafe keeps C's undefined-behaviour sanitizer,
+  which is what traps a shift ImGui gets wrong.
 - Engine-owned, so it resolves against the engine's builder and a consumer reaches it as
   `dep.module("imgui_integration")`.
 - **ImGuizmo** (`createImGuizmo`, MIT) is a plain source package pinned by commit — it has no
   `build.zig` — compiled into a static library with the C shim `src/imgui/gizmo/shim.cpp` and linked
-  into `imgui_integration`. **It is built against dear_imgui_zig's ImGui with that package's exact
-  flags** (`@import("dear_imgui_zig").flags`, the one definition): ImGuizmo includes `imgui_internal.h`
-  and reads ImGui's structs directly, and a mismatch in `IMGUI_USER_CONFIG`,
+  into `imgui_integration`. **It is built against our ImGui with `imgui_flags`**: ImGuizmo includes
+  `imgui_internal.h` and reads ImGui's structs directly, and a mismatch in `IMGUI_USER_CONFIG`,
   `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` or `IMGUI_USE_WCHAR32` would change their layouts with no error.
-  Linking the `dear_imgui` artifact supplies the headers. Like ImGui itself, it builds `ReleaseSafe` in
-  a debug build. The pinned commit compiles against 1.92.5-docking unmodified; a future ImGui bump may
-  need a fork.
+  Linking the ImGui library supplies the headers. An ImGui bump may need ImGuizmo moved too.
 
 ## The file dialogs (`createFileDialog` in `internal/modules.zig`)
 
@@ -305,8 +317,8 @@ compile error: each is an invariant a copied line silently violates.
   bundle wrapped around a Linux executable. Read through the exe, `install.zig`'s configure-time
   platform check and `vulkan/device/Loader.zig`'s compile-time `builtin.os.tag` are the same value by
   construction.
-- **Build tools must be host-targeted.** `mr_glsl`, `asset_registry`, `asset_baker`, `project_init`
-  and `fingerprint` (with their `clap`, and the baker's `zigimg` and stb_truetype) and vulkan-zig's
+- **Build tools must be host-targeted.** `mr_glsl`, `asset_registry`, `asset_baker`, `project_init`,
+  `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg` and stb_truetype) and vulkan-zig's
   generator are built with `b.graph.host`, not the app's `target`. They *run* during the build, so
   targeting the app's platform makes every cross-compile fail with "unable to execute binaries from
   the target" before any of your own code is compiled. This is easy to reintroduce by copying the

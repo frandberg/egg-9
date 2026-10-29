@@ -181,7 +181,8 @@ any app may import it.
     marks the view orthographic, which `manipulate` hands ImGuizmo before each call (its doc comment
     says why). Its test runs world points through ImGuizmo's own screen mapping, written
     out from its source, and compares them with `camera.worldToPixel` under a turned, zoomed camera.
-- **The API is `dear_imgui_zig`'s generated Zig bindings**, exported as `imgui_integration.ig`:
+- **The API is Zig bindings generated from dear_bindings' description of ImGui**
+  (`src/tools/imgui_bindings/`), exported as `imgui_integration.ig`:
   `ig.begin`, `ig.text`, typed `ig.Key`/`ig.MouseCursor`, packed-struct flags (`.{ .default_open =
   true }`), methods on the structs (`io.addKeyEvent`, `draw_list.addQuadEx`). Overloads follow
   dear_bindings: the short name takes the common arguments, `*Ex` the full list. Two places where the

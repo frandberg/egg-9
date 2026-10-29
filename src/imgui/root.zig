@@ -8,8 +8,8 @@
 //! frame calls `Gui.newFrame`, builds its UI with `ig.*` and the widgets here, then `Gui.render` after
 //! anything else it draws to the same canvas.
 
-/// Dear ImGui's API as Zig (`begin`, `text`, typed flags and enums, methods on its structs), from
-/// `dear_imgui_zig`, generated from dear_bindings' metadata. The short name of an overload takes the
+/// Dear ImGui's API as Zig (`begin`, `text`, typed flags and enums, methods on its structs), generated
+/// at build time from dear_bindings' description of ImGui. The short name of an overload takes the
 /// common arguments and `*Ex` the full list. UI is built with this directly.
 pub const ig = @import("dear_imgui");
 /// What an app makes: ImGui's context on a canvas, with its two parts, `Platform` and `Renderer`.
