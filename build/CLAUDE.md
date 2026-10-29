@@ -85,7 +85,8 @@ by relative path.
   saying the two were coupled. Holding `name` as a field is what stops the executable name,
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
-- `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader`. `internal/`
+- `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader`;
+  `internal/imgui.zig` — Dear ImGui's C build and its bindings (below). `internal/`
   holds what a downstream consumer would never call directly (`createModules` isn't even
   cross-package callable: its `b.path("src/…")` would resolve against the *consumer's* tree).
 - `app/install.zig` — the packaging implementation (plain install, portable, macOS `.app` bundle
@@ -229,24 +230,29 @@ in `std.json.Value` calls.
   `addDepFileOutputArg`). A directory argument hashes its path, not its contents (see the hazard
   above), so without it an edit to `bindless.glsl` would recompile nothing.
 
-## Dear ImGui (`createImgui` and `createDearImgui` in `internal/modules.zig`)
+## Dear ImGui (`internal/imgui.zig`)
 
 - **ImGui is compiled here from its source** (`imgui`, the docking branch, a plain source package
   pinned by tag, `v1.93.0-docking`), with the C wrapper dear_bindings made of it and the Zig bindings generated from that
-  wrapper's description at build time (`createDearImgui`): real Zig — typed enums, packed-struct
+  wrapper's description at build time (`imgui.createDearImgui`): real Zig — typed enums, packed-struct
   flags, methods on the structs. The wrapper, its description, the generator and the config are
   committed in `src/tools/imgui_bindings/`, which holds why they are ours and how ImGui is moved to a
   new version (`src/tools/imgui_bindings/CLAUDE.md`). Not cimgui plus translate-c, which needs two
   dependencies pinned in lockstep (cimgui's tag names the imgui it was generated from), a `WriteFile`
   staging imgui's sources in the layout `cimgui.cpp` expects, and a tool rewriting `[*c]` pointers to
   the internal structs translate-c demotes to opaque.
+- **`internal/imgui.zig` is the one place that knows how ImGui is built**: the flags, the layout of
+  `src/tools/imgui_bindings/`, and which headers are wrapped (`wrapped`), read alike by the build and
+  by the step that regenerates the wrapper — so a renamed directory or a third wrapped header is one
+  edit. `modules.zig`'s `createImgui` makes the public `imgui_integration` module on top of it, and the
+  root `build.zig` only names the `imgui-bindings` step.
 - **The generator is a host tool** (`imgui_bindings`, `b.graph.host`), run when its inputs change;
-  its output is cached like any `Run`'s. **`zig build imgui-bindings`** (root `build.zig`'s
-  `addImguiBindingsStep`) is the one step that writes the committed wrapper: dear_bindings run into the
+  its output is cached like any `Run`'s. **`zig build imgui-bindings`** (`imgui.addBindingsUpdate`)
+  is the one step that writes the committed wrapper: dear_bindings run into the
   cache, its files copied back into the source tree (`addUpdateSourceFiles`), opt-in like `asset-reg`.
   dear_bindings is a lazy dependency, so a project depending on egg-9 never fetches it; the root build
   asks for it, so a fresh checkout fetches it once.
-- **`imgui_flags` is the one definition of how ImGui is compiled** — ImGui, its wrapper and ImGuizmo
+- **`imgui.zig`'s `flags` are the one definition of how ImGui is compiled** — ImGui, its wrapper and ImGuizmo
   alike: `IMGUI_USER_CONFIG` names `imconfig_zig.h`, which routes ImGui's asserts to
   `std.debug.assert` and its log to `std.log.scoped(.imgui)`; `[imgui-error]` messages log at `.err`,
   so a test that provokes one fails, which is the point.
@@ -259,9 +265,9 @@ in `std.json.Value` calls.
   which is what traps a shift ImGui gets wrong.
 - Engine-owned, so it resolves against the engine's builder and a consumer reaches it as
   `dep.module("imgui_integration")`.
-- **ImGuizmo** (`createImGuizmo`, MIT) is a plain source package pinned by commit — it has no
+- **ImGuizmo** (`imgui.createImGuizmo`, MIT) is a plain source package pinned by commit — it has no
   `build.zig` — compiled into a static library with the C shim `src/imgui/gizmo/shim.cpp` and linked
-  into `imgui_integration`. **It is built against our ImGui with `imgui_flags`**: ImGuizmo includes
+  into `imgui_integration`. **It is built against our ImGui with the same `flags`**: ImGuizmo includes
   `imgui_internal.h` and reads ImGui's structs directly, and a mismatch in `IMGUI_USER_CONFIG`,
   `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` or `IMGUI_USE_WCHAR32` would change their layouts with no error.
   Linking the ImGui library supplies the headers. The pinned commit compiles against 1.93.0-docking

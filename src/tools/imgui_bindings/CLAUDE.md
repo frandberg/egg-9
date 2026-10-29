@@ -11,7 +11,7 @@ licence is `LICENSE` here).
   functions methods of the struct they take first — between `templates/`' prefix (the exported
   `__imgui_zig_assert` and `__imgui_zig_log` that `imconfig_zig.h` calls, and `zig.beginSilenceLogs`)
   and postfix (`col32`, a macro the description lacks). `include/imconfig_zig.h` is the config every
-  ImGui source is compiled with, through `imgui_flags`.
+  ImGui source is compiled with, through `build/internal/imgui.zig`'s `flags`.
 - **The bindings are committed for one ImGui version and move with it.** dear_bindings is Python, so
   its output is committed and the build needs no Python; the generator runs at build time on the
   committed description. The wrapper and the description must match the ImGui source the build
@@ -44,7 +44,7 @@ licence is `LICENSE` here).
 - **The generator decides what dear_bindings leaves to the C preprocessor, by name** — each part of
   a new version that it does not know fails the build, naming it:
   - **A preprocessor conditional** is decided true or false in `skip`, as the build compiles ImGui
-    (`imgui_flags`, Zig's clang): a new one panics with its expression.
+    (`build/internal/imgui.zig`'s `flags`, Zig's clang): a new one panics with its expression.
   - **A define whose value is no Zig expression** — a C++ attribute, an alias of a function-like
     macro — is listed in `isUnbindableDefine`; every other define is written as a constant.
   - **A private helper keeps its underscore where a public method has its name**
