@@ -63,9 +63,18 @@ any app may import it.
   every display-scale change starts again from (`applyScale`), so sizes are scaled once rather than
   compounded; a theme applied to the live style is overwritten by the first move to another display.
   The hook runs on ImGui's dark style before the base is kept.
-- **A font is rasterized at the display's density** (`Gui.Desc.font`, ImGui 1.92's `FontScaleDpi`),
-  so it stays sharp at any scale. Its bytes are copied into ImGui's own allocation, since ImGui frees
-  the data it is given and an `@embedFile`'s bytes live in the executable.
+- **The style is scaled by the display's scale less what the window's coordinates carry**
+  (`Gui.styleScale`: content scale ÷ the window's pixels per coordinate), applied by `newFrame` when it
+  changes. A macOS or Wayland window is measured in points, so ImGui's `DisplayFramebufferScale`
+  already turns a Retina display's 2× into pixels, and the style stays at 1; a Windows or X11 window is
+  measured in pixels, and the style grows by the whole content scale. Not the content scale alone,
+  which scales a Retina UI twice — once by the coordinates, once by the style — and draws it double
+  size. Applied in `newFrame`, not on the content-scale event, because the event may arrive before the
+  window's new pixel size.
+- **A font is rasterized at the window's pixel ratio by ImGui itself** (1.92's `FontRasterizerDensity`,
+  from `DisplayFramebufferScale`), so it stays sharp at any scale; `FontScaleDpi` is the style's scale,
+  growing its size only where the coordinates do not. Its bytes are copied into ImGui's own allocation,
+  since ImGui frees the data it is given and an `@embedFile`'s bytes live in the executable.
   - **A merged font (`Font.merged`) is how icons work**: an icon font's private-use range merged into
     the text font, so an icon is a character in any label, drawn and clipped as text is. The text
     font's own glyphs in that range are excluded (`glyph_exclude_ranges`): where both fonts have a
@@ -206,7 +215,7 @@ any app may import it.
   thumbnail and a pixel-art viewport stay crisp — while ImGui's own textures (the font atlas, the ones
   it asked the renderer to make) keep the linear sampler their anti-aliasing assumes.
 - **Tests.** `zig build test` covers the device-free parts — key and cursor mapping, clip-rect
-  conversion, texture ids, inspector type recognition, a sprite's thumbnail fit, the theme surviving
+  conversion, texture ids, inspector type recognition, a sprite's thumbnail fit, the style's scale per platform, the theme surviving
   a rescale, the viewport's mappings, event rewrite and resize settling, payload decoding, the gizmo's
   matrices and write-back — and the inspector's walk through a headless ImGui frame.
   `zig build test-golden` (`tests/rendering/imgui.zig`) renders a fixed frame — fills, an alpha

@@ -32,6 +32,9 @@ renderer: Renderer,
 base_style: ig.Style,
 /// The display's scale the UI is drawn at — what a `Viewport` reports as its canvas's.
 content_scale: math.Vec2f = .{ .x = 1, .y = 1 },
+/// What the style's sizes are scaled by now (`styleScale`): the part of the display's scale that its
+/// window's coordinates do not already carry.
+style_scale: f32 = 1,
 /// The codepoints a merged font gives (`Desc.Merged`), as ImGui reads them: a zero-terminated list of
 /// first and last. ImGui keeps the pointer and reads it whenever it rasterizes a glyph, so it lives
 /// here, as long as the context.
@@ -66,8 +69,8 @@ pub const Desc = struct {
         /// font atlas owns and frees with the context: without a config ImGui frees the data it is
         /// given, and these bytes usually live in the executable.
         ttf: []const u8,
-        /// Size in points at a content scale of 1. Glyphs are rasterized at the display's density
-        /// (`applyScale`), so text stays sharp at any scale.
+        /// Size in points at a content scale of 1. Glyphs are rasterized at the display's density, so
+        /// text stays sharp at any scale.
         size: f32,
         /// Glyphs it lacks, from another font merged into it: an icon font's, so an icon is a
         /// character in any label (`"\u{e0f6} Sprite"`), with nothing drawn by hand.
@@ -120,7 +123,8 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
     };
     errdefer self.renderer.deinit();
     if (desc.font) |font| try self.loadFont(font);
-    self.applyScale(try desc.canvas.contentScale());
+    // The style is scaled for it by the first `newFrame`, once the window's pixel ratio is known.
+    self.content_scale = try desc.canvas.contentScale();
     self.platform.installClipboard();
     return self;
 }
@@ -132,11 +136,11 @@ pub fn destroy(self: *Gui) void {
 }
 
 /// Forward every window event; events about other canvases are ignored. A content-scale change of
-/// this canvas rescales the UI; the rest go to ImGui.
+/// this canvas rescales the UI from the next `newFrame`; the rest go to ImGui.
 pub fn handleEvent(self: *Gui, event: WindowSystem.Event) void {
     switch (event) {
         .window_content_scale_changed => |changed| {
-            if (changed.window.eql(self.platform.canvas.id)) self.applyScale(changed.scale);
+            if (changed.window.eql(self.platform.canvas.id)) self.content_scale = changed.scale;
         },
         else => self.platform.handleEvent(event),
     }
@@ -170,6 +174,7 @@ pub fn captures(self: *const Gui, event: WindowSystem.Event) bool {
 /// Start a UI frame. Every `ig.*` call that builds UI goes between this and `render`.
 pub fn newFrame(self: *Gui, dt: f32) !void {
     try self.platform.newFrame(dt);
+    self.applyScale();
     ig.newFrame();
 }
 
@@ -246,14 +251,28 @@ pub fn canvasFormat(self: *const Gui) Gpu.Format.Color {
     return self.renderer.format;
 }
 
-/// Sizes and fonts scaled for a display. `FontScaleDpi` makes 1.92 rasterize glyphs at the display's
-/// density, so text is sharp rather than a scaled-up bitmap, and `ScaleAllSizes` grows padding and
-/// spacing to match. Restarted from `base_style` each time, so repeated changes do not compound.
+/// Sizes and fonts scaled for the display, when its scale or the window's pixel ratio has changed
+/// (`styleScale`). `ScaleAllSizes` grows padding and spacing and `FontScaleDpi` the font, restarted
+/// from `base_style` each time, so repeated changes do not compound. Glyphs are rasterized at the
+/// window's pixel ratio by ImGui itself, so text stays sharp whatever this scales.
+fn applyScale(self: *Gui) void {
+    const ratio = ig.getIO().?.display_framebuffer_scale;
+    const factor = styleScale(self.content_scale, .{ .x = ratio.x, .y = ratio.y });
+    if (factor == self.style_scale) return;
+    self.style_scale = factor;
+    ig.getStyle().?.* = scaledStyle(self.base_style, factor);
+}
+
+/// What the style is scaled by on a display of `content_scale` whose window has `framebuffer_scale`
+/// pixels to its coordinate: the content scale less what the coordinates already carry. On macOS and
+/// Wayland a window is measured in points, so a 2x display's pixels are its coordinates' business and
+/// the style stays as it is; on Windows and X11 a window is measured in pixels, and the style grows by
+/// the whole content scale.
 ///
-/// The larger of the two axes: displays scale uniformly in practice, and a style has one scale.
-fn applyScale(self: *Gui, scale: math.Vec2f) void {
-    self.content_scale = scale;
-    ig.getStyle().?.* = scaledStyle(self.base_style, @max(scale.x, scale.y));
+/// The larger of the two axes of each: displays scale uniformly in practice, and a style has one scale.
+fn styleScale(content_scale: math.Vec2f, framebuffer_scale: math.Vec2f) f32 {
+    const ratio = @max(framebuffer_scale.x, framebuffer_scale.y);
+    return @max(content_scale.x, content_scale.y) / (if (ratio > 0) ratio else 1);
 }
 
 /// ImGui's dark style with the app's theme on top: what every display-scale change starts again from.
@@ -331,6 +350,20 @@ test "a theme set by the style hook survives a change of display scale" {
     // Sizes scale from the theme's, colours do not.
     try std.testing.expectApproxEqAbs(@as(f32, 6), scaled.window_rounding, 1e-5);
     try std.testing.expectEqual(@as(f32, 2), scaled.font_scale_dpi);
+}
+
+test "the style grows by the display's scale only where the window's coordinates do not carry it" {
+    // macOS Retina: measured in points, two pixels to each, so the style is not scaled again — a style
+    // scaled by the content scale here draws the UI twice its size.
+    try std.testing.expectEqual(@as(f32, 1), styleScale(.{ .x = 2, .y = 2 }, .{ .x = 2, .y = 2 }));
+    // Wayland at 150%: points as well.
+    try std.testing.expectEqual(@as(f32, 1), styleScale(.{ .x = 1.5, .y = 1.5 }, .{ .x = 1.5, .y = 1.5 }));
+    // Windows at 150%: measured in pixels, so the style carries the whole scale.
+    try std.testing.expectEqual(@as(f32, 1.5), styleScale(.{ .x = 1.5, .y = 1.5 }, .{ .x = 1, .y = 1 }));
+    // A plain display.
+    try std.testing.expectEqual(@as(f32, 1), styleScale(.{ .x = 1, .y = 1 }, .{ .x = 1, .y = 1 }));
+    // A window with no area yet has no ratio; the content scale stands alone.
+    try std.testing.expectEqual(@as(f32, 2), styleScale(.{ .x = 2, .y = 2 }, .{ .x = 0, .y = 0 }));
 }
 
 test "a trimmed sprite's content sits where it was in its fitted bounds" {

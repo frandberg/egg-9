@@ -84,7 +84,7 @@ At the root:
     its page and its normal map), and the
     engine's `AssetSet`, scene loading and drawn bounds against the real manager;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
-    mapping, viewports' mapping, drag payloads, the gizmo's matrices, a colour split into a picker's
+    mapping, the style scaled only by what a window's coordinates do not carry, viewports' mapping, drag payloads, the gizmo's matrices, a colour split into a picker's
     sRGB colour and its intensity in stops and joined back, a body drawn with its collider read-only;
   - **the editor** (`editor/src/tests.zig`): selection, history — a settings change undone and
     redone — the clipboard, tags, prefab
