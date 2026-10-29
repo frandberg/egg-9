@@ -792,6 +792,12 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   **Lighting** toggle (and L, and View → Lighting) shows every sprite at its own colour instead, which
   placing things in a dark corner needs; off, the view's environment is the default, and the renderer
   drops the lights an unlit frame is handed.
+  - **A light in an unlit scene says so** (`panels/Inspector.zig`): an environment with no ambient
+    draws no light at all, so the inspector of a scene's light entity says the scene is unlit and
+    offers **Light the scene** — a white ambient, which draws everything as it was with the lights
+    added on top. Not lighting the scene silently when a light is added: a white ambient is a choice
+    about the whole scene's look, and an unlit scene with lights is a legal file. A prefab's light
+    shows nothing: a prefab has no settings, and its light shows in whatever scene it is placed in.
   - **A light is outlined by its reach and picked by a handle**: a faint circle of its radius, and at its
     centre a disc of its colour a fixed 14 pixels across, whatever the zoom. Handles are picked ahead of
     anything drawn (`SceneDrawing.pickLight`): a light inside a sprite is still reachable, and one with

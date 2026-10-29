@@ -292,7 +292,20 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
             ig.textColored(theme.error_text, "cannot draw text: %s", @errorName(err).ptr);
         }
     }
+    // An unlit scene draws no light at all, which would otherwise look like a light that does not
+    // work. A prefab has no settings: its lights show in the scenes it is placed in.
+    if (document.kind == .scene and document.resolved.has(primary, .light) and document.scene.settings.environment.ambient == null) {
+        ig.textColored(theme.error_text, "This scene is unlit: lights show once its Environment has an ambient.");
+        if (ig.button(icons.lighting ++ "  Light the scene")) lightScene(&document.scene.settings);
+        ig.setItemTooltip("Sets the ambient to white: the scene looks as it does now, its lights added on top. Darker, under the Scene's Environment, dims it so they stand out.");
+    }
     return request;
+}
+
+/// `settings` lit by a white ambient: what is drawn looks as it did unlit — multiplied by one — with
+/// its lights added on top. Everything else about the environment is kept.
+fn lightScene(settings: *engine.scene.Settings) void {
+    settings.environment.ambient = .white;
 }
 
 /// The animator `handle` under a header of its own: an asset, so every entity drawn by it follows an
@@ -762,4 +775,14 @@ test "a sprite added names the registry's first atlas through its source, and a 
     var photo: engine.renderer2d.sprite.Sprite = .{ .source = .{ .texture = .{ .value = 0 } } };
     fillUnsetAssets(engine.renderer2d.sprite.Sprite, &photo, &registry_index);
     try std.testing.expect(photo.source.texture.eql(.fromInt(0x00000000_0000_4000_8000_0000000000b1)));
+}
+
+test "lighting a scene gives it a white ambient and keeps the rest of its environment" {
+    var settings: engine.scene.Settings = .{};
+    settings.environment.exposure = 2;
+    settings.environment.tonemap = .aces;
+    lightScene(&settings);
+    try std.testing.expectEqual(@as(?engine.math.Color, .white), settings.environment.ambient);
+    try std.testing.expectEqual(@as(f32, 2), settings.environment.exposure);
+    try std.testing.expectEqual(engine.renderer2d.light.Environment.Tonemap.aces, settings.environment.tonemap);
 }
