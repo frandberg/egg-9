@@ -13,14 +13,16 @@ const Scene = engine.scene.Scene;
 const Tag = engine.scene.Tag;
 const EntityUuid = engine.asset.EntityUuid;
 
-/// `wanted` as an entity may take it: `wanted` itself while no other entity has it, else its stem —
-/// `wanted` without a trailing `_<number>` — numbered from 2, the first free. `self` is the entity
-/// being tagged, whose own tag does not count as taken. Cut to fit, never refused; an empty `wanted`
-/// is `entity`.
+/// `wanted` as an entity may take it: `wanted` itself — cut to a tag's length — while no other entity
+/// has it, else its stem — `wanted` without a trailing `_<number>` — numbered from 2, the first free.
+/// `self` is the entity being tagged, whose own tag does not count as taken. Cut to fit, never
+/// refused; an empty `wanted` is `entity`.
 pub fn free(scene: *const Scene, wanted: []const u8, self: ?EntityUuid) Tag {
     const tag = if (wanted.len == 0) "entity" else wanted;
-    if (!taken(scene, tag, self)) {
-        if (Tag.fromText(tag)) |fits| return fits else |_| {}
+    // A name longer than a tag is cut before it is numbered: numbered only when the cut is taken.
+    const fitted = cut(tag, Tag.capacity);
+    if (!taken(scene, fitted, self)) {
+        if (Tag.fromText(fitted)) |fits| return fits else |_| {}
     }
     const base = stem(tag);
     var buffer: [Tag.capacity]u8 = undefined;
@@ -111,4 +113,17 @@ test "a long tag is cut to make room for its number, and never mid-character" {
     try std.testing.expect(std.unicode.utf8ValidateSlice(numbered.text()));
     try std.testing.expect(std.mem.endsWith(u8, numbered.text(), "_2"));
     try std.testing.expect(numbered.text().len <= Tag.capacity);
+}
+
+test "a name longer than a tag is cut to fit, and numbered only once the cut is taken" {
+    var scene: Scene = .init(std.testing.allocator);
+    defer scene.deinit();
+    // A file's name, as a texture dropped from the Assets panel is named: longer than a tag holds.
+    const name = "monarkfjaril-en-livfull-symbol-for-forvandling_632498-24128";
+    const first = free(&scene, name, null);
+    try std.testing.expectEqualStrings(name[0..Tag.capacity], first.text());
+    try scene.put(testUuid(1), .{ .tag = first });
+    const second = free(&scene, name, null);
+    try std.testing.expect(std.mem.endsWith(u8, second.text(), "_2"));
+    try std.testing.expect(second.text().len <= Tag.capacity);
 }

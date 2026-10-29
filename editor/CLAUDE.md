@@ -379,7 +379,8 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
   every entity of a scene has one (`engine.scene.findUntagged`), so every way the editor adds an entity
   takes a free one: a drop the asset's name, New `entity`, a paste or a duplicate its original's,
   numbered past what is taken from the tag's stem (`crate_2`'s copy is `crate_5` when `crate_3` and
-  `crate_4` exist), cut to fit without splitting a character. Tagging what a person adds is editing
+  `crate_4` exist), cut to fit without splitting a character — a name longer than a tag is cut and numbered only once
+  the cut is taken. Tagging what a person adds is editing
   behaviour, so it is the editor's; whose a tag is, is the engine's question
   (`engine.scene.findTagOwner`), asked by `tags.free` and the inspector alike.
   - **The inspector edits a tag on the primary only** — never carried across a selection — and flags
