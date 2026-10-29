@@ -56,6 +56,25 @@ pub const Collider = struct {
         return result;
     }
 
+    /// The shape's moment of inertia about its centre per unit of mass: `r²/2` for a circle,
+    /// `(w² + h²)/12` for a box — how hard it is to turn, in square world units. Times the mass, the
+    /// inertia a dynamic body turns against; its centre is the body's centre of mass.
+    pub fn inertiaPerMass(self: Collider) f32 {
+        return switch (self.shape) {
+            .circle => |circle| circle.radius * circle.radius / 2,
+            .box => |box| (box.size.x * box.size.x + box.size.y * box.size.y) / 12,
+        };
+    }
+
+    /// The farthest the shape reaches from its centre: the radius, or half a box's diagonal — how far
+    /// a point of it moves as it turns by one radian, at most.
+    pub fn maxExtent(self: Collider) f32 {
+        return switch (self.shape) {
+            .circle => |circle| circle.radius,
+            .box => |box| @sqrt(box.size.x * box.size.x + box.size.y * box.size.y) / 2,
+        };
+    }
+
     /// Half the shape's smallest width: the radius, or half a box's smaller side. The longest
     /// sub-step `Simulation.moveAndSlide` may take without skipping through something thin.
     pub fn minExtent(self: Collider) f32 {

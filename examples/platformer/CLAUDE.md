@@ -224,9 +224,9 @@ page, so the whole level is one bound texture and one draw.
   jump height (releasing cuts upward speed), and down + jump setting `pass_one_way` for 0.2 s. This is
   the split the engine is built around: the world says where the player can go and whether it landed;
   how a jump feels is the game's.
-- **What else moves is data**: the crates fall and stack and are pushed by walking or jumping into
-  their side (dynamic bodies, carried to what draws them by the world's step), the saw turns, the
-  coins spin and glow. **Coins** are sensors, collected on touch, and a glow placed under a coin goes
+- **What else moves is data**: the crates fall, stack, turn as they land and tip off an edge, and are
+  pushed by walking or jumping into their side (dynamic bodies, carried to what draws them by the
+  world's step), the saw turns, the coins spin and glow. **Coins** are sensors, collected on touch, and a glow placed under a coin goes
   with it. **The saw** is a kinematic sensor whose spin turns its box collider; touching it, or falling
   out of the level, respawns.
 - **At rest with no input**, the player stands on the floor at exactly its authored height, the crates

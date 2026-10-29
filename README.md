@@ -25,8 +25,9 @@ there is to learn here.
   and Reinhard or ACES tonemapping. Off by default, and exact when off.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
   and fading cleanly when zoomed out.
-- **Physics** — circles and boxes, sort-and-sweep and SAT, a sequential-impulse solver with
-  sub-steps and speculative contacts, sensors, one-way platforms, a `moveAndSlide` character
+- **Physics** — circles and boxes that turn, sort-and-sweep and SAT with contact points, a
+  sequential-impulse solver with sub-steps, speculative contacts and a face's two points solved
+  together, forces, torques and impulses, sensors, one-way platforms, a `moveAndSlide` character
   controller, rays and shape casts, and a debug view.
 - **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light, camera…)
   saved as readable JSON, beside settings a scene has one of — its environment, clear colour,
@@ -156,8 +157,9 @@ Then, per area, as a game needs them:
   projection.
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field
   overrides; collections of an instance's inner entities, and membership given by a prefab.
-- **Physics**: rotation (contact points, inertia), queries through the broad phase for large worlds,
-  interpolated rendering between fixed steps, crush reporting.
+- **Physics**: queries through the broad phase for large worlds (a dynamic tree; `bench-physics` times
+  the cases it would change), joints, contact impulses carried across steps, interpolated rendering
+  between fixed steps, crush reporting.
 - **The editor**: mixed values in a multi-selection; a brush that grows a
   map; a free camera during play.
 - **Light**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.

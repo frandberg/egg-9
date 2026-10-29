@@ -13,6 +13,7 @@ const Vector = math.Vector;
 const sub = math.Vector.sub;
 const dot = math.Vector.dot;
 const scale = math.Vector.mulScalar;
+const cross = math.Vector.cross;
 
 /// Who moves a body.
 pub const Kind = enum {
@@ -50,10 +51,11 @@ pub const BodyHandle = utils.SlotHandle(.body);
 /// contacts it wants ignored before `solve`. The common rules are data instead: `Kind`, `sensor`,
 /// `one_way` and the layer masks.
 ///
-/// **Bodies do not rotate under dynamics.** A dynamic body has linear velocity only; its rotation is
-/// whatever the app sets. A kinematic body turns by its `angular_velocity`, as the app's instruction,
-/// and contacts treat that turn as they treat an app's `setTransform`: the turn within one step is not
-/// part of what they predict, and a body standing on a turning one is not carried round.
+/// **Bodies turn.** A dynamic body turns about its centre of mass — its collider's centre — by its
+/// `angular_velocity`, which contacts, forces and impulses applied off that centre change against its
+/// inertia; `fixed_rotation` keeps one upright. A kinematic body turns by its `angular_velocity` as the
+/// app's instruction, and what stands on it is carried round, since a contact measures each body's
+/// velocity where they meet.
 ///
 /// **The simulation keeps its own copy of each body's position and shape**, and the app writes positions
 /// in (`setTransform`) each frame from whatever owns them. `User` is what comes back with a contact
@@ -75,18 +77,29 @@ pub fn Simulation(comptime User: type) type {
             mask: Layers = .all,
             /// Who moves it. Static by default, which is all a simulation used only for detection needs.
             kind: Kind = .static,
-            /// World units per second: what `step` will move the body by. Integrated with gravity and
-            /// contacts for a dynamic body, as-is for a kinematic one. `moveAndSlide` zeroes it — see
-            /// there.
+            /// World units per second: what `step` will move the body's centre of mass by — its
+            /// collider's centre. Integrated with gravity and contacts for a dynamic body, as-is for a
+            /// kinematic one. `moveAndSlide` zeroes it — see there.
             velocity: Vec2f = .{ .x = 0, .y = 0 },
             /// Multiplies `Simulation.gravity` for this body. 0 floats.
             gravity_scale: f32 = 1,
             /// Fraction of velocity lost per second, applied as `1 / (1 + damping·dt)` so it is stable
             /// at any step.
             linear_damping: f32 = 0,
-            /// Radians per second, anticlockwise: what `step` turns a kinematic body by. Nothing
-            /// else turns by it — a dynamic body does not rotate.
+            /// Radians per second, anticlockwise, about the centre of mass: what `step` turns the body
+            /// by. A kinematic body's is the app's instruction; a dynamic body's is changed by contacts,
+            /// torques and impulses applied off its centre.
             angular_velocity: f32 = 0,
+            /// Fraction of angular velocity lost per second, applied as `linear_damping` is.
+            angular_damping: f32 = 0,
+            /// Never turned: contacts, forces and its `angular_velocity` leave its rotation as it is —
+            /// a character, a crate that must stay upright. A dynamic body's only.
+            fixed_rotation: bool = false,
+            /// What `applyForce` and `applyTorque` have added since the last step, applied through the
+            /// next and then cleared: world units·mass per second squared, and the same times a world
+            /// unit.
+            force: Vec2f = .{ .x = 0, .y = 0 },
+            torque: f32 = 0,
             /// Reports contacts but is never pushed and never pushes. Pickups, triggers, hazards.
             sensor: bool = false,
             /// Blocks only from its top side — local +y, so it turns with the body — and only what is
@@ -98,6 +111,34 @@ pub fn Simulation(comptime User: type) type {
                 if (self.kind != .dynamic) return 0;
                 const mass = self.collider.density * self.collider.area();
                 return if (mass > 0) 1 / mass else 0;
+            }
+
+            /// One over its moment of inertia about its centre of mass: 0 for a body that is not turned
+            /// by what touches it — static, kinematic, or `fixed_rotation`.
+            fn inverseInertia(self: Body) f32 {
+                if (self.kind != .dynamic or self.fixed_rotation) return 0;
+                const inertia = self.collider.density * self.collider.area() * self.collider.inertiaPerMass();
+                return if (inertia > 0) 1 / inertia else 0;
+            }
+
+            /// Its centre of mass in the world: the collider's centre, offset from `position` in the
+            /// body's turned frame. What it turns about.
+            fn centerOfMass(self: Body) Vec2f {
+                // Most colliders sit on their body: no turn to work out.
+                if (self.collider.offset.x == 0 and self.collider.offset.y == 0) return self.position;
+                return Vector.add(self.position, math.rotate(self.collider.offset, self.rotation));
+            }
+
+            /// How fast the point `anchor` from its centre of mass moves: its velocity plus its spin
+            /// carrying that point round.
+            fn velocityAt(self: Body, anchor: Vec2f) Vec2f {
+                return .{ .x = self.velocity.x - self.angular_velocity * anchor.y, .y = self.velocity.y + self.angular_velocity * anchor.x };
+            }
+
+            /// How far any point of it can travel in `horizon` seconds: its speed, and its spin carrying
+            /// its farthest point round — what a speculative contact and its bounds must reach.
+            fn reachWithin(self: Body, horizon: f32) f32 {
+                return (Vector.length(self.velocity) + @abs(self.angular_velocity) * self.collider.maxExtent()) * horizon;
             }
 
             /// Local +y in the world: the side a one-way body blocks from.
@@ -254,29 +295,172 @@ pub fn Simulation(comptime User: type) type {
         const SolverContact = struct {
             a: *Body,
             b: *Body,
-            /// Positions when the contact was detected. Nothing rotates, so the separation at any later
-            /// moment is exactly the detected one plus how far the pair has moved apart along the
-            /// normal — no re-detection between sub-steps.
-            a_start: Vec2f,
-            b_start: Vec2f,
             normal: Vec2f,
-            /// The detected gap: positive apart (speculative), negative overlapping. `-depth`.
-            separation: f32,
-            /// 1 / (inverse mass a + inverse mass b): the effective mass along any direction, since
-            /// nothing rotates.
-            mass: f32,
             friction: f32,
             restitution: f32,
-            /// Relative normal speed when detected; negative approaching. What restitution bounces.
+            /// Each body's, worked out once when the contact is built.
+            inverse_mass_a: f32,
+            inverse_mass_b: f32,
+            inverse_inertia_a: f32,
+            inverse_inertia_b: f32,
+            /// Each body's centre of mass and rotation when the contact was detected, which its points'
+            /// anchors are carried from.
+            a_center: Vec2f,
+            b_center: Vec2f,
+            a_rotation: f32,
+            b_rotation: f32,
+            points: utils.BoundedArray(SolverPoint, 2),
+            /// How far `b` has moved from `a` since detection, centre against centre, and each body's
+            /// turn since as its cosine and sine: what every point's separation is measured from,
+            /// worked out once per pass over the contacts (`refresh`) rather than once per point.
+            moved: Vec2f = .{ .x = 0, .y = 0 },
+            turn_a: Vec2f = .{ .x = 1, .y = 0 },
+            turn_b: Vec2f = .{ .x = 1, .y = 0 },
+            /// For two points, how a push at each moves the pair along the normal at both — the
+            /// matrix both normal impulses are solved against together (`solveBlock`); `null` for one
+            /// point, or two so close together that the matrix tells them apart badly.
+            block: ?Block = null,
+
+            /// `[k11 k12; k12 k22]`: the relative normal speed at each point a unit impulse at either
+            /// gives — the inverse of the points' joint mass.
+            const Block = struct {
+                k11: f32,
+                k12: f32,
+                k22: f32,
+            };
+
+            /// `moved` and the turns as the bodies are now. Before each pass over the contacts: the
+            /// bodies move only between passes.
+            fn refresh(c: *SolverContact) void {
+                c.moved = sub(sub(c.b.centerOfMass(), c.b_center), sub(c.a.centerOfMass(), c.a_center));
+                const turn_a = c.a.rotation - c.a_rotation;
+                const turn_b = c.b.rotation - c.b_rotation;
+                c.turn_a = .{ .x = @cos(turn_a), .y = @sin(turn_a) };
+                c.turn_b = .{ .x = @cos(turn_b), .y = @sin(turn_b) };
+            }
+
+            /// The separation at `point` as of the last `refresh`: the anchors carried with their
+            /// bodies — moved and turned since detection — measured along the normal, from the detected
+            /// separation. No re-detection between sub-steps; exact while nothing turns, and close while
+            /// the turn within a step is small (Box2D v3's anchors).
+            fn currentSeparation(c: SolverContact, point: SolverPoint) f32 {
+                const anchor_a = turnBy(point.anchor_a, c.turn_a);
+                const anchor_b = turnBy(point.anchor_b, c.turn_b);
+                const turned = sub(sub(anchor_b, point.anchor_b), sub(anchor_a, point.anchor_a));
+                return point.separation + dot(Vector.add(c.moved, turned), c.normal);
+            }
+
+            /// `v` turned by the angle whose cosine and sine `turn` holds.
+            fn turnBy(v: Vec2f, turn: Vec2f) Vec2f {
+                return .{ .x = v.x * turn.x - v.y * turn.y, .y = v.x * turn.y + v.y * turn.x };
+            }
+
+            /// How fast `b` moves away from `a` at `point`.
+            fn relativeVelocity(c: SolverContact, point: SolverPoint) Vec2f {
+                return sub(c.b.velocityAt(point.anchor_b), c.a.velocityAt(point.anchor_a));
+            }
+
+            /// `impulse` at `point`, from `a` into `b`: each body's velocity by its mass, and its spin by
+            /// its inertia and the lever the point gives.
+            fn applyImpulse(c: *SolverContact, point: SolverPoint, impulse: Vec2f) void {
+                c.a.velocity = sub(c.a.velocity, scale(impulse, c.inverse_mass_a));
+                c.a.angular_velocity -= c.inverse_inertia_a * cross(point.anchor_a, impulse);
+                c.b.velocity = Vector.add(c.b.velocity, scale(impulse, c.inverse_mass_b));
+                c.b.angular_velocity += c.inverse_inertia_b * cross(point.anchor_b, impulse);
+            }
+
+            /// The block of two points: each one's inverse mass along the normal, and what a push at one
+            /// does at the other, through the bodies' masses and the turn it gives them. `null` when
+            /// the two are so near that one push looks like the other (Box2D's condition bound), where
+            /// solving them one at a time is the stable answer.
+            fn findBlock(c: SolverContact) ?Block {
+                if (c.points.len != 2) return null;
+                const p1 = c.points.constSlice()[0];
+                const p2 = c.points.constSlice()[1];
+                const a1 = cross(p1.anchor_a, c.normal);
+                const b1 = cross(p1.anchor_b, c.normal);
+                const a2 = cross(p2.anchor_a, c.normal);
+                const b2 = cross(p2.anchor_b, c.normal);
+                const masses = c.inverse_mass_a + c.inverse_mass_b;
+                const block: Block = .{
+                    .k11 = masses + c.inverse_inertia_a * a1 * a1 + c.inverse_inertia_b * b1 * b1,
+                    .k12 = masses + c.inverse_inertia_a * a1 * a2 + c.inverse_inertia_b * b1 * b2,
+                    .k22 = masses + c.inverse_inertia_a * a2 * a2 + c.inverse_inertia_b * b2 * b2,
+                };
+                const determinant = block.k11 * block.k22 - block.k12 * block.k12;
+                if (block.k11 * block.k11 >= max_block_condition * determinant) return null;
+                return block;
+            }
+
+            /// Both points' normal impulses at once, each pair's total kept at zero or more and each
+            /// point's speed at its `targets` or more where its impulse is zero: the four cases of
+            /// that small complementarity problem, tried in turn — both pushing, either alone,
+            /// neither — the first that holds taken (Box2D's block solver). Solving the two in turn
+            /// instead lets the first always have its say first, and a stack leans the way it favours.
+            fn solveBlock(c: *SolverContact, block: Block, targets: [2]f32) void {
+                const points = c.points.slice();
+                const accumulated = [2]f32{ points[0].normal_impulse, points[1].normal_impulse };
+                const speed = [2]f32{
+                    dot(c.relativeVelocity(points[0]), c.normal),
+                    dot(c.relativeVelocity(points[1]), c.normal),
+                };
+                // What the speeds would be with no impulse at all, less the targets.
+                const free = [2]f32{
+                    speed[0] - targets[0] - (block.k11 * accumulated[0] + block.k12 * accumulated[1]),
+                    speed[1] - targets[1] - (block.k12 * accumulated[0] + block.k22 * accumulated[1]),
+                };
+                const determinant = block.k11 * block.k22 - block.k12 * block.k12;
+                const both = [2]f32{
+                    -(block.k22 * free[0] - block.k12 * free[1]) / determinant,
+                    -(block.k11 * free[1] - block.k12 * free[0]) / determinant,
+                };
+                const first = -free[0] / block.k11;
+                const second = -free[1] / block.k22;
+                const total: [2]f32 = if (both[0] >= 0 and both[1] >= 0)
+                    both
+                else if (first >= 0 and block.k12 * first + free[1] >= 0)
+                    .{ first, 0 }
+                else if (second >= 0 and block.k12 * second + free[0] >= 0)
+                    .{ 0, second }
+                else if (free[0] >= 0 and free[1] >= 0)
+                    .{ 0, 0 }
+                else
+                    return;
+                for (points, total, accumulated) |*point, now, before| {
+                    c.applyImpulse(point.*, scale(c.normal, now - before));
+                    point.normal_impulse = now;
+                }
+            }
+
+            /// The mass the pair moves with at a point, along unit `direction`: one over both bodies'
+            /// inverse masses plus each one's inverse inertia times the square of the lever the point
+            /// gives along it. 0 for a pair that cannot move there.
+            fn massAlong(c: SolverContact, anchor_a: Vec2f, anchor_b: Vec2f, direction: Vec2f) f32 {
+                const lever_a = cross(anchor_a, direction);
+                const lever_b = cross(anchor_b, direction);
+                const inverse = c.inverse_mass_a + c.inverse_mass_b + c.inverse_inertia_a * lever_a * lever_a + c.inverse_inertia_b * lever_b * lever_b;
+                return if (inverse > 0) 1 / inverse else 0;
+            }
+        };
+
+        /// One point of a contact, as the solver works it.
+        const SolverPoint = struct {
+            /// From each body's centre of mass to the point at detection, in the world: where its
+            /// impulses act and its velocity is measured.
+            anchor_a: Vec2f,
+            anchor_b: Vec2f,
+            /// The detected gap here: positive apart (speculative), negative overlapping. `-depth`.
+            separation: f32,
+            /// The mass the point moves with along the normal and along the surface: both bodies'
+            /// masses, and their inertias against the turn a push there gives.
+            normal_mass: f32,
+            tangent_mass: f32,
+            /// Relative normal speed here when detected; negative approaching. What restitution bounces.
             approach: f32,
             /// Accumulated over the whole step, so each sub-step starts from the last one's answer
             /// (warm starting) rather than from zero.
             normal_impulse: f32 = 0,
             tangent_impulse: f32 = 0,
-
-            fn currentSeparation(c: SolverContact) f32 {
-                return c.separation + dot(sub(sub(c.b.position, c.b_start), sub(c.a.position, c.a_start)), c.normal);
-            }
         };
 
         pub fn init(allocator: std.mem.Allocator) Self {
@@ -303,9 +487,9 @@ pub fn Simulation(comptime User: type) type {
         /// A body from its authored description, placed where its entity is and scaled as it is — the
         /// collider through `Collider.scaled`. The scale is applied here, once: a body keeps the shape
         /// it was made with, and `setTransform` moves and turns it without rescaling.
-        /// `error.TurningBodyNotKinematic` for an `angular_velocity` on a body that is not kinematic.
+        /// `error.TurningStaticBody` for an `angular_velocity` on a static body, which never moves.
         pub fn addFromDesc(self: *Self, desc: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f, user: User) !BodyHandle {
-            if (desc.angular_velocity != 0 and desc.kind != .kinematic) return error.TurningBodyNotKinematic;
+            if (desc.angular_velocity != 0 and desc.kind == .static) return error.TurningStaticBody;
             var body: Body = .{ .collider = desc.collider, .position = position, .rotation = rotation, .user = user };
             inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| @field(body, name) = @field(desc, name);
             body.collider = desc.collider.scaled(entity_scale);
@@ -350,6 +534,39 @@ pub fn Simulation(comptime User: type) type {
             body.rotation = transform.rotation;
         }
 
+        /// Push a dynamic body by `force` through the next step — at the world point `at`, or its centre
+        /// of mass for `null`, where off the centre it also turns the body by the torque that gives.
+        /// Forces add up until the step applies them, then are cleared: call it each frame for a steady
+        /// push. Mass times world units per second squared. Nothing for another kind, or a removed body.
+        pub fn applyForce(self: *Self, handle: BodyHandle, force: Vec2f, at: ?Vec2f) void {
+            const body = self.get(handle) orelse return;
+            if (body.kind != .dynamic) return;
+            body.force = Vector.add(body.force, force);
+            if (at) |point| body.torque += cross(sub(point, body.centerOfMass()), force);
+        }
+
+        /// Turn a dynamic body by `torque` through the next step, added up with `applyForce`'s.
+        pub fn applyTorque(self: *Self, handle: BodyHandle, torque: f32) void {
+            const body = self.get(handle) orelse return;
+            if (body.kind != .dynamic) return;
+            body.torque += torque;
+        }
+
+        /// Change a dynamic body's velocity at once by `impulse` over its mass — at the world point
+        /// `at`, or its centre of mass for `null`, where off the centre it also changes its spin: a hit,
+        /// a kick, an explosion's shove. Nothing for another kind, or a removed body.
+        pub fn applyLinearImpulse(self: *Self, handle: BodyHandle, impulse: Vec2f, at: ?Vec2f) void {
+            const body = self.get(handle) orelse return;
+            body.velocity = Vector.add(body.velocity, scale(impulse, body.inverseMass()));
+            if (at) |point| body.angular_velocity += body.inverseInertia() * cross(sub(point, body.centerOfMass()), impulse);
+        }
+
+        /// Change a dynamic body's spin at once by `impulse` over its inertia.
+        pub fn applyAngularImpulse(self: *Self, handle: BodyHandle, impulse: f32) void {
+            const body = self.get(handle) orelse return;
+            body.angular_velocity += impulse * body.inverseInertia();
+        }
+
         /// Every overlapping pair of bodies whose layers allow it, sorted by `(a, b)` handle index.
         /// Valid until the next call; the simulation reuses the storage. Detection only: overlaps, never
         /// near misses — what an app asking "what touches what" wants.
@@ -389,7 +606,7 @@ pub fn Simulation(comptime User: type) type {
                 const margin: f32 = if (horizon == 0 or a.sensor or b.sensor)
                     0
                 else
-                    self.speculative_margin + (Vector.length(a.velocity) + Vector.length(b.velocity)) * horizon;
+                    self.speculative_margin + a.reachWithin(horizon) + b.reachWithin(horizon);
                 const manifold = narrow.measureSeparationCulled(
                     self.placed.items[pair.a],
                     self.placed.items[pair.b],
@@ -512,18 +729,39 @@ pub fn Simulation(comptime User: type) type {
                     contact.enabled = false;
                     continue;
                 }
-                self.solver.appendAssumeCapacity(.{
+                var c: SolverContact = .{
                     .a = a,
                     .b = b,
-                    .a_start = a.position,
-                    .b_start = b.position,
                     .normal = contact.normal,
-                    .separation = -contact.depth,
-                    .mass = 1 / (inverse_a + inverse_b),
                     .friction = @sqrt(a.collider.friction * b.collider.friction),
                     .restitution = @max(a.collider.restitution, b.collider.restitution),
-                    .approach = dot(sub(b.velocity, a.velocity), contact.normal),
-                });
+                    .inverse_mass_a = inverse_a,
+                    .inverse_mass_b = inverse_b,
+                    .inverse_inertia_a = a.inverseInertia(),
+                    .inverse_inertia_b = b.inverseInertia(),
+                    .a_center = a.centerOfMass(),
+                    .b_center = b.centerOfMass(),
+                    .a_rotation = a.rotation,
+                    .b_rotation = b.rotation,
+                    .points = .{},
+                };
+                const tangent = Vec2f{ .x = -contact.normal.y, .y = contact.normal.x };
+                for (contact.points.constSlice()) |point| {
+                    const anchor_a = sub(point.position, c.a_center);
+                    const anchor_b = sub(point.position, c.b_center);
+                    var solver_point: SolverPoint = .{
+                        .anchor_a = anchor_a,
+                        .anchor_b = anchor_b,
+                        .separation = -point.depth,
+                        .normal_mass = c.massAlong(anchor_a, anchor_b, contact.normal),
+                        .tangent_mass = c.massAlong(anchor_a, anchor_b, tangent),
+                        .approach = 0,
+                    };
+                    solver_point.approach = dot(c.relativeVelocity(solver_point), contact.normal);
+                    c.points.append(solver_point) catch unreachable;
+                }
+                c.block = c.findBlock();
+                self.solver.appendAssumeCapacity(c);
             };
 
             const substeps = @max(self.substeps, 1);
@@ -533,27 +771,42 @@ pub fn Simulation(comptime User: type) type {
                 while (it.next()) |entry| {
                     const body = entry.value;
                     if (body.kind != .dynamic) continue;
-                    body.velocity = Vector.add(body.velocity, scale(self.gravity, body.gravity_scale * h));
+                    const pushed = scale(body.force, body.inverseMass());
+                    body.velocity = Vector.add(body.velocity, scale(Vector.add(scale(self.gravity, body.gravity_scale), pushed), h));
                     body.velocity = scale(body.velocity, 1 / (1 + body.linear_damping * h));
+                    body.angular_velocity += body.torque * body.inverseInertia() * h;
+                    body.angular_velocity *= 1 / (1 + body.angular_damping * h);
                 }
 
                 for (self.solver.items) |*c| {
                     const tangent = Vec2f{ .x = -c.normal.y, .y = c.normal.x };
-                    applyImpulse(c, Vector.add(scale(c.normal, c.normal_impulse), scale(tangent, c.tangent_impulse)));
+                    for (c.points.constSlice()) |point| {
+                        c.applyImpulse(point, Vector.add(scale(c.normal, point.normal_impulse), scale(tangent, point.tangent_impulse)));
+                    }
                 }
 
                 for (0..@max(self.solver_iterations, 1)) |_| self.solveContacts(h, true);
 
-                // Kinematic bodies too: their velocity is the app's instruction for this step.
+                // Kinematic bodies too: their velocities are the app's instruction for this step. Each
+                // turns about its centre of mass, which moves by its velocity; a body that does not turn
+                // moves its position by exactly that.
                 it = self.bodies.iterator();
                 while (it.next()) |entry| {
                     const body = entry.value;
                     if (body.kind == .static) continue;
-                    body.position = Vector.add(body.position, scale(body.velocity, h));
-                    if (body.kind == .kinematic) body.rotation += body.angular_velocity * h;
+                    const center = Vector.add(body.centerOfMass(), scale(body.velocity, h));
+                    if (!body.fixed_rotation) body.rotation += body.angular_velocity * h;
+                    body.position = sub(center, math.rotate(body.collider.offset, body.rotation));
                 }
 
                 self.solveContacts(h, false);
+            }
+
+            // Forces push through one step; an app pushing steadily applies them again each frame.
+            var it = self.bodies.iterator();
+            while (it.next()) |entry| {
+                entry.value.force = .{ .x = 0, .y = 0 };
+                entry.value.torque = 0;
             }
 
             // Restitution once, at the end, against the approach speed at detection: bouncing inside
@@ -561,67 +814,79 @@ pub fn Simulation(comptime User: type) type {
             // Only off a real approach and only where the contact pushed — a speculative contact
             // that never closed did not hit anything.
             for (self.solver.items) |*c| {
-                if (c.restitution == 0 or c.normal_impulse == 0 or c.approach >= -bounce_threshold) continue;
-                const normal_speed = dot(sub(c.b.velocity, c.a.velocity), c.normal);
-                const total = @max(c.normal_impulse + (-c.restitution * c.approach - normal_speed) * c.mass, 0);
-                applyImpulse(c, scale(c.normal, total - c.normal_impulse));
-                c.normal_impulse = total;
+                if (c.restitution == 0) continue;
+                for (c.points.slice()) |*point| {
+                    if (point.normal_impulse == 0 or point.approach >= -bounce_threshold) continue;
+                    const normal_speed = dot(c.relativeVelocity(point.*), c.normal);
+                    const total = @max(point.normal_impulse + (-c.restitution * point.approach - normal_speed) * point.normal_mass, 0);
+                    c.applyImpulse(point.*, scale(c.normal, total - point.normal_impulse));
+                    point.normal_impulse = total;
+                }
             }
 
             // Static wins, for positions: one last pass over the static contacts — the tail of the
-            // list — removing *all* penetration beyond `slop`. The soft push-out leaves some each step
-            // by design, and a kinematic body pressing a dynamic one into a wall would otherwise leave
-            // part of its push inside the wall every step.
-            for (self.solver.items) |c| {
+            // list — removing *all* penetration beyond `slop` at the deepest point, by moving the
+            // bodies along the normal. The soft push-out leaves some each step by design, and a
+            // kinematic body pressing a dynamic one into a wall would otherwise leave part of its push
+            // inside the wall every step.
+            for (self.solver.items) |*c| {
                 if (c.a.kind != .static and c.b.kind != .static) continue;
-                const penetration = -c.currentSeparation() - self.slop;
+                c.refresh();
+                var deepest: f32 = std.math.inf(f32);
+                for (c.points.constSlice()) |point| deepest = @min(deepest, c.currentSeparation(point));
+                const penetration = -deepest - self.slop;
                 if (penetration <= 0) continue;
-                const inverse_a = c.a.inverseMass();
-                const inverse_b = c.b.inverseMass();
-                const push = penetration / (inverse_a + inverse_b);
-                c.a.position = sub(c.a.position, scale(c.normal, push * inverse_a));
-                c.b.position = Vector.add(c.b.position, scale(c.normal, push * inverse_b));
+                const push = penetration / (c.inverse_mass_a + c.inverse_mass_b);
+                c.a.position = sub(c.a.position, scale(c.normal, push * c.inverse_mass_a));
+                c.b.position = Vector.add(c.b.position, scale(c.normal, push * c.inverse_mass_b));
             }
         }
 
-        /// One pass of sequential impulses over every constraint, for a sub-step of `h`. `bias` adds
-        /// the soft push-out for penetration; the relax pass runs without it.
+        /// One pass of sequential impulses over every constraint, for a sub-step of `h`: each point's
+        /// normal, then each point's friction. `bias` adds the soft push-out for penetration; the relax
+        /// pass runs without it.
         fn solveContacts(self: *Self, h: f32, bias: bool) void {
             for (self.solver.items) |*c| {
-                const s = c.currentSeparation();
-                // The slowest the pair may approach (negative) or the speed it must separate at.
-                const target: f32 = if (s > 0)
-                    -s / h
-                else if (bias)
-                    @min(self.push_rate * @max(-s - self.slop, 0) / h, self.max_push_speed)
-                else
-                    0;
+                c.refresh();
+                var targets: [2]f32 = undefined;
+                for (c.points.constSlice(), 0..) |point, index| {
+                    const s = c.currentSeparation(point);
+                    // The slowest the pair may approach (negative) or the speed it must separate at.
+                    targets[index] = if (s > 0)
+                        -s / h
+                    else if (bias)
+                        @min(self.push_rate * @max(-s - self.slop, 0) / h, self.max_push_speed)
+                    else
+                        0;
+                }
+                if (c.block) |block| c.solveBlock(block, targets) else for (c.points.slice(), 0..) |*point, index| {
+                    // Accumulate, and clamp the total — not each delta — at zero, so a later pass can
+                    // take back what an earlier one over-applied, but contacts never pull.
+                    const normal_speed = dot(c.relativeVelocity(point.*), c.normal);
+                    const total = @max(point.normal_impulse + (targets[index] - normal_speed) * point.normal_mass, 0);
+                    c.applyImpulse(point.*, scale(c.normal, total - point.normal_impulse));
+                    point.normal_impulse = total;
+                }
 
-                // Accumulate, and clamp the total — not each delta — at zero, so a later pass can take
-                // back what an earlier one over-applied, but contacts never pull.
-                const normal_speed = dot(sub(c.b.velocity, c.a.velocity), c.normal);
-                const total = @max(c.normal_impulse + (target - normal_speed) * c.mass, 0);
-                applyImpulse(c, scale(c.normal, total - c.normal_impulse));
-                c.normal_impulse = total;
-
-                // Friction along the surface, bounded by the normal impulse (Coulomb's cone).
+                // Friction along the surface, bounded by each point's normal impulse (Coulomb's cone).
                 const tangent = Vec2f{ .x = -c.normal.y, .y = c.normal.x };
-                const tangent_speed = dot(sub(c.b.velocity, c.a.velocity), tangent);
-                const limit = c.friction * c.normal_impulse;
-                const friction = std.math.clamp(c.tangent_impulse - tangent_speed * c.mass, -limit, limit);
-                applyImpulse(c, scale(tangent, friction - c.tangent_impulse));
-                c.tangent_impulse = friction;
+                for (c.points.slice()) |*point| {
+                    const tangent_speed = dot(c.relativeVelocity(point.*), tangent);
+                    const limit = c.friction * point.normal_impulse;
+                    const friction = std.math.clamp(point.tangent_impulse - tangent_speed * point.tangent_mass, -limit, limit);
+                    c.applyImpulse(point.*, scale(tangent, friction - point.tangent_impulse));
+                    point.tangent_impulse = friction;
+                }
             }
         }
+
+        /// How badly two points may tell a push at one from a push at the other before they are solved one
+        /// at a time instead of together: Box2D's bound on the block's condition number.
+        const max_block_condition: f32 = 1000;
 
         /// Approach speeds below this do not bounce. Gravity adds 0.16 per step at 60 Hz, so this sits
         /// above what resting contact sees and far below any real impact.
         const bounce_threshold: f32 = 0.5;
-
-        fn applyImpulse(c: *SolverContact, impulse: Vec2f) void {
-            c.a.velocity = sub(c.a.velocity, scale(impulse, c.a.inverseMass()));
-            c.b.velocity = Vector.add(c.b.velocity, scale(impulse, c.b.inverseMass()));
-        }
 
         /// Whether a contact between `a` and `b` (normal from `a` to `b`) should block, given one-way
         /// bodies. Always true when neither is one-way. Otherwise the other body must be on the
@@ -948,7 +1213,7 @@ pub fn Simulation(comptime User: type) type {
                 if (horizon > 0) {
                     // Wide enough to meet anything this body could reach within the step, so the
                     // broad phase hands the narrow phase every speculative pair.
-                    const reach = self.speculative_margin + Vector.length(entry.value.velocity) * horizon;
+                    const reach = self.speculative_margin + entry.value.reachWithin(horizon);
                     bounds.min = .{ .x = bounds.min.x - reach, .y = bounds.min.y - reach };
                     bounds.max = .{ .x = bounds.max.x + reach, .y = bounds.max.y + reach };
                 }
@@ -998,6 +1263,8 @@ test "a body from a description carries every authored field, and its placement 
         .gravity_scale = 0.5,
         .linear_damping = 3,
         .angular_velocity = 2,
+        .angular_damping = 0.5,
+        .fixed_rotation = true,
     };
     const body = simulation.get(try simulation.addFromDesc(desc, .{ .x = 1, .y = -2 }, 0.25, .{ .x = 1, .y = 1 }, 77)).?;
     inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| {
@@ -1027,14 +1294,18 @@ test "a kinematic body turns by its angular velocity, however many sub-steps a s
     }
 }
 
-test "only a kinematic body may turn by an angular velocity" {
+test "a static body may not turn, and a dynamic one starts with the spin it is given" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     const collider: shapes.Collider = .{ .shape = .{ .circle = .{ .radius = 1 } } };
-    for ([_]Kind{ .dynamic, .static }) |kind| {
-        try std.testing.expectError(error.TurningBodyNotKinematic, simulation.addFromDesc(.{ .collider = collider, .kind = kind, .angular_velocity = 1 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1));
-    }
+    try std.testing.expectError(error.TurningStaticBody, simulation.addFromDesc(.{ .collider = collider, .angular_velocity = 1 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1));
     try std.testing.expectEqual(@as(u32, 0), simulation.count());
+    const spinning = try simulation.addFromDesc(.{ .collider = collider, .kind = .dynamic, .angular_velocity = 2 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1);
+    simulation.gravity = .{ .x = 0, .y = 0 };
+    _ = try simulation.step(0.25);
+    // Free, it keeps its spin and turns by it: 2 rad/s for a quarter second, about its unmoving centre.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), simulation.get(spinning).?.rotation, 1e-6);
+    try std.testing.expectEqual(@as(f32, 2), simulation.get(spinning).?.angular_velocity);
 }
 
 test "a contact's other side is the user it does not name, either way round" {

@@ -429,6 +429,8 @@ pub fn editBody(label: ?[:0]const u8, body: *BodyDesc, options: BodyOptions) boo
     changed = ig.checkbox("##sensor", &body.sensor) or changed;
     row("One way");
     changed = ig.checkbox("##one_way", &body.one_way) or changed;
+    row("Fixed rotation");
+    changed = ig.checkbox("##fixed_rotation", &body.fixed_rotation) or changed;
 
     ig.tableNextRow();
     _ = ig.tableNextColumn();
@@ -438,9 +440,16 @@ pub fn editBody(label: ?[:0]const u8, body: *BodyDesc, options: BodyOptions) boo
             row(comptime title(name));
             changed = ig.dragFloatEx("##" ++ name, &@field(collider, name), 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
         }
-        inline for (.{ "gravity_scale", "linear_damping" }) |name| {
+        inline for (.{ "gravity_scale", "linear_damping", "angular_damping" }) |name| {
             row(comptime title(name));
             changed = ig.dragFloatEx("##" ++ name, &@field(body, name), 0.01, 0, 0, "%.3f", .{}) or changed;
+        }
+        // In degrees a second, as the transform's rotation is shown in degrees; stored in radians.
+        row("Angular velocity");
+        var degrees = std.math.radiansToDegrees(body.angular_velocity);
+        if (ig.dragFloatEx("##angular_velocity", &degrees, 1, 0, 0, "%.1f°/s", .{})) {
+            body.angular_velocity = std.math.degreesToRadians(degrees);
+            changed = true;
         }
         row("Layer");
         changed = editLayers("##layer", &body.layer) or changed;

@@ -179,6 +179,24 @@ test dot {
     try expectEql(expected, result);
 }
 
+/// The 2D cross product of two-element vectors, `a.x·b.y − a.y·b.x`: the z of their 3D cross product,
+/// positive when `b` turns anticlockwise from `a`. A lever arm crossed with a force is the torque it
+/// gives.
+pub fn cross(a: anytype, b: @TypeOf(a)) ElemT(@TypeOf(a)) {
+    const T = @TypeOf(a);
+    validateVector(T);
+    if (comptime elementCount(T) != 2) @compileError("Vector.cross is the 2D cross product, of two-element vectors");
+    return a.x * b.y - a.y * b.x;
+}
+
+test cross {
+    // b a quarter turn anticlockwise from a: positive, the product of their lengths.
+    try expectEql(@as(f32, 6), cross(Vec2(f32){ .x = 2, .y = 0 }, Vec2(f32){ .x = 0, .y = 3 }));
+    // Clockwise, negative; parallel, zero.
+    try expectEql(@as(f32, -6), cross(Vec2(f32){ .x = 0, .y = 3 }, Vec2(f32){ .x = 2, .y = 0 }));
+    try expectEql(@as(f32, 0), cross(Vec2(f32){ .x = 1, .y = 2 }, Vec2(f32){ .x = 2, .y = 4 }));
+}
+
 pub fn length(v: anytype) ElemT(@TypeOf(v)) {
     const T = @TypeOf(v);
     validateVector(T);

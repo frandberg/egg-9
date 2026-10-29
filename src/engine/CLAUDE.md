@@ -920,21 +920,37 @@ carries and never looks inside.
   going. A character moved by `moveAndSlide` has already moved, so `moveAndSlide` leaves its velocity
   at zero: a mover left with the speed it just moved at is, to the solver, an infinite mass still
   falling, and drives whatever it landed on — a crate on a crate — into what is beneath.
-- **No rotation under dynamics.** Bodies have linear velocity only, which is exactly what one normal
-  and depth per pair supports — and what makes the separation at any moment exact from the detected
-  one plus the pair's displacement, so contacts are detected once per step however many sub-steps
-  there are. Rotation needs contact *points*, inertia and that re-detection; it comes with all three.
+- **Bodies turn, about their centre of mass.** A dynamic body's mass is its collider's area times its
+  density, its inertia that mass times `Collider.inertiaPerMass` (`r²/2`, `(w² + h²)/12`), and its
+  centre of mass the collider's centre, which it turns about and whose velocity `velocity` is. Contacts
+  push at their points (`Contact.points`), so a push off the centre turns it; `applyForce`,
+  `applyTorque`, `applyLinearImpulse` and `applyAngularImpulse` are the app's pushes, a force lasting
+  one step. `fixed_rotation` keeps a body upright — a character, a crate that must not tip — and
+  `angular_damping` slows a spin as `linear_damping` slows a body. Rotation is on by default, as in
+  Box2D, Godot and Unity: a body that should not turn says so.
   - **A kinematic body turns by its `angular_velocity`**, as it moves by its velocity: the app's
-    instruction, applied each sub-step — a saw, a turning platform. Contacts treat the turn as they
-    treat an app's `setTransform`: not predicted within a step, and a body standing on a turning one
-    is not carried round. A dynamic or static body does not turn, so `addFromDesc` refuses one with
-    an angular velocity (`error.TurningBodyNotKinematic`).
+    instruction, applied each sub-step — a saw, a turning platform. A contact measures each body's
+    velocity where they meet, spin included, so what stands on a turning platform is carried round
+    with it (`"what stands on a turning platform is carried round by it"`). A static body never turns,
+    so `addFromDesc` refuses one with an angular velocity (`error.TurningStaticBody`); a dynamic one
+    starts with its own.
+  - **Contacts are still detected once per step.** Each point is kept as an anchor from each body's
+    centre of mass at detection, and each sub-step's separation there is the detected one plus how
+    far the anchors have moved — the centres' displacement and the anchors turned by each body's turn
+    since (Box2D v3). Exact while nothing turns, as before; close while a step's turn is small. Not
+    re-detection per sub-step, which would multiply the narrow phase's cost by the sub-step count.
+    `"a bar spun while lying on the floor does not dig its end in within the step"` fails without the
+    turn.
 - **Speculative contacts: chains and fast bodies resolve within the step.** `predictContacts`
   reports every overlap plus every pair close enough to meet within the step (zero or negative
   `depth`, the gap; `Contact.isTouching` tells them apart), and the solver lets a speculative pair
   close exactly its gap and no further. A push reaches the end of a chain of touching crates in the
   same step, and a fast body does not pass a thin wall between steps (`"a push reaches the end of a
   touching chain in the same step"`, `"a fast dynamic ball does not tunnel through a thin wall"`).
+  How far a body can reach within the step counts its spin too — its farthest point
+  (`Collider.maxExtent`) times its angular speed (`Body.reachWithin`) — so a spinning bar meets a floor
+  its speed alone would never reach (`"a bar spinning just above the floor meets it within the
+  step"`).
   Sensors stay overlap-only: a coin is collected when touched, not a step early. This is Box2D v3's
   approach. Not event-ordered simulation (advance to each time of impact in turn), which is exact but
   needs special handling for resting contact and costs per *event*, so a busy pile's frame time is
@@ -946,6 +962,15 @@ carries and never looks inside.
   `Simulation.solve`'s doc comment has the steps.
   - **Sub-steps** firm up stacks (`"more substeps hold a tall stack better"`); **warm starting** is
     what holds a ten-high stack within three slops at the default four.
+  - **A face's two points are solved together** (Box2D's block solver, `SolverContact.solveBlock`):
+    their normal impulses as one two-by-two problem, its four cases — both pushing, either alone,
+    neither — tried in turn. Solved one after the other instead, the first point always has its say
+    first, the face pushes unevenly, and a stack leans that way until it falls: a ten-high stack at
+    one sub-step fell over and at four leaned 0.7 units. Two points so close that the problem tells
+    them apart badly (`max_block_condition`) are solved in turn. Friction stays per point.
+  - **Warm starting is within a step**, as before: impulses are not carried from one step to the next.
+    Points would need ids for that, matched across steps (Box2D keeps a contact cache); stacks hold
+    without it, so it waits for a scene that needs it.
   - **Passes** carry an answer along a chain of contacts, about one link per pass, more with mass
     ratios: at one pass a heavy box landing on a light ball on the floor sinks into it, because the
     floor's answer never reaches the box. Two is the least that holds every seed of the invariant
@@ -960,9 +985,12 @@ carries and never looks inside.
   - Semi-implicit Euler (velocity, then position) per sub-step; `"free fall follows semi-implicit
     Euler exactly"` derives the numbers. Pair material is Box2D's: friction the geometric mean (ice
     stays ice), restitution the maximum (a ball bounces off any floor).
-  - **Cost** (`zig build bench-physics --release=fast`, M4, moving simulation): 16k bodies step in about
-    2.7 ms at 1 sub-step, 4.3 at 4 and 6.4 at 8, against 1.9 ms for detection alone; 4k bodies in
-    0.47, 0.77 and 1.18 ms. The platformer's `[`/`]` change the sub-step count live.
+  - **Cost** (`zig build bench-physics --release=fast`, M4, moving simulation, every body dynamic and
+    turning): 16k bodies step in about 4.1 ms at 1 sub-step, 7.4 at 4 and 11.8 at 8, against 2.1 ms for
+    detection alone; 4k bodies in 0.75, 1.35 and 2.1 ms — about 1.7 times the cost before bodies
+    turned, the second point of a face and the turn. Each contact's movement and turn are worked out
+    once per pass over the contacts (`SolverContact.refresh`), not per point. The platformer's `[`/`]`
+    change the sub-step count live.
 - **Internal faces: no ghost collisions on tiled floors.** A crate whose corner sits exactly on the
   seam between two floor tiles touches the next tile's *side* as much as its top, and a horizontal
   normal there stops a sliding crate dead. Faces two static boxes share (same orientation, coplanar,
@@ -975,7 +1003,8 @@ carries and never looks inside.
 - **Static wins.** When infinite masses disagree about a dynamic body — a kinematic platform pressing
   a crate into a wall — there is no right answer, but through the level is the worst one. `solve`
   solves contacts with a static body after all others in every pass, so the static body's answer is
-  the last word, and ends with a pass correcting static contacts' penetration *fully*, down to `slop`.
+  the last word, and ends with a pass correcting static contacts' penetration *fully*, down to `slop`
+  at the deepest point, by moving the bodies along the normal — a translation, not a turn.
   The crate holds at one slop from the wall from the first step of the squeeze — the touch before it
   is a speculative contact — and is eventually squeezed out *backwards*. Without either half, `"a
   crate squeezed between a moving kinematic body and a wall stays out of the wall"` sees the crate's
@@ -995,7 +1024,8 @@ carries and never looks inside.
   velocity.
   - **A kinematic mover influences dynamic bodies only through a velocity hand-off.** Dynamic bodies
     block it like anything else; walking or jumping into one from the side or below hands it the
-    mover's speed along the normal, and the next `step` moves it — where its own contacts, the floor
+    mover's speed along the normal, at its centre — a player pushes a crate along, never tips it — and
+    the next `step` moves it — where its own contacts, the floor
     under a crate, can refuse what goes into them. Standing on one never pushes it. Not moving the
     dynamic body's position and going on, which drives a crate the player lands on into the floor
     every frame, squeezed between two infinite masses, until past half a tile the narrow phase says
@@ -1013,10 +1043,13 @@ carries and never looks inside.
     when a level is not cheap.
 - **Two kinds of test.** `dynamics_test.zig` derives its expectations by hand — Euler's exact
   free-fall numbers, the friction stopping distance, momentum exchange at equal and 1000:1 masses,
-  resting heights within slop. `invariants_test.zig` covers what nobody thought of: 64 seeded scenes
-  (tiled floor, walls, ledges, crates and balls, a randomly driven player, 1–8 sub-steps) checked after
-  every frame for non-finite values, nothing through the floor or a wall, no overlap deeper than 0.25,
-  resting depth once settled, and a bit-identical replay. A failure prints the seed, frame and pair,
+  resting heights within slop, the spin an impulse off the centre gives (`(r × J)/I`), a ball rolling
+  down a slope at two thirds the frictionless acceleration, a box dropped on its corner coming to rest
+  flat. `invariants_test.zig` covers what nobody thought of: 64 seeded scenes (tiled floor, walls,
+  ledges, crates and balls, a randomly driven player, 1–8 sub-steps) checked after every frame for
+  non-finite positions, velocities, angles and spins, nothing through the floor — a body's lowest point
+  however it is turned — or a wall, no overlap deeper than 0.25, resting depth once settled, and a
+  bit-identical replay, angles and spins included. A failure prints the seed, frame and pair,
   and replays exactly. The seed is `runScenario`'s only input, the shape Zig's `--fuzz` can drive.
 - **A subsystem-local store**, per the root `CLAUDE.md`. The simulation keeps its own position and shape
   per body, and the app writes positions in with `setTransform` each frame. Reading an app's entity
@@ -1025,7 +1058,7 @@ carries and never looks inside.
   `SlotMap(.body, Body)` for the generational handles; `BodyHandle` is `SlotHandle(.body)`, so a body
   handle and an entity handle cannot be swapped.
 - **`BodyDesc` is the authored part of a body** — collider, kind, sensor, one-way, layer, mask,
-  gravity scale, damping — and an entity's `body` component, in a file of its own as a component is,
+  gravity scale, damping, spin and whether it turns — and an entity's `body` component, in a file of its own as a component is,
   apart from the `Simulation` that consumes it. Its own type rather than `Body` with fields left out,
   because `Body` is generic over the app's `User` and an authored component cannot be: the file is
   written before any live handle exists. `Simulation.addFromDesc(desc, position, rotation, scale, user)`

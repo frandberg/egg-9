@@ -54,7 +54,9 @@ At the root:
   - **`engine`**: the sprite pass's draw order, quad packing and view culling — in clip space,
     through a perspective matrix too — the camera and its controllers, a camera's answers through its
     union, collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
-    one point — dynamics, `moveAndSlide` and randomized invariants, rays and shape casts —
+    one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
+    face's two points solved together, a turning platform carrying what stands on it — `moveAndSlide`
+    and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
     loaded and every rule of what a scene may hold — its settings written only when set, read back to
@@ -793,9 +795,10 @@ live`).
   a screen anchor is on the screen layer, a HUD in the scene.
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
-- **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `Simulation` of circles and boxes, sort-and-sweep
-  and SAT, a sequential-impulse solver with sub-steps and speculative contacts, sensors, one-way
-  bodies, `moveAndSlide`, rays and shape casts under one query filter, and its own debug view through
+- **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `Simulation` of circles and boxes that turn about
+  their centre of mass, sort-and-sweep and SAT with contact points, a sequential-impulse solver with
+  sub-steps, speculative contacts and a block solver for a face's two points, forces, torques and
+  impulses, `fixed_rotation`, sensors, one-way bodies, `moveAndSlide`, rays and shape casts under one query filter, and its own debug view through
   a drawer it declares.
 - **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
   step, what closing means and whether it starts on a scene its host names; any host provides them

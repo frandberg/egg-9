@@ -5,8 +5,9 @@
 //! crates and balls — sets a random sub-step count, and drives a kinematic player through it with
 //! random input, the way a game would, then lets it settle. After **every** frame:
 //!
-//! 1. nothing is NaN or infinite;
-//! 2. no dynamic body has gone through the floor or out through a wall;
+//! 1. nothing is NaN or infinite — positions, velocities, angles and spins;
+//! 2. no dynamic body has gone through the floor — its lowest point, however it is turned — or out
+//!    through a wall;
 //! 3. no overlap involving a dynamic body is deeper than a quarter of a unit (an impact may compress
 //!    briefly; anything deeper is on its way through something);
 //! 4. once the scene has settled, overlaps are back to resting depth.
@@ -37,17 +38,17 @@ const fixtures = @import("fixtures.zig");
 const box = fixtures.box;
 const circle = fixtures.circle;
 
-/// How far below a body's centre its lowest point is: what "through the floor" is measured against.
-fn halfHeight(collider: physics.Collider) f32 {
-    return switch (collider.shape) {
-        .circle => |c| c.radius,
-        .box => |b| b.size.y / 2,
-    };
-}
+/// A dynamic body's state at the end of a run: what a replay must match, bit for bit.
+const Final = struct {
+    position: Vec2f,
+    velocity: Vec2f,
+    rotation: f32,
+    angular_velocity: f32,
+};
 
 const Outcome = struct {
-    /// Every dynamic body's final position and velocity, in handle order: what a replay must match.
-    final: std.ArrayList([2]Vec2f) = .empty,
+    /// Every dynamic body's final state, in handle order.
+    final: std.ArrayList(Final) = .empty,
     substeps: u32,
 };
 
@@ -115,7 +116,7 @@ fn runScenario(seed: u64, outcome: *Outcome) !void {
     var it = simulation.bodies.constIterator();
     while (it.next()) |entry| {
         if (entry.value.kind != .dynamic) continue;
-        try outcome.final.append(std.testing.allocator, .{ entry.value.position, entry.value.velocity });
+        try outcome.final.append(std.testing.allocator, .{ .position = entry.value.position, .velocity = entry.value.velocity, .rotation = entry.value.rotation, .angular_velocity = entry.value.angular_velocity });
     }
 }
 
@@ -127,11 +128,12 @@ fn checkFrame(simulation: *TestSimulation, seed: u64, frame: usize, settled: boo
         const body = entry.value;
         // 1. Finite.
         if (!std.math.isFinite(body.position.x) or !std.math.isFinite(body.position.y) or
-            !std.math.isFinite(body.velocity.x) or !std.math.isFinite(body.velocity.y)) return error.NonFiniteBody;
+            !std.math.isFinite(body.velocity.x) or !std.math.isFinite(body.velocity.y) or
+            !std.math.isFinite(body.rotation) or !std.math.isFinite(body.angular_velocity)) return error.NonFiniteBody;
         if (body.kind != .dynamic) continue;
-        // 2. Not through the floor (lowest point at most a quarter unit below its top) and not out
-        //    past a wall.
-        if (body.position.y - halfHeight(body.collider) < -0.25) return error.ThroughTheFloor;
+        // 2. Not through the floor (its lowest point, as turned, at most a quarter unit below its top)
+        //    and not out past a wall.
+        if (body.placed().bounds().min.y < -0.25) return error.ThroughTheFloor;
         if (body.position.x < floor_left - 1 or body.position.x > floor_right + 1) return error.ThroughAWall;
     }
 
@@ -176,8 +178,7 @@ fn expectScenario(seed: u64) !void {
     try runScenario(seed, &replay);
     try std.testing.expectEqual(first.final.items.len, replay.final.items.len);
     for (first.final.items, replay.final.items) |want, got| {
-        try std.testing.expectEqual(want[0], got[0]);
-        try std.testing.expectEqual(want[1], got[1]);
+        try std.testing.expectEqual(want, got);
     }
 }
 

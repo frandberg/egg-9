@@ -26,9 +26,13 @@ layer: Layers = .{ .bits = 1 },
 mask: Layers = .all,
 gravity_scale: f32 = 1,
 linear_damping: f32 = 0,
-/// Radians per second, anticlockwise, that `step` turns a kinematic body by: a saw, a turning
-/// platform. A kinematic body's only; `Simulation.addFromDesc` refuses it on any other.
+/// Radians per second, anticlockwise: what `step` turns a kinematic body by — a saw, a turning
+/// platform — and the spin a dynamic body starts with. `Simulation.addFromDesc` refuses it on a
+/// static body.
 angular_velocity: f32 = 0,
+angular_damping: f32 = 0,
+/// Never turned by contacts, forces or its spin: a character, a crate that must stay upright.
+fixed_rotation: bool = false,
 
 /// Where this body's collider is for an entity at `position`, turned by `rotation` and scaled by
 /// `scale`: the collider `Simulation.addFromDesc` makes, placed, without a simulation — for anything that

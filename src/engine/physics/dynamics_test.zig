@@ -631,9 +631,11 @@ fn tallStackPenetration(substeps: u32) !f32 {
 }
 
 test "more substeps hold a tall stack better" {
-    // The deepest crate sits about 0.33 into the one below at one sub-step, 0.011 at four (the
-    // default), 0.006 at eight. One sub-step is squishy but still standing — less than half a crate,
-    // so nothing passes its neighbour's centre and falls through.
+    // The deepest crate sits about 0.12 into the one below at one sub-step, 0.008 at four (the
+    // default), 0.005 at eight, and the stack stands straight at each: a face's two points are solved
+    // together (the block solver), or the first of them always has its say first and the stack leans
+    // that way until it falls. One sub-step is squishy but still standing — less than half a crate, so
+    // nothing passes its neighbour's centre and falls through.
     const coarse = try tallStackPenetration(1);
     const fine = try tallStackPenetration(8);
     try std.testing.expect(fine < coarse);
@@ -666,4 +668,159 @@ test "results are bit-identical between runs at one and at eight substeps" {
             try std.testing.expectEqual(ea.value.velocity, eb.value.velocity);
         }
     }
+}
+
+test "an impulse off a body's centre turns it by its lever over its inertia, and moves it by its mass" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    // A 2x1 box at density 1: mass 2, inertia 2·(2² + 1²)/12 = 5/6.
+    const plank = try simulation.add(box(0, 0, 2, 1, .dynamic));
+    // Up by 3 at its right end, 1 from the centre: a lever of 1·3 = 3, so a spin of 3 / (5/6) = 3.6,
+    // anticlockwise; and 3 / 2 = 1.5 up.
+    simulation.applyLinearImpulse(plank, .{ .x = 0, .y = 3 }, .{ .x = 1, .y = 0 });
+    try std.testing.expectApproxEqAbs(@as(f32, 3.6), simulation.get(plank).?.angular_velocity, 1e-5);
+    try std.testing.expectEqual(Vec2f{ .x = 0, .y = 1.5 }, simulation.get(plank).?.velocity);
+    // At its centre, it only moves; an angular impulse only turns.
+    simulation.applyLinearImpulse(plank, .{ .x = 2, .y = 0 }, null);
+    simulation.applyAngularImpulse(plank, -5.0 / 6.0);
+    try std.testing.expectApproxEqAbs(@as(f32, 2.6), simulation.get(plank).?.angular_velocity, 1e-5);
+    try std.testing.expectEqual(Vec2f{ .x = 1, .y = 1.5 }, simulation.get(plank).?.velocity);
+}
+
+test "a force pushes and turns through one step, then is spent" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    simulation.gravity = .{ .x = 0, .y = 0 };
+    simulation.substeps = 1;
+    // The 2x1 plank again: mass 2, inertia 5/6. 12 right at its top-centre, half a unit up: a lever of
+    // 0.5·12 the wrong way round, a torque of −6, plus 1 more anticlockwise — −5 in all.
+    const plank = try simulation.add(box(0, 0, 2, 1, .dynamic));
+    simulation.applyForce(plank, .{ .x = 12, .y = 0 }, .{ .x = 0, .y = 0.5 });
+    simulation.applyTorque(plank, 1);
+    _ = try simulation.step(0.5);
+    // Over half a second: 12/2·0.5 = 3 right, and −5/(5/6)·0.5 = −3 rad/s.
+    try std.testing.expectApproxEqAbs(@as(f32, 3), simulation.get(plank).?.velocity.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, -3), simulation.get(plank).?.angular_velocity, 1e-5);
+    // Spent: the next step adds nothing.
+    _ = try simulation.step(0.5);
+    try std.testing.expectApproxEqAbs(@as(f32, 3), simulation.get(plank).?.velocity.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, -3), simulation.get(plank).?.angular_velocity, 1e-5);
+}
+
+test "an offset collider turns about its own centre, carrying the body's position round it" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    simulation.gravity = .{ .x = 0, .y = 0 };
+    // The collider one unit right of the body: its centre of mass is at (1, 0), and it spins there.
+    var body = circle(0, 0, 0.5, .dynamic);
+    body.collider.offset = .{ .x = 1, .y = 0 };
+    body.angular_velocity = 1;
+    const spinning = try simulation.add(body);
+    _ = try simulation.step(0.5);
+    // Half a radian about (1, 0): the body's own position, a unit behind its collider, swings round.
+    const turned = simulation.get(spinning).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), turned.rotation, 1e-6);
+    try std.testing.expectApproxEqAbs(1 - @cos(@as(f32, 0.5)), turned.position.x, 1e-5);
+    try std.testing.expectApproxEqAbs(-@sin(@as(f32, 0.5)), turned.position.y, 1e-5);
+}
+
+test "a box dropped on its corner tips onto a face and comes to rest flat, whichever side of the pair it is" {
+    // Added before the floor, the crate is the contact's first body; after, its second — each side's
+    // turn is the solver's to give.
+    for ([_]bool{ false, true }) |crate_first| {
+        var simulation = TestSimulation.init(std.testing.allocator);
+        defer simulation.deinit();
+        var tilted = box(0, 2, 1, 1, .dynamic);
+        tilted.rotation = 0.3;
+        const crate = if (crate_first) try simulation.add(tilted) else undefined;
+        _ = try addFloor(&simulation);
+        const dropped = if (crate_first) crate else try simulation.add(tilted);
+        try stepFor(&simulation, 240);
+        // Flat: turned by a whole number of quarter turns, so sin(2θ) is zero; resting on a face, its
+        // centre half a unit up; still.
+        const settled = simulation.get(dropped).?;
+        try std.testing.expectApproxEqAbs(@as(f32, 0), @sin(2 * settled.rotation), 0.01);
+        try std.testing.expectApproxEqAbs(@as(f32, 0.5), settled.position.y, 2 * simulation.slop);
+        try std.testing.expectApproxEqAbs(@as(f32, 0), settled.angular_velocity, 0.01);
+    }
+}
+
+test "a fixed-rotation body never turns, landing on its corner and staying there" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    _ = try addFloor(&simulation);
+    var tilted = box(0, 2, 1, 1, .dynamic);
+    tilted.rotation = 0.3;
+    tilted.fixed_rotation = true;
+    const crate = try simulation.add(tilted);
+    simulation.applyAngularImpulse(crate, 10);
+    simulation.applyTorque(crate, 10);
+    try stepFor(&simulation, 240);
+    const settled = simulation.get(crate).?;
+    try std.testing.expectEqual(@as(f32, 0.3), settled.rotation);
+    try std.testing.expectEqual(@as(f32, 0), settled.angular_velocity);
+    // On its corner: its lowest point at the floor's top, within the slop.
+    try std.testing.expectApproxEqAbs(@as(f32, 0), settled.placed().bounds().min.y, 2 * simulation.slop);
+}
+
+test "a ball rolls down a slope without slipping, at two thirds the frictionless acceleration" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    // A slope rising to the right at 0.3 rad; a radius-0.5 ball resting on it at its middle.
+    const angle: f32 = 0.3;
+    const up = Vec2f{ .x = -@sin(angle), .y = @cos(angle) };
+    var slope = box(0, 0, 20, 1, .static);
+    slope.rotation = angle;
+    _ = try simulation.add(slope);
+    const ball = try simulation.add(circle(up.x, up.y, 0.5, .dynamic));
+    try stepFor(&simulation, 60);
+    // A rolling disc's inertia is m·r²/2, so it accelerates down the slope at g·sin θ / (1 + 1/2):
+    // 9.8·sin 0.3 / 1.5 = 1.93 per second, over one second.
+    const rolled = simulation.get(ball).?;
+    const speed = math.Vector.length(rolled.velocity);
+    try std.testing.expectApproxEqAbs(@as(f32, 9.8) * @sin(angle) / 1.5, speed, 0.05);
+    // Rolling, not slipping: its spin carries its surface at its speed — anticlockwise, rolling left.
+    try std.testing.expectApproxEqAbs(speed, rolled.angular_velocity * 0.5, 0.02);
+}
+
+test "what stands on a turning platform is carried round by it" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    // A 4x1 kinematic platform turning slowly anticlockwise about its centre, a crate on its middle.
+    var platform = box(0, 0, 4, 1, .kinematic);
+    platform.angular_velocity = 0.2;
+    _ = try simulation.add(platform);
+    const crate = try simulation.add(box(0, 1, 1, 1, .dynamic));
+    try stepFor(&simulation, 30);
+    // Face to face, friction holds the crate to the platform, so it turns with it as one: at 0.2, its
+    // centre a unit above the platform's moving at 0.2·1 = 0.2 to the left.
+    const carried = simulation.get(crate).?;
+    try std.testing.expectApproxEqAbs(@as(f32, -0.2), carried.velocity.x, 0.01);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.2), carried.angular_velocity, 0.01);
+}
+
+/// The lowest point, after one step, of a 4x0.2 bar spun at 12 rad/s with its centre `height` above the
+/// floor, in no gravity: its ends sweep 2·12/60 = 0.4 within the step.
+fn lowestOfSpunBar(height: f32) !f32 {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    simulation.gravity = .{ .x = 0, .y = 0 };
+    _ = try addFloor(&simulation);
+    var spun = box(0, height, 4, 0.2, .dynamic);
+    spun.angular_velocity = 12;
+    const bar = try simulation.add(spun);
+    _ = try simulation.step(dt);
+    return simulation.get(bar).?.placed().bounds().min.y;
+}
+
+test "a bar spun while lying on the floor does not dig its end in within the step" {
+    // Lying on it, its end turns 0.4 down into the floor within the step unless each sub-step's gap
+    // follows the turn since detection; then it lifts off instead.
+    try std.testing.expect(try lowestOfSpunBar(0.1) > -0.005);
+}
+
+test "a bar spinning just above the floor meets it within the step" {
+    // 0.05 above it, the floor is reached only through the spin: a contact predicted by the bar's
+    // speed alone, which is zero, is never made, and the end swings 0.35 into the floor.
+    try std.testing.expect(try lowestOfSpunBar(0.15) > -0.005);
 }
