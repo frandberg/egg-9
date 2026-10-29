@@ -274,6 +274,9 @@ pub fn Simulation(comptime User: type) type {
         /// The fastest a penetration is pushed out, in world units per second — the cap that stops a
         /// body found deep inside another from leaving at an absurd speed.
         max_push_speed: f32 = 3,
+        /// The slowest approach that bounces, in world units per second: anything slower lands dead
+        /// whatever its restitution, so a body settling does not hop for ever. Scales with the speeds a world sees; Box2D's is 1 m/s.
+        restitution_threshold: f32 = 0.5,
         /// Extra reach for speculative contacts beyond what bodies can close in a step, so two bodies
         /// resting exactly touching — gap zero, no overlap — are still constrained.
         speculative_margin: f32 = 0.02,
@@ -429,6 +432,7 @@ pub fn Simulation(comptime User: type) type {
                 for (points, total, accumulated) |*point, now, before| {
                     c.applyImpulse(point.*, scale(c.normal, now - before));
                     point.normal_impulse = now;
+                    point.max_normal_impulse = @max(point.max_normal_impulse, now);
                 }
             }
 
@@ -455,12 +459,18 @@ pub fn Simulation(comptime User: type) type {
             /// masses, and their inertias against the turn a push there gives.
             normal_mass: f32,
             tangent_mass: f32,
-            /// Relative normal speed here when detected; negative approaching. What restitution bounces.
+            /// The fastest the pair approached here during the step — the most negative relative normal
+            /// speed, at detection and as each sub-step starts: the speed it hit at, short of one
+            /// sub-step's gravity, which restitution bounces. Not the speed at detection alone, a step before the hit,
+            /// which misses that step's gravity and makes every bounce a little low.
             approach: f32,
             /// Accumulated over the whole step, so each sub-step starts from the last one's answer
             /// (warm starting) rather than from zero.
             normal_impulse: f32 = 0,
             tangent_impulse: f32 = 0,
+            /// The largest `normal_impulse` reached during the step: whether the point pushed at all,
+            /// which the relax pass can wind the final total back to zero after.
+            max_normal_impulse: f32 = 0,
         };
 
         pub fn init(allocator: std.mem.Allocator) Self {
@@ -698,8 +708,9 @@ pub fn Simulation(comptime User: type) type {
         ///    moves it without leaving that speed in its velocity — otherwise every correction is a
         ///    small bounce, and resting piles jitter.
         ///
-        /// Then, once: **restitution** against each contact's approach speed at detection, and the
-        /// **static wins** pass (below). The separation at every moment is the detected one plus how
+        /// Then: **restitution** against the speed each point hit at — the fastest it approached in the
+        /// step — for every point that pushed, in a few passes, a face's two points together; and
+        /// the **static wins** pass (below). The separation at every moment is the detected one plus how
         /// far the pair has moved apart along the normal — exact without rotation, so contacts are
         /// detected once per step however many sub-steps there are.
         ///
@@ -767,6 +778,14 @@ pub fn Simulation(comptime User: type) type {
             const substeps = @max(self.substeps, 1);
             const h = dt / @as(f32, @floatFromInt(substeps));
             for (0..substeps) |_| {
+                // How fast each point is approaching as the sub-step starts, before its gravity: the
+                // sub-step a contact first closes in sees the speed it hits at, short of one sub-step's
+                // gravity, while a body at rest — stopped by the last sub-step — reads nothing, however
+                // strong the gravity or coarse the sub-steps.
+                for (self.solver.items) |*c| {
+                    for (c.points.slice()) |*point| point.approach = @min(point.approach, dot(c.relativeVelocity(point.*), c.normal));
+                }
+
                 var it = self.bodies.iterator();
                 while (it.next()) |entry| {
                     const body = entry.value;
@@ -809,20 +828,22 @@ pub fn Simulation(comptime User: type) type {
                 entry.value.torque = 0;
             }
 
-            // Restitution once, at the end, against the approach speed at detection: bouncing inside
-            // the sub-steps would re-bounce off the speed the previous sub-step's bounce produced.
-            // Only off a real approach and only where the contact pushed — a speculative contact
-            // that never closed did not hit anything.
-            for (self.solver.items) |*c| {
+            // Restitution at the end, against the speed each point hit at: bouncing inside the
+            // sub-steps would re-bounce off the speed the previous sub-step's bounce produced. Only off
+            // a real approach and only where the contact pushed at some point in the step — a
+            // speculative contact that never closed did not hit anything. Several passes, as the
+            // contacts' are, so a face's points and a box landing across two tiles are bounced alike
+            // and it leaves flat; in one, the first point's push spins it and robs the rest.
+            for (0..restitution_passes) |_| for (self.solver.items) |*c| {
                 if (c.restitution == 0) continue;
                 for (c.points.slice()) |*point| {
-                    if (point.normal_impulse == 0 or point.approach >= -bounce_threshold) continue;
+                    if (!self.bounces(point.*)) continue;
                     const normal_speed = dot(c.relativeVelocity(point.*), c.normal);
                     const total = @max(point.normal_impulse + (-c.restitution * point.approach - normal_speed) * point.normal_mass, 0);
                     c.applyImpulse(point.*, scale(c.normal, total - point.normal_impulse));
                     point.normal_impulse = total;
                 }
-            }
+            };
 
             // Static wins, for positions: one last pass over the static contacts — the tail of the
             // list — removing *all* penetration beyond `slop` at the deepest point, by moving the
@@ -866,6 +887,7 @@ pub fn Simulation(comptime User: type) type {
                     const total = @max(point.normal_impulse + (targets[index] - normal_speed) * point.normal_mass, 0);
                     c.applyImpulse(point.*, scale(c.normal, total - point.normal_impulse));
                     point.normal_impulse = total;
+                    point.max_normal_impulse = @max(point.max_normal_impulse, total);
                 }
 
                 // Friction along the surface, bounded by each point's normal impulse (Coulomb's cone).
@@ -884,9 +906,15 @@ pub fn Simulation(comptime User: type) type {
         /// at a time instead of together: Box2D's bound on the block's condition number.
         const max_block_condition: f32 = 1000;
 
-        /// Approach speeds below this do not bounce. Gravity adds 0.16 per step at 60 Hz, so this sits
-        /// above what resting contact sees and far below any real impact.
-        const bounce_threshold: f32 = 0.5;
+        /// Restitution's passes over the contacts: enough for a box's face, and a box across a tile
+        /// seam — two contacts, four points — to come out of them bounced evenly.
+        const restitution_passes = 4;
+
+        /// Whether `point` bounces: it pushed during the step, off an approach faster than
+        /// `restitution_threshold`.
+        fn bounces(self: *const Self, point: SolverPoint) bool {
+            return point.max_normal_impulse > 0 and point.approach < -self.restitution_threshold;
+        }
 
         /// Whether a contact between `a` and `b` (normal from `a` to `b`) should block, given one-way
         /// bodies. Always true when neither is one-way. Otherwise the other body must be on the

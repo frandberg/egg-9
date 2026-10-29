@@ -27,7 +27,8 @@ pub const Collider = struct {
     /// side makes the contact frictionless — ice stays ice whatever stands on it.
     friction: f32 = 0.6,
     /// Bounciness: 0 stops dead, 1 bounces back at the speed it arrived. A pair uses the larger of
-    /// its two, so a ball bounces off any floor.
+    /// its two, so a ball bounces off any floor. Above 1 adds energy with every bounce; below
+    /// `Simulation.restitution_threshold` nothing bounces.
     restitution: f32 = 0,
 
     /// The shape's area in square world units — what `density` is per.

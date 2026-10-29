@@ -824,3 +824,96 @@ test "a bar spinning just above the floor meets it within the step" {
     // speed alone, which is zero, is never made, and the end swings 0.35 into the floor.
     try std.testing.expect(try lowestOfSpunBar(0.15) > -0.005);
 }
+
+/// What a body dropped onto a floor does: its first three bounces' peaks — its lowest point's height
+/// above the floor — and its spin as it first leaves the floor.
+const Bounces = struct { peaks: [3]f32, spin: f32 };
+
+/// A ball (`round`) or a 1x1 box of `restitution` dropped `drop` onto a floor — one static box, or a row
+/// of unit tiles with a seam under it — at `gravity`, over ten seconds.
+fn dropAndBounce(round: bool, restitution: f32, gravity: f32, tiled: bool, drop: f32) !Bounces {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    simulation.gravity = .{ .x = 0, .y = gravity };
+    if (tiled) {
+        for (0..20) |i| _ = try simulation.add(box(@as(f32, @floatFromInt(i)) - 9.5, -0.5, 1, 1, .static));
+    } else _ = try addFloor(&simulation);
+    // At x = 0.3, a 1x1 box lands across the seam at x = 0: on two tiles, two contacts.
+    var dropped = if (round) circle(0.3, 0.5 + drop, 0.5, .dynamic) else box(0.3, 0.5 + drop, 1, 1, .dynamic);
+    dropped.collider.restitution = restitution;
+    const handle = try simulation.add(dropped);
+    var result: Bounces = .{ .peaks = @splat(0), .spin = 0 };
+    var bounce: usize = 0;
+    var rising = false;
+    for (0..600) |_| {
+        _ = try simulation.step(dt);
+        const body = simulation.get(handle).?;
+        if (body.velocity.y > 0 and !rising) {
+            rising = true;
+            if (bounce == 0) result.spin = body.angular_velocity;
+        }
+        if (rising and bounce < result.peaks.len) result.peaks[bounce] = @max(result.peaks[bounce], body.position.y - 0.5);
+        if (rising and body.velocity.y < 0) {
+            rising = false;
+            bounce += 1;
+        }
+    }
+    return result;
+}
+
+test "a box bounces as high as a ball, to restitution squared of its drop, and leaves without a spin" {
+    // Dropped 2: it lands at √(2·9.8·2) and leaves at e times that, rising e²·2 — 2 at e = 1, 0.5 at
+    // e = 0.5. A face lands on two points, bounced in several passes until they agree; in one, the
+    // first point's push spins it and the box rises three quarters as high.
+    for ([_]f32{ 1, 0.5 }) |e| {
+        const ball = try dropAndBounce(true, e, -9.8, false, 2);
+        const crate = try dropAndBounce(false, e, -9.8, false, 2);
+        try std.testing.expectApproxEqAbs(e * e * 2, crate.peaks[0], 0.05 * e * e * 2);
+        try std.testing.expectApproxEqAbs(ball.peaks[0], crate.peaks[0], 0.01);
+        try std.testing.expectApproxEqAbs(@as(f32, 0), crate.spin, 1e-3);
+    }
+}
+
+test "a box landing across a tile seam bounces as high as on a flat floor, without a spin" {
+    // At the platformer's gravity, 30: e = 0.8 off 2 rises 1.28. Across a seam it lands on two tiles,
+    // each a contact; every point that pushed bounces, however the relax pass left its impulse, or
+    // one tile's points never bounce and the box leaves spinning, a fifth as high.
+    const flat = try dropAndBounce(false, 0.8, -30, false, 2);
+    const seam = try dropAndBounce(false, 0.8, -30, true, 2);
+    try std.testing.expectApproxEqAbs(flat.peaks[0], seam.peaks[0], 0.01);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), seam.spin, 1e-3);
+    // Within 5% of 1.28: the speed it hit at is measured as each sub-step starts, short of one
+    // sub-step's gravity — measured a whole step before the hit, it falls 9% short.
+    try std.testing.expectApproxEqAbs(@as(f32, 1.28), seam.peaks[0], 0.064);
+}
+
+test "a ball at restitution 1 keeps nearly all its height, bounce after bounce" {
+    // Each bounce loses what one sub-step's gravity and the landing take: about 2.5% of the height.
+    const ball = try dropAndBounce(true, 1, -9.8, false, 2);
+    for (ball.peaks, [_]f32{ 1.9, 1.85, 1.8 }) |peak, least| try std.testing.expect(peak > least);
+}
+
+test "a body landing slower than the restitution threshold does not bounce, and the threshold is the app's" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    _ = try addFloor(&simulation);
+    // Dropped 0.01: it lands at √(2·9.8·0.01) = 0.44, under the default 0.5 — dead, at restitution 1.
+    var bouncy = circle(0, 0.51, 0.5, .dynamic);
+    bouncy.collider.restitution = 1;
+    const ball = try simulation.add(bouncy);
+    var rose = false;
+    for (0..60) |_| {
+        _ = try simulation.step(dt);
+        if (simulation.get(ball).?.velocity.y > 0.1) rose = true;
+    }
+    try std.testing.expect(!rose);
+    // With the threshold under that speed, the same drop bounces.
+    simulation.restitution_threshold = 0.1;
+    simulation.get(ball).?.position.y = 0.51;
+    simulation.get(ball).?.velocity = .{ .x = 0, .y = 0 };
+    for (0..60) |_| {
+        _ = try simulation.step(dt);
+        if (simulation.get(ball).?.velocity.y > 0.1) rose = true;
+    }
+    try std.testing.expect(rose);
+}

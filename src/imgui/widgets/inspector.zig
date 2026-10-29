@@ -380,8 +380,8 @@ pub const BodyOptions = struct {
     collider_read_only: bool = false,
 };
 
-/// The panel a `physics.BodyDesc` is drawn with: its kind and shape up front, its material and
-/// filtering under a collapsed "Advanced". What an override drawing a body calls, with rows of its own
+/// The panel a `physics.BodyDesc` is drawn with: its kind, shape, bounciness and friction up front,
+/// its density, motion and filtering under a collapsed "Advanced". What an override drawing a body calls, with rows of its own
 /// around it; `label` as `Inspector.edit`'s. Whether anything changed.
 pub fn editBody(label: ?[:0]const u8, body: *BodyDesc, options: BodyOptions) bool {
     if (!beginGroup(label)) return false;
@@ -431,15 +431,22 @@ pub fn editBody(label: ?[:0]const u8, body: *BodyDesc, options: BodyOptions) boo
     changed = ig.checkbox("##one_way", &body.one_way) or changed;
     row("Fixed rotation");
     changed = ig.checkbox("##fixed_rotation", &body.fixed_rotation) or changed;
+    // Up front, the material most often tuned. A slider over 0 to 1, where restitution means
+    // something physical; Ctrl-click types past 1, which gains energy each bounce.
+    row("Restitution");
+    changed = ig.sliderFloatEx("##restitution", &collider.restitution, 0, 1, "%.2f", .{}) or changed;
+    ig.setItemTooltip("Bounciness: 0 stops dead, 1 bounces back as high as it fell. A pair uses the larger of its two. Ctrl-click to type more than 1, which gains energy each bounce.");
+    if (collider.restitution < 0) collider.restitution = 0;
+    row("Friction");
+    changed = ig.dragFloatEx("##friction", &collider.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
+    ig.setItemTooltip("0 slides freely. A pair uses the geometric mean of its two, so ice stays ice.");
 
     ig.tableNextRow();
     _ = ig.tableNextColumn();
     if (ig.treeNodeEx("Advanced", .{ .span_all_columns = true })) {
         defer ig.treePop();
-        inline for (.{ "density", "friction", "restitution" }) |name| {
-            row(comptime title(name));
-            changed = ig.dragFloatEx("##" ++ name, &@field(collider, name), 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
-        }
+        row("Density");
+        changed = ig.dragFloatEx("##density", &collider.density, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
         inline for (.{ "gravity_scale", "linear_damping", "angular_damping" }) |name| {
             row(comptime title(name));
             changed = ig.dragFloatEx("##" ++ name, &@field(body, name), 0.01, 0, 0, "%.3f", .{}) or changed;

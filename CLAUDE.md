@@ -55,7 +55,8 @@ At the root:
     through a perspective matrix too — the camera and its controllers, a camera's answers through its
     union, collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
-    face's two points solved together, a turning platform carrying what stands on it — `moveAndSlide`
+    face's two points solved together, a turning platform carrying what stands on it — bouncing — a box
+    as high as a ball, across a tile seam as on a flat floor, the threshold the app's — `moveAndSlide`
     and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and

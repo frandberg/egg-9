@@ -979,9 +979,21 @@ carries and never looks inside.
     `max_push_speed`, so a deep overlap resolves over a few sub-steps instead of with one violent
     shove; **the relax pass** then removes that push-out speed, so correcting an overlap leaves no
     bounce in the velocity. Without the relax pass the momentum, no-pull and stack tests fail.
-  - **Restitution** is applied once after the sub-steps, against the approach speed at detection —
-    bouncing inside them would re-bounce off the previous sub-step's bounce — and only where the
-    contact pushed and above `bounce_threshold`.
+  - **Restitution** is applied after the sub-steps — bouncing inside them would re-bounce off the
+    previous sub-step's bounce — against **the speed each point hit at**: the fastest it approached,
+    read as each sub-step starts, before its gravity. Not the speed at detection, a whole step before
+    the hit, which misses that step's gravity: at gravity 30 every bounce fell 9% short, and a
+    restitution of 1 could not keep bouncing. Read before the sub-step's gravity, a body at rest —
+    stopped by the last sub-step — reads nothing, however strong the gravity or coarse the sub-steps;
+    read after, it gains `g·h` a sub-step, 0.5 at gravity 30 and one sub-step, and hops for ever.
+    - **A point bounces if it pushed at any time in the step** (`max_normal_impulse`), not if its
+      final impulse is above zero, which the relax pass can wind back: a box landing across a tile
+      seam had one tile's points left out, and left spinning, a fifth as high
+      (`"a box landing across a tile seam bounces as high as on a flat floor, without a spin"`).
+    - **Several passes** (`restitution_passes`), as the contacts' are: in one, a face's first point
+      spins the box and robs the rest, and it rises three quarters as high.
+    - **`restitution_threshold`** (default 0.5) is the slowest approach that bounces, a setting
+      because it scales with the speeds a world sees; Box2D's is 1 m/s.
   - Semi-implicit Euler (velocity, then position) per sub-step; `"free fall follows semi-implicit
     Euler exactly"` derives the numbers. Pair material is Box2D's: friction the geometric mean (ice
     stays ice), restitution the maximum (a ball bounces off any floor).
