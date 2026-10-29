@@ -322,12 +322,14 @@ fn addFont(ttf: []const u8, size: f32, config: ?*const ig.FontConfig) !void {
 }
 
 /// `ImFontConfig` as its C++ constructor makes it, which the bindings cannot call: zeroed, the data
-/// owned by the atlas, oversampling left to ImGui, no limit on a glyph's advance, the rasterizer at
-/// its plain multiply and density — the constructor in ImGui 1.92.5's `imgui_draw.cpp`. Compare it
-/// again when ImGui is upgraded: a field the constructor gains is left zero here.
+/// owned by the atlas, oversampling left to ImGui, its size unscaled, no limit on a glyph's advance,
+/// the rasterizer at its plain multiply and density — the constructor in ImGui 1.93.0's
+/// `imgui_draw.cpp`. Compare it again when ImGui is upgraded: a field the constructor gains is left
+/// zero here.
 fn defaultFontConfig() ig.FontConfig {
     var config = std.mem.zeroes(ig.FontConfig);
     config.font_data_owned_by_atlas = true;
+    config.extra_size_scale = 1;
     config.glyph_max_advance_x = std.math.floatMax(f32);
     config.rasterizer_multiply = 1;
     config.rasterizer_density = 1;

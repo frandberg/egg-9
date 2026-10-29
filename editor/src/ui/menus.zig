@@ -232,7 +232,7 @@ pub fn showConfirmDialog(self: *Application) !void {
     const action = self.confirm orelse return;
     // One id, `###confirm`, whatever the title says.
     const title = "Unsaved changes###confirm";
-    if (!ig.isPopupOpen(title, .{})) ig.openPopup(title, .{});
+    if (!ig.isPopupOpen(title, .{})) _ = ig.openPopup(title, .{});
     if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;
     defer ig.endPopup();
     var name_buffer: [128:0]u8 = undefined;

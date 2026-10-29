@@ -355,7 +355,7 @@ pub const Widgets = struct {
             const max = ig.Vec2{ .x = origin.x + size, .y = origin.y + size };
             draw_list.addRectFilled(origin, max, ig.getColorU32(if (ig.isItemHovered(.{})) .frame_bg_hovered else .frame_bg));
             if (atlas) |loaded| if (loaded.find(entry.sprite)) |index_in_atlas| self.gui.drawSprite(draw_list, loaded, index_in_atlas, origin, size);
-            if (self.brush.tile == tile) draw_list.addRectEx(origin, max, theme.selection, 0, .{}, 2);
+            if (self.brush.tile == tile) draw_list.addRectEx(origin, max, theme.selection, 0, 2, .{});
             var name: [name_capacity:0]u8 = undefined;
             ig.setItemTooltip("%s%s%s", imgui.c_string.terminate(&name, entry.sprite).ptr, if (entry.solid) " — solid".ptr else "".ptr, if (entry.one_way) ", one-way".ptr else "".ptr);
         }

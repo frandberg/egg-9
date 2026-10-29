@@ -27,7 +27,7 @@ pub fn begin(self: *Naming, purpose: Purpose, suggested: []const u8) void {
 
 pub fn show(self: *Naming, app: *Application) !void {
     const purpose = self.purpose orelse return;
-    if (!ig.isPopupOpen(title, .{})) ig.openPopup(title, .{});
+    if (!ig.isPopupOpen(title, .{})) _ = ig.openPopup(title, .{});
     if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;
     defer ig.endPopup();
     ig.text("%s", @as([*:0]const u8, switch (purpose) {

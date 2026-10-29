@@ -90,7 +90,7 @@ At the root:
     redone — the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
     written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
-    the panels' titles and the settings kept between runs, the Hierarchy's natural order, scenes and
+    the panels' titles and the settings kept between runs, the Hierarchy's natural order and its rows drawn when the top level is scrolled out of view, scenes and
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the animators edited — read, undone, saved to their files and reverted, one left
     alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the

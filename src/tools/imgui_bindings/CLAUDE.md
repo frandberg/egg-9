@@ -41,5 +41,16 @@ licence is `LICENSE` here).
      references are regenerated (`EGG9_UPDATE_GOLDEN=1`) and looked at — and the editor run and
      looked at: its own drawing and ImGuizmo's handles. ImGuizmo may need moving too
      (`build/CLAUDE.md`).
-- **The generator needs a value for every enum member it meets.** A version that adds one to an enum
-  the generator lists fails at build time; the generator's own diagnostics name the declaration.
+- **The generator decides what dear_bindings leaves to the C preprocessor, by name** — each part of
+  a new version that it does not know fails the build, naming it:
+  - **A preprocessor conditional** is decided true or false in `skip`, as the build compiles ImGui
+    (`imgui_flags`, Zig's clang): a new one panics with its expression.
+  - **A define whose value is no Zig expression** — a C++ attribute, an alias of a function-like
+    macro — is listed in `isUnbindableDefine`; every other define is written as a constant.
+  - **A private helper keeps its underscore where a public method has its name**
+    (`ImDrawList::_AddLine` is `_addLine` beside `addLine`): the generator drops a leading underscore,
+    and two methods of one name do not compile.
+  - **A struct dear_bindings lists twice in one header** (a forward declaration repeated) is written
+    once.
+  - **An enum needs a value for every member it meets**: a member added to an enum the generator
+    lists fails the build, named.

@@ -247,15 +247,19 @@ fn drawGrid(self: *SceneView, draw_list: *ig.DrawList) void {
     const gap = grid.findLineGap(self.grid_step, self.measurePixelsPerUnit());
     const columns = grid.findLines(bounds.min.x, bounds.max.x, gap);
     const rows = grid.findLines(bounds.min.y, bounds.max.y, gap);
+    // The edit camera only pans and zooms, so the lines are the screen's verticals and horizontals:
+    // drawn as such, a hairline is a pixel wide, where a line between two points is spread over two.
+    const top_left = self.toScreen(.{ .x = bounds.min.x, .y = bounds.max.y });
+    const bottom_right = self.toScreen(.{ .x = bounds.max.x, .y = bounds.min.y });
     var index = columns.first;
     while (index <= columns.last) : (index += 1) {
-        const x = @as(f32, @floatFromInt(index)) * gap;
-        draw_list.addLine(self.toScreen(.{ .x = x, .y = bounds.min.y }), self.toScreen(.{ .x = x, .y = bounds.max.y }), if (index == 0) theme.grid_y_axis else theme.grid);
+        const x = self.toScreen(.{ .x = @as(f32, @floatFromInt(index)) * gap, .y = 0 }).x;
+        draw_list.addLineV(x, top_left.y, bottom_right.y, if (index == 0) theme.grid_y_axis else theme.grid);
     }
     index = rows.first;
     while (index <= rows.last) : (index += 1) {
-        const y = @as(f32, @floatFromInt(index)) * gap;
-        draw_list.addLine(self.toScreen(.{ .x = bounds.min.x, .y = y }), self.toScreen(.{ .x = bounds.max.x, .y = y }), if (index == 0) theme.grid_x_axis else theme.grid);
+        const y = self.toScreen(.{ .x = 0, .y = @as(f32, @floatFromInt(index)) * gap }).y;
+        draw_list.addLineH(top_left.x, bottom_right.x, y, if (index == 0) theme.grid_x_axis else theme.grid);
     }
 }
 
@@ -372,7 +376,7 @@ fn drawLightOverlay(self: *SceneView, draw_list: *ig.DrawList, document: *const 
     const shown = light.color.encodeSrgb();
     const fill = ig.colorConvertFloat4ToU32(.{ .x = shown.r, .y = shown.g, .z = shown.b, .w = 1 });
     draw_list.addCircleFilled(centre, light_handle_pixels / 2, fill, 0);
-    draw_list.addCircleEx(centre, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5);
+    draw_list.addCircleEx(centre, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
 }
 
 /// Each camera's view as a frame: what it shows at the viewport's size, which is what the game shows
@@ -410,7 +414,7 @@ fn outline(self: *SceneView, draw_list: *ig.DrawList, points: []const math.Vec2f
     var screen: [max_outline_points]ig.Vec2 = undefined;
     const count = @min(points.len, screen.len);
     for (points[0..count], screen[0..count]) |point, *on_screen| on_screen.* = self.toScreen(point);
-    draw_list.addPolyline(&screen[0], @intCast(count), colour, .{ .closed = true }, thickness);
+    draw_list.addPolyline(&screen[0], @intCast(count), colour, thickness, .{ .closed = true });
 }
 
 /// World to ImGui's coordinates: through the camera to the target's pixels, then through the image.

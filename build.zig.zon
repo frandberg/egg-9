@@ -78,8 +78,8 @@
             .hash = "N-V-__8AAN9tCgD3-w1k2cbga_852Tq67XM6_vfGQoHt_T5D",
         },
         .imgui = .{
-            .url = "https://github.com/MasonRemaley/imgui/archive/6b55a006a469f85e788d91af02aa63cbb5ede6d4.tar.gz",
-            .hash = "N-V-__8AALfOfQAZ-fEyLsQFoSvmtGxQCT4wUQ6SdhMsBodJ",
+            .url = "https://github.com/ocornut/imgui/archive/refs/tags/v1.93.0-docking.tar.gz",
+            .hash = "N-V-__8AAO4eiQAHUhReBzuQrmpHz08yNxCReua4ZLjAJJa5",
         },
         // What made `src/tools/imgui_bindings/dear_bindings/` from `imgui`'s headers: run only by
         // `zig build imgui-bindings`, so lazy — never fetched by a project depending on egg-9.

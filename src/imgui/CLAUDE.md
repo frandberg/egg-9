@@ -81,9 +81,10 @@ any app may import it.
     glyph the first added wins, and Inter keeps hundreds of stylistic alternates in the private-use
     area, which would otherwise replace the icons.
   - **`ImFontConfig` is built by hand (`defaultFontConfig`)**: the bindings expose its fields but not
-    its constructor, so the constructor's values are written out, as ImGui 1.92.5's `imgui_draw.cpp`
-    sets them. On an ImGui upgrade, compare them again — 1.92.9's constructor also sets
-    `ExtraSizeScale = 1`, which a hand-built config would leave zero.
+    its constructor, so the constructor's values are written out, as ImGui 1.93.0's `imgui_draw.cpp`
+    sets them. On an ImGui upgrade, compare them again (`src/tools/imgui_bindings/CLAUDE.md`): a
+    field the constructor gains is left zero by a hand-built config — `ExtraSizeScale`, zero, scales
+    the font to nothing.
 - **Vertices and indices are pulled through a GPU address**, as `Renderer2D`'s sprites are: one
   dynamic storage buffer per frame holds both, and `imgui.vert` reads them as 32-bit words —
   `ImDrawVert` is 20 bytes (not an std430 stride) and `ImDrawIdx` is 16-bit, and unpacking words

@@ -25,7 +25,8 @@ const Symbols = struct {
         self.front_buf.deinit(gpa);
     }
 
-    /// Returns true if there's already a public symbol with this name.
+    /// Whether `name` is to be written: false if the public header already has it. A name may be put
+    /// more than once in one header — a function's extern declaration and its alias are.
     pub fn put(self: *@This(), gpa: Allocator, name: []const u8) !bool {
         const trimmed = std.mem.trimEnd(u8, name, "_");
         if (self.public.contains(trimmed)) return false;
@@ -355,6 +356,7 @@ fn writeDefines(gpa: Allocator, writer: anytype, internal: bool, symbols: *Symbo
     for (header.defines) |define| {
         if (define.is_internal != internal) continue;
         if (skip(define.conditionals)) continue;
+        if (isUnbindableDefine(define.name)) continue;
         if (define.content) |content| {
             if (try symbols.put(gpa, define.name)) {
                 if (std.mem.startsWith(u8, content, "(")) {
@@ -370,6 +372,19 @@ fn writeDefines(gpa: Allocator, writer: anytype, internal: bool, symbols: *Symbo
             }
         }
     }
+}
+
+/// Whether a define has no Zig form: what it expands to is C++ syntax, or a function-like macro the
+/// description does not carry.
+fn isUnbindableDefine(name: []const u8) bool {
+    const unbindable: []const []const u8 = &.{
+        // A C++ attribute on ImGui's own functions, for its debugger stepping.
+        "IM_NODEBUGSTEP",
+        // An alias of the function-like `IM_COUNTOF`.
+        "IM_ARRAYSIZE",
+    };
+    for (unbindable) |other| if (std.mem.eql(u8, name, other)) return true;
+    return false;
 }
 
 fn writeTypedefs(
@@ -639,11 +654,16 @@ fn writeStructs(
     methods: *const Methods,
     symbols: *Symbols,
 ) !void {
+    // dear_bindings may list a struct twice in one header (a forward declaration repeated), and a name
+    // written twice does not compile.
+    var written: std.array_hash_map.String(void) = .empty;
+    defer written.deinit(gpa);
     for (header.structs) |ty| {
         // Skip structs skipped by the preprocessor. We don't skip structs marked as internal,
         // because many of these appear to be generally useful (it may be set incorrectly in the
         // JSON?)
         if (skip(ty.conditionals)) continue;
+        if ((try written.getOrPut(gpa, ty.name)).found_existing) continue;
 
         // Skip imported decls
         const decl_kind = declarations.get(ty.name).?;
@@ -688,11 +708,20 @@ fn writeStructs(
                 try writer.writeAll(",\n");
             }
 
-            // Alias all relevant methods into the type.
+            // Alias all relevant methods into the type. A private helper (`ImDrawList::_AddLine`) keeps
+            // its underscore where a public method has its name, which it would otherwise take.
             const method_names = methods.types.getPtr(ty.name).?;
+            var public: std.array_hash_map.String(void) = .empty;
+            defer public.deinit(gpa);
             for (method_names.items) |name| {
+                const own = name[ty.name.len + 1 ..];
+                if (own[0] != '_') try public.put(gpa, own, {});
+            }
+            for (method_names.items) |name| {
+                const own = name[ty.name.len + 1 ..];
                 try writer.writeAll("    pub const ");
-                try writeFunctionName(writer, name[ty.name.len + 1 ..]);
+                if (own[0] == '_' and public.contains(own[1..])) try writer.writeAll("_");
+                try writeFunctionName(writer, own);
                 try writer.print(" = {s};\n", .{name});
             }
 
@@ -1026,6 +1055,8 @@ fn skip(conditionals: []const Header.Conditional) bool {
             if (std.mem.eql(u8, conditional.expression, "IMGUI_ENABLE_FREETYPE")) break :b true;
             if (std.mem.eql(u8, conditional.expression, "IMGUI_ENABLE_TEST_ENGINE")) break :b true;
             if (std.mem.eql(u8, conditional.expression, "IMGUI_USE_WCHAR32")) break :b true;
+            // ImGui is compiled by Zig's clang.
+            if (std.mem.eql(u8, conditional.expression, "(defined(__clang__)&&(__clang_major__ >= 7))||(defined(__GNUC__)&&(__GNUC__>4 ||(__GNUC__ == 4 && __GNUC_MINOR__ >= 8)))")) break :b true;
 
             // False conditionals
             if (std.mem.eql(u8, conditional.expression, "IMGUI_OVERRIDE_DRAWVERT_STRUCT_LAYOUT")) break :b false;

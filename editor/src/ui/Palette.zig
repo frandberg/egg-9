@@ -32,7 +32,7 @@ const Match = struct {
 
 pub fn show(self: *Palette, app: *Application) !void {
     if (self.open and !ig.isPopupOpen(title, .{})) {
-        ig.openPopup(title, .{});
+        _ = ig.openPopup(title, .{});
         @memset(&self.filter, 0);
         self.highlighted = 0;
     }

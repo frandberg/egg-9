@@ -366,3 +366,52 @@ test "tags are in natural order: numbers as numbers, any case" {
     try std.testing.expect(isNaturallyBefore("Crate", "crate", true));
     try std.testing.expect(!isNaturallyBefore("Crate", "crate", false));
 }
+
+test "rows scrolled out of view at the top level draw without a trap" {
+    // Forty roots in a panel a few rows high: most rows are clipped, at tree depth 0, with tree lines
+    // on — where ImGui before 1.93 shifts by a depth of -1 and the sanitizer traps the editor.
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var scene = Scene.init(std.testing.allocator);
+    defer scene.deinit();
+    for (1..41) |n| {
+        var tag: [16]u8 = undefined;
+        try scene.put(.fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n)), .{
+            .tag = try .fromText(try std.fmt.bufPrint(&tag, "crate_{d}", .{n})),
+            .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } },
+        });
+    }
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try scene.save(&out.writer, null);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "level.json", .data = out.written() });
+    const path = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "level.json" });
+    defer std.testing.allocator.free(path);
+    var status: @import("../ui/Status.zig") = .{};
+    var registry_index: RegistryIndex = .empty(std.testing.allocator);
+    defer registry_index.deinit();
+    var document: Document = undefined;
+    try document.init(std.testing.allocator, std.testing.io, undefined, undefined, &registry_index, "registry.json", &status, path, .scene);
+    defer document.deinit();
+
+    // A headless frame: with `renderer_has_textures` ImGui builds its font atlas lazily and only asks
+    // for textures in the draw data, which nothing here reads.
+    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    defer ig.destroyContext(context);
+    const io = ig.getIO().?;
+    io.ini_filename = null;
+    io.display_size = .{ .x = 800, .y = 600 };
+    io.delta_time = 1.0 / 60.0;
+    io.backend_flags.renderer_has_textures = true;
+    var hierarchy: Hierarchy = .{};
+    defer hierarchy.deinit(std.testing.allocator);
+    var commands: Commands = .{};
+    var open = true;
+    // Two frames: the first lays the window out, the second draws it at its size.
+    for (0..2) |_| {
+        ig.newFrame();
+        ig.setNextWindowSize(.{ .x = 240, .y = 120 }, .always);
+        try hierarchy.show(&document, &commands, &registry_index, &open);
+        ig.render();
+    }
+}

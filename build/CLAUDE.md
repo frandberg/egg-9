@@ -232,7 +232,7 @@ in `std.json.Value` calls.
 ## Dear ImGui (`createImgui` and `createDearImgui` in `internal/modules.zig`)
 
 - **ImGui is compiled here from its source** (`imgui`, the docking branch, a plain source package
-  pinned by commit), with the C wrapper dear_bindings made of it and the Zig bindings generated from that
+  pinned by tag, `v1.93.0-docking`), with the C wrapper dear_bindings made of it and the Zig bindings generated from that
   wrapper's description at build time (`createDearImgui`): real Zig — typed enums, packed-struct
   flags, methods on the structs. The wrapper, its description, the generator and the config are
   committed in `src/tools/imgui_bindings/`, which holds why they are ours and how ImGui is moved to a
@@ -264,7 +264,8 @@ in `std.json.Value` calls.
   into `imgui_integration`. **It is built against our ImGui with `imgui_flags`**: ImGuizmo includes
   `imgui_internal.h` and reads ImGui's structs directly, and a mismatch in `IMGUI_USER_CONFIG`,
   `IMGUI_DISABLE_OBSOLETE_FUNCTIONS` or `IMGUI_USE_WCHAR32` would change their layouts with no error.
-  Linking the ImGui library supplies the headers. An ImGui bump may need ImGuizmo moved too.
+  Linking the ImGui library supplies the headers. The pinned commit compiles against 1.93.0-docking
+  unmodified; an ImGui bump may need ImGuizmo moved too.
 
 ## The file dialogs (`createFileDialog` in `internal/modules.zig`)
 
