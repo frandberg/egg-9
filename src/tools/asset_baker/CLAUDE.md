@@ -19,8 +19,9 @@ that runs it.
   kind it bakes, not files at its root**: the baker is to take sounds too (root `CLAUDE.md`, audio), so
   it is a module of several concerns, not one small concern as `asset_registry` is.
 - **stb_truetype, behind a shim.** A plain source package pinned by commit (`build.zig.zon`'s `stb`,
-  public domain), compiled with `truetype_shim.c`, which keeps `stbtt_fontinfo` on the C side and
-  hands Zig plain values; `TrueType.zig` declares the shim's functions by hand. The ImGuizmo pattern
+  public domain), compiled with `truetype_shim.c` into a library of its own (`truetype`) that the
+  baker links, so its tests can be fuzzed (root `CLAUDE.md`, Testing). The shim keeps
+  `stbtt_fontinfo` on the C side and hands Zig plain values; `TrueType.zig` declares the shim's functions by hand. The ImGuizmo pattern
   (`src/imgui/gizmo/`), no translate-c. Not ImGui's copy of stb_truetype: it is compiled static inside
   ImGui, so nothing outside ImGui can call it — and a font asset must not depend on the UI library.
 - **The field is stb's, analytic from the outline**: 128 on the edge, falling to 0 at
@@ -48,7 +49,8 @@ that runs it.
   shaper does with no other feature on, where stb reads every pair lookup whatever feature it serves;
   Inter gives 1048 pairs. stb still reads a font's legacy `kern` table, for a face with no `kern`
   feature in GPOS. Tested on a hand-built table — per-glyph pairs, class pairs inside an Extension, a
-  pair under another feature left out, a table pointing past its end refused — and end to end on
-  Inter (`tests/assets/pipeline.zig`'s `AV`).
+  pair under another feature left out, a table pointing past its end refused — end to end on
+  Inter (`tests/assets/pipeline.zig`'s `AV`), and fuzzed from the hand-built table: a font is the
+  user's, so any table is kerned or refused, never read past or overflowed.
 - **A codepoint of the charset the face lacks is left out**, and whoever lays out text finds it
   missing and falls back.

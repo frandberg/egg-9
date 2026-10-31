@@ -471,6 +471,14 @@ fn createHostModules(b: *std.Build, optimize: std.builtin.OptimizeMode) HostModu
 /// (public domain), compiled with the shim `font/truetype_shim.c` the Zig side declares by hand.
 fn createAssetBaker(b: *std.Build, optimize: std.builtin.OptimizeMode, host: HostModules) *std.Build.Step.Compile {
     const stb = b.dependency("stb", .{});
+    // A library of its own, as ImGuizmo is: C compiled into the tested module fails `--fuzz`'s link
+    // (`build/CLAUDE.md`, hazards).
+    const truetype = b.addLibrary(.{
+        .name = "truetype",
+        .root_module = b.createModule(.{ .target = b.graph.host, .optimize = optimize, .link_libc = true }),
+    });
+    truetype.root_module.addIncludePath(stb.path(""));
+    truetype.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/font/truetype_shim.c") });
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_baker/main.zig"),
         .target = b.graph.host,
@@ -482,8 +490,7 @@ fn createAssetBaker(b: *std.Build, optimize: std.builtin.OptimizeMode, host: Hos
             .{ .name = "zigimg", .module = host.zigimg },
         },
     });
-    root_module.addIncludePath(stb.path(""));
-    root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/font/truetype_shim.c") });
+    root_module.linkLibrary(truetype);
     return b.addExecutable(.{
         .name = asset_pipeline.artifact_names.asset_baker,
         .root_module = root_module,

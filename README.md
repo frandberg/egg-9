@@ -128,6 +128,7 @@ program for every project: it opens, makes and switches projects itself.
 | Command | |
 |---|---|
 | `zig build test` | every test that needs no GPU |
+| `zig build test --fuzz=1M` | the same, with the fuzz tests' inputs searched for a failure |
 | `zig build test-gpu` | the Vulkan backend against a real headless device |
 | `zig build test-golden` | rendering compared against reference images |
 | `zig build editor -- examples/platformer` | the editor, built from your checkout, on a project |
@@ -166,6 +167,8 @@ Then, per area, as a game needs them:
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
 - **3D**: the renderer, physics and editor grow a third dimension.
+- **Testing**: the other formats fuzzed as they earn it — the font layout, collections, the
+  registry, and a scene's round trip, which needs values made from the components' types.
 - **Platforms**: Windows and Linux run and fixed; CI.
 
 ## Known gaps

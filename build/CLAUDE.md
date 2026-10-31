@@ -323,6 +323,12 @@ compile error: each is an invariant a copied line silently violates.
     that gets all of them, and it needs nothing a consumer lacks. Sharing the imported module
     pointers is correct — none is app-specific, and module-level linkage rides along, which is what
     keeps `glfw_api`'s `linkLibrary(glfw)` attached.
+- **C goes in a library of its own, never into a module with tests** (`createAssetBaker`'s `truetype`,
+  as ImGuizmo and nfd are). `zig build test --fuzz` rebuilds a test's own compilation with coverage,
+  its C sources included, and the fuzzer defines none of the hooks C's coverage calls: the link fails
+  with undefined `__sanitizer_cov_*` symbols. A library is built once, uninstrumented, and linked as
+  it is. A `root_module.addCSourceFile` beside tests compiles and passes `zig build test`; only the
+  fuzz run fails.
 - **The app's target and optimize mode come off `exe.root_module`, never from fields beside it.**
   A `target` on `App` or an `optimize` on `AssetInfo` would be a second copy of what the executable
   is built for, free to disagree — shaders compiled `--debug` against a `ReleaseFast` binary, a macOS

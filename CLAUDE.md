@@ -33,7 +33,9 @@ At the root:
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
     the registry's operations failing with an error and a sentence and writing nothing;
-    the baker's packer and its GPOS kerning reader;
+    the baker's packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
+    never a crash, and a coverage index past 65535 refused — and the table directory, any table it
+    gives inside the font where its record says;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
     could have it; the fingerprint Zig checks; placeholders filled or refused; egg-9's path from the
     project; a new project's sources parsed, its scene and its registry read back;
@@ -123,6 +125,10 @@ At the root:
   - **The count includes one per collection block.** Zig counts each `test { _ = @import(...); }` as
     a test, so `71/71` can be 64 named tests plus seven blocks. Compare against named tests plus one
     per block when checking that a file is collected.
+- `zig build test --fuzz[=<n>]` — the same tests, with every fuzz test's input searched for a failure
+  by Zig's coverage-guided fuzzer: until stopped, or for `n` runs (`1M`). Only the test binaries
+  holding a fuzz test are rebuilt for it, instrumented; what it learned stays in `.zig-cache` for the
+  next run. A failure prints its panic and trace. Never part of `test`. See `### Testing`.
 - `zig build test-gpu` — the Vulkan backend against a **real headless device**: the global bindless
   tables (index assignment and reuse, a full table, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
@@ -269,8 +275,25 @@ The rules that come with it:
   names — quads shrunk by a fraction of a pixel pass every probe and fail the reference.
 - **Look at a regenerated reference before committing it.** `EGG9_UPDATE_GOLDEN=1` writes whatever
   rendered.
-- **`--fuzz` exists in Zig 0.17**, and the three JSON parsers (`Registry.zig`, `Manifest.zig`,
-  `format/AtlasLayout.zig`) are the natural first targets. Nothing uses it yet.
+- **A fuzz test is a unit test whose input the fuzzer chooses** (`std.testing.fuzz`), for code that
+  reads what a user hands it — a font's tables, a DLL's headers, an authored file. It sits in the file
+  it tests, as any unit test does, named for the property it asserts.
+  - **Its input is the file's own hand-made one, edited by `std.testing.Smith`**: a few bytes
+    overwritten where `Smith` says, then the input cut where it says (`gpos.zig`'s `readEditedTable`).
+    From a valid input the search starts deep — from random bytes a fuzzer rarely builds a `kern`
+    feature — and with no input every `Smith` value is its least, no edit and no cut, so the corpus is
+    `&.{""}` and `zig build test` runs the test once on the valid input. No corpus is encoded by hand:
+    `Smith`'s encoding is std's.
+  - **It asserts a property, not only that nothing crashes**: what every result must be — a value or
+    the reader's own error, a table inside the font where its record says.
+  - **A failure it finds becomes a named unit test** of the smallest input that shows it, beside the
+    fix; the fuzz test stays as it is.
+  - **It is checked by inversion too**: a planted bug the unit tests miss, found within
+    `--fuzz=200K`.
+  - **Nothing in C is compiled into a fuzzed test's module.** `--fuzz` instruments the module's C as
+    well as its Zig, and the fuzzer defines no hooks for C's instrumentation, so the link fails with
+    undefined `__sanitizer_cov_*` symbols. C a fuzzed module calls is a library of its own
+    (`build/CLAUDE.md`), which `--fuzz` leaves uninstrumented.
 
 ### Verifying changes
 
