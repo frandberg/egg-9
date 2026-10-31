@@ -42,8 +42,9 @@ At the root:
   - **`math`, `utils`**: vectors, matrices, transforms and their composition, the one rotation, the
     grid, boxes, colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
     an atomic write, the tracking allocator's count and its free of what was left, and a PE image's
-    debug record read and cut to a bare name — on hand-made images, and on a DLL the build
-    cross-compiles for Windows (`tests/windows/`);
+    debug record read and cut to a bare name — on hand-made images, on a DLL the build
+    cross-compiles for Windows (`tests/windows/`), and fuzzed: any image refused, or only its record's
+    path changed, to the file name;
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
     sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
     interface's set, the

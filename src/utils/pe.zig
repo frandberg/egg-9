@@ -168,6 +168,42 @@ test "what is not an image is refused, and an image without debug info names not
     try std.testing.expectEqual(null, try stripDebugInfoPath(&image));
 }
 
+test "any image is refused or has only its record's path cut to the file name, never a crash" {
+    // A read past the image, a write outside the record's path, or a cut that leaves a separator or
+    // says nothing of what it changed fails here: the image is whatever the build wrote, read on every
+    // export. The input is the hand-made image edited, its path the fuzzer's; the corpus's empty
+    // input is the image unedited, naming a Windows path.
+    try std.testing.fuzz({}, stripEditedImage, .{ .corpus = &.{""} });
+}
+
+fn stripEditedImage(_: void, smith: *std.testing.Smith) anyerror!void {
+    var path_buffer: [63]u8 = undefined;
+    const path = if (smith.value(bool)) path_buffer[0..smith.slice(&path_buffer)] else "C:\\build\\zig-out\\bin\\Game.pdb";
+    var image = testImage(64, path);
+    for (0..smith.valueRangeAtMost(u8, 0, 8)) |_| {
+        const at = smith.index(image.len);
+        const len = @min(smith.valueRangeAtMost(u8, 1, 4), image.len - at);
+        smith.bytes(image[at..][0..len]);
+    }
+    const bytes = image[0 .. image.len - smith.valueRangeAtMost(u32, 0, image.len)];
+    const before = image;
+
+    const stripped = stripDebugInfoPath(bytes) catch null orelse {
+        try std.testing.expectEqualSlices(u8, &before, &image);
+        return;
+    };
+    try std.testing.expect(std.mem.indexOfAny(u8, stripped.name, "\\/") == null);
+    // The name is the last part of the path the record held, from its start to its terminator.
+    const field = @intFromPtr(stripped.name.ptr) - @intFromPtr(&image);
+    const held = std.mem.sliceTo(before[field..bytes.len], 0);
+    const last = if (std.mem.lastIndexOfAny(u8, held, "\\/")) |separator| held[separator + 1 ..] else held;
+    try std.testing.expectEqualStrings(last, stripped.name);
+    // Only that path changed, and only when the result says so.
+    try std.testing.expectEqual(stripped.rewritten, !std.mem.eql(u8, &before, &image));
+    try std.testing.expectEqualSlices(u8, before[0..field], image[0..field]);
+    try std.testing.expectEqualSlices(u8, before[field + held.len ..], image[field + held.len ..]);
+}
+
 test "header offsets near 4 GiB are refused or followed, never overflowed" {
     // A PE header offset whose fields lie past the `u32` range: refused, not wrapped to the file's start.
     var far_header = testImage(16, "Game.pdb");
