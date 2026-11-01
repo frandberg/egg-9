@@ -816,10 +816,22 @@ principles`).
   - **A named set catches what passes unnoticed.** An error a callee starts returning is a compile
     error at the `try` that would pass it on — `error.WriteFailed` from an allocating writer standing
     in for out of memory.
+  - **A set that depends on a type or a configuration is derived from it**, as std's are
+    (`std.json.ParseError(Source)`): `Manager(config).LoadError`, `Hosted(App).StartError` from the
+    app's callback, `Runtime(desc).InitError` from what the platform configures.
+  - **The exceptions**: `main`, Zig's entry point; code compiled only into tests — fixtures, test
+    apps, fakes; an implementation behind a `core` interface, which keeps its own inferred set inside
+    the narrowing thunk that wraps it (`src/core/CLAUDE.md`); and std's protocol hooks
+    (`jsonStringify`).
   - **Each error a module returns itself is provoked by a test that names it** (`expectError`), on
     the public function that returns it. Errors passed through from std or a lower module — a file
     system error, out of memory — are that module's to test; out of memory is tested where a swallow
-    would lose data (below).
+    would lose data (below). An error a module catches itself and never returns — a transition left
+    out, a sprite left standing — is tested by what it does instead.
+    - **An error only the platform causes is untested**, and its doc says so and when it happens: a
+      driver with no suitable device or a stalled timeline, a window minimised mid-frame, a signal
+      handler or a picker the system refuses — `NoSuitablePhysicalDevice`, `TimelineWaitTimeout`,
+      the swapchain's, `SignalHandlerInstallFailed`, `FolderPickerUnavailable`.
 - **Out of memory is never an absence.** A catch that goes on without something — a file, an asset,
   a value — passes `error.OutOfMemory` on wherever its function can return an error, and logs only
   the rest: the failure is the process's, not the file's, and the top of the program decides — the
@@ -983,8 +995,13 @@ lands or a decision changes the order.
 
 **Residue**, for a later pass. What a pass leaves undone goes here, with why.
 
-- **Rules written before the code follows them**, each a pass of its own: `pub` functions returning
-  inferred error sets (about 570 of them; `### Code practices`); bad input logged at `.err` in the
-  engine and the runtime's asset manager (`scene.load`, the manager's readers, `sprite.lookup`, an
-  animator's first state) where the levels rule says `.warn`, which also leaves those paths
-  untestable; and the tests that provoke a warning without raising the level around it (`### Testing`).
+- **Two of `GameLibrary`'s refusals have no test**: a library that is no game library
+  (`error.NotAGameLibrary`) and one built with another fingerprint (`error.FingerprintMismatch`).
+  Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
+  under another fingerprint — which no test root has yet; `tests/windows/`'s DLL is the shape it
+  would take.
+- **The local build cache grows without bound.** Zig keeps every output it has built in
+  `.zig-cache/` and prunes nothing: debug binaries of tens of megabytes a change, and
+  `test-project`'s generated projects at 2–3 GB each. It reached 200 GB and was deleted by hand. A
+  long-term answer — where `test-project` builds, pruning, what the debug binaries carry — is still
+  to be decided.
