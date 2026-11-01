@@ -19,6 +19,7 @@ const resolution = @import("resolve.zig");
 pub const LoadedSprite = resolution.LoadedSprite;
 pub const lookup = resolution.lookup;
 pub const resolve = resolution.resolve;
+pub const LookupError = resolution.LookupError;
 pub const resolveFrame = resolution.resolveFrame;
 pub const Placement = resolution.Placement;
 pub const makeQuad = resolution.makeQuad;

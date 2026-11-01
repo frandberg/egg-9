@@ -30,6 +30,8 @@ pub const WriteError = @import("serialize.zig").WriteError;
 pub const LoadError = @import("store.zig").LoadError;
 /// What adding an entity fails with: out of memory, and a uuid already taken.
 pub const PutError = @import("store.zig").PutError;
+/// What adding a component to an entity fails with.
+pub const AddError = @import("store.zig").AddError;
 /// What changing an entity fails with: out of memory, and a uuid that names none.
 pub const ReplaceError = @import("store.zig").ReplaceError;
 

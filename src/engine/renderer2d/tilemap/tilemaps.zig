@@ -16,6 +16,7 @@ pub const Tilemap = @import("Tilemap.zig");
 const quads = @import("quads.zig");
 pub const backdrop_sort_order = quads.backdrop_sort_order;
 pub const buildQuads = quads.buildQuads;
+pub const BuildError = quads.BuildError;
 
 test {
     _ = @import("Tilemap.zig");
