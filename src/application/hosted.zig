@@ -25,10 +25,18 @@ pub fn Hosted(comptime App: type) type {
         app: App,
         input: core.InputState = .{},
 
+        /// What each call fails with: the error set of the app's callback it makes, none for a
+        /// callback the app does not declare.
+        pub const StartError = ErrorSetOf(@TypeOf(App.onInit));
+        pub const FeedError = if (@hasDecl(App, "onEvent")) ErrorSetOf(@TypeOf(App.onEvent)) else error{};
+        pub const TickError = ErrorSetOf(@TypeOf(App.onUpdate));
+        pub const RenderError = if (@hasDecl(App, "onRender")) ErrorSetOf(@TypeOf(App.onRender)) else error{};
+        pub const ReloadError = if (@hasDecl(App, "onReload")) ErrorSetOf(@TypeOf(App.onReload)) else error{};
+
         /// Start `App` where it will live: the app may keep pointers into itself, so it is initialised
         /// in place rather than returned and moved — `self` must not move afterwards. `start_scene` is
         /// the scene it starts on, for an app declaring `start_scene`, else `{}`.
-        pub fn start(self: *Self, ctx: interface.Context(App.declaration), start_scene: interface.StartScene(App.declaration)) !void {
+        pub fn start(self: *Self, ctx: interface.Context(App.declaration), start_scene: interface.StartScene(App.declaration)) StartError!void {
             self.* = .{ .app = undefined };
             if (comptime App.declaration.start_scene) {
                 try App.onInit(&self.app, ctx, start_scene);
@@ -43,14 +51,14 @@ pub fn Hosted(comptime App: type) type {
 
         /// An event the host routed to the app: folded into what it reads, then handed to its
         /// `onEvent`, if it has one.
-        pub fn feed(self: *Self, event: core.WindowSystem.Event) !void {
+        pub fn feed(self: *Self, event: core.WindowSystem.Event) FeedError!void {
             self.input.apply(event);
             if (@hasDecl(App, "onEvent")) try self.app.onEvent(event);
         }
 
         /// One step: the app updates, then this step's edges are cleared. Returns what the app asked of
         /// its host.
-        pub fn tick(self: *Self, time_step: std.Io.Duration) !interface.Request {
+        pub fn tick(self: *Self, time_step: std.Io.Duration) TickError!interface.Request {
             defer self.input.beginFrame();
             return self.app.onUpdate(self.input.input(), time_step);
         }
@@ -61,16 +69,22 @@ pub fn Hosted(comptime App: type) type {
             self.input.beginFrame();
         }
 
-        pub fn render(self: *Self, frame: core.rendering.Frame) !void {
+        pub fn render(self: *Self, frame: core.rendering.Frame) RenderError!void {
             if (@hasDecl(App, "onRender")) try self.app.onRender(frame);
         }
 
         /// The app's code was swapped under its state by a host that reloads it: its `onReload`, if it
         /// has one. The runtime never reloads, so never calls it.
-        pub fn reload(self: *Self) !void {
+        pub fn reload(self: *Self) ReloadError!void {
             if (@hasDecl(App, "onReload")) try self.app.onReload();
         }
     };
+}
+
+/// The error set a function of type `Function` returns: `check` has made sure each callback returns
+/// an error union.
+fn ErrorSetOf(comptime Function: type) type {
+    return @typeInfo(@typeInfo(Function).@"fn".return_type.?).error_union.error_set;
 }
 
 /// A fake app that counts its updates and notes whether space was pressed in the last one — enough to

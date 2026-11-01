@@ -214,7 +214,7 @@ pub fn Context(comptime declaration: Declaration) type {
         /// Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere — as `<that>/<app>`. The directory is
         /// not created. Caller owns the path. `error.HomeNotFound` or `error.AppDataNotFound` when the
         /// variable the platform's convention needs is unset.
-        pub fn userConfigDir(self: Self, allocator: std.mem.Allocator, app: []const u8) ![]u8 {
+        pub fn userConfigDir(self: Self, allocator: std.mem.Allocator, app: []const u8) paths.UserConfigDirError![]u8 {
             return paths.userConfigDir(allocator, builtin.os.tag, self.environ, app);
         }
     };

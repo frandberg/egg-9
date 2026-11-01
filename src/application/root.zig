@@ -16,14 +16,17 @@
 //!     .start_scene = true,
 //! };
 //! // With `start_scene = false`, `onInit` takes no third parameter.
-//! pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: asset.SceneHandle) !void { ... }
+//! pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: asset.SceneHandle) InitError!void { ... }
 //! pub fn onDeinit(self: *Game) void { ... }
-//! pub fn onUpdate(self: *Game, input: Input, time_step: std.Io.Duration) !application.Request { ... }
+//! pub fn onUpdate(self: *Game, input: Input, time_step: std.Io.Duration) UpdateError!application.Request { ... }
 //! // Optional:
-//! pub fn onRender(self: *Game, frame: rendering.Frame) !void { ... }
+//! pub fn onRender(self: *Game, frame: rendering.Frame) RenderError!void { ... }
 //! // Optional, unless `on_close = .ask`:
-//! pub fn onEvent(self: *Game, event: WindowSystem.Event) !void { ... }
+//! pub fn onEvent(self: *Game, event: WindowSystem.Event) EventError!void { ... }
 //! ```
+//!
+//! **Each callback names its error set**, exactly what it can return (`pub const InitError = …`), as
+//! every public function does; a host passes it on as it is (`Hosted`'s `StartError` and the rest).
 //!
 //! **`onInit` initialises the app where it lives**, so the app may keep pointers into itself. `self`
 //! is undefined memory on entry, so a field-by-field `onInit` silently drops every field's default:

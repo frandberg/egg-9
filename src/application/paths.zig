@@ -13,12 +13,14 @@ const std = @import("std");
 /// Pure: the OS and the environment are arguments, so every platform's rule runs on any host. The
 /// directory is not created. Caller owns the path. `error.HomeNotFound` or `error.AppDataNotFound`
 /// when the variable the platform's convention needs is unset.
+pub const UserConfigDirError = std.mem.Allocator.Error || error{ HomeNotFound, AppDataNotFound };
+
 pub fn userConfigDir(
     allocator: std.mem.Allocator,
     os: std.Target.Os.Tag,
     environ: *const std.process.Environ.Map,
     app: []const u8,
-) ![]u8 {
+) UserConfigDirError![]u8 {
     switch (os) {
         .macos => {
             const home = environ.get("HOME") orelse return error.HomeNotFound;

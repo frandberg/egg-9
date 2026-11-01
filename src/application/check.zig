@@ -29,22 +29,22 @@ pub fn check(comptime App: type) ?[]const u8 {
     }
 
     if (declaration.start_scene) {
-        if (checkMethod(App, "onInit", &.{ *App, Context(declaration), asset.SceneHandle }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(declaration), start_scene: asset.SceneHandle) !void`, since it declares `start_scene = true")) |message| return message;
+        if (checkMethod(App, "onInit", &.{ *App, Context(declaration), asset.SceneHandle }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(declaration), start_scene: asset.SceneHandle) InitError!void`, since it declares `start_scene = true")) |message| return message;
     } else {
-        if (checkMethod(App, "onInit", &.{ *App, Context(declaration) }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(declaration)) !void")) |message| return message;
+        if (checkMethod(App, "onInit", &.{ *App, Context(declaration) }, void, .fallible, "pub fn onInit(self: *Self, ctx: application.Context(declaration)) InitError!void")) |message| return message;
     }
     if (checkMethod(App, "onDeinit", &.{*App}, void, .infallible, "pub fn onDeinit(self: *Self) void")) |message| return message;
-    if (checkMethod(App, "onUpdate", &.{ *App, core.Input, std.Io.Duration }, Request, .fallible, "pub fn onUpdate(self: *Self, input: Input, time_step: std.Io.Duration) !application.Request")) |message| return message;
+    if (checkMethod(App, "onUpdate", &.{ *App, core.Input, std.Io.Duration }, Request, .fallible, "pub fn onUpdate(self: *Self, input: Input, time_step: std.Io.Duration) UpdateError!application.Request")) |message| return message;
     if (@hasDecl(App, "onRender")) {
-        if (checkMethod(App, "onRender", &.{ *App, core.rendering.Frame }, void, .fallible, "pub fn onRender(self: *Self, frame: rendering.Frame) !void")) |message| return message;
+        if (checkMethod(App, "onRender", &.{ *App, core.rendering.Frame }, void, .fallible, "pub fn onRender(self: *Self, frame: rendering.Frame) RenderError!void")) |message| return message;
     }
     if (@hasDecl(App, "onReload")) {
-        if (checkMethod(App, "onReload", &.{*App}, void, .fallible, "pub fn onReload(self: *Self) !void")) |message| return message;
+        if (checkMethod(App, "onReload", &.{*App}, void, .fallible, "pub fn onReload(self: *Self) ReloadError!void")) |message| return message;
     }
     if (@hasDecl(App, "onEvent")) {
-        if (checkMethod(App, "onEvent", &.{ *App, core.WindowSystem.Event }, void, .fallible, "pub fn onEvent(self: *Self, event: WindowSystem.Event) !void")) |message| return message;
+        if (checkMethod(App, "onEvent", &.{ *App, core.WindowSystem.Event }, void, .fallible, "pub fn onEvent(self: *Self, event: WindowSystem.Event) EventError!void")) |message| return message;
     } else if (declaration.on_close == .ask) {
-        return "application: " ++ name ++ " asks before closing (`on_close = .ask`), so it must declare `pub fn onEvent(self: *Self, event: WindowSystem.Event) !void` to hear `window_quit`";
+        return "application: " ++ name ++ " asks before closing (`on_close = .ask`), so it must declare `pub fn onEvent(self: *Self, event: WindowSystem.Event) EventError!void` to hear `window_quit`";
     }
     return null;
 }
@@ -286,7 +286,7 @@ test "an app declaring a start scene whose onInit takes none is told the signatu
             return .none;
         }
     };
-    try expectNamed(comptime check(Unhanded), "start_scene: asset.SceneHandle) !void`, since it declares `start_scene = true`");
+    try expectNamed(comptime check(Unhanded), "start_scene: asset.SceneHandle) InitError!void`, since it declares `start_scene = true`");
 }
 
 test "an app declaring no start scene whose onInit takes one is refused, by name" {

@@ -154,6 +154,12 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   same as a compile error, and every host calls it, so a mismatch fails at the host's door rather than
   inside a generic. It requires the declaration, by a sentence, and refuses a canvas listed twice. Its
   tests run fake apps through it — harmless, since a check reads types and calls nothing.
+- **Each callback names its error set**, exactly what it can return, as every public function does
+  (root `CLAUDE.md`, Code practices) — `InitError`, `UpdateError`, `RenderError`, `EventError`,
+  `ReloadError` by convention, the names `check`'s messages show. `Hosted` passes each on as it is:
+  its `StartError`, `FeedError`, `TickError`, `RenderError` and `ReloadError` are the sets of the
+  callbacks they call, so a host knows what its app can fail with. `check` accepts any error union: Zig
+  gives no way to tell an inferred set from a named one.
 - **`onUpdate` returns a `Request`** — `.quit` today — instead of calling `ctx.quit()`. A host
   intercepts a returned value with no setup: the runtime ends the program, the editor stops playing.
 - **`onEvent` returns nothing.** A "handled" `bool` would serve a layer stack, and there is none
