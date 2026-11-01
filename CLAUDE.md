@@ -127,10 +127,22 @@ At the root:
   - **The count includes one per collection block.** Zig counts each `test { _ = @import(...); }` as
     a test, so `71/71` can be 64 named tests plus seven blocks. Compare against named tests plus one
     per block when checking that a file is collected.
-- `zig build test --fuzz[=<n>]` — the same tests, with every fuzz test's input searched for a failure
-  by Zig's coverage-guided fuzzer: until stopped, or for `n` runs (`1M`). Only the test binaries
-  holding a fuzz test are rebuilt for it, instrumented; what it learned stays in `.zig-cache` for the
-  next run. A failure prints its panic and trace. Never part of `test`. See `### Testing`.
+- `zig build test --fuzz[=<n>] --release=safe` — the same tests, with every fuzz test's input searched
+  for a failure by Zig's coverage-guided fuzzer: until stopped, or for `n` runs (`1M`). Only the test
+  binaries holding a fuzz test are rebuilt for it, instrumented; what it learned stays in
+  `.zig-cache` for the next run, per optimize mode. A failure prints its panic and trace. Never part
+  of `test`. See `### Testing`.
+  - **`--release=safe`, not the debug default.** The fuzzer gives each run a fresh testing allocator,
+    which in a debug build unwinds a stack trace for every allocation: the tilemap's round trip,
+    a JSON write and parse, then spends most of its time unwinding.
+    ReleaseSafe records no traces and keeps every safety check — overflow, bounds, leaks — which is
+    what the fuzzer is looking for.
+  - **Every test binary is run again, uncached, and each that logs prints a `run test w` block
+    ending in `failed command`.** That is the build runner showing a passing binary's stderr — the
+    warnings tests provoke on purpose — not a failure; the build's exit status and a `failed` or
+    `terminated` line are what say one is.
+  - **One fuzzer per test at a time.** A second `--fuzz` run while one is going panics with
+    *"corpus of '…' is in use by another fuzzer"*.
 - `zig build test-gpu` — the Vulkan backend against a **real headless device**: the global bindless
   tables (index assignment and reuse, a full table, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
