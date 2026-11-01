@@ -12,18 +12,20 @@ typedef struct egg9_font {
     stbtt_fontinfo info;
 } egg9_font;
 
-// `data` must outlive the font: stb reads the file's tables in place.
-egg9_font *egg9_font_open(const unsigned char *data, int size) {
+// `data` must outlive the font: stb reads the file's tables in place. 0 with the font in `out`; 1 when
+// `data` is no TrueType font; 2 when out of memory.
+int egg9_font_open(const unsigned char *data, int size, egg9_font **out) {
     int offset = stbtt_GetFontOffsetForIndex(data, 0);
-    if (offset < 0) return NULL;
+    if (offset < 0) return 1;
     egg9_font *font = malloc(sizeof(egg9_font));
-    if (font == NULL) return NULL;
+    if (font == NULL) return 2;
     (void)size;
     if (!stbtt_InitFont(&font->info, data, offset)) {
         free(font);
-        return NULL;
+        return 1;
     }
-    return font;
+    *out = font;
+    return 0;
 }
 
 void egg9_font_close(egg9_font *font) {

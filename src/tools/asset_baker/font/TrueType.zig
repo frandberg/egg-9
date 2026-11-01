@@ -9,7 +9,7 @@ handle: *Font,
 
 const Font = opaque {};
 
-extern fn egg9_font_open(data: [*]const u8, size: c_int) ?*Font;
+extern fn egg9_font_open(data: [*]const u8, size: c_int, out: **Font) c_int;
 extern fn egg9_font_close(font: *Font) void;
 extern fn egg9_font_scale_for_em(font: *const Font, pixels: f32) f32;
 extern fn egg9_font_vertical_metrics(font: *const Font, ascent: *c_int, descent: *c_int, line_gap: *c_int) void;
@@ -30,10 +30,20 @@ extern fn egg9_font_distance_field(
 ) ?[*]u8;
 extern fn egg9_font_free_field(field: [*]u8) void;
 
+/// What `open` fails with: bytes that are no TrueType font, a file larger than stb_truetype can
+/// address, and out of memory.
+pub const OpenError = std.mem.Allocator.Error || error{ FontFileTooLarge, NotATrueTypeFont };
+
 /// `bytes` must outlive the face: its tables are read in place.
-pub fn open(bytes: []const u8) !TrueType {
+pub fn open(bytes: []const u8) OpenError!TrueType {
     const size = std.math.cast(c_int, bytes.len) orelse return error.FontFileTooLarge;
-    return .{ .handle = egg9_font_open(bytes.ptr, size) orelse return error.NotATrueTypeFont };
+    var handle: *Font = undefined;
+    return switch (egg9_font_open(bytes.ptr, size, &handle)) {
+        0 => .{ .handle = handle },
+        1 => error.NotATrueTypeFont,
+        2 => error.OutOfMemory,
+        else => unreachable,
+    };
 }
 
 pub fn close(self: TrueType) void {
@@ -111,4 +121,12 @@ pub fn renderField(self: TrueType, glyph: Glyph, scale: f32, padding: u32, onedg
         .x_offset = x_offset,
         .y_offset = y_offset,
     };
+}
+
+test "bytes that are no TrueType font, or more than stb_truetype addresses, are refused by name" {
+    try std.testing.expectError(error.NotATrueTypeFont, open("not a font file"));
+    // Refused on its length alone, before a byte is read: no file that large is made for the test.
+    const four: [4]u8 = .{ 0, 1, 0, 0 };
+    const huge = @as([*]const u8, &four)[0 .. @as(usize, std.math.maxInt(c_int)) + 1];
+    try std.testing.expectError(error.FontFileTooLarge, open(huge));
 }
