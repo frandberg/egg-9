@@ -27,7 +27,8 @@ last, else its welcome; a project's own `zig build editor` builds the same edito
 
 At the root:
 
-- `zig build test` — every test that needs no device, by module:
+- `zig build test` — every test that needs no device, by module, and `zig fmt --check` over every
+  source egg-9 owns (each example's fetched and built directories left out):
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
     tilemap, font-layout and collections formats round-tripped — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
@@ -226,7 +227,7 @@ In a project (an example, or one `new-project` made):
   binary is installed with egg-9's tools too, and `--registry` is optional — it falls back to the
   nearest `registry.json` at or above the working directory.
 
-There is no lint command configured in `build.zig`. Window, surface, swapchain and input have no
+Formatting is the only lint: `zig fmt --check`, run by `zig build test`. Window, surface, swapchain and input have no
 automated coverage; those are verified by building and smoke-testing the platformer (see below).
 
 ### Testing

@@ -127,7 +127,7 @@ program for every project: it opens, makes and switches projects itself.
 
 | Command | |
 |---|---|
-| `zig build test` | every test that needs no GPU |
+| `zig build test` | every test that needs no GPU, and the sources' formatting |
 | `zig build test --fuzz=1M --release=safe` | the same, with the fuzz tests' inputs searched for a failure |
 | `zig build test-gpu` | the Vulkan backend against a real headless device |
 | `zig build test-golden` | rendering compared against reference images |

@@ -186,6 +186,19 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.asset_set })).step);
     // `utils.pe` on a DLL cross-compiled for Windows: what a game library built there carries.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.windows_debug_info })).step);
+    // Every source egg-9 owns is in `zig fmt`'s form: the tree's, and each example's but for what its
+    // build fetched and made.
+    const fetched_and_made = b.allocator.alloc(std.Build.LazyPath, examples.len * 3) catch @panic("OOM");
+    for (examples, 0..) |example, index| {
+        for ([_][]const u8{ "zig-pkg", ".zig-cache", "zig-out" }, 0..) |directory, at| {
+            fetched_and_made[index * 3 + at] = b.path(b.fmt("{s}/{s}", .{ example, directory }));
+        }
+    }
+    test_step.dependOn(&b.addFmt(.{
+        .paths = &.{ b.path("build.zig"), b.path("build"), b.path("src"), b.path("editor"), b.path("tests"), b.path("bench"), b.path("examples") },
+        .exclude_paths = fetched_and_made,
+        .check = true,
+    }).step);
 
     // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.
