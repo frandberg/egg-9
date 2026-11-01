@@ -82,6 +82,9 @@ snapshot_animators: std.AutoArrayHashMapUnmanaged(engine.asset.AnimatorHandle, A
 /// Strokes reported during the open session, recorded with it when it commits.
 pending_tiles: std.ArrayList(TileChange) = .empty,
 
+/// What `undo` and `redo` fail with: an entity brought back or replaced, and out of memory.
+pub const RestoreError = engine.scene.storage.PutError || engine.scene.storage.ReplaceError;
+
 pub fn init(allocator: std.mem.Allocator) History {
     return .{ .allocator = allocator };
 }
@@ -252,7 +255,7 @@ fn push(self: *History, command: Command) void {
 
 /// Take the last command back. Commits an open session first, so an edit in progress is the
 /// thing undone rather than lost.
-pub fn undo(self: *History, subject: Subject) !void {
+pub fn undo(self: *History, subject: Subject) RestoreError!void {
     try self.commit(subject);
     if (self.done == 0) return;
     const scene = subject.scene;
@@ -276,7 +279,7 @@ pub fn undo(self: *History, subject: Subject) !void {
     self.done -= 1;
 }
 
-pub fn redo(self: *History, subject: Subject) !void {
+pub fn redo(self: *History, subject: Subject) RestoreError!void {
     try self.commit(subject);
     if (self.done == self.commands.items.len) return;
     const scene = subject.scene;

@@ -41,7 +41,7 @@ pub fn isOverride(scene: *const Scene, resolution: *const Resolution, uuid: Enti
 /// For each of `uuids` whose `component` comes from its prefabs, theirs copied into its own entity —
 /// its override entry made first, under a fresh uuid, if it has none: an override, which it keeps
 /// whatever the prefabs later hold.
-pub fn override(scene: *Scene, resolution: *Resolution, random: std.Random, uuids: []const EntityUuid, comptime component: Scene.Component) !void {
+pub fn override(scene: *Scene, resolution: *Resolution, random: std.Random, uuids: []const EntityUuid, comptime component: Scene.Component) (engine.scene.storage.AddError || engine.scene.storage.PutError)!void {
     for (uuids) |uuid| {
         if (!isFromPrefab(scene, resolution, uuid, component)) continue;
         const inherited = @field(resolution.origins.get(uuid).?.inherited, @tagName(component)).?;
@@ -91,7 +91,7 @@ pub fn removeOwn(scene: *Scene, resolution: *Resolution, uuid: EntityUuid, compt
 
 /// `uuid`'s own entity, its override entry made if it has none: where a component added to an
 /// instance's entity goes.
-pub fn ensureOwn(scene: *Scene, resolution: *Resolution, random: std.Random, uuid: EntityUuid) !EntityUuid {
+pub fn ensureOwn(scene: *Scene, resolution: *Resolution, random: std.Random, uuid: EntityUuid) engine.scene.storage.PutError!EntityUuid {
     if (findOwn(scene, resolution, uuid)) |own| return own;
     const origin = resolution.origins.getPtr(uuid).?;
     const entry = try scene.create(random, .{ .override_entry = .{ .instance = origin.instance, .path = origin.path } });

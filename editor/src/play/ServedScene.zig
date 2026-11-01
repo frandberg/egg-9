@@ -55,7 +55,7 @@ const served = assets_overlay.vtable(ServedScene, "inner", Answers);
 
 /// The entries answered here (`assets_overlay`); the rest pass to `inner`.
 const Answers = struct {
-    pub fn loadScene(ctx: *anyopaque, handle: SceneHandle) anyerror!void {
+    pub fn loadScene(ctx: *anyopaque, handle: SceneHandle) !void {
         const self: *ServedScene = @ptrCast(@alignCast(ctx));
         if (!self.serves(handle)) return self.inner.loadScene(handle);
         self.loads += 1;
@@ -91,7 +91,7 @@ const FakeAssets = struct {
     }
 
     const vtab = assets_overlay.fake(struct {
-        pub fn loadScene(ctx: *anyopaque, _: SceneHandle) anyerror!void {
+        pub fn loadScene(ctx: *anyopaque, _: SceneHandle) !void {
             const self: *FakeAssets = @ptrCast(@alignCast(ctx));
             self.loads += 1;
         }

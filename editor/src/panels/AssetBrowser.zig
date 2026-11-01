@@ -59,7 +59,7 @@ pub const Shown = union(enum) {
 
 pub const Refused = struct {
     texture: engine.asset.TextureHandle,
-    failure: anyerror,
+    failure: engine.Assets.Error,
     revision: u64,
 };
 
@@ -85,7 +85,7 @@ pub fn rescan(self: *AssetBrowser) void {
 
 /// The panel, and what it asks of the application this frame, if anything: a scene double-clicked to
 /// open, a prefab to edit, or a file to register.
-pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, commands: *Commands, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) !?Request {
+pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, commands: *Commands, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) unregistered.FindError!?Request {
     defer ig.end();
     if (!ig.begin(panels.title(.assets), open, .{})) return null;
     if (self.scan_due) {
@@ -326,7 +326,7 @@ fn showTexture(self: *AssetBrowser, entry: RegistryIndex.Texture, owned: *engine
 }
 
 /// `handle` loaded through `owned`, or the failure it was refused with since the assets last reloaded.
-fn loadTexture(self: *AssetBrowser, owned: *engine.AssetSet, handle: engine.asset.TextureHandle) !engine.Assets.Texture {
+fn loadTexture(self: *AssetBrowser, owned: *engine.AssetSet, handle: engine.asset.TextureHandle) engine.Assets.Error!engine.Assets.Texture {
     const revision = owned.assets.revision();
     if (self.refused_texture) |refused| {
         if (refused.texture.eql(handle) and refused.revision == revision) return refused.failure;

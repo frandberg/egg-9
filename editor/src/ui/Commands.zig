@@ -21,6 +21,8 @@ const builtin = @import("builtin");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
+const Document = @import("../document/Document.zig");
+const clipboard = @import("../document/clipboard.zig");
 const icons = @import("icons.zig");
 const SceneView = @import("../scene_view/SceneView.zig");
 
@@ -281,7 +283,7 @@ fn isKeyLive(command: Spec, playing: bool, typing: bool) bool {
 }
 
 /// Run what was asked this frame, in the order asked.
-pub fn runAsked(self: *Commands, app: *Application) !void {
+pub fn runAsked(self: *Commands, app: *Application) (Document.TreeError || clipboard.WriteError)!void {
     for (self.asked.constSlice()) |id| try run(app, id);
     self.asked.len = 0;
 }

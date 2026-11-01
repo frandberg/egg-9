@@ -29,9 +29,12 @@ pub const Found = struct {
     }
 };
 
+/// What `find` fails with: the registry's directory opened and walked, and out of memory.
+pub const FindError = std.mem.Allocator.Error || std.Io.Dir.OpenError || std.Io.Dir.Iterator.Error;
+
 /// Every file under the directory of the registry at `registry_path` that its entries do not name.
 /// A registry that cannot be read names nothing, so every file is a candidate.
-pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) !Found {
+pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) FindError!Found {
     var found: Found = .{ .arena = .init(allocator), .candidates = &.{} };
     errdefer found.deinit();
     const arena = found.arena.allocator();

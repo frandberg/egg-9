@@ -90,7 +90,7 @@ pub fn isProject(io: std.Io, directory: []const u8) bool {
 /// The project in `directory`: its `project.zon` read, and where its build puts the game worked out.
 /// `error.NotAProject` when it is none (`isProject`); `error.InvalidProjectFile` when its `project.zon`
 /// does not parse, the reason logged.
-pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) !Opened {
+pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) (asset.Project.Error || error{NotAProject})!Opened {
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -107,7 +107,7 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) !Op
     };
     var diagnostics: std.zon.parse.Diagnostics = undefined;
     const description = asset.Project.parse(allocator, arena, source, &diagnostics) catch |err| {
-        if (err == error.InvalidProjectFile) for (diagnostics.errors) |problem| log.err("{s}: {s}", .{ file, problem.msg });
+        if (err == error.InvalidProjectFile) for (diagnostics.errors) |problem| log.warn("{s}: {s}", .{ file, problem.msg });
         return err;
     };
     const installed = try asset.Project.findInstalled(arena, description.name, builtin.os.tag);

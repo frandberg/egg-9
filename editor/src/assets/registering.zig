@@ -105,19 +105,28 @@ pub fn createFile(
     return .{ .handle = handle, .source = source, .stem = source[source.len - ".json".len - stem.len .. source.len - ".json".len] };
 }
 
+/// What `writeNewFile` fails with: a file already there, its directory made, what a scene's or an
+/// animator's save refuses, writing it, and out of memory.
+pub const WriteNewFileError = std.mem.Allocator.Error || std.Io.Dir.CreateDirPathError || utils.file.WriteAtomicallyError || error{ PathAlreadyExists, EmptyTag, InvalidUtf8, NonFiniteFloat };
+
 /// `file` written at `source_path`, as `registry_index`'s registry names a source — a file that is
 /// already there is refused, never overwritten. Its directory is made if it is missing.
-pub fn writeNewFile(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, source_path: []const u8, file: File) !void {
+pub fn writeNewFile(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, source_path: []const u8, file: File) WriteNewFileError!void {
     const path = try registry_index.sourcePath(allocator, source_path);
     defer allocator.free(path);
     if (std.Io.Dir.cwd().access(io, path, .{})) |_| return error.PathAlreadyExists else |_| {}
     if (std.fs.path.dirname(path)) |parent| try std.Io.Dir.cwd().createDirPath(io, parent);
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
-    switch (file) {
-        .scene, .prefab => |scene| try scene.save(&out.writer, null),
-        .animator => |animator| try engine.scene.saveAnimator(animator.*, &out.writer, null),
-    }
+    const written = switch (file) {
+        .scene, .prefab => |scene| scene.save(&out.writer, null),
+        .animator => |animator| engine.scene.saveAnimator(animator.*, &out.writer, null),
+    };
+    written catch |err| switch (err) {
+        // Written into memory: a write that fails is out of memory.
+        error.WriteFailed => return error.OutOfMemory,
+        else => |e| return e,
+    };
     try utils.file.writeAtomically(io, path, out.written());
 }
 

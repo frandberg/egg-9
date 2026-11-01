@@ -53,7 +53,11 @@ pub const Edited = struct {
         if (self.bytes_revision == self.revision) return self.bytes;
         var out: std.Io.Writer.Allocating = .init(allocator);
         errdefer out.deinit();
-        try engine.scene.saveAnimator(self.animator, &out.writer, null);
+        engine.scene.saveAnimator(self.animator, &out.writer, null) catch |err| switch (err) {
+            // Written into memory: a write that fails is out of memory.
+            error.WriteFailed => return error.OutOfMemory,
+            else => |e| return e,
+        };
         const bytes = try out.toOwnedSlice();
         allocator.free(self.bytes);
         self.bytes = bytes;
@@ -81,7 +85,7 @@ pub fn deinit(self: *AnimatorEdits) void {
 /// Start editing `handle` from its source's `bytes`, replacing any edits held for it — in the same
 /// `Edited`, so a pointer to its animator stays valid. A failure changes nothing; the parser's
 /// complaint is logged.
-pub fn seed(self: *AnimatorEdits, handle: Handle, source_path: []const u8, bytes: []const u8) !void {
+pub fn seed(self: *AnimatorEdits, handle: Handle, source_path: []const u8, bytes: []const u8) engine.scene.AnimatorParseError!void {
     var diagnostics: storage.Diagnostics = .{};
     const parsed = engine.scene.parseAnimator(self.allocator, bytes, &diagnostics) catch |err| {
         if (err != error.OutOfMemory) log.warn("{s}: {t} {f}", .{ source_path, err, diagnostics });
@@ -278,7 +282,7 @@ const FakeAssets = struct {
             const self: *FakeAssets = @ptrCast(@alignCast(ctx));
             return if (self.is_loaded) file else null;
         }
-        pub fn loadAnimator(ctx: *anyopaque, _: Handle) anyerror!void {
+        pub fn loadAnimator(ctx: *anyopaque, _: Handle) !void {
             const self: *FakeAssets = @ptrCast(@alignCast(ctx));
             self.loads += 1;
         }

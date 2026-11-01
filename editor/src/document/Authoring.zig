@@ -98,10 +98,13 @@ fn search(self: *const Authoring, entity: EntityUuid) usize {
     }.order);
 }
 
+/// What `parse` fails with: the JSON, and a file of another format or version.
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotAnEditorFile, UnsupportedEditorVersion };
+
 /// The file `bytes` holds, its list owned by `allocator`. Its envelope is checked by name
 /// (`error.NotAnEditorFile`, `error.UnsupportedEditorVersion`) and its shape by `std.json`; an entity
 /// listed twice keeps its last fit.
-pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Authoring {
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Authoring {
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
     const root = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), bytes, .{});
@@ -119,7 +122,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Authoring {
 
 /// The file, in the shape `parse` reads, one fitted body per line — so fitting or freeing one is a
 /// one-line diff. Does not flush.
-pub fn write(self: *const Authoring, writer: *std.Io.Writer) !void {
+pub fn write(self: *const Authoring, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     try writer.print("{{\n  \"format\": \"{s}\",\n  \"version\": {d},\n  \"fitted_bodies\": [", .{ format_name, format_version });
     for (self.fitted.items, 0..) |fitted, index| {
         var text: [36]u8 = undefined;

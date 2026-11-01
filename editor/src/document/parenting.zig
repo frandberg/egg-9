@@ -15,7 +15,7 @@ const EntityUuid = engine.asset.EntityUuid;
 
 /// `uuids` with every descendant of each: what a copy carries and a delete takes. Each once, in the
 /// order met. Caller owns it.
-pub fn collectWithDescendants(allocator: std.mem.Allocator, scene: *const Scene, uuids: []const EntityUuid) ![]EntityUuid {
+pub fn collectWithDescendants(allocator: std.mem.Allocator, scene: *const Scene, uuids: []const EntityUuid) Hierarchy.BuildError![]EntityUuid {
     var placed = try Hierarchy.build(allocator, scene, .as_root);
     defer placed.deinit();
     var all: std.AutoArrayHashMapUnmanaged(EntityUuid, void) = .empty;
@@ -34,7 +34,7 @@ pub fn collectWithDescendants(allocator: std.mem.Allocator, scene: *const Scene,
 ///
 /// A parent that is one of `uuids`, or below one, would close a cycle: `error.ParentCycle`, and
 /// nothing changes.
-pub fn reparent(allocator: std.mem.Allocator, scene: *Scene, uuids: []const EntityUuid, parent: ?EntityUuid) !usize {
+pub fn reparent(allocator: std.mem.Allocator, scene: *Scene, uuids: []const EntityUuid, parent: ?EntityUuid) (Hierarchy.BuildError || engine.scene.storage.ReplaceError)!usize {
     var placed = try Hierarchy.build(allocator, scene, .as_root);
     defer placed.deinit();
     if (parent) |above| for (uuids) |uuid| {
@@ -61,7 +61,7 @@ pub fn reparent(allocator: std.mem.Allocator, scene: *Scene, uuids: []const Enti
 /// came from another scene — becomes a root; then each copy whose parent was not copied with it is
 /// moved `offset` in the world, its children following it, so a paste is seen beside its original
 /// rather than hidden on top.
-pub fn settleCopies(allocator: std.mem.Allocator, scene: *Scene, copies: []const EntityUuid, offset: math.Vec2f) !void {
+pub fn settleCopies(allocator: std.mem.Allocator, scene: *Scene, copies: []const EntityUuid, offset: math.Vec2f) Hierarchy.BuildError!void {
     for (copies) |uuid| if (scene.get(uuid, .parent)) |parent| {
         if (!scene.contains(parent.*)) _ = scene.remove(uuid, .parent);
     };

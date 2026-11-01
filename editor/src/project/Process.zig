@@ -32,7 +32,7 @@ pub const End = union(enum) {
     /// It ran to an end of its own, or was interrupted.
     ended: std.process.Child.Term,
     /// It could not be waited for.
-    failed: anyerror,
+    failed: std.process.Child.WaitError,
 
     /// Whether it ended as a successful program does: exit status 0.
     pub fn succeeded(self: End) bool {
@@ -49,7 +49,7 @@ pub fn isRunning(self: *const Process) bool {
 }
 
 /// Start `argv` in `cwd`, watched. Refuses while one is running: one program of each kind at a time.
-pub fn start(self: *Process, io: std.Io, argv: []const []const u8, cwd: []const u8) !void {
+pub fn start(self: *Process, io: std.Io, argv: []const []const u8, cwd: []const u8) (std.process.SpawnError || std.Thread.SpawnError || error{AlreadyRunning})!void {
     if (self.isRunning()) return error.AlreadyRunning;
     self.child = try std.process.spawn(io, .{
         .argv = argv,

@@ -26,6 +26,8 @@ const imgui = @import("imgui_integration");
 const GameLibrary = @import("play/GameLibrary.zig");
 const RecentProjects = @import("settings/RecentProjects.zig");
 const Document = @import("document/Document.zig");
+const clipboard = @import("document/clipboard.zig");
+const unregistered = @import("assets/unregistered.zig");
 const SceneView = @import("scene_view/SceneView.zig");
 const PlaySession = @import("play/play_session.zig").PlaySession;
 const Status = @import("ui/Status.zig");
@@ -176,13 +178,18 @@ pub const Confirm = union(enum) {
     open_prefab: engine.asset.PrefabHandle,
     leave_prefab,
 };
+/// What `onInit` fails with: the edit view's renderer and the UI made on the canvas.
+pub const InitError = engine.renderer2d.Renderer2D.InitError || imgui.Gui.CreateError;
+/// What `onRender` fails with: the scene's view rebuilt, the UI and the edit view drawn, the panels'
+/// work — the Assets panel's scan, a copy, a prefab saved — and out of memory.
+pub const RenderError = Document.ViewError || engine.renderer2d.Renderer2D.RenderError || imgui.Renderer.RenderError || engine.WindowSystem.Canvas.Error || unregistered.FindError || clipboard.WriteError || error{EmptyPrefab};
 
 pub const PrefabChange = union(enum) {
     open: engine.asset.PrefabHandle,
     leave,
 };
 
-pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
+pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitError!void {
     const ini_path = try layout.findLayoutFile(ctx);
     errdefer if (ini_path) |path| ctx.allocator.free(path);
     var settings = try Settings.load(ctx.allocator, ctx.io, try settings_file.findPath(ctx, "editor-settings.json"));
@@ -363,7 +370,7 @@ pub fn paths(self: *const Application) Project.Paths {
 
 /// A new, empty scene named `name`, registered and opened — asking first over unsaved edits
 /// (`registering.createFile`).
-pub fn createScene(self: *Application, name: []const u8) !void {
+pub fn createScene(self: *Application, name: []const u8) Document.ViewError!void {
     var empty: engine.scene.Scene = .init(self.ctx.allocator);
     defer empty.deinit();
     var source_buffer: [96]u8 = undefined;
@@ -376,7 +383,7 @@ pub fn createScene(self: *Application, name: []const u8) !void {
 
 /// A new prefab named `name`, holding a root alone, registered (`registering.createFile`) and opened
 /// to edit over the scene, as Edit prefab opens one.
-pub fn createPrefab(self: *Application, name: []const u8) !void {
+pub fn createPrefab(self: *Application, name: []const u8) engine.scene.storage.PutError!void {
     var file: engine.scene.Scene = .init(self.ctx.allocator);
     defer file.deinit();
     _ = try file.create(self.document.prng.random(), .{});
@@ -400,7 +407,7 @@ pub fn createAnimator(self: *Application, name: []const u8) std.mem.Allocator.Er
 /// registered (`registering.createFile`), and the entity made its first instance in their place
 /// (`Document.replaceWithInstance`). An entity that is itself an instance would make a variant, which
 /// is not built (the command is off for one).
-pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
+pub fn saveAsPrefab(self: *Application, name: []const u8) Document.PrefabFileError!void {
     const document = &self.document;
     const uuid = document.selection.primary orelse return;
     const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "the entity";
@@ -535,7 +542,7 @@ fn readRegistryTime(self: *Application, registry_path: []const u8) ?std.Io.Times
 
 /// Edit the scene at `path` — asking first while there are unsaved edits, unless that was `asked` —
 /// framed afresh and remembered. Not while the game plays, which may be playing this scene.
-pub fn openScene(self: *Application, path: []const u8, asked: bool) !void {
+pub fn openScene(self: *Application, path: []const u8, asked: bool) Document.ViewError!void {
     if (self.play.playing()) {
         self.status.set("stop the game to open another scene", .{});
         return;
@@ -693,7 +700,7 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     return .none;
 }
 
-pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
+pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) error{}!void {
     self.gui.handleEvent(event);
     if (!self.isOpen()) {
         if (event == .window_quit) self.quit = true;
@@ -716,7 +723,7 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
     }
 }
 
-pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
+pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!void {
     try self.gui.newFrame(self.dt);
     // A frame that fails is ended unrendered: ImGui's next `newFrame` asserts on one left open.
     errdefer ig.endFrame();
@@ -836,7 +843,7 @@ pub fn hasUnsavedEdits(self: *Application) bool {
 }
 
 /// Save everything open with unsaved edits — the prefab over the scene, then the scene — for closing.
-pub fn saveAll(self: *Application) !void {
+pub fn saveAll(self: *Application) std.mem.Allocator.Error!void {
     if (self.prefab_document) |*prefab| if (prefab.history.isDirty()) try prefab.save();
     if (self.document.history.isDirty()) try self.document.save();
 }

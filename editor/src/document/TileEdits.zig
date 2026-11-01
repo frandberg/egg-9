@@ -64,7 +64,7 @@ pub fn deinit(self: *TileEdits) void {
 
 /// Start editing `handle` from its source's `bytes`, replacing any edits held for it — in the same
 /// `Map`, so a pointer to its tilemap stays valid. A failure changes nothing.
-pub fn seed(self: *TileEdits, handle: Handle, source_path: []const u8, bytes: []const u8) !void {
+pub fn seed(self: *TileEdits, handle: Handle, source_path: []const u8, bytes: []const u8) Tilemap.ParseError!void {
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     errdefer arena.deinit();
     const scratch = arena.allocator();
@@ -277,7 +277,7 @@ const FakeAssets = struct {
         const self: *FakeAssets = @ptrCast(@alignCast(ctx));
         return if (self.is_loaded) &self.loaded else null;
     }
-    fn loadTilemap(ctx: *anyopaque, _: Handle) anyerror!void {
+    fn loadTilemap(ctx: *anyopaque, _: Handle) !void {
         const self: *FakeAssets = @ptrCast(@alignCast(ctx));
         self.loads += 1;
     }

@@ -8,15 +8,22 @@ const engine = @import("egg-9");
 const EntityUuid = engine.asset.EntityUuid;
 const Scene = engine.scene.Scene;
 
+/// What `writeFragment` fails with: an entity listed twice, and what a scene's save refuses.
+pub const WriteError = engine.scene.storage.PutError || error{ NonFiniteFloat, InvalidUtf8, EmptyTag };
+
 /// The entities `uuids` of `scene` as a scene file, zero-terminated for the system clipboard. Caller
 /// owns it.
-pub fn writeFragment(allocator: std.mem.Allocator, scene: *const Scene, uuids: []const EntityUuid) ![:0]u8 {
+pub fn writeFragment(allocator: std.mem.Allocator, scene: *const Scene, uuids: []const EntityUuid) WriteError![:0]u8 {
     var copied = Scene.init(allocator);
     defer copied.deinit();
     for (uuids) |uuid| try copied.put(uuid, scene.entity(uuid) orelse continue);
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
-    try copied.save(&out.writer, null);
+    copied.save(&out.writer, null) catch |err| switch (err) {
+        // Written into memory: a write that fails is out of memory.
+        error.WriteFailed => return error.OutOfMemory,
+        else => |e| return e,
+    };
     return out.toOwnedSliceSentinel(0);
 }
 
@@ -34,7 +41,7 @@ pub const Pasted = struct {
 
 /// Add the entities a fragment holds to `scene` under fresh uuids, and return those uuids with the
 /// originals they copy. Caller owns both, in `scene`'s allocator.
-pub fn paste(scene: *Scene, random: std.Random, text: []const u8, diagnostics: ?*engine.scene.storage.Diagnostics) !Pasted {
+pub fn paste(scene: *Scene, random: std.Random, text: []const u8, diagnostics: ?*engine.scene.storage.Diagnostics) (engine.scene.storage.LoadError || engine.scene.storage.PutError)!Pasted {
     var pasted = try Scene.parse(scene.allocator, text, diagnostics);
     defer pasted.deinit();
     // `insertCopies` makes its copies in the fragment's order, so the two line up.

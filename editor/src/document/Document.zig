@@ -108,6 +108,16 @@ pub const Kind = union(enum) {
 /// is seen rather than hidden exactly on top.
 pub const copy_offset = math.Vec2f{ .x = 0.5, .y = -0.5 };
 
+/// What rebuilding the view fails with: resolving the scene's instances — their prefabs loaded and
+/// checked — and their placements, and out of memory.
+pub const ViewError = engine.scene.ResolveError || engine.scene.storage.ReplaceError;
+/// What making a prefab's file of an entity fails with: its tree, an entity with nothing to make a
+/// prefab of, and out of memory.
+pub const PrefabFileError = Hierarchy.BuildError || engine.scene.storage.PutError || engine.scene.storage.ReplaceError || error{EmptyPrefab};
+/// What a gesture over the selection and its descendants fails with: their placements, and out of
+/// memory.
+pub const TreeError = Hierarchy.BuildError || engine.scene.storage.ReplaceError;
+
 /// Read the scene source at `scene_path` — or, for a prefab, its file — and start editing it. `assets`
 /// is what the animator and tile edits are served over: the runtime's. In place: the tile edits are
 /// served over this document's animator edits.
@@ -122,7 +132,7 @@ pub fn init(
     status: *Status,
     scene_path: []const u8,
     kind: Kind,
-) !void {
+) (ViewError || std.Io.Dir.ReadFileAllocError)!void {
     const path = try allocator.dupeSentinel(u8, scene_path, 0);
     var scene = readScene(allocator, io, path) catch |err| {
         allocator.free(path);
@@ -171,7 +181,7 @@ pub fn init(
 /// `resolved` and its `hierarchy`, rebuilt from `scene` as it is now: by the application once a frame,
 /// before any panel, so what is drawn, picked and outlined is never older than the frame. An edit later
 /// in the frame shows in the next.
-pub fn refreshView(self: *Document) !void {
+pub fn refreshView(self: *Document) ViewError!void {
     try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own, &self.resolution);
     for (self.resolution.stale.items) |stale| {
         if ((try self.warned_stale.fetchPut(self.allocator, stale.entry, {})) != null) continue;
@@ -209,7 +219,7 @@ pub fn deinit(self: *Document) void {
 /// A new entity, selected, tagged after what it came from — `label`, numbered past any entity already
 /// tagged that (`tags.free`), since a tag is one entity's. In a prefab, one of its entities: under the root
 /// when it names no parent, since a prefab has one.
-pub fn add(self: *Document, entity: Entity, label: []const u8) !void {
+pub fn add(self: *Document, entity: Entity, label: []const u8) engine.scene.storage.PutError!void {
     if (entity.parent) |parent| if (try self.refuseInstanceEntity(parent, "add an entity under")) return;
     if (entity.prefab) |prefab| if (try self.refuseIncluding(prefab)) return;
     var tagged = entity;
@@ -292,7 +302,7 @@ fn collectSelectedWithDescendants(self: *Document) ![]EntityUuid {
 /// under it become the prefab's (`countEntitiesUnder`). `error.EmptyPrefab` for an entity with nothing
 /// under it and nothing but a tag, a place and a parent, which would make a prefab of nothing. Caller
 /// owns the file.
-pub fn makePrefabFile(self: *Document, uuid: EntityUuid) !struct { file: Scene, under: usize } {
+pub fn makePrefabFile(self: *Document, uuid: EntityUuid) PrefabFileError!struct { file: Scene, under: usize } {
     const taken = try parenting.collectWithDescendants(self.allocator, &self.scene, &.{uuid});
     defer self.allocator.free(taken);
     var fragment: Scene = .init(self.allocator);
@@ -330,7 +340,7 @@ pub fn countEntitiesUnder(self: *const Document, uuid: EntityUuid) usize {
 /// `uuid` made an instance of `prefab`, which was made from it (`makePrefabFile`): its own tag, parent
 /// and place kept, everything else the prefab's, and what was under it — and the override entries of
 /// the instances among them — gone, now the prefab's entities. One undo step.
-pub fn replaceWithInstance(self: *Document, uuid: EntityUuid, prefab: engine.asset.PrefabHandle) !void {
+pub fn replaceWithInstance(self: *Document, uuid: EntityUuid, prefab: engine.asset.PrefabHandle) TreeError!void {
     const entity = self.scene.entity(uuid) orelse return;
     const taken = try parenting.collectWithDescendants(self.allocator, &self.scene, &.{uuid});
     defer self.allocator.free(taken);
@@ -359,7 +369,7 @@ pub fn findPicked(self: *const Document, hit: EntityUuid) EntityUuid {
 /// `uuid`'s own transform, to move it by: an entity's own, or an instance's entity's override of its
 /// transform — made from what its prefab gives the first time it is moved. `null` for an entity with
 /// none, such as a prefab's root.
-pub fn ensureOwnTransform(self: *Document, uuid: EntityUuid) !?*math.Transform2D {
+pub fn ensureOwnTransform(self: *Document, uuid: EntityUuid) (engine.scene.storage.AddError || engine.scene.storage.PutError)!?*math.Transform2D {
     if (instances.isInstanceEntity(&self.scene, &self.resolution, uuid)) {
         if (instances.isFromPrefab(&self.scene, &self.resolution, uuid, .transform)) {
             try instances.override(&self.scene, &self.resolution, self.prng.random(), &.{uuid}, .transform);
@@ -406,7 +416,7 @@ pub const Asset = union(enum) {
 /// a map is usually drawn and collided, and taking the collider off scenery is one click. A prefab
 /// makes an instance, its place its own and everything else the prefab's until overridden; a font,
 /// words to edit.
-pub fn addAsset(self: *Document, asset: Asset, label: []const u8, transform: math.Transform2D, parent: ?EntityUuid) !void {
+pub fn addAsset(self: *Document, asset: Asset, label: []const u8, transform: math.Transform2D, parent: ?EntityUuid) engine.scene.storage.PutError!void {
     var entity: Entity = .{ .transform = transform, .parent = parent };
     switch (asset) {
         .sprite => |ref| entity.sprite = .{ .source = .{ .atlas_sprite = ref } },
@@ -416,12 +426,16 @@ pub fn addAsset(self: *Document, asset: Asset, label: []const u8, transform: mat
             entity.tilemap_collider = .{ .map = map };
         },
         .prefab => |prefab| entity.prefab = prefab,
-        .font => |font| entity.text = .{ .font = font, .string = try .fromText("Text") },
+        .font => |font| entity.text = .{
+            .font = font,
+            // Four bytes always fit a text's string.
+            .string = @FieldType(engine.renderer2d.text.Text, "string").fromText("Text") catch unreachable,
+        },
     }
     try self.add(entity, label);
 }
 
-pub fn copySelection(self: *Document) !void {
+pub fn copySelection(self: *Document) (Hierarchy.BuildError || clipboard.WriteError)!void {
     if (self.selection.count() == 0) return;
     const copied = try self.collectSelectedWithDescendants();
     defer self.allocator.free(copied);
@@ -432,12 +446,12 @@ pub fn copySelection(self: *Document) !void {
     self.status.set("copied {d} entities", .{copied.len});
 }
 
-pub fn cutSelection(self: *Document) !void {
+pub fn cutSelection(self: *Document) (Hierarchy.BuildError || clipboard.WriteError)!void {
     try self.copySelection();
     try self.deleteSelection();
 }
 
-pub fn pasteClipboard(self: *Document) !void {
+pub fn pasteClipboard(self: *Document) TreeError!void {
     // Valid until the next clipboard call, so used before anything else touches it.
     const text = self.system_clipboard.text() orelse return;
     // From the clipboard — perhaps another scene's — so the copies join no collection.
@@ -445,7 +459,7 @@ pub fn pasteClipboard(self: *Document) !void {
 }
 
 /// Copies of the selection beside it, without going through — or disturbing — the system clipboard.
-pub fn duplicateSelection(self: *Document) !void {
+pub fn duplicateSelection(self: *Document) (TreeError || clipboard.WriteError)!void {
     if (self.selection.count() == 0) return;
     const copied = try self.collectSelectedWithDescendants();
     defer self.allocator.free(copied);
@@ -490,7 +504,7 @@ fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8, 
 
 /// Make `parent` the parent of each of `uuids` — `null`, the world — each kept where it is in the
 /// world (`parenting.reparent`). A parent below one of them is refused, with the reason in the status.
-pub fn reparent(self: *Document, uuids: []const EntityUuid, parent: ?EntityUuid) !void {
+pub fn reparent(self: *Document, uuids: []const EntityUuid, parent: ?EntityUuid) TreeError!void {
     if (parent) |above| if (try self.refuseInstanceEntity(above, "move anything under")) return;
     for (uuids) |uuid| if (try self.refuseInstanceEntity(uuid, "move")) return;
     // A prefab has one root: nothing moves beside it, and it moves nowhere.
@@ -521,7 +535,7 @@ pub fn selectAll(self: *Document) std.mem.Allocator.Error!void {
 
 /// Every selected entity and its descendants: a child goes with its parent. Never a prefab's root,
 /// which is the prefab.
-pub fn deleteSelection(self: *Document) !void {
+pub fn deleteSelection(self: *Document) Hierarchy.BuildError!void {
     if (self.hasPrefabRootSelected()) return self.status.set("the prefab's root is the prefab: it is not deleted", .{});
     const doomed = try self.collectSelectedWithDescendants();
     defer self.allocator.free(doomed);
@@ -532,12 +546,12 @@ pub fn deleteSelection(self: *Document) !void {
     self.selection.clear();
 }
 
-pub fn undo(self: *Document) !void {
+pub fn undo(self: *Document) History.RestoreError!void {
     try self.endStroke();
     try self.history.undo(self.subject());
 }
 
-pub fn redo(self: *Document) !void {
+pub fn redo(self: *Document) History.RestoreError!void {
     try self.endStroke();
     try self.history.redo(self.subject());
 }
@@ -595,7 +609,7 @@ fn subject(self: *Document) History.Subject {
     };
 }
 
-pub fn save(self: *Document) !void {
+pub fn save(self: *Document) std.mem.Allocator.Error!void {
     // An edit still in progress is part of what is saved, and of the save point.
     try self.commitEdit();
     if (self.kind == .prefab) return self.savePrefab();
@@ -622,9 +636,13 @@ pub fn save(self: *Document) !void {
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    self.scene.save(&out.writer, &diagnostics) catch |err| {
-        self.status.set("save failed: {t} {f}", .{ err, diagnostics });
-        return;
+    self.scene.save(&out.writer, &diagnostics) catch |err| switch (err) {
+        // Written into memory: a write that fails is out of memory.
+        error.WriteFailed => return error.OutOfMemory,
+        else => {
+            self.status.set("save failed: {t} {f}", .{ err, diagnostics });
+            return;
+        },
     };
     utils.file.writeAtomically(self.io, self.scene_path, out.written()) catch |err| {
         self.status.set("save failed: {t}", .{err});
@@ -641,7 +659,7 @@ pub fn save(self: *Document) !void {
         if (!map.isModified()) continue;
         var map_out: std.Io.Writer.Allocating = .init(self.allocator);
         defer map_out.deinit();
-        try map.current().write(&map_out.writer);
+        map.current().write(&map_out.writer) catch return error.OutOfMemory;
         utils.file.writeAtomically(self.io, map.source_path, map_out.written()) catch |err| {
             self.status.set("save failed: {s}: {t}", .{ map.source_path, err });
             return;
@@ -657,9 +675,12 @@ pub fn save(self: *Document) !void {
         var animator_out: std.Io.Writer.Allocating = .init(self.allocator);
         defer animator_out.deinit();
         var animator_diagnostics: engine.scene.storage.Diagnostics = .{};
-        engine.scene.saveAnimator(edited_animator.animator, &animator_out.writer, &animator_diagnostics) catch |err| {
-            self.status.set("save failed: {s}: {t} {f}", .{ edited_animator.source_path, err, animator_diagnostics });
-            return;
+        engine.scene.saveAnimator(edited_animator.animator, &animator_out.writer, &animator_diagnostics) catch |err| switch (err) {
+            error.WriteFailed => return error.OutOfMemory,
+            else => {
+                self.status.set("save failed: {s}: {t} {f}", .{ edited_animator.source_path, err, animator_diagnostics });
+                return;
+            },
         };
         utils.file.writeAtomically(self.io, edited_animator.source_path, animator_out.written()) catch |err| {
             self.status.set("save failed: {s}: {t}", .{ edited_animator.source_path, err });
@@ -732,7 +753,7 @@ pub fn findApplyTargets(self: *Document, uuid: EntityUuid) ApplyTargets {
 /// one undo step; the file is not the history's, so an undo brings the override back and the prefab
 /// keeps what was applied. A prefab that cannot be read or written is a sentence in the status line,
 /// and nothing changes.
-pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scene.Component, target: ApplyTarget) !void {
+pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scene.Component, target: ApplyTarget) (engine.scene.storage.PutError || engine.scene.storage.ReplaceError)!void {
     const own = instances.findOwn(&self.scene, &self.resolution, uuid) orelse return;
     const value = (self.scene.get(own, component) orelse return).*;
     const entry = RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, target.prefab) orelse {
@@ -749,9 +770,12 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
         },
     };
     defer file.deinit();
-    const root = engine.scene.checkPrefab(self.allocator, &file) catch |err| {
-        self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
-        return;
+    const root = engine.scene.checkPrefab(self.allocator, &file) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => {
+            self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
+            return;
+        },
     };
     switch (target.place) {
         .root => try file.set(root, component, value),
@@ -810,9 +834,13 @@ fn writePrefab(self: *Document, path: []const u8, file: *const Scene) !bool {
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    file.save(&out.writer, &diagnostics) catch |err| {
-        self.status.set("cannot write {s}: {t} {f}", .{ std.fs.path.basename(path), err, diagnostics });
-        return false;
+    file.save(&out.writer, &diagnostics) catch |err| switch (err) {
+        // Written into memory: a write that fails is out of memory.
+        error.WriteFailed => return error.OutOfMemory,
+        else => {
+            self.status.set("cannot write {s}: {t} {f}", .{ std.fs.path.basename(path), err, diagnostics });
+            return false;
+        },
     };
     var checked = engine.scene.parsePrefab(self.allocator, out.written(), null) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
@@ -837,7 +865,7 @@ fn refuseTagConflicts(self: *Document) !bool {
     if (conflicts.len == 0) return false;
     for (conflicts) |conflict| {
         var entities: std.Io.Writer.Allocating = .init(arena.allocator());
-        for (conflict.entities) |uuid| try entities.writer.print(" {f}", .{uuid});
+        for (conflict.entities) |uuid| entities.writer.print(" {f}", .{uuid}) catch return error.OutOfMemory;
         log.warn("'{s}' is the tag of {d} entities:{s}", .{ conflict.tag, conflict.entities.len, entities.written() });
     }
     const first = conflicts[0];
@@ -888,7 +916,7 @@ pub fn revert(self: *Document) std.mem.Allocator.Error!void {
 /// is the caller's — with its history and selection, which were about it. The painted maps and the
 /// edited animators stay, being theirs and not the scene's. A file that cannot be read or parsed leaves everything as it was,
 /// the reason in the status line.
-pub fn open(self: *Document, path: []const u8) !void {
+pub fn open(self: *Document, path: []const u8) ViewError!void {
     try self.endStroke();
     const opened, const owned, const collections, const authoring = read: {
         var scene = readScene(self.allocator, self.io, path) catch |err| switch (err) {
@@ -1063,7 +1091,8 @@ fn saveCollections(self: *Document) !bool {
     defer self.allocator.free(path);
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
-    try self.collections.write(&out.writer);
+    // Written into memory: a write that fails is out of memory.
+    self.collections.write(&out.writer) catch return error.OutOfMemory;
     utils.file.writeAtomically(self.io, path, out.written()) catch |err| {
         self.status.set("save failed: {s}: {t}", .{ relative, err });
         return false;
@@ -1114,7 +1143,8 @@ fn saveAuthoring(self: *Document) !bool {
     }
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
-    try self.authoring.write(&out.writer);
+    // Written into memory: a write that fails is out of memory.
+    self.authoring.write(&out.writer) catch return error.OutOfMemory;
     utils.file.writeAtomically(self.io, path, out.written()) catch |err| {
         self.status.set("save failed: {s}: {t}", .{ std.fs.path.basename(path), err });
         return false;

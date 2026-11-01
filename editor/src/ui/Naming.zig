@@ -4,6 +4,7 @@
 const std = @import("std");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
+const Document = @import("../document/Document.zig");
 const icons = @import("icons.zig");
 const theme = @import("theme.zig");
 
@@ -25,7 +26,7 @@ pub fn begin(self: *Naming, purpose: Purpose, suggested: []const u8) void {
     _ = imgui.c_string.terminate(&self.text, suggested);
 }
 
-pub fn show(self: *Naming, app: *Application) !void {
+pub fn show(self: *Naming, app: *Application) (Document.ViewError || error{EmptyPrefab})!void {
     const purpose = self.purpose orelse return;
     if (!ig.isPopupOpen(title, .{})) _ = ig.openPopup(title, .{});
     if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;

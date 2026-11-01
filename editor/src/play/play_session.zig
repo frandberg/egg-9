@@ -34,6 +34,11 @@ const panel_size: ig.Vec2 = .{ .x = 640, .y = 360 };
 /// A game played by a host that declares `host` — the editor's own declaration — through the game's
 /// `GameApi` (`application.library`): its canvases, its device and its step known at run time, so one
 /// editor plays whatever game it has loaded. What the game declares is checked when play starts.
+/// What `start` refuses: a step not the host's, a device or a canvas the host cannot lend, a start
+/// scene the registry lacks, what the scene's save refuses, a game that fails to start, and out of
+/// memory.
+pub const StartError = std.mem.Allocator.Error || error{ TimeStepMismatch, GameNeedsDevice, GameNeedsCanvas, SceneUnregistered, GameFailed, EmptyTag, InvalidUtf8, NonFiniteFloat };
+
 pub fn PlaySession(comptime host: application.Declaration) type {
     return struct {
         const Self = @This();
@@ -111,7 +116,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             authored: *const Scene,
             scene: ?engine.asset.SceneHandle,
             diagnostics: *engine.scene.storage.Diagnostics,
-        ) !void {
+        ) StartError!void {
             std.debug.assert(self.current == null);
             self.failure = null;
             // What the game declares, against what this host has: checked here, since a loaded game is
@@ -123,7 +128,11 @@ pub fn PlaySession(comptime host: application.Declaration) type {
 
             var out: std.Io.Writer.Allocating = .init(ctx.allocator);
             defer out.deinit();
-            try authored.save(&out.writer, diagnostics);
+            authored.save(&out.writer, diagnostics) catch |err| switch (err) {
+                // Written into memory: a write that fails is out of memory.
+                error.WriteFailed => return error.OutOfMemory,
+                else => |e| return e,
+            };
 
             const memory = try api.allocate(ctx.allocator);
             self.current = .{ .api = api, .memory = memory, .served = .init(ctx.allocator, assets, scene, try out.toOwnedSlice()), .primary = primary, .heap = .init(ctx.allocator, ctx.io) };
@@ -172,7 +181,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// (`GameApi.state_layout`), and as `error.DeclarationChanged` when it declares other canvases,
         /// another step or the device differently from what play lent it. A reload the game fails is
         /// `error.GameFailed`, its error's name in `failure`, the game then on `api`'s code.
-        pub fn swap(self: *Self, api: *const GameApi) !void {
+        pub fn swap(self: *Self, api: *const GameApi) error{ LayoutChanged, DeclarationChanged, GameFailed }!void {
             const current = if (self.current) |*current| current else return;
             if (api.state_layout != current.api.state_layout) return error.LayoutChanged;
             if (!declaresTheSame(api, current.api)) return error.DeclarationChanged;
@@ -277,7 +286,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
 
         /// One fixed step: the game updates, unless paused and not stepping — then it idles. A step the
         /// game fails is `error.GameFailed`, its error's name in `failure`.
-        pub fn tick(self: *Self, time_step: std.Io.Duration) !application.Request {
+        pub fn tick(self: *Self, time_step: std.Io.Duration) error{GameFailed}!application.Request {
             const current = if (self.current) |*current| current else return .none;
             if (self.paused and !self.stepping) {
                 current.api.idle(current.memory.ptr);
@@ -293,7 +302,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         }
 
         /// The game's frame, once every canvas it declared has a target to draw into.
-        pub fn render(self: *Self, frame: engine.rendering.Frame) !void {
+        pub fn render(self: *Self, frame: engine.rendering.Frame) error{GameFailed}!void {
             const current = if (self.current) |*current| current else return;
             for (0..current.api.canvases.len) |index| if (viewport(current, index).target == null) return;
             if (current.api.render(current.memory.ptr, frame)) |failure| {

@@ -31,6 +31,9 @@ pub const Collection = struct {
 allocator: std.mem.Allocator,
 list: std.ArrayList(Collection) = .empty,
 
+/// What a name is refused for: no Zig identifier, or another collection's.
+pub const NameError = error{ CollectionNameInvalid, CollectionNameTaken };
+
 pub fn init(allocator: std.mem.Allocator) Collections {
     return .{ .allocator = allocator };
 }
@@ -94,7 +97,7 @@ pub fn fromFile(allocator: std.mem.Allocator, file: asset.Collections) std.mem.A
 }
 
 /// The file `asset.Collections.write` writes, in the order the collections and their members are.
-pub fn write(self: *const Collections, writer: *std.Io.Writer) !void {
+pub fn write(self: *const Collections, writer: *std.Io.Writer) (std.mem.Allocator.Error || std.Io.Writer.Error)!void {
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
@@ -168,14 +171,14 @@ pub fn find(self: *const Collections, name: []const u8) ?usize {
 /// A new, empty collection named `name`, last. `error.CollectionNameInvalid` for a name that is no
 /// identifier — what the generated array would be called — or too long, `error.CollectionNameTaken`
 /// for one another collection has.
-pub fn add(self: *Collections, name: []const u8) !usize {
+pub fn add(self: *Collections, name: []const u8) (std.mem.Allocator.Error || NameError)!usize {
     const checked = try checkName(self, name, null);
     try self.list.append(self.allocator, .{ .name = checked });
     return self.list.items.len - 1;
 }
 
 /// Collection `index` named `name`, by `add`'s rules; its own name is no conflict.
-pub fn rename(self: *Collections, index: usize, name: []const u8) !void {
+pub fn rename(self: *Collections, index: usize, name: []const u8) NameError!void {
     self.list.items[index].name = try checkName(self, name, index);
 }
 

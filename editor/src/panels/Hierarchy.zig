@@ -67,7 +67,7 @@ const Drop = struct {
     what: union(enum) { entity: EntityUuid, asset: Document.Asset },
 };
 
-pub fn show(self: *Hierarchy, document: *Document, commands: *Commands, registry_index: *const RegistryIndex, open: *bool) !void {
+pub fn show(self: *Hierarchy, document: *Document, commands: *Commands, registry_index: *const RegistryIndex, open: *bool) (Document.TreeError || engine.scene.storage.PutError)!void {
     defer ig.end();
     if (!ig.begin(panels.title(.hierarchy), open, .{})) return;
     const allocator = document.allocator;

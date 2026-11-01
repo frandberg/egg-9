@@ -91,7 +91,7 @@ pub fn init(
     format: engine.Gpu.Format.Color,
     edits: *const TileEdits,
     animator_edits: *const AnimatorEdits,
-) !void {
+) engine.renderer2d.Renderer2D.InitError!void {
     // No filter to say: each quad carries its art's own, so the view samples as the game does.
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
     errdefer renderer.deinit();
@@ -118,7 +118,7 @@ pub fn deinit(self: *SceneView) void {
 /// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays, and
 /// the camera and picking, all through the image's rectangle. `dt` is the last update's step, for the
 /// camera's controls.
-pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, dt: f32, playing: bool) !void {
+pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, dt: f32, playing: bool) engine.scene.storage.PutError!void {
     ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
     ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
     const open = ig.begin(panels.title(.viewport), null, Viewport.window_flags);
@@ -169,7 +169,7 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
 }
 
 /// The edit view into the viewport's image, if it has one.
-pub fn render(self: *SceneView, frame: engine.rendering.Frame) !void {
+pub fn render(self: *SceneView, frame: engine.rendering.Frame) engine.renderer2d.Renderer2D.RenderError!void {
     const output = self.viewport.renderTarget() orelse return;
     // Everything is drawn for the frame alone, the screen layer already in pixels: no content scale.
     try self.renderer.render(frame, self.look, self.camera, output, 1);

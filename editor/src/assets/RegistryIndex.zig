@@ -99,7 +99,7 @@ pub fn empty(allocator: std.mem.Allocator) RegistryIndex {
 }
 
 /// The registry `registry_bytes`, whose entries' sources are relative to `directory`.
-pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes: []const u8) !RegistryIndex {
+pub fn parse(allocator: std.mem.Allocator, directory: []const u8, registry_bytes: []const u8) asset.Registry.ParseError!RegistryIndex {
     var registry_index: RegistryIndex = .empty(allocator);
     errdefer registry_index.deinit();
     const arena = registry_index.arena.allocator();
@@ -195,7 +195,7 @@ pub fn sourcePath(self: *const RegistryIndex, allocator: std.mem.Allocator, sour
 
 /// The entry of `entries` whose source file is `path`, however either is spelled — or `null` when no
 /// entry is that file.
-pub fn findBySource(self: *const RegistryIndex, comptime Entry: type, allocator: std.mem.Allocator, entries: []const Entry, path: []const u8) !?Entry {
+pub fn findBySource(self: *const RegistryIndex, comptime Entry: type, allocator: std.mem.Allocator, entries: []const Entry, path: []const u8) std.mem.Allocator.Error!?Entry {
     const wanted = try std.fs.path.resolve(allocator, &.{path});
     defer allocator.free(wanted);
     for (entries) |entry| {

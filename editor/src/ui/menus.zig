@@ -4,6 +4,7 @@
 const std = @import("std");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
+const Document = @import("../document/Document.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const panels = @import("panels.zig");
 const icons = @import("icons.zig");
@@ -75,7 +76,7 @@ const menu_bar = [_]Menu{
     } },
 };
 
-pub fn showMenuBar(self: *Application) !void {
+pub fn showMenuBar(self: *Application) Document.ViewError!void {
     if (!ig.beginMainMenuBar()) return;
     defer ig.endMainMenuBar();
     for (menu_bar) |menu| {
@@ -228,7 +229,7 @@ fn drawSeparator() void {
 /// The answer to an action that would lose unsaved edits — closing the window, reverting the scene,
 /// opening another scene or project, switching to a project built while there were edits — asked as a
 /// modal until the user gives one.
-pub fn showConfirmDialog(self: *Application) !void {
+pub fn showConfirmDialog(self: *Application) Document.ViewError!void {
     const action = self.confirm orelse return;
     // One id, `###confirm`, whatever the title says.
     const title = "Unsaved changes###confirm";

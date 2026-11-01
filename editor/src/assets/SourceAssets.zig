@@ -85,7 +85,7 @@ const vtab = assets_overlay.vtable(SourceAssets, "inner", Answers);
 
 /// The entries answered here (`assets_overlay`); the rest pass to `inner`.
 const Answers = struct {
-    pub fn loadScene(ctx: *anyopaque, handle: SceneHandle) anyerror!void {
+    pub fn loadScene(ctx: *anyopaque, handle: SceneHandle) !void {
         const self: *SourceAssets = @ptrCast(@alignCast(ctx));
         if (!try self.load(.{ .scene = handle })) return self.inner.loadScene(handle);
     }
@@ -95,7 +95,7 @@ const Answers = struct {
         return self.bytesOf(.{ .scene = handle }) orelse self.inner.sceneBytes(handle);
     }
 
-    pub fn loadPrefab(ctx: *anyopaque, handle: PrefabHandle) anyerror!void {
+    pub fn loadPrefab(ctx: *anyopaque, handle: PrefabHandle) !void {
         const self: *SourceAssets = @ptrCast(@alignCast(ctx));
         if (!try self.load(.{ .prefab = handle })) return self.inner.loadPrefab(handle);
     }
@@ -105,7 +105,7 @@ const Answers = struct {
         return self.bytesOf(.{ .prefab = handle }) orelse self.inner.prefabBytes(handle);
     }
 
-    pub fn loadAnimator(ctx: *anyopaque, handle: AnimatorHandle) anyerror!void {
+    pub fn loadAnimator(ctx: *anyopaque, handle: AnimatorHandle) !void {
         const self: *SourceAssets = @ptrCast(@alignCast(ctx));
         if (!try self.load(.{ .animator = handle })) return self.inner.loadAnimator(handle);
     }
@@ -136,7 +136,7 @@ const FakeAssets = struct {
     }
 
     const fake = assets_overlay.fake(struct {
-        pub fn loadPrefab(ctx: *anyopaque, _: PrefabHandle) anyerror!void {
+        pub fn loadPrefab(ctx: *anyopaque, _: PrefabHandle) !void {
             const self: *FakeAssets = @ptrCast(@alignCast(ctx));
             self.loads += 1;
         }

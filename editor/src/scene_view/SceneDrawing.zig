@@ -84,10 +84,20 @@ writing: std.AutoHashMapUnmanaged(EntityUuid, Writing) = .empty,
 refused: std.AutoHashMapUnmanaged(EntityUuid, Refused) = .empty,
 /// Each backdrop texture that could not be loaded, with why: asked again only once the assets are
 /// reloaded, so a texture that cannot be decoded is read and logged once rather than every frame.
-refused_backdrops: std.AutoHashMapUnmanaged(engine.asset.TextureHandle, anyerror) = .empty,
+refused_backdrops: std.AutoHashMapUnmanaged(engine.asset.TextureHandle, engine.Assets.Error) = .empty,
 /// Each animator a sprite is drawn by that is not being edited, read once from its file — `null` for one
 /// that could not be, logged once — until the assets are reloaded.
 animators: std.AutoHashMapUnmanaged(engine.asset.AnimatorHandle, ?Animator) = .empty,
+
+/// Why a sprite draws nothing: no entity, transform, sprite or place to show it; what its atlas or
+/// texture refuses, a frame its atlas lacks; and out of memory.
+pub const SpriteError = engine.renderer2d.sprite.LookupError || std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NoSprite, NotShown };
+/// Why a tilemap draws nothing: what its map, atlas or sprites refuse.
+pub const TilesError = engine.renderer2d.tilemap.BuildError;
+/// Why a text draws nothing: what its font refuses, and a string that is no UTF-8.
+pub const WritingError = engine.Assets.Error || engine.renderer2d.text.Layout.Error;
+/// Why an entity's tilemap or text drew nothing (`findFailure`).
+pub const Failure = TilesError || WritingError;
 
 pub const Tiles = struct {
     component: Tilemap,
@@ -95,7 +105,7 @@ pub const Tiles = struct {
     transform: math.Transform2D,
     quads: []Renderer2D.Quad = &.{},
     bounds: math.Transform2D = undefined,
-    failure: ?anyerror = null,
+    failure: ?TilesError = null,
     /// The map's revision this was built from.
     revision: u32,
 };
@@ -105,7 +115,7 @@ pub const TileBodies = struct {
     transform: math.Transform2D,
     /// Where the bodies the game would make for it collide (`physics.tilemap.describeBodies`).
     bodies: []physics.Placed = &.{},
-    failure: ?anyerror = null,
+    failure: ?engine.Assets.Error = null,
     revision: u32,
 };
 
@@ -115,7 +125,7 @@ pub const Writing = struct {
     quads: []Renderer2D.Quad = &.{},
     /// The rectangle it covers (`text.measureBounds`): `null` when it draws nothing.
     bounds: ?math.Transform2D = null,
-    failure: ?anyerror = null,
+    failure: ?WritingError = null,
 };
 
 pub const Refused = struct {
@@ -124,7 +134,7 @@ pub const Refused = struct {
     /// The revision of the animation's animator (`AnimatorEdits.revision`): an edit to it may fix it.
     animator_revision: u32,
     /// Why the sprite draws nothing; `null` when it draws standing, its animation the atlas's to lack.
-    failure: ?anyerror,
+    failure: ?SpriteError,
 
     fn isFor(self: Refused, sprite: Sprite, animation: ?Animation, animator_revision: u32) bool {
         return storage.eql(Sprite, self.sprite, sprite) and storage.eql(?Animation, self.animation, animation) and
@@ -269,14 +279,19 @@ pub const Walk = struct {
 
 /// Submit everything `of` draws to `renderer`, in `walk`'s order. An entity that cannot be
 /// resolved — a sprite name its atlas lacks — is skipped; `resolveSprite` and `findFailure` say why.
-pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Renderer2D) !void {
+/// Fails only for memory.
+pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Renderer2D) std.mem.Allocator.Error!void {
     try self.prune(of);
     var walking = walk(of);
     while (walking.next()) |item| if (isOnScreen(of, item.uuid)) {
         try self.drawOnScreen(of, assets, renderer, item);
     } else switch (item.kind) {
         .tilemap => {
-            const tiles = try self.resolveTiles(of, assets, item.uuid);
+            // The walk finds entities with a transform and the component it names, in the world here.
+            const tiles = self.resolveTiles(of, assets, item.uuid) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                error.UnknownEntity, error.NoTransform, error.NoTilemap => unreachable,
+            };
             for (tiles.quads) |quad| try renderer.draw(quad);
         },
         .sprite => try renderer.draw(self.resolveSprite(of, assets, item.uuid) catch |err| switch (err) {
@@ -284,7 +299,10 @@ pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Render
             else => continue,
         }),
         .text => {
-            const writing = try self.resolveWriting(of, assets, item.uuid);
+            const writing = self.resolveWriting(of, assets, item.uuid) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                error.UnknownEntity, error.NoTransform, error.NotShown, error.NoText => unreachable,
+            };
             for (writing.quads) |quad| try renderer.draw(quad);
         },
         .shape => try shapes.draw(renderer, placeShape(of, item.uuid).?),
@@ -295,7 +313,7 @@ pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Render
 
 /// An entity of the screen layer drawn there, as the game draws it: its sprite, text and shape — what
 /// else it has, the screen layer has not. Nothing on a scene shown on no screen.
-fn drawOnScreen(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Renderer2D, item: Item) !void {
+fn drawOnScreen(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Renderer2D, item: Item) std.mem.Allocator.Error!void {
     const pixels = findPixels(of, item.uuid) orelse return;
     const entity = of.scene.entity(item.uuid) orelse return;
     switch (item.kind) {
@@ -305,12 +323,20 @@ fn drawOnScreen(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Re
         }),
         .text => {
             // Resolved where it shows, for its font, bounds and failure; written where the game writes it.
-            const writing = try self.resolveWriting(of, assets, item.uuid);
+            // Its pixels were found, so it shows.
+            const writing = self.resolveWriting(of, assets, item.uuid) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                error.UnknownEntity, error.NoTransform, error.NotShown, error.NoText => unreachable,
+            };
             if (writing.failure != null) return;
             const font = assets.font(writing.component.font) orelse return;
             var placement = writing.component.placeAt(pixels);
             placement.layer = .screen;
-            _ = try texts.draw(renderer, font, writing.component.string.text(), placement);
+            // Laid out already, when it was resolved.
+            _ = texts.draw(renderer, font, writing.component.string.text(), placement) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                error.InvalidUtf8 => unreachable,
+            };
         },
         .shape => {
             var buffer: [shapes.max_quads]Renderer2D.Quad = undefined;
@@ -365,12 +391,12 @@ fn prune(self: *SceneDrawing, of: Drawn) !void {
 /// logged, and the sprite drawn standing. A sprite that cannot be resolved fails as it did the first
 /// time, logged once, until its components change or `forgetBuilt`. It must have a transform and a
 /// sprite.
-pub fn resolveSprite(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !Renderer2D.Quad {
+pub fn resolveSprite(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) SpriteError!Renderer2D.Quad {
     return self.resolveSpriteAt(of, assets, uuid, findPlacement(of, uuid) orelse return error.NotShown);
 }
 
 /// `resolveSprite`, the sprite drawn at `transform`: where it shows, or its pixels on the screen layer.
-fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, transform: math.Transform2D) !Renderer2D.Quad {
+fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, transform: math.Transform2D) SpriteError!Renderer2D.Quad {
     const sprites = engine.renderer2d.sprite;
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
@@ -396,13 +422,13 @@ fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Enti
 
 /// The animator `handle`: as edited, while it is, else read from its file through `assets` the first
 /// time it is asked for; `null` for one that cannot be read, logged once.
-fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.AnimatorHandle) !?*const Animator {
+fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.AnimatorHandle) std.mem.Allocator.Error!?*const Animator {
     if (self.animator_edits.get(handle)) |edited| return &edited.animator;
     const entry = try self.animators.getOrPut(self.allocator, handle);
     if (!entry.found_existing) entry.value_ptr.* = engine.scene.loadAnimator(self.allocator, assets.assets, handle) catch |err| switch (err) {
         error.OutOfMemory => {
             _ = self.animators.remove(handle);
-            return err;
+            return error.OutOfMemory;
         },
         else => null,
     };
@@ -410,7 +436,7 @@ fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.Ani
 }
 
 /// `failure`, kept as `entity`'s sprite's answer until its components or its animator change.
-fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene.Entity, failure: anyerror) anyerror {
+fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene.Entity, failure: SpriteError) SpriteError {
     // Out of memory is no answer about the sprite: kept, it would stay refused until its components changed.
     if (failure == error.OutOfMemory) return failure;
     const animator_revision = if (entity.animation) |animation| self.animator_edits.revision(animation.animator) else 0;
@@ -419,7 +445,7 @@ fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene.Entity, failure: 
 }
 
 /// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
-pub fn resolveTiles(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !*const Tiles {
+pub fn resolveTiles(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NoTilemap })!*const Tiles {
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
     const transform = of.hierarchy.world(uuid);
@@ -436,14 +462,14 @@ pub fn resolveTiles(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Ent
         // Out of memory is not kept as the entity's failure: the next call builds it again.
         if (err == error.OutOfMemory) {
             _ = self.tiles.remove(uuid);
-            return err;
+            return error.OutOfMemory;
         }
         slot.value_ptr.failure = err;
     };
     return slot.value_ptr;
 }
 
-fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) !void {
+fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) TilesError!void {
     const map = try assets.loadTilemap(tiles.component.map);
     const cells: math.Grid = .{ .placement = tiles.transform, .pitch = map.cell_size };
     tiles.quads = try tilemaps.buildQuads(self.allocator, assets, map, cells);
@@ -452,7 +478,7 @@ fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) !void {
 
 /// A text's quads and the rectangle it covers, cached as `resolveTiles` caches a map's. Its font is
 /// loaded into `assets` the first time.
-pub fn resolveWriting(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !*const Writing {
+pub fn resolveWriting(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NotShown, NoText })!*const Writing {
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
     const transform = findPlacement(of, uuid) orelse return error.NotShown;
@@ -468,14 +494,14 @@ pub fn resolveWriting(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: E
         // Out of memory is not kept as the entity's failure: the next call builds it again.
         if (err == error.OutOfMemory) {
             _ = self.writing.remove(uuid);
-            return err;
+            return error.OutOfMemory;
         }
         slot.value_ptr.failure = err;
     };
     return slot.value_ptr;
 }
 
-fn buildWriting(self: *SceneDrawing, writing: *Writing, assets: *AssetSet) !void {
+fn buildWriting(self: *SceneDrawing, writing: *Writing, assets: *AssetSet) WritingError!void {
     const font = try assets.loadFont(writing.component.font);
     const placement = writing.component.placeAt(writing.transform);
     writing.bounds = try texts.measureBounds(font, writing.component.string.text(), placement);
@@ -500,7 +526,7 @@ fn resolveTileBodies(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
         // Out of memory is not kept as the entity's failure: the next call builds it again.
         if (err == error.OutOfMemory) {
             _ = self.tile_bodies.remove(uuid);
-            return err;
+            return error.OutOfMemory;
         }
         slot.value_ptr.failure = err;
     };
@@ -515,11 +541,9 @@ fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet)
     for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placeAt(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);
 }
 
-/// Why an entity's tilemap or text drew nothing, if it did not. A sprite is resolved each frame
-/// (`resolveSprite`), so its failure is that call's.
 /// The layer `backdrop` draws, its texture loaded through `assets` — or the error its texture was
 /// refused with, kept until the assets reload (`forgetBuilt`) rather than loaded again each frame.
-pub fn resolveBackdrop(self: *SceneDrawing, assets: *AssetSet, backdrop: engine.renderer2d.background.Backdrop) anyerror!Renderer2D.BackgroundLayer {
+pub fn resolveBackdrop(self: *SceneDrawing, assets: *AssetSet, backdrop: engine.renderer2d.background.Backdrop) engine.Assets.Error!Renderer2D.BackgroundLayer {
     if (self.refused_backdrops.get(backdrop.texture)) |failure| return failure;
     return engine.renderer2d.background.resolve(assets, backdrop.texture, backdrop.placement) catch |failure| {
         if (failure != error.OutOfMemory) try self.refused_backdrops.put(self.allocator, backdrop.texture, failure);
@@ -528,11 +552,13 @@ pub fn resolveBackdrop(self: *SceneDrawing, assets: *AssetSet, backdrop: engine.
 }
 
 /// Why a backdrop of `texture` is not drawn, or `null` if it is or has not been tried.
-pub fn findBackdropFailure(self: *const SceneDrawing, texture: engine.asset.TextureHandle) ?anyerror {
+pub fn findBackdropFailure(self: *const SceneDrawing, texture: engine.asset.TextureHandle) ?engine.Assets.Error {
     return self.refused_backdrops.get(texture);
 }
 
-pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?anyerror {
+/// Why an entity's tilemap or text drew nothing, if it did not. A sprite is resolved each frame
+/// (`resolveSprite`), so its failure is that call's.
+pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?Failure {
     return switch (kind) {
         .tilemap => (self.tiles.get(uuid) orelse return null).failure,
         .text => (self.writing.get(uuid) orelse return null).failure,
