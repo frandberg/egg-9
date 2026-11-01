@@ -30,6 +30,10 @@ fn measureSpacing(distance_range: u32) u32 {
     return if (distance_range + 1 >= mip_gap) 1 else mip_gap - distance_range;
 }
 
+/// What `bake` fails with: metadata it cannot bake, a face it cannot open, glyphs no page holds, a GPOS
+/// table it cannot read, a layout that fails its own checks, and out of memory.
+pub const BakeError = asset.font.MetaData.ValidateError || TrueType.OpenError || error{ PageTooSmall, MalformedGpos } || FontLayout.ValidateError;
+
 pub const Baked = struct {
     layout: FontLayout,
     /// One byte per texel, top row first, `layout.page_size` in size.
@@ -39,7 +43,7 @@ pub const Baked = struct {
 /// Bakes `ttf` as `metadata` says, naming the page `page_name` in the layout. Everything returned is in
 /// `allocator` — pass an arena. A codepoint of the charset the face has no glyph for is left out, and
 /// whoever lays out text finds it missing.
-pub fn bake(allocator: std.mem.Allocator, ttf: []const u8, metadata: asset.font.MetaData, page_name: []const u8) !Baked {
+pub fn bake(allocator: std.mem.Allocator, ttf: []const u8, metadata: asset.font.MetaData, page_name: []const u8) BakeError!Baked {
     try metadata.validate();
     const face = try TrueType.open(ttf);
     defer face.close();

@@ -27,7 +27,7 @@ const Symbols = struct {
 
     /// Whether `name` is to be written: false if the public header already has it. A name may be put
     /// more than once in one header — a function's extern declaration and its alias are.
-    pub fn put(self: *@This(), gpa: Allocator, name: []const u8) !bool {
+    pub fn put(self: *@This(), gpa: Allocator, name: []const u8) Allocator.Error!bool {
         const trimmed = std.mem.trimEnd(u8, name, "_");
         if (self.public.contains(trimmed)) return false;
         try self.front_buf.put(gpa, trimmed, {});
@@ -730,7 +730,7 @@ fn writeStructs(
     }
 }
 
-pub fn writeValue(
+fn writeValue(
     writer: anytype,
     ty: Header.Type,
     declarations: *const Declarations,

@@ -35,7 +35,8 @@ At the root:
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
     the registry's operations failing with an error and a sentence and writing nothing;
-    the baker's packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
+    the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
+    its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
     never a crash, and a coverage index past 65535 refused — and the table directory, any table it
     gives inside the font where its record says;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package

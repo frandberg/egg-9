@@ -69,8 +69,19 @@ pub const NewAsset = struct {
     metadata: asset.MetaData,
 };
 
+/// What `load` fails with: reading the file, and a registry `parse` refuses.
+pub const LoadError = std.Io.Dir.ReadFileAllocError || asset.Registry.ParseError;
+/// What `write` fails with: a registry `parse` would refuse, writing the file, and out of memory.
+pub const WriteError = std.mem.Allocator.Error || asset.Registry.ValidateError || utils.file.WriteAtomicallyError;
+/// What `add` fails with: its source missing, loading and writing the registry, and a name or uuid
+/// already taken.
+pub const AddError = LoadError || WriteError || asset.Registry.AddError || error{AssetSourceMissing};
+/// What `set` fails with: loading and writing the registry, no asset of that name, a source missing,
+/// and metadata of another kind.
+pub const SetError = LoadError || WriteError || error{ UnknownAsset, AssetSourceMissing, AssetKindMismatch };
+
 /// Adds one asset and writes the registry back. Returns the entry so the caller can echo it.
-pub fn add(ctx: Context, spec: NewAsset) !asset.Registry.Entry {
+pub fn add(ctx: Context, spec: NewAsset) AddError!asset.Registry.Entry {
     try requireSource(ctx, spec.source_path);
 
     const kind = std.meta.activeTag(spec.metadata);
@@ -100,7 +111,7 @@ pub fn add(ctx: Context, spec: NewAsset) !asset.Registry.Entry {
 }
 
 /// The entry named `name`, as the registry holds it.
-pub fn find(ctx: Context, name: []const u8) !asset.Registry.Entry {
+pub fn find(ctx: Context, name: []const u8) (LoadError || error{UnknownAsset})!asset.Registry.Entry {
     var registry = try load(ctx);
     const entry = registry.find(name) orelse return reportUnknown(ctx, name);
     return entry.*;
@@ -117,7 +128,7 @@ pub const Change = struct {
 /// Changes the asset named `name` in place and writes the registry back, keeping its uuid — where
 /// `remove` then `add` would mint a new one and churn every generated constant for a one-field
 /// correction. Returns the entry as written, so the caller can echo it.
-pub fn set(ctx: Context, name: []const u8, change: Change) !asset.Registry.Entry {
+pub fn set(ctx: Context, name: []const u8, change: Change) SetError!asset.Registry.Entry {
     var registry = try load(ctx);
     const entry = registry.find(name) orelse return reportUnknown(ctx, name);
     if (change.source_path) |source_path| {
@@ -145,13 +156,13 @@ fn reportUnknown(ctx: Context, name: []const u8) error{UnknownAsset} {
 
 /// Removes one asset by name and writes the registry back. A name that was not there is an error
 /// rather than a silent no-op — it almost always means a typo.
-pub fn remove(ctx: Context, name: []const u8) !void {
+pub fn remove(ctx: Context, name: []const u8) (LoadError || WriteError || error{UnknownAsset})!void {
     var registry = try load(ctx);
     if (!registry.remove(name)) return reportUnknown(ctx, name);
     try write(ctx, registry);
 }
 
-pub fn load(ctx: Context) !asset.Registry {
+pub fn load(ctx: Context) LoadError!asset.Registry {
     const bytes = try readFile(ctx, ctx.registry_path);
     return asset.Registry.parse(ctx.allocator, bytes) catch |err| {
         return ctx.report(err, "unable to parse registry '{s}': {t}", .{ ctx.registry_path, err });
@@ -160,7 +171,7 @@ pub fn load(ctx: Context) !asset.Registry {
 
 /// `registry` as the file at the context's path, all or nothing — refused, with the file as it was,
 /// when the registry is one `parse` would refuse.
-pub fn write(ctx: Context, registry: asset.Registry) !void {
+pub fn write(ctx: Context, registry: asset.Registry) WriteError!void {
     if (registry.findSharedArtifact()) |shared| {
         return ctx.report(
             error.DuplicateArtifactPath,
@@ -169,16 +180,18 @@ pub fn write(ctx: Context, registry: asset.Registry) !void {
         );
     }
     var rendered: std.Io.Writer.Allocating = .init(ctx.allocator);
-    registry.write(&rendered.writer) catch |err| {
-        return ctx.report(err, "unable to write registry '{s}': {t}", .{ ctx.registry_path, err });
+    // Rendered into memory: a write that fails is out of memory.
+    registry.write(&rendered.writer) catch |err| switch (err) {
+        error.WriteFailed => return error.OutOfMemory,
+        else => |e| return ctx.report(e, "unable to write registry '{s}': {t}", .{ ctx.registry_path, e }),
     };
-    try rendered.writer.writeByte('\n');
+    rendered.writer.writeByte('\n') catch return error.OutOfMemory;
     try writeFile(ctx, ctx.registry_path, rendered.written());
 }
 
 /// A source path is always anchor-relative, so this both validates it and says what the anchor is
 /// when it is wrong — the only form of path diagnostics the single-anchor rule needs.
-pub fn requireSource(ctx: Context, source_path: []const u8) !void {
+pub fn requireSource(ctx: Context, source_path: []const u8) (std.mem.Allocator.Error || error{AssetSourceMissing})!void {
     const full = try std.fs.path.join(ctx.allocator, &.{ ctx.anchor(), source_path });
     std.Io.Dir.cwd().access(ctx.io, full, .{}) catch {
         return ctx.report(
@@ -195,7 +208,7 @@ pub fn requireSource(ctx: Context, source_path: []const u8) !void {
 /// for data (normal maps, masks) and wrong for colour art, and colour shipped as linear goes unnoticed
 /// easily. Echoing what was written makes an unintended default visible, with no per-field special
 /// case.
-pub fn echoEntry(w: *std.Io.Writer, entry: asset.Registry.Entry, verb: []const u8) !void {
+pub fn echoEntry(w: *std.Io.Writer, entry: asset.Registry.Entry, verb: []const u8) std.Io.Writer.Error!void {
     var buffer: [36]u8 = undefined;
     try w.print("{s} {s}\n", .{ verb, entry.name });
     try w.print("  {s: <16} {s}\n", .{ "kind", entry.kind().toString() });
@@ -231,7 +244,7 @@ fn echoValue(w: *std.Io.Writer, comptime T: type, value: T) !void {
     }
 }
 
-pub fn readFile(ctx: Context, path: []const u8) ![]u8 {
+pub fn readFile(ctx: Context, path: []const u8) std.Io.Dir.ReadFileAllocError![]u8 {
     return std.Io.Dir.cwd().readFileAlloc(ctx.io, path, ctx.allocator, max_input_bytes) catch |err| {
         return ctx.report(err, "unable to read '{s}': {t}", .{ path, err });
     };
@@ -239,7 +252,7 @@ pub fn readFile(ctx: Context, path: []const u8) ![]u8 {
 
 /// `bytes` as the file at `path`, all or nothing: written beside it, synced and renamed over it. A
 /// registry half written by a crash or a full disk would be the one file every build reads.
-pub fn writeFile(ctx: Context, path: []const u8, bytes: []const u8) !void {
+pub fn writeFile(ctx: Context, path: []const u8, bytes: []const u8) utils.file.WriteAtomicallyError!void {
     utils.file.writeAtomically(ctx.io, path, bytes) catch |err| {
         return ctx.report(err, "unable to write '{s}': {t}", .{ path, err });
     };
@@ -250,7 +263,7 @@ pub fn writeFile(ctx: Context, path: []const u8, bytes: []const u8) !void {
 /// `asset_registry manifest` needs this because the build system renders a `Run` path argument relative
 /// to the child's working directory whenever the cache root itself is relative, which it is by
 /// default (`.zig-cache`). Doing it in the child is the only place that cwd is available.
-pub fn makeAbsolute(ctx: Context, path: []const u8) ![]const u8 {
+pub fn makeAbsolute(ctx: Context, path: []const u8) std.process.CurrentPathAllocError![]const u8 {
     if (std.fs.path.isAbsolute(path)) return path;
 
     const cwd = std.process.currentPathAlloc(ctx.io, ctx.allocator) catch |err| {

@@ -21,7 +21,7 @@ pub const Packing = struct {
 
 /// Places each of `sizes` on one page, `spacing` pixels from every other, top-left first. The rects
 /// are in `allocator`; `error.PageTooSmall` when even the largest page cannot hold them.
-pub fn packShelves(allocator: std.mem.Allocator, sizes: []const Size, spacing: u32) !Packing {
+pub fn packShelves(allocator: std.mem.Allocator, sizes: []const Size, spacing: u32) (std.mem.Allocator.Error || error{PageTooSmall})!Packing {
     const order = try allocator.alloc(usize, sizes.len);
     defer allocator.free(order);
     for (order, 0..) |*slot, index| slot.* = index;

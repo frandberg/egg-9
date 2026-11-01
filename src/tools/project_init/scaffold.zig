@@ -120,7 +120,7 @@ const scene_path = "assets/scenes/main.json";
 
 /// Every file of a new project. `engine_path` is egg-9's root from the project's, with `/` between
 /// its parts on every platform.
-pub fn makeFiles(arena: std.mem.Allocator, random: std.Random, names: Names, engine_path: []const u8) ![]const File {
+pub fn makeFiles(arena: std.mem.Allocator, random: std.Random, names: Names, engine_path: []const u8) RenderError![]const File {
     var fingerprint_text: [16]u8 = undefined;
     _ = std.fmt.bufPrint(&fingerprint_text, "{x:0>16}", .{makeFingerprint(random, names.package)}) catch unreachable;
     var entity_uuid: [36]u8 = undefined;
@@ -141,16 +141,24 @@ pub fn makeFiles(arena: std.mem.Allocator, random: std.Random, names: Names, eng
         try files.append(arena, .{ .path = entry.path, .bytes = try render(arena, entry.template, &values) });
     }
 
+    // One scene, so no name or uuid is taken and nothing fails validation; the registry is written
+    // into memory, so a write that fails is out of memory.
     var registry: asset.Registry = .{};
-    try registry.add(arena, .{
+    registry.add(arena, .{
         .name = "main",
         .uuid = .generate(random),
         .source_path = scene_path["assets/".len..],
         .metadata = .{ .scene = .{} },
-    });
+    }) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        error.DuplicateAssetName, error.DuplicateAssetUuid => unreachable,
+    };
     var written: std.Io.Writer.Allocating = .init(arena);
-    try registry.write(&written.writer);
-    try written.writer.writeByte('\n');
+    registry.write(&written.writer) catch |err| switch (err) {
+        error.WriteFailed => return error.OutOfMemory,
+        else => unreachable,
+    };
+    written.writer.writeByte('\n') catch return error.OutOfMemory;
     try files.append(arena, .{ .path = registry_path, .bytes = written.written() });
     return files.items;
 }

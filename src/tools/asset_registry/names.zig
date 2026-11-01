@@ -24,7 +24,7 @@ const fail = @import("command_line.zig").fail;
 /// Names are free-form in the registry, an atlas's layout and a scene, so one that cannot be a bare
 /// declaration name — a space, a keyword, a primitive such as `type`, `u8` or `null`, or `_` — is
 /// written quoted (`std.zig.fmtId`): `@"my asset"` is referenced as `names.@"my asset"`.
-pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registry, sources: Sources) !void {
+pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registry, sources: Sources) (std.Io.Writer.Error || std.Io.Dir.ReadFileAllocError || asset.EntityUuid.ParseError)!void {
     try writer.writeAll(
         \\//! Generated from registry.json — do not edit.
         \\

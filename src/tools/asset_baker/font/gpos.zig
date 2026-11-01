@@ -47,7 +47,7 @@ const x_advance_bit = 0x4;
 
 /// The indices of every lookup a `kern` feature lists, in lookup-list order — the order a shaper
 /// applies them — each once. Empty for a font whose GPOS has no `kern` feature. In `allocator`.
-pub fn findKernLookups(allocator: std.mem.Allocator, table: []const u8) ![]u16 {
+pub fn findKernLookups(allocator: std.mem.Allocator, table: []const u8) (std.mem.Allocator.Error || error{MalformedGpos})![]u16 {
     const gpos: Span = .{ .bytes = table };
     const features = try gpos.from(try gpos.readU16(6));
     var lookups: std.ArrayList(u16) = .empty;
@@ -71,7 +71,7 @@ pub fn findKernLookups(allocator: std.mem.Allocator, table: []const u8) ![]u16 {
 
 /// How far `right` moves after `left` beyond their advances, in font units: the sum over `lookups` of
 /// the first pair adjustment in each that covers the pair, 0 where none does.
-pub fn findPairAdjustment(table: []const u8, lookups: []const u16, left: u16, right: u16) !i32 {
+pub fn findPairAdjustment(table: []const u8, lookups: []const u16, left: u16, right: u16) error{MalformedGpos}!i32 {
     const gpos: Span = .{ .bytes = table };
     const list = try gpos.from(try gpos.readU16(8));
     const lookup_count = try list.readU16(0);

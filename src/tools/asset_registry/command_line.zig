@@ -20,7 +20,7 @@ pub fn fail(comptime fmt: []const u8, fmt_args: anytype) noreturn {
 /// and every command finds the registry with no flag, and asset paths tab-complete, since the shell
 /// stands in the anchor the stored paths are relative to. Upward, not a scan downward, so it cannot
 /// pick the wrong registry when a project has several: the first match is the one you are standing in.
-pub fn resolveRegistryPath(io: std.Io, allocator: std.mem.Allocator, given: ?[]const u8) ![]const u8 {
+pub fn resolveRegistryPath(io: std.Io, allocator: std.mem.Allocator, given: ?[]const u8) std.mem.Allocator.Error![]const u8 {
     if (given) |path| return path;
 
     var dir: []const u8 = std.process.currentPathAlloc(io, allocator) catch |err| {

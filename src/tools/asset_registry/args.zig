@@ -94,7 +94,7 @@ pub const Chosen = struct {
 
 /// Which kind flag was given. Exactly one is required: zero leaves nothing to add, and two would
 /// make the entry's kind ambiguous.
-pub fn chooseKind(parsed: anytype) !Chosen {
+pub fn chooseKind(parsed: anytype) Chosen {
     var chosen: ?Chosen = null;
 
     inline for (comptime std.meta.tags(Kind)) |kind| {
@@ -132,7 +132,7 @@ pub fn metaDataFor(
     comptime kind: Kind,
     allocator: std.mem.Allocator,
     parsed: anytype,
-) !MetaDataFor(kind) {
+) std.mem.Allocator.Error!MetaDataFor(kind) {
     return metaDataWith(kind, allocator, parsed, null);
 }
 
@@ -175,7 +175,7 @@ pub fn metaDataPatch(
     allocator: std.mem.Allocator,
     parsed: anytype,
     current: MetaDataFor(kind),
-) !MetaDataFor(kind) {
+) std.mem.Allocator.Error!MetaDataFor(kind) {
     return metaDataWith(kind, allocator, parsed, current);
 }
 

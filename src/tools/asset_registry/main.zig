@@ -140,7 +140,7 @@ fn printHelp(io: std.Io, comptime command: Command, params: []const clap.Param(c
 /// Collects an asset from the parsed flags and hands it to `ops.add`. The per-kind `inline for`
 /// lives here because `metaDataFor` is generic over the kind; `ops.add` takes the built union.
 fn addAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
-    const chosen = try args_mod.chooseKind(parsed);
+    const chosen = args_mod.chooseKind(parsed);
 
     const metadata = switch (chosen.kind) {
         inline else => |asset_kind| @unionInit(
