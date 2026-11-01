@@ -152,7 +152,9 @@ At the root:
   cannot hold refused, a second write refused), the frame-scoped-write rejections, validation-clean
   offscreen frames, a cancelled frame and a refused render pass leaving their targets' layouts as
   they were, stencil targets refused at creation, and the driver asked for the messages the log
-  shows; and the engine's live world on that device (`tests/world/`), since it draws through a
+  shows; each error the backend returns itself, by name — a handle it never issued, a description it
+  refuses, a second frame or pass, a full table or pool, a staging budget exceeded, a device that
+  cannot start as configured; and the engine's live world on that device (`tests/world/`), since it draws through a
   renderer — its scene's settings taken, its entities spawned into its systems with their ids, a
   turning body turning what is under it and a bodied grandchild moving once, a dynamic body under a
   moved parent left where physics put it, an entity slid placed
@@ -161,7 +163,7 @@ At the root:
   manager, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used and a normal
-  map not its page's size each refused by name. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
+  map not its page's size each refused by name, and a wait on an asset nothing loaded refused. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
   see. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on

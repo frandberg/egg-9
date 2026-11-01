@@ -519,3 +519,13 @@ test "uploads prefer a transfer-only family, then a compute one, then graphics â
     try std.testing.expect(scoreFamily(graphics, .graphics).transfer > scoreFamily(compute, .graphics).transfer);
     try std.testing.expect(scoreFamily(graphics, .graphics).transfer > scoreFamily(transfer_only, .graphics).transfer);
 }
+
+test "a transfer queue preference is read from the environment, dedicated when unset, and refused when unknown" {
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    try std.testing.expectEqual(.dedicated, try readTransferQueuePreference(&environ));
+    try environ.put(env_transfer_queue, " graphics\t");
+    try std.testing.expectEqual(.graphics, try readTransferQueuePreference(&environ));
+    try environ.put(env_transfer_queue, "compute");
+    try std.testing.expectError(error.InvalidTransferQueuePreference, readTransferQueuePreference(&environ));
+}

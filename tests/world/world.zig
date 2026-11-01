@@ -328,6 +328,20 @@ test "an atlas sprite its atlas lacks is refused by name, and one it has is foun
     try std.testing.expectError(error.UnknownAtlasSprite, engine.renderer2d.sprite.lookup(&set, .{ .atlas = bumps, .name = try .fromText("missing") }));
 }
 
+test "waiting on an asset nothing loaded is refused by name" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    try std.testing.expectError(error.AssetNotLoaded, manager.waitUntilResident(.{ .texture = test_texture }));
+    _ = try manager.loadTexture(test_texture);
+    try manager.waitUntilResident(.{ .texture = test_texture });
+}
+
 test "an atlas or a font whose layout cannot be read or used is refused by name, and a normal map not its page's size" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();

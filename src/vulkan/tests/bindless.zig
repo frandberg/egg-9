@@ -109,3 +109,19 @@ test "only a sampled offscreen target has a table index" {
     try backend.endRendering();
     try backend.submit();
 }
+
+test "a sampler past the table's end is refused" {
+    const cfg = comptime cfg: {
+        var cfg = harness.headless(3);
+        cfg.backend.vulkan.max_samplers = 2;
+        break :cfg cfg;
+    };
+    const backend = try harness.device(cfg);
+    const gpu = backend.gpuContext();
+
+    const first = try gpu.createSampler(.{});
+    defer gpu.destroySampler(first);
+    const second = try gpu.createSampler(.{ .min_filter = .nearest });
+    defer gpu.destroySampler(second);
+    try std.testing.expectError(error.SamplerTableFull, gpu.createSampler(.{ .mag_filter = .nearest }));
+}

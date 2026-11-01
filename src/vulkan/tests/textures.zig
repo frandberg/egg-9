@@ -5,6 +5,7 @@
 const std = @import("std");
 const harness = @import("harness.zig");
 const Gpu = @import("core").Gpu;
+const vk_format = @import("../resources/format.zig");
 
 fn upload(gpu: Gpu.Context) !void {
     const ticket = gpu.pendingUploadTicket();
@@ -112,4 +113,36 @@ test "a texture is written once, and a second write is refused by name" {
     // After the first, a second would transition a texture frames may be sampling, on a queue that
     // cannot name their stages.
     try std.testing.expectError(error.TextureAlreadyWritten, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size } }));
+}
+
+test "a texture or upload of no pixels, past the texture, or with rows shorter than a row, is refused" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+    const size: @import("math").Size2Du = .{ .width = 4, .height = 4 };
+
+    try std.testing.expectError(error.InvalidTextureSize, gpu.createTexture(.{ .size = .{ .width = 0, .height = 4 }, .format = .r8g8b8a8_unorm }));
+
+    const texture = try gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm });
+    defer gpu.destroyTexture(texture);
+    try std.testing.expectError(error.InvalidTextureUploadSize, gpu.beginTextureWrite(texture, .{ .region = .{ .size = .{ .width = 4, .height = 0 } } }));
+    try std.testing.expectError(error.UploadOutOfBounds, gpu.beginTextureWrite(texture, .{ .region = .{ .size = .{ .width = 5, .height = 4 } } }));
+    // Four texels of four bytes: a row is 16 bytes, and a pitch must hold one and be whole texels.
+    try std.testing.expectError(error.InvalidTextureRowPitch, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size, .bytes_per_row = 12 } }));
+    try std.testing.expectError(error.InvalidTextureRowPitch, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size, .bytes_per_row = 18 } }));
+}
+
+test "a texture in a block format is refused an upload laid out by texels" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+
+    // The first block format the device samples: a block has no texel size to lay rows out by.
+    const candidates = [_]Gpu.Format.Color{ .bc1_rgba_unorm_block, .etc2_r8g8b8a8_unorm_block, .astc_4x4_unorm_block };
+    const format = for (candidates) |candidate| {
+        const properties = backend.core.instance.getPhysicalDeviceFormatProperties(backend.core.physical_device, vk_format.toVulkanColor(candidate));
+        if (properties.optimal_tiling_features.sampled_image and properties.optimal_tiling_features.transfer_dst) break candidate;
+    } else return error.SkipZigTest;
+
+    const texture = try gpu.createTexture(.{ .size = .{ .width = 4, .height = 4 }, .format = format });
+    defer gpu.destroyTexture(texture);
+    try std.testing.expectError(error.UnsupportedTextureUploadFormat, gpu.beginTextureWrite(texture, .{ .region = .{ .size = .{ .width = 4, .height = 4 } } }));
 }

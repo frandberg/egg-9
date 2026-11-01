@@ -1,0 +1,44 @@
+//! Pipelines and their layouts against a real device: what creation refuses, by name, before any
+//! shader module is made.
+
+const std = @import("std");
+const harness = @import("harness.zig");
+const Gpu = @import("core").Gpu;
+
+test "a shader constants range of no bytes, or seen by no stage, is refused" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+
+    try std.testing.expectError(error.EmptyShaderConstantsRange, gpu.createPipelineLayout(.{ .shader_constants = &.{.{ .size = 0, .visibility = .{ .vertex = true } }} }));
+    try std.testing.expectError(error.EmptyShaderConstantsVisibility, gpu.createPipelineLayout(.{ .shader_constants = &.{.{ .size = 16, .visibility = .{} }} }));
+}
+
+test "a pipeline missing a shader or a colour format, or with attributes and no stride, is refused" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+
+    const layout = try gpu.createPipelineLayout(.{});
+    defer gpu.destroyPipelineLayout(layout);
+    // Never compiled: every refusal is decided before a shader module is made.
+    const code: []const u32 = &.{0x07230203};
+    const complete: Gpu.Pipeline.GraphicsDesc = .{
+        .layout = layout,
+        .vertex_shader = .{ .code = code },
+        .fragment_shader = .{ .code = code },
+        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
+        .color_formats = &.{.r8g8b8a8_unorm},
+    };
+
+    var desc = complete;
+    desc.vertex_shader = .{ .code = &.{} };
+    try std.testing.expectError(error.MissingVertexShaderCode, gpu.createGraphicsPipeline(desc));
+    desc = complete;
+    desc.fragment_shader = .{ .code = &.{} };
+    try std.testing.expectError(error.MissingFragmentShaderCode, gpu.createGraphicsPipeline(desc));
+    desc = complete;
+    desc.color_formats = &.{};
+    try std.testing.expectError(error.MissingColorFormat, gpu.createGraphicsPipeline(desc));
+    desc = complete;
+    desc.vertex_layout = .{ .stride = 0, .attributes = &.{.{ .location = 0, .offset = 0, .data_type = .float2 }} };
+    try std.testing.expectError(error.InvalidVertexStride, gpu.createGraphicsPipeline(desc));
+}

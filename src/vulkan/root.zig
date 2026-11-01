@@ -47,8 +47,13 @@ test {
     _ = @import("tests/buffer_address.zig");
     _ = @import("tests/buffers.zig");
     _ = @import("tests/frames.zig");
+    _ = @import("tests/handles.zig");
     _ = @import("tests/limits.zig");
+    _ = @import("tests/pipelines.zig");
     _ = @import("tests/readback.zig");
+    _ = @import("tests/shader_data.zig");
+    _ = @import("tests/startup.zig");
     _ = @import("tests/targets.zig");
     _ = @import("tests/textures.zig");
+    _ = @import("tests/transfer.zig");
 }

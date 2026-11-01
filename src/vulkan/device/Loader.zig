@@ -82,3 +82,9 @@ fn openVulkanLibrary(kind: InstallationKind, allocator: std.mem.Allocator, sdk_r
 pub fn deinit(self: *Loader) void {
     self.lib.close();
 }
+
+test "a default install on macOS names no library without an SDK" {
+    // Elsewhere the library is opened by bare name and `sdk_root` is not read.
+    if (builtin.os.tag != .macos) return error.SkipZigTest;
+    try std.testing.expectError(error.VulkanSdkNotSet, init(.default, std.testing.allocator, null));
+}

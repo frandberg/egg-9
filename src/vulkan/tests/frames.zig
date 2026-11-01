@@ -137,3 +137,25 @@ test "a refused render pass records nothing for the targets it named" {
     try std.testing.expectEqual(.undefined, backend.resource_manager.getOffscreenTarget(sampled).?.imageForFrame(slot).last_usage);
     try std.testing.expectEqual(.undefined, backend.resource_manager.getOffscreenTarget(color).?.imageForFrame(slot).last_usage);
 }
+
+test "a second frame or pass begun inside one is refused" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+
+    const size = math.Size2Du{ .width = 8, .height = 8 };
+    const color = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_unorm } });
+    defer gpu.destroyOffscreenTarget(color);
+    const pass: core.rendering.RenderPass.Desc = .{
+        .color_attachments = &.{.{ .target = .{ .offscreen = color }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
+        .depth_stencil_attachment = null,
+        .size = size,
+    };
+
+    const frame = try backend.beginRendering();
+    defer harness.abandonFrame(backend);
+    try std.testing.expectError(error.FrameAlreadyActive, backend.beginRendering());
+    const cmd = try frame.commandBuffer();
+    try cmd.beginRenderPass(pass);
+    try std.testing.expectError(error.RenderPassAlreadyActive, cmd.beginRenderPass(pass));
+    cmd.endRenderPass();
+}
