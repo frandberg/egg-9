@@ -82,7 +82,7 @@ pub fn attachmentToVulkan(format: Format) vk.Format {
 
 pub fn attachmentFromVulkan(format: vk.Format) error{UnsupportedFormat}!Format {
     return attachmentFromVulkanMaybe(format) orelse {
-        log.err("Unsupported Vulkan attachment format: {}", .{format});
+        log.warn("Unsupported Vulkan attachment format: {}", .{format});
         return error.UnsupportedFormat;
     };
 }
@@ -110,7 +110,7 @@ fn toVulkan(format: anytype) vk.Format {
 
 fn fromVulkan(comptime T: type, format: vk.Format) !T {
     return fromVulkanMaybe(T, format) orelse {
-        log.err("Vulkan format {} is not supported as {s}", .{ format, @typeName(T) });
+        log.warn("Vulkan format {} is not supported as {s}", .{ format, @typeName(T) });
         return error.UnsupportedFormat;
     };
 }
@@ -135,4 +135,12 @@ test "a format's aspects: stencil alone, depth and stencil both, colour for the 
     try expectEqual(vk.ImageAspectFlags{ .depth = true, .stencil = true }, aspectMask(.d24_unorm_s8_uint));
     try expectEqual(vk.ImageAspectFlags{ .depth = true }, aspectMask(.d32_sfloat));
     try expectEqual(vk.ImageAspectFlags{ .color = true }, aspectMask(.r8g8b8a8_srgb));
+}
+
+test "a Vulkan format the engine has no name for, as a colour or at all, is refused by name" {
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
+    try std.testing.expectError(error.UnsupportedFormat, fromVulkanColor(.d32_sfloat));
+    try std.testing.expectError(error.UnsupportedFormat, attachmentFromVulkan(.undefined));
 }
