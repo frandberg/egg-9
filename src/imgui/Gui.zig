@@ -334,16 +334,14 @@ fn loadFont(self: *Gui, font: Desc.Font) !void {
     try addFont(merged.ttf, font.size, &config);
 }
 
-/// `ttf` added to ImGui's atlas, copied into ImGui's own allocation, which the atlas owns: these bytes
-/// usually live in the executable, and ImGui frees what it is given.
+/// `ttf` added to ImGui's atlas, copied into ImGui's own allocation, which the atlas owns from the call
+/// on — freed by it when the font cannot be read, too: these bytes usually live in the executable, and
+/// ImGui frees what it is given.
 fn addFont(ttf: []const u8, size: f32, config: ?*const ig.FontConfig) (std.mem.Allocator.Error || error{ImGuiFontLoadFailed})!void {
     const data = ig.memAlloc(ttf.len) orelse return error.OutOfMemory;
     @memcpy(@as([*]u8, @ptrCast(data))[0..ttf.len], ttf);
     const atlas: *ig.FontAtlas = ig.getIO().?.fonts;
-    if (atlas.addFontFromMemoryTTF(data, @intCast(ttf.len), size, config, null) == null) {
-        ig.memFree(data);
-        return error.ImGuiFontLoadFailed;
-    }
+    if (atlas.addFontFromMemoryTTF(data, @intCast(ttf.len), size, config, null) == null) return error.ImGuiFontLoadFailed;
 }
 
 /// `ImFontConfig` as its C++ constructor makes it, which the bindings cannot call: zeroed, the data
@@ -376,7 +374,9 @@ test "font bytes ImGui cannot read are refused by name" {
     const io = ig.getIO().?;
     io.config_error_recovery_enable_assert = false;
     io.config_error_recovery_enable_debug_log = false;
-    try std.testing.expectError(error.ImGuiFontLoadFailed, addFont("not a font", 13, null));
+    // Longer than ImGui's least font, so it is read and refused rather than asserted on.
+    const not_a_font: [128]u8 = @splat('x');
+    try std.testing.expectError(error.ImGuiFontLoadFailed, addFont(&not_a_font, 13, null));
 }
 
 test "a theme set by the style hook survives a change of display scale" {
