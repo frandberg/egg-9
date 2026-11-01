@@ -31,8 +31,8 @@ const log = std.log.scoped(.vulkan);
 /// Nothing else here depends on the pacing depth.
 /// What acquiring a surface's image fails with: the swapchain's acquire, and a surface not made.
 pub const AcquireSurfaceImageError = swapchain_file.AcquireError || error{MissingSurface};
-/// What creating a buffer fails with: allocating it, out of memory, and a handle taken.
-pub const CreateBufferError = std.mem.Allocator.Error || vma.Error || error{BufferAlreadyExists};
+/// What creating a buffer fails with: allocating it, and out of memory.
+pub const CreateBufferError = std.mem.Allocator.Error || vma.Error;
 /// What a frame-scoped write's handle refuses: one never issued, one spent, or one of another kind.
 pub const WriteHandleError = error{ InvalidHandle, StaleHandle, InvalidWriteKind };
 
@@ -405,8 +405,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
         }
 
-        pub fn createTexture(self: *Self, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.Desc) (std.mem.Allocator.Error || Texture.CreateError || error{ TextureAlreadyExists, TextureTableFull })!void {
-            if (self.textures.contains(texture_handle)) return error.TextureAlreadyExists;
+        pub fn createTexture(self: *Self, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.Desc) (std.mem.Allocator.Error || Texture.CreateError || error{TextureTableFull})!void {
+            assert(!self.textures.contains(texture_handle), "a new texture handle is already in use", .{});
 
             var texture = try Texture.create(&self.core_handles, desc);
             errdefer texture.destroy(&self.core_handles);
@@ -506,8 +506,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
         }
 
-        pub fn createSampler(self: *Self, sampler_handle: Gpu.Sampler.Handle, desc: Gpu.Sampler.Desc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateSamplerError || error{ SamplerAlreadyExists, SamplerTableFull })!void {
-            if (self.samplers.contains(sampler_handle)) return error.SamplerAlreadyExists;
+        pub fn createSampler(self: *Self, sampler_handle: Gpu.Sampler.Handle, desc: Gpu.Sampler.Desc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateSamplerError || error{SamplerTableFull})!void {
+            assert(!self.samplers.contains(sampler_handle), "a new sampler handle is already in use", .{});
 
             var sampler = try Sampler.create(&self.core_handles, desc);
             errdefer sampler.destroy(&self.core_handles);
@@ -544,8 +544,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             sampler.destroy(&self.core_handles);
         }
 
-        pub fn createShaderDataLayout(self: *Self, layout_handle: Gpu.ShaderData.LayoutHandle, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ EmptyShaderDataVisibility, EmptyShaderDataBinding, ShaderDataLayoutAlreadyExists })!void {
-            if (self.shader_data_layouts.contains(layout_handle)) return error.ShaderDataLayoutAlreadyExists;
+        pub fn createShaderDataLayout(self: *Self, layout_handle: Gpu.ShaderData.LayoutHandle, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ EmptyShaderDataVisibility, EmptyShaderDataBinding })!void {
+            assert(!self.shader_data_layouts.contains(layout_handle), "a new shader data layout handle is already in use", .{});
 
             const layout = try ShaderData.Layout.create(self.allocator, &self.core_handles, desc);
             errdefer layout.destroy(self.allocator, &self.core_handles);
@@ -566,8 +566,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             layout.destroy(self.allocator, &self.core_handles);
         }
 
-        pub fn createShaderDataSetPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle, desc: Gpu.ShaderData.SetPoolDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorPoolError || error{ShaderDataSetPoolAlreadyExists})!void {
-            if (self.shader_data_set_pools.contains(pool_handle)) return error.ShaderDataSetPoolAlreadyExists;
+        pub fn createShaderDataSetPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle, desc: Gpu.ShaderData.SetPoolDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorPoolError)!void {
+            assert(!self.shader_data_set_pools.contains(pool_handle), "a new shader data set pool handle is already in use", .{});
 
             const pool = try ShaderData.SetPool.create(self.allocator, &self.core_handles, desc.capacity, desc.bindless);
             errdefer pool.destroy(&self.core_handles);
@@ -589,8 +589,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             pool.destroy(&self.core_handles);
         }
 
-        pub fn allocateShaderDataSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) (std.mem.Allocator.Error || vk.DeviceWrapper.AllocateDescriptorSetsError || error{ ShaderDataSetPoolFull, ShaderDataSetAlreadyExists, ShaderDataLayoutNotFound, ShaderDataSetPoolNotFound })!void {
-            if (self.shader_data_sets.contains(set_handle)) return error.ShaderDataSetAlreadyExists;
+        pub fn allocateShaderDataSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) (std.mem.Allocator.Error || vk.DeviceWrapper.AllocateDescriptorSetsError || error{ ShaderDataSetPoolFull, ShaderDataLayoutNotFound, ShaderDataSetPoolNotFound })!void {
+            assert(!self.shader_data_sets.contains(set_handle), "a new shader data set handle is already in use", .{});
             const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
             const pool = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
             const cost = ShaderData.computeLayoutCost(layout);
@@ -730,8 +730,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             pool.free(&self.core_handles, set.handle, set.cost);
         }
 
-        pub fn createOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) (std.mem.Allocator.Error || @import("offscreen_target.zig").CreateError || error{ TextureTableFull, OffscreenTargetAlreadyExists })!void {
-            if (self.offscreen_targets.contains(target_handle)) return error.OffscreenTargetAlreadyExists;
+        pub fn createOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) (std.mem.Allocator.Error || @import("offscreen_target.zig").CreateError || error{TextureTableFull})!void {
+            assert(!self.offscreen_targets.contains(target_handle), "a new offscreen target handle is already in use", .{});
 
             var target = try Target.OffscreenTarget(frames).create(&self.core_handles, desc);
             errdefer target.destroy(&self.core_handles);
@@ -807,8 +807,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
         }
 
-        pub fn createPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) (PipelineLayout.CreateError || error{ ShaderDataLayoutNotFound, PipelineLayoutAlreadyExists })!void {
-            if (self.pipeline_layouts.contains(layout_handle)) return error.PipelineLayoutAlreadyExists;
+        pub fn createPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) (PipelineLayout.CreateError || error{ShaderDataLayoutNotFound})!void {
+            assert(!self.pipeline_layouts.contains(layout_handle), "a new pipeline layout handle is already in use", .{});
 
             // The global tables are set 0 of every layout, and the caller's sets follow them.
             const shader_data_layouts = try self.allocator.alloc(vk.DescriptorSetLayout, 1 + desc.shader_data_layouts.len);
@@ -847,7 +847,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         fn createBuffer(self: *Self, buffer_handle: BufferHandle, create_info: *const Buffer.CreateInfo, kind: std.meta.Tag(Buffer.Slots(frames))) !void {
-            if (self.buffers.contains(buffer_handle)) return error.BufferAlreadyExists;
+            assert(!self.buffers.contains(buffer_handle), "a new buffer handle is already in use", .{});
 
             // Host-visible buffers come back from VMA already mapped, so there is nothing to map here.
             const slots = try Buffer.Slots(frames).create(&self.core_handles, create_info, kind);
@@ -957,8 +957,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             return self.swapchains.getPtr(surface_handle);
         }
 
-        pub fn createGraphicsPipeline(self: *Self, pipeline_handle: Gpu.Pipeline.Handle, desc: Gpu.Pipeline.GraphicsDesc) (Pipeline.CreateGraphicsError || error{ PipelineAlreadyExists, PipelineLayoutNotFound })!void {
-            if (self.pipelines.contains(pipeline_handle)) return error.PipelineAlreadyExists;
+        pub fn createGraphicsPipeline(self: *Self, pipeline_handle: Gpu.Pipeline.Handle, desc: Gpu.Pipeline.GraphicsDesc) (Pipeline.CreateGraphicsError || error{PipelineLayoutNotFound})!void {
+            assert(!self.pipelines.contains(pipeline_handle), "a new pipeline handle is already in use", .{});
 
             const layout = self.getPipelineLayout(desc.layout) orelse return error.PipelineLayoutNotFound;
             const pipeline = try Pipeline.createGraphics(self.allocator, self.core_handles.device, desc, layout.handle, self.core_handles.vk_allocator);
