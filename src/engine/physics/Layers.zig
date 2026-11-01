@@ -17,13 +17,13 @@ pub fn overlaps(self: Layers, other: Layers) bool {
     return self.bits & other.bits != 0;
 }
 
-pub fn jsonStringify(self: Layers, jws: anytype) !void {
+pub fn jsonStringify(self: Layers, jws: anytype) @TypeOf(jws.*).Error!void {
     try jws.write(self.bits);
 }
 
 /// A number, as a scene file holds it: as text where the reader keeps numbers as their source text
 /// (`engine.scene`), as an integer where it does not.
-pub fn jsonParseFromValue(allocator: std.mem.Allocator, source: std.json.Value, options: std.json.ParseOptions) !Layers {
+pub fn jsonParseFromValue(allocator: std.mem.Allocator, source: std.json.Value, options: std.json.ParseOptions) (std.fmt.ParseIntError || error{UnexpectedToken})!Layers {
     _ = allocator;
     _ = options;
     return switch (source) {

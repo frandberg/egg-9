@@ -33,7 +33,7 @@ pub fn deinit(self: *TilemapColliderSet) void {
 
 /// `collider`'s solid cells of `map`, laid out by `cells`, added to `simulation` as static bodies each
 /// carrying `user`, and kept together. Errors as `addBodies`'; on one, nothing is left in the world.
-pub fn add(self: *TilemapColliderSet, comptime User: type, simulation: *Simulation(User), map: *const asset.Tilemap, collider: TilemapCollider, cells: math.Grid, user: User) !Handle {
+pub fn add(self: *TilemapColliderSet, comptime User: type, simulation: *Simulation(User), map: *const asset.Tilemap, collider: TilemapCollider, cells: math.Grid, user: User) std.mem.Allocator.Error!Handle {
     const bodies = try addBodies(User, self.allocator, simulation, map, collider, cells, user);
     errdefer {
         for (bodies) |body| simulation.remove(body);

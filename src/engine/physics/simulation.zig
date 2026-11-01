@@ -490,7 +490,13 @@ pub fn Simulation(comptime User: type) type {
             self.hits.deinit(self.allocator);
         }
 
-        pub fn add(self: *Self, body: Body) !BodyHandle {
+        /// What `addFromDesc` refuses: out of memory, and a static body given an angular velocity.
+        pub const AddError = std.mem.Allocator.Error || error{TurningStaticBody};
+
+        /// What `moveAndSlide` refuses: out of memory, a removed body, and one not kinematic.
+        pub const SlideError = std.mem.Allocator.Error || error{ StaleBodyHandle, NotKinematic };
+
+        pub fn add(self: *Self, body: Body) std.mem.Allocator.Error!BodyHandle {
             return self.bodies.create(body);
         }
 
@@ -498,7 +504,7 @@ pub fn Simulation(comptime User: type) type {
         /// collider through `Collider.scaled`. The scale is applied here, once: a body keeps the shape
         /// it was made with, and `setTransform` moves and turns it without rescaling.
         /// `error.TurningStaticBody` for an `angular_velocity` on a static body, which never moves.
-        pub fn addFromDesc(self: *Self, desc: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f, user: User) !BodyHandle {
+        pub fn addFromDesc(self: *Self, desc: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f, user: User) AddError!BodyHandle {
             if (desc.angular_velocity != 0 and desc.kind == .static) return error.TurningStaticBody;
             var body: Body = .{ .collider = desc.collider, .position = position, .rotation = rotation, .user = user };
             inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| @field(body, name) = @field(desc, name);
@@ -585,7 +591,7 @@ pub fn Simulation(comptime User: type) type {
         /// begin/stay/end bookkeeping to go stale when a body is moved by hand. An app that wants
         /// "started touching" events diffs two calls' results — the sort order is what makes that a
         /// linear merge.
-        pub fn findContacts(self: *Self) ![]Contact {
+        pub fn findContacts(self: *Self) std.mem.Allocator.Error![]Contact {
             return self.gatherContacts(0);
         }
 
@@ -597,7 +603,7 @@ pub fn Simulation(comptime User: type) type {
         /// A speculative contact lets the solver close a gap exactly and no further within the step,
         /// so a push reaches the far end of a chain of touching crates in the same step, and a fast
         /// body does not pass through a thin wall between two steps.
-        pub fn predictContacts(self: *Self, dt: f32) ![]Contact {
+        pub fn predictContacts(self: *Self, dt: f32) std.mem.Allocator.Error![]Contact {
             return self.gatherContacts(dt);
         }
 
@@ -687,7 +693,7 @@ pub fn Simulation(comptime User: type) type {
         /// Advance the simulation by `dt` seconds: `predictContacts`, then `solve`. Returns this step's
         /// contacts — sensors, speculative pairs and one-way passes included; `Contact.isTouching`
         /// tells the overlaps apart — valid until the next call.
-        pub fn step(self: *Self, dt: f32) ![]Contact {
+        pub fn step(self: *Self, dt: f32) std.mem.Allocator.Error![]Contact {
             const contacts = try self.predictContacts(dt);
             try self.solve(contacts, dt);
             return contacts;
@@ -723,7 +729,7 @@ pub fn Simulation(comptime User: type) type {
         /// other body is not landing on is skipped and has `enabled` cleared, so the caller can tell.
         /// Within each group contacts keep the order given, so the same simulation gives bit-identical
         /// results.
-        pub fn solve(self: *Self, contacts: []Contact, dt: f32) !void {
+        pub fn solve(self: *Self, contacts: []Contact, dt: f32) std.mem.Allocator.Error!void {
             self.solver.clearRetainingCapacity();
             try self.solver.ensureTotalCapacity(self.allocator, contacts.len);
             // Two passes over the contacts, so those with a static body land at the end — see above.
@@ -966,7 +972,7 @@ pub fn Simulation(comptime User: type) type {
         ///
         /// Visits every body per sub-step: cheap for a level, not for a simulation of thousands.
         /// `error.StaleBodyHandle` when `handle` names no body.
-        pub fn moveAndSlide(self: *Self, handle: BodyHandle, velocity: Vec2f, dt: f32, options: SlideOptions) !Slide {
+        pub fn moveAndSlide(self: *Self, handle: BodyHandle, velocity: Vec2f, dt: f32, options: SlideOptions) SlideError!Slide {
             const body = self.get(handle) orelse return error.StaleBodyHandle;
             if (body.kind != .kinematic) return error.NotKinematic;
             self.hits.clearRetainingCapacity();
@@ -1084,7 +1090,7 @@ pub fn Simulation(comptime User: type) type {
         /// Append to `hits` every body the ray meets, nearest first — ties in handle order — of those
         /// `filter` admits: what a piercing shot passes through. `allocator` is the one `hits` was
         /// built with.
-        pub fn castRayAll(self: *const Self, allocator: std.mem.Allocator, origin: Vec2f, translation: Vec2f, filter: QueryFilter, hits: *std.ArrayList(RayHit)) !void {
+        pub fn castRayAll(self: *const Self, allocator: std.mem.Allocator, origin: Vec2f, translation: Vec2f, filter: QueryFilter, hits: *std.ArrayList(RayHit)) std.mem.Allocator.Error!void {
             const first = hits.items.len;
             const ray = Sweep.init(.fromPoint(origin), translation);
             var it = self.bodies.constIterator();
@@ -1113,7 +1119,7 @@ pub fn Simulation(comptime User: type) type {
         /// with — its layer and mask both ways, as a contact needs — and never itself: how far it can
         /// move before something stops it, a character's look before it leaps. `error.StaleBodyHandle`
         /// when `handle` names no body.
-        pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec2f, filter: QueryFilter) !?ShapeHit {
+        pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec2f, filter: QueryFilter) error{StaleBodyHandle}!?ShapeHit {
             const body = self.bodies.get(handle) orelse return error.StaleBodyHandle;
             const mover = body.placed();
             const found = self.findFirstHit(.init(mover, translation), filter, .{ .handle = handle, .body = body.* }) orelse return null;
@@ -1122,7 +1128,7 @@ pub fn Simulation(comptime User: type) type {
 
         /// Append to `hits` every body whose bounds overlap `rect`, of those `filter` admits, in handle
         /// order. Bounds, not shapes: a coarse query, for a trigger area or "what is near".
-        pub fn queryAabb(self: *const Self, allocator: std.mem.Allocator, rect: math.AABB2f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) !void {
+        pub fn queryAabb(self: *const Self, allocator: std.mem.Allocator, rect: math.AABB2f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) std.mem.Allocator.Error!void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const body = entry.value;
@@ -1137,7 +1143,7 @@ pub fn Simulation(comptime User: type) type {
         /// What an editor's click-to-select or a game's mouse picking wants; ordering by depth is the
         /// caller's, since the simulation has no notion of draw order.
         /// `allocator` is the one `hits` was built with, which need not be the simulation's.
-        pub fn queryPoint(self: *const Self, allocator: std.mem.Allocator, point: Vec2f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) !void {
+        pub fn queryPoint(self: *const Self, allocator: std.mem.Allocator, point: Vec2f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) std.mem.Allocator.Error!void {
             var it = self.bodies.constIterator();
             while (it.next()) |entry| {
                 const body = entry.value;

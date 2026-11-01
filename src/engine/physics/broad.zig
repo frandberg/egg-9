@@ -42,7 +42,7 @@ pub const SweepAndPrune = struct {
     }
 
     /// Every pair of `bounds` that overlap, sorted by `(a, b)`.
-    pub fn findPairs(self: *SweepAndPrune, allocator: std.mem.Allocator, bounds: []const math.AABB2f, pairs: *std.ArrayList(Pair)) !void {
+    pub fn findPairs(self: *SweepAndPrune, allocator: std.mem.Allocator, bounds: []const math.AABB2f, pairs: *std.ArrayList(Pair)) std.mem.Allocator.Error!void {
         const n = bounds.len;
         if (self.entries.items.len != n) {
             try self.entries.resize(allocator, n);

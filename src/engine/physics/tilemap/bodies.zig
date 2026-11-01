@@ -33,7 +33,7 @@ pub const CellRect = struct {
 /// inset a gap between rows. One-way cells never merge downward either — stacked planks are separate
 /// ledges, each passable from below, and one tall one-way box would let a body through the lower ledge
 /// and stand it on the upper.
-pub fn mergeSolidCells(allocator: std.mem.Allocator, map: *const Map) ![]CellRect {
+pub fn mergeSolidCells(allocator: std.mem.Allocator, map: *const Map) std.mem.Allocator.Error![]CellRect {
     var covered = try std.DynamicBitSetUnmanaged.initEmpty(allocator, map.cells.len);
     defer covered.deinit(allocator);
     var rects: std.ArrayList(CellRect) = .empty;
@@ -83,7 +83,7 @@ pub const TileBody = struct {
 /// slice.
 ///
 /// `cells` is where the map lies: `math.Grid{ .placement = world, .pitch = map.cell_size }` for an entity placed at `world`.
-pub fn describeBodies(allocator: std.mem.Allocator, map: *const Map, component: TilemapCollider, cells: math.Grid) ![]TileBody {
+pub fn describeBodies(allocator: std.mem.Allocator, map: *const Map, component: TilemapCollider, cells: math.Grid) std.mem.Allocator.Error![]TileBody {
     const rects = try mergeSolidCells(allocator, map);
     defer allocator.free(rects);
     const result = try allocator.alloc(TileBody, rects.len);
@@ -126,7 +126,7 @@ pub fn addBodies(
     component: TilemapCollider,
     cells: math.Grid,
     user: User,
-) ![]BodyHandle {
+) std.mem.Allocator.Error![]BodyHandle {
     const descs = try describeBodies(allocator, map, component, cells);
     defer allocator.free(descs);
     const handles = try allocator.alloc(BodyHandle, descs.len);
@@ -134,7 +134,11 @@ pub fn addBodies(
 
     for (descs, handles, 0..) |body, *handle, added| {
         errdefer for (handles[0..added]) |h| simulation.remove(h);
-        handle.* = try simulation.addFromDesc(body.desc, body.position, cells.placement.rotation, cells.placement.scale, user);
+        handle.* = simulation.addFromDesc(body.desc, body.position, cells.placement.rotation, cells.placement.scale, user) catch |err| switch (err) {
+            // A tile's body is static and given no spin (`describeBodies`).
+            error.TurningStaticBody => unreachable,
+            error.OutOfMemory => return error.OutOfMemory,
+        };
     }
     return handles;
 }
