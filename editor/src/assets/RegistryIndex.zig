@@ -67,16 +67,22 @@ pub fn anchor(registry_path: []const u8) []const u8 {
 
 /// The registry at `registry_path` as an index, or one with no entries — with a warning, since the
 /// editor still edits without names, showing uuids where they would be, and still finds sources
-/// beside the registry.
-pub fn read(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) RegistryIndex {
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, registry_path, allocator, .limited(4 << 20)) catch |err| {
-        log.warn("{s}: {t}; assets are shown by uuid", .{ registry_path, err });
-        return .unnamed(allocator, registry_path);
+/// beside the registry. Out of memory is `error.OutOfMemory`, never an index with no entries.
+pub fn read(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) !RegistryIndex {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, registry_path, allocator, .limited(4 << 20)) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            log.warn("{s}: {t}; assets are shown by uuid", .{ registry_path, err });
+            return .unnamed(allocator, registry_path);
+        },
     };
     defer allocator.free(bytes);
-    return RegistryIndex.parse(allocator, anchor(registry_path), bytes) catch |err| {
-        log.warn("{s}: {t}; assets are shown by uuid", .{ registry_path, err });
-        return .unnamed(allocator, registry_path);
+    return RegistryIndex.parse(allocator, anchor(registry_path), bytes) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            log.warn("{s}: {t}; assets are shown by uuid", .{ registry_path, err });
+            return .unnamed(allocator, registry_path);
+        },
     };
 }
 
@@ -211,7 +217,7 @@ fn byName(comptime Entry: type) fn (void, Entry, Entry) bool {
 test "a registry that cannot be read names nothing, and its sources are still beside it" {
     // What the editor writes next to a registry it could not read — a new scene, a prefab — goes into
     // the project, not the working directory.
-    var registry_index = read(std.testing.allocator, std.testing.io, "/nowhere/game/assets/registry.json");
+    var registry_index = try read(std.testing.allocator, std.testing.io, "/nowhere/game/assets/registry.json");
     defer registry_index.deinit();
     try std.testing.expectEqual(@as(usize, 0), registry_index.scenes.len);
     const path = try registry_index.sourcePath(std.testing.allocator, "scenes/new.json");

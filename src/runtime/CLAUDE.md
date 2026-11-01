@@ -167,6 +167,10 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   tilemap keeps its pointer, its contents replaced. `revision` moves when anything was replaced. An
   asset the new manifest lacks is kept, with a warning; one that fails to read is kept as it was. A
   shader's `entry_point` is the manager's own copy, since the manifest it came from is replaced.
+  - **Out of memory, a reload changes nothing.** Every changed asset is read under the new manifest
+    before any is replaced, and the old manifest is put back if one cannot be: kept under the new
+    one, an asset left unread would never be compared again. `reloadIfChanged` then forgets the
+    manifest's time, so the next second tries again, and the runtime logs the failure.
   - **Changed is decided by content, not by path**: a default build's artifacts are one cache
     directory named for its contents (`createArtifacts`' `WriteFile`), so one changed artifact moves
     every path, and the old files, still in the cache, are compared with the new byte for byte. A

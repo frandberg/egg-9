@@ -84,7 +84,7 @@ pub fn deinit(self: *AnimatorEdits) void {
 pub fn seed(self: *AnimatorEdits, handle: Handle, source_path: []const u8, bytes: []const u8) !void {
     var diagnostics: storage.Diagnostics = .{};
     const parsed = engine.scene.parseAnimator(self.allocator, bytes, &diagnostics) catch |err| {
-        log.warn("{s}: {t} {f}", .{ source_path, err, diagnostics });
+        if (err != error.OutOfMemory) log.warn("{s}: {t} {f}", .{ source_path, err, diagnostics });
         return err;
     };
     const path = try self.allocator.dupe(u8, source_path);

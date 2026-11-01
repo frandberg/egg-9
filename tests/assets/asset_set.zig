@@ -190,7 +190,7 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
     {
         var placed = try engine.scene.Hierarchy.build(testing.allocator, &level, .fail);
         defer placed.deinit();
-        try testing.expect(engine.scene.measureDrawnBounds(&level, &placed, &set).isEmpty());
+        try testing.expect((try engine.scene.measureDrawnBounds(&level, &placed, &set)).isEmpty());
     }
     // The two-cell ground, its first cell's centre at (3, 1): cells 1 wide, from x = 2.5 to 4.5.
     try level.put(try .parse("00000000-0000-4000-8000-000000000021"), .{
@@ -227,7 +227,7 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
 
     var placed = try engine.scene.Hierarchy.build(testing.allocator, &level, .fail);
     defer placed.deinit();
-    const bounds = engine.scene.measureDrawnBounds(&level, &placed, &set);
+    const bounds = try engine.scene.measureDrawnBounds(&level, &placed, &set);
     try testing.expectEqual(@as(f32, -11), bounds.min.x);
     try testing.expectApproxEqAbs(@as(f32, -4), bounds.min.y, 1e-6);
     try testing.expectEqual(engine.math.Vec2f{ .x = 7, .y = 1.5 }, bounds.max);

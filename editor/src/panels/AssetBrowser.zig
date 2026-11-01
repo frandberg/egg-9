@@ -85,13 +85,20 @@ pub fn rescan(self: *AssetBrowser) void {
 
 /// The panel, and what it asks of the application this frame, if anything: a scene double-clicked to
 /// open, a prefab to edit, or a file to register.
-pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, commands: *Commands, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) ?Request {
+pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, commands: *Commands, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) !?Request {
     defer ig.end();
     if (!ig.begin(panels.title(.assets), open, .{})) return null;
     if (self.scan_due) {
         self.scan_due = false;
         if (self.found) |*found| found.deinit();
-        self.found = unregistered.find(allocator, io, registry_path) catch null;
+        self.found = null;
+        self.found = unregistered.find(allocator, io, registry_path) catch |err| switch (err) {
+            error.OutOfMemory => {
+                self.scan_due = true;
+                return err;
+            },
+            else => null,
+        };
     }
     var request: ?Request = null;
 
@@ -325,7 +332,8 @@ fn loadTexture(self: *AssetBrowser, owned: *engine.AssetSet, handle: engine.asse
         if (refused.texture.eql(handle) and refused.revision == revision) return refused.failure;
     }
     return owned.loadTexture(handle) catch |failure| {
-        self.refused_texture = .{ .texture = handle, .failure = failure, .revision = revision };
+        // Out of memory is no answer about the texture: it is tried again.
+        if (failure != error.OutOfMemory) self.refused_texture = .{ .texture = handle, .failure = failure, .revision = revision };
         return failure;
     };
 }
@@ -363,4 +371,32 @@ test "a texture that cannot be loaded is asked for again only once the assets re
     undecodable.reloads += 1;
     try std.testing.expectError(error.Unsupported, browser.loadTexture(&owned, .fromInt(0x00000000_0000_4000_8000_0000000000b2)));
     try std.testing.expectEqual(@as(u32, 3), undecodable.loads);
+}
+
+test "a texture refused for want of memory is asked for again at once" {
+    // Out of memory says nothing about the texture: kept as its answer, it would stay refused until
+    // the assets next reloaded.
+    const Starved = struct {
+        loads: u32 = 0,
+        fn loadTexture(ctx: *anyopaque, _: engine.asset.TextureHandle) anyerror!void {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            self.loads += 1;
+            return error.OutOfMemory;
+        }
+        fn revision(_: *anyopaque) u64 {
+            return 1;
+        }
+    };
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
+        pub const loadTexture = Starved.loadTexture;
+        pub const revision = Starved.revision;
+    });
+    var starved: Starved = .{};
+    var owned = engine.AssetSet.init(std.testing.allocator, .{ .ctx = &starved, .vtab = &vtab });
+    defer owned.deinit();
+    var browser: AssetBrowser = .{};
+    const photo: engine.asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
+
+    for (0..2) |_| try std.testing.expectError(error.OutOfMemory, browser.loadTexture(&owned, photo));
+    try std.testing.expectEqual(@as(u32, 2), starved.loads);
 }

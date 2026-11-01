@@ -245,6 +245,51 @@ test "a reload reads again what a build changed, in place and its count kept, an
     manager.unload(.{ .prefab = coin });
 }
 
+test "out of memory, a reload changes nothing, and the next one finds every change" {
+    // Each allocation of the reload made to fail in turn. One that fails must leave the manifest and
+    // each asset as they were: an asset left unread under the new manifest would never be compared
+    // again, and the old resource kept by swallowing the failure would hide exactly that.
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const rebuilt_scene =
+        \\{"format":"egg9.scene","version":2,"entities":[]}
+    ;
+    const rebuilt_tilemap =
+        \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":3,"height":1,
+        \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0,1]}
+    ;
+
+    var fail_index: usize = 0;
+    while (true) : (fail_index += 1) {
+        const root = try makeArtifactRoot(arena, &tmp);
+        var failing = testing.FailingAllocator.init(testing.allocator, .{});
+        var manager = try Manager(.{}).init(failing.allocator(), testing.io, {}, root);
+        defer manager.deinit();
+        try manager.loadScene(demo);
+        try manager.loadTilemap(ground);
+        try fixtures.rebuildArtifactRoot(arena, &tmp, rebuilt_scene, rebuilt_tilemap);
+
+        failing.fail_index = failing.alloc_index + fail_index;
+        if (manager.reloadChanged()) |reloaded| {
+            try testing.expect(!failing.has_induced_failure);
+            try testing.expectEqual(2, reloaded);
+            break;
+        } else |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+            try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
+            try testing.expectEqual(2, manager.tilemap(ground).?.width);
+            try testing.expectEqual(0, manager.revision);
+        }
+        // With memory again, the next reload finds both changes: the old manifest was put back.
+        failing.fail_index = std.math.maxInt(usize);
+        try testing.expectEqual(2, try manager.reloadChanged());
+        try testing.expectEqualStrings(rebuilt_scene, manager.sceneBytes(demo).?);
+    }
+}
+
 test "a manifest that cannot be read leaves everything loaded as it was" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

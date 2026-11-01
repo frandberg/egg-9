@@ -42,8 +42,14 @@ pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8)
     if (std.Io.Dir.cwd().readFileAlloc(io, registry_path, arena, .limited(asset.max_source_bytes))) |bytes| {
         if (asset.Registry.parse(arena, bytes)) |registry| {
             for (registry.entries.items) |entry| try nameWhatItReaches(arena, io, directory, entry, &named);
-        } else |err| log.warn("{s}: {t}; every file is shown as unregistered", .{ registry_path, err });
-    } else |err| log.warn("{s}: {t}; every file is shown as unregistered", .{ registry_path, err });
+        } else |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => log.warn("{s}: {t}; every file is shown as unregistered", .{ registry_path, err }),
+        }
+    } else |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => log.warn("{s}: {t}; every file is shown as unregistered", .{ registry_path, err }),
+    }
 
     var root = try std.Io.Dir.cwd().openDir(io, directory, .{ .iterate = true });
     defer root.close(io);
@@ -79,8 +85,14 @@ fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8
             const beside = std.fs.path.dirnamePosix(entry.source_path) orelse "";
             if (metadata.normal_map) |normal_map| try named.put(arena, try joinSource(arena, beside, normal_map), {});
             const layout_path = try std.fs.path.join(arena, &.{ directory, entry.source_path });
-            const bytes = std.Io.Dir.cwd().readFileAlloc(io, layout_path, arena, .limited(asset.max_source_bytes)) catch return;
-            const layout = asset.AtlasLayout.parse(arena, bytes) catch return;
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, layout_path, arena, .limited(asset.max_source_bytes)) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => return,
+            };
+            const layout = asset.AtlasLayout.parse(arena, bytes) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => return,
+            };
             try named.put(arena, try joinSource(arena, beside, layout.meta.image), {});
         },
         else => {},

@@ -84,7 +84,8 @@ At the root:
     first and offset; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
-    from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept —
+    from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept,
+    nothing changed by a reload that runs out of memory —
     mip levels made on the CPU, and a progressive JPEG with subsampled colour and a part block decoded to
     its pixels;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
@@ -99,7 +100,7 @@ At the root:
     redone — the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
     written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
-    the panels' titles and the settings kept between runs, the Hierarchy's natural order and its rows drawn when the top level is scrolled out of view, scenes and
+    the panels' titles and the settings kept between runs — never read as none for want of memory — the Hierarchy's natural order and its rows drawn when the top level is scrolled out of view, scenes and
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the animators edited — read, undone, saved to their files and reverted, one left
     alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the
@@ -631,6 +632,21 @@ made, and add a line here with it.
   Roadmap.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
+- **Out of memory is never an absence.** A catch that goes on without something — a file, an asset,
+  a value — passes `error.OutOfMemory` on wherever its function can return an error, and logs only
+  the rest: the failure is the process's, not the file's, and the top of the program decides — the
+  runtime logs a failed update or render and runs on, the editor fails the action whole and keeps
+  its edits. Never renamed into the file's own error (`catch error.AssetManifestInvalid`); an
+  allocating writer's `error.WriteFailed` is out of memory too. Where the signature cannot carry it —
+  an `Assets` entry answering `?T`, a widget drawing — the code goes without for that frame but
+  records nothing: no failure cached, no source marked unreadable, no default that a later save
+  writes over the file. Not a panic: a library leaves the decision to its app, and an editor would
+  lose its unsaved edits with it.
+  - **Tested by failing each allocation in turn** (`std.testing.FailingAllocator`): the call fails
+    with `error.OutOfMemory` or succeeds with no failure induced. It fails every allocation after its
+    index as well, so a failure swallowed and followed by another allocation still comes back as out
+    of memory: the test calls the function that catches, not one far above it (`Document.zig`'s
+    collections, `manager_test.zig`'s reload, `Settings.zig`).
 - **A test that passes is not a test that works. Check it fails when inverted** — break the behaviour
   it names and watch it fail, before trusting it. The shapes to watch for:
   - **An assertion that restates the implementation in different arithmetic**, which passes forever.

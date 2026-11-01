@@ -21,7 +21,7 @@ const log = std.log.scoped(.editor);
 
 /// The file the layout is kept in, named for the panels' `layout_version`, so a layout an editor with
 /// other windows saved is never read back.
-pub fn findLayoutFile(ctx: application.Context(Application.declaration)) ?[:0]u8 {
+pub fn findLayoutFile(ctx: application.Context(Application.declaration)) !?[:0]u8 {
     var name: [64]u8 = undefined;
     return settings_file.findPath(ctx, std.fmt.bufPrint(&name, "editor-layout-{x:0>8}.ini", .{panels.layout_version}) catch unreachable);
 }

@@ -223,7 +223,11 @@ pub fn Runtime(comptime desc: application.Desc) type {
             self.reload_watch += 1;
             if (self.reload_watch < steps_per_second) return;
             self.reload_watch = 0;
-            if (self.asset_manager.reloadIfChanged()) log.info("assets reloaded (revision {d})", .{self.asset_manager.revision});
+            const reloaded = self.asset_manager.reloadIfChanged() catch |err| {
+                log.err("assets not reloaded: {t}; tried again in a second", .{err});
+                return;
+            };
+            if (reloaded) log.info("assets reloaded (revision {d})", .{self.asset_manager.revision});
         }
 
         /// Every event reaches the app (`Hosted.feed`), its input cleared after the last step's update

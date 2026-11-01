@@ -146,7 +146,10 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
     self.renderer.setClearColor(self.look, settings.clear_color);
     for (settings.backdrops.constSlice()) |backdrop| {
         // A texture not built yet, or that cannot be read, draws nothing, the Scene panel saying why.
-        const layer = self.drawing.resolveBackdrop(owned, backdrop) catch continue;
+        const layer = self.drawing.resolveBackdrop(owned, backdrop) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => continue,
+        };
         try self.renderer.drawBackground(layer);
     }
     // Every instance made whole from its prefab, as the game will load it (`Document.resolved`): what is
@@ -154,14 +157,14 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
     try self.drawing.draw(self.drawnOf(document), owned, &self.renderer);
     // Once, as soon as there is a size to fit to, and after the draw has loaded what the bounds need.
     if (!self.framed and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
-        self.frameScene(document, owned);
+        try self.frameScene(document, owned);
         self.framed = true;
     }
     try self.drawOverlays(draw_list, document, owned);
     // After the outlines so the handles are on top, and before picking, which asks whether a click
     // was the gizmo's. While the brush is on, the left button is the brush's instead.
     const painting = try self.paintInput(draw_list, document);
-    if (!painting) self.gizmoInput(draw_list, document);
+    if (!painting) try self.gizmoInput(draw_list, document);
     self.viewportInput(document, owned, dt, painting);
 }
 
@@ -190,7 +193,7 @@ fn isSnapping(self: *const SceneView) bool {
 
 /// The handles on the primary selection. A drag moves, turns or stretches it, and the rest of the
 /// selection with it about its position (`gizmo.carry`).
-fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) void {
+fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !void {
     const rect = self.viewport.rect;
     imgui.gizmo.setDrawList(draw_list);
     imgui.gizmo.setRect(.{ .x = rect.min.x, .y = rect.min.y }, .{ .x = rect.size.x, .y = rect.size.y });
@@ -228,7 +231,15 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) vo
     const dragged = imgui.gizmo.apply(operation.handles(), world_before, handed, matrix);
     const world_after = if (snap_on and operation == .translate) gizmo.snap(world_before, dragged, self.grid_step) else dragged;
     // Each selected entity moves once: one whose ancestor is selected too moves with that ancestor,
-    // so it is left alone here — the primary included, whose drag then carries the ancestor.
+    // so it is left alone here — the primary included, whose drag then carries the ancestor. Every
+    // transform the drag writes is made the entity's own first, so running out of memory moves none.
+    for (document.selection.uuids()) |uuid| {
+        if (document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
+        _ = document.ensureOwnTransform(uuid) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {},
+        };
+    }
     for (document.selection.uuids()) |uuid| {
         if (document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
         const own = (document.ensureOwnTransform(uuid) catch continue) orelse continue;
@@ -327,8 +338,8 @@ pub fn frameSelection(self: *SceneView, document: *Document, owned: *engine.Asse
 
 /// Centre the view on everything the scene draws (`engine.scene.measureDrawnBounds`, over the scene as
 /// drawn), zoomed to fit it — how the editor opens. An empty scene stays at `default_scale`.
-fn frameScene(self: *SceneView, document: *Document, owned: *engine.AssetSet) void {
-    const bounds = engine.scene.measureDrawnBounds(&document.resolved, &document.hierarchy, owned);
+fn frameScene(self: *SceneView, document: *Document, owned: *engine.AssetSet) !void {
+    const bounds = try engine.scene.measureDrawnBounds(&document.resolved, &document.hierarchy, owned);
     framing.frame(&self.camera, self.viewport.size, bounds, .fit, self.camera_control.zoom_range);
 }
 

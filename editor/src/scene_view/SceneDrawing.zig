@@ -279,7 +279,10 @@ pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Render
             const tiles = try self.resolveTiles(of, assets, item.uuid);
             for (tiles.quads) |quad| try renderer.draw(quad);
         },
-        .sprite => try renderer.draw(self.resolveSprite(of, assets, item.uuid) catch continue),
+        .sprite => try renderer.draw(self.resolveSprite(of, assets, item.uuid) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => continue,
+        }),
         .text => {
             const writing = try self.resolveWriting(of, assets, item.uuid);
             for (writing.quads) |quad| try renderer.draw(quad);
@@ -296,7 +299,10 @@ fn drawOnScreen(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Re
     const pixels = findPixels(of, item.uuid) orelse return;
     const entity = of.scene.entity(item.uuid) orelse return;
     switch (item.kind) {
-        .sprite => try renderer.drawScreen(self.resolveSpriteAt(of, assets, item.uuid, pixels) catch return),
+        .sprite => try renderer.drawScreen(self.resolveSpriteAt(of, assets, item.uuid, pixels) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => return,
+        }),
         .text => {
             // Resolved where it shows, for its font, bounds and failure; written where the game writes it.
             const writing = try self.resolveWriting(of, assets, item.uuid);
@@ -393,12 +399,20 @@ fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Enti
 fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.AnimatorHandle) !?*const Animator {
     if (self.animator_edits.get(handle)) |edited| return &edited.animator;
     const entry = try self.animators.getOrPut(self.allocator, handle);
-    if (!entry.found_existing) entry.value_ptr.* = engine.scene.loadAnimator(self.allocator, assets.assets, handle) catch null;
+    if (!entry.found_existing) entry.value_ptr.* = engine.scene.loadAnimator(self.allocator, assets.assets, handle) catch |err| switch (err) {
+        error.OutOfMemory => {
+            _ = self.animators.remove(handle);
+            return err;
+        },
+        else => null,
+    };
     return if (entry.value_ptr.*) |*animator| animator else null;
 }
 
 /// `failure`, kept as `entity`'s sprite's answer until its components or its animator change.
 fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene.Entity, failure: anyerror) anyerror {
+    // Out of memory is no answer about the sprite: kept, it would stay refused until its components changed.
+    if (failure == error.OutOfMemory) return failure;
     const animator_revision = if (entity.animation) |animation| self.animator_edits.revision(animation.animator) else 0;
     self.refused.put(self.allocator, uuid, .{ .sprite = entity.sprite.?, .animation = entity.animation, .animator_revision = animator_revision, .failure = failure }) catch return error.OutOfMemory;
     return failure;
@@ -419,6 +433,11 @@ pub fn resolveTiles(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Ent
     }
     slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
     self.build(slot.value_ptr, assets) catch |err| {
+        // Out of memory is not kept as the entity's failure: the next call builds it again.
+        if (err == error.OutOfMemory) {
+            _ = self.tiles.remove(uuid);
+            return err;
+        }
         slot.value_ptr.failure = err;
     };
     return slot.value_ptr;
@@ -446,6 +465,11 @@ pub fn resolveWriting(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: E
     }
     slot.value_ptr.* = .{ .component = component, .transform = transform };
     self.buildWriting(slot.value_ptr, assets) catch |err| {
+        // Out of memory is not kept as the entity's failure: the next call builds it again.
+        if (err == error.OutOfMemory) {
+            _ = self.writing.remove(uuid);
+            return err;
+        }
         slot.value_ptr.failure = err;
     };
     return slot.value_ptr;
@@ -473,6 +497,11 @@ fn resolveTileBodies(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
     }
     slot.value_ptr.* = .{ .component = component, .transform = transform, .revision = revision };
     self.buildBodies(slot.value_ptr, assets) catch |err| {
+        // Out of memory is not kept as the entity's failure: the next call builds it again.
+        if (err == error.OutOfMemory) {
+            _ = self.tile_bodies.remove(uuid);
+            return err;
+        }
         slot.value_ptr.failure = err;
     };
     return slot.value_ptr;
@@ -493,7 +522,7 @@ fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet)
 pub fn resolveBackdrop(self: *SceneDrawing, assets: *AssetSet, backdrop: engine.renderer2d.background.Backdrop) anyerror!Renderer2D.BackgroundLayer {
     if (self.refused_backdrops.get(backdrop.texture)) |failure| return failure;
     return engine.renderer2d.background.resolve(assets, backdrop.texture, backdrop.placement) catch |failure| {
-        try self.refused_backdrops.put(self.allocator, backdrop.texture, failure);
+        if (failure != error.OutOfMemory) try self.refused_backdrops.put(self.allocator, backdrop.texture, failure);
         return failure;
     };
 }
@@ -604,7 +633,10 @@ pub fn appendColliders(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: 
         try out.append(self.allocator, desc.placeAt(world.xy(), world.rotation, world.scale));
     }
     if (entity.tilemap_collider != null) {
-        const tile_bodies = self.resolveTileBodies(of, assets, uuid) catch return;
+        const tile_bodies = self.resolveTileBodies(of, assets, uuid) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => return,
+        };
         try out.appendSlice(self.allocator, tile_bodies.bodies);
     }
 }

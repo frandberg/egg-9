@@ -49,7 +49,7 @@ pub fn loadAnimator(allocator: std.mem.Allocator, assets: core.Assets, handle: a
     const bytes = assets.animatorBytes(handle) orelse return error.AssetNotLoaded;
     var diagnostics: storage.Diagnostics = .{};
     return parseAnimator(allocator, bytes, &diagnostics) catch |err| {
-        log.err("animator {f}: {t} {f}", .{ handle, err, diagnostics });
+        if (err != error.OutOfMemory) log.err("animator {f}: {t} {f}", .{ handle, err, diagnostics });
         return err;
     };
 }

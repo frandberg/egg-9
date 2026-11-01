@@ -69,7 +69,7 @@ fn load(self: *SourceAssets, handle: engine.asset.Handle) !bool {
     const path = try self.findSource(handle) orelse return false;
     defer self.allocator.free(path);
     const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 << 20)) catch |err| {
-        log.warn("{s}: {t}", .{ path, err });
+        if (err != error.OutOfMemory) log.warn("{s}: {t}", .{ path, err });
         return err;
     };
     errdefer self.allocator.free(bytes);

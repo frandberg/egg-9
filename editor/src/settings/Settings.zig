@@ -30,17 +30,21 @@ const File = struct {
     recent_scenes: []const []const u8 = &.{},
 };
 
-/// Read what `path` holds; a file that is missing or cannot be read leaves every panel open and no
-/// scene remembered.
-pub fn load(allocator: std.mem.Allocator, io: std.Io, path: ?[:0]u8) Settings {
+/// Read what `path` holds, owning `path` from here; a file that is missing or cannot be read leaves
+/// every panel open and no scene remembered.
+pub fn load(allocator: std.mem.Allocator, io: std.Io, path: ?[:0]u8) !Settings {
     var self: Settings = .{ .path = path };
+    errdefer self.deinit(allocator);
     const file_path = path orelse return self;
-    const bytes = file.read(allocator, io, file_path) orelse return self;
+    const bytes = try file.read(allocator, io, file_path) orelse return self;
     defer allocator.free(bytes);
-    self.parse(allocator, bytes) catch |err| {
-        log.warn("{s} is not the editor's settings ({t}); starting afresh", .{ file_path, err });
-        self.recent_scenes.clear(allocator);
-        self.open = .initFill(true);
+    self.parse(allocator, bytes) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            log.warn("{s} is not the editor's settings ({t}); starting afresh", .{ file_path, err });
+            self.recent_scenes.clear(allocator);
+            self.open = .initFill(true);
+        },
     };
     return self;
 }
@@ -120,13 +124,42 @@ test "closed panels and the recent scenes are saved and loaded back, in order" {
     for ([_][]const u8{ "/s/old.json", "/s/new.json" }) |scene| try settings.rememberScene(allocator, scene);
     settings.save(allocator, std.testing.io);
 
-    var loaded = Settings.load(allocator, std.testing.io, try allocator.dupeSentinel(u8, path, 0));
+    var loaded = try Settings.load(allocator, std.testing.io, try allocator.dupeSentinel(u8, path, 0));
     defer loaded.deinit(allocator);
     try std.testing.expect(!loaded.open.get(.log));
     try std.testing.expect(loaded.open.get(.inspector));
     try std.testing.expectEqual(@as(usize, 2), loaded.recent_scenes.paths.items.len);
     try std.testing.expectEqualStrings("/s/new.json", loaded.recent_scenes.paths.items[0]);
     try std.testing.expectEqualStrings("/s/old.json", loaded.recent_scenes.paths.items[1]);
+}
+
+test "settings that cannot be read for want of memory are an error, never a fresh start" {
+    // Each allocation of the read made to fail in turn. Read as a missing or broken file, they would
+    // start afresh, and the next save would write that over what was remembered.
+    const allocator = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fs.path.joinZ(allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "editor-settings.json" });
+    var saved: Settings = .{ .path = path };
+    defer saved.deinit(allocator);
+    saved.open.set(.log, false);
+    try saved.rememberScene(allocator, "/s/level.json");
+    saved.save(allocator, std.testing.io);
+
+    var fail_index: usize = 0;
+    while (true) : (fail_index += 1) {
+        var failing = std.testing.FailingAllocator.init(allocator, .{ .fail_index = fail_index });
+        const owned = failing.allocator().dupeSentinel(u8, path, 0) catch continue;
+        var loaded = load(failing.allocator(), std.testing.io, owned) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        defer loaded.deinit(failing.allocator());
+        try std.testing.expect(!failing.has_induced_failure);
+        try std.testing.expect(!loaded.open.get(.log));
+        try std.testing.expectEqual(@as(usize, 1), loaded.recent_scenes.paths.items.len);
+        break;
+    }
 }
 
 test "a panel title the editor does not have, or one that cannot be closed, is ignored" {

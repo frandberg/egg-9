@@ -16,24 +16,29 @@ const log = std.log.scoped(.editor);
 /// `file_name` in the editor's settings directory, made if it is missing. `null`, with a warning, when
 /// there is no such directory: the editor then remembers nothing between runs rather than writing
 /// somewhere arbitrary, like its working directory. Caller owns the path.
-pub fn findPath(ctx: application.Context(Application.declaration), file_name: []const u8) ?[:0]u8 {
-    const dir = ctx.userConfigDir(ctx.allocator, options.name) catch |err| {
-        log.warn("no settings directory ({t}); nothing will be remembered between runs", .{err});
-        return null;
+pub fn findPath(ctx: application.Context(Application.declaration), file_name: []const u8) !?[:0]u8 {
+    const dir = ctx.userConfigDir(ctx.allocator, options.name) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            log.warn("no settings directory ({t}); nothing will be remembered between runs", .{err});
+            return null;
+        },
     };
     defer ctx.allocator.free(dir);
     std.Io.Dir.cwd().createDirPath(ctx.io, dir) catch |err| {
         log.warn("cannot create {s} ({t}); nothing will be remembered between runs", .{ dir, err });
         return null;
     };
-    return std.fs.path.joinZ(ctx.allocator, &.{ dir, file_name }) catch null;
+    return try std.fs.path.joinZ(ctx.allocator, &.{ dir, file_name });
 }
 
 /// The bytes at `path`, owned, or `null` when there are none to read: no file yet, silently, or one
-/// that cannot be read, with a warning.
-pub fn read(allocator: std.mem.Allocator, io: std.Io, path: []const u8) ?[]u8 {
+/// that cannot be read, with a warning. Out of memory is `error.OutOfMemory`: read as no file, the
+/// next write would replace what is remembered.
+pub fn read(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !?[]u8 {
     return std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1 << 16)) catch |err| switch (err) {
         error.FileNotFound => null,
+        error.OutOfMemory => err,
         else => {
             log.warn("cannot read {s} ({t}); starting afresh", .{ path, err });
             return null;

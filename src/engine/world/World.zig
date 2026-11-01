@@ -145,7 +145,7 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
     if (settings.camera) |entity| if (scene.constGet(entity, .camera)) |camera| {
         self.camera = camera.placeAt(placed.world(entity));
     };
-    self.bounds = scenes.measureDrawnBounds(scene, &placed, &self.assets);
+    self.bounds = try scenes.measureDrawnBounds(scene, &placed, &self.assets);
 
     // Every id first, so a parent later in uuid order is an id when its child is made.
     for (scene.uuids()) |uuid| {

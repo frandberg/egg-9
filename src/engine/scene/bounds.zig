@@ -16,25 +16,34 @@ const texts = @import("../renderer2d/text/texts.zig");
 /// shape's square or rectangle. What is on the screen layer (`findSpace`) is not in the world, and is
 /// left out. `empty` (`isEmpty`) for a scene that draws nothing. What it draws is loaded through `assets`; what
 /// cannot be — a sprite its atlas lacks, a map that will not load — draws nothing and is left out, as
-/// the renderer would leave it.
-pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy, assets: *AssetSet) math.AABB2f {
+/// the renderer would leave it. Out of memory, no box: `error.OutOfMemory`, never a smaller box.
+pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy, assets: *AssetSet) !math.AABB2f {
     var bounds = math.AABB2f.empty;
     var drawn = authored.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |entity| {
         if (findSpace(authored, placed, entity.uuid) != .world) continue;
-        const quad = sprites.resolve(assets, entity.sprite.source, entity.sprite.placeAt(placed.world(entity.uuid))) catch continue;
+        const quad = sprites.resolve(assets, entity.sprite.source, entity.sprite.placeAt(placed.world(entity.uuid))) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => continue,
+        };
         bounds = bounds.merge(quad.transform.bounds());
     }
     var maps = authored.constQuery(&.{ .transform, .tilemap });
     while (maps.next()) |entity| {
-        const map = assets.loadTilemap(entity.tilemap.map) catch continue;
+        const map = assets.loadTilemap(entity.tilemap.map) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => continue,
+        };
         const cells: math.Grid = .{ .placement = placed.world(entity.uuid), .pitch = map.cell_size };
         bounds = bounds.merge(cells.bounds(map.width, map.height).bounds());
     }
     var written = authored.constQuery(&.{ .transform, .text });
     while (written.next()) |entity| {
         if (findSpace(authored, placed, entity.uuid) != .world) continue;
-        const font = assets.loadFont(entity.text.font) catch continue;
+        const font = assets.loadFont(entity.text.font) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => continue,
+        };
         const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placeAt(placed.world(entity.uuid))) catch continue;
         if (covered) |rectangle| bounds = bounds.merge(rectangle.bounds());
     }

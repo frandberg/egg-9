@@ -741,9 +741,12 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
     };
     const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
     defer self.allocator.free(path);
-    var file = readScene(self.allocator, self.io, path) catch |err| {
-        self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
-        return;
+    var file = readScene(self.allocator, self.io, path) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
+            return;
+        },
     };
     defer file.deinit();
     const root = engine.scene.checkPrefab(self.allocator, &file) catch |err| {
@@ -847,9 +850,12 @@ fn refuseTagConflicts(self: *Document) !bool {
 }
 
 pub fn revert(self: *Document) !void {
-    var reloaded = readScene(self.allocator, self.io, self.scene_path) catch |err| {
-        self.status.set("revert failed: {t}", .{err});
-        return;
+    var reloaded = readScene(self.allocator, self.io, self.scene_path) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            self.status.set("revert failed: {t}", .{err});
+            return;
+        },
     };
     const collections = if (self.kind == .scene) readCollections(self.allocator, self.io, self.registry_index, self.scene_path, &reloaded) catch |err| {
         reloaded.deinit();
@@ -869,9 +875,9 @@ pub fn revert(self: *Document) !void {
     self.authoring = authoring;
     // The painted maps back to their sources, too: a revert is of everything unsaved.
     try self.endStroke();
-    for (self.tile_edits.maps.keys()) |handle| self.seedTiles(handle);
+    for (self.tile_edits.maps.keys()) |handle| try self.seedTiles(handle);
     // And the animators.
-    for (self.animator_edits.animators.keys()) |handle| self.seedAnimator(handle);
+    for (self.animator_edits.animators.keys()) |handle| try self.seedAnimator(handle);
     // A scene reloaded from disk starts a history of its own: undoing into the discarded edits would
     // apply them to a scene they were not made against.
     self.history.reset();
@@ -885,9 +891,12 @@ pub fn revert(self: *Document) !void {
 pub fn open(self: *Document, path: []const u8) !void {
     try self.endStroke();
     const opened, const owned, const collections, const authoring = read: {
-        var scene = readScene(self.allocator, self.io, path) catch |err| {
-            self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err });
-            return;
+        var scene = readScene(self.allocator, self.io, path) catch |err| switch (err) {
+            error.OutOfMemory => return err,
+            else => {
+                self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err });
+                return;
+            },
         };
         errdefer scene.deinit();
         var collections = try readCollections(self.allocator, self.io, self.registry_index, path, &scene);
@@ -913,27 +922,30 @@ pub fn open(self: *Document, path: []const u8) !void {
 
 /// Read each tilemap's source the first time the scene names it: what is shown, painted, played and
 /// saved is then the committed file, whatever the last build made of it (`TileEdits.assets`).
-pub fn seedTilemaps(self: *Document) void {
-    self.seedMapsOf(.tilemap);
-    self.seedMapsOf(.tilemap_collider);
+pub fn seedTilemaps(self: *Document) !void {
+    try self.seedMapsOf(.tilemap);
+    try self.seedMapsOf(.tilemap_collider);
 }
 
 /// The maps named by every `component` in the scene as drawn — a drawn tilemap's, or a colliding one's,
 /// an instance's from its prefab included.
-fn seedMapsOf(self: *Document, comptime component: Scene.Component) void {
+fn seedMapsOf(self: *Document, comptime component: Scene.Component) !void {
     var maps = self.resolved.constQuery(&.{component});
     while (maps.next()) |item| {
         const map = @field(item, @tagName(component)).map;
-        if (!self.tile_edits.isKnown(map)) self.seedTiles(map);
+        if (!self.tile_edits.isKnown(map)) try self.seedTiles(map);
     }
 }
 
 /// Read `handle`'s source into `tile_edits`. A map whose source cannot be read is drawn from its
-/// artifact and cannot be painted, with a warning saying why.
-fn seedTiles(self: *Document, handle: TilemapHandle) void {
-    self.readTiles(handle) catch |err| {
-        log.warn("tilemap {f}: cannot read its source ({t}); it is drawn as built and cannot be painted", .{ handle, err });
-        self.tile_edits.markUnreadable(handle) catch {};
+/// artifact and cannot be painted, with a warning saying why; out of memory, it is read next time.
+fn seedTiles(self: *Document, handle: TilemapHandle) !void {
+    self.readTiles(handle) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            log.warn("tilemap {f}: cannot read its source ({t}); it is drawn as built and cannot be painted", .{ handle, err });
+            try self.tile_edits.markUnreadable(handle);
+        },
     };
 }
 
@@ -949,20 +961,23 @@ fn readTiles(self: *Document, handle: TilemapHandle) !void {
 /// Read each animator's source the first time a scene's sprite is drawn by it: what is shown, edited,
 /// played and saved is then the committed file (`AnimatorEdits.assets`). Before a frame's history
 /// session begins, so an edit to one is never the session that read it. A prefab's document edits none.
-pub fn seedAnimators(self: *Document) void {
+pub fn seedAnimators(self: *Document) !void {
     if (self.kind != .scene) return;
     var animated = self.resolved.constQuery(&.{.animation});
     while (animated.next()) |item| {
-        if (!self.animator_edits.isKnown(item.animation.animator)) self.seedAnimator(item.animation.animator);
+        if (!self.animator_edits.isKnown(item.animation.animator)) try self.seedAnimator(item.animation.animator);
     }
 }
 
 /// Read `handle`'s source into `animator_edits`. One whose source cannot be read is drawn from what the
-/// assets serve and cannot be edited, with a warning saying why.
-fn seedAnimator(self: *Document, handle: engine.asset.AnimatorHandle) void {
-    self.readAnimator(handle) catch |err| {
-        log.warn("animator {f}: cannot read its source ({t}); it is drawn as built and cannot be edited", .{ handle, err });
-        self.animator_edits.markUnreadable(handle) catch {};
+/// assets serve and cannot be edited, with a warning saying why; out of memory, it is read next time.
+fn seedAnimator(self: *Document, handle: engine.asset.AnimatorHandle) !void {
+    self.readAnimator(handle) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            log.warn("animator {f}: cannot read its source ({t}); it is drawn as built and cannot be edited", .{ handle, err });
+            try self.animator_edits.markUnreadable(handle);
+        },
     };
 }
 
@@ -1007,16 +1022,22 @@ fn readCollections(allocator: std.mem.Allocator, io: std.Io, registry_index: *co
     const relative = entry.collections orelse return .init(allocator);
     const path = try registry_index.sourcePath(allocator, relative);
     defer allocator.free(path);
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| {
-        log.warn("{s}: cannot read the scene's collections ({t}); it has none until they are saved", .{ path, err });
-        return .init(allocator);
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            log.warn("{s}: cannot read the scene's collections ({t}); it has none until they are saved", .{ path, err });
+            return .init(allocator);
+        },
     };
     defer allocator.free(bytes);
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
-    const file = asset_module.Collections.parse(arena.allocator(), bytes) catch |err| {
-        log.warn("{s}: {t}; the scene has no collections until they are saved", .{ path, err });
-        return .init(allocator);
+    const file = asset_module.Collections.parse(arena.allocator(), bytes) catch |err| switch (err) {
+        error.OutOfMemory => return err,
+        else => {
+            log.warn("{s}: {t}; the scene has no collections until they are saved", .{ path, err });
+            return .init(allocator);
+        },
     };
     var collections = try Collections.fromFile(allocator, file);
     const dropped = collections.dropMissing(scene);
@@ -1067,6 +1088,7 @@ fn readAuthoring(allocator: std.mem.Allocator, io: std.Io, scene_path: []const u
     defer allocator.free(path);
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| switch (err) {
         error.FileNotFound => return .init(allocator),
+        error.OutOfMemory => return err,
         else => {
             log.warn("{s}: cannot read it ({t}); nothing is fitted until it is saved", .{ path, err });
             return .init(allocator);
@@ -1114,7 +1136,7 @@ fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Scene 
     defer allocator.free(bytes);
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     return Scene.parse(allocator, bytes, &diagnostics) catch |err| {
-        log.warn("{s}: {t} {f}", .{ path, err, diagnostics });
+        if (err != error.OutOfMemory) log.warn("{s}: {t} {f}", .{ path, err, diagnostics });
         return err;
     };
 }
@@ -1689,7 +1711,7 @@ const CollectionsFixture = struct {
         });
         self.registry_path = try std.fs.path.join(allocator, &.{ self.directory, "registry.json" });
         errdefer allocator.free(self.registry_path);
-        self.registry_index = RegistryIndex.read(allocator, io, self.registry_path);
+        self.registry_index = try RegistryIndex.read(allocator, io, self.registry_path);
         errdefer self.registry_index.deinit();
         self.status = .{};
         const level = try std.fs.path.join(allocator, &.{ self.directory, "scenes", "level.json" });
@@ -1715,6 +1737,28 @@ test "a scene opens with its collections, what they list that the scene lacks dr
     try fixture.init(true);
     defer fixture.deinit();
     try std.testing.expectEqualSlices(EntityUuid, &.{ CollectionsFixture.coin_1, CollectionsFixture.coin_2 }, fixture.coins());
+}
+
+test "collections that cannot be read for want of memory are an error, never a scene with none" {
+    // Each allocation of the read made to fail in turn. Read as none instead, the scene would open with
+    // none, and its next save would write none over the file the registry names.
+    var fixture: CollectionsFixture = undefined;
+    try fixture.init(true);
+    defer fixture.deinit();
+    const level = try std.fs.path.join(std.testing.allocator, &.{ fixture.directory, "scenes", "level.json" });
+    defer std.testing.allocator.free(level);
+    var fail_index: usize = 0;
+    while (true) : (fail_index += 1) {
+        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = fail_index });
+        var collections = readCollections(failing.allocator(), std.testing.io, &fixture.registry_index, level, &fixture.document.scene) catch |err| {
+            try std.testing.expectEqual(error.OutOfMemory, err);
+            continue;
+        };
+        defer collections.deinit();
+        try std.testing.expect(!failing.has_induced_failure);
+        try std.testing.expectEqual(@as(usize, 1), collections.list.items.len);
+        break;
+    }
 }
 
 test "a deleted entity leaves its collections, and undo puts it back where it was" {
@@ -1796,7 +1840,7 @@ test "an animator a scene's sprite is drawn by is read, edited, undone, saved to
     });
     const registry_path = try std.fs.path.join(allocator, &.{ directory, "registry.json" });
     defer allocator.free(registry_path);
-    var registry_index = RegistryIndex.read(allocator, io, registry_path);
+    var registry_index = try RegistryIndex.read(allocator, io, registry_path);
     defer registry_index.deinit();
     var status: Status = .{};
     const level = try std.fs.path.join(allocator, &.{ directory, "scenes", "level.json" });
@@ -1805,7 +1849,7 @@ test "an animator a scene's sprite is drawn by is read, edited, undone, saved to
     try document.init(allocator, io, undefined, undefined, &registry_index, registry_path, &status, level, .scene);
     defer document.deinit();
 
-    document.seedAnimators();
+    try document.seedAnimators();
     const edited = document.animator_edits.get(handle).?;
     const speed = &edited.animator.states.slice()[0].speed;
     // An edit is a change the history sees, with nothing reporting it.
@@ -1859,7 +1903,7 @@ test "a scene saved with its animator unchanged leaves the animator's file as it
     });
     const registry_path = try std.fs.path.join(allocator, &.{ directory, "registry.json" });
     defer allocator.free(registry_path);
-    var registry_index = RegistryIndex.read(allocator, io, registry_path);
+    var registry_index = try RegistryIndex.read(allocator, io, registry_path);
     defer registry_index.deinit();
     var status: Status = .{};
     const level = try std.fs.path.join(allocator, &.{ directory, "scenes", "level.json" });
@@ -1868,7 +1912,7 @@ test "a scene saved with its animator unchanged leaves the animator's file as it
     try document.init(allocator, io, undefined, undefined, &registry_index, registry_path, &status, level, .scene);
     defer document.deinit();
 
-    document.seedAnimators();
+    try document.seedAnimators();
     try std.testing.expect(document.animator_edits.get(.fromInt(0x4b2e9d10_6c3a_4f7e_9b85_1a2d3c4e5f60)) != null);
     try document.save();
     const written = try tmp.dir.readFileAlloc(io, "animators/spin.json", allocator, .limited(1 << 16));

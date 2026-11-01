@@ -43,7 +43,7 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
 
     var diagnostics: storage.Diagnostics = .{};
     var authored = Scene.parse(allocator, bytes, &diagnostics) catch |err| {
-        log.err("scene {f}: {t} {f}", .{ handle, err, diagnostics });
+        if (err != error.OutOfMemory) log.err("scene {f}: {t} {f}", .{ handle, err, diagnostics });
         return err;
     };
     defer authored.deinit();
@@ -60,7 +60,7 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
         return err;
     };
     var placed = Hierarchy.build(allocator, &authored, .fail) catch |err| {
-        log.err("scene {f}: {t}: a parent names no entity of the scene, or parents form a cycle", .{ handle, err });
+        if (err != error.OutOfMemory) log.err("scene {f}: {t}: a parent names no entity of the scene, or parents form a cycle", .{ handle, err });
         return err;
     };
     placed.deinit();

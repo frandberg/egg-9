@@ -146,7 +146,7 @@ pub fn Manager(comptime config: Config) type {
             var manifest_arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer manifest_arena.deinit();
             const manifest = readManifest(io, manifest_arena.allocator(), manifest_path) catch |err| {
-                log.err("asset manifest '{s}': {t}", .{ manifest_path, err });
+                if (err != error.OutOfMemory) log.err("asset manifest '{s}': {t}", .{ manifest_path, err });
                 return err;
             };
 
@@ -166,9 +166,14 @@ pub fn Manager(comptime config: Config) type {
         /// The manifest at `path`, or why not — logged by the caller, at its own level: fatal at
         /// startup, a warning for a reload, which may have caught an install half written.
         fn readManifest(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !asset.Manifest {
-            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset.max_source_bytes)) catch
-                return error.AssetManifestUnreadable;
-            return asset.Manifest.parse(allocator, bytes) catch error.AssetManifestInvalid;
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset.max_source_bytes)) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => return error.AssetManifestUnreadable,
+            };
+            return asset.Manifest.parse(allocator, bytes) catch |err| switch (err) {
+                error.OutOfMemory => err,
+                else => error.AssetManifestInvalid,
+            };
         }
 
         fn readModifiedTime(io: std.Io, path: []const u8) ?std.Io.Timestamp {
@@ -357,15 +362,21 @@ pub fn Manager(comptime config: Config) type {
             const layout_path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(layout_path);
 
-            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
-                log.err("atlas layout '{s}': {t}", .{ layout_path, err });
-                return error.AtlasLayoutUnreadable;
+            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {
+                    log.err("atlas layout '{s}': {t}", .{ layout_path, err });
+                    return error.AtlasLayoutUnreadable;
+                },
             };
 
             const layout = try arena.allocator().create(asset.AtlasLayout);
-            layout.* = asset.AtlasLayout.parse(arena.allocator(), bytes) catch |err| {
-                log.err("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
-                return error.AtlasLayoutInvalid;
+            layout.* = asset.AtlasLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {
+                    log.err("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
+                    return error.AtlasLayoutInvalid;
+                },
             };
 
             // `meta.image` is relative to the directory holding the layout, which is the rule this family
@@ -435,15 +446,21 @@ pub fn Manager(comptime config: Config) type {
 
             const layout_path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(layout_path);
-            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
-                log.err("font layout '{s}': {t}", .{ layout_path, err });
-                return error.FontLayoutUnreadable;
+            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {
+                    log.err("font layout '{s}': {t}", .{ layout_path, err });
+                    return error.FontLayoutUnreadable;
+                },
             };
             const layout = try arena.allocator().create(asset.FontLayout);
             // The baker wrote it through the same format; this catches an artifact edited behind its back.
-            layout.* = asset.FontLayout.parse(arena.allocator(), bytes) catch |err| {
-                log.err("font layout '{s}' is malformed: {t}", .{ layout_path, err });
-                return error.FontLayoutInvalid;
+            layout.* = asset.FontLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {
+                    log.err("font layout '{s}' is malformed: {t}", .{ layout_path, err });
+                    return error.FontLayoutInvalid;
+                },
             };
 
             // Beside the layout, as the build put it (`pagePath`).
@@ -605,7 +622,7 @@ pub fn Manager(comptime config: Config) type {
             const path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(path);
             return std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, max_scene_bytes) catch |err| {
-                log.err("{t} '{s}': {t}", .{ std.meta.activeTag(asset_handle), path, err });
+                if (err != error.OutOfMemory) log.err("{t} '{s}': {t}", .{ std.meta.activeTag(asset_handle), path, err });
                 return err;
             };
         }
@@ -623,13 +640,16 @@ pub fn Manager(comptime config: Config) type {
             var arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer arena.deinit();
             const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
-                log.err("tilemap '{s}': {t}", .{ path, err });
+                if (err != error.OutOfMemory) log.err("tilemap '{s}': {t}", .{ path, err });
                 return err;
             };
             // The build validated it already; this catches an artifact edited behind the build's back.
-            const parsed = asset.Tilemap.parse(arena.allocator(), bytes) catch |err| {
-                log.err("tilemap '{s}' is malformed: {t}", .{ path, err });
-                return error.TilemapInvalid;
+            const parsed = asset.Tilemap.parse(arena.allocator(), bytes) catch |err| switch (err) {
+                error.OutOfMemory => return err,
+                else => {
+                    log.err("tilemap '{s}' is malformed: {t}", .{ path, err });
+                    return error.TilemapInvalid;
+                },
             };
             const map = try self.allocator.create(asset.Tilemap);
             errdefer self.allocator.destroy(map);
@@ -670,7 +690,7 @@ pub fn Manager(comptime config: Config) type {
             var manifest_arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer manifest_arena.deinit();
             const manifest = readManifest(self.io, manifest_arena.allocator(), manifest_path) catch |err| {
-                log.warn("asset manifest '{s}': {t}; the assets served are as they were", .{ manifest_path, err });
+                if (err != error.OutOfMemory) log.warn("asset manifest '{s}': {t}; the assets served are as they were", .{ manifest_path, err });
                 return err;
             };
             self.manifest_arena.deinit();
@@ -687,12 +707,21 @@ pub fn Manager(comptime config: Config) type {
         /// For an app that declared `reload_assets`, about once a second: when the manifest's file has
         /// changed since it was read — a build installed it again — reload what changed
         /// (`reloadChanged`). Whether anything was. A manifest that cannot be read is logged and waited
-        /// past: the next install changes its time again.
-        pub fn reloadIfChanged(self: *Self) bool {
+        /// past: the next install changes its time again. Out of memory, nothing is reloaded and the
+        /// next call tries again.
+        pub fn reloadIfChanged(self: *Self) !bool {
             const changed = readModifiedTime(self.io, self.manifest_path) orelse return false;
             if (self.manifest_modified) |seen| if (seen.nanoseconds == changed.nanoseconds) return false;
+            const seen = self.manifest_modified;
             self.manifest_modified = changed;
-            return (self.reloadChanged() catch return false) > 0;
+            const reloaded = self.reloadChanged() catch |err| switch (err) {
+                error.OutOfMemory => {
+                    self.manifest_modified = seen;
+                    return err;
+                },
+                else => return false,
+            };
+            return reloaded > 0;
         }
 
         /// Read the manifest again, and read again each loaded asset whose files or metadata changed,
@@ -705,46 +734,59 @@ pub fn Manager(comptime config: Config) type {
         /// files are still where they were, and are compared with the new byte for byte.
         ///
         /// An asset the new manifest lacks is kept as loaded, with a warning; one that fails to read is
-        /// kept as it was, logged.
+        /// kept as it was, logged. Out of memory, nothing changes: the manifest and every asset stay as
+        /// they were, so a later reload finds the same changes.
         pub fn reloadChanged(self: *Self) !usize {
             var fresh_arena: std.heap.ArenaAllocator = .init(self.allocator);
+            errdefer fresh_arena.deinit();
+            const fresh = readManifest(self.io, fresh_arena.allocator(), self.manifest_path) catch |err| {
+                if (err != error.OutOfMemory) log.warn("asset manifest '{s}': {t}; kept what is loaded", .{ self.manifest_path, err });
+                return err;
+            };
             var changed: std.ArrayList(asset.Handle) = .empty;
             defer changed.deinit(self.allocator);
-            const fresh = fresh: {
-                errdefer fresh_arena.deinit();
-                const fresh = readManifest(self.io, fresh_arena.allocator(), self.manifest_path) catch |err| {
-                    log.warn("asset manifest '{s}': {t}; kept what is loaded", .{ self.manifest_path, err });
-                    return err;
-                };
-                var entries = self.loaded.iterator();
-                while (entries.next()) |loaded| {
-                    const handle = loaded.key_ptr.*;
-                    const old = self.manifest.get(handle) orelse continue;
-                    const new = fresh.get(handle) orelse {
-                        log.warn("a loaded {t} is no longer in the manifest; kept as it was", .{std.meta.activeTag(handle)});
-                        continue;
-                    };
-                    if (!try self.isUnchanged(old, new, loaded.value_ptr.resource)) try changed.append(self.allocator, handle);
-                }
-                break :fresh fresh;
-            };
-            // Nothing borrows the old manifest past this: a loaded resource owns what it holds.
-            var retired = self.manifest_arena;
-            defer retired.deinit();
-            self.manifest_arena = fresh_arena;
-            self.manifest = fresh;
-
-            var reloaded: usize = 0;
-            for (changed.items) |handle| {
-                const resource = self.read(handle) catch |err| {
-                    log.err("reloading a {t}: {t}; kept as it was", .{ std.meta.activeTag(handle), err });
+            var entries = self.loaded.iterator();
+            while (entries.next()) |loaded| {
+                const handle = loaded.key_ptr.*;
+                const old = self.manifest.get(handle) orelse continue;
+                const new = fresh.get(handle) orelse {
+                    log.warn("a loaded {t} is no longer in the manifest; kept as it was", .{std.meta.activeTag(handle)});
                     continue;
                 };
-                self.replace(handle, resource);
-                reloaded += 1;
+                if (!try self.isUnchanged(old, new, loaded.value_ptr.resource)) try changed.append(self.allocator, handle);
             }
-            if (reloaded > 0) self.revision += 1;
-            return reloaded;
+            var reads: std.ArrayList(struct { handle: asset.Handle, resource: Loaded }) = .empty;
+            defer reads.deinit(self.allocator);
+            try reads.ensureTotalCapacity(self.allocator, changed.items.len);
+            errdefer for (reads.items) |done| self.release(done.resource);
+
+            // Every changed asset is read under the new manifest before anything is replaced, and the old
+            // manifest is put back if one cannot be for want of memory: replaced, an asset left unread
+            // would be the new manifest's and never compared again.
+            const retired_arena = self.manifest_arena;
+            const retired = self.manifest;
+            self.manifest_arena = fresh_arena;
+            self.manifest = fresh;
+            errdefer {
+                self.manifest_arena = retired_arena;
+                self.manifest = retired;
+            }
+            for (changed.items) |handle| {
+                const resource = self.read(handle) catch |err| switch (err) {
+                    error.OutOfMemory => return err,
+                    else => {
+                        log.err("reloading a {t}: {t}; kept as it was", .{ std.meta.activeTag(handle), err });
+                        continue;
+                    },
+                };
+                reads.appendAssumeCapacity(.{ .handle = handle, .resource = resource });
+            }
+            // Nothing borrows the old manifest past this: a loaded resource owns what it holds.
+            var retiring = retired_arena;
+            retiring.deinit();
+            for (reads.items) |done| self.replace(done.handle, done.resource);
+            if (reads.items.len > 0) self.revision += 1;
+            return reads.items.len;
         }
 
         /// `handle`'s resource made `resource`, its count kept. A tilemap's map stays where it was —
@@ -789,8 +831,9 @@ pub fn Manager(comptime config: Config) type {
             defer old_text.deinit();
             var new_text: std.Io.Writer.Allocating = .init(self.allocator);
             defer new_text.deinit();
-            try std.json.Stringify.value(old, .{}, &old_text.writer);
-            try std.json.Stringify.value(new, .{}, &new_text.writer);
+            // An allocating writer fails only for want of memory, which is what it means here.
+            std.json.Stringify.value(old, .{}, &old_text.writer) catch return error.OutOfMemory;
+            std.json.Stringify.value(new, .{}, &new_text.writer) catch return error.OutOfMemory;
             return std.mem.eql(u8, old_text.written(), new_text.written());
         }
 

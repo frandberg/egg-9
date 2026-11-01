@@ -183,9 +183,9 @@ pub const PrefabChange = union(enum) {
 };
 
 pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
-    const ini_path = layout.findLayoutFile(ctx);
+    const ini_path = try layout.findLayoutFile(ctx);
     errdefer if (ini_path) |path| ctx.allocator.free(path);
-    var settings = Settings.load(ctx.allocator, ctx.io, settings_file.findPath(ctx, "editor-settings.json"));
+    var settings = try Settings.load(ctx.allocator, ctx.io, try settings_file.findPath(ctx, "editor-settings.json"));
     errdefer settings.deinit(ctx.allocator);
 
     // The only thing drawing to the canvas, so it clears it; the scene is an image in a window.
@@ -220,7 +220,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) !void {
         .owned = undefined,
         .document = undefined,
         .view = undefined,
-        .recent_projects = .load(ctx.allocator, ctx.io, settings_file.findPath(ctx, "projects.json")),
+        .recent_projects = try .load(ctx.allocator, ctx.io, try settings_file.findPath(ctx, "projects.json")),
     };
     errdefer self.recent_projects.deinit(ctx.allocator);
     // The view is the editor's, whatever is open: it reads the document's tile edits only while a
@@ -286,8 +286,9 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     try self.ctx.assets.openRoot(opened_paths.assets_root);
     // The revision moved with the root: nothing of the old root is drawn, so nothing to rebuild.
     self.assets_revision = self.ctx.assets.revision();
+    const registry_index = try RegistryIndex.read(allocator, self.ctx.io, opened_paths.registry_path);
     self.registry_index.deinit();
-    self.registry_index = RegistryIndex.read(allocator, self.ctx.io, opened_paths.registry_path);
+    self.registry_index = registry_index;
     errdefer {
         self.registry_index.deinit();
         self.registry_index = .empty(allocator);
@@ -367,7 +368,7 @@ pub fn createScene(self: *Application, name: []const u8) !void {
     defer empty.deinit();
     var source_buffer: [96]u8 = undefined;
     const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .scene = &empty }, name) orelse return;
-    self.reloadRegistry();
+    try self.reloadRegistry();
     const path = try self.registry_index.sourcePath(self.ctx.allocator, made.source);
     defer self.ctx.allocator.free(path);
     try self.openScene(path, false);
@@ -381,7 +382,7 @@ pub fn createPrefab(self: *Application, name: []const u8) !void {
     _ = try file.create(self.document.prng.random(), .{});
     var source_buffer: [96]u8 = undefined;
     const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .prefab = &file }, name) orelse return;
-    self.reloadRegistry();
+    try self.reloadRegistry();
     self.openPrefab(made.handle.prefab, false);
 }
 
@@ -391,7 +392,7 @@ pub fn createAnimator(self: *Application, name: []const u8) !void {
     const empty: engine.animation.Animator = .{};
     var source_buffer: [96]u8 = undefined;
     const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .animator = &empty }, name) orelse return;
-    self.reloadRegistry();
+    try self.reloadRegistry();
     self.status.set("made {s}: name it in an entity's Animation to edit it there", .{made.source});
 }
 
@@ -411,7 +412,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
     _ = engine.scene.checkPrefab(self.ctx.allocator, &made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
     var source_buffer: [96]u8 = undefined;
     const created = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .prefab = &made.file }, name) orelse return;
-    self.reloadRegistry();
+    try self.reloadRegistry();
     try document.replaceWithInstance(uuid, created.handle.prefab);
     if (made.under > 0) {
         self.status.set("saved {s} and {d} entities under it as the prefab {s}: code naming them now names them through the prefab", .{ tag, made.under, created.stem });
@@ -421,8 +422,8 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
 /// Read the registry again, in place — everything that holds the index holds a pointer to this field —
 /// so what was added, renamed or removed is listed now. The scenes and prefabs served from source are
 /// found through it at their next load.
-pub fn reloadRegistry(self: *Application) void {
-    const fresh = RegistryIndex.read(self.ctx.allocator, self.ctx.io, self.paths().registry_path);
+pub fn reloadRegistry(self: *Application) !void {
+    const fresh = try RegistryIndex.read(self.ctx.allocator, self.ctx.io, self.paths().registry_path);
     self.registry_index.deinit();
     self.registry_index = fresh;
     self.registry_changed = self.readRegistryTime(self.paths().registry_path);
@@ -430,13 +431,13 @@ pub fn reloadRegistry(self: *Application) void {
 
 /// Once a second: the registry reread when its file changed — written by `asset-reg`, by hand, or by
 /// a checkout.
-fn watchRegistry(self: *Application) void {
+fn watchRegistry(self: *Application) !void {
     self.registry_watch += 1;
     if (self.registry_watch < 60) return;
     self.registry_watch = 0;
     const changed = self.readRegistryTime(self.paths().registry_path) orelse return;
     if (self.registry_changed) |seen| if (seen.nanoseconds == changed.nanoseconds) return;
-    self.reloadRegistry();
+    try self.reloadRegistry();
     self.status.set("the registry changed; reread", .{});
 }
 
@@ -662,7 +663,7 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
         .open => |opened| self.arrive(opened),
     };
     if (!self.isOpen()) return .none;
-    self.watchRegistry();
+    try self.watchRegistry();
     self.watchAssets();
     self.watchGame();
     // Here, between frames, because recreating the target waits for the device: see `applyResize`.
@@ -717,6 +718,8 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) !void {
 
 pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     try self.gui.newFrame(self.dt);
+    // A frame that fails is ended unrendered: ImGui's next `newFrame` asserts on one left open.
+    errdefer ig.endFrame();
     if (!self.isOpen()) {
         try welcome.show(self);
         try self.project_dialog.show(self);
@@ -727,7 +730,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     const editing_document = self.editing();
     // The animators the scene's sprites are drawn by, read before the session that may edit one: from
     // the scene as last drawn, so one first drawn this frame is read at the next.
-    self.document.seedAnimators();
+    try self.document.seedAnimators();
     // Every edit this frame — and on until no widget is held — is one session of the history.
     try editing_document.beginEdit();
     // What each command can do this frame, found once, then the keys pressed: asked, and run with
@@ -754,7 +757,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) !void {
     // draws nothing while the game plays or its tab is hidden. After the menus, whose shortcuts edit;
     // an edit a panel makes below shows the next frame.
     try editing_document.refreshView();
-    editing_document.seedTilemaps();
+    try editing_document.seedTilemaps();
     // The frame after the default layout is built, the panels declared `front` are focused.
     const bringing_front = self.bring_front == 1;
     if (self.bring_front > 0) self.bring_front -= 1;
@@ -802,7 +805,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         .inspector => if (self.inspector.show(self.gui, self.editing(), &self.view, &self.registry_index, &self.owned, open)) |request| switch (request) {
             .edit_prefab => |handle| self.openPrefab(handle, false),
         },
-        .assets => if (self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.commands, &self.owned, self.gui, open)) |request| switch (request) {
+        .assets => if (try self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.commands, &self.owned, self.gui, open)) |request| switch (request) {
             .open_scene => |scene| {
                 const path = try self.registry_index.sourcePath(self.ctx.allocator, scene.source_path);
                 defer self.ctx.allocator.free(path);
@@ -811,7 +814,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
             .edit_prefab => |prefab| self.openPrefab(prefab.handle, false),
             .register => |file| {
                 _ = registering.register(self.ctx.allocator, self.ctx.io, &self.status, self.paths().registry_path, file.name, file.source_path, file.metadata) orelse return;
-                self.reloadRegistry();
+                try self.reloadRegistry();
                 self.asset_browser.rescan();
             },
         },
