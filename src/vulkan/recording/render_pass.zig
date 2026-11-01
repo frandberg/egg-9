@@ -18,13 +18,15 @@ pub const AcquiredAttachment = struct {
     final_usage: Image.Usage,
 };
 
+/// What `begin` refuses: out of memory, an attachment that is not of its kind, of another size or also
+/// sampled, a target that does not exist, acquiring a surface's image, and a surface with no image to
+/// hand over (`error.AttachmentUnavailable` — its window minimised or mid-resize, which only a window
+/// causes).
+pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, NotAColorAttachment, NotADepthStencilAttachment, InvalidRenderPassSize };
+
 /// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) solely because it holds a
 /// `*const ResourceManager`, which is itself generic. Nothing here indexes a frame slot by that
 /// bound — `frame_index` is passed in.
-/// What `begin` refuses: out of memory, an attachment that is unavailable, not of its kind, of another
-/// size or also sampled, a target that does not exist, and acquiring a surface's image.
-pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, NotAColorAttachment, NotADepthStencilAttachment, InvalidRenderPassSize };
-
 pub fn RenderPass(comptime frames: u32) type {
     return struct {
         const Self = @This();

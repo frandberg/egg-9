@@ -76,6 +76,7 @@ pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) std.mem.Allocato
 }
 
 /// The GLFW window behind a handle, for what must call GLFW itself — making a Vulkan surface.
+/// `error.WindowNotFound` for a handle no window of this backend has.
 pub fn nativeWindow(self: *const Backend, window_handle: WindowHandle) error{WindowNotFound}!*glfw.Window {
     return self.window_manager.getWindow(window_handle) orelse error.WindowNotFound;
 }

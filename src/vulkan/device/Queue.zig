@@ -58,7 +58,8 @@ pub const Timeline = struct {
 
 pub const SubmissionState = enum { in_flight, completed };
 
-/// What waiting on a timeline fails with: Vulkan's wait and counter query, and a wait that timed out.
+/// What waiting on a timeline fails with: Vulkan's wait and counter query, and a wait that timed out
+/// (`error.TimelineWaitTimeout` — a device that stopped making progress, which only the driver causes).
 pub const WaitError = vk.DeviceWrapper.WaitSemaphoresError || vk.DeviceWrapper.GetSemaphoreCounterValueError || error{TimelineWaitTimeout};
 
 pub const SubmissionTicket = struct {

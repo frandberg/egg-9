@@ -53,7 +53,9 @@ pub const BeginBufferWriteError = StagingError || error{ EmptyUpload, UploadOutO
 /// mip level it lacks, or in a size, format or row pitch it cannot take.
 pub const BeginTextureWriteError = StagingError || error{ InvalidMipLevels, EmptyUpload, UploadOutOfBounds, InvalidTextureUploadSize, UnsupportedTextureUploadFormat, InvalidTextureRowPitch, CapacityExceeded };
 
-/// What ending a write fails with: out of memory, a batch slot found, and asking the queue.
+/// What ending a write fails with: out of memory, asking the queue, and every batch slot still on the
+/// device (`error.NoAvailableTransferBatchSlot` — the transfer queue that far behind, which only its
+/// timing causes).
 pub const EndWriteError = std.mem.Allocator.Error || vk.DeviceWrapper.GetSemaphoreCounterValueError || error{NoAvailableTransferBatchSlot};
 
 /// What `submit` fails with: ending the batch's command buffer and submitting it.
