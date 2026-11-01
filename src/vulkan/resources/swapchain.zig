@@ -26,9 +26,9 @@ const assert = utils.assert;
 /// driver chooses the image count, so `attachments` and `Semaphores.render_finished` are per *image*
 /// with a live `image_count` behind them.
 /// What making or remaking a swapchain fails with: asking the surface what it supports, Vulkan's
-/// swapchain, images, views and semaphores, out of memory, and a surface no queue presents to or one
-/// wanting more images than a swapchain keeps.
-pub const InitError = std.mem.Allocator.Error || vk.InstanceWrapper.GetPhysicalDeviceSurfaceCapabilitiesKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfaceFormatsKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfacePresentModesKHRError || vk.DeviceWrapper.CreateSwapchainKHRError || vk.DeviceWrapper.GetSwapchainImagesKHRError || vk.DeviceWrapper.CreateImageViewError || vk.DeviceWrapper.CreateSemaphoreError || error{ MissingPresentQueue, TooManySwapchainImages };
+/// swapchain, images, views and semaphores, out of memory, and a surface wanting more images than a
+/// swapchain keeps.
+pub const InitError = std.mem.Allocator.Error || vk.InstanceWrapper.GetPhysicalDeviceSurfaceCapabilitiesKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfaceFormatsKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfacePresentModesKHRError || vk.DeviceWrapper.CreateSwapchainKHRError || vk.DeviceWrapper.GetSwapchainImagesKHRError || vk.DeviceWrapper.CreateImageViewError || vk.DeviceWrapper.CreateSemaphoreError || error{TooManySwapchainImages};
 
 /// What acquiring an image fails with: waiting on its slot's last submission, Vulkan's acquire, and an
 /// image the driver does not hand over.
@@ -253,7 +253,8 @@ pub fn Swapchain(comptime frames: u32) type {
             var alloc_buffer: [4096]u8 = undefined;
             var fba = std.heap.FixedBufferAllocator.init(&alloc_buffer);
             const support_info: SupportInfo = try .query(fba.allocator(), core_handles.instance, core_handles.physical_device, surface);
-            const present_queue = core_handles.present_queue orelse return error.MissingPresentQueue;
+            // Only a presenting device has swapchains, and it always has a present queue.
+            const present_queue = core_handles.present_queue.?;
 
             var sharing_mode: vk.SharingMode = .exclusive;
             var queue_family_indices: [2]u32 = .{ present_queue.family_index, 0 };

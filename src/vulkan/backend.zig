@@ -74,9 +74,9 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         /// What `submit` fails with: gathering the frame, asking the transfer queue, submitting, and no
         /// frame begun.
         pub const SubmitError = std.mem.Allocator.Error || vk.DeviceWrapper.GetSemaphoreCounterValueError || vk.DeviceWrapper.QueueSubmit2Error || error{NoActiveFrame};
-        /// What `present` fails with: presenting, remaking a swapchain a resize left behind, and no
-        /// queue presenting.
-        pub const PresentError = swapchain.PresentError || swapchain.InitError || vk.DeviceWrapper.QueueWaitIdleError || error{MissingPresentQueue};
+        /// What `present` fails with: presenting, remaking a swapchain a resize left behind, and waiting
+        /// for the queue before remaking it.
+        pub const PresentError = swapchain.PresentError || swapchain.InitError || vk.DeviceWrapper.QueueWaitIdleError;
 
         pub fn init(
             allocator: std.mem.Allocator,

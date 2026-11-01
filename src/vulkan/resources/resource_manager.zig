@@ -924,8 +924,9 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
         }
 
-        pub fn presentSurfaces(self: *Self) (swapchain_file.PresentError || swapchain_file.InitError || vk.DeviceWrapper.QueueWaitIdleError || error{MissingPresentQueue})!void {
-            const present_queue = self.core_handles.present_queue orelse return error.MissingPresentQueue;
+        pub fn presentSurfaces(self: *Self) (swapchain_file.PresentError || swapchain_file.InitError || vk.DeviceWrapper.QueueWaitIdleError)!void {
+            // Only a presenting device presents, and it always has a present queue.
+            const present_queue = self.core_handles.present_queue.?;
             var dirty_surfaces: std.ArrayList(Gpu.Surface.Handle) = .empty;
             defer dirty_surfaces.deinit(self.allocator);
 
