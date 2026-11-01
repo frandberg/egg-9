@@ -324,7 +324,13 @@ test "a manifest that cannot be read leaves everything loaded as it was" {
     defer manager.unload(.{ .scene = demo });
 
     try tmp.dir.writeFile(testing.io, .{ .sub_path = asset.manifest_file_name, .data = "{ half written" });
-    try testing.expectError(error.AssetManifestInvalid, manager.reloadChanged());
+    {
+        // Not read is a warning.
+        const level = testing.log_level;
+        testing.log_level = .err;
+        defer testing.log_level = level;
+        try testing.expectError(error.AssetManifestInvalid, manager.reloadChanged());
+    }
     try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
     try testing.expectEqual(0, manager.revision);
 }
@@ -357,8 +363,13 @@ test "another root is served once nothing is loaded, and one that cannot be read
     try testing.expectEqualStrings(other_scene, manager.sceneBytes(demo).?);
     manager.unload(.{ .scene = demo });
 
-    // No manifest there: refused, and the second root is still what is served.
-    try testing.expectError(error.AssetManifestUnreadable, manager.openRoot(try std.fs.path.join(arena, &.{ second, "scenes" })));
+    // No manifest there: refused, with a warning, and the second root is still what is served.
+    {
+        const level = testing.log_level;
+        testing.log_level = .err;
+        defer testing.log_level = level;
+        try testing.expectError(error.AssetManifestUnreadable, manager.openRoot(try std.fs.path.join(arena, &.{ second, "scenes" })));
+    }
     try manager.loadScene(demo);
     defer manager.unload(.{ .scene = demo });
     try testing.expectEqualStrings(other_scene, manager.sceneBytes(demo).?);

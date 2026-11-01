@@ -187,6 +187,10 @@ test "a text is kept as its glyphs where it is placed, laid out again for a new 
 }
 
 test "a string too long for a text is refused, the old one kept" {
+    // The test font has no glyph for most of these characters, each string a warning.
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
     var set: TextSet = .init(std.testing.allocator);
     defer set.deinit();
     const handle = try testEntry(&set, "Coins 0/5", .identity);

@@ -138,6 +138,10 @@ fn otherName(value: Value) callconv(.c) [*:0]const u8 {
 }
 
 test "an error from another binary is found by the name that binary gives it" {
+    // A name with no place in the set is a warning.
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
     try std.testing.expectEqual(error.Beta, translate(TestSet, &otherName, 1));
     try std.testing.expectEqual(error.Alpha, translate(TestSet, &otherName, 2));
     try std.testing.expectEqual(error.Unexpected, translate(TestSet, &otherName, 3));
@@ -162,6 +166,12 @@ test "an implementation's wider error is narrowed onto the interface's set" {
     const table = comptime implement(VTab, .{ .run = &Impl.run });
     var context: u8 = 0;
     try std.testing.expectEqual(error.Alpha, table.run(&context, 0));
-    try std.testing.expectEqual(error.Unexpected, table.run(&context, 1));
+    {
+        // An error with no place in the interface's set is a warning.
+        const level = std.testing.log_level;
+        std.testing.log_level = .err;
+        defer std.testing.log_level = level;
+        try std.testing.expectEqual(error.Unexpected, table.run(&context, 1));
+    }
     try std.testing.expectEqual(7, try table.run(&context, 7));
 }
