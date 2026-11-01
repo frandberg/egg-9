@@ -68,9 +68,9 @@ const Device = vk.DeviceProxy;
 const log = std.log.scoped(.vulkan);
 
 /// What bringing a device up fails with, whatever it presents to: the instance, the device and VMA,
-/// out of memory, and a device that has no entry point, none suitable, or more queues asked of it than
-/// it has. A device that presents adds a refusal of its own (`Core.InitError`).
-pub const BaseInitError = std.mem.Allocator.Error || vma.Error || vk.BaseWrapper.CreateInstanceError || vk.InstanceWrapper.CreateDeviceError || error{ DeviceProcAddrNotFound, NoSuitablePhysicalDevice, TooManyQueues };
+/// out of memory, and a device that has no entry point or none suitable. A device that presents adds a
+/// refusal of its own (`Core.InitError`).
+pub const BaseInitError = std.mem.Allocator.Error || vma.Error || vk.BaseWrapper.CreateInstanceError || vk.InstanceWrapper.CreateDeviceError || error{ DeviceProcAddrNotFound, NoSuitablePhysicalDevice };
 
 pub fn Core(comptime gpu_config: GpuConfig) type {
     const cfg = gpu_config.backend.vulkan;

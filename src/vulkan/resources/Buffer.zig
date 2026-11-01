@@ -120,7 +120,7 @@ pub fn Slots(comptime frames: u32) type {
         /// `frame_index` is ignored for a static buffer and required for a dynamic one: a null index
         /// against a dynamic buffer is `error.DynamicBufferNeedsFrameScopedWrite` rather than a silent
         /// slot 0, because writing slot 0 from outside a frame is the race this type prevents.
-        pub fn forFrame(self: *Self, frame_index: ?usize) !*Buffer {
+        pub fn forFrame(self: *Self, frame_index: ?usize) error{DynamicBufferNeedsFrameScopedWrite}!*Buffer {
             switch (self.*) {
                 .static => |*buffer| return buffer,
                 .dynamic => |*buffers| {
@@ -135,7 +135,7 @@ pub fn Slots(comptime frames: u32) type {
     };
 }
 
-pub fn create(core_handles: *const device.Handles, create_info: *const CreateInfo) !Buffer {
+pub fn create(core_handles: *const device.Handles, create_info: *const CreateInfo) vma.Error!Buffer {
     assert(create_info.usage_set.binding != null or create_info.usage_set.transfer_src or create_info.usage_set.transfer_dst, "No usage selected for buffer", .{});
 
     // Only buffers the transfer queue writes into need sharing; a host-visible buffer the CPU maps

@@ -200,7 +200,8 @@ pub fn Queues(comptime cfg: Roles) type {
         fn queueIndex(self: *Self, device: Device, vk_allocator: ?*const vk.AllocationCallbacks, family_index: u32) !Index {
             if (self.findFamily(family_index)) |index| return index;
 
-            if (self.count >= max_queue_count) return error.TooManyQueues;
+            // One queue per role at most, and each role is added once.
+            std.debug.assert(self.count < max_queue_count);
 
             const index: Index = @intCast(self.count);
             self.queues[index] = try Queue.init(device, vk_allocator, family_index);
@@ -262,7 +263,7 @@ pub fn getQueueHandles(
     device: Device,
     vk_allocator: ?*const vk.AllocationCallbacks,
     family_indices: FamilyIndices,
-) !Queues(roles) {
+) vk.DeviceWrapper.CreateSemaphoreError!Queues(roles) {
     var queues: Queues(roles) = .{};
     errdefer queues.deinit(device, vk_allocator);
 
