@@ -16,8 +16,11 @@ pub const State = if (is_windows) struct {
     old_term: posix.Sigaction = undefined,
 } else struct {};
 
+/// What `install` fails with.
 pub const InstallError = error{
+    /// Another `running` has the process's handler already: one program per process.
     SignalHandlerAlreadyInstalled,
+    /// Windows refused the console handler. Only the platform causes it, so no test does.
     SignalHandlerInstallFailed,
 };
 
@@ -143,4 +146,14 @@ fn handleConsoleCtrl(ctrl_type: WindowsShutdown.windows.DWORD) callconv(.winapi)
         },
         else => return .FALSE,
     }
+}
+
+test "a second program's handler is refused while one is installed, and the first keeps it" {
+    if (!is_windows and !have_posix_signal_handlers) return error.SkipZigTest;
+    var first: std.atomic.Value(bool) = .init(true);
+    var second: std.atomic.Value(bool) = .init(true);
+    var state = try install(&first);
+    defer uninstall(&state, &first);
+    try std.testing.expectError(error.SignalHandlerAlreadyInstalled, install(&second));
+    try std.testing.expectEqual(@intFromPtr(&first), running_target.load(.monotonic));
 }
