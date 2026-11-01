@@ -12,7 +12,7 @@ pub const Layout = struct {
     handle: vk.DescriptorSetLayout,
     bindings: []Gpu.ShaderData.Binding,
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const device.Handles, desc: Gpu.ShaderData.LayoutDesc) !Layout {
+    pub fn create(allocator: std.mem.Allocator, core_handles: *const device.Handles, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ EmptyShaderDataVisibility, EmptyShaderDataBinding })!Layout {
         const bindings = try allocator.dupe(Gpu.ShaderData.Binding, desc.bindings);
         errdefer allocator.free(bindings);
 
@@ -99,7 +99,7 @@ pub const SetPool = struct {
         core_handles: *const device.Handles,
         capacity: Gpu.ShaderData.SetPoolCapacity,
         bindless: bool,
-    ) !SetPool {
+    ) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorPoolError)!SetPool {
         return .{
             .pool = try createDescriptorPool(allocator, core_handles, capacity, .{
                 .free_descriptor_set = true,
@@ -113,7 +113,7 @@ pub const SetPool = struct {
         core_handles.device.destroyDescriptorPool(self.pool, core_handles.vk_allocator);
     }
 
-    pub fn allocate(self: *SetPool, core_handles: *const device.Handles, layout: *const Layout, cost: Gpu.ShaderData.SetPoolCapacity) !vk.DescriptorSet {
+    pub fn allocate(self: *SetPool, core_handles: *const device.Handles, layout: *const Layout, cost: Gpu.ShaderData.SetPoolCapacity) (vk.DeviceWrapper.AllocateDescriptorSetsError || error{ShaderDataSetPoolFull})!vk.DescriptorSet {
         if (!hasCapacity(self.capacity, self.used, cost)) return error.ShaderDataSetPoolFull;
         const set = try allocateDescriptorSet(core_handles, self.pool, layout.handle);
         addCost(&self.used, cost);
@@ -235,7 +235,7 @@ pub fn writeSet(
     set: *const Set,
     layout: *const Layout,
     writes: []const ResolvedWrite,
-) !void {
+) (std.mem.Allocator.Error || error{ ShaderDataBindingNotFound, ShaderDataBindingKindMismatch, ShaderDataArrayElementOutOfBounds })!void {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
 

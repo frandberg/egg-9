@@ -90,7 +90,7 @@ pub fn Slots(comptime frames: u32) type {
             core_handles: *const device.Handles,
             create_info: *const CreateInfo,
             kind: std.meta.Tag(Self),
-        ) !Self {
+        ) vma.Error!Self {
             switch (kind) {
                 .static => return .{ .static = try Buffer.create(core_handles, create_info) },
                 .dynamic => {
@@ -188,7 +188,7 @@ pub fn destroy(self: *const Buffer, core_handles: *const device.Handles) void {
     core_handles.memory_allocator.destroyBuffer(self.handle, self.allocation);
 }
 
-pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: Usage) !void {
+pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: Usage) error{UsageNotSupported}!void {
     if (!self.supportsUsage(new_usage)) {
         log.err("Buffer does not support usage {}", .{new_usage});
         return error.UsageNotSupported;

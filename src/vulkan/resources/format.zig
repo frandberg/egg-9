@@ -18,7 +18,7 @@ pub fn toVulkanColor(format: Format.Color) vk.Format {
     return toVulkan(format);
 }
 
-pub fn fromVulkanColor(format: vk.Format) !Format.Color {
+pub fn fromVulkanColor(format: vk.Format) error{UnsupportedFormat}!Format.Color {
     return try fromVulkan(Format.Color, format);
 }
 
@@ -80,7 +80,7 @@ pub fn attachmentToVulkan(format: Format) vk.Format {
     };
 }
 
-pub fn attachmentFromVulkan(format: vk.Format) !Format {
+pub fn attachmentFromVulkan(format: vk.Format) error{UnsupportedFormat}!Format {
     return attachmentFromVulkanMaybe(format) orelse {
         log.err("Unsupported Vulkan attachment format: {}", .{format});
         return error.UnsupportedFormat;

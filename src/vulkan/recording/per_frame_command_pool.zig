@@ -14,6 +14,9 @@ const device = @import("../device/device.zig");
 ///
 /// Command buffers are allocated lazily and kept across frames — `used[i]` rewinds on reset rather
 /// than freeing, so a steady-state frame allocates nothing.
+/// What `create` fails with: Vulkan's pools and command buffers.
+pub const CreateError = vk.DeviceWrapper.CreateCommandPoolError || vk.DeviceWrapper.AllocateCommandBuffersError;
+
 pub fn PerFrameCommandPool(comptime frames: u32) type {
     return struct {
         pools: [frames]vk.CommandPool,
@@ -22,7 +25,7 @@ pub fn PerFrameCommandPool(comptime frames: u32) type {
 
         const Self = @This();
 
-        pub fn create(core_handles: *const device.Handles, queue_family_index: u32) !Self {
+        pub fn create(core_handles: *const device.Handles, queue_family_index: u32) (vk.DeviceWrapper.CreateCommandPoolError || vk.DeviceWrapper.AllocateCommandBuffersError)!Self {
             var pools: [frames]vk.CommandPool = undefined;
             var initialized: usize = 0;
             errdefer for (pools[0..initialized]) |pool| {
@@ -61,7 +64,7 @@ pub fn PerFrameCommandPool(comptime frames: u32) type {
             allocator: std.mem.Allocator,
             core_handles: *const device.Handles,
             frame_index: usize,
-        ) !vk.CommandBufferProxy {
+        ) (std.mem.Allocator.Error || vk.DeviceWrapper.AllocateCommandBuffersError)!vk.CommandBufferProxy {
             const buffers = &self.buffers[frame_index];
             const used = self.used[frame_index];
 
@@ -81,7 +84,7 @@ pub fn PerFrameCommandPool(comptime frames: u32) type {
             return buffers.items[used];
         }
 
-        pub fn reset(self: *Self, core_handles: *const device.Handles, frame_index: usize) !void {
+        pub fn reset(self: *Self, core_handles: *const device.Handles, frame_index: usize) vk.DeviceWrapper.ResetCommandPoolError!void {
             try core_handles.device.resetCommandPool(self.pools[frame_index], .{});
             self.used[frame_index] = 0;
         }

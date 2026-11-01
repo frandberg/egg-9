@@ -18,6 +18,15 @@ const log = std.log.scoped(.vulkan);
 
 /// Owns the frame loop's per-slot state: one `FrameContext` and one command pool per frame in
 /// flight, exactly `VulkanConfig.max_frames_in_flight` of each.
+/// What starting a frame refuses: waiting on its slot, resetting its pool, and a frame already begun.
+pub const BeginError = @import("../device/Queue.zig").WaitError || vk.DeviceWrapper.ResetCommandPoolError || error{FrameAlreadyActive};
+
+/// What vending a command buffer fails with: out of memory, Vulkan's, and no frame begun.
+pub const CommandBufferError = std.mem.Allocator.Error || vk.DeviceWrapper.AllocateCommandBuffersError || vk.DeviceWrapper.BeginCommandBufferError || error{NoActiveFrame};
+
+/// What ending a frame refuses: Vulkan's, no frame begun, and a render pass still open.
+pub const EndError = vk.DeviceWrapper.EndCommandBufferError || error{ NoActiveFrame, RenderPassStillActive };
+
 pub fn RenderContext(comptime frames: u32) type {
     return struct {
         const Self = @This();
@@ -47,7 +56,7 @@ pub fn RenderContext(comptime frames: u32) type {
             frame_index: usize,
             render_pass: ?RenderPass(frames) = null,
 
-            pub fn beginRenderPass(self: *Recorder, desc: rendering.RenderPass.Desc) !void {
+            pub fn beginRenderPass(self: *Recorder, desc: rendering.RenderPass.Desc) (@import("render_pass.zig").BeginError || error{RenderPassAlreadyActive})!void {
                 if (self.render_pass != null) return error.RenderPassAlreadyActive;
                 self.render_pass = try RenderPass(frames).begin(self.resource_manager, self.frame_ctx, self.cmd_buffer, self.frame_index, desc);
             }
@@ -69,7 +78,7 @@ pub fn RenderContext(comptime frames: u32) type {
             }
         };
 
-        pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles) !Self {
+        pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles) @import("per_frame_command_pool.zig").CreateError!Self {
             var frame_ctxs: [frames]FrameContext = undefined;
             for (&frame_ctxs) |*frame| {
                 frame.* = .init(allocator);
@@ -106,7 +115,7 @@ pub fn RenderContext(comptime frames: u32) type {
 
         /// Open the next frame on its slot: wait for that slot's previous submission, then reset its
         /// command pool and arena. `error.FrameAlreadyActive` while a frame is open.
-        pub fn begin(self: *Self) !void {
+        pub fn begin(self: *Self) BeginError!void {
             if (self.frame_ctx_idx != null) return error.FrameAlreadyActive;
 
             const frame_ctx_idx = self.frames_submitted % frames;
@@ -136,7 +145,7 @@ pub fn RenderContext(comptime frames: u32) type {
         pub fn commandBuffer(
             self: *Self,
             resource_manager: *ResourceManager(frames),
-        ) !rendering.CommandBuffer {
+        ) CommandBufferError!rendering.CommandBuffer {
             const frame_ctx_idx = self.frame_ctx_idx orelse return error.NoActiveFrame;
             const frame_ctx = &self.frame_ctxs[frame_ctx_idx];
 
@@ -156,7 +165,7 @@ pub fn RenderContext(comptime frames: u32) type {
             return .{ .ctx = recorder, .vtab = &command_buffer_vtab };
         }
 
-        pub fn end(self: *Self) !void {
+        pub fn end(self: *Self) EndError!void {
             const frame_context = self.currentFrameContext() orelse return error.NoActiveFrame;
 
             for (self.recorders.items) |recorder| {
@@ -182,7 +191,7 @@ pub fn RenderContext(comptime frames: u32) type {
 
         /// The command buffers recorded this frame, in the order they were vended. Valid until the frame
         /// ends; the caller composes them into its own submission.
-        pub fn collectCommandBuffers(self: *Self, out: *std.ArrayList(vk.CommandBuffer), allocator: std.mem.Allocator) !void {
+        pub fn collectCommandBuffers(self: *Self, out: *std.ArrayList(vk.CommandBuffer), allocator: std.mem.Allocator) std.mem.Allocator.Error!void {
             for (self.recorders.items) |recorder| {
                 try out.append(allocator, recorder.cmd_buffer.handle);
             }
@@ -219,7 +228,7 @@ pub fn RenderContext(comptime frames: u32) type {
             return @ptrCast(@alignCast(ctx));
         }
 
-        fn beginRenderPass(ctx: *anyopaque, desc: rendering.RenderPass.Desc) anyerror!void {
+        fn beginRenderPass(ctx: *anyopaque, desc: rendering.RenderPass.Desc) !void {
             try recorderFrom(ctx).beginRenderPass(desc);
         }
 
@@ -233,19 +242,19 @@ pub fn RenderContext(comptime frames: u32) type {
             return recorderFrom(ctx).activeRenderPass() orelse error.NoActiveRenderPass;
         }
 
-        fn bindPipeline(ctx: *anyopaque, pipeline_handle: Gpu.Pipeline.Handle) anyerror!void {
+        fn bindPipeline(ctx: *anyopaque, pipeline_handle: Gpu.Pipeline.Handle) !void {
             try (try activeRenderPass(ctx)).bindPipeline(pipeline_handle);
         }
 
-        fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64) anyerror!void {
+        fn bindVertexBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64) !void {
             try (try activeRenderPass(ctx)).bindVertexBuffer(buffer_handle, offset);
         }
 
-        fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.CommandBuffer.IndexType) anyerror!void {
+        fn bindIndexBuffer(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.CommandBuffer.IndexType) !void {
             try (try activeRenderPass(ctx)).bindIndexBuffer(buffer_handle, offset, index_type);
         }
 
-        fn bindShaderData(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle, slot: u32, set_handle: Gpu.ShaderData.SetHandle) anyerror!void {
+        fn bindShaderData(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle, slot: u32, set_handle: Gpu.ShaderData.SetHandle) !void {
             try (try activeRenderPass(ctx)).bindShaderData(layout_handle, set_handle, slot);
         }
 
@@ -254,22 +263,22 @@ pub fn RenderContext(comptime frames: u32) type {
         /// Lives on the recorder because only it knows the frame. The addition happens in the
         /// backend rather than the caller so the app never learns a slot number, which is what keeps
         /// the frame depth invisible above this boundary.
-        fn offscreenTextureIndex(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle) anyerror!u32 {
+        fn offscreenTextureIndex(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle) !u32 {
             const recorder = recorderFrom(ctx);
             return try recorder.resource_manager.offscreenTextureIndex(target_handle, recorder.frame_index);
         }
 
-        fn gpuAddress(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle) anyerror!u64 {
+        fn gpuAddress(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle) !u64 {
             const recorder = recorderFrom(ctx);
             return try recorder.resource_manager.gpuAddress(buffer_handle, recorder.frame_index);
         }
 
-        fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, size: usize) anyerror!Gpu.Buffer.WriteDesc {
+        fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, size: usize) !Gpu.Buffer.WriteDesc {
             const recorder = recorderFrom(ctx);
             return try recorder.resource_manager.beginFrameBufferWrite(buffer_handle, offset, size, recorder.frame_index);
         }
 
-        fn endBufferWrite(ctx: *anyopaque, write: Gpu.Buffer.WriteDesc) anyerror!void {
+        fn endBufferWrite(ctx: *anyopaque, write: Gpu.Buffer.WriteDesc) !void {
             try recorderFrom(ctx).resource_manager.endFrameBufferWrite(write);
         }
 
@@ -277,25 +286,25 @@ pub fn RenderContext(comptime frames: u32) type {
             recorderFrom(ctx).resource_manager.cancelFrameBufferWrite(write);
         }
 
-        fn copyOffscreenTargetToBuffer(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle, buffer_handle: Gpu.Buffer.Handle) anyerror!void {
+        fn copyOffscreenTargetToBuffer(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle, buffer_handle: Gpu.Buffer.Handle) !void {
             const recorder = recorderFrom(ctx);
             if (recorder.render_pass != null) return error.RenderPassStillActive;
             try recorder.resource_manager.copyOffscreenTargetToBuffer(recorder.cmd_buffer, target_handle, buffer_handle, recorder.frame_index);
         }
 
-        fn setScissor(ctx: *anyopaque, rect: math.Recti) anyerror!void {
+        fn setScissor(ctx: *anyopaque, rect: math.Recti) !void {
             try (try activeRenderPass(ctx)).setScissor(rect);
         }
 
-        fn setShaderConstants(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) anyerror!void {
+        fn setShaderConstants(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
             try (try activeRenderPass(ctx)).setShaderConstants(layout_handle, offset, bytes);
         }
 
-        fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) anyerror!void {
+        fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) !void {
             (try activeRenderPass(ctx)).draw(vertex_count, instance_count, first_vertex, first_instance);
         }
 
-        fn drawIndexed(ctx: *anyopaque, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) anyerror!void {
+        fn drawIndexed(ctx: *anyopaque, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) !void {
             (try activeRenderPass(ctx)).drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
         }
 

@@ -25,6 +25,18 @@ const assert = utils.assert;
 /// entry per frame slot. `max_swapchain_images` is a different thing and a ceiling on purpose: the
 /// driver chooses the image count, so `attachments` and `Semaphores.render_finished` are per *image*
 /// with a live `image_count` behind them.
+/// What making or remaking a swapchain fails with: asking the surface what it supports, Vulkan's
+/// swapchain, images, views and semaphores, out of memory, and a surface no queue presents to or one
+/// wanting more images than a swapchain keeps.
+pub const InitError = std.mem.Allocator.Error || vk.InstanceWrapper.GetPhysicalDeviceSurfaceCapabilitiesKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfaceFormatsKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfacePresentModesKHRError || vk.DeviceWrapper.CreateSwapchainKHRError || vk.DeviceWrapper.GetSwapchainImagesKHRError || vk.DeviceWrapper.CreateImageViewError || vk.DeviceWrapper.CreateSemaphoreError || error{ MissingPresentQueue, TooManySwapchainImages };
+
+/// What acquiring an image fails with: waiting on its slot's last submission, Vulkan's acquire, and an
+/// image the driver does not hand over.
+pub const AcquireError = Queue.WaitError || vk.DeviceWrapper.AcquireNextImageKHRError || error{SwapchainImageUnavailable};
+
+/// What presenting fails with: Vulkan's, and an image no frame was submitted to.
+pub const PresentError = vk.DeviceWrapper.QueuePresentKHRError || error{SwapchainImageNotSubmitted};
+
 pub fn Swapchain(comptime frames: u32) type {
     return struct {
         const Self = @This();
@@ -49,7 +61,7 @@ pub fn Swapchain(comptime frames: u32) type {
             core_handles: *const device.Handles,
             surface: vk.SurfaceKHR,
             desired_size: math.Size2Du,
-        ) !Self {
+        ) InitError!Self {
             errdefer core_handles.instance.destroySurfaceKHR(surface, null);
 
             return .create(core_handles, surface, desired_size, null);
@@ -66,13 +78,13 @@ pub fn Swapchain(comptime frames: u32) type {
         pub fn reinit(
             self: *Self,
             core_handles: *const device.Handles,
-        ) !void {
+        ) InitError!void {
             const old_swapchain = self.*;
             self.* = try .create(core_handles, self.surface, self.size, old_swapchain);
             (&old_swapchain).destroySwapchainResources(core_handles);
         }
 
-        pub fn getAttachment(self: *Self, core_handles: *const device.Handles) !?*Image {
+        pub fn getAttachment(self: *Self, core_handles: *const device.Handles) AcquireError!?*Image {
             if (self.dirty) {
                 return null;
             }
@@ -122,7 +134,7 @@ pub fn Swapchain(comptime frames: u32) type {
             allocator: std.mem.Allocator,
             waits: *std.ArrayList(Queue.BinaryWait),
             signals: *std.ArrayList(vk.Semaphore),
-        ) !void {
+        ) std.mem.Allocator.Error!void {
             // No wait on this slot's previous submission here: an image is only acquired after
             // `getAttachment` has already waited for it and cleared the slot this same frame.
             const image_index = self.acquired_image orelse return;
@@ -140,7 +152,7 @@ pub fn Swapchain(comptime frames: u32) type {
             self.submission_tickets[self.frame_slot] = ticket;
         }
 
-        pub fn present(self: *Self, present_queue: Queue.Ref) !void {
+        pub fn present(self: *Self, present_queue: Queue.Ref) PresentError!void {
             const image_index = self.acquired_image orelse return;
 
             if (self.submission_tickets[self.frame_slot] == null) return error.SwapchainImageNotSubmitted;

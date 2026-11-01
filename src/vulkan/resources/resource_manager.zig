@@ -16,7 +16,9 @@ const Target = @import("offscreen_target.zig");
 const GlobalTables = @import("GlobalTables.zig");
 const Queue = @import("../device/Queue.zig");
 const TransferContext = @import("../transfer/TransferContext.zig");
-const Swapchain = @import("swapchain.zig").Swapchain;
+const swapchain_file = @import("swapchain.zig");
+const Swapchain = swapchain_file.Swapchain;
+const vma = @import("vma");
 const format = @import("format.zig");
 const utils = @import("utils");
 
@@ -27,6 +29,13 @@ const log = std.log.scoped(.vulkan);
 /// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) only because three of its maps hold
 /// per-frame types: buffers, swapchains and offscreen targets each carry one entry per frame slot.
 /// Nothing else here depends on the pacing depth.
+/// What acquiring a surface's image fails with: the swapchain's acquire, and a surface not made.
+pub const AcquireSurfaceImageError = swapchain_file.AcquireError || error{MissingSurface};
+/// What creating a buffer fails with: allocating it, out of memory, and a handle taken.
+pub const CreateBufferError = std.mem.Allocator.Error || vma.Error || error{BufferAlreadyExists};
+/// What a frame-scoped write's handle refuses: one never issued, one spent, or one of another kind.
+pub const WriteHandleError = error{ InvalidHandle, StaleHandle, InvalidWriteKind };
+
 pub fn ResourceManager(comptime frames: u32) type {
     return struct {
         const Self = @This();
@@ -63,7 +72,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// `GlobalTables`.
         global_tables: GlobalTables,
 
-        pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles, capacity: GlobalTables.Capacity) !Self {
+        pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles, capacity: GlobalTables.Capacity) GlobalTables.InitError!Self {
             return .{
                 .allocator = allocator,
                 .core_handles = core_handles,
@@ -136,7 +145,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         /// One allocation, written through the transfer queue and shared by every frame. Nothing rewrites
         /// it per frame, so there is nothing to double-buffer.
-        pub fn createStaticBuffer(self: *Self, buffer_handle: BufferHandle, binding: Gpu.Buffer.Binding, size: usize) !void {
+        pub fn createStaticBuffer(self: *Self, buffer_handle: BufferHandle, binding: Gpu.Buffer.Binding, size: usize) CreateBufferError!void {
             return try self.createBuffer(buffer_handle, &.{
                 .size = @intCast(size),
                 .usage_set = .{ .binding = binding, .transfer_dst = true },
@@ -147,7 +156,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         /// One allocation **per frame slot**. "Dynamic" means the CPU rewrites it every frame, so a single
         /// allocation would be overwritten while earlier frames still read it — see `Buffer.Slots`.
-        pub fn createDynamicBuffer(self: *Self, buffer_handle: BufferHandle, binding: Gpu.Buffer.Binding, size: usize) !void {
+        pub fn createDynamicBuffer(self: *Self, buffer_handle: BufferHandle, binding: Gpu.Buffer.Binding, size: usize) CreateBufferError!void {
             try self.createBuffer(buffer_handle, &.{
                 .size = @intCast(size),
                 .usage_set = .{ .binding = binding },
@@ -163,7 +172,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// screenshot, a test), and `readbackBytes` drains the device before reading, so there is no
         /// in-flight frame for a second copy to race. Its own memory kind because every other mapping
         /// in this backend may be write-combined — see `memory_usage.Kind.host_readback`.
-        pub fn createReadbackBuffer(self: *Self, buffer_handle: BufferHandle, size: usize) !void {
+        pub fn createReadbackBuffer(self: *Self, buffer_handle: BufferHandle, size: usize) CreateBufferError!void {
             try self.createBuffer(buffer_handle, &.{
                 .size = @intCast(size),
                 .usage_set = .{ .transfer_dst = true },
@@ -178,7 +187,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// is no per-copy ticket to wait on instead, and a readback is not a per-frame operation.
         /// So a copy recorded in a frame that has been submitted is always visible here; one recorded
         /// in the frame still being recorded is not, and nothing can detect that.
-        pub fn readbackBytes(self: *Self, buffer_handle: BufferHandle) ![]const u8 {
+        pub fn readbackBytes(self: *Self, buffer_handle: BufferHandle) (vma.Error || error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotReadable })![]const u8 {
             const buffer = (try self.getBuffer(buffer_handle, null)) orelse return error.BufferNotFound;
             if (!buffer.host_readable) return error.BufferNotReadable;
 
@@ -200,7 +209,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             target_handle: Gpu.OffscreenTarget.Handle,
             buffer_handle: BufferHandle,
             frame_index: usize,
-        ) !void {
+        ) error{ UsageNotSupported, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotReadable, OffscreenTargetNotFound, OffscreenTargetNotReadable, ReadbackBufferTooSmall, OffscreenTargetNeverRendered }!void {
             const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
             if (!target.readable) return error.OffscreenTargetNotReadable;
             // `readable` targets are rejected at creation unless their format has a size.
@@ -284,21 +293,21 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         /// The buffer backing `buffer_handle` for a given frame. A static buffer has one slot and ignores
         /// the index; a dynamic one requires it.
-        pub fn getBuffer(self: *const Self, buffer_handle: BufferHandle, frame_index: ?usize) !?*Buffer {
+        pub fn getBuffer(self: *const Self, buffer_handle: BufferHandle, frame_index: ?usize) error{DynamicBufferNeedsFrameScopedWrite}!?*Buffer {
             const slots = self.buffers.getPtr(buffer_handle) orelse return null;
             return try slots.forFrame(frame_index);
         }
 
         /// The address of `buffer_handle`'s allocation for a frame. `null` means "not inside a frame",
         /// which a dynamic buffer rejects for the reason `getBuffer` does.
-        pub fn gpuAddress(self: *const Self, buffer_handle: BufferHandle, frame_index: ?usize) !u64 {
+        pub fn gpuAddress(self: *const Self, buffer_handle: BufferHandle, frame_index: ?usize) error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotAddressable }!u64 {
             const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
             return buffer.device_address orelse error.BufferNotAddressable;
         }
 
         /// `frame_index` names the slot to write. Null means "not inside a frame", which is legal only for
         /// a buffer with a single slot — a per-frame buffer rejects it rather than defaulting to slot 0.
-        pub fn beginBufferWrite(self: *Self, transfer_ctx: *TransferContext, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: ?usize) !Gpu.Buffer.WriteDesc {
+        pub fn beginBufferWrite(self: *Self, transfer_ctx: *TransferContext, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: ?usize) (TransferContext.BeginBufferWriteError || error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound })!Gpu.Buffer.WriteDesc {
             if (size == 0) return error.EmptyUpload;
 
             const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
@@ -329,7 +338,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
         }
 
-        pub fn endBufferWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Buffer.WriteDesc) !void {
+        pub fn endBufferWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Buffer.WriteDesc) (TransferContext.EndWriteError || WriteHandleError || error{ UsageNotSupported, DynamicBufferNeedsFrameScopedWrite, BufferNotFound })!void {
             const active_write = (try self.active_writes.validate(write.handle)).*;
 
             switch (active_write) {
@@ -365,7 +374,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// Dynamic buffers are host-visible and VMA keeps them mapped, so this is a plain memcpy target:
         /// no staging, no transfer queue, and hence no `TransferContext` and no upload lock. A buffer that
         /// would need staging is device-local, which makes it static — those go through `beginBufferWrite`.
-        pub fn beginFrameBufferWrite(self: *Self, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: usize) !Gpu.Buffer.WriteDesc {
+        pub fn beginFrameBufferWrite(self: *Self, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: usize) (std.mem.Allocator.Error || error{ EmptyUpload, UploadOutOfBounds, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotHostVisible })!Gpu.Buffer.WriteDesc {
             if (size == 0) return error.EmptyUpload;
 
             const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
@@ -382,7 +391,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
         }
 
-        pub fn endFrameBufferWrite(self: *Self, write: Gpu.Buffer.WriteDesc) !void {
+        pub fn endFrameBufferWrite(self: *Self, write: Gpu.Buffer.WriteDesc) WriteHandleError!void {
             switch ((try self.active_writes.validate(write.handle)).*) {
                 .mapped_buffer => {},
                 .staged_buffer, .staged_texture => return error.InvalidWriteKind,
@@ -396,7 +405,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
         }
 
-        pub fn createTexture(self: *Self, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.Desc) !void {
+        pub fn createTexture(self: *Self, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.Desc) (std.mem.Allocator.Error || Texture.CreateError || error{ TextureAlreadyExists, TextureTableFull })!void {
             if (self.textures.contains(texture_handle)) return error.TextureAlreadyExists;
 
             var texture = try Texture.create(&self.core_handles, desc);
@@ -411,7 +420,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         /// The texture's element in the global table, stable from creation to destruction.
-        pub fn textureIndex(self: *const Self, texture_handle: Gpu.Texture.Handle) !u32 {
+        pub fn textureIndex(self: *const Self, texture_handle: Gpu.Texture.Handle) error{TextureNotFound}!u32 {
             const texture = self.textures.getPtr(texture_handle) orelse return error.TextureNotFound;
             return texture.table_index;
         }
@@ -445,7 +454,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             texture.destroy(&self.core_handles);
         }
 
-        pub fn beginTextureWrite(self: *Self, transfer_ctx: *TransferContext, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.UploadDesc) !Gpu.Texture.WriteDesc {
+        pub fn beginTextureWrite(self: *Self, transfer_ctx: *TransferContext, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.UploadDesc) (TransferContext.BeginTextureWriteError || error{ TextureNotFound, TextureAlreadyWritten })!Gpu.Texture.WriteDesc {
             const texture = self.getTexture(texture_handle) orelse return error.TextureNotFound;
             // Written once: a later copy on the transfer queue could not be ordered against the frames
             // sampling the texture by then.
@@ -471,7 +480,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             return written;
         }
 
-        pub fn endTextureWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Texture.WriteDesc) !void {
+        pub fn endTextureWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Texture.WriteDesc) (TransferContext.EndWriteError || WriteHandleError || error{TextureNotFound})!void {
             const active_write = (try self.active_writes.validate(write.handle)).*;
 
             switch (active_write) {
@@ -497,7 +506,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
         }
 
-        pub fn createSampler(self: *Self, sampler_handle: Gpu.Sampler.Handle, desc: Gpu.Sampler.Desc) !void {
+        pub fn createSampler(self: *Self, sampler_handle: Gpu.Sampler.Handle, desc: Gpu.Sampler.Desc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateSamplerError || error{ SamplerAlreadyExists, SamplerTableFull })!void {
             if (self.samplers.contains(sampler_handle)) return error.SamplerAlreadyExists;
 
             var sampler = try Sampler.create(&self.core_handles, desc);
@@ -510,7 +519,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         /// The sampler's element in the global sampler table, stable from creation to destruction.
-        pub fn samplerIndex(self: *const Self, sampler_handle: Gpu.Sampler.Handle) !u32 {
+        pub fn samplerIndex(self: *const Self, sampler_handle: Gpu.Sampler.Handle) error{SamplerNotFound}!u32 {
             const sampler = self.samplers.getPtr(sampler_handle) orelse return error.SamplerNotFound;
             return sampler.table_index;
         }
@@ -535,7 +544,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             sampler.destroy(&self.core_handles);
         }
 
-        pub fn createShaderDataLayout(self: *Self, layout_handle: Gpu.ShaderData.LayoutHandle, desc: Gpu.ShaderData.LayoutDesc) !void {
+        pub fn createShaderDataLayout(self: *Self, layout_handle: Gpu.ShaderData.LayoutHandle, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ EmptyShaderDataVisibility, EmptyShaderDataBinding, ShaderDataLayoutAlreadyExists })!void {
             if (self.shader_data_layouts.contains(layout_handle)) return error.ShaderDataLayoutAlreadyExists;
 
             const layout = try ShaderData.Layout.create(self.allocator, &self.core_handles, desc);
@@ -557,7 +566,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             layout.destroy(self.allocator, &self.core_handles);
         }
 
-        pub fn createShaderDataSetPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle, desc: Gpu.ShaderData.SetPoolDesc) !void {
+        pub fn createShaderDataSetPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle, desc: Gpu.ShaderData.SetPoolDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorPoolError || error{ShaderDataSetPoolAlreadyExists})!void {
             if (self.shader_data_set_pools.contains(pool_handle)) return error.ShaderDataSetPoolAlreadyExists;
 
             const pool = try ShaderData.SetPool.create(self.allocator, &self.core_handles, desc.capacity, desc.bindless);
@@ -580,7 +589,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             pool.destroy(&self.core_handles);
         }
 
-        pub fn allocateShaderDataSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) !void {
+        pub fn allocateShaderDataSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) (std.mem.Allocator.Error || vk.DeviceWrapper.AllocateDescriptorSetsError || error{ ShaderDataSetPoolFull, ShaderDataSetAlreadyExists, ShaderDataLayoutNotFound, ShaderDataSetPoolNotFound })!void {
             if (self.shader_data_sets.contains(set_handle)) return error.ShaderDataSetAlreadyExists;
             const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
             const pool = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
@@ -610,7 +619,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             self: *Self,
             set_handle: Gpu.ShaderData.SetHandle,
             writes: []const Gpu.ShaderData.Write,
-        ) !void {
+        ) (std.mem.Allocator.Error || vk.DeviceWrapper.DeviceWaitIdleError || error{ ShaderDataBindingNotFound, ShaderDataBindingKindMismatch, ShaderDataArrayElementOutOfBounds, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, TextureNotFound, SamplerNotFound, ShaderDataLayoutNotFound, ShaderDataSetNotFound })!void {
             const set = self.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
             const layout = self.getShaderDataLayout(set.layout_handle) orelse return error.ShaderDataLayoutNotFound;
 
@@ -645,7 +654,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// The run was placed when the target was created; the backend adds the frame slot here.
         /// Doing that addition below the interface rather than handing the caller a slot number is
         /// what keeps the app from ever learning how many frames are in flight.
-        pub fn offscreenTextureIndex(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, frame_index: usize) !u32 {
+        pub fn offscreenTextureIndex(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, frame_index: usize) error{ OffscreenTargetNotFound, OffscreenTargetNotSampled }!u32 {
             const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
             const base = target.table_base orelse return error.OffscreenTargetNotSampled;
             return base + @as(u32, @intCast(frame_index));
@@ -721,7 +730,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             pool.free(&self.core_handles, set.handle, set.cost);
         }
 
-        pub fn createOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) !void {
+        pub fn createOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) (std.mem.Allocator.Error || @import("offscreen_target.zig").CreateError || error{ TextureTableFull, OffscreenTargetAlreadyExists })!void {
             if (self.offscreen_targets.contains(target_handle)) return error.OffscreenTargetAlreadyExists;
 
             var target = try Target.OffscreenTarget(frames).create(&self.core_handles, desc);
@@ -798,7 +807,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
         }
 
-        pub fn createPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) !void {
+        pub fn createPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) (PipelineLayout.CreateError || error{ ShaderDataLayoutNotFound, PipelineLayoutAlreadyExists })!void {
             if (self.pipeline_layouts.contains(layout_handle)) return error.PipelineLayoutAlreadyExists;
 
             // The global tables are set 0 of every layout, and the caller's sets follow them.
@@ -847,7 +856,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             try self.buffers.put(self.allocator, buffer_handle, slots);
         }
 
-        pub fn createSurface(self: *Self, surface_handle: Gpu.Surface.Handle, surface: vk.SurfaceKHR, size: math.Size2Du) !void {
+        pub fn createSurface(self: *Self, surface_handle: Gpu.Surface.Handle, surface: vk.SurfaceKHR, size: math.Size2Du) (std.mem.Allocator.Error || swapchain_file.InitError || error{SurfaceAlreadyExists})!void {
             if (self.swapchains.contains(surface_handle)) {
                 self.core_handles.instance.destroySurfaceKHR(surface, null);
                 return error.SurfaceAlreadyExists;
@@ -872,22 +881,22 @@ pub fn ResourceManager(comptime frames: u32) type {
             swapchain.deinit(&self.core_handles);
         }
 
-        pub fn surfaceSize(self: *Self, surface_handle: Gpu.Surface.Handle) !math.Size2Du {
+        pub fn surfaceSize(self: *Self, surface_handle: Gpu.Surface.Handle) error{MissingSurface}!math.Size2Du {
             const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
             return swapchain.size;
         }
 
-        pub fn surfaceFormat(self: *Self, surface_handle: Gpu.Surface.Handle) !Gpu.Format.Color {
+        pub fn surfaceFormat(self: *Self, surface_handle: Gpu.Surface.Handle) error{ UnsupportedFormat, MissingSurface }!Gpu.Format.Color {
             const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
             return try format.fromVulkanColor(swapchain.format);
         }
 
-        pub fn resizeSurface(self: *Self, surface_handle: Gpu.Surface.Handle, size: math.Size2Du) !void {
+        pub fn resizeSurface(self: *Self, surface_handle: Gpu.Surface.Handle, size: math.Size2Du) error{MissingSurface}!void {
             const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
             swapchain.resize(size);
         }
 
-        pub fn acquireSurfaceImage(self: *Self, surface_handle: Gpu.Surface.Handle) !?*Image {
+        pub fn acquireSurfaceImage(self: *Self, surface_handle: Gpu.Surface.Handle) AcquireSurfaceImageError!?*Image {
             const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
             return try swapchain.getAttachment(&self.core_handles);
         }
@@ -899,7 +908,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             allocator: std.mem.Allocator,
             waits: *std.ArrayList(Queue.BinaryWait),
             signals: *std.ArrayList(vk.Semaphore),
-        ) !void {
+        ) std.mem.Allocator.Error!void {
             var swapchain_it = self.swapchains.iterator();
             while (swapchain_it.next()) |kv| {
                 if (kv.value_ptr.hasAcquiredImage()) {
@@ -915,12 +924,12 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
         }
 
-        pub fn presentSurfaces(self: *Self) !void {
+        pub fn presentSurfaces(self: *Self) (swapchain_file.PresentError || swapchain_file.InitError || vk.DeviceWrapper.QueueWaitIdleError || error{MissingPresentQueue})!void {
             const present_queue = self.core_handles.present_queue orelse return error.MissingPresentQueue;
             var dirty_surfaces: std.ArrayList(Gpu.Surface.Handle) = .empty;
             defer dirty_surfaces.deinit(self.allocator);
 
-            var first_error: ?anyerror = null;
+            var first_error: ?swapchain_file.PresentError = null;
             var present_it = self.swapchains.iterator();
             while (present_it.next()) |kv| {
                 kv.value_ptr.present(present_queue) catch |err| {
@@ -948,7 +957,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             return self.swapchains.getPtr(surface_handle);
         }
 
-        pub fn createGraphicsPipeline(self: *Self, pipeline_handle: Gpu.Pipeline.Handle, desc: Gpu.Pipeline.GraphicsDesc) !void {
+        pub fn createGraphicsPipeline(self: *Self, pipeline_handle: Gpu.Pipeline.Handle, desc: Gpu.Pipeline.GraphicsDesc) (Pipeline.CreateGraphicsError || error{ PipelineAlreadyExists, PipelineLayoutNotFound })!void {
             if (self.pipelines.contains(pipeline_handle)) return error.PipelineAlreadyExists;
 
             const layout = self.getPipelineLayout(desc.layout) orelse return error.PipelineLayoutNotFound;

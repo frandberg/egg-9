@@ -42,7 +42,7 @@ pub fn end(self: *FrameContext, cmd_buffer: vk.CommandBufferProxy) void {
     }
 }
 
-pub fn addTarget(self: *FrameContext, image: *Image, final_usage: Image.Usage) !void {
+pub fn addTarget(self: *FrameContext, image: *Image, final_usage: Image.Usage) std.mem.Allocator.Error!void {
     try self.acquired_targets.append(
         self.arena.allocator(),
         .{ .image = image, .final_usage = final_usage },

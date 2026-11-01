@@ -11,7 +11,7 @@ table_index: u32 = undefined,
 
 const Sampler = @This();
 
-pub fn create(core_handles: *const device.Handles, desc: Gpu.Sampler.Desc) !Sampler {
+pub fn create(core_handles: *const device.Handles, desc: Gpu.Sampler.Desc) vk.DeviceWrapper.CreateSamplerError!Sampler {
     const create_info = vk.SamplerCreateInfo{
         .mag_filter = filterToVk(desc.mag_filter),
         .min_filter = filterToVk(desc.min_filter),

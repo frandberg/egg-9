@@ -11,13 +11,17 @@ layout: Gpu.PipelineLayout.Handle,
 
 const Pipeline = @This();
 
+/// What `createGraphics` fails with: Vulkan's pipeline and shader module creation, out of memory, and a
+/// description missing a shader, a colour format or a vertex stride, or one the device could not build.
+pub const CreateGraphicsError = std.mem.Allocator.Error || vk.DeviceWrapper.CreateGraphicsPipelinesError || vk.DeviceWrapper.CreateShaderModuleError || error{ MissingVertexShaderCode, MissingFragmentShaderCode, MissingColorFormat, InvalidVertexStride, GraphicsPipelineIncomplete };
+
 pub fn createGraphics(
     allocator: std.mem.Allocator,
     device: vk.DeviceProxy,
     desc: Gpu.Pipeline.GraphicsDesc,
     vk_layout: vk.PipelineLayout,
     vk_allocator: ?*const vk.AllocationCallbacks,
-) !Pipeline {
+) CreateGraphicsError!Pipeline {
     if (desc.vertex_shader.code.len == 0) return error.MissingVertexShaderCode;
     if (desc.fragment_shader.code.len == 0) return error.MissingFragmentShaderCode;
     if (desc.color_formats.len == 0) return error.MissingColorFormat;

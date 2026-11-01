@@ -4,6 +4,7 @@
 
 const std = @import("std");
 const vk = @import("vulkan");
+const vma = @import("vma");
 const math = @import("math");
 const utils = @import("utils");
 
@@ -39,7 +40,28 @@ pub const Config = struct {
     max_resident_bytes: usize = 256 * 1024 * 1024,
 };
 
-pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles, config: Config) !Self {
+/// What staging fails with: allocating staging memory, and an upload larger than the budget allows or
+/// staging memory the CPU cannot write.
+pub const StagingError = std.mem.Allocator.Error || vma.Error || error{ UploadTooLarge, StagingMemoryBudgetExceeded, StagingBufferNotMapped };
+
+/// What `init` fails with: `StagingError`, and a configuration it cannot keep.
+pub const InitError = StagingError || error{InvalidTransferConfig};
+
+/// What `beginBufferWrite` refuses: `StagingError`, a buffer that cannot be written, and an upload of
+/// nothing or past the buffer's end.
+pub const BeginBufferWriteError = StagingError || error{ UsageNotSupported, EmptyUpload, UploadOutOfBounds };
+
+/// What `beginTextureWrite` refuses: `StagingError`, and an upload of nothing, past the texture, of a
+/// mip level it lacks, or in a size, format or row pitch it cannot take.
+pub const BeginTextureWriteError = StagingError || error{ InvalidMipLevels, EmptyUpload, UploadOutOfBounds, InvalidTextureUploadSize, UnsupportedTextureUploadFormat, InvalidTextureRowPitch, CapacityExceeded };
+
+/// What ending a write fails with: out of memory, a batch slot found, and asking the queue.
+pub const EndWriteError = std.mem.Allocator.Error || vk.DeviceWrapper.GetSemaphoreCounterValueError || error{NoAvailableTransferBatchSlot};
+
+/// What `submit` fails with: ending the batch's command buffer and submitting it.
+pub const SubmitError = std.mem.Allocator.Error || vk.DeviceWrapper.EndCommandBufferError || vk.DeviceWrapper.QueueSubmit2Error;
+
+pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles, config: Config) InitError!Self {
     var staging_pool = try StagingPool.init(allocator, &core_handles, config);
     errdefer staging_pool.deinit(allocator, &core_handles);
 
@@ -104,7 +126,7 @@ pub fn deinit(self: *Self) void {
     self.staging_pool.deinit(self.allocator, &self.core_handles);
 }
 
-pub fn beginBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, size: usize) !StagingAllocation {
+pub fn beginBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, size: usize) BeginBufferWriteError!StagingAllocation {
     if (size == 0) return error.EmptyUpload;
 
     const size_u64: u64 = @intCast(size);
@@ -114,7 +136,7 @@ pub fn beginBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, size: usize)
     return try self.allocateStaging(size, 1);
 }
 
-pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: StagingAllocation) !void {
+pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: StagingAllocation) (EndWriteError || error{UsageNotSupported})!void {
     const slot_index = try self.getBatchSlotIndex();
     const slot = &self.batch_slots[slot_index];
 
@@ -163,7 +185,7 @@ pub const TextureLevel = struct {
 
 /// One staging allocation for every level a write fills, each level's rows tight and its offset
 /// aligned as a copy region requires (`computeCopyAlignment`).
-pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDesc) !TextureWrite {
+pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDesc) BeginTextureWriteError!TextureWrite {
     // A chain is the texture's whole size, tight: what a region may say differently is checked here.
     const size: math.Size2Du, const level_count: u32, const pitch: ?usize = switch (desc) {
         .region => |region| .{ region.size, 1, region.bytes_per_row },
@@ -201,7 +223,7 @@ fn computeCopyAlignment(texel_size: usize) usize {
     return texel_size / std.math.gcd(texel_size, 4) * 4;
 }
 
-pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) !void {
+pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) EndWriteError!void {
     const slot_index = try self.getBatchSlotIndex();
     const slot = &self.batch_slots[slot_index];
     const allocation = write.allocation;
@@ -248,7 +270,7 @@ pub fn cancelWrite(self: *Self, allocation: StagingAllocation) void {
 /// Uploads are *not* scheduled by frames: this goes straight to the transfer queue on its own
 /// timeline, so a load never waits for a frame and a frame never waits for a load. What ties the
 /// two together is `Queue.queryCompletedValue` — see `Queue.pendingValue`.
-pub fn submit(self: *Self, queue: *Queue) !void {
+pub fn submit(self: *Self, queue: *Queue) SubmitError!void {
     const slot_index = self.current_batch_slot_index orelse return;
     const slot = &self.batch_slots[slot_index];
 

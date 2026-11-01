@@ -16,12 +16,18 @@ pub const Desc = struct {
     shader_constants: []const Gpu.ShaderConstants.Range = &.{},
 };
 
+/// What `create` fails with: Vulkan's, out of memory, and a constants range of no size or no stage.
+pub const CreateError = std.mem.Allocator.Error || vk.DeviceWrapper.CreatePipelineLayoutError || error{ EmptyShaderConstantsRange, EmptyShaderConstantsVisibility };
+
+/// What `findShaderConstantStages` refuses: a range the layout lacks, or one it does not cover.
+pub const ConstantsError = error{ ShaderConstantsRangeNotFound, ShaderConstantsNotCovered };
+
 pub fn create(
     allocator: std.mem.Allocator,
     device: vk.DeviceProxy,
     desc: Desc,
     vk_allocator: ?*const vk.AllocationCallbacks,
-) !PipelineLayout {
+) CreateError!PipelineLayout {
     const shader_constants = try allocator.dupe(Gpu.ShaderConstants.Range, desc.shader_constants);
     errdefer allocator.free(shader_constants);
 
@@ -60,7 +66,7 @@ pub fn destroy(self: PipelineLayout, allocator: std.mem.Allocator, device: vk.De
 
 /// The stages a push of `size` bytes at `offset` names: every stage of every range it overlaps, as
 /// `vkCmdPushConstants` requires — and each of those stages' ranges must cover the whole push.
-pub fn findShaderConstantStages(self: *const PipelineLayout, offset: u32, size: u32) !vk.ShaderStageFlags {
+pub fn findShaderConstantStages(self: *const PipelineLayout, offset: u32, size: u32) ConstantsError!vk.ShaderStageFlags {
     return findStages(self.shader_constants, offset, size);
 }
 

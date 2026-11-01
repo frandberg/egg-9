@@ -23,7 +23,7 @@ const env_transfer_queue = "EGG9_TRANSFER_QUEUE";
 ///
 /// Read from `EGG9_TRANSFER_QUEUE`, `dedicated` when it is unset; any other value is
 /// `error.InvalidTransferQueuePreference`.
-pub fn readTransferQueuePreference(environ: *std.process.Environ.Map) !TransferQueuePreference {
+pub fn readTransferQueuePreference(environ: *std.process.Environ.Map) error{InvalidTransferQueuePreference}!TransferQueuePreference {
     const raw = environ.get(env_transfer_queue) orelse return .dedicated;
     const trimmed = std.mem.trim(u8, raw, " \t");
 
@@ -58,24 +58,27 @@ pub const Timeline = struct {
 
 pub const SubmissionState = enum { in_flight, completed };
 
+/// What waiting on a timeline fails with: Vulkan's wait and counter query, and a wait that timed out.
+pub const WaitError = vk.DeviceWrapper.WaitSemaphoresError || vk.DeviceWrapper.GetSemaphoreCounterValueError || error{TimelineWaitTimeout};
+
 pub const SubmissionTicket = struct {
     semaphore: vk.Semaphore,
     value: u64,
 
-    pub fn queryCompletedValue(self: SubmissionTicket, device: Device) !u64 {
+    pub fn queryCompletedValue(self: SubmissionTicket, device: Device) vk.DeviceWrapper.GetSemaphoreCounterValueError!u64 {
         return try device.getSemaphoreCounterValue(self.semaphore);
     }
 
-    pub fn queryState(self: SubmissionTicket, device: Device) !SubmissionState {
+    pub fn queryState(self: SubmissionTicket, device: Device) vk.DeviceWrapper.GetSemaphoreCounterValueError!SubmissionState {
         if (self.semaphore == .null_handle) return .completed;
         return if (try self.queryCompletedValue(device) >= self.value) .completed else .in_flight;
     }
 
-    pub fn isBlocking(self: SubmissionTicket, device: Device) !bool {
+    pub fn isBlocking(self: SubmissionTicket, device: Device) vk.DeviceWrapper.GetSemaphoreCounterValueError!bool {
         return try self.queryState(device) == .in_flight;
     }
 
-    pub fn wait(self: SubmissionTicket, device: Device, timeout_ns: u64) !void {
+    pub fn wait(self: SubmissionTicket, device: Device, timeout_ns: u64) WaitError!void {
         if (self.semaphore == .null_handle) return;
 
         const semaphore = self.semaphore;
@@ -238,7 +241,7 @@ pub fn hasEveryRole(indices: FamilyIndices, required: Roles) bool {
     return true;
 }
 
-pub fn uniqueFamilyIndices(indices: FamilyIndices, required: Roles, allocator: std.mem.Allocator) ![]const u32 {
+pub fn uniqueFamilyIndices(indices: FamilyIndices, required: Roles, allocator: std.mem.Allocator) std.mem.Allocator.Error![]const u32 {
     var set: std.array_hash_map.Auto(u32, void) = .empty;
     defer set.deinit(allocator);
 
@@ -289,7 +292,7 @@ pub fn ref(self: *const Queue) Ref {
     };
 }
 
-pub fn submit(self: *Queue, allocator: std.mem.Allocator, desc: SubmitDesc) !SubmissionTicket {
+pub fn submit(self: *Queue, allocator: std.mem.Allocator, desc: SubmitDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.QueueSubmit2Error)!SubmissionTicket {
     const signal_value = self.timeline.next_signal_value;
     try self.submitRecorded(allocator, desc, signal_value);
     self.timeline.next_signal_value += 1;
@@ -299,7 +302,7 @@ pub fn submit(self: *Queue, allocator: std.mem.Allocator, desc: SubmitDesc) !Sub
 
 /// The value this queue's timeline has reached. Everything submitted with a value at or below this
 /// has finished on the GPU.
-pub fn queryCompletedValue(self: *const Queue, device: Device) !u64 {
+pub fn queryCompletedValue(self: *const Queue, device: Device) vk.DeviceWrapper.GetSemaphoreCounterValueError!u64 {
     return try device.getSemaphoreCounterValue(self.timeline.semaphore);
 }
 
@@ -388,7 +391,7 @@ pub fn findFamilyIndices(
     physical_device: vk.PhysicalDevice,
     wsi: ?Wsi,
     transfer_preference: TransferQueuePreference,
-) !FamilyIndices {
+) std.mem.Allocator.Error!FamilyIndices {
     const family_capabilities = try findFamilyCapabilities(
         allocator,
         instance,

@@ -33,7 +33,11 @@ has_loader: bool,
 /// with no loader. Elsewhere the system's loader, whatever the kind.
 pub const InstallationKind = enum { default, portable, dist };
 
-pub fn init(kind: InstallationKind, allocator: std.mem.Allocator, sdk_root: ?[]const u8) !Loader {
+/// What `init` fails with: opening the Vulkan library, and an SDK not named or a library with no
+/// `vkGetInstanceProcAddr`.
+pub const InitError = DynamicLibrary.OpenError || std.mem.Allocator.Error || error{ VulkanSdkNotSet, InstanceProcAddrNotFound };
+
+pub fn init(kind: InstallationKind, allocator: std.mem.Allocator, sdk_root: ?[]const u8) InitError!Loader {
     var opened = try openVulkanLibrary(kind, allocator, sdk_root);
     errdefer opened.lib.close();
 

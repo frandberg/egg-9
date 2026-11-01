@@ -31,7 +31,10 @@ pub const Capacity = struct {
     samplers: u32,
 };
 
-pub fn init(core_handles: *const device.Handles, capacity: Capacity) !GlobalTables {
+/// What `init` fails with: the layout, pool and sets Vulkan makes, and a table of no entries.
+pub const InitError = vk.DeviceWrapper.CreateDescriptorSetLayoutError || vk.DeviceWrapper.CreateDescriptorPoolError || vk.DeviceWrapper.AllocateDescriptorSetsError || error{EmptyGlobalTable};
+
+pub fn init(core_handles: *const device.Handles, capacity: Capacity) InitError!GlobalTables {
     if (capacity.textures == 0 or capacity.samplers == 0) return error.EmptyGlobalTable;
 
     const bindings = [_]vk.DescriptorSetLayoutBinding{
@@ -173,7 +176,7 @@ pub const Indices = struct {
     }
 
     /// The first `count` consecutive free elements. `error.TableFull` when there are none.
-    pub fn take(self: *Indices, count: u32) !u32 {
+    pub fn take(self: *Indices, count: u32) error{TableFull}!u32 {
         for (self.free.items, 0..) |*run, i| {
             if (run.len < count) continue;
             const start = run.start;
@@ -193,7 +196,7 @@ pub const Indices = struct {
 
     /// Hand back what `take` gave. Reserves before it changes anything, so a failure leaves the
     /// allocator as it was — the caller still owns the run and may try again.
-    pub fn give(self: *Indices, allocator: std.mem.Allocator, start: u32, count: u32) !void {
+    pub fn give(self: *Indices, allocator: std.mem.Allocator, start: u32, count: u32) std.mem.Allocator.Error!void {
         // At the top: shrink the high-water mark instead of recording a run, and absorb any free run
         // that now touches it.
         if (start + count == self.next) {

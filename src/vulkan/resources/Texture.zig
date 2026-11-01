@@ -15,7 +15,11 @@ format: Gpu.Format.Color,
 /// Its element in the global texture table (`GlobalTables`), set by `ResourceManager` once written.
 table_index: u32 = undefined,
 
-pub fn create(core_handles: *const device.Handles, desc: Gpu.Texture.Desc) !Texture {
+/// What `create` fails with: allocating the image and its view, and a size or a mip chain the
+/// texture cannot be.
+pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ InvalidTextureSize, InvalidMipLevels };
+
+pub fn create(core_handles: *const device.Handles, desc: Gpu.Texture.Desc) CreateError!Texture {
     if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;
     if (desc.mip_levels == 0 or desc.mip_levels > Gpu.Texture.countLevels(desc.size)) return error.InvalidMipLevels;
 

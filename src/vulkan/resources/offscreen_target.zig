@@ -17,6 +17,10 @@ const assert = utils.assert;
 /// The caller sees a single handle and never indexes this; `RenderPass.begin` picks the image for the
 /// frame recording into it. A slot is an `Image` plus its allocation, and the arrays are exactly
 /// `VulkanConfig.max_frames_in_flight` long.
+/// What `create` fails with: allocating each slot's image and view, and a size of no area, a stencil
+/// format, or a readback of a format that cannot be read.
+pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ InvalidOffscreenTargetSize, StencilNotSupported, ReadbackFormatUnsupported };
+
 pub fn OffscreenTarget(comptime frames: u32) type {
     return struct {
         images: [frames]Image,
@@ -31,7 +35,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
 
         const Self = @This();
 
-        pub fn create(core_handles: *const device.Handles, desc: Gpu.OffscreenTarget.Desc) !Self {
+        pub fn create(core_handles: *const device.Handles, desc: Gpu.OffscreenTarget.Desc) CreateError!Self {
             if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidOffscreenTargetSize;
             switch (desc.format) {
                 .color, .depth => {},

@@ -1,4 +1,5 @@
 const math = @import("math");
+const std = @import("std");
 const vk = @import("vulkan");
 const core = @import("core");
 
@@ -20,6 +21,10 @@ pub const AcquiredAttachment = struct {
 /// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) solely because it holds a
 /// `*const ResourceManager`, which is itself generic. Nothing here indexes a frame slot by that
 /// bound — `frame_index` is passed in.
+/// What `begin` refuses: out of memory, an attachment that is unavailable, not of its kind, of another
+/// size or also sampled, a target that does not exist, and acquiring a surface's image.
+pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, NotAColorAttachment, NotADepthStencilAttachment, InvalidRenderPassSize };
+
 pub fn RenderPass(comptime frames: u32) type {
     return struct {
         const Self = @This();
@@ -36,7 +41,7 @@ pub fn RenderPass(comptime frames: u32) type {
             cmd_buffer: vk.CommandBufferProxy,
             frame_index: usize,
             desc: rendering.RenderPass.Desc,
-        ) !Self {
+        ) BeginError!Self {
             const allocator = frame.allocator();
 
             // Every reason to refuse the pass is checked before anything is recorded, so a refused pass
@@ -161,7 +166,7 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.endRendering();
         }
 
-        pub fn bindPipeline(self: *const Self, pipeline_handle: Gpu.Pipeline.Handle) !void {
+        pub fn bindPipeline(self: *const Self, pipeline_handle: Gpu.Pipeline.Handle) error{ PipelineLayoutNotFound, PipelineNotFound }!void {
             const pipeline = self.resources.getPipeline(pipeline_handle) orelse return error.PipelineNotFound;
             self.cmd_buffer.bindPipeline(.graphics, pipeline.handle);
             // The global tables are set 0 of every layout and come with the pipeline: no render system
@@ -170,14 +175,14 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, 0, &.{self.resources.global_tables.set}, &.{});
         }
 
-        pub fn bindShaderData(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle, set_handle: Gpu.ShaderData.SetHandle, slot: u32) !void {
+        pub fn bindShaderData(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle, set_handle: Gpu.ShaderData.SetHandle, slot: u32) error{ ShaderDataSetNotFound, PipelineLayoutNotFound }!void {
             const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;
             const set = self.resources.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
 
             self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, slot, &.{set.handle}, &.{});
         }
 
-        pub fn setScissor(self: *const Self, rect: math.Recti) !void {
+        pub fn setScissor(self: *const Self, rect: math.Recti) error{InvalidScissor}!void {
             if (rect.origin.x < 0 or rect.origin.y < 0) return error.InvalidScissor;
             self.cmd_buffer.setScissor(0, &.{vk.Rect2D{
                 .offset = .{ .x = rect.origin.x, .y = rect.origin.y },
@@ -185,7 +190,7 @@ pub fn RenderPass(comptime frames: u32) type {
             }});
         }
 
-        pub fn setShaderConstants(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
+        pub fn setShaderConstants(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) (@import("../resources/PipelineLayout.zig").ConstantsError || error{PipelineLayoutNotFound})!void {
             if (bytes.len == 0) return;
             const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;
             const size: u32 = @intCast(bytes.len);
@@ -193,7 +198,7 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.pushConstants(layout.handle, stages, offset, size, bytes.ptr);
         }
 
-        pub fn bindVertexBuffer(self: *const Self, buffer_handle: Gpu.Buffer.Handle, offset: u64) !void {
+        pub fn bindVertexBuffer(self: *const Self, buffer_handle: Gpu.Buffer.Handle, offset: u64) error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound }!void {
             const buffer = (try self.resources.getBuffer(buffer_handle, self.frame_index)) orelse
                 return error.BufferNotFound;
 
@@ -202,7 +207,7 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.bindVertexBuffers(0, &buffers, &offsets);
         }
 
-        pub fn bindIndexBuffer(self: *const Self, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.CommandBuffer.IndexType) !void {
+        pub fn bindIndexBuffer(self: *const Self, buffer_handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.CommandBuffer.IndexType) error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound }!void {
             const buffer = (try self.resources.getBuffer(buffer_handle, self.frame_index)) orelse
                 return error.BufferNotFound;
 
@@ -221,7 +226,7 @@ pub fn RenderPass(comptime frames: u32) type {
             resource_manager: *ResourceManager(frames),
             target: rendering.RenderTarget,
             frame_index: usize,
-        ) !?AcquiredAttachment {
+        ) (@import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{OffscreenTargetNotFound})!?AcquiredAttachment {
             return switch (target) {
                 .surface => |surface| acquireSurfaceAttachment(resource_manager, surface),
                 .offscreen => |target_handle| blk: {
@@ -251,7 +256,7 @@ pub fn RenderPass(comptime frames: u32) type {
         fn acquireSurfaceAttachment(
             resource_manager: *ResourceManager(frames),
             surface_handle: Gpu.Surface.Handle,
-        ) anyerror!?AcquiredAttachment {
+        ) @import("../resources/resource_manager.zig").AcquireSurfaceImageError!?AcquiredAttachment {
             const image = try resource_manager.acquireSurfaceImage(surface_handle) orelse return null;
             // A swapchain image is always colour, and is owed back in `present` layout at frame end.
             return .{ .image = image, .attachment_usage = .color_attachment, .final_usage = .present };
