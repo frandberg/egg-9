@@ -1,9 +1,13 @@
 const std = @import("std");
 const vk = @import("vulkan");
-const RenderContext = @import("recording/render_context.zig").RenderContext;
+const render_context = @import("recording/render_context.zig");
+const RenderContext = render_context.RenderContext;
+const per_frame_command_pool = @import("recording/per_frame_command_pool.zig");
 const TransferContext = @import("transfer/TransferContext.zig");
 const device = @import("device/device.zig");
 const ResourceManager = @import("resources/resource_manager.zig").ResourceManager;
+const GlobalTables = @import("resources/GlobalTables.zig");
+const swapchain = @import("resources/swapchain.zig");
 const core = @import("core");
 const math = @import("math");
 const Queue = @import("device/Queue.zig");
@@ -50,6 +54,18 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         const VulkanBackend = @This();
 
+        /// What `init` fails with: bringing the device up, its transfer context, global tables and
+        /// command pool, and a table larger than the device binds.
+        pub const InitError = VulkanCore.InitError || TransferContext.InitError || GlobalTables.InitError || per_frame_command_pool.CreateError || error{ TextureTableTooLarge, SamplerTableTooLarge };
+        /// What adopting a surface fails with: its swapchain, out of memory, and a handle taken.
+        pub const AdoptSurfaceError = std.mem.Allocator.Error || swapchain.InitError || error{SurfaceAlreadyExists};
+        /// What `submit` fails with: gathering the frame, asking the transfer queue, submitting, and no
+        /// frame begun.
+        pub const SubmitError = std.mem.Allocator.Error || vk.DeviceWrapper.GetSemaphoreCounterValueError || vk.DeviceWrapper.QueueSubmit2Error || error{NoActiveFrame};
+        /// What `present` fails with: presenting, remaking a swapchain a resize left behind, and no
+        /// queue presenting.
+        pub const PresentError = swapchain.PresentError || swapchain.InitError || vk.DeviceWrapper.QueueWaitIdleError || error{MissingPresentQueue};
+
         pub fn init(
             allocator: std.mem.Allocator,
             loader: Loader,
@@ -58,7 +74,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             /// Which family uploads go on. The caller's to decide — the runtime reads it from the
             /// environment (`readTransferQueuePreference`); the backend never sees the environment.
             transfer_preference: Queue.TransferQueuePreference,
-        ) !VulkanBackend {
+        ) InitError!VulkanBackend {
             var vulkan_core = try VulkanCore.init(allocator, loader, wsi, transfer_preference);
             errdefer vulkan_core.deinit();
 
@@ -108,7 +124,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.core.deinit();
         }
 
-        pub fn waitIdle(self: *VulkanBackend) !void {
+        pub fn waitIdle(self: *VulkanBackend) vk.DeviceWrapper.DeviceWaitIdleError!void {
             try self.core.device.deviceWaitIdle();
         }
 
@@ -120,7 +136,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         /// Take ownership of `surface`, made by a window system's integration against `instance()`,
         /// as `surface_handle`, `size` pixels large. Destroyed by this backend from here on, on
         /// failure included.
-        pub fn adoptSurface(self: *VulkanBackend, surface: vk.SurfaceKHR, size: math.Size2Du, surface_handle: Gpu.Surface.Handle) !void {
+        pub fn adoptSurface(self: *VulkanBackend, surface: vk.SurfaceKHR, size: math.Size2Du, surface_handle: Gpu.Surface.Handle) AdoptSurfaceError!void {
             if (!gpu_config.presentation) {
                 @compileError("Surface creation requires presentation to be enabled in the GPU config.");
             }
@@ -136,13 +152,13 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         /// The window behind `surface_handle` changed size. The runtime calls this on every
         /// `window_resized` (`Runtime.resizeSurfaces`, which says why that is the runtime's to do).
-        pub fn resizeSurface(self: *VulkanBackend, surface_handle: Gpu.Surface.Handle, size: math.Size2Du) !void {
+        pub fn resizeSurface(self: *VulkanBackend, surface_handle: Gpu.Surface.Handle, size: math.Size2Du) error{MissingSurface}!void {
             try self.resource_manager.resizeSurface(surface_handle, size);
         }
 
         /// The frame submission: render work plus presentation sync. Uploads are deliberately not
         /// part of it — they go to the transfer queue on their own schedule (`flushUploads`).
-        pub fn submit(self: *VulkanBackend) !void {
+        pub fn submit(self: *VulkanBackend) SubmitError!void {
             errdefer self.cancelFrame();
 
             if (!gpu_config.rendering) return;
@@ -200,13 +216,13 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         }
 
         /// Submit any staged uploads to the transfer queue now. Independent of frames.
-        pub fn flushUploads(self: *VulkanBackend) !void {
+        pub fn flushUploads(self: *VulkanBackend) TransferContext.SubmitError!void {
             self.lockUploads();
             defer self.unlockUploads();
             try self.transfer_ctx.submit(self.core.transferQueue());
         }
 
-        pub fn beginRendering(self: *VulkanBackend) !rendering.Frame {
+        pub fn beginRendering(self: *VulkanBackend) render_context.BeginError!rendering.Frame {
             try self.renderContext().begin();
             return .{
                 .ctx = self,
@@ -214,11 +230,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             };
         }
 
-        pub fn endRendering(self: *VulkanBackend) !void {
+        pub fn endRendering(self: *VulkanBackend) render_context.EndError!void {
             try self.renderContext().end();
         }
 
-        pub fn present(self: *VulkanBackend) !void {
+        pub fn present(self: *VulkanBackend) PresentError!void {
             if (!gpu_config.presentation) {
                 @compileError("Presentation is not enabled in the GPU config.");
             }
