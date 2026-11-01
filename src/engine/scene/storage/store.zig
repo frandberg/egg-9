@@ -20,6 +20,19 @@ const tag_component = asset.scene.tag_component;
 
 pub const SaveError = serialize.WriteError || error{EmptyTag};
 
+/// What adding an entity fails with: out of memory, and a uuid already taken.
+pub const PutError = std.mem.Allocator.Error || error{DuplicateEntityUuid};
+
+/// What changing an entity fails with: out of memory, and a uuid that names none.
+pub const ReplaceError = std.mem.Allocator.Error || error{UnknownEntity};
+
+/// What `add` fails with: `ReplaceError`, and a component the entity has already.
+pub const AddError = ReplaceError || error{ComponentExists};
+
+/// What reading a scene file fails with: the JSON, the envelope, a value's own parse errors, and an
+/// entity whose uuid is malformed, taken, or whose tag is empty.
+pub const LoadError = std.json.ParseError(std.json.Reader) || asset.scene.EnvelopeError || serialize.ReadError || error{ InvalidEntityUuid, DuplicateEntityUuid, EmptyTag };
+
 /// Authored entities: a set of uuids, and one sparse map per component type keyed by uuid.
 ///
 /// `Components` is a struct type whose fields are the components: the field name is the key on disk
@@ -122,7 +135,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
 
         /// Add an entity under a fresh uuid: an authored entity made at run time — spawned by a level
         /// generator, placed by a tool.
-        pub fn create(self: *Self, random: std.Random, entity_value: Entity) !EntityUuid {
+        pub fn create(self: *Self, random: std.Random, entity_value: Entity) PutError!EntityUuid {
             const uuid = EntityUuid.generate(random);
             try self.put(uuid, entity_value);
             return uuid;
@@ -130,7 +143,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
 
         /// Add an entity under an identity it already has, with the components `entity_value` holds.
         /// All or nothing: a failure part-way leaves no trace of it.
-        pub fn put(self: *Self, uuid: EntityUuid, entity_value: Entity) !void {
+        pub fn put(self: *Self, uuid: EntityUuid, entity_value: Entity) PutError!void {
             const entry = try self.entity_set.getOrPut(self.allocator, uuid);
             if (entry.found_existing) return error.DuplicateEntityUuid;
             keepSorted(&self.entity_set);
@@ -161,7 +174,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
 
         /// Make an existing entity exactly `entity_value`: components it holds are set, the others
         /// removed — restoring a snapshot taken with `entity`.
-        pub fn replace(self: *Self, uuid: EntityUuid, entity_value: Entity) !void {
+        pub fn replace(self: *Self, uuid: EntityUuid, entity_value: Entity) ReplaceError!void {
             if (!self.contains(uuid)) return error.UnknownEntity;
             inline for (names) |name| {
                 if (@field(entity_value, name)) |value| {
@@ -197,7 +210,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
 
         /// Give an entity a component it does not have. One of each type per entity, so a second is
         /// `error.ComponentExists` — `set` is the call that means "add or replace".
-        pub fn add(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) !void {
+        pub fn add(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) AddError!void {
             if (!self.contains(uuid)) return error.UnknownEntity;
             const entry = try self.map(component).getOrPut(self.allocator, uuid);
             if (entry.found_existing) return error.ComponentExists;
@@ -206,7 +219,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
         }
 
         /// Give an entity `component`, replacing the one it has.
-        pub fn set(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) !void {
+        pub fn set(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) ReplaceError!void {
             if (!self.contains(uuid)) return error.UnknownEntity;
             try self.map(component).put(self.allocator, uuid, value);
             keepSorted(self.map(component));
@@ -367,7 +380,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
         /// References are remapped like the identities: an `EntityUuid` naming an entity *in* `source`
         /// names its copy, and one naming anything else is kept — a copied door still opens the switch
         /// it was wired to if the switch was not copied with it. All or nothing.
-        pub fn insertCopies(self: *Self, random: std.Random, source: *const Self) ![]EntityUuid {
+        pub fn insertCopies(self: *Self, random: std.Random, source: *const Self) PutError![]EntityUuid {
             var renamed: std.AutoHashMapUnmanaged(EntityUuid, EntityUuid) = .empty;
             defer renamed.deinit(self.allocator);
             const fresh = try self.allocator.alloc(EntityUuid, source.count());
@@ -403,7 +416,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
 
         /// `load` over bytes already in memory — a scene asset's `Assets.sceneBytes`. The result
         /// borrows nothing from `bytes`.
-        pub fn parse(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*Diagnostics) !Self {
+        pub fn parse(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*Diagnostics) LoadError!Self {
             var reader: std.Io.Reader = .fixed(bytes);
             return load(allocator, &reader, diagnostics);
         }
@@ -418,7 +431,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
         /// Errors: the envelope's (`error.NotASceneFile`, `error.UnsupportedSceneVersion`),
         /// `error.SceneMalformed`, `error.MissingField`, `error.InvalidEntityUuid`,
         /// `error.DuplicateEntityUuid`, `error.EmptyTag`, and a value's own parse errors.
-        pub fn load(allocator: std.mem.Allocator, reader: *std.Io.Reader, diagnostics: ?*Diagnostics) !Self {
+        pub fn load(allocator: std.mem.Allocator, reader: *std.Io.Reader, diagnostics: ?*Diagnostics) LoadError!Self {
             var arena_state = std.heap.ArenaAllocator.init(allocator);
             defer arena_state.deinit();
             const arena = arena_state.allocator();

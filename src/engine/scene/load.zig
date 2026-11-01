@@ -36,31 +36,44 @@ const log = std.log.scoped(.engine);
 /// `Scene.parse`'s own errors. Each is logged with what it is about — the field and entity, or the
 /// prefab and where in it. An override entry that names no entity of its instance is skipped with a
 /// warning.
-pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) !Scene {
+/// What `load` fails with: loading the file, reading it, the scene's rules — an entity untagged or
+/// placed nowhere, an override entry, a parent or a starting camera naming nothing, a screen entity
+/// with what only the world has — and resolving its prefab instances.
+pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveError || hierarchy.Hierarchy.BuildError || error{
+    UntaggedEntity,
+    UntransformedEntity,
+    EmptyOverridePath,
+    OverrideWithStructure,
+    UnknownCamera,
+    ScreenEntityNotDrawable,
+};
+
+pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) LoadError!Scene {
     try assets.loadScene(handle);
     defer assets.unload(.{ .scene = handle });
-    const bytes = assets.sceneBytes(handle) orelse return error.AssetNotLoaded;
+    // Loaded just above.
+    const bytes = assets.sceneBytes(handle) orelse unreachable;
 
     var diagnostics: storage.Diagnostics = .{};
     var authored = Scene.parse(allocator, bytes, &diagnostics) catch |err| {
-        if (err != error.OutOfMemory) log.err("scene {f}: {t} {f}", .{ handle, err, diagnostics });
+        if (err != error.OutOfMemory) log.warn("scene {f}: {t} {f}", .{ handle, err, diagnostics });
         return err;
     };
     defer authored.deinit();
     if (tags.findUntagged(&authored)) |uuid| {
-        log.err("scene {f}: entity {f} has no tag; every entity of a scene has one", .{ handle, uuid });
+        log.warn("scene {f}: entity {f} has no tag; every entity of a scene has one", .{ handle, uuid });
         return error.UntaggedEntity;
     }
     if (hierarchy.findUntransformed(&authored)) |uuid| {
-        log.err("scene {f}: entity {f} has no transform; every entity of a scene has one", .{ handle, uuid });
+        log.warn("scene {f}: entity {f} has no transform; every entity of a scene has one", .{ handle, uuid });
         return error.UntransformedEntity;
     }
     scene.checkOverrides(&authored) catch |err| {
-        log.err("scene {f}: {t}: an override entry names no prefab entity, or has a tag, parent or prefab of its own", .{ handle, err });
+        log.warn("scene {f}: {t}: an override entry names no prefab entity, or has a tag, parent or prefab of its own", .{ handle, err });
         return err;
     };
     var placed = Hierarchy.build(allocator, &authored, .fail) catch |err| {
-        if (err != error.OutOfMemory) log.err("scene {f}: {t}: a parent names no entity of the scene, or parents form a cycle", .{ handle, err });
+        if (err != error.OutOfMemory) log.warn("scene {f}: {t}: a parent names no entity of the scene, or parents form a cycle", .{ handle, err });
         return err;
     };
     placed.deinit();
@@ -72,13 +85,13 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
     defer resolution.deinit(allocator);
     try prefab.resolveInstances(&whole, &authored, &prefabs, .fail, &resolution);
     whole.settings.check(&whole) catch |err| {
-        log.err("scene {f}: {t}: its settings' starting camera names no entity with a camera", .{ handle, err });
+        log.warn("scene {f}: {t}: its settings' starting camera names no entity with a camera", .{ handle, err });
         return err;
     };
     var whole_placed = try Hierarchy.build(allocator, &whole, .fail);
     defer whole_placed.deinit();
     if (findScreenConflict(&whole, &whole_placed)) |uuid| {
-        log.err("scene {f}: entity {f} is on the screen layer with a body, light, tilemap or camera, which only the world has, or has a screen anchor under a parent", .{ handle, uuid });
+        log.warn("scene {f}: entity {f} is on the screen layer with a body, light, tilemap or camera, which only the world has, or has a screen anchor under a parent", .{ handle, uuid });
         return error.ScreenEntityNotDrawable;
     }
     for (resolution.stale.items) |stale| {

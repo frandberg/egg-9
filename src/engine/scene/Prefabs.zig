@@ -23,7 +23,7 @@ allocator: std.mem.Allocator,
 assets: core.Assets,
 /// Each prefab asked for: its entities — one allocation each, so a prefab stays where it is while
 /// another is asked for, as a nested one is mid-resolution — or why it could not be had.
-loaded: std.AutoArrayHashMapUnmanaged(PrefabHandle, anyerror!*Prefab) = .empty,
+loaded: std.AutoArrayHashMapUnmanaged(PrefabHandle, LoadError!*Prefab) = .empty,
 
 pub fn init(allocator: std.mem.Allocator, assets: core.Assets) Prefabs {
     return .{ .allocator = allocator, .assets = assets };
@@ -37,7 +37,11 @@ pub fn deinit(self: *Prefabs) void {
 /// The prefab `handle`, loaded the first time it is asked for, valid until it is forgotten. A prefab that cannot be
 /// loaded or parsed fails with its error every time, and is logged the first. Running out of memory
 /// says nothing of the prefab, so it is not kept: the next `get` loads it again.
-pub fn get(self: *Prefabs, handle: PrefabHandle) !*const Prefab {
+/// What a prefab that cannot be had fails with: loading its file, and parsing and checking it
+/// (`prefab.zig`'s `ParseError`).
+pub const LoadError = core.Assets.Error || @import("prefab.zig").ParseError;
+
+pub fn get(self: *Prefabs, handle: PrefabHandle) LoadError!*const Prefab {
     const slot = try self.loaded.getOrPut(self.allocator, handle);
     if (!slot.found_existing) {
         var diagnostics: storage.Diagnostics = .{};
@@ -67,7 +71,7 @@ pub fn forgetAll(self: *Prefabs) void {
     self.loaded.clearRetainingCapacity();
 }
 
-fn free(self: *Prefabs, kept: anyerror!*Prefab) void {
+fn free(self: *Prefabs, kept: LoadError!*Prefab) void {
     const prefab = kept catch return;
     prefab.deinit();
     self.allocator.destroy(prefab);
@@ -77,7 +81,7 @@ fn free(self: *Prefabs, kept: anyerror!*Prefab) void {
 fn load(self: *Prefabs, handle: PrefabHandle, diagnostics: *storage.Diagnostics) !*Prefab {
     try self.assets.loadPrefab(handle);
     defer self.assets.unload(.{ .prefab = handle });
-    const bytes = self.assets.prefabBytes(handle) orelse return error.AssetNotLoaded;
+    const bytes = self.assets.prefabBytes(handle) orelse unreachable;
     const prefab = try self.allocator.create(Prefab);
     errdefer self.allocator.destroy(prefab);
     prefab.* = try scene.parsePrefab(self.allocator, bytes, diagnostics);

@@ -2,6 +2,7 @@
 //! It reads the renderer's components — `Sprite`, `Tilemap`, `Text` and `Shape` — and asks each how it
 //! is drawn, so the box is what the renderer draws, not a guess around each position.
 
+const std = @import("std");
 const math = @import("math");
 const scene = @import("scenes.zig");
 const Hierarchy = @import("hierarchy.zig").Hierarchy;
@@ -17,13 +18,13 @@ const texts = @import("../renderer2d/text/texts.zig");
 /// left out. `empty` (`isEmpty`) for a scene that draws nothing. What it draws is loaded through `assets`; what
 /// cannot be — a sprite its atlas lacks, a map that will not load — draws nothing and is left out, as
 /// the renderer would leave it. Out of memory, no box: `error.OutOfMemory`, never a smaller box.
-pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy, assets: *AssetSet) !math.AABB2f {
+pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy, assets: *AssetSet) std.mem.Allocator.Error!math.AABB2f {
     var bounds = math.AABB2f.empty;
     var drawn = authored.constQuery(&.{ .transform, .sprite });
     while (drawn.next()) |entity| {
         if (findSpace(authored, placed, entity.uuid) != .world) continue;
         const quad = sprites.resolve(assets, entity.sprite.source, entity.sprite.placeAt(placed.world(entity.uuid))) catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => continue,
         };
         bounds = bounds.merge(quad.transform.bounds());
@@ -31,7 +32,7 @@ pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy
     var maps = authored.constQuery(&.{ .transform, .tilemap });
     while (maps.next()) |entity| {
         const map = assets.loadTilemap(entity.tilemap.map) catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => continue,
         };
         const cells: math.Grid = .{ .placement = placed.world(entity.uuid), .pitch = map.cell_size };
@@ -41,7 +42,7 @@ pub fn measureDrawnBounds(authored: *const scene.Scene, placed: *const Hierarchy
     while (written.next()) |entity| {
         if (findSpace(authored, placed, entity.uuid) != .world) continue;
         const font = assets.loadFont(entity.text.font) catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => continue,
         };
         const covered = texts.measureBounds(font, entity.text.string.text(), entity.text.placeAt(placed.world(entity.uuid))) catch continue;

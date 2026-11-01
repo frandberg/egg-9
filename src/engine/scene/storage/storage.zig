@@ -23,6 +23,15 @@ pub const Store = @import("store.zig").Store;
 /// What `Store.save` fails with: the writer's errors, a non-finite float, text that is not UTF-8, an
 /// empty tag, or out of memory.
 pub const SaveError = @import("store.zig").SaveError;
+/// What writing an authored value fails with: the writer's errors, a non-finite float, and text that is
+/// not UTF-8.
+pub const WriteError = @import("serialize.zig").WriteError;
+/// What reading a scene file fails with. See `store.zig`.
+pub const LoadError = @import("store.zig").LoadError;
+/// What adding an entity fails with: out of memory, and a uuid already taken.
+pub const PutError = @import("store.zig").PutError;
+/// What changing an entity fails with: out of memory, and a uuid that names none.
+pub const ReplaceError = @import("store.zig").ReplaceError;
 
 const serialize = @import("serialize.zig");
 /// Where a `save` or `load` failed: the field path and the entity. Pass one to either to find out.

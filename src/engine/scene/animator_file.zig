@@ -14,7 +14,13 @@ const log = std.log.scoped(.engine);
 /// The animator file `bytes`, read. A field it leaves out takes its default; an unknown one is ignored,
 /// as a component's are. Errors: the envelope's (`error.NotAnAnimatorFile`,
 /// `error.UnsupportedAnimatorVersion`), and a value's own, with `diagnostics` saying which field.
-pub fn parseAnimator(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*storage.Diagnostics) !Animator {
+/// What `parseAnimator` fails with: the JSON, the envelope, and a name past its capacity.
+pub const ParseError = std.json.ParseError(std.json.Scanner) || asset.animator.EnvelopeError || error{CapacityExceeded};
+
+/// What `loadAnimator` fails with: loading the file, and `ParseError`.
+pub const LoadError = core.Assets.Error || ParseError;
+
+pub fn parseAnimator(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*storage.Diagnostics) ParseError!Animator {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -26,7 +32,7 @@ pub fn parseAnimator(allocator: std.mem.Allocator, bytes: []const u8, diagnostic
 
 /// `animator` as its file: the envelope, then every field, defaults included, as a scene writes its
 /// components — what `parseAnimator` reads back to the same value.
-pub fn saveAnimator(animator: Animator, writer: *std.Io.Writer, diagnostics: ?*storage.Diagnostics) !void {
+pub fn saveAnimator(animator: Animator, writer: *std.Io.Writer, diagnostics: ?*storage.Diagnostics) storage.WriteError!void {
     var jws: std.json.Stringify = .{ .writer = writer, .options = .{ .whitespace = .indent_2 } };
     try jws.beginObject();
     try jws.objectField("format");
@@ -43,13 +49,13 @@ pub fn saveAnimator(animator: Animator, writer: *std.Io.Writer, diagnostics: ?*s
 /// The animator asset `handle`, read through `assets`: loaded, parsed, and unloaded on every path —
 /// the animator keeps nothing pointing into the file. Errors: the load's, `error.AssetNotLoaded`, and
 /// `parseAnimator`'s, logged with the field.
-pub fn loadAnimator(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.AnimatorHandle) !Animator {
+pub fn loadAnimator(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.AnimatorHandle) LoadError!Animator {
     try assets.loadAnimator(handle);
     defer assets.unload(.{ .animator = handle });
-    const bytes = assets.animatorBytes(handle) orelse return error.AssetNotLoaded;
+    const bytes = assets.animatorBytes(handle) orelse unreachable;
     var diagnostics: storage.Diagnostics = .{};
     return parseAnimator(allocator, bytes, &diagnostics) catch |err| {
-        if (err != error.OutOfMemory) log.err("animator {f}: {t} {f}", .{ handle, err, diagnostics });
+        if (err != error.OutOfMemory) log.warn("animator {f}: {t} {f}", .{ handle, err, diagnostics });
         return err;
     };
 }

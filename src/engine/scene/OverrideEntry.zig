@@ -34,7 +34,10 @@ pub fn isOverrideEntry(file: *const Scene, uuid: EntityUuid) bool {
 /// least one prefab entity long (`error.EmptyOverridePath`), and holds only components an override may
 /// replace (`scene.isOverridable`) — no tag, parent or prefab (`error.OverrideWithStructure`). Whether
 /// its instance and path name an entity is resolution's to find out (`Resolution.stale`).
-pub fn checkOverrides(file: *const Scene) !void {
+/// What `checkOverrides` refuses: an entry with no path, or one holding a place in the tree.
+pub const CheckError = error{ EmptyOverridePath, OverrideWithStructure };
+
+pub fn checkOverrides(file: *const Scene) CheckError!void {
     var entries = file.constQuery(&.{.override_entry});
     while (entries.next()) |entry| {
         if (entry.override_entry.path.len == 0) return error.EmptyOverridePath;

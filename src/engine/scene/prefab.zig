@@ -42,7 +42,34 @@ pub const Prefab = struct {
 };
 
 /// A prefab file, parsed and checked (`checkPrefab`). The caller owns it.
-pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*storage.Diagnostics) !Prefab {
+/// What `findPrefabRoot` refuses: a file of more than one root, or of none.
+pub const RootError = error{ SeveralPrefabRoots, PrefabWithoutRoot };
+
+/// What `checkPrefab` refuses: settings, a root that is a variant, tagged or placed, an entity
+/// untagged or under a parent the file lacks or a cycle, names two entities share, the root's and the
+/// override entries'.
+pub const CheckError = std.mem.Allocator.Error || RootError || OverrideEntry.CheckError || error{
+    PrefabWithSettings,
+    PrefabVariant,
+    TaggedPrefabRoot,
+    PlacedPrefabRoot,
+    UntaggedPrefabEntity,
+    UnknownParent,
+    ParentCycle,
+    SharedPrefabEntityName,
+};
+
+/// What `parsePrefab` fails with: reading the file, and `CheckError`.
+pub const ParseError = storage.LoadError || CheckError;
+
+/// What resolving instances fails with: a prefab that cannot be had (`Prefabs.LoadError`), one that
+/// includes itself or nests past a path's room, and adding what it makes.
+pub const ResolveError = Prefabs.LoadError || storage.PutError || error{ PrefabCycle, PrefabTooDeep };
+
+/// What `findInstanceEntity` refuses: an instance the scene lacks, or one of another prefab.
+pub const FindInstanceEntityError = error{ UnknownEntity, InstanceOfAnotherPrefab };
+
+pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*storage.Diagnostics) ParseError!Prefab {
     var file = try Scene.parse(allocator, bytes, diagnostics);
     errdefer file.deinit();
     const root = try checkPrefab(allocator, &file);
@@ -58,7 +85,7 @@ pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics:
 /// `error.SharedPrefabEntityName`, as `findTagConflicts` finds). Override entries keep their own rules
 /// (`checkOverrides`). A prefab is entities, not a scene: it holds no settings
 /// (`error.PrefabWithSettings`). `allocator` is for the check alone.
-pub fn checkPrefab(allocator: std.mem.Allocator, file: *const Scene) !EntityUuid {
+pub fn checkPrefab(allocator: std.mem.Allocator, file: *const Scene) CheckError!EntityUuid {
     if (!storage.eql(scene.Settings, file.settings, .{})) return error.PrefabWithSettings;
     try OverrideEntry.checkOverrides(file);
     const root = try findPrefabRoot(file);
@@ -86,7 +113,7 @@ pub fn checkPrefab(allocator: std.mem.Allocator, file: *const Scene) !EntityUuid
 
 /// A prefab file's root: its one entity with no parent that is not an override entry.
 /// `error.PrefabWithoutRoot` when it has none, `error.SeveralPrefabRoots` when more than one.
-pub fn findPrefabRoot(file: *const Scene) !EntityUuid {
+pub fn findPrefabRoot(file: *const Scene) RootError!EntityUuid {
     var root: ?EntityUuid = null;
     for (file.uuids()) |uuid| {
         if (isOverrideEntry(file, uuid) or file.has(uuid, .parent)) continue;
@@ -119,7 +146,7 @@ pub fn deriveNestedInstanceEntity(instance: EntityUuid, path: []const PrefabEnti
 /// `of` — a prefab that has no such entity, whatever names were generated for it — and
 /// `error.InstanceOfAnotherPrefab` when `instance` is not an instance of `entity.prefab`: a crate's
 /// uuid with a coin's glow.
-pub fn findInstanceEntity(of: *const Scene, instance: EntityUuid, entity: asset.PrefabEntity) !EntityUuid {
+pub fn findInstanceEntity(of: *const Scene, instance: EntityUuid, entity: asset.PrefabEntity) FindInstanceEntityError!EntityUuid {
     if (!of.contains(instance)) return error.UnknownEntity;
     const prefab = of.constGet(instance, .prefab) orelse return error.InstanceOfAnotherPrefab;
     if (!prefab.eql(entity.prefab)) return error.InstanceOfAnotherPrefab;
@@ -217,7 +244,7 @@ pub const Resolution = struct {
 /// file's override beats a prefab's, which beats the one it nests. The prefabs come through `prefabs`,
 /// so each is loaded once however many instances name it, and however often this runs. `resolution`,
 /// if given, is filled with where each entity came from and the entries that fit nothing.
-pub fn resolveInstances(into: *Scene, from: *const Scene, prefabs: *Prefabs, missing: MissingPrefab, resolution: ?*Resolution) !void {
+pub fn resolveInstances(into: *Scene, from: *const Scene, prefabs: *Prefabs, missing: MissingPrefab, resolution: ?*Resolution) ResolveError!void {
     into.clearRetainingCapacity();
     into.settings = from.settings;
     if (resolution) |found| found.clearRetainingCapacity();
@@ -245,7 +272,7 @@ const Expansion = struct {
 
     /// Put `entity` under `uuid` — made whole if it is an instance, with its prefab's entities placed
     /// under it — `source` saying where in the file resolved it came from.
-    fn place(self: *Expansion, uuid: EntityUuid, entity: Entity, source: Origin) anyerror!void {
+    fn place(self: *Expansion, uuid: EntityUuid, entity: Entity, source: Origin) ResolveError!void {
         const handle = entity.prefab orelse {
             try self.into.put(uuid, entity);
             try self.record(uuid, source, entity);
@@ -299,7 +326,11 @@ const Expansion = struct {
                 if (self.resolution) |found| try found.stale.append(self.into.allocator, .{ .prefab = prefab, .entry = entry.uuid });
                 continue;
             };
-            try self.into.replace(target, override(current, file.entity(entry.uuid).?));
+            self.into.replace(target, override(current, file.entity(entry.uuid).?)) catch |err| switch (err) {
+                // Found just above.
+                error.UnknownEntity => unreachable,
+                error.OutOfMemory => |e| return e,
+            };
             if (instance == null) if (self.resolution) |found| if (found.origins.getPtr(target)) |origin| {
                 origin.entry = entry.uuid;
             };
@@ -326,14 +357,17 @@ const Expansion = struct {
 /// Whether `outer` is `inner` or includes it, at any depth: what placing an instance of `inner` among
 /// `outer`'s entities would make a prefab that includes itself. A prefab that cannot be had includes
 /// nothing.
-pub fn includesPrefab(prefabs: *Prefabs, outer: asset.PrefabHandle, inner: asset.PrefabHandle) !bool {
+pub fn includesPrefab(prefabs: *Prefabs, outer: asset.PrefabHandle, inner: asset.PrefabHandle) std.mem.Allocator.Error!bool {
     return includesWithin(prefabs, outer, inner, OverrideEntry.max_depth);
 }
 
-fn includesWithin(prefabs: *Prefabs, outer: asset.PrefabHandle, inner: asset.PrefabHandle, depth: usize) !bool {
+fn includesWithin(prefabs: *Prefabs, outer: asset.PrefabHandle, inner: asset.PrefabHandle, depth: usize) std.mem.Allocator.Error!bool {
     if (outer.eql(inner)) return true;
     if (depth == 0) return false;
-    const prefab = prefabs.get(outer) catch |err| return if (err == error.OutOfMemory) err else false;
+    const prefab = prefabs.get(outer) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => return false,
+    };
     var nested = prefab.file.constQuery(&.{.prefab});
     while (nested.next()) |entity| {
         if (try includesWithin(prefabs, entity.prefab.*, inner, depth - 1)) return true;
@@ -569,6 +603,10 @@ test "each prefab is loaded once however many instances name it, and unloaded af
 }
 
 test "a prefab that cannot be had fails the resolution, or leaves the instance its own" {
+    // A prefab the assets lack is logged as it is asked for.
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
     var library: TestLibrary = .{};
     defer library.deinit();
     const coin = try addCoin(&library);
@@ -812,6 +850,10 @@ test "a prefab that includes itself, or nests too deep, is refused, or its insta
 }
 
 test "a prefab includes itself and what it nests, at any depth, and nothing it cannot have" {
+    // A prefab the assets lack is logged as it is asked for.
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
     var library: TestLibrary = .{};
     defer library.deinit();
     try LampFixture.fill(&library);

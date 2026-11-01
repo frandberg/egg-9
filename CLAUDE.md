@@ -65,7 +65,7 @@ At the root:
     and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
-    loaded and every rule of what a scene may hold — its settings written only when set, read back to
+    loaded — a value of the wrong shape and a float no JSON holds refused by name — and every rule of what a scene may hold — its settings written only when set, read back to
     the same bytes, refused in a prefab, its starting camera one — tags, prefab resolution and its cache — a prefab's
     rules, an instance's entities under derived uuids and found through a prefab's entity, an instance of another prefab refused, nesting and its cycles, each file's override
     entries and the stale ones — a

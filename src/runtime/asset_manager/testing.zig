@@ -40,6 +40,21 @@ pub const animator_bytes =
     \\{"format":"egg9.animator","version":1,"states":[{"name":"spin","speed":1}],"parameters":[],"transitions":[]}
 ;
 
+/// A scene whose one entity is tagged but placed nowhere, which the engine's load refuses.
+pub const nowhere_bytes =
+    \\{"format":"egg9.scene","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000021","components":{"tag":"nowhere"}}
+    \\]}
+;
+
+/// A scene with a light on the screen layer, which only the world has: the engine's load refuses it.
+pub const lit_hud_bytes =
+    \\{"format":"egg9.scene","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000031","components":{"tag":"hud",
+    \\    "transform":{"position":{"x":0,"y":0,"z":0}},"screen_anchor":{},"light":{"intensity":1}}}
+    \\]}
+;
+
 pub const tilemap_bytes =
     \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":2,"height":1,
     \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0]}
@@ -50,7 +65,9 @@ const registry_json =
     \\ {"name":"ground","uuid":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d","source_path":"tilemaps/ground.json","metadata":{"tilemap":{}}},
     \\ {"name":"coin","uuid":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","source_path":"prefabs/coin.json","metadata":{"prefab":{}}},
     \\ {"name":"placed","uuid":"6d7e8f90-1a2b-4c3d-8e4f-5a6b7c8d9e0f","source_path":"scenes/placed.json","metadata":{"scene":{}}},
-    \\ {"name":"spinner","uuid":"7e8f9a0b-2c3d-4e4f-9a5b-6c7d8e9f0a1b","source_path":"animators/spinner.json","metadata":{"animator":{}}}]
+    \\ {"name":"spinner","uuid":"7e8f9a0b-2c3d-4e4f-9a5b-6c7d8e9f0a1b","source_path":"animators/spinner.json","metadata":{"animator":{}}},
+    \\ {"name":"nowhere","uuid":"9b0c1d2e-3f4a-4b5c-8d6e-7f8091a2b3c4","source_path":"scenes/nowhere.json","metadata":{"scene":{}}},
+    \\ {"name":"lit_hud","uuid":"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d","source_path":"scenes/lit_hud.json","metadata":{"scene":{}}}]
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
@@ -67,6 +84,8 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     try tmp.dir.createDirPath(std.testing.io, "scenes");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/demo.json", .data = scene_bytes });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/placed.json", .data = placed_bytes });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/nowhere.json", .data = nowhere_bytes });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/lit_hud.json", .data = lit_hud_bytes });
     try tmp.dir.createDirPath(std.testing.io, "tilemaps");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tilemaps/ground.json", .data = tilemap_bytes });
     try tmp.dir.createDirPath(std.testing.io, "prefabs");
@@ -161,5 +180,9 @@ pub const ground: asset.TilemapHandle = .fromInt(0x5b1e0c3a_7d2f_4a6b_8c9d_0e1f2
 pub const coin: asset.PrefabHandle = .fromInt(0x3c4d5e6f_7a8b_4c9d_8e0f_1a2b3c4d5e6f);
 
 pub const placed: asset.SceneHandle = .fromInt(0x6d7e8f90_1a2b_4c3d_8e4f_5a6b7c8d9e0f);
+
+pub const nowhere: asset.SceneHandle = .fromInt(0x9b0c1d2e_3f4a_4b5c_8d6e_7f8091a2b3c4);
+
+pub const lit_hud: asset.SceneHandle = .fromInt(0xa1b2c3d4_e5f6_4a7b_8c9d_0e1f2a3b4c5d);
 
 pub const spinner: asset.AnimatorHandle = .fromInt(0x7e8f9a0b_2c3d_4e4f_9a5b_6c7d8e9f0a1b);

@@ -34,7 +34,7 @@ camera: ?asset.EntityUuid = null,
 /// The rules settings keep against their scene: the starting camera names an entity of it with a
 /// `camera` component (`error.UnknownCamera`). What a load checks (`scene.load`), and a tool before
 /// saving.
-pub fn check(self: Settings, of: *const scene.Scene) !void {
+pub fn check(self: Settings, of: *const scene.Scene) error{UnknownCamera}!void {
     if (self.camera) |uuid| if (!of.has(uuid, .camera)) return error.UnknownCamera;
 }
 

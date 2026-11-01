@@ -33,7 +33,7 @@ pub const TagConflict = struct {
 /// Every tag more than one entity of `authored` has — `asset.scene.findTagConflicts`'s rule, applied to
 /// a scene in memory: what a tool checks before writing a scene the build would refuse. Everything
 /// returned is in `arena`; a conflict's `tag` points into the scene, valid while it is unchanged.
-pub fn findTagConflicts(arena: std.mem.Allocator, authored: *const Scene) ![]const TagConflict {
+pub fn findTagConflicts(arena: std.mem.Allocator, authored: *const Scene) std.mem.Allocator.Error![]const TagConflict {
     var tags: std.ArrayList([]const u8) = .empty;
     var uuids: std.ArrayList(asset.EntityUuid) = .empty;
     var tagged = authored.constQuery(&.{.tag});

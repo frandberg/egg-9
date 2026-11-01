@@ -41,6 +41,24 @@ test "what the manager hands back is what Store.parse reads, and the store outli
     try testing.expectEqual(@as(u8, 7), level.all(.health).values[0].hp);
 }
 
+test "a scene breaking a scene's rules is refused by name: an entity untagged, one placed nowhere, a light on the screen" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    const level = testing.log_level;
+    testing.log_level = .err;
+    defer testing.log_level = level;
+    try testing.expectError(error.UntaggedEntity, engine.scene.load(testing.allocator, manager.assets(), fixtures.demo));
+    try testing.expectError(error.UntransformedEntity, engine.scene.load(testing.allocator, manager.assets(), fixtures.nowhere));
+    try testing.expectError(error.ScreenEntityNotDrawable, engine.scene.load(testing.allocator, manager.assets(), fixtures.lit_hud));
+}
+
 test "a scene loads with each prefab instance made whole, its own components kept, and every file but what it uses unloaded" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

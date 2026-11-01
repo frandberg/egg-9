@@ -581,3 +581,31 @@ test "a cleared store holds nothing, and fills again" {
     try authored.put(uuid(1), .{ .tags = try .fromSlice(&.{1}) });
     try testing.expect(!authored.has(uuid(1), .tag));
 }
+
+test "a value of the wrong shape fails the load by name: a tag or variant the type lacks, a list of another length, a uuid that is none" {
+    const Shaped = struct { side: struct { team: Team }, pair: struct { values: [2]u8 } };
+    try testing.expectError(error.InvalidEnumTag, loadFromString(Shaped,
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"side":{"team":"green"}}}]}
+    ));
+    try testing.expectError(error.InvalidEnumTag, loadFromString(Kinds,
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"kind":{"ghost":{}}}}]}
+    ));
+    try testing.expectError(error.LengthMismatch, loadFromString(Shaped,
+        \\{"format":"egg9.scene","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"pair":{"values":[1,2,3]}}}]}
+    ));
+    try testing.expectError(error.InvalidEntityUuid, loadFromString(Shaped,
+        \\{"format":"egg9.scene","version":2,"entities":[{"uuid":"not-a-uuid","components":{}}]}
+    ));
+}
+
+test "a float that is not finite is refused as it is saved: no JSON number holds it" {
+    var authored = SmallScene.init(testing.allocator);
+    defer authored.deinit();
+    try authored.put(uuid(1), .{ .health = .{ .hp = 1, .speed = std.math.nan(f32) } });
+    var out: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer out.deinit();
+    try testing.expectError(error.NonFiniteFloat, authored.save(&out.writer, null));
+}
