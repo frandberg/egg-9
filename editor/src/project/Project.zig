@@ -97,12 +97,12 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) !Op
     const cwd = std.Io.Dir.cwd();
     if (!isProject(io, directory)) return error.NotAProject;
     const root = cwd.realPathFileAlloc(io, directory, arena) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => return error.NotAProject,
     };
     const file = try std.fs.path.join(arena, &.{ root, asset.Project.file_name });
     const source = cwd.readFileAllocOptions(io, file, arena, .limited(1 << 20), .of(u8), 0) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => return error.NotAProject,
     };
     var diagnostics: std.zon.parse.Diagnostics = undefined;

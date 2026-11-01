@@ -548,7 +548,7 @@ pub fn collectSelection(self: *Document, name: []const u8) !void {
     const index = self.collections.add(name) catch |err| switch (err) {
         error.CollectionNameInvalid => return self.status.set("'{s}' cannot name a collection: it is the name of a constant, so letters, digits and _", .{name}),
         error.CollectionNameTaken => return self.status.set("a collection is already named '{s}'", .{name}),
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
     };
     try self.addSelectionTo(index);
 }
@@ -612,7 +612,7 @@ pub fn save(self: *Document) !void {
         return;
     }
     var placed = Hierarchy.build(self.allocator, &self.scene, .fail) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         error.UnknownParent, error.ParentCycle => {
             self.status.set("save refused: {t}", .{err});
             return;
@@ -742,7 +742,7 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
     const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
     defer self.allocator.free(path);
     var file = readScene(self.allocator, self.io, path) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
             return;
@@ -815,7 +815,7 @@ fn writePrefab(self: *Document, path: []const u8, file: *const Scene) !bool {
         return false;
     };
     var checked = engine.scene.parsePrefab(self.allocator, out.written(), null) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             self.status.set("cannot write {s}: {t}", .{ std.fs.path.basename(path), err });
             return false;
@@ -851,7 +851,7 @@ fn refuseTagConflicts(self: *Document) !bool {
 
 pub fn revert(self: *Document) !void {
     var reloaded = readScene(self.allocator, self.io, self.scene_path) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             self.status.set("revert failed: {t}", .{err});
             return;
@@ -892,7 +892,7 @@ pub fn open(self: *Document, path: []const u8) !void {
     try self.endStroke();
     const opened, const owned, const collections, const authoring = read: {
         var scene = readScene(self.allocator, self.io, path) catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => {
                 self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err });
                 return;
@@ -941,7 +941,7 @@ fn seedMapsOf(self: *Document, comptime component: Scene.Component) !void {
 /// artifact and cannot be painted, with a warning saying why; out of memory, it is read next time.
 fn seedTiles(self: *Document, handle: TilemapHandle) !void {
     self.readTiles(handle) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             log.warn("tilemap {f}: cannot read its source ({t}); it is drawn as built and cannot be painted", .{ handle, err });
             try self.tile_edits.markUnreadable(handle);
@@ -973,7 +973,7 @@ pub fn seedAnimators(self: *Document) !void {
 /// assets serve and cannot be edited, with a warning saying why; out of memory, it is read next time.
 fn seedAnimator(self: *Document, handle: engine.asset.AnimatorHandle) !void {
     self.readAnimator(handle) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             log.warn("animator {f}: cannot read its source ({t}); it is drawn as built and cannot be edited", .{ handle, err });
             try self.animator_edits.markUnreadable(handle);
@@ -1023,7 +1023,7 @@ fn readCollections(allocator: std.mem.Allocator, io: std.Io, registry_index: *co
     const path = try registry_index.sourcePath(allocator, relative);
     defer allocator.free(path);
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             log.warn("{s}: cannot read the scene's collections ({t}); it has none until they are saved", .{ path, err });
             return .init(allocator);
@@ -1033,7 +1033,7 @@ fn readCollections(allocator: std.mem.Allocator, io: std.Io, registry_index: *co
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
     const file = asset_module.Collections.parse(arena.allocator(), bytes) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             log.warn("{s}: {t}; the scene has no collections until they are saved", .{ path, err });
             return .init(allocator);
@@ -1088,7 +1088,7 @@ fn readAuthoring(allocator: std.mem.Allocator, io: std.Io, scene_path: []const u
     defer allocator.free(path);
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| switch (err) {
         error.FileNotFound => return .init(allocator),
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             log.warn("{s}: cannot read it ({t}); nothing is fitted until it is saved", .{ path, err });
             return .init(allocator);
@@ -1096,7 +1096,7 @@ fn readAuthoring(allocator: std.mem.Allocator, io: std.Io, scene_path: []const u
     };
     defer allocator.free(bytes);
     return Authoring.parse(allocator, bytes) catch |err| switch (err) {
-        error.OutOfMemory => err,
+        error.OutOfMemory => |e| e,
         else => {
             log.warn("{s}: {t}; nothing is fitted until it is saved", .{ path, err });
             return .init(allocator);

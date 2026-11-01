@@ -30,7 +30,7 @@ pub fn load(allocator: std.mem.Allocator, io: std.Io, path: ?[:0]u8) !RecentProj
     const bytes = try file.read(allocator, io, file_path) orelse return self;
     defer allocator.free(bytes);
     const parsed = std.json.parseFromSlice(File, allocator, bytes, .{ .ignore_unknown_fields = true }) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             log.warn("{s} is not a list of projects ({t}); starting afresh", .{ file_path, err });
             return self;

@@ -167,11 +167,11 @@ pub fn Manager(comptime config: Config) type {
         /// startup, a warning for a reload, which may have caught an install half written.
         fn readManifest(io: std.Io, allocator: std.mem.Allocator, path: []const u8) !asset.Manifest {
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset.max_source_bytes)) catch |err| switch (err) {
-                error.OutOfMemory => return err,
+                error.OutOfMemory => |e| return e,
                 else => return error.AssetManifestUnreadable,
             };
             return asset.Manifest.parse(allocator, bytes) catch |err| switch (err) {
-                error.OutOfMemory => err,
+                error.OutOfMemory => |e| e,
                 else => error.AssetManifestInvalid,
             };
         }
@@ -363,7 +363,7 @@ pub fn Manager(comptime config: Config) type {
             defer self.allocator.free(layout_path);
 
             const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
-                error.OutOfMemory => return err,
+                error.OutOfMemory => |e| return e,
                 else => {
                     log.err("atlas layout '{s}': {t}", .{ layout_path, err });
                     return error.AtlasLayoutUnreadable;
@@ -372,7 +372,7 @@ pub fn Manager(comptime config: Config) type {
 
             const layout = try arena.allocator().create(asset.AtlasLayout);
             layout.* = asset.AtlasLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
-                error.OutOfMemory => return err,
+                error.OutOfMemory => |e| return e,
                 else => {
                     log.err("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
                     return error.AtlasLayoutInvalid;
@@ -447,7 +447,7 @@ pub fn Manager(comptime config: Config) type {
             const layout_path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(layout_path);
             const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
-                error.OutOfMemory => return err,
+                error.OutOfMemory => |e| return e,
                 else => {
                     log.err("font layout '{s}': {t}", .{ layout_path, err });
                     return error.FontLayoutUnreadable;
@@ -456,7 +456,7 @@ pub fn Manager(comptime config: Config) type {
             const layout = try arena.allocator().create(asset.FontLayout);
             // The baker wrote it through the same format; this catches an artifact edited behind its back.
             layout.* = asset.FontLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
-                error.OutOfMemory => return err,
+                error.OutOfMemory => |e| return e,
                 else => {
                     log.err("font layout '{s}' is malformed: {t}", .{ layout_path, err });
                     return error.FontLayoutInvalid;
@@ -645,7 +645,7 @@ pub fn Manager(comptime config: Config) type {
             };
             // The build validated it already; this catches an artifact edited behind the build's back.
             const parsed = asset.Tilemap.parse(arena.allocator(), bytes) catch |err| switch (err) {
-                error.OutOfMemory => return err,
+                error.OutOfMemory => |e| return e,
                 else => {
                     log.err("tilemap '{s}' is malformed: {t}", .{ path, err });
                     return error.TilemapInvalid;
@@ -773,7 +773,7 @@ pub fn Manager(comptime config: Config) type {
             }
             for (changed.items) |handle| {
                 const resource = self.read(handle) catch |err| switch (err) {
-                    error.OutOfMemory => return err,
+                    error.OutOfMemory => |e| return e,
                     else => {
                         log.err("reloading a {t}: {t}; kept as it was", .{ std.meta.activeTag(handle), err });
                         continue;

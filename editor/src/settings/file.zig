@@ -18,7 +18,7 @@ const log = std.log.scoped(.editor);
 /// somewhere arbitrary, like its working directory. Caller owns the path.
 pub fn findPath(ctx: application.Context(Application.declaration), file_name: []const u8) !?[:0]u8 {
     const dir = ctx.userConfigDir(ctx.allocator, options.name) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             log.warn("no settings directory ({t}); nothing will be remembered between runs", .{err});
             return null;
@@ -38,7 +38,7 @@ pub fn findPath(ctx: application.Context(Application.declaration), file_name: []
 pub fn read(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !?[]u8 {
     return std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(1 << 16)) catch |err| switch (err) {
         error.FileNotFound => null,
-        error.OutOfMemory => err,
+        error.OutOfMemory => |e| e,
         else => {
             log.warn("cannot read {s} ({t}); starting afresh", .{ path, err });
             return null;

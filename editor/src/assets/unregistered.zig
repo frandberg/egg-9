@@ -43,11 +43,11 @@ pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8)
         if (asset.Registry.parse(arena, bytes)) |registry| {
             for (registry.entries.items) |entry| try nameWhatItReaches(arena, io, directory, entry, &named);
         } else |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => log.warn("{s}: {t}; every file is shown as unregistered", .{ registry_path, err }),
         }
     } else |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => log.warn("{s}: {t}; every file is shown as unregistered", .{ registry_path, err }),
     }
 
@@ -86,11 +86,11 @@ fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8
             if (metadata.normal_map) |normal_map| try named.put(arena, try joinSource(arena, beside, normal_map), {});
             const layout_path = try std.fs.path.join(arena, &.{ directory, entry.source_path });
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, layout_path, arena, .limited(asset.max_source_bytes)) catch |err| switch (err) {
-                error.OutOfMemory => return err,
+                error.OutOfMemory => |e| return e,
                 else => return,
             };
             const layout = asset.AtlasLayout.parse(arena, bytes) catch |err| switch (err) {
-                error.OutOfMemory => return err,
+                error.OutOfMemory => |e| return e,
                 else => return,
             };
             try named.put(arena, try joinSource(arena, beside, layout.meta.image), {});

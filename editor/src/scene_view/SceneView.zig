@@ -147,7 +147,7 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
     for (settings.backdrops.constSlice()) |backdrop| {
         // A texture not built yet, or that cannot be read, draws nothing, the Scene panel saying why.
         const layer = self.drawing.resolveBackdrop(owned, backdrop) catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => continue,
         };
         try self.renderer.drawBackground(layer);
@@ -236,7 +236,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !v
     for (document.selection.uuids()) |uuid| {
         if (document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
         _ = document.ensureOwnTransform(uuid) catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => {},
         };
     }

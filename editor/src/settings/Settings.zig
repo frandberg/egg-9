@@ -39,7 +39,7 @@ pub fn load(allocator: std.mem.Allocator, io: std.Io, path: ?[:0]u8) !Settings {
     const bytes = try file.read(allocator, io, file_path) orelse return self;
     defer allocator.free(bytes);
     self.parse(allocator, bytes) catch |err| switch (err) {
-        error.OutOfMemory => return err,
+        error.OutOfMemory => |e| return e,
         else => {
             log.warn("{s} is not the editor's settings ({t}); starting afresh", .{ file_path, err });
             self.recent_scenes.clear(allocator);

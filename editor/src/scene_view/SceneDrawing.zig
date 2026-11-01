@@ -280,7 +280,7 @@ pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Render
             for (tiles.quads) |quad| try renderer.draw(quad);
         },
         .sprite => try renderer.draw(self.resolveSprite(of, assets, item.uuid) catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => continue,
         }),
         .text => {
@@ -300,7 +300,7 @@ fn drawOnScreen(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Re
     const entity = of.scene.entity(item.uuid) orelse return;
     switch (item.kind) {
         .sprite => try renderer.drawScreen(self.resolveSpriteAt(of, assets, item.uuid, pixels) catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => return,
         }),
         .text => {
@@ -634,7 +634,7 @@ pub fn appendColliders(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: 
     }
     if (entity.tilemap_collider != null) {
         const tile_bodies = self.resolveTileBodies(of, assets, uuid) catch |err| switch (err) {
-            error.OutOfMemory => return err,
+            error.OutOfMemory => |e| return e,
             else => return,
         };
         try out.appendSlice(self.allocator, tile_bodies.bodies);
