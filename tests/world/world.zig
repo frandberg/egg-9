@@ -7,6 +7,8 @@ const std = @import("std");
 const engine = @import("egg-9");
 const vulkan = @import("vulkan_api");
 const asset_manager = @import("asset_manager");
+const asset = @import("asset");
+const pipeline_fixtures = @import("fixtures");
 
 const math = engine.math;
 const World = engine.World;
@@ -279,4 +281,125 @@ test "the world's physics view is drawn through its renderer's lines, one outlin
     try fixture.world.drawDebug();
     // Two boxes, each outlined as four line quads recorded for the next frame; no step, no contacts.
     try std.testing.expectEqual(@as(usize, 8), fixture.renderer.sprite_pass.draws.len);
+}
+
+/// The asset manager on the device, which an atlas, a texture and a font need.
+const GpuManager = asset_manager.Manager(.{ .gpu = .{} });
+
+// The pipeline's fixtures (`tests/assets/registry.json`), by their uuids.
+const bumps: asset.AtlasHandle = .fromInt(0xebd99c00_80c8_4b0c_8f81_0795db67ffff);
+const inter: asset.FontHandle = .fromInt(0xacdf4690_2b73_4a2d_9b77_de5bce45d1dc);
+const test_texture: asset.TextureHandle = .fromInt(0x59872d1c_8aad_4abd_8757_748038857e51);
+
+/// An artifact root in `tmp` holding the pipeline's fixtures — their manifest copied, naming the
+/// artifacts the build made — with `replaced`'s artifact, if any, moved to `artifact` under the root:
+/// a file a test has written there to break it. The root's path, in `arena`.
+fn makeFixtureRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, replaced: ?asset.Handle, artifact: []const u8) ![]const u8 {
+    const io = std.testing.io;
+    var manifest = try asset.Manifest.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, pipeline_fixtures.manifest, arena, .limited(1 << 20)));
+    if (replaced) |handle| manifest.entries.getPtr(handle).?.artifact_path = artifact;
+    var out: std.Io.Writer.Allocating = .init(arena);
+    try manifest.write(&out.writer);
+    try tmp.dir.writeFile(io, .{ .sub_path = "manifest.json", .data = out.written() });
+    return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+}
+
+/// Where the build put `handle`'s artifact, as the fixtures' manifest names it.
+fn findFixtureArtifact(arena: std.mem.Allocator, handle: asset.Handle) ![]const u8 {
+    const manifest = try asset.Manifest.parse(arena, try std.Io.Dir.cwd().readFileAlloc(std.testing.io, pipeline_fixtures.manifest, arena, .limited(1 << 20)));
+    return manifest.entries.get(handle).?.artifact_path;
+}
+
+test "an atlas sprite its atlas lacks is refused by name, and one it has is found" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+    var set: engine.AssetSet = .init(std.testing.allocator, manager.assets());
+    defer set.deinit();
+
+    _ = try engine.renderer2d.sprite.lookup(&set, .{ .atlas = bumps, .name = try .fromText("flat") });
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
+    try std.testing.expectError(error.UnknownAtlasSprite, engine.renderer2d.sprite.lookup(&set, .{ .atlas = bumps, .name = try .fromText("missing") }));
+}
+
+test "an atlas or a font whose layout cannot be read or used is refused by name, and a normal map not its page's size" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const io = std.testing.io;
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
+
+    const Case = struct { handle: asset.Handle, artifact: []const u8, expected: anyerror };
+    const cases = [_]Case{
+        .{ .handle = .{ .atlas = bumps }, .artifact = "missing.json", .expected = error.AtlasLayoutUnreadable },
+        .{ .handle = .{ .atlas = bumps }, .artifact = "garbage.json", .expected = error.AtlasLayoutInvalid },
+        .{ .handle = .{ .font = inter }, .artifact = "missing.json", .expected = error.FontLayoutUnreadable },
+        .{ .handle = .{ .font = inter }, .artifact = "garbage.json", .expected = error.FontLayoutInvalid },
+        .{ .handle = .{ .atlas = bumps }, .artifact = "atlas/bumps.json", .expected = error.NormalPageSizeMismatch },
+    };
+    for (cases) |case| {
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(io, .{ .sub_path = "garbage.json", .data = "not a layout" });
+        // The atlas whole, but its normal map a 4x4 image beside its 20x10 page.
+        const built = std.fs.path.dirname(try findFixtureArtifact(arena, .{ .atlas = bumps })).?;
+        try tmp.dir.createDirPath(io, "atlas");
+        for ([_][]const u8{ "bumps.json", "bumps.png" }) |name| {
+            const bytes = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, name }), arena, .limited(1 << 20));
+            try tmp.dir.writeFile(io, .{ .sub_path = try std.fs.path.join(arena, &.{ "atlas", name }), .data = bytes });
+        }
+        const small = try std.Io.Dir.cwd().readFileAlloc(io, "tests/assets/textures/test_texture.png", arena, .limited(1 << 20));
+        try tmp.dir.writeFile(io, .{ .sub_path = "atlas/bumps_n.png", .data = small });
+
+        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try makeFixtureRoot(arena, &tmp, case.handle, case.artifact));
+        defer manager.deinit();
+        const loaded = switch (case.handle) {
+            .atlas => |handle| manager.loadAtlas(handle),
+            .font => |handle| manager.loadFont(handle),
+            else => unreachable,
+        };
+        try std.testing.expectError(case.expected, loaded);
+    }
+}
+
+test "a texture sprite spawns drawn, and one an animator names stands still" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    var scene: Scene = .init(std.testing.allocator);
+    defer scene.deinit();
+    const photo: engine.renderer2d.sprite.Sprite = .{ .source = .{ .texture = test_texture } };
+    try scene.put(testUuid(1), .{ .tag = try .fromText("photo"), .transform = at(0, 0), .sprite = photo });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("spinning"), .transform = at(2, 0), .sprite = photo, .animation = .{ .animator = .fromInt(0x00000000_0000_4000_8000_0000000000f1) } });
+    var fixture: Fixture = undefined;
+    {
+        // The animated one is logged: an animator plays an atlas's frames.
+        const level = std.testing.log_level;
+        std.testing.log_level = .err;
+        defer std.testing.log_level = level;
+        try fixture.initWith(manager.assets(), &scene);
+    }
+    defer fixture.deinit();
+    const world = &fixture.world;
+
+    const still = world.get(world.findByUuid(testUuid(1)).?).?;
+    try std.testing.expect(fixture.renderer.transform(.{ .sprite = still.instance.sprite.? }) != null);
+    try std.testing.expectEqual(null, still.instance.animator);
+    const animated = world.get(world.findByUuid(testUuid(2)).?).?;
+    try std.testing.expect(animated.instance.sprite != null);
+    try std.testing.expectEqual(null, animated.instance.animator);
 }

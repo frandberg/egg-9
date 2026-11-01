@@ -313,7 +313,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool, fixture_registry, fixture_artifacts));
         // The golden test draws text in the fixtures' baked font, read from their artifacts as the
         // pipeline test reads them.
-        golden_tests.addImport("fixtures", fixture_options.createModule());
+        const fixtures_module = fixture_options.createModule();
+        golden_tests.addImport("fixtures", fixtures_module);
         const asset_pipeline_tests = b.createModule(.{
             .root_source_file = b.path("tests/assets/pipeline.zig"),
             .target = target,
@@ -353,12 +354,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .optimize = optimize,
             .imports = &.{ engine_import, vulkan_api_import, zigimg_import, .{ .name = "imgui_integration", .module = imgui } },
         });
-        // The world on a device, over the real asset manager for a scene with prefabs.
+        // The world on a device, over the real asset manager for a scene with prefabs, and over the
+        // pipeline's fixtures on the device for what only a device loads — an atlas, a texture, a font.
         const world_tests = b.createModule(.{
             .root_source_file = b.path("tests/world/world.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{ engine_import, vulkan_api_import, asset_manager_tests_import },
+            .imports = &.{ engine_import, vulkan_api_import, asset_manager_tests_import, asset_import, .{ .name = "fixtures", .module = fixtures_module } },
         });
         break :tests .{
             .runtime = runtime_tests,

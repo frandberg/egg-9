@@ -158,7 +158,10 @@ At the root:
   moved parent left where physics put it, an entity slid placed
   where its body went at once, a removal taking descendants and their drawables, a world's drawables
   going with it and another's staying, a scene's prefab instances spawned over the real asset
-  manager, its physics view drawn through its renderer's lines. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
+  manager, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
+  by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
+  sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used and a normal
+  map not its page's size each refused by name. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
   see. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
@@ -976,8 +979,3 @@ lands or a decision changes the order.
   engine and the runtime's asset manager (`scene.load`, the manager's readers, `sprite.lookup`, an
   animator's first state) where the levels rule says `.warn`, which also leaves those paths
   untestable; and the tests that provoke a warning without raising the level around it (`### Testing`).
-- **`World` with a texture sprite has no device test**: spawning one, and the warning that leaves an
-  animated one standing (`World.instantiate`, `addAnimator`). The world tests' asset manager is
-  headless (`Manager(.{})`, `tests/world/world.zig`), and a texture loads only on the device: the test
-  needs a GPU manager over an artifact root holding an image, which the world tests do not have yet.
-  The texture sprite itself is covered by `SpriteSet`'s and `makeTextureQuad`'s unit tests.
