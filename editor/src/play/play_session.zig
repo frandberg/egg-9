@@ -522,7 +522,13 @@ test "what a game leaves allocated is counted when it stops, and freed with its 
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     try session.start(testHostContext(&environ), application.library.Library(Leaky).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
-    session.stop(std.testing.allocator);
+    {
+        // What it left is a warning.
+        const log_level = std.testing.log_level;
+        std.testing.log_level = .err;
+        defer std.testing.log_level = log_level;
+        session.stop(std.testing.allocator);
+    }
     // The testing allocator fails the test if the two allocations outlive the play.
     try std.testing.expectEqual(@as(usize, 2), session.leaked.allocations);
     try std.testing.expectEqual(@as(usize, 48), session.leaked.bytes);

@@ -290,6 +290,10 @@ test "collections written and read back are equal, and a copy is equal until it 
 }
 
 test "what a file holds that the editor cannot keep is dropped, and the rest kept" {
+    // Each thing dropped is a warning.
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
     var read = try fromFile(std.testing.allocator, .{ .collections = &.{
         .{ .name = "coins", .entities = &.{ "00000000-0000-4000-8000-000000000001", "not-a-uuid", "00000000-0000-4000-8000-000000000001" } },
         .{ .name = "coins", .entities = &.{} },

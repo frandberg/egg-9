@@ -1361,7 +1361,13 @@ test "a prefab file that breaks a prefab's rules is not applied to, and nothing 
     defer two.deinit();
     try two.put(testUuid(9), .{ .shape = .{} });
     var fixture: PrefabFixture = undefined;
-    try fixture.init(&two);
+    {
+        // Two roots: its instance is resolved as its own components, with a warning.
+        const log_level = std.testing.log_level;
+        std.testing.log_level = .err;
+        defer std.testing.log_level = log_level;
+        try fixture.init(&two);
+    }
     defer fixture.deinit();
     const before = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, fixture.prefab_path, std.testing.allocator, .unlimited);
     defer std.testing.allocator.free(before);
@@ -1760,6 +1766,10 @@ const CollectionsFixture = struct {
         self.status = .{};
         const level = try std.fs.path.join(allocator, &.{ self.directory, "scenes", "level.json" });
         defer allocator.free(level);
+        // Its collections list an entity the scene lacks, dropped with a warning on opening.
+        const log_level = std.testing.log_level;
+        std.testing.log_level = .err;
+        defer std.testing.log_level = log_level;
         try self.document.init(allocator, io, undefined, undefined, &self.registry_index, self.registry_path, &self.status, level, .scene);
     }
 
@@ -1791,6 +1801,10 @@ test "collections that cannot be read for want of memory are an error, never a s
     defer fixture.deinit();
     const level = try std.fs.path.join(std.testing.allocator, &.{ fixture.directory, "scenes", "level.json" });
     defer std.testing.allocator.free(level);
+    // The file lists an entity the scene lacks, dropped with a warning by the read that succeeds.
+    const log_level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = log_level;
     var fail_index: usize = 0;
     while (true) : (fail_index += 1) {
         var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = fail_index });

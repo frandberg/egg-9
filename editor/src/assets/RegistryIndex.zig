@@ -216,7 +216,10 @@ fn byName(comptime Entry: type) fn (void, Entry, Entry) bool {
 
 test "a registry that cannot be read names nothing, and its sources are still beside it" {
     // What the editor writes next to a registry it could not read — a new scene, a prefab — goes into
-    // the project, not the working directory.
+    // the project, not the working directory. Not read is a warning.
+    const log_level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = log_level;
     var registry_index = try read(std.testing.allocator, std.testing.io, "/nowhere/game/assets/registry.json");
     defer registry_index.deinit();
     try std.testing.expectEqual(@as(usize, 0), registry_index.scenes.len);
