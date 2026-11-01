@@ -110,6 +110,21 @@ pub fn Manager(comptime config: Config) type {
     return struct {
         const Self = @This();
 
+        /// What reading the manifest fails with: out of memory, and a manifest unreadable or invalid.
+        pub const ManifestError = std.mem.Allocator.Error || error{ AssetManifestUnreadable, AssetManifestInvalid };
+        /// What `openRoot` fails with: `ManifestError`, and an asset still loaded from the old root.
+        pub const OpenRootError = ManifestError || error{AssetsStillLoaded};
+        /// What a load fails with: reading the artifact (whole, or a shader's words), a handle the
+        /// manifest lacks, a shader or a
+        /// tilemap that is malformed — and with a device, uploading and decoding an image and an
+        /// atlas's or a font's layout and pages; without one, `NeedsGpu` for what must be uploaded.
+        pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, InvalidShaderArtifact, TilemapInvalid } || (if (config.hasGpu())
+            Gpu.Context.Error || image_loader.LoadError || error{ AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, NormalPageSizeMismatch }
+        else
+            error{NeedsGpu});
+        /// What `waitUntilResident` fails with: the device's errors, and an asset not loaded.
+        pub const WaitError = Gpu.Context.Error || error{AssetNotLoaded};
+
         allocator: std.mem.Allocator,
         io: std.Io,
         /// Present only when the platform has a GPU. The texture and atlas operations are compile errors
@@ -135,7 +150,7 @@ pub fn Manager(comptime config: Config) type {
             io: std.Io,
             gpu: if (config.hasGpu()) Gpu.Context else void,
             artifact_root: []const u8,
-        ) !Self {
+        ) ManifestError!Self {
             var arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer arena.deinit();
 
@@ -146,7 +161,7 @@ pub fn Manager(comptime config: Config) type {
             var manifest_arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer manifest_arena.deinit();
             const manifest = readManifest(io, manifest_arena.allocator(), manifest_path) catch |err| {
-                if (err != error.OutOfMemory) log.err("asset manifest '{s}': {t}", .{ manifest_path, err });
+                if (err != error.OutOfMemory) log.warn("asset manifest '{s}': {t}", .{ manifest_path, err });
                 return err;
             };
 
@@ -244,7 +259,7 @@ pub fn Manager(comptime config: Config) type {
         ///
         /// This is where the cost lives — a PNG decode plus a staging upload — which is exactly why it is
         /// separate from `texture`. Call it off the hot path.
-        pub fn loadTexture(self: *Self, handle: asset.TextureHandle) !void {
+        pub fn loadTexture(self: *Self, handle: asset.TextureHandle) LoadError!void {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
@@ -345,7 +360,7 @@ pub fn Manager(comptime config: Config) type {
 
         /// Reads an atlas's layout and uploads the page image the layout names. Counted, like
         /// `loadTexture`.
-        pub fn loadAtlas(self: *Self, handle: asset.AtlasHandle) !void {
+        pub fn loadAtlas(self: *Self, handle: asset.AtlasHandle) LoadError!void {
             if (comptime !config.hasGpu()) {
                 @compileError("Atlas assets require gpu to be configured.");
             }
@@ -365,7 +380,7 @@ pub fn Manager(comptime config: Config) type {
             const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.err("atlas layout '{s}': {t}", .{ layout_path, err });
+                    log.warn("atlas layout '{s}': {t}", .{ layout_path, err });
                     return error.AtlasLayoutUnreadable;
                 },
             };
@@ -374,7 +389,7 @@ pub fn Manager(comptime config: Config) type {
             layout.* = asset.AtlasLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.err("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
+                    log.warn("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
                     return error.AtlasLayoutInvalid;
                 },
             };
@@ -398,7 +413,7 @@ pub fn Manager(comptime config: Config) type {
                 const normals = try self.loadImageAsTexture(normal_artifact_path, .{ .color = .linear }, mips);
                 if (!normals.size.eql(page.size)) {
                     self.gpu.destroyTexture(normals.handle);
-                    log.err("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ layout_path, normals.size.width, normals.size.height, page.size.width, page.size.height });
+                    log.warn("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ layout_path, normals.size.width, normals.size.height, page.size.width, page.size.height });
                     return error.NormalPageSizeMismatch;
                 }
                 break :loaded normals;
@@ -433,7 +448,7 @@ pub fn Manager(comptime config: Config) type {
 
         /// Reads a font's layout and uploads the distance-field page it names. Counted, like
         /// `loadTexture`; the page is always mipped, as deep as its glyphs' padding allows.
-        pub fn loadFont(self: *Self, handle: asset.FontHandle) !void {
+        pub fn loadFont(self: *Self, handle: asset.FontHandle) LoadError!void {
             if (comptime !config.hasGpu()) {
                 @compileError("Font assets require gpu to be configured.");
             }
@@ -449,7 +464,7 @@ pub fn Manager(comptime config: Config) type {
             const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.err("font layout '{s}': {t}", .{ layout_path, err });
+                    log.warn("font layout '{s}': {t}", .{ layout_path, err });
                     return error.FontLayoutUnreadable;
                 },
             };
@@ -458,7 +473,7 @@ pub fn Manager(comptime config: Config) type {
             layout.* = asset.FontLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.err("font layout '{s}' is malformed: {t}", .{ layout_path, err });
+                    log.warn("font layout '{s}' is malformed: {t}", .{ layout_path, err });
                     return error.FontLayoutInvalid;
                 },
             };
@@ -500,7 +515,7 @@ pub fn Manager(comptime config: Config) type {
 
         /// Block until `handle`'s upload has completed. Intended for load-time paths where blocking is
         /// appropriate; anything rendering every frame should poll `texture` and use a placeholder instead.
-        pub fn waitUntilResident(self: *Self, handle: asset.Handle) !void {
+        pub fn waitUntilResident(self: *Self, handle: asset.Handle) WaitError!void {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
@@ -536,7 +551,7 @@ pub fn Manager(comptime config: Config) type {
 
         /// Reads the SPIR-V. Counted, like `loadTexture`, and works without a GPU — this touches no
         /// GPU, it just reads bytes.
-        pub fn loadShader(self: *Self, handle: asset.ShaderHandle) !void {
+        pub fn loadShader(self: *Self, handle: asset.ShaderHandle) LoadError!void {
             try self.loadCounted(.{ .shader = handle });
         }
 
@@ -580,7 +595,7 @@ pub fn Manager(comptime config: Config) type {
         /// Reads a scene file's bytes. Counted, like `loadTexture`, and works without a GPU. Parsing them is the
         /// engine's job (`engine.scene.Scene.parse`), since the components a scene holds are the
         /// engine's — and `core`, and so this loader, cannot see it.
-        pub fn loadScene(self: *Self, handle: asset.SceneHandle) !void {
+        pub fn loadScene(self: *Self, handle: asset.SceneHandle) LoadError!void {
             try self.loadCounted(.{ .scene = handle });
         }
 
@@ -593,7 +608,7 @@ pub fn Manager(comptime config: Config) type {
 
         /// Reads a prefab file's bytes — a scene file of its entities. Counted, like `loadScene`, and works
         /// without a GPU; `engine.scene` parses it.
-        pub fn loadPrefab(self: *Self, handle: asset.PrefabHandle) !void {
+        pub fn loadPrefab(self: *Self, handle: asset.PrefabHandle) LoadError!void {
             try self.loadCounted(.{ .prefab = handle });
         }
 
@@ -605,7 +620,7 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Reads an animator file's bytes. Counted, like `loadScene`, and works without a GPU.
-        pub fn loadAnimator(self: *Self, handle: asset.AnimatorHandle) !void {
+        pub fn loadAnimator(self: *Self, handle: asset.AnimatorHandle) LoadError!void {
             try self.loadCounted(.{ .animator = handle });
         }
 
@@ -622,14 +637,14 @@ pub fn Manager(comptime config: Config) type {
             const path = try self.resolve(entry.artifact_path);
             defer self.allocator.free(path);
             return std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, max_scene_bytes) catch |err| {
-                if (err != error.OutOfMemory) log.err("{t} '{s}': {t}", .{ std.meta.activeTag(asset_handle), path, err });
+                if (err != error.OutOfMemory) log.warn("{t} '{s}': {t}", .{ std.meta.activeTag(asset_handle), path, err });
                 return err;
             };
         }
 
         /// Reads and parses a tilemap. Counted, like `loadTexture`, and works without a GPU. The tileset atlas it names
         /// is not loaded here — whoever draws the tilemap loads it, and owns its lifetime.
-        pub fn loadTilemap(self: *Self, handle: asset.TilemapHandle) !void {
+        pub fn loadTilemap(self: *Self, handle: asset.TilemapHandle) LoadError!void {
             try self.loadCounted(.{ .tilemap = handle });
         }
 
@@ -640,14 +655,14 @@ pub fn Manager(comptime config: Config) type {
             var arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer arena.deinit();
             const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
-                if (err != error.OutOfMemory) log.err("tilemap '{s}': {t}", .{ path, err });
+                if (err != error.OutOfMemory) log.warn("tilemap '{s}': {t}", .{ path, err });
                 return err;
             };
             // The build validated it already; this catches an artifact edited behind the build's back.
             const parsed = asset.Tilemap.parse(arena.allocator(), bytes) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.err("tilemap '{s}' is malformed: {t}", .{ path, err });
+                    log.warn("tilemap '{s}' is malformed: {t}", .{ path, err });
                     return error.TilemapInvalid;
                 },
             };
@@ -681,7 +696,7 @@ pub fn Manager(comptime config: Config) type {
         /// Serve the artifacts under `artifact_root` from now on (`core.Assets.openRoot`): its manifest
         /// read before the old one goes, so one that cannot be read leaves this root served. Refused
         /// while anything is loaded (`error.AssetsStillLoaded`). The revision moves.
-        pub fn openRoot(self: *Self, artifact_root: []const u8) !void {
+        pub fn openRoot(self: *Self, artifact_root: []const u8) OpenRootError!void {
             if (self.loaded.count() > 0) return error.AssetsStillLoaded;
             var arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer arena.deinit();
@@ -709,7 +724,7 @@ pub fn Manager(comptime config: Config) type {
         /// (`reloadChanged`). Whether anything was. A manifest that cannot be read is logged and waited
         /// past: the next install changes its time again. Out of memory, nothing is reloaded and the
         /// next call tries again.
-        pub fn reloadIfChanged(self: *Self) !bool {
+        pub fn reloadIfChanged(self: *Self) ManifestError!bool {
             const changed = readModifiedTime(self.io, self.manifest_path) orelse return false;
             if (self.manifest_modified) |seen| if (seen.nanoseconds == changed.nanoseconds) return false;
             const seen = self.manifest_modified;
@@ -736,7 +751,7 @@ pub fn Manager(comptime config: Config) type {
         /// An asset the new manifest lacks is kept as loaded, with a warning; one that fails to read is
         /// kept as it was, logged. Out of memory, nothing changes: the manifest and every asset stay as
         /// they were, so a later reload finds the same changes.
-        pub fn reloadChanged(self: *Self) !usize {
+        pub fn reloadChanged(self: *Self) ManifestError!usize {
             var fresh_arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer fresh_arena.deinit();
             const fresh = readManifest(self.io, fresh_arena.allocator(), self.manifest_path) catch |err| {
@@ -775,7 +790,7 @@ pub fn Manager(comptime config: Config) type {
                 const resource = self.read(handle) catch |err| switch (err) {
                     error.OutOfMemory => |e| return e,
                     else => {
-                        log.err("reloading a {t}: {t}; kept as it was", .{ std.meta.activeTag(handle), err });
+                        log.warn("reloading a {t}: {t}; kept as it was", .{ std.meta.activeTag(handle), err });
                         continue;
                     },
                 };
@@ -914,52 +929,52 @@ pub fn Manager(comptime config: Config) type {
             fn from(ctx: *anyopaque) *Self {
                 return @ptrCast(@alignCast(ctx));
             }
-            fn loadTexture(ctx: *anyopaque, handle: asset.TextureHandle) anyerror!void {
+            fn loadTexture(ctx: *anyopaque, handle: asset.TextureHandle) !void {
                 return from(ctx).loadTexture(handle);
             }
             fn texture(ctx: *anyopaque, handle: asset.TextureHandle) ?core.Assets.Texture {
                 return from(ctx).texture(handle);
             }
-            fn waitUntilResident(ctx: *anyopaque, handle: asset.Handle) anyerror!void {
+            fn waitUntilResident(ctx: *anyopaque, handle: asset.Handle) !void {
                 return from(ctx).waitUntilResident(handle);
             }
-            fn loadAtlas(ctx: *anyopaque, handle: asset.AtlasHandle) anyerror!void {
+            fn loadAtlas(ctx: *anyopaque, handle: asset.AtlasHandle) !void {
                 return from(ctx).loadAtlas(handle);
             }
             fn atlas(ctx: *anyopaque, handle: asset.AtlasHandle) ?core.Assets.Atlas {
                 return from(ctx).atlas(handle);
             }
-            fn loadFont(ctx: *anyopaque, handle: asset.FontHandle) anyerror!void {
+            fn loadFont(ctx: *anyopaque, handle: asset.FontHandle) !void {
                 return from(ctx).loadFont(handle);
             }
             fn font(ctx: *anyopaque, handle: asset.FontHandle) ?core.Assets.Font {
                 return from(ctx).font(handle);
             }
-            fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) anyerror!void {
+            fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) !void {
                 return from(ctx).loadShader(handle);
             }
             fn shaderCode(ctx: *anyopaque, handle: asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode {
                 return from(ctx).shaderCode(handle);
             }
-            fn loadScene(ctx: *anyopaque, handle: asset.SceneHandle) anyerror!void {
+            fn loadScene(ctx: *anyopaque, handle: asset.SceneHandle) !void {
                 return from(ctx).loadScene(handle);
             }
             fn sceneBytes(ctx: *anyopaque, handle: asset.SceneHandle) ?[]const u8 {
                 return from(ctx).sceneBytes(handle);
             }
-            fn loadPrefab(ctx: *anyopaque, handle: asset.PrefabHandle) anyerror!void {
+            fn loadPrefab(ctx: *anyopaque, handle: asset.PrefabHandle) !void {
                 return from(ctx).loadPrefab(handle);
             }
             fn prefabBytes(ctx: *anyopaque, handle: asset.PrefabHandle) ?[]const u8 {
                 return from(ctx).prefabBytes(handle);
             }
-            fn loadAnimator(ctx: *anyopaque, handle: asset.AnimatorHandle) anyerror!void {
+            fn loadAnimator(ctx: *anyopaque, handle: asset.AnimatorHandle) !void {
                 return from(ctx).loadAnimator(handle);
             }
             fn animatorBytes(ctx: *anyopaque, handle: asset.AnimatorHandle) ?[]const u8 {
                 return from(ctx).animatorBytes(handle);
             }
-            fn loadTilemap(ctx: *anyopaque, handle: asset.TilemapHandle) anyerror!void {
+            fn loadTilemap(ctx: *anyopaque, handle: asset.TilemapHandle) !void {
                 return from(ctx).loadTilemap(handle);
             }
             fn tilemap(ctx: *anyopaque, handle: asset.TilemapHandle) ?*const asset.Tilemap {
@@ -971,7 +986,7 @@ pub fn Manager(comptime config: Config) type {
             fn revision(ctx: *anyopaque) u64 {
                 return from(ctx).revision;
             }
-            fn openRoot(ctx: *anyopaque, artifact_root: []const u8) anyerror!void {
+            fn openRoot(ctx: *anyopaque, artifact_root: []const u8) !void {
                 return from(ctx).openRoot(artifact_root);
             }
         };
@@ -979,25 +994,25 @@ pub fn Manager(comptime config: Config) type {
         /// What a manager without a GPU answers for the kinds that need one: `error.NeedsGpu` at the
         /// load, and nothing resident. A wait on a kind with no upload succeeds, as with a GPU.
         const NoGpu = struct {
-            fn loadTexture(_: *anyopaque, _: asset.TextureHandle) anyerror!void {
+            fn loadTexture(_: *anyopaque, _: asset.TextureHandle) !void {
                 return error.NeedsGpu;
             }
             fn texture(_: *anyopaque, _: asset.TextureHandle) ?core.Assets.Texture {
                 return null;
             }
-            fn waitUntilResident(_: *anyopaque, handle: asset.Handle) anyerror!void {
+            fn waitUntilResident(_: *anyopaque, handle: asset.Handle) !void {
                 return switch (handle) {
                     .texture, .atlas, .font => error.NeedsGpu,
                     .shader, .scene, .tilemap, .prefab, .animator => {},
                 };
             }
-            fn loadAtlas(_: *anyopaque, _: asset.AtlasHandle) anyerror!void {
+            fn loadAtlas(_: *anyopaque, _: asset.AtlasHandle) !void {
                 return error.NeedsGpu;
             }
             fn atlas(_: *anyopaque, _: asset.AtlasHandle) ?core.Assets.Atlas {
                 return null;
             }
-            fn loadFont(_: *anyopaque, _: asset.FontHandle) anyerror!void {
+            fn loadFont(_: *anyopaque, _: asset.FontHandle) !void {
                 return error.NeedsGpu;
             }
             fn font(_: *anyopaque, _: asset.FontHandle) ?core.Assets.Font {

@@ -67,7 +67,8 @@ const registry_json =
     \\ {"name":"placed","uuid":"6d7e8f90-1a2b-4c3d-8e4f-5a6b7c8d9e0f","source_path":"scenes/placed.json","metadata":{"scene":{}}},
     \\ {"name":"spinner","uuid":"7e8f9a0b-2c3d-4e4f-9a5b-6c7d8e9f0a1b","source_path":"animators/spinner.json","metadata":{"animator":{}}},
     \\ {"name":"nowhere","uuid":"9b0c1d2e-3f4a-4b5c-8d6e-7f8091a2b3c4","source_path":"scenes/nowhere.json","metadata":{"scene":{}}},
-    \\ {"name":"lit_hud","uuid":"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d","source_path":"scenes/lit_hud.json","metadata":{"scene":{}}}]
+    \\ {"name":"lit_hud","uuid":"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d","source_path":"scenes/lit_hud.json","metadata":{"scene":{}}},
+    \\ {"name":"tint","uuid":"b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e","source_path":"shaders/tint.spv","metadata":{"shader":{"stage":"fragment"}}}]
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
@@ -184,5 +185,8 @@ pub const placed: asset.SceneHandle = .fromInt(0x6d7e8f90_1a2b_4c3d_8e4f_5a6b7c8
 pub const nowhere: asset.SceneHandle = .fromInt(0x9b0c1d2e_3f4a_4b5c_8d6e_7f8091a2b3c4);
 
 pub const lit_hud: asset.SceneHandle = .fromInt(0xa1b2c3d4_e5f6_4a7b_8c9d_0e1f2a3b4c5d);
+
+/// A shader the manifest names and no file holds: a test writes the artifact it needs.
+pub const tint: asset.ShaderHandle = .fromInt(0xb2c3d4e5_f6a7_4b8c_9d0e_1f2a3b4c5d6e);
 
 pub const spinner: asset.AnimatorHandle = .fromInt(0x7e8f9a0b_2c3d_4e4f_9a5b_6c7d8e9f0a1b);

@@ -184,9 +184,9 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   then a reload when its time changed (`Manager.reloadIfChanged`). **Polled, not watched**: a stat a
   second costs nothing, and file watching is a platform integration of its own on each of three
   platforms. A manifest caught half written is a warning, and waited past: the next install moves its
-  time again. The manager logs a failed manifest read at its caller's level — fatal at startup, a
-  warning for a reload — which is also what lets the test of a broken manifest run under a runner that
-  fails any test logging an error.
+  time again. Every file the manager cannot read or use is bad input, logged at `.warn` with its path
+  (root `CLAUDE.md`, the levels): what follows is its caller's to decide — a startup that cannot read
+  its manifest fails, a reload waits past it.
 
 ### Tests
 

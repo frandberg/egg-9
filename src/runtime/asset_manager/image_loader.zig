@@ -16,12 +16,15 @@ pub const DecodedImage = struct {
     }
 };
 
-pub fn loadRgba8(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !DecodedImage {
+/// What decoding an image fails with: opening its file, and the decoder's errors.
+pub const LoadError = std.Io.File.OpenError || zigimg.Image.ReadError;
+
+pub fn loadRgba8(allocator: std.mem.Allocator, io: std.Io, path: []const u8) LoadError!DecodedImage {
     return load(allocator, io, path, 4);
 }
 
 /// One channel — the red, which a grayscale image's every channel is: a font's distance-field page.
-pub fn loadR8(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !DecodedImage {
+pub fn loadR8(allocator: std.mem.Allocator, io: std.Io, path: []const u8) LoadError!DecodedImage {
     return load(allocator, io, path, 1);
 }
 

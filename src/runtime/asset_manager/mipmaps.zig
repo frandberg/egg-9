@@ -42,7 +42,7 @@ pub const Level = struct {
 /// Colour is weighted by alpha, so a transparent texel's colour — whatever an exporter left there —
 /// does not darken an edge; and an `srgb` image is averaged as light (`math.srgbToLinear`), not as its
 /// encoded bytes, which would come out too dark. A distance is averaged plainly.
-pub fn buildLevels(allocator: std.mem.Allocator, pixels: []const u8, size: math.Size2Du, texels: Texels, levels: u32) ![]Level {
+pub fn buildLevels(allocator: std.mem.Allocator, pixels: []const u8, size: math.Size2Du, texels: Texels, levels: u32) std.mem.Allocator.Error![]Level {
     const texel_bytes = texels.bytesPerTexel();
     std.debug.assert(pixels.len == @as(usize, size.width) * size.height * texel_bytes);
     if (levels <= 1) return &.{};

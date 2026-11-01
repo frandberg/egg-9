@@ -290,6 +290,27 @@ test "out of memory, a reload changes nothing, and the next one finds every chan
     }
 }
 
+test "an artifact that is not what its kind needs is refused by name: a shader not whole words, a malformed tilemap" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    try tmp.dir.createDirPath(testing.io, "shaders");
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "shaders/tint.spv", .data = "abc" });
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "tilemaps/ground.json", .data = "{\"format\":\"egg9.tilemap\",\"version\":1}" });
+
+    const level = testing.log_level;
+    testing.log_level = .err;
+    defer testing.log_level = level;
+    try testing.expectError(error.InvalidShaderArtifact, manager.loadShader(fixtures.tint));
+    try testing.expectError(error.TilemapInvalid, manager.loadTilemap(ground));
+    try testing.expectEqual(null, manager.tilemap(ground));
+}
+
 test "a manifest that cannot be read leaves everything loaded as it was" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
