@@ -91,7 +91,7 @@ pipeline: Gpu.Pipeline.Handle,
 /// filter never applies, but a texture is only read through a sampler.
 sampler: Gpu.Sampler.Handle,
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !LightPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!LightPass {
     const records = try RecordBuffer(GpuLight).init(gpu, 64);
     errdefer records.deinit(gpu);
     const pipeline_layout = try gpu.createPipelineLayout(.{ .shader_constants = &.{.{
@@ -134,7 +134,7 @@ pub fn deinit(self: *LightPass) void {
     self.records.deinit(self.gpu);
 }
 
-pub fn draw(self: *LightPass, light: PointLight) !void {
+pub fn draw(self: *LightPass, light: PointLight) std.mem.Allocator.Error!void {
     try self.lights.append(self.allocator, light);
 }
 
@@ -146,7 +146,7 @@ pub fn discard(self: *LightPass) void {
 /// Clear `image` to `ambient` and add every light seen through `view_projection` — a camera's, world
 /// to clip space on the image — shaded by `normals` — the scene's normal buffer
 /// (`SpritePass.Lit.normals`) — then forget them.
-pub fn render(self: *LightPass, frame: Frame, view_projection: math.Mat4f, image: Gpu.OffscreenTarget.Handle, normals: Gpu.OffscreenTarget.Handle, size: math.Size2Du, ambient: math.Color) !void {
+pub fn render(self: *LightPass, frame: Frame, view_projection: math.Mat4f, image: Gpu.OffscreenTarget.Handle, normals: Gpu.OffscreenTarget.Handle, size: math.Size2Du, ambient: math.Color) rendering.CommandBuffer.Error!void {
     defer self.discard();
     self.visible.clearRetainingCapacity();
     for (self.lights.items) |light| {

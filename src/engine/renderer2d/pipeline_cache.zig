@@ -22,7 +22,7 @@ pub fn PipelineCache(comptime Key: type) type {
 
         /// The pipeline for `key`, made by `create(gpu, key, layout)` the first time it is asked for. A
         /// failure leaves nothing behind for the key, so the next ask tries again.
-        pub fn findOrCreate(self: *Self, allocator: std.mem.Allocator, gpu: Gpu.Context, key: Key, layout: Gpu.PipelineLayout.Handle, comptime create: Create) !Gpu.Pipeline.Handle {
+        pub fn findOrCreate(self: *Self, allocator: std.mem.Allocator, gpu: Gpu.Context, key: Key, layout: Gpu.PipelineLayout.Handle, comptime create: Create) Gpu.Context.Error!Gpu.Pipeline.Handle {
             const entry = try self.pipelines.getOrPut(allocator, key);
             if (entry.found_existing) return entry.value_ptr.*;
             errdefer self.pipelines.swapRemoveAt(entry.index);

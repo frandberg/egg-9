@@ -41,7 +41,10 @@ pub const Layout = struct {
     missing: usize = 0,
 
     /// `error.InvalidUtf8` for bytes that are not text.
-    pub fn init(font: Font, string: []const u8, alignment: Alignment) !Layout {
+    /// A string that is not UTF-8.
+    pub const Error = error{InvalidUtf8};
+
+    pub fn init(font: Font, string: []const u8, alignment: Alignment) Error!Layout {
         const view = std.unicode.Utf8View.init(string) catch return error.InvalidUtf8;
         return .{ .font = font, .alignment = alignment, .codepoints = view.iterator(), .pen = .{ .x = 0, .y = 0 } };
     }
@@ -108,7 +111,7 @@ fn measureLineWidth(font: Font, codepoints: *std.unicode.Utf8Iterator) f32 {
 }
 
 /// The box around every glyph `string` draws, in em from its origin — `empty` when it draws nothing.
-pub fn measureBounds(font: Font, string: []const u8, alignment: Alignment) !math.AABB2f {
+pub fn measureBounds(font: Font, string: []const u8, alignment: Alignment) Layout.Error!math.AABB2f {
     var layout = try Layout.init(font, string, alignment);
     var bounds = math.AABB2f.empty;
     while (layout.next()) |glyph| bounds = bounds.merge(glyph.plane);

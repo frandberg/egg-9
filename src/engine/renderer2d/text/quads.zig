@@ -84,7 +84,7 @@ pub fn makeQuad(font: core.Assets.Font, glyph: layout.Glyph, placement: Placemen
 /// Writes `string` in `font` at `placement` for the next `Renderer2D.render` — immediate, as
 /// `Renderer2D.draw` is, with nothing allocated by the layout. Returns how many codepoints the font
 /// had no glyph for, drawn as `?`. `error.InvalidUtf8` for bytes that are not text.
-pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, placement: Placement) !usize {
+pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, placement: Placement) (std.mem.Allocator.Error || layout.Layout.Error)!usize {
     // The shadow's whole run first, so no glyph of it lands over a glyph of the text: at one depth the
     // renderer keeps the order quads were handed over.
     if (placement.shadow) |shadow| _ = try draw(renderer, font, string, placement.shadowed(shadow));
@@ -99,7 +99,7 @@ pub fn draw(renderer: *Renderer2D, font: core.Assets.Font, string: []const u8, p
 /// The quads that draw `text` for an entity placed at `world`, its font loaded into `set` if it was
 /// not — live data, owned by the caller in `allocator`, kept and drawn each frame as a tilemap's are.
 /// Codepoints the font lacks are logged once here, rather than every frame they are drawn.
-pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, world: math.Transform2D) ![]Renderer2D.Quad {
+pub fn buildQuads(allocator: std.mem.Allocator, set: *AssetSet, text: Text, world: math.Transform2D) (core.Assets.Error || layout.Layout.Error)![]Renderer2D.Quad {
     return writeQuads(allocator, try set.loadFont(text.font), text, text.placeAt(world));
 }
 
@@ -142,7 +142,7 @@ test "a shadow is the text's quads again, first, moved by its offset in ems and 
 /// The rectangle `string` covers at `placement`, every glyph's quad inside it, as the transform of a
 /// unit quad — turned and scaled with the text, as a tilemap's grid `bounds` is; `.bounds()` is the box
 /// around it in the world. `null` when it draws nothing.
-pub fn measureBounds(font: core.Assets.Font, string: []const u8, placement: Placement) !?math.Transform2D {
+pub fn measureBounds(font: core.Assets.Font, string: []const u8, placement: Placement) layout.Layout.Error!?math.Transform2D {
     const em = try layout.measureBounds(font, string, placement.alignment);
     if (em.isEmpty()) return null;
     // The em box placed as a glyph's plane is: it is one, for the whole string.

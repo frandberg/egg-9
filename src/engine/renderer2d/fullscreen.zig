@@ -15,7 +15,7 @@ pub fn createPipeline(
     color_format: Gpu.Format.Color,
     comptime fragment: []const u8,
     blend: ?Gpu.Pipeline.BlendState,
-) !Gpu.Pipeline.Handle {
+) Gpu.Context.Error!Gpu.Pipeline.Handle {
     const vertex_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("fullscreen_vert_shader")));
     const fragment_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, fragment));
     return gpu.createGraphicsPipeline(.{

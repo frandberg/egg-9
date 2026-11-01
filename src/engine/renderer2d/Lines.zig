@@ -28,13 +28,13 @@ pub const Style = struct {
 };
 
 /// A line from `from` to `to`, in world units, ending square at each end.
-pub fn drawLine(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) !void {
+pub fn drawLine(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) std.mem.Allocator.Error!void {
     try self.renderer.draw(lineQuad(from, to, self.style, color));
 }
 
 /// Lines through `points` in order, back to the first when `closed`. Each segment runs half the width
 /// past its ends, so corners meet square rather than notched.
-pub fn drawPolyline(self: Lines, points: []const Vec2f, closed: bool, color: math.Color) !void {
+pub fn drawPolyline(self: Lines, points: []const Vec2f, closed: bool, color: math.Color) std.mem.Allocator.Error!void {
     if (points.len < 2) return;
     const segments = if (closed) points.len else points.len - 1;
     for (0..segments) |index| {
@@ -49,7 +49,7 @@ pub fn drawPolyline(self: Lines, points: []const Vec2f, closed: bool, color: mat
 
 /// A line from `from` to `to` with a head at `to`: two strokes back from the tip at 30° either side,
 /// a quarter of the arrow long.
-pub fn drawArrow(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) !void {
+pub fn drawArrow(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) std.mem.Allocator.Error!void {
     try self.drawLine(from, to, color);
     const back = Vec2f{ .x = (from.x - to.x) / 4, .y = (from.y - to.y) / 4 };
     for ([_]f32{ std.math.pi / 6.0, -std.math.pi / 6.0 }) |angle| {

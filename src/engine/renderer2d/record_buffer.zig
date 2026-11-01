@@ -17,7 +17,7 @@ pub fn RecordBuffer(comptime Record: type) type {
         /// How many records it holds.
         capacity: u32,
 
-        pub fn init(gpu: Gpu.Context, capacity: u32) !Self {
+        pub fn init(gpu: Gpu.Context, capacity: u32) Gpu.Context.Error!Self {
             return .{ .handle = try create(gpu, capacity), .capacity = capacity };
         }
 
@@ -31,7 +31,7 @@ pub fn RecordBuffer(comptime Record: type) type {
         /// would overflow a `u32` it takes `needed` exactly, and an absurd size fails in the allocation.
         // Destroying the old buffer is safe only because `destroyBuffer` waits for the device: frames
         // may still be reading its slots. Nothing holds the old addresses; a pass asks each frame.
-        pub fn reserve(self: *Self, gpu: Gpu.Context, needed: u32) !void {
+        pub fn reserve(self: *Self, gpu: Gpu.Context, needed: u32) Gpu.Context.Error!void {
             if (needed <= self.capacity) return;
             const next = growCapacity(self.capacity, needed);
             const buffer = try create(gpu, next);

@@ -321,9 +321,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere.
   - **The flags ride in the texture word's top six bits** — ellipse in bit 26, unlit in 27, distance
-    in 28, nearest in 29, solid in 30, rotated in 31 — and `render` rejects a texture index that would
-    reach them (`error.TextureIndexTooLarge`); 26 bits of index is far past any device's table (a
-    million entries is 20 bits). A normal map's index has a word of its own (`normal_index`), since the
+    in 28, nearest in 29, solid in 30, rotated in 31 — and `render` asserts no texture index reaches
+    them: 26 bits of index is far past any device's table (a million entries is 20 bits), so one that
+    does cannot happen, not an error a caller handles. A normal map's index has a word of its own (`normal_index`), since the
     texture word has no bit to spare, a distance field's range takes another and an ellipse's hole a
     third; the record is 80 B, five 16-byte rows. The shaders read the same bits from `shaders/quad_flags.glsl`, and `"the texture
     word's bits are the ones the shaders read"` reads that header and compares, so a bit moved on one
@@ -717,9 +717,8 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     names a sprite rather than drawing one.)
   - `makeQuad` and `makeTextureQuad` are the pure parts and are what the unit tests drive, with a
     hand-built `Atlas.Sprite` or `Assets.Texture`;
-    `lookup` and `resolve` need a loaded atlas and so a device, and log at `.err` on an unknown name,
-    which a unit test cannot (it would fail the test); both compose tested parts — the set's loads and
-    `Atlas.find`.
+    `lookup` and `resolve` need a loaded atlas and so a device; an unknown name is bad input, logged
+    at `.warn` and refused as `error.UnknownAtlasSprite`.
 - **`engine.renderer2d.background` turns a texture asset into a background layer**, as `sprite` does
   a named sprite into a quad: `resolve(set, texture, placement)` loads the texture through the set
   and is `makeLayer`, which takes the tile's size (`Texture.worldSize`) and its filter from the

@@ -88,7 +88,7 @@ const PushConstants = extern struct {
     }
 };
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, formats: SceneImages.Formats, desc: Desc) !BackgroundPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, formats: SceneImages.Formats, desc: Desc) Gpu.Context.Error!BackgroundPass {
     // `repeat` on both axes, the `Sampler.Desc` default. A band that does not repeat vertically is cut
     // off in the shader rather than by clamping, which would smear its edge row across the rest of the
     // screen.
@@ -136,14 +136,14 @@ pub fn discard(self: *BackgroundPass) void {
 }
 
 /// Records a layer for the next `render`, in front of the ones already recorded.
-pub fn draw(self: *BackgroundPass, layer: Layer) !void {
+pub fn draw(self: *BackgroundPass, layer: Layer) std.mem.Allocator.Error!void {
     try self.layers.append(self.allocator, layer);
 }
 
 /// Clears `scene`'s colour and draws `kept` — the layers the renderer keeps — then this frame's, back
 /// first, each pixel mapped to the world by `view`: a camera's, on the scene's size
 /// (`Camera.ndcToWorld`).
-pub fn render(self: *BackgroundPass, frame: Frame, view: NdcToWorld, scene: SceneImages, kept: []const Layer) !void {
+pub fn render(self: *BackgroundPass, frame: Frame, view: NdcToWorld, scene: SceneImages, kept: []const Layer) rendering.CommandBuffer.Error!void {
     // Every path: a layer surviving into the next frame would draw twice, then keep accumulating.
     defer self.discard();
 

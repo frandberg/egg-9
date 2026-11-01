@@ -43,7 +43,10 @@ pub fn deinit(self: *TilemapSet) void {
 
 /// `tilemap` added to `group` at `placement`, its map and the atlases its palette names loaded into
 /// `assets` if they were not. Errors as `tilemap.buildQuads`'s.
-pub fn add(self: *TilemapSet, assets: *AssetSet, group: Renderer2D.Group, tilemap: Tilemap, placement: math.Mat4f) !Handle {
+/// What `add` fails with: building the map's quads (`BuildError`).
+pub const AddError = tile_quads.BuildError;
+
+pub fn add(self: *TilemapSet, assets: *AssetSet, group: Renderer2D.Group, tilemap: Tilemap, placement: math.Mat4f) AddError!Handle {
     const map = try assets.loadTilemap(tilemap.map);
     const built = try tile_quads.buildQuads(self.allocator, assets, map, .{ .placement = .identity, .pitch = map.cell_size });
     defer self.allocator.free(built);
@@ -90,7 +93,7 @@ pub fn setVisible(self: *TilemapSet, handle: Handle, visible: bool) void {
 }
 
 /// `group`'s visible maps' tiles handed to `pass` for its next frame, in the order the maps were added.
-pub fn draw(self: *const TilemapSet, group: Renderer2D.Group, pass: *SpritePass) !void {
+pub fn draw(self: *const TilemapSet, group: Renderer2D.Group, pass: *SpritePass) std.mem.Allocator.Error!void {
     var it = self.entries.constIterator();
     while (it.next()) |entry| {
         const tilemap = entry.value;

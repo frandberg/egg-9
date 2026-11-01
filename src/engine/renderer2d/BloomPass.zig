@@ -57,7 +57,7 @@ up: Gpu.Pipeline.Handle,
 levels: std.ArrayList(Level) = .empty,
 levels_size: math.Size2Du = .{ .width = 0, .height = 0 },
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !BloomPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!BloomPass {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
     const pipeline_layout = try gpu.createPipelineLayout(.{ .shader_constants = &.{.{
@@ -92,7 +92,7 @@ fn countBloomLevels(size: math.Size2Du) u32 {
 
 /// Bloom `scene` — lit by `light` through its mask when it is lit — keeping what is above `threshold`,
 /// and return the level the post pass adds: the chain's top, half the scene's size.
-pub fn render(self: *BloomPass, frame: Frame, scene: SceneImages, light: ?Gpu.OffscreenTarget.Handle, threshold: f32) !Gpu.OffscreenTarget.Handle {
+pub fn render(self: *BloomPass, frame: Frame, scene: SceneImages, light: ?Gpu.OffscreenTarget.Handle, threshold: f32) rendering.CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
     const levels = try self.fitLevels(scene.size);
     const cmd_buffer = try frame.commandBuffer();
     const sampler_index = try self.gpu.samplerIndex(self.sampler);

@@ -36,7 +36,7 @@ pub fn deinit(self: *LightSet) void {
 }
 
 /// `light` added to `group` at `placement`.
-pub fn add(self: *LightSet, group: Renderer2D.Group, light: Light, placement: math.Mat4f) !Handle {
+pub fn add(self: *LightSet, group: Renderer2D.Group, light: Light, placement: math.Mat4f) std.mem.Allocator.Error!Handle {
     return self.entries.create(.{ .group = group, .light = light, .placement = placement, .placed = light.placeAt(.fromMat4(placement)) });
 }
 
@@ -69,7 +69,7 @@ pub fn setVisible(self: *LightSet, handle: Handle, visible: bool) void {
 }
 
 /// `group`'s visible lights handed to `pass` for its next frame.
-pub fn draw(self: *const LightSet, group: Renderer2D.Group, pass: *LightPass) !void {
+pub fn draw(self: *const LightSet, group: Renderer2D.Group, pass: *LightPass) std.mem.Allocator.Error!void {
     var it = self.entries.constIterator();
     while (it.next()) |entry| {
         const light = entry.value;

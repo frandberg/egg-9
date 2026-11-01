@@ -126,7 +126,13 @@ pub const Options = struct {
     max_quads: u32 = 1024,
 };
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) !Renderer2D {
+/// What adding to a group fails with: a removed or never-issued group, and out of memory.
+pub const GroupError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHandle };
+
+/// What `render` fails with: recording, and an output in a format the post pass cannot write.
+pub const RenderError = rendering.CommandBuffer.Error || error{UnsupportedRenderTargetFormat};
+
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) SpritePass.InitError!Renderer2D {
     // The first pass into the scene, so it is the one that clears.
     // Cleared to `clear_color`, set at each `render`.
     var background = try BackgroundPass.init(allocator, gpu, options.formats, .{
@@ -195,7 +201,7 @@ pub fn deinit(self: *Renderer2D) void {
 }
 
 /// A new group, empty, unlit, cleared to a dark grey until its look is set.
-pub fn createGroup(self: *Renderer2D) !Group {
+pub fn createGroup(self: *Renderer2D) std.mem.Allocator.Error!Group {
     return self.groups.create(.{});
 }
 
@@ -228,7 +234,7 @@ pub fn setClearColor(self: *Renderer2D, group: Group, color: math.Color) void {
 
 /// `layer` behind everything in `group`, in front of the backdrops added before it.
 /// `error.StaleHandle` for a removed group.
-pub fn addBackdrop(self: *Renderer2D, group: Group, layer: BackgroundLayer) !void {
+pub fn addBackdrop(self: *Renderer2D, group: Group, layer: BackgroundLayer) GroupError!void {
     try (try self.groups.validate(group)).backdrops.append(self.allocator, layer);
 }
 
@@ -237,7 +243,7 @@ pub fn addBackdrop(self: *Renderer2D, group: Group, layer: BackgroundLayer) !voi
 /// not, which must hold it while the sprite is drawn. Shows an atlas sprite's own frame, or the whole
 /// texture. Errors as `sprite.resolve`'s: a name the atlas lacks is `error.UnknownAtlasSprite`, logged
 /// with the name.
-pub fn addSprite(self: *Renderer2D, group: Group, assets: *AssetSet, sprite: Sprite, placement: math.Mat4f, space: screen_space.Space) !SpriteHandle {
+pub fn addSprite(self: *Renderer2D, group: Group, assets: *AssetSet, sprite: Sprite, placement: math.Mat4f, space: screen_space.Space) SpriteSet.AddError!SpriteHandle {
     _ = try self.groups.validate(group);
     return self.sprites.add(assets, group, sprite, placement, space);
 }
@@ -245,20 +251,20 @@ pub fn addSprite(self: *Renderer2D, group: Group, assets: *AssetSet, sprite: Spr
 /// `text` written in `group` at `placement`, as a sprite is placed, its font loaded into `assets` if
 /// it was not, which must hold it while the text is drawn. Codepoints the font lacks are logged once
 /// here. Errors: the font's load, and `error.InvalidUtf8`.
-pub fn addText(self: *Renderer2D, group: Group, assets: *AssetSet, text: Text, placement: math.Mat4f, space: screen_space.Space) !TextHandle {
+pub fn addText(self: *Renderer2D, group: Group, assets: *AssetSet, text: Text, placement: math.Mat4f, space: screen_space.Space) TextSet.AddError!TextHandle {
     _ = try self.groups.validate(group);
     return self.texts.add(assets, group, text, placement, space);
 }
 
 /// `shape` drawn in `group` at `placement`, as a sprite is placed.
-pub fn addShape(self: *Renderer2D, group: Group, shape: Shape, placement: math.Mat4f, space: screen_space.Space) !ShapeHandle {
+pub fn addShape(self: *Renderer2D, group: Group, shape: Shape, placement: math.Mat4f, space: screen_space.Space) GroupError!ShapeHandle {
     _ = try self.groups.validate(group);
     return self.shapes.add(group, shape, placement, space);
 }
 
 /// `light` cast in `group` from `placement`, in the world. It lights only a group whose environment
 /// has an ambient.
-pub fn addLight(self: *Renderer2D, group: Group, light: Light, placement: math.Mat4f) !LightHandle {
+pub fn addLight(self: *Renderer2D, group: Group, light: Light, placement: math.Mat4f) GroupError!LightHandle {
     _ = try self.groups.validate(group);
     return self.lights.add(group, light, placement);
 }
@@ -266,7 +272,7 @@ pub fn addLight(self: *Renderer2D, group: Group, light: Light, placement: math.M
 /// `tilemap`'s tiles drawn in `group` at `placement`, in the world, its map and the atlases its
 /// palette names loaded into `assets` if they were not, which must hold them while it is drawn.
 /// Errors as `tilemap.buildQuads`'s.
-pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: Tilemap, placement: math.Mat4f) !TilemapHandle {
+pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: Tilemap, placement: math.Mat4f) TilemapSet.AddError!TilemapHandle {
     _ = try self.groups.validate(group);
     return self.tilemaps.add(assets, group, tilemap, placement);
 }
@@ -326,19 +332,19 @@ pub fn setFrame(self: *Renderer2D, sprite: SpriteHandle, frame: u32) void {
 /// The text writing `string` from the next `render` — a score, a counter. `error.CapacityExceeded`
 /// for a string longer than a `Text` holds and `error.InvalidUtf8` for one that is not text, the old
 /// one kept either way; `error.StaleHandle` for a removed text.
-pub fn setString(self: *Renderer2D, text: TextHandle, string: []const u8) !void {
+pub fn setString(self: *Renderer2D, text: TextHandle, string: []const u8) TextSet.SetStringError!void {
     try self.texts.setString(text, string);
 }
 
 /// Record a quad for the next `render`, in the world, over what the group draws at its depth.
 /// Nothing is kept past that `render`.
-pub fn draw(self: *Renderer2D, quad: Quad) !void {
+pub fn draw(self: *Renderer2D, quad: Quad) std.mem.Allocator.Error!void {
     try self.sprite_pass.draw(quad);
 }
 
 /// Record a light for the next `render`. It lights only a frame whose environment has an ambient; an
 /// unlit frame drops it.
-pub fn drawLight(self: *Renderer2D, light: PointLight) !void {
+pub fn drawLight(self: *Renderer2D, light: PointLight) std.mem.Allocator.Error!void {
     try self.light_pass.draw(light);
 }
 
@@ -347,7 +353,7 @@ pub fn drawLight(self: *Renderer2D, light: PointLight) !void {
 /// drawn over everything the camera sees, whatever the camera does. `translation.z` and `sort_order`
 /// order screen quads among themselves, farthest first, as in the world; there is no depth test.
 /// `renderer2d.screen` places things against the output's corners and edges.
-pub fn drawScreen(self: *Renderer2D, quad: Quad) !void {
+pub fn drawScreen(self: *Renderer2D, quad: Quad) std.mem.Allocator.Error!void {
     try self.screen_pass.draw(quad);
 }
 
@@ -359,7 +365,7 @@ pub fn lines(self: *Renderer2D, style: Lines.Style) Lines {
 
 /// Record a background layer for the next `render`, in front of the group's backdrops and the layers
 /// already recorded, and behind every quad.
-pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) !void {
+pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) std.mem.Allocator.Error!void {
     try self.background_pass.draw(layer);
 }
 
@@ -373,7 +379,7 @@ pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) !void {
 ///
 /// What was recorded is dropped on every path, as after drawing: an output with no area (a
 /// minimised window) draws nothing, and a frame that fails leaves nothing for the next.
-pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, output: rendering.RenderTarget, content_scale: f32) !void {
+pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, output: rendering.RenderTarget, content_scale: f32) RenderError!void {
     // A pass that rendered has forgotten its draws already; one that never ran would keep them, and
     // the next frame would draw them again beside its own.
     defer self.discard();

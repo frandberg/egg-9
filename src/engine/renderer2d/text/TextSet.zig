@@ -51,7 +51,14 @@ pub fn deinit(self: *TextSet) void {
 /// `text` added to `group` at `placement`, its font loaded into `assets` if it was not. Codepoints the
 /// font lacks are logged once here, rather than every frame they are drawn. Errors: the font's load,
 /// and `error.InvalidUtf8`.
-pub fn add(self: *TextSet, assets: *AssetSet, group: Renderer2D.Group, text: Text, placement: math.Mat4f, space: screen.Space) !Handle {
+/// What `add` fails with: loading the font, and a string that is not UTF-8.
+pub const AddError = core.Assets.Error || error{InvalidUtf8};
+
+/// What `setString` fails with: a removed or never-issued text, a string past the text's capacity or
+/// not UTF-8, and out of memory laying it out.
+pub const SetStringError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHandle, CapacityExceeded, InvalidUtf8 };
+
+pub fn add(self: *TextSet, assets: *AssetSet, group: Renderer2D.Group, text: Text, placement: math.Mat4f, space: screen.Space) AddError!Handle {
     var entry: Entry = .{ .group = group, .font = try assets.loadFont(text.font), .text = text, .space = space, .placement = placement, .local = &.{}, .placed = &.{} };
     try self.layOut(&entry);
     errdefer self.free(&entry);
@@ -88,7 +95,7 @@ pub fn setTransform(self: *TextSet, handle: Handle, placement: math.Mat4f) void 
 /// The text writing `string` from the next frame — a score, a counter — laid out again in its font.
 /// `error.CapacityExceeded` for a string longer than a `Text` holds and `error.InvalidUtf8` for one
 /// that is not text, the old one kept either way; `error.StaleHandle` for a removed text.
-pub fn setString(self: *TextSet, handle: Handle, string: []const u8) !void {
+pub fn setString(self: *TextSet, handle: Handle, string: []const u8) SetStringError!void {
     const entry = try self.entries.validate(handle);
     var changed = entry.*;
     try changed.text.string.set(string);
@@ -104,7 +111,7 @@ pub fn setVisible(self: *TextSet, handle: Handle, visible: bool) void {
 
 /// `group`'s visible texts handed to the passes for their next frame — the world's to `world`, the
 /// screen layer's to `screen_pass`, placed on `view` — each one's shadow first.
-pub fn draw(self: *const TextSet, group: Renderer2D.Group, world: *SpritePass, screen_pass: *SpritePass, view: screen.View) !void {
+pub fn draw(self: *const TextSet, group: Renderer2D.Group, world: *SpritePass, screen_pass: *SpritePass, view: screen.View) std.mem.Allocator.Error!void {
     var it = self.entries.constIterator();
     while (it.next()) |entry| {
         const text = entry.value;

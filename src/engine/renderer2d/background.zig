@@ -41,7 +41,7 @@ pub const Backdrop = struct {
 /// sampled by its own `filter`. Fails with the texture's load error.
 ///
 /// The layer holds the texture's GPU handle, valid while `set` holds the texture.
-pub fn resolve(set: *AssetSet, texture: asset.TextureHandle, placement: Placement) !Renderer2D.BackgroundLayer {
+pub fn resolve(set: *AssetSet, texture: asset.TextureHandle, placement: Placement) core.Assets.Error!Renderer2D.BackgroundLayer {
     return makeLayer(try set.loadTexture(texture), placement);
 }
 

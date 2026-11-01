@@ -24,13 +24,17 @@ pub const LoadedSprite = struct {
 /// without a quad: an animation swapping the source rect of a quad it already has, a UI thumbnail.
 /// `error.UnknownAtlasSprite` for a name the atlas lacks, logged with the name, since the error alone
 /// cannot say which; the atlas's load errors otherwise.
-pub fn lookup(set: *AssetSet, ref: SpriteRef) !LoadedSprite {
+/// What finding a sprite fails with: loading its atlas or texture, and a name its atlas lacks.
+pub const LookupError = core.Assets.Error || error{UnknownAtlasSprite};
+
+pub fn lookup(set: *AssetSet, ref: SpriteRef) LookupError!LoadedSprite {
     const atlas = try set.loadAtlas(ref.atlas);
     const index = atlas.find(ref.name.text()) orelse {
-        log.err("atlas {f} has no sprite named '{s}'", .{ ref.atlas, ref.name.text() });
+        log.warn("atlas {f} has no sprite named '{s}'", .{ ref.atlas, ref.name.text() });
         return error.UnknownAtlasSprite;
     };
-    return .{ .atlas = atlas, .index = index, .sprite = atlas.sprite(index) orelse return error.UnknownAtlasSprite };
+    // `find` answers only with an index the atlas has.
+    return .{ .atlas = atlas, .index = index, .sprite = atlas.sprite(index) orelse unreachable };
 }
 
 /// The quad that draws `source` at `placement`, its asset loaded into `set` if it was not. An atlas
@@ -40,7 +44,7 @@ pub fn lookup(set: *AssetSet, ref: SpriteRef) !LoadedSprite {
 ///
 /// The quad holds the page's or the texture's handle, valid while the asset stays loaded; a sprite
 /// that must survive an unload keeps its `Sprite.Source` and resolves again.
-pub fn resolve(set: *AssetSet, source: Sprite.Source, placement: Placement) !Renderer2D.Quad {
+pub fn resolve(set: *AssetSet, source: Sprite.Source, placement: Placement) LookupError!Renderer2D.Quad {
     switch (source) {
         .atlas_sprite => |ref| {
             const found = try lookup(set, ref);

@@ -55,7 +55,7 @@ pub const Bloom = struct {
     intensity: f32,
 };
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) !PostPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!PostPass {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
 
@@ -84,7 +84,7 @@ pub fn deinit(self: *PostPass) void {
 /// `source` over the whole of `output`, whose colour format is `output_format`: lit by `light` if there
 /// is one, `bloom` added, exposed and tonemapped as `environment` says — exactly a copy at its
 /// defaults.
-pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) !void {
+pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) rendering.CommandBuffer.Error!void {
     const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, output_format, self.pipeline_layout, createPipeline);
 
     const cmd_buffer = try frame.commandBuffer();

@@ -37,7 +37,7 @@ pub const Formats = struct {
 };
 
 /// Colour, the mask and the normals are `sampled`: the passes after the sprites read them.
-pub fn create(gpu: Gpu.Context, size: math.Size2Du, formats: Formats) !SceneImages {
+pub fn create(gpu: Gpu.Context, size: math.Size2Du, formats: Formats) Gpu.Context.Error!SceneImages {
     const color = try gpu.createOffscreenTarget(.{
         .size = size,
         .format = .{ .color = formats.color },

@@ -78,7 +78,7 @@ pub fn makeQuads(placement: Placement, buffer: *[max_quads]Renderer2D.Quad) []co
 }
 
 /// Draws `placement` into `renderer`'s frame, immediately, as `Renderer2D.draw` does a quad.
-pub fn draw(renderer: *Renderer2D, placement: Placement) !void {
+pub fn draw(renderer: *Renderer2D, placement: Placement) std.mem.Allocator.Error!void {
     var buffer: [max_quads]Renderer2D.Quad = undefined;
     for (makeQuads(placement, &buffer)) |quad| try renderer.draw(quad);
 }

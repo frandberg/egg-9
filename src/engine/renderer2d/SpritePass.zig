@@ -363,11 +363,14 @@ const PushConstants = extern struct {
     }
 };
 
+/// What `init` fails with: the device's errors, and a capacity of no quads.
+pub const InitError = Gpu.Context.Error || error{EmptyBatchCapacity};
+
 pub fn init(
     allocator: std.mem.Allocator,
     gpu: Gpu.Context,
     desc: Desc,
-) !SpritePass {
+) InitError!SpritePass {
     if (desc.max_quads == 0) return error.EmptyBatchCapacity;
 
     const quads = try RecordBuffer(GpuQuad).init(gpu, desc.max_quads);
@@ -411,13 +414,13 @@ pub fn deinit(self: *SpritePass) void {
 
 /// Records a quad to be drawn by the next `render`, for that frame alone: a plain append, no device
 /// call.
-pub fn draw(self: *SpritePass, quad: Quad) !void {
+pub fn draw(self: *SpritePass, quad: Quad) std.mem.Allocator.Error!void {
     try self.append(.fromQuad(quad), true);
 }
 
 /// Records a quad the renderer keeps, its matrix already made, for the next `render`. At one depth and
 /// order it draws under what `draw` records.
-pub fn drawPlaced(self: *SpritePass, placed: Placed) !void {
+pub fn drawPlaced(self: *SpritePass, placed: Placed) std.mem.Allocator.Error!void {
     try self.append(placed, false);
 }
 
@@ -474,7 +477,7 @@ fn computeDrawOrder(
 
 /// Draw this frame's quads into `target` through `view_projection` — a camera's, world to clip space
 /// on the target (`Camera.viewProjectionMatrix`) — and forget them.
-pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, target: Target) !void {
+pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, target: Target) rendering.CommandBuffer.Error!void {
     // Every path, the early returns and errors included: a draw surviving into the next frame is
     // drawn again and accumulates — a slow leak, and a scene that never clears.
     defer self.discard();
@@ -530,8 +533,8 @@ pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, targ
         // Resolved here, not in `draw`, so only the quads that survived culling cost a lookup.
         for (self.order.items, 0..) |draw_index, slot| {
             const texture_index: ?u32 = if (textures[draw_index]) |texture| try self.gpu.textureIndex(texture) else null;
-            // The flags take the top five bits; a table that large is not a real configuration.
-            if ((texture_index orelse 0) > GpuQuad.index_mask) return error.TextureIndexTooLarge;
+            // The flags take the top six bits; no device's table reaches them.
+            std.debug.assert((texture_index orelse 0) <= GpuQuad.index_mask);
             const normal_index: ?u32 = if (normal_maps[draw_index]) |normal_map| try self.gpu.textureIndex(normal_map) else null;
             const quad = packQuad(quad_data[draw_index], texture_index, normal_index);
             const offset = slot * @sizeOf(GpuQuad);
@@ -1015,4 +1018,8 @@ test "a rotated source sets the top bit of the texture word and leaves the index
     try std.testing.expectEqual(@as(u32, 4095), quad.texture_and_flags & ~GpuQuad.rotated_bit);
     try std.testing.expectEqual([4]f32{ 0.25, 0.5, 0.125, 0.0625 }, quad.source);
     try std.testing.expectEqual([4]f32{ 0.5, 0.25, 1, 0.75 }, quad.tint);
+}
+
+test "a pass with room for no quads is refused before the device is asked" {
+    try std.testing.expectError(error.EmptyBatchCapacity, init(std.testing.allocator, undefined, .{ .max_quads = 0, .clear_color = null }));
 }

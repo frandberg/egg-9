@@ -50,7 +50,10 @@ pub fn deinit(self: *SpriteSet) void {
 /// `sprite` added to `group` at `placement`, its asset loaded into `assets` if it was not: an atlas
 /// sprite showing its own frame, a texture sprite the whole texture. Errors as `sprite.resolve`'s — a
 /// name the atlas lacks is `error.UnknownAtlasSprite`, logged with the name.
-pub fn add(self: *SpriteSet, assets: *AssetSet, group: Renderer2D.Group, sprite: Sprite, placement: math.Mat4f, space: screen.Space) !Handle {
+/// What `add` fails with: finding the sprite (`resolve.LookupError`).
+pub const AddError = resolution.LookupError;
+
+pub fn add(self: *SpriteSet, assets: *AssetSet, group: Renderer2D.Group, sprite: Sprite, placement: math.Mat4f, space: screen.Space) AddError!Handle {
     var entry: Entry = .{ .group = group, .atlas = null, .sprite = sprite, .space = space, .placement = placement, .local = null, .placed = null };
     switch (sprite.source) {
         .atlas_sprite => |ref| {
@@ -102,7 +105,7 @@ pub fn setVisible(self: *SpriteSet, handle: Handle, visible: bool) void {
 
 /// `group`'s visible sprites handed to the passes for their next frame — the world's to `world`, the
 /// screen layer's to `screen`, placed on `view`.
-pub fn draw(self: *const SpriteSet, group: Renderer2D.Group, world: *SpritePass, screen_pass: *SpritePass, view: screen.View) !void {
+pub fn draw(self: *const SpriteSet, group: Renderer2D.Group, world: *SpritePass, screen_pass: *SpritePass, view: screen.View) std.mem.Allocator.Error!void {
     var it = self.entries.constIterator();
     while (it.next()) |entry| {
         const sprite = entry.value;

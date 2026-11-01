@@ -40,7 +40,7 @@ pub fn deinit(self: *ShapeSet) void {
 }
 
 /// `shape` added to `group` at `placement`.
-pub fn add(self: *ShapeSet, group: Renderer2D.Group, shape: Shape, placement: math.Mat4f, space: screen.Space) !Handle {
+pub fn add(self: *ShapeSet, group: Renderer2D.Group, shape: Shape, placement: math.Mat4f, space: screen.Space) std.mem.Allocator.Error!Handle {
     var entry: Entry = .{ .group = group, .shape = shape, .space = space, .placement = placement };
     place(&entry);
     return self.entries.create(entry);
@@ -76,7 +76,7 @@ pub fn setVisible(self: *ShapeSet, handle: Handle, visible: bool) void {
 
 /// `group`'s visible shapes handed to the passes for their next frame — the world's to `world`, the
 /// screen layer's to `screen_pass`, placed on `view` — in the order they were added.
-pub fn draw(self: *const ShapeSet, group: Renderer2D.Group, world: *SpritePass, screen_pass: *SpritePass, view: screen.View) !void {
+pub fn draw(self: *const ShapeSet, group: Renderer2D.Group, world: *SpritePass, screen_pass: *SpritePass, view: screen.View) std.mem.Allocator.Error!void {
     var it = self.entries.constIterator();
     while (it.next()) |entry| {
         const shape = entry.value;

@@ -3,6 +3,7 @@
 const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
+const core = @import("core");
 
 const Renderer2D = @import("../Renderer2D.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
@@ -23,12 +24,16 @@ pub const backdrop_sort_order: i16 = -1;
 /// `cells` is where the map lies: `math.Grid{ .placement = world, .pitch = map.cell_size }` for an entity placed at `world`.
 /// Errors: a malformed atlas uuid in the map, a sprite name longer than a `SpriteRef` holds, and
 /// `sprite.resolve`'s.
+/// What building a map's quads fails with: loading its atlas, an atlas named by no uuid, and a
+/// palette sprite the atlas lacks.
+pub const BuildError = core.Assets.Error || asset.AtlasHandle.ParseError || error{UnknownAtlasSprite};
+
 pub fn buildQuads(
     allocator: std.mem.Allocator,
     assets: *AssetSet,
     map: *const Map,
     cells: math.Grid,
-) ![]Renderer2D.Quad {
+) BuildError![]Renderer2D.Quad {
     const atlas = try asset.AtlasHandle.parse(map.atlas);
     const palette = try allocator.alloc(Renderer2D.Quad, map.palette.len);
     defer allocator.free(palette);

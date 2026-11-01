@@ -45,25 +45,25 @@ pub fn holds(self: *const AssetSet, handle: asset.Handle) bool {
 ///
 /// Fails with the load's own error, recording nothing, or `error.AssetNotLoaded` if the asset is
 /// still not there after the wait. The other `load*` calls fail alike.
-pub fn loadTexture(self: *AssetSet, handle: asset.TextureHandle) !core.Assets.Texture {
+pub fn loadTexture(self: *AssetSet, handle: asset.TextureHandle) core.Assets.Error!core.Assets.Texture {
     try self.take(.{ .texture = handle });
     return self.assets.texture(handle) orelse error.AssetNotLoaded;
 }
 
 /// The atlas, loading it and waiting for its page if this set has not.
-pub fn loadAtlas(self: *AssetSet, handle: asset.AtlasHandle) !core.Assets.Atlas {
+pub fn loadAtlas(self: *AssetSet, handle: asset.AtlasHandle) core.Assets.Error!core.Assets.Atlas {
     try self.take(.{ .atlas = handle });
     return self.assets.atlas(handle) orelse error.AssetNotLoaded;
 }
 
 /// The tilemap, loading it if this set has not. Headless: a tilemap is data.
-pub fn loadTilemap(self: *AssetSet, handle: asset.TilemapHandle) !*const asset.Tilemap {
+pub fn loadTilemap(self: *AssetSet, handle: asset.TilemapHandle) core.Assets.Error!*const asset.Tilemap {
     try self.take(.{ .tilemap = handle });
     return self.assets.tilemap(handle) orelse error.AssetNotLoaded;
 }
 
 /// The font, loading it and waiting for its page if this set has not.
-pub fn loadFont(self: *AssetSet, handle: asset.FontHandle) !core.Assets.Font {
+pub fn loadFont(self: *AssetSet, handle: asset.FontHandle) core.Assets.Error!core.Assets.Font {
     try self.take(.{ .font = handle });
     return self.assets.font(handle) orelse error.AssetNotLoaded;
 }
