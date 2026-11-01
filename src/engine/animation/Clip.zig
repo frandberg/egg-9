@@ -31,7 +31,7 @@ resting: u32,
 pub const Frame = core.Assets.Atlas.Animation.Frame;
 
 /// `animation`'s steps worked out, in `allocator`.
-pub fn fromAnimation(allocator: std.mem.Allocator, animation: core.Assets.Atlas.Animation) !Clip {
+pub fn fromAnimation(allocator: std.mem.Allocator, animation: core.Assets.Atlas.Animation) std.mem.Allocator.Error!Clip {
     const count = animation.countSteps();
     const steps = try allocator.alloc(Step, count);
     var turn: f32 = 0;

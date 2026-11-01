@@ -52,7 +52,7 @@ pub fn deinit(self: *AnimatorSet) void {
 
 /// `animator` — the asset `handle` — running on `sprite`, its states' clips resolved in `atlas`, the
 /// atlas the sprite is drawn from. Errors: `StateMachine.init`'s.
-pub fn add(self: *AnimatorSet, atlas: core.Assets.Atlas, animator: *const Animator, handle: asset.AnimatorHandle, playing: bool, sprite: SpriteHandle) !Handle {
+pub fn add(self: *AnimatorSet, atlas: core.Assets.Atlas, animator: *const Animator, handle: asset.AnimatorHandle, playing: bool, sprite: SpriteHandle) StateMachine.InitError!Handle {
     var machine = try StateMachine.init(self.allocator, atlas, animator, playing);
     errdefer machine.deinit(self.allocator);
     return self.entries.create(.{ .machine = machine, .animator = handle, .sprite = sprite });
@@ -67,20 +67,24 @@ pub fn remove(self: *AnimatorSet, handle: Handle) void {
     entry.machine.deinit(self.allocator);
 }
 
+/// What setting a parameter refuses: a removed or never-issued handle, a parameter of another
+/// animator, and `StateMachine.ParameterError`.
+pub const ParameterError = error{ StaleHandle, InvalidHandle, ForeignParameter } || StateMachine.ParameterError;
+
 /// The bool parameter `parameter` of the animated sprite `handle` set to `value`, read by the next
 /// `update`. `error.StaleHandle` for a removed one, `error.ForeignParameter` for a parameter of
 /// another animator, and `StateMachine.setBool`'s.
-pub fn setBool(self: *AnimatorSet, handle: Handle, parameter: asset.BoolParameter, value: bool) !void {
+pub fn setBool(self: *AnimatorSet, handle: Handle, parameter: asset.BoolParameter, value: bool) ParameterError!void {
     try (try self.findMachine(handle, parameter.animator)).setBool(parameter.index, value);
 }
 
 /// A float parameter set, as `setBool` sets a bool.
-pub fn setFloat(self: *AnimatorSet, handle: Handle, parameter: asset.FloatParameter, value: f32) !void {
+pub fn setFloat(self: *AnimatorSet, handle: Handle, parameter: asset.FloatParameter, value: f32) ParameterError!void {
     try (try self.findMachine(handle, parameter.animator)).setFloat(parameter.index, value);
 }
 
 /// A trigger set, until the transition that reads it is taken. Errors as `setBool`'s.
-pub fn fire(self: *AnimatorSet, handle: Handle, trigger: asset.Trigger) !void {
+pub fn fire(self: *AnimatorSet, handle: Handle, trigger: asset.Trigger) ParameterError!void {
     try (try self.findMachine(handle, trigger.animator)).fire(trigger.index);
 }
 
@@ -93,7 +97,7 @@ fn findMachine(self: *AnimatorSet, handle: Handle, animator: asset.AnimatorHandl
 /// Every machine moved on by `dt` seconds (`StateMachine.advance`), and the sprites now showing
 /// another frame than last reported — each one's first `update` reports it — valid until the next
 /// `update`.
-pub fn update(self: *AnimatorSet, dt: f32) ![]const FrameChange {
+pub fn update(self: *AnimatorSet, dt: f32) std.mem.Allocator.Error![]const FrameChange {
     self.changes.clearRetainingCapacity();
     var it = self.entries.iterator();
     while (it.next()) |entry| {

@@ -72,7 +72,7 @@ At the root:
     hierarchy's world placements, order and broken parents; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; a clip matching its atlas
     animation to the last bit, an animator's transitions — first match, from any state, after a finish —
-    a trigger spent once, a parameter of the wrong kind or another animator refused, a frame reported
+    a trigger spent once, a parameter of the wrong kind or another animator refused, a first state the atlas lacks refused by name, a frame reported
     only when it changes, the animator file round-tripped with its parameters read by the build;
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
     for a new frame or place, a texture sprite the whole texture at its own size and filter, with no
