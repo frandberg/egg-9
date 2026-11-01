@@ -11,7 +11,6 @@ const Gpu = core.Gpu;
 const Buffer = @This();
 
 const assert = utils.assert;
-const log = std.log.scoped(.vulkan);
 
 handle: vk.Buffer,
 allocation: vma.Allocation,
@@ -188,11 +187,8 @@ pub fn destroy(self: *const Buffer, core_handles: *const device.Handles) void {
     core_handles.memory_allocator.destroyBuffer(self.handle, self.allocation);
 }
 
-pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: Usage) error{UsageNotSupported}!void {
-    if (!self.supportsUsage(new_usage)) {
-        log.err("Buffer does not support usage {}", .{new_usage});
-        return error.UsageNotSupported;
-    }
+pub fn transition(self: *Buffer, cmd_buffer: vk.CommandBufferProxy, new_usage: Usage) void {
+    assert(self.supportsUsage(new_usage), "buffer does not support usage {}", .{new_usage});
 
     if (usageEql(self.current_usage, new_usage)) return;
 

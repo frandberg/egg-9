@@ -40,16 +40,14 @@ pub const Config = struct {
     max_resident_bytes: usize = 256 * 1024 * 1024,
 };
 
-/// What staging fails with: allocating staging memory, and an upload larger than the budget allows or
-/// staging memory the CPU cannot write.
-pub const StagingError = std.mem.Allocator.Error || vma.Error || error{ UploadTooLarge, StagingMemoryBudgetExceeded, StagingBufferNotMapped };
+/// What staging fails with: allocating staging memory, and an upload larger than the budget allows.
+pub const StagingError = std.mem.Allocator.Error || vma.Error || error{ UploadTooLarge, StagingMemoryBudgetExceeded };
 
 /// What `init` fails with: `StagingError`, and a configuration it cannot keep.
 pub const InitError = StagingError || error{InvalidTransferConfig};
 
-/// What `beginBufferWrite` refuses: `StagingError`, a buffer that cannot be written, and an upload of
-/// nothing or past the buffer's end.
-pub const BeginBufferWriteError = StagingError || error{ UsageNotSupported, EmptyUpload, UploadOutOfBounds };
+/// What `beginBufferWrite` refuses: `StagingError`, and an upload of nothing or past the buffer's end.
+pub const BeginBufferWriteError = StagingError || error{ EmptyUpload, UploadOutOfBounds };
 
 /// What `beginTextureWrite` refuses: `StagingError`, and an upload of nothing, past the texture, of a
 /// mip level it lacks, or in a size, format or row pitch it cannot take.
@@ -131,12 +129,12 @@ pub fn beginBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, size: usize)
 
     const size_u64: u64 = @intCast(size);
     if (dst_offset > dst.size or size_u64 > dst.size - dst_offset) return error.UploadOutOfBounds;
-    if (!dst.supportsUsage(.transfer_dst)) return error.UsageNotSupported;
+    utils.assert(dst.supportsUsage(.transfer_dst), "a staged write's buffer is no transfer destination", .{});
 
     return try self.allocateStaging(size, 1);
 }
 
-pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: StagingAllocation) (EndWriteError || error{UsageNotSupported})!void {
+pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: StagingAllocation) EndWriteError!void {
     const slot_index = try self.getBatchSlotIndex();
     const slot = &self.batch_slots[slot_index];
 
@@ -153,7 +151,7 @@ pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: St
     if (dst.wasLastCopiedInto()) {
         dst.barrierBetweenTransfers(slot.cmd_buffer);
     } else {
-        try dst.transition(slot.cmd_buffer, .transfer_dst);
+        dst.transition(slot.cmd_buffer, .transfer_dst);
     }
 
     slot.cmd_buffer.copyBuffer(page.buffer.handle, dst.handle, &.{copy});
@@ -566,7 +564,7 @@ const StagingPage = struct {
         errdefer buffer.destroy(core_handles);
 
         // `.host_visible` buffers come back already mapped for their lifetime.
-        const mapped_memory = buffer.mapped_data orelse return error.StagingBufferNotMapped;
+        const mapped_memory = buffer.mapped_data.?;
 
         return .{
             .buffer = buffer,

@@ -209,7 +209,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             target_handle: Gpu.OffscreenTarget.Handle,
             buffer_handle: BufferHandle,
             frame_index: usize,
-        ) error{ UsageNotSupported, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotReadable, OffscreenTargetNotFound, OffscreenTargetNotReadable, ReadbackBufferTooSmall, OffscreenTargetNeverRendered }!void {
+        ) error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotReadable, OffscreenTargetNotFound, OffscreenTargetNotReadable, ReadbackBufferTooSmall, OffscreenTargetNeverRendered }!void {
             const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
             if (!target.readable) return error.OffscreenTargetNotReadable;
             // `readable` targets are rejected at creation unless their format has a size.
@@ -230,7 +230,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             if (buffer.wasLastCopiedInto()) {
                 buffer.barrierBetweenTransfers(cmd_buffer);
             } else {
-                try buffer.transition(cmd_buffer, .transfer_dst);
+                buffer.transition(cmd_buffer, .transfer_dst);
             }
 
             const region = vk.BufferImageCopy{
@@ -338,7 +338,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
         }
 
-        pub fn endBufferWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Buffer.WriteDesc) (TransferContext.EndWriteError || WriteHandleError || error{ UsageNotSupported, DynamicBufferNeedsFrameScopedWrite, BufferNotFound })!void {
+        pub fn endBufferWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Buffer.WriteDesc) (TransferContext.EndWriteError || WriteHandleError || error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound })!void {
             const active_write = (try self.active_writes.validate(write.handle)).*;
 
             switch (active_write) {

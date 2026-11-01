@@ -12,8 +12,8 @@ layout: Gpu.PipelineLayout.Handle,
 const Pipeline = @This();
 
 /// What `createGraphics` fails with: Vulkan's pipeline and shader module creation, out of memory, and a
-/// description missing a shader, a colour format or a vertex stride, or one the device could not build.
-pub const CreateGraphicsError = std.mem.Allocator.Error || vk.DeviceWrapper.CreateGraphicsPipelinesError || vk.DeviceWrapper.CreateShaderModuleError || error{ MissingVertexShaderCode, MissingFragmentShaderCode, MissingColorFormat, InvalidVertexStride, GraphicsPipelineIncomplete };
+/// description missing a shader, a colour format or a vertex stride.
+pub const CreateGraphicsError = std.mem.Allocator.Error || vk.DeviceWrapper.CreateGraphicsPipelinesError || vk.DeviceWrapper.CreateShaderModuleError || error{ MissingVertexShaderCode, MissingFragmentShaderCode, MissingColorFormat, InvalidVertexStride };
 
 pub fn createGraphics(
     allocator: std.mem.Allocator,
@@ -192,7 +192,8 @@ pub fn createGraphics(
     const pipeline_create_infos = [_]vk.GraphicsPipelineCreateInfo{pipeline_create_info};
     var pipelines: [1]vk.Pipeline = undefined;
     const result = try device.createGraphicsPipelines(.null_handle, pipeline_create_infos[0..], vk_allocator, pipelines[0..]);
-    if (result != .success) return error.GraphicsPipelineIncomplete;
+    // Another success code needs `fail_on_pipeline_compile_required`, which is never set.
+    std.debug.assert(result == .success);
 
     return .{ .handle = pipelines[0], .layout = desc.layout };
 }
