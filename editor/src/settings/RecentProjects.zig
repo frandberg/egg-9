@@ -23,7 +23,7 @@ const File = struct {
 };
 
 /// What `path` holds, owning `path` from here; a file missing or unreadable remembers nothing.
-pub fn load(allocator: std.mem.Allocator, io: std.Io, path: ?[:0]u8) !RecentProjects {
+pub fn load(allocator: std.mem.Allocator, io: std.Io, path: ?[:0]u8) std.mem.Allocator.Error!RecentProjects {
     var self: RecentProjects = .{ .path = path };
     errdefer self.deinit(allocator);
     const file_path = path orelse return self;

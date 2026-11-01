@@ -388,7 +388,7 @@ pub fn createPrefab(self: *Application, name: []const u8) !void {
 
 /// A new animator named `name`, with nothing in it, registered (`registering.createFile`): edited in the
 /// inspector of an entity whose Animation names it, where every animator is.
-pub fn createAnimator(self: *Application, name: []const u8) !void {
+pub fn createAnimator(self: *Application, name: []const u8) std.mem.Allocator.Error!void {
     const empty: engine.animation.Animator = .{};
     var source_buffer: [96]u8 = undefined;
     const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .animator = &empty }, name) orelse return;
@@ -422,7 +422,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) !void {
 /// Read the registry again, in place — everything that holds the index holds a pointer to this field —
 /// so what was added, renamed or removed is listed now. The scenes and prefabs served from source are
 /// found through it at their next load.
-pub fn reloadRegistry(self: *Application) !void {
+pub fn reloadRegistry(self: *Application) std.mem.Allocator.Error!void {
     const fresh = try RegistryIndex.read(self.ctx.allocator, self.ctx.io, self.paths().registry_path);
     self.registry_index.deinit();
     self.registry_index = fresh;
@@ -559,7 +559,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) !void {
 
 /// Edit the project in `directory` instead, in this editor — built first if it never was — asking
 /// first while there are unsaved edits, unless that was `asked`. Not while the game plays.
-pub fn openProject(self: *Application, directory: []const u8, asked: bool) !void {
+pub fn openProject(self: *Application, directory: []const u8, asked: bool) std.mem.Allocator.Error!void {
     if (self.isOpen() and self.play.playing()) return self.status.set("stop the game to open another project", .{});
     if (!Project.isProject(self.ctx.io, directory)) return self.refuseNotAProject(directory);
     if (self.isOpen() and self.document.history.isDirty() and !asked) {
@@ -651,7 +651,7 @@ fn runFolderPick(self: *Application, purpose: FolderPurpose) !void {
 }
 
 /// The editor reads its input through ImGui (`onEvent`), so the input it is handed goes unread.
-pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration) !application.Request {
+pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration) std.mem.Allocator.Error!application.Request {
     if (self.quit) return .quit;
     self.dt = engine.utils.time.seconds(time_step);
     if (self.folder_pick) |purpose| {

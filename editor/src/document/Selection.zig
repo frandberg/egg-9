@@ -46,20 +46,20 @@ pub fn clear(self: *Selection) void {
 }
 
 /// Exactly `uuid` — a plain click.
-pub fn set(self: *Selection, allocator: std.mem.Allocator, uuid: EntityUuid) !void {
+pub fn set(self: *Selection, allocator: std.mem.Allocator, uuid: EntityUuid) std.mem.Allocator.Error!void {
     self.clear();
     try self.add(allocator, uuid);
 }
 
 /// `uuid` as well, and now the primary — a shift-click in the viewport.
-pub fn add(self: *Selection, allocator: std.mem.Allocator, uuid: EntityUuid) !void {
+pub fn add(self: *Selection, allocator: std.mem.Allocator, uuid: EntityUuid) std.mem.Allocator.Error!void {
     try self.items.put(allocator, uuid, {});
     self.primary = uuid;
 }
 
 /// In if it was out, out if it was in — a ctrl- or cmd-click. Taking out the primary hands the role
 /// to the most recently picked of what is left.
-pub fn toggle(self: *Selection, allocator: std.mem.Allocator, uuid: EntityUuid) !void {
+pub fn toggle(self: *Selection, allocator: std.mem.Allocator, uuid: EntityUuid) std.mem.Allocator.Error!void {
     if (self.items.orderedRemove(uuid)) {
         if (self.primary) |primary| if (primary.eql(uuid)) self.repickPrimary();
     } else try self.add(allocator, uuid);
@@ -67,14 +67,14 @@ pub fn toggle(self: *Selection, allocator: std.mem.Allocator, uuid: EntityUuid) 
 
 /// A box's worth: these replace the selection, or join it when `additive`. The last of them becomes
 /// the primary; an empty box clears a non-additive selection and leaves an additive one alone.
-pub fn setMany(self: *Selection, allocator: std.mem.Allocator, picked: []const EntityUuid, additive: bool) !void {
+pub fn setMany(self: *Selection, allocator: std.mem.Allocator, picked: []const EntityUuid, additive: bool) std.mem.Allocator.Error!void {
     if (!additive) self.clear();
     for (picked) |uuid| try self.add(allocator, uuid);
 }
 
 /// Everything from the primary to `to` in `order` — a shift-click in a list — replacing the selection.
 /// With no primary, or one not in `order`, just `to`.
-pub fn selectRange(self: *Selection, allocator: std.mem.Allocator, order: []const EntityUuid, to: EntityUuid) !void {
+pub fn selectRange(self: *Selection, allocator: std.mem.Allocator, order: []const EntityUuid, to: EntityUuid) std.mem.Allocator.Error!void {
     const anchor = self.primary orelse return self.set(allocator, to);
     const from_index = indexOf(order, anchor) orelse return self.set(allocator, to);
     const to_index = indexOf(order, to) orelse return;

@@ -108,7 +108,7 @@ fn isEmptyEntry(scene: *const Scene, uuid: EntityUuid) bool {
 
 /// The override entries of the instances `instances` in `scene`, appended to `out`: what goes with an
 /// instance wherever it goes — copied with it, deleted with it.
-pub fn appendEntriesOf(allocator: std.mem.Allocator, scene: *const Scene, instances: []const EntityUuid, out: *std.ArrayList(EntityUuid)) !void {
+pub fn appendEntriesOf(allocator: std.mem.Allocator, scene: *const Scene, instances: []const EntityUuid, out: *std.ArrayList(EntityUuid)) std.mem.Allocator.Error!void {
     var entries = scene.constQuery(&.{.override_entry});
     while (entries.next()) |entry| {
         for (instances) |instance| {

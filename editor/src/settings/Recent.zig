@@ -21,7 +21,7 @@ pub fn clear(self: *Recent, allocator: std.mem.Allocator) void {
 }
 
 /// `paths`, most recent first, as a file listed them: copied, the first `kept` of them.
-pub fn fill(self: *Recent, allocator: std.mem.Allocator, paths: []const []const u8) !void {
+pub fn fill(self: *Recent, allocator: std.mem.Allocator, paths: []const []const u8) std.mem.Allocator.Error!void {
     for (paths[0..@min(paths.len, self.kept)]) |path| {
         const owned = try allocator.dupeSentinel(u8, path, 0);
         errdefer allocator.free(owned);
@@ -30,7 +30,7 @@ pub fn fill(self: *Recent, allocator: std.mem.Allocator, paths: []const []const 
 }
 
 /// `path` used: first, once, the oldest dropped past `kept`.
-pub fn remember(self: *Recent, allocator: std.mem.Allocator, path: []const u8) !void {
+pub fn remember(self: *Recent, allocator: std.mem.Allocator, path: []const u8) std.mem.Allocator.Error!void {
     for (self.paths.items, 0..) |known, index| if (std.mem.eql(u8, known, path)) {
         const moved = self.paths.orderedRemove(index);
         try self.paths.insert(allocator, 0, moved);

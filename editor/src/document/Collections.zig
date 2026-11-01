@@ -41,7 +41,7 @@ pub fn deinit(self: *Collections) void {
 }
 
 /// A copy owning its own lists, in `allocator`.
-pub fn clone(self: *const Collections, allocator: std.mem.Allocator) !Collections {
+pub fn clone(self: *const Collections, allocator: std.mem.Allocator) std.mem.Allocator.Error!Collections {
     var copy: Collections = .init(allocator);
     errdefer copy.deinit();
     try copy.list.ensureTotalCapacity(allocator, self.list.items.len);
@@ -67,7 +67,7 @@ pub fn eql(a: *const Collections, b: *const Collections) bool {
 /// The collections a file holds, as `asset.Collections.parse` reads them. What the editor cannot keep
 /// — a name that is no identifier or is taken, an entity that is no uuid or is listed twice — is
 /// dropped with a warning naming it, so the next save writes a file the build accepts.
-pub fn fromFile(allocator: std.mem.Allocator, file: asset.Collections) !Collections {
+pub fn fromFile(allocator: std.mem.Allocator, file: asset.Collections) std.mem.Allocator.Error!Collections {
     var collections: Collections = .init(allocator);
     errdefer collections.deinit();
     for (file.collections) |collection| {
@@ -142,7 +142,7 @@ pub fn removeEntities(self: *Collections, uuids: []const EntityUuid) void {
 
 /// Each of `copies` put into every collection its original — `originals`, one for one — is in, right
 /// after it: a duplicate joins what its original is in.
-pub fn joinCopies(self: *Collections, originals: []const EntityUuid, copies: []const EntityUuid) !void {
+pub fn joinCopies(self: *Collections, originals: []const EntityUuid, copies: []const EntityUuid) std.mem.Allocator.Error!void {
     for (self.list.items) |*collection| {
         var index: usize = 0;
         while (index < collection.members.items.len) : (index += 1) {
@@ -186,7 +186,7 @@ pub fn remove(self: *Collections, index: usize) void {
 }
 
 /// `uuid` last in collection `index`, unless it is in it already.
-pub fn addMember(self: *Collections, index: usize, uuid: EntityUuid) !void {
+pub fn addMember(self: *Collections, index: usize, uuid: EntityUuid) std.mem.Allocator.Error!void {
     const members = &self.list.items[index].members;
     if (contains(members.items, uuid)) return;
     try members.append(self.allocator, uuid);
@@ -202,7 +202,7 @@ pub fn removeMember(self: *Collections, index: usize, uuid: EntityUuid) void {
 }
 
 /// Collection `index`'s member at `from` moved to `to`, the others keeping their order.
-pub fn moveMember(self: *Collections, index: usize, from: usize, to: usize) !void {
+pub fn moveMember(self: *Collections, index: usize, from: usize, to: usize) std.mem.Allocator.Error!void {
     const members = &self.list.items[index].members;
     const moved = members.orderedRemove(from);
     try members.insert(self.allocator, to, moved);

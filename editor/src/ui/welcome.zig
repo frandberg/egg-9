@@ -11,7 +11,7 @@ const Status = @import("Status.zig");
 
 const ig = imgui.ig;
 
-pub fn show(app: *Application) !void {
+pub fn show(app: *Application) std.mem.Allocator.Error!void {
     const viewport = ig.getMainViewport().?;
     ig.setNextWindowPosEx(.{ .x = viewport.work_pos.x + viewport.work_size.x / 2, .y = viewport.work_pos.y + viewport.work_size.y * 0.3 }, .always, .{ .x = 0.5, .y = 0.5 });
     defer ig.end();

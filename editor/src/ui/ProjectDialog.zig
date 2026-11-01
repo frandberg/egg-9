@@ -76,7 +76,7 @@ fn fill(buffer: [:0]u8, parts: []const []const u8) void {
     }
 }
 
-pub fn show(self: *ProjectDialog, app: *Application) !void {
+pub fn show(self: *ProjectDialog, app: *Application) std.mem.Allocator.Error!void {
     const purpose = self.purpose orelse return;
     if (!ig.isPopupOpen(title(purpose), .{})) _ = ig.openPopup(title(purpose), .{});
     if (!ig.beginPopupModal(title(purpose), null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;

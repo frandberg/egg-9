@@ -32,7 +32,7 @@ const File = struct {
 
 /// Read what `path` holds, owning `path` from here; a file that is missing or cannot be read leaves
 /// every panel open and no scene remembered.
-pub fn load(allocator: std.mem.Allocator, io: std.Io, path: ?[:0]u8) !Settings {
+pub fn load(allocator: std.mem.Allocator, io: std.Io, path: ?[:0]u8) std.mem.Allocator.Error!Settings {
     var self: Settings = .{ .path = path };
     errdefer self.deinit(allocator);
     const file_path = path orelse return self;
@@ -66,7 +66,7 @@ fn parse(self: *Settings, allocator: std.mem.Allocator, bytes: []const u8) !void
 }
 
 /// `scene` opened: first among the recent ones, once, the oldest dropped past `recent_kept`.
-pub fn rememberScene(self: *Settings, allocator: std.mem.Allocator, scene: []const u8) !void {
+pub fn rememberScene(self: *Settings, allocator: std.mem.Allocator, scene: []const u8) std.mem.Allocator.Error!void {
     try self.recent_scenes.remember(allocator, scene);
 }
 

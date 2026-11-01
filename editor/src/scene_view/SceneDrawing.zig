@@ -625,7 +625,7 @@ pub fn pickLight(of: Drawn, point: math.Vec2f, handle: f32) ?EntityUuid {
 
 /// Where an entity collides, as the shapes the game's bodies would have: its `body`, and its
 /// tilemap collider's merged boxes. Appended to `out`.
-pub fn appendColliders(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) !void {
+pub fn appendColliders(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) std.mem.Allocator.Error!void {
     const entity = of.scene.entity(uuid) orelse return;
     if (entity.transform == null) return;
     if (entity.body) |desc| {

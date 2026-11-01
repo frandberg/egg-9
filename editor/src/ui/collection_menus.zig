@@ -14,7 +14,7 @@ const icons = @import("icons.zig");
 
 const ig = imgui.ig;
 
-pub fn show(commands: *Commands, document: *Document) !void {
+pub fn show(commands: *Commands, document: *Document) std.mem.Allocator.Error!void {
     const offered = commands.isEnabled(.new_collection);
     const collections = &document.collections;
     if (ig.beginMenuEx(icons.collection ++ "  Add to collection", offered)) {

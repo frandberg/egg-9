@@ -30,7 +30,7 @@ const Match = struct {
     score: u32,
 };
 
-pub fn show(self: *Palette, app: *Application) !void {
+pub fn show(self: *Palette, app: *Application) std.mem.Allocator.Error!void {
     if (self.open and !ig.isPopupOpen(title, .{})) {
         _ = ig.openPopup(title, .{});
         @memset(&self.filter, 0);

@@ -41,7 +41,7 @@ pub fn deinit(self: *Authoring) void {
 }
 
 /// A copy owning its own list, in `allocator`.
-pub fn clone(self: *const Authoring, allocator: std.mem.Allocator) !Authoring {
+pub fn clone(self: *const Authoring, allocator: std.mem.Allocator) std.mem.Allocator.Error!Authoring {
     return .{ .allocator = allocator, .fitted = try self.fitted.clone(allocator) };
 }
 
@@ -66,7 +66,7 @@ pub fn findFit(self: *const Authoring, entity: EntityUuid) ?Fit {
 }
 
 /// `entity`'s body fitted to `fit`, or to nothing for `null`.
-pub fn setFit(self: *Authoring, entity: EntityUuid, fit: ?Fit) !void {
+pub fn setFit(self: *Authoring, entity: EntityUuid, fit: ?Fit) std.mem.Allocator.Error!void {
     const index = self.search(entity);
     const present = index < self.fitted.items.len and self.fitted.items[index].entity.eql(entity);
     if (fit) |to| {
@@ -83,7 +83,7 @@ pub fn removeEntities(self: *Authoring, entities: []const EntityUuid) void {
 
 /// Each of `copies` fitted as its original — `originals`, one for one — is: a duplicate of a fitted
 /// crate is a fitted crate. An original fitted to nothing fits its copy to nothing.
-pub fn joinCopies(self: *Authoring, originals: []const EntityUuid, copies: []const EntityUuid) !void {
+pub fn joinCopies(self: *Authoring, originals: []const EntityUuid, copies: []const EntityUuid) std.mem.Allocator.Error!void {
     for (originals, copies) |original, copy| {
         if (self.findFit(original)) |fit| try self.setFit(copy, fit);
     }

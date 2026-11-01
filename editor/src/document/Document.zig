@@ -512,7 +512,7 @@ pub fn reparent(self: *Document, uuids: []const EntityUuid, parent: ?EntityUuid)
 }
 
 /// Every entity the scene holds — not its override entries, which are not entities.
-pub fn selectAll(self: *Document) !void {
+pub fn selectAll(self: *Document) std.mem.Allocator.Error!void {
     var entities: std.ArrayList(EntityUuid) = .empty;
     defer entities.deinit(self.allocator);
     for (self.scene.uuids()) |uuid| if (!engine.scene.isOverrideEntry(&self.scene, uuid)) try entities.append(self.allocator, uuid);
@@ -544,7 +544,7 @@ pub fn redo(self: *Document) !void {
 
 /// A new collection named `name`, the selection its first members, in order. A name that is no
 /// identifier or another collection's is refused, with the reason in the status.
-pub fn collectSelection(self: *Document, name: []const u8) !void {
+pub fn collectSelection(self: *Document, name: []const u8) std.mem.Allocator.Error!void {
     const index = self.collections.add(name) catch |err| switch (err) {
         error.CollectionNameInvalid => return self.status.set("'{s}' cannot name a collection: it is the name of a constant, so letters, digits and _", .{name}),
         error.CollectionNameTaken => return self.status.set("a collection is already named '{s}'", .{name}),
@@ -554,7 +554,7 @@ pub fn collectSelection(self: *Document, name: []const u8) !void {
 }
 
 /// Every selected entity last in collection `index`, those already in it left where they are.
-pub fn addSelectionTo(self: *Document, index: usize) !void {
+pub fn addSelectionTo(self: *Document, index: usize) std.mem.Allocator.Error!void {
     for (self.selection.uuids()) |uuid| try self.collections.addMember(index, uuid);
     self.status.set("collection '{s}' has {d} entities", .{ self.collections.list.items[index].name.text(), self.collections.list.items[index].members.items.len });
 }
@@ -573,12 +573,12 @@ pub fn refitBodies(self: *Document, owned: *const engine.AssetSet) void {
 
 /// A history session opened over what the document edits: the scene, its authoring, and a scene's
 /// collections and animators.
-pub fn beginEdit(self: *Document) !void {
+pub fn beginEdit(self: *Document) std.mem.Allocator.Error!void {
     try self.history.begin(self.subject());
 }
 
 /// The open history session closed: what it changed, one undo step.
-pub fn commitEdit(self: *Document) !void {
+pub fn commitEdit(self: *Document) std.mem.Allocator.Error!void {
     try self.history.commit(self.subject());
 }
 
@@ -849,7 +849,7 @@ fn refuseTagConflicts(self: *Document) !bool {
     return true;
 }
 
-pub fn revert(self: *Document) !void {
+pub fn revert(self: *Document) std.mem.Allocator.Error!void {
     var reloaded = readScene(self.allocator, self.io, self.scene_path) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         else => {
@@ -922,7 +922,7 @@ pub fn open(self: *Document, path: []const u8) !void {
 
 /// Read each tilemap's source the first time the scene names it: what is shown, painted, played and
 /// saved is then the committed file, whatever the last build made of it (`TileEdits.assets`).
-pub fn seedTilemaps(self: *Document) !void {
+pub fn seedTilemaps(self: *Document) std.mem.Allocator.Error!void {
     try self.seedMapsOf(.tilemap);
     try self.seedMapsOf(.tilemap_collider);
 }
@@ -961,7 +961,7 @@ fn readTiles(self: *Document, handle: TilemapHandle) !void {
 /// Read each animator's source the first time a scene's sprite is drawn by it: what is shown, edited,
 /// played and saved is then the committed file (`AnimatorEdits.assets`). Before a frame's history
 /// session begins, so an edit to one is never the session that read it. A prefab's document edits none.
-pub fn seedAnimators(self: *Document) !void {
+pub fn seedAnimators(self: *Document) std.mem.Allocator.Error!void {
     if (self.kind != .scene) return;
     var animated = self.resolved.constQuery(&.{.animation});
     while (animated.next()) |item| {
@@ -991,7 +991,7 @@ fn readAnimator(self: *Document, handle: engine.asset.AnimatorHandle) !void {
 }
 
 /// A brush stroke on `map` begins: a press. Press to release is one undo step (`endStroke`).
-pub fn beginStroke(self: *Document, map: TilemapHandle) !void {
+pub fn beginStroke(self: *Document, map: TilemapHandle) std.mem.Allocator.Error!void {
     if (self.stroke != null) return;
     const edited = self.tile_edits.get(map) orelse return;
     self.stroke = .{ .map = map, .before = try self.allocator.dupe(u16, edited.cells) };
@@ -1004,7 +1004,7 @@ pub fn paint(self: *Document, x: u32, y: u32, value: u16) void {
 }
 
 /// The stroke under way is over: what it painted joins the open session as one change.
-pub fn endStroke(self: *Document) !void {
+pub fn endStroke(self: *Document) std.mem.Allocator.Error!void {
     const stroke = self.stroke orelse return;
     self.stroke = null;
     defer self.allocator.free(stroke.before);

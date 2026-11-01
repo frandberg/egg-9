@@ -140,7 +140,7 @@ pub fn reset(self: *History) void {
 }
 
 /// Open a session over `subject` as it is now. A no-op while one is open.
-pub fn begin(self: *History, subject: Subject) !void {
+pub fn begin(self: *History, subject: Subject) std.mem.Allocator.Error!void {
     if (self.snapshot != null) return;
     const scene = subject.scene;
     var snapshot: std.AutoArrayHashMapUnmanaged(EntityUuid, Entity) = .empty;
@@ -164,7 +164,7 @@ pub fn begin(self: *History, subject: Subject) !void {
 
 /// A brush stroke on `map`: its cells before and after, copied. Recorded with the open session
 /// when it commits.
-pub fn recordTiles(self: *History, map: engine.asset.TilemapHandle, before: []const u16, after: []const u16) !void {
+pub fn recordTiles(self: *History, map: engine.asset.TilemapHandle, before: []const u16, after: []const u16) std.mem.Allocator.Error!void {
     const before_copy = try self.allocator.dupe(u16, before);
     errdefer self.allocator.free(before_copy);
     const after_copy = try self.allocator.dupe(u16, after);
@@ -174,7 +174,7 @@ pub fn recordTiles(self: *History, map: engine.asset.TilemapHandle, before: []co
 
 /// Close the open session, recording what it changed as one command — nothing, if nothing did.
 /// A no-op with no session open.
-pub fn commit(self: *History, subject: Subject) !void {
+pub fn commit(self: *History, subject: Subject) std.mem.Allocator.Error!void {
     var snapshot = self.snapshot orelse return;
     const scene = subject.scene;
     const collections = subject.collections;

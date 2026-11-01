@@ -88,7 +88,7 @@ pub fn seed(self: *TileEdits, handle: Handle, source_path: []const u8, bytes: []
 
 /// Remember that `handle`'s source could not be read, so it is not tried every frame. A map already
 /// read stays as it is: something may hold a pointer to it.
-pub fn markUnreadable(self: *TileEdits, handle: Handle) !void {
+pub fn markUnreadable(self: *TileEdits, handle: Handle) std.mem.Allocator.Error!void {
     const entry = try self.maps.getOrPut(self.allocator, handle);
     if (!entry.found_existing) entry.value_ptr.* = null;
 }

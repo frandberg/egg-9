@@ -233,7 +233,7 @@ pub fn runGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status:
 }
 
 /// Package the open project's game to ship into `folder`.
-pub fn exportGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8, kind: ExportKind) !void {
+pub fn exportGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8, kind: ExportKind) std.mem.Allocator.Error!void {
     const paths = (self.open orelse return).paths;
     var argv: [8][]const u8 = undefined;
     var kind_flag: [32]u8 = undefined;
@@ -243,7 +243,7 @@ pub fn exportGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, stat
 
 /// Make a project named `name` in `folder`, build it, and open it in the editor's place: three steps,
 /// each waiting on the one before, so a failure at any of them is in the Log.
-pub fn createProject(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8, name: []const u8) !void {
+pub fn createProject(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8, name: []const u8) std.mem.Allocator.Error!void {
     var argv: [8][]const u8 = undefined;
     var name_flag: [96]u8 = undefined;
     const owned = try allocator.dupe(u8, folder);
@@ -264,7 +264,7 @@ pub fn buildToOpen(self: *Project, allocator: std.mem.Allocator, io: std.Io, sta
 }
 
 /// Once an update: a build or a game that ended said so, and what follows a build done.
-pub fn poll(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status) !?Event {
+pub fn poll(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status) std.mem.Allocator.Error!?Event {
     if (self.game.collect()) |end| reportGame(status, end);
     const end = self.build.collect() orelse return null;
     var then = self.then;

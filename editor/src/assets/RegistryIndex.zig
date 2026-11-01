@@ -68,7 +68,7 @@ pub fn anchor(registry_path: []const u8) []const u8 {
 /// The registry at `registry_path` as an index, or one with no entries — with a warning, since the
 /// editor still edits without names, showing uuids where they would be, and still finds sources
 /// beside the registry. Out of memory is `error.OutOfMemory`, never an index with no entries.
-pub fn read(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) !RegistryIndex {
+pub fn read(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) std.mem.Allocator.Error!RegistryIndex {
     const bytes = std.Io.Dir.cwd().readFileAlloc(io, registry_path, allocator, .limited(4 << 20)) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         else => {
@@ -189,7 +189,7 @@ pub fn find(comptime Entry: type, entries: []const Entry, handle: @FieldType(Ent
 
 /// Where an entry's source is, as a path from the working directory: its `source_path` read from the
 /// registry's directory, as the registry means it. Caller owns the path.
-pub fn sourcePath(self: *const RegistryIndex, allocator: std.mem.Allocator, source_path: []const u8) ![]u8 {
+pub fn sourcePath(self: *const RegistryIndex, allocator: std.mem.Allocator, source_path: []const u8) std.mem.Allocator.Error![]u8 {
     return std.fs.path.join(allocator, &.{ self.directory, source_path });
 }
 
