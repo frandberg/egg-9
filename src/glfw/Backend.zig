@@ -24,7 +24,7 @@ event_queue: EventQueue,
 cursors: std.EnumArray(WindowSystem.CursorShape, ?*glfw.Cursor) = .initFill(null),
 
 const log = std.log.scoped(.glfw);
-pub fn init(allocator: std.mem.Allocator) !Backend {
+pub fn init(allocator: std.mem.Allocator) glfw.Error!Backend {
     try glfw.init();
     errdefer glfw.terminate();
 
@@ -47,33 +47,37 @@ pub fn deinit(self: *Backend) void {
 pub fn windowSystemContext(self: *Backend) WindowSystem.Context {
     return .{
         .ctx = self,
-        .vtab = &.{
-            .create_window = &createWindow,
-            .destroy_window = &destroyWindow,
-            .set_cursor_mode = &setCursorMode,
-            .framebuffer_size = &framebufferSize,
-            .window_size = &windowSize,
-            .content_scale = &contentScale,
-            .set_cursor_shape = &setCursorShape,
-            .clipboard_text = &clipboardText,
-            .set_clipboard_text = &setClipboardText,
-        },
+        .vtab = &vtab,
     };
 }
 
+/// GLFW's own errors past the interface's arrive as `error.Unexpected`, their names logged
+/// (`core.boundary.implement`).
+const vtab = core.boundary.implement(WindowSystem.Context.VTab, .{
+    .create_window = &createWindow,
+    .destroy_window = &destroyWindow,
+    .set_cursor_mode = &setCursorMode,
+    .framebuffer_size = &framebufferSize,
+    .window_size = &windowSize,
+    .content_scale = &contentScale,
+    .set_cursor_shape = &setCursorShape,
+    .clipboard_text = &clipboardText,
+    .set_clipboard_text = &setClipboardText,
+});
+
 /// Every event since the last poll, in the order GLFW reported them, in a slice `allocator` owns.
 /// When that allocation fails the events are kept for the next poll.
-pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) ![]const Event {
+pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) std.mem.Allocator.Error![]const Event {
     glfw.pollEvents();
     return self.event_queue.takeEvents(allocator);
 }
 
 /// The GLFW window behind a handle, for what must call GLFW itself — making a Vulkan surface.
-pub fn nativeWindow(self: *const Backend, window_handle: WindowHandle) !*glfw.Window {
+pub fn nativeWindow(self: *const Backend, window_handle: WindowHandle) error{WindowNotFound}!*glfw.Window {
     return self.window_manager.getWindow(window_handle) orelse error.WindowNotFound;
 }
 
-fn createWindow(ctx: *anyopaque, spec: WindowSpec) anyerror!WindowHandle {
+fn createWindow(ctx: *anyopaque, spec: WindowSpec) !WindowHandle {
     const self: *Backend = @ptrCast(@alignCast(ctx));
     const handle = WindowHandle.next();
     try self.window_manager.createWindow(handle, spec);
@@ -89,7 +93,7 @@ fn destroyWindow(ctx: *anyopaque, handle: WindowHandle) void {
     self.window_manager.destroyWindow(handle);
 }
 
-fn setCursorMode(ctx: *anyopaque, handle: WindowHandle, mode: WindowSystem.CursorMode) anyerror!void {
+fn setCursorMode(ctx: *anyopaque, handle: WindowHandle, mode: WindowSystem.CursorMode) !void {
     const self: *Backend = @ptrCast(@alignCast(ctx));
     const window = self.window_manager.getWindow(handle) orelse return error.WindowNotFound;
 
@@ -102,25 +106,25 @@ fn setCursorMode(ctx: *anyopaque, handle: WindowHandle, mode: WindowSystem.Curso
     });
 }
 
-fn framebufferSize(ctx: *anyopaque, handle: WindowHandle) anyerror!math.Size2Du {
+fn framebufferSize(ctx: *anyopaque, handle: WindowHandle) !math.Size2Du {
     const self: *Backend = @ptrCast(@alignCast(ctx));
     const size = (self.window_manager.getWindow(handle) orelse return error.WindowNotFound).getFramebufferSize();
     return .{ .width = @intCast(@max(size[0], 0)), .height = @intCast(@max(size[1], 0)) };
 }
 
-fn windowSize(ctx: *anyopaque, handle: WindowHandle) anyerror!math.Size2Du {
+fn windowSize(ctx: *anyopaque, handle: WindowHandle) !math.Size2Du {
     const self: *Backend = @ptrCast(@alignCast(ctx));
     const size = (self.window_manager.getWindow(handle) orelse return error.WindowNotFound).getSize();
     return .{ .width = @intCast(@max(size[0], 0)), .height = @intCast(@max(size[1], 0)) };
 }
 
-fn contentScale(ctx: *anyopaque, handle: WindowHandle) anyerror!math.Vec2f {
+fn contentScale(ctx: *anyopaque, handle: WindowHandle) !math.Vec2f {
     const self: *Backend = @ptrCast(@alignCast(ctx));
     const scale = (self.window_manager.getWindow(handle) orelse return error.WindowNotFound).getContentScale();
     return .{ .x = scale[0], .y = scale[1] };
 }
 
-fn setCursorShape(ctx: *anyopaque, handle: WindowHandle, shape: WindowSystem.CursorShape) anyerror!void {
+fn setCursorShape(ctx: *anyopaque, handle: WindowHandle, shape: WindowSystem.CursorShape) !void {
     const self: *Backend = @ptrCast(@alignCast(ctx));
     const window = self.window_manager.getWindow(handle) orelse return error.WindowNotFound;
     const slot = self.cursors.getPtr(shape);

@@ -91,7 +91,7 @@ vtab: *const VTab,
 ///
 /// Use `waitUntilResident` where blocking is acceptable (startup), or poll `texture` every
 /// frame where it is not. `error.NeedsGpu` in an app without a GPU.
-pub fn loadTexture(self: Assets, handle: TextureHandle) !void {
+pub fn loadTexture(self: Assets, handle: TextureHandle) Error!void {
     return self.vtab.loadTexture(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -100,7 +100,7 @@ pub fn loadTexture(self: Assets, handle: TextureHandle) !void {
 ///
 /// For load-time paths only. A system that runs every frame should poll `texture` and draw
 /// a placeholder while it is `null`, rather than stalling on the GPU.
-pub fn waitUntilResident(self: Assets, handle: Handle) !void {
+pub fn waitUntilResident(self: Assets, handle: Handle) Error!void {
     return self.vtab.waitUntilResident(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -110,7 +110,7 @@ pub fn waitUntilResident(self: Assets, handle: Handle) !void {
 /// only call needed — and the page is subject to the same residency rule as any texture:
 /// `atlas` keeps returning `null` until the transfer queue has finished the copy.
 /// `error.NeedsGpu` in an app without a GPU.
-pub fn loadAtlas(self: Assets, handle: AtlasHandle) !void {
+pub fn loadAtlas(self: Assets, handle: AtlasHandle) Error!void {
     return self.vtab.loadAtlas(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -125,7 +125,7 @@ pub fn atlas(self: Assets, handle: AtlasHandle) ?Atlas {
 /// Reads a font's layout and uploads its distance-field page. Counted, like `loadTexture`; the page
 /// is subject to the same residency rule, so `font` returns `null` until its copy is done. A font owns
 /// its page, as an atlas does. `error.NeedsGpu` in an app without a GPU.
-pub fn loadFont(self: Assets, handle: asset.FontHandle) !void {
+pub fn loadFont(self: Assets, handle: asset.FontHandle) Error!void {
     return self.vtab.loadFont(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -137,7 +137,7 @@ pub fn font(self: Assets, handle: asset.FontHandle) ?Font {
 }
 
 /// Reads a shader's SPIR-V. Counted, like `loadTexture`. Works without a GPU — it touches no GPU.
-pub fn loadShader(self: Assets, handle: ShaderHandle) !void {
+pub fn loadShader(self: Assets, handle: ShaderHandle) Error!void {
     return self.vtab.loadShader(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -158,7 +158,7 @@ pub fn shaderCode(self: Assets, handle: ShaderHandle) ?Gpu.Pipeline.ShaderCode {
 ///
 /// Bytes only, because the components a scene holds are the engine's: `engine.scene.load` loads,
 /// parses and runs a scene, and `engine.scene.Scene.parse` reads the bytes into its data alone.
-pub fn loadScene(self: Assets, handle: SceneHandle) !void {
+pub fn loadScene(self: Assets, handle: SceneHandle) Error!void {
     return self.vtab.loadScene(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -178,7 +178,7 @@ pub fn sceneBytes(self: Assets, handle: SceneHandle) ?[]const u8 {
 ///
 /// The tileset atlas it names is not loaded with it: whatever draws the map loads that, and owns
 /// its lifetime.
-pub fn loadTilemap(self: Assets, handle: TilemapHandle) !void {
+pub fn loadTilemap(self: Assets, handle: TilemapHandle) Error!void {
     return self.vtab.loadTilemap(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -193,7 +193,7 @@ pub fn tilemap(self: Assets, handle: TilemapHandle) ?*const asset.Tilemap {
 
 /// Reads a prefab file — a scene file of definitions. Counted, like `loadScene`, and works without a
 /// GPU. Bytes only, as a scene's: `engine.scene` parses them.
-pub fn loadPrefab(self: Assets, handle: asset.PrefabHandle) !void {
+pub fn loadPrefab(self: Assets, handle: asset.PrefabHandle) Error!void {
     return self.vtab.loadPrefab(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -205,7 +205,7 @@ pub fn prefabBytes(self: Assets, handle: asset.PrefabHandle) ?[]const u8 {
 
 /// Reads an animator file. Counted, like `loadScene`, and works without a GPU. Bytes only, as a
 /// scene's: `engine.scene` parses them (`loadAnimator`).
-pub fn loadAnimator(self: Assets, handle: asset.AnimatorHandle) !void {
+pub fn loadAnimator(self: Assets, handle: asset.AnimatorHandle) Error!void {
     return self.vtab.loadAnimator(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -232,7 +232,7 @@ pub fn revision(self: Assets) u64 {
 /// game. Every asset must be unloaded first (`error.AssetsStillLoaded`), so nothing handed out outlives
 /// the root it came from; a manifest that cannot be read leaves the old root served. The revision
 /// moves.
-pub fn openRoot(self: Assets, artifact_root: []const u8) !void {
+pub fn openRoot(self: Assets, artifact_root: []const u8) Error!void {
     return self.vtab.openRoot(self.ctx, artifact_root) catch |err| return boundary.receive(Error, err);
 }
 

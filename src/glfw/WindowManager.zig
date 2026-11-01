@@ -36,7 +36,10 @@ pub fn deinit(self: *Manager) void {
     self.handles.deinit(self.allocator);
 }
 
-pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec) anyerror!void {
+/// What `createWindow` fails with: GLFW's refusal, or out of memory keeping the window.
+pub const CreateWindowError = glfw.Error || std.mem.Allocator.Error;
+
+pub fn createWindow(self: *Manager, handle: WindowHandle, spec: WindowSpec) CreateWindowError!void {
     glfw.WindowHint.reset();
     glfw.WindowHint.set(.client_api, .no_api);
     glfw.WindowHint.set(.visible, true);

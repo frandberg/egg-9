@@ -9,14 +9,14 @@ pub const RenderTarget = union(enum) {
     /// An engine-owned image: a depth buffer, or colour rendered for a later pass to sample.
     offscreen: Gpu.OffscreenTarget.Handle,
 
-    pub fn getSize(self: RenderTarget, gpu: Gpu.Context) !math.Size2Du {
+    pub fn getSize(self: RenderTarget, gpu: Gpu.Context) Gpu.Context.Error!math.Size2Du {
         return switch (self) {
             .surface => |surface| try gpu.surfaceSize(surface),
             .offscreen => |target| try gpu.offscreenTargetSize(target),
         };
     }
 
-    pub fn getFormat(self: RenderTarget, gpu: Gpu.Context) !Gpu.Format {
+    pub fn getFormat(self: RenderTarget, gpu: Gpu.Context) Gpu.Context.Error!Gpu.Format {
         return switch (self) {
             .surface => |surface| Gpu.Format{ .color = try gpu.surfaceFormat(surface) },
             .offscreen => |target| try gpu.offscreenTargetFormat(target),

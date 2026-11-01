@@ -40,7 +40,7 @@ pub const Error = Gpu.Context.Error || error{
 ctx: *anyopaque,
 vtab: *const VTab,
 
-pub fn beginRenderPass(self: CommandBuffer, desc: RenderPass.Desc) !void {
+pub fn beginRenderPass(self: CommandBuffer, desc: RenderPass.Desc) Error!void {
     self.vtab.beginRenderPass(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
@@ -48,22 +48,22 @@ pub fn endRenderPass(self: CommandBuffer) void {
     self.vtab.endRenderPass(self.ctx);
 }
 
-pub fn bindPipeline(self: CommandBuffer, pipeline: Pipeline.Handle) !void {
+pub fn bindPipeline(self: CommandBuffer, pipeline: Pipeline.Handle) Error!void {
     self.vtab.bindPipeline(self.ctx, pipeline) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn bindVertexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64) !void {
+pub fn bindVertexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64) Error!void {
     self.vtab.bindVertexBuffer(self.ctx, buffer, offset) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn bindIndexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, index_type: IndexType) !void {
+pub fn bindIndexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, index_type: IndexType) Error!void {
     self.vtab.bindIndexBuffer(self.ctx, buffer, offset, index_type) catch |err| return boundary.receive(Error, err);
 }
 
 /// Bind one of the pipeline layout's own sets. `slot` is its set number: 1 for the first of
 /// `PipelineLayout.Desc.shader_data_layouts`, since set 0 is always the device's global tables and
 /// comes with the pipeline.
-pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: u32, set: ShaderData.SetHandle) !void {
+pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: u32, set: ShaderData.SetHandle) Error!void {
     if (slot == 0) return error.SetZeroIsTheGlobalTables;
     self.vtab.bindShaderData(self.ctx, layout, slot, set) catch |err| return boundary.receive(Error, err);
 }
@@ -75,7 +75,7 @@ pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: 
 /// creation; this says which is current, so a caller never sees a slot number or the frame depth.
 /// Push the result as a shader constant and index the table with it. `error.OffscreenTargetNotSampled`
 /// for a target that is not. On the recorder, not `Context`, because only the recorder knows the frame.
-pub fn offscreenTextureIndex(self: CommandBuffer, target: Gpu.OffscreenTarget.Handle) !u32 {
+pub fn offscreenTextureIndex(self: CommandBuffer, target: Gpu.OffscreenTarget.Handle) Error!u32 {
     return self.vtab.offscreenTextureIndex(self.ctx, target) catch |err| return boundary.receive(Error, err);
 }
 
@@ -88,7 +88,7 @@ pub fn offscreenTextureIndex(self: CommandBuffer, target: Gpu.OffscreenTarget.Ha
 /// accepted here too.
 ///
 /// Only `.storage` buffers are addressable (`error.BufferNotAddressable`).
-pub fn gpuAddress(self: CommandBuffer, buffer: Buffer.Handle) !u64 {
+pub fn gpuAddress(self: CommandBuffer, buffer: Buffer.Handle) Error!u64 {
     return self.vtab.gpuAddress(self.ctx, buffer) catch |err| return boundary.receive(Error, err);
 }
 
@@ -100,11 +100,11 @@ pub fn gpuAddress(self: CommandBuffer, buffer: Buffer.Handle) !u64 {
 /// Only the recorder knows which slot is recording, so a dynamic buffer is written here and nowhere
 /// else; an earlier frame may still be reading the other slots. Static buffers are written through
 /// `Context.uploadBufferSlice`, on the transfer queue, not tied to a frame.
-pub fn beginBufferWrite(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, size: usize) !Buffer.WriteDesc {
+pub fn beginBufferWrite(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, size: usize) Error!Buffer.WriteDesc {
     return self.vtab.beginBufferWrite(self.ctx, buffer, offset, size) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn endBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) !void {
+pub fn endBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) Error!void {
     self.vtab.endBufferWrite(self.ctx, write) catch |err| return boundary.receive(Error, err);
 }
 
@@ -120,7 +120,7 @@ pub fn cancelBufferWrite(self: CommandBuffer, write: Buffer.WriteDesc) void {
 ///
 /// Here rather than on `Context` for the reason `offscreenTextureIndex` is: a target is one image per
 /// frame slot, and only the recorder knows which one this frame drew into.
-pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTarget.Handle, buffer: Buffer.Handle) !void {
+pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTarget.Handle, buffer: Buffer.Handle) Error!void {
     self.vtab.copyOffscreenTargetToBuffer(self.ctx, target, buffer) catch |err| return boundary.receive(Error, err);
 }
 
@@ -131,7 +131,7 @@ pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTar
 /// What a UI clips with: every ImGui draw command carries a clip rectangle. Negative origins are
 /// `error.InvalidScissor` rather than clamped — a caller computing one has a bug worth seeing — but
 /// a rect extending past the attachment is legal and simply clips there.
-pub fn setScissor(self: CommandBuffer, rect: math.Recti) !void {
+pub fn setScissor(self: CommandBuffer, rect: math.Recti) Error!void {
     self.vtab.setScissor(self.ctx, rect) catch |err| return boundary.receive(Error, err);
 }
 
@@ -141,15 +141,15 @@ pub fn setScissor(self: CommandBuffer, rect: math.Recti) !void {
 /// for each of those stages the ranges visible to it must cover all of it:
 /// `error.ShaderConstantsNotCovered` otherwise, and `error.ShaderConstantsRangeNotFound` for a push
 /// that overlaps no range.
-pub fn setShaderConstants(self: CommandBuffer, layout: PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
+pub fn setShaderConstants(self: CommandBuffer, layout: PipelineLayout.Handle, offset: u32, bytes: []const u8) Error!void {
     self.vtab.setShaderConstants(self.ctx, layout, offset, bytes) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn draw(self: CommandBuffer, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) !void {
+pub fn draw(self: CommandBuffer, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) Error!void {
     self.vtab.draw(self.ctx, vertex_count, instance_count, first_vertex, first_instance) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn drawIndexed(self: CommandBuffer, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) !void {
+pub fn drawIndexed(self: CommandBuffer, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) Error!void {
     self.vtab.drawIndexed(self.ctx, index_count, instance_count, first_index, vertex_offset, first_instance) catch |err| return boundary.receive(Error, err);
 }
 
@@ -176,3 +176,9 @@ pub const IndexType = enum {
     u16,
     u32,
 };
+
+test "set 0 is refused before any backend is asked: it is the device's global tables" {
+    // No backend behind it: the refusal must come before the table is reached.
+    const recorder: CommandBuffer = .{ .ctx = undefined, .vtab = undefined };
+    try @import("std").testing.expectError(error.SetZeroIsTheGlobalTables, recorder.bindShaderData(undefined, 0, undefined));
+}

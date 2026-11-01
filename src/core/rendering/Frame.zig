@@ -15,7 +15,7 @@ vtab: *const VTab,
 /// The buffer is already recording and stays valid until the frame ends; it is submitted for you, in
 /// the order it was vended. There is no matching `release`, and no pool to pass: the backend owns
 /// the pools and recycles a frame's once the GPU is done with it.
-pub fn commandBuffer(self: Frame) !CommandBuffer {
+pub fn commandBuffer(self: Frame) Error!CommandBuffer {
     return self.vtab.commandBuffer(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 

@@ -28,35 +28,35 @@ vtab: *const VTab,
 /// What to render into this frame. `error.NoTarget` while the host has none to give — the editor's
 /// panel before it has had a size — so a host calls an app's `onRender` only when every canvas it
 /// declared has one.
-pub fn target(self: Canvas) !RenderTarget {
+pub fn target(self: Canvas) Error!RenderTarget {
     return self.vtab.target(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
 /// The drawable area in **pixels** — what `target` is sized in, and what a camera fitting its view
 /// to the canvas needs.
-pub fn framebufferSize(self: Canvas) !math.Size2Du {
+pub fn framebufferSize(self: Canvas) Error!math.Size2Du {
     return self.vtab.framebuffer_size(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
 /// The size in **screen coordinates** — the space cursor positions arrive in. Equal to
 /// `framebufferSize` except on a high-DPI display.
-pub fn windowSize(self: Canvas) !math.Size2Du {
+pub fn windowSize(self: Canvas) Error!math.Size2Du {
     return self.vtab.window_size(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
 /// The display's scale: what text and UI measured in points multiply by. Not always
 /// `framebufferSize / windowSize` — see `WindowSystem.Context.contentScale`.
-pub fn contentScale(self: Canvas) !math.Vec2f {
+pub fn contentScale(self: Canvas) Error!math.Vec2f {
     return self.vtab.content_scale(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
 /// Show, hide or capture the pointer over this canvas.
-pub fn setCursorMode(self: Canvas, mode: cursor.CursorMode) !void {
+pub fn setCursorMode(self: Canvas, mode: cursor.CursorMode) Error!void {
     return self.vtab.set_cursor_mode(self.ctx, mode) catch |err| return boundary.receive(Error, err);
 }
 
 /// The pointer's shape while it is over this canvas.
-pub fn setCursorShape(self: Canvas, shape: cursor.CursorShape) !void {
+pub fn setCursorShape(self: Canvas, shape: cursor.CursorShape) Error!void {
     return self.vtab.set_cursor_shape(self.ctx, shape) catch |err| return boundary.receive(Error, err);
 }
 

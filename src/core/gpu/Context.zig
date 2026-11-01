@@ -121,19 +121,19 @@ pub fn limits(self: Context) Limits {
     return self.vtab.limits(self.ctx);
 }
 
-pub fn surfaceSize(self: Context, surface_handle: Surface.Handle) !math.Size2Du {
+pub fn surfaceSize(self: Context, surface_handle: Surface.Handle) Error!math.Size2Du {
     return self.vtab.surfaceSize(self.ctx, surface_handle) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn surfaceFormat(self: Context, surface_handle: Surface.Handle) !Format.Color {
+pub fn surfaceFormat(self: Context, surface_handle: Surface.Handle) Error!Format.Color {
     return self.vtab.surfaceFormat(self.ctx, surface_handle) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn createStaticBuffer(self: Context, binding: Buffer.Binding, size: usize) !Buffer.Handle {
+pub fn createStaticBuffer(self: Context, binding: Buffer.Binding, size: usize) Error!Buffer.Handle {
     return self.vtab.createStaticBuffer(self.ctx, binding, size) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn createDynamicBuffer(self: Context, binding: Buffer.Binding, size: usize) !Buffer.Handle {
+pub fn createDynamicBuffer(self: Context, binding: Buffer.Binding, size: usize) Error!Buffer.Handle {
     return self.vtab.createDynamicBuffer(self.ctx, binding, size) catch |err| return boundary.receive(Error, err);
 }
 
@@ -143,7 +143,7 @@ pub fn createDynamicBuffer(self: Context, binding: Buffer.Binding, size: usize) 
 /// A dynamic buffer is one allocation per frame slot and so has one address per slot; asking here
 /// is `error.DynamicBufferNeedsFrameScopedWrite`, for the reason `beginBufferWrite` gives it — use
 /// `CommandBuffer.gpuAddress`. Any binding but `.storage` is `error.BufferNotAddressable`.
-pub fn gpuAddress(self: Context, buffer_handle: Buffer.Handle) !u64 {
+pub fn gpuAddress(self: Context, buffer_handle: Buffer.Handle) Error!u64 {
     return self.vtab.gpuAddress(self.ctx, buffer_handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -151,11 +151,11 @@ pub fn gpuAddress(self: Context, buffer_handle: Buffer.Handle) !u64 {
 /// then `endBufferWrite`, or `cancelBufferWrite` on a failure in between. The copy runs on the
 /// transfer queue, not tied to a frame. A dynamic buffer is
 /// `error.DynamicBufferNeedsFrameScopedWrite`: write it through `CommandBuffer.beginBufferWrite`.
-pub fn beginBufferWrite(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize) !Buffer.WriteDesc {
+pub fn beginBufferWrite(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize) Error!Buffer.WriteDesc {
     return self.vtab.beginBufferWrite(self.ctx, buffer_handle, offset, size) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn endBufferWrite(self: Context, write: Buffer.WriteDesc) !void {
+pub fn endBufferWrite(self: Context, write: Buffer.WriteDesc) Error!void {
     self.vtab.endBufferWrite(self.ctx, write) catch |err| return boundary.receive(Error, err);
 }
 
@@ -163,7 +163,7 @@ pub fn cancelBufferWrite(self: Context, write: Buffer.WriteDesc) void {
     self.vtab.cancelBufferWrite(self.ctx, write);
 }
 
-pub fn uploadBuffer(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize, reader: *std.Io.Reader) !void {
+pub fn uploadBuffer(self: Context, buffer_handle: Buffer.Handle, offset: u64, size: usize, reader: *std.Io.Reader) (Error || std.Io.Reader.Error)!void {
     const write = try self.beginBufferWrite(buffer_handle, offset, size);
     errdefer self.cancelBufferWrite(write);
 
@@ -171,7 +171,7 @@ pub fn uploadBuffer(self: Context, buffer_handle: Buffer.Handle, offset: u64, si
     try self.endBufferWrite(write);
 }
 
-pub fn uploadBufferSlice(self: Context, comptime T: type, buffer_handle: Buffer.Handle, offset: u64, values: []const T) !void {
+pub fn uploadBufferSlice(self: Context, comptime T: type, buffer_handle: Buffer.Handle, offset: u64, values: []const T) Error!void {
     const bytes = std.mem.sliceAsBytes(values);
     const write = try self.beginBufferWrite(buffer_handle, offset, bytes.len);
     errdefer self.cancelBufferWrite(write);
@@ -182,7 +182,7 @@ pub fn uploadBufferSlice(self: Context, comptime T: type, buffer_handle: Buffer.
 
 /// A buffer `CommandBuffer.copyOffscreenTargetToBuffer` copies into, for the CPU to read with
 /// `readbackBytes`. Size it with `OffscreenTarget.computeReadbackSize`. Destroyed with `destroyBuffer`.
-pub fn createReadbackBuffer(self: Context, size: usize) !Buffer.Handle {
+pub fn createReadbackBuffer(self: Context, size: usize) Error!Buffer.Handle {
     return self.vtab.createReadbackBuffer(self.ctx, size) catch |err| return boundary.receive(Error, err);
 }
 
@@ -192,7 +192,7 @@ pub fn createReadbackBuffer(self: Context, size: usize) !Buffer.Handle {
 /// per-copy ticket to wait on, and a readback is a screenshot or a test, not a per-frame operation.
 /// The copy must be in a frame that has already been submitted — one recorded into the frame still
 /// recording has not run yet, and this cannot tell.
-pub fn readbackBytes(self: Context, buffer_handle: Buffer.Handle) ![]const u8 {
+pub fn readbackBytes(self: Context, buffer_handle: Buffer.Handle) Error![]const u8 {
     return self.vtab.readbackBytes(self.ctx, buffer_handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -200,7 +200,7 @@ pub fn destroyBuffer(self: Context, buffer_handle: Buffer.Handle) void {
     self.vtab.destroyBuffer(self.ctx, buffer_handle);
 }
 
-pub fn createTexture(self: Context, desc: Texture.Desc) !Texture.Handle {
+pub fn createTexture(self: Context, desc: Texture.Desc) Error!Texture.Handle {
     return self.vtab.createTexture(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
@@ -211,11 +211,11 @@ pub fn createTexture(self: Context, desc: Texture.Desc) !Texture.Handle {
 /// **A texture is written once.** A second write, or a second begun while the first is open, is
 /// `error.TextureAlreadyWritten`: by then frames may be sampling it, and a copy on the transfer queue
 /// cannot be ordered against them. To change what a texture holds, create another.
-pub fn beginTextureWrite(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc) !Texture.WriteDesc {
+pub fn beginTextureWrite(self: Context, texture_handle: Texture.Handle, desc: Texture.UploadDesc) Error!Texture.WriteDesc {
     return self.vtab.beginTextureWrite(self.ctx, texture_handle, desc) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn endTextureWrite(self: Context, write: Texture.WriteDesc) !void {
+pub fn endTextureWrite(self: Context, write: Texture.WriteDesc) Error!void {
     self.vtab.endTextureWrite(self.ctx, write) catch |err| return boundary.receive(Error, err);
 }
 
@@ -225,7 +225,7 @@ pub fn cancelTextureWrite(self: Context, write: Texture.WriteDesc) void {
 
 /// Level 0's texels in `size`, as tight rows, in one call. A mip chain is written through
 /// `beginTextureWrite`, one slice per level.
-pub fn uploadTextureSlice(self: Context, texture_handle: Texture.Handle, size: math.Size2Du, write_bytes: []const u8) !void {
+pub fn uploadTextureSlice(self: Context, texture_handle: Texture.Handle, size: math.Size2Du, write_bytes: []const u8) Error!void {
     const write = try self.beginTextureWrite(texture_handle, .{ .region = .{ .size = size } });
     errdefer self.cancelTextureWrite(write);
 
@@ -237,7 +237,7 @@ pub fn uploadTextureSlice(self: Context, texture_handle: Texture.Handle, size: m
 /// `u_textures[]` with (`src/core/gpu/bindless.glsl`). Assigned at `createTexture`, stable until
 /// `destroyTexture`, and the same for every pipeline — there is one table per device, not one per
 /// render system. Push it as a shader constant or store it in per-draw data.
-pub fn textureIndex(self: Context, texture_handle: Texture.Handle) !u32 {
+pub fn textureIndex(self: Context, texture_handle: Texture.Handle) Error!u32 {
     return self.vtab.textureIndex(self.ctx, texture_handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -245,12 +245,12 @@ pub fn destroyTexture(self: Context, texture_handle: Texture.Handle) void {
     self.vtab.destroyTexture(self.ctx, texture_handle);
 }
 
-pub fn createSampler(self: Context, desc: Sampler.Desc) !Sampler.Handle {
+pub fn createSampler(self: Context, desc: Sampler.Desc) Error!Sampler.Handle {
     return self.vtab.createSampler(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
 /// The sampler's element in the device's global sampler table, `u_samplers[]`. As `textureIndex`.
-pub fn samplerIndex(self: Context, sampler_handle: Sampler.Handle) !u32 {
+pub fn samplerIndex(self: Context, sampler_handle: Sampler.Handle) Error!u32 {
     return self.vtab.samplerIndex(self.ctx, sampler_handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -258,7 +258,7 @@ pub fn destroySampler(self: Context, sampler_handle: Sampler.Handle) void {
     self.vtab.destroySampler(self.ctx, sampler_handle);
 }
 
-pub fn createShaderDataLayout(self: Context, desc: ShaderData.LayoutDesc) !ShaderData.LayoutHandle {
+pub fn createShaderDataLayout(self: Context, desc: ShaderData.LayoutDesc) Error!ShaderData.LayoutHandle {
     return self.vtab.createShaderDataLayout(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
@@ -266,7 +266,7 @@ pub fn destroyShaderDataLayout(self: Context, layout_handle: ShaderData.LayoutHa
     self.vtab.destroyShaderDataLayout(self.ctx, layout_handle);
 }
 
-pub fn createShaderDataSetPool(self: Context, desc: ShaderData.SetPoolDesc) !ShaderData.SetPoolHandle {
+pub fn createShaderDataSetPool(self: Context, desc: ShaderData.SetPoolDesc) Error!ShaderData.SetPoolHandle {
     return self.vtab.createShaderDataSetPool(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
@@ -275,14 +275,14 @@ pub fn destroyShaderDataSetPool(self: Context, pool_handle: ShaderData.SetPoolHa
 }
 
 /// Fails with `error.ShaderDataSetPoolFull` when the pool has no room left for this layout.
-pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandle, layout_handle: ShaderData.LayoutHandle) !ShaderData.SetHandle {
+pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandle, layout_handle: ShaderData.LayoutHandle) Error!ShaderData.SetHandle {
     return self.vtab.allocateShaderDataSet(self.ctx, pool_handle, layout_handle) catch |err| return boundary.receive(Error, err);
 }
 
 /// Write `writes` into a set. **Waits for the device to go idle** when any of them names a binding
 /// that is not `bindless` (see Destroying resources); a bindless element may be written while frames
 /// use the set, as long as none of them samples that element.
-pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: []const ShaderData.Write) !void {
+pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: []const ShaderData.Write) Error!void {
     self.vtab.writeShaderData(self.ctx, set_handle, writes) catch |err| return boundary.receive(Error, err);
 }
 
@@ -292,7 +292,7 @@ pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
     self.vtab.freeShaderDataSet(self.ctx, set_handle);
 }
 
-pub fn createPipelineLayout(self: Context, desc: PipelineLayout.Desc) !PipelineLayout.Handle {
+pub fn createPipelineLayout(self: Context, desc: PipelineLayout.Desc) Error!PipelineLayout.Handle {
     return self.vtab.createPipelineLayout(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
@@ -300,7 +300,7 @@ pub fn destroyPipelineLayout(self: Context, layout_handle: PipelineLayout.Handle
     self.vtab.destroyPipelineLayout(self.ctx, layout_handle);
 }
 
-pub fn createGraphicsPipeline(self: Context, desc: Pipeline.GraphicsDesc) !Pipeline.Handle {
+pub fn createGraphicsPipeline(self: Context, desc: Pipeline.GraphicsDesc) Error!Pipeline.Handle {
     return self.vtab.createGraphicsPipeline(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
@@ -308,7 +308,7 @@ pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
     self.vtab.destroyPipeline(self.ctx, pipeline_handle);
 }
 
-pub fn createOffscreenTarget(self: Context, desc: OffscreenTarget.Desc) !OffscreenTarget.Handle {
+pub fn createOffscreenTarget(self: Context, desc: OffscreenTarget.Desc) Error!OffscreenTarget.Handle {
     return self.vtab.createOffscreenTarget(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
@@ -317,7 +317,7 @@ pub fn createOffscreenTarget(self: Context, desc: OffscreenTarget.Desc) !Offscre
 /// Uploads are not tied to frames: this is what actually sends them, and it can be called whenever
 /// a group of loads is done. The runtime also calls it once per frame as a backstop so a staged
 /// upload can never sit unsubmitted indefinitely — that is a deadline, not a dependency.
-pub fn flushUploads(self: Context) !void {
+pub fn flushUploads(self: Context) Error!void {
     self.vtab.flushUploads(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
@@ -335,14 +335,14 @@ pub fn pendingUploadTicket(self: Context) u64 {
 /// Block until the GPU has finished every upload up to `ticket`, flushing first so the batch holding
 /// it is actually submitted. For startup and other blocking paths only — a frame must not spin here;
 /// it compares `completedUploads` against the ticket and draws something else meanwhile.
-pub fn waitForUploads(self: Context, ticket: u64) !void {
+pub fn waitForUploads(self: Context, ticket: u64) Error!void {
     try self.flushUploads();
     while (ticket > try self.completedUploads()) std.atomic.spinLoopHint();
 }
 
 /// The highest upload ticket the GPU has finished. A resource whose ticket is at or below this is
 /// resident and safe to use.
-pub fn completedUploads(self: Context) !u64 {
+pub fn completedUploads(self: Context) Error!u64 {
     return self.vtab.completedUploads(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
@@ -350,11 +350,11 @@ pub fn destroyOffscreenTarget(self: Context, target_handle: OffscreenTarget.Hand
     self.vtab.destroyOffscreenTarget(self.ctx, target_handle);
 }
 
-pub fn offscreenTargetSize(self: Context, target_handle: OffscreenTarget.Handle) !math.Size2Du {
+pub fn offscreenTargetSize(self: Context, target_handle: OffscreenTarget.Handle) Error!math.Size2Du {
     return self.vtab.offscreenTargetSize(self.ctx, target_handle) catch |err| return boundary.receive(Error, err);
 }
 
-pub fn offscreenTargetFormat(self: Context, target_handle: OffscreenTarget.Handle) !Format {
+pub fn offscreenTargetFormat(self: Context, target_handle: OffscreenTarget.Handle) Error!Format {
     return self.vtab.offscreenTargetFormat(self.ctx, target_handle) catch |err| return boundary.receive(Error, err);
 }
 

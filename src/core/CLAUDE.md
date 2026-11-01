@@ -233,9 +233,12 @@ Key pieces:
   interface a game calls declares **one explicit error set** — `Gpu.Context.Error`,
   `CommandBuffer.Error` (the device's and the recorder's), `Frame.Error`, `Assets.Error` (the device's,
   reading and decoding a file, and the asset's own), `Canvas.Error` — and every vtable entry returns it.
+  The window system's context, which only a host calls, has one too (`WindowSystem.Context.Error`), by
+  the rule every public function's set is named by (root `CLAUDE.md`, Code practices); a wrapper's set
+  is its interface's whole set, since `receive` may hand back any member.
   - **The implementing side narrows** (`narrow`): an error outside the set becomes `error.Unexpected`,
     its name logged where it happened, since it is otherwise lost. **`implement(VTab, .{…})` builds a
-    table from implementations that keep their own error sets** — `anyerror`, inferred — wrapping each
+    table from implementations that keep their own error sets** — inferred, or named when public — wrapping each
     in a narrowing thunk, so the backend, the asset manager and both canvases declare the set only in
     their tables; the editor's overlays narrow their answers the same way (`narrowing`). Vulkan's
     extension results (`…KHR`, `…EXT`, `…NV`) are left out of the device's set on purpose: they say
