@@ -135,9 +135,9 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
 /// Refuses a map that is not whole: an atlas that is not a version-4 uuid (`TilemapAtlasNotUuid`), no
 /// width or height (`TilemapEmpty`), a cell size not positive and finite (`TilemapCellSizeInvalid`), a
 /// cell count that is not `width * height` (`TilemapCellCountMismatch`), an empty palette or sprite name, a
-/// collision field on a tile that is not solid (`TilemapCollisionWithoutSolid`), an inset that is
-/// negative, not finite or leaves nothing of the cell (`TilemapInsetInvalid`), and a cell naming no
-/// palette entry (`TilemapPaletteIndexOutOfRange`).
+/// sprite name that is not UTF-8 (`TilemapSpriteNameNotUtf8`), a collision field on a tile that is not
+/// solid (`TilemapCollisionWithoutSolid`), an inset that is negative, not finite or leaves nothing of
+/// the cell (`TilemapInsetInvalid`), and a cell naming no palette entry (`TilemapPaletteIndexOutOfRange`).
 pub fn validate(self: Tilemap) !void {
     if (!isUuidText(self.atlas)) return error.TilemapAtlasNotUuid;
     if (self.width == 0 or self.height == 0) return error.TilemapEmpty;
@@ -146,6 +146,8 @@ pub fn validate(self: Tilemap) !void {
     if (self.palette.len == 0) return error.TilemapEmptyPalette;
     for (self.palette) |entry| {
         if (entry.sprite.len == 0) return error.TilemapEmptySpriteName;
+        // A name is text, matched against an atlas's frame names: JSON cannot hold it otherwise.
+        if (!std.unicode.utf8ValidateSlice(entry.sprite)) return error.TilemapSpriteNameNotUtf8;
         if (!entry.solid and (entry.one_way or !entry.inset.isZero())) return error.TilemapCollisionWithoutSolid;
         const inset = entry.inset;
         for ([_]f32{ inset.left, inset.right, inset.top, inset.bottom }) |edge| {
@@ -321,4 +323,91 @@ test "a malformed tilemap is rejected by name" {
     // One past the palette: index n names palette[n - 1], so 2 is out of range for one entry.
     try expectRejected(error.TilemapPaletteIndexOutOfRange, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[2]}");
     try expectRejected(error.Overflow, "{\"format\":\"egg9.tilemap\",\"version\":1," ++ atlas ++ ",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[-1]}");
+}
+
+test "a sprite name that is not UTF-8 is refused, so no map that validates writes a file parse refuses" {
+    const map: Tilemap = .{
+        .atlas = "00000000-0000-4000-8000-0000000000a1",
+        .width = 1,
+        .height = 1,
+        .palette = &.{.{ .sprite = "gr\xffund" }},
+        .cells = &.{1},
+    };
+    try std.testing.expectError(error.TilemapSpriteNameNotUtf8, map.validate());
+}
+
+test "any map the format accepts writes and reads back the same, to the byte" {
+    // A field written in a form that reads back otherwise — a float printed inexactly, a name that
+    // does not survive JSON — or a file `parse` refuses although `validate` accepted the map fails
+    // here. The corpus's empty input is a one-cell map of one tile, every value its typical one.
+    try std.testing.fuzz({}, roundTripMap, .{ .corpus = &.{""} });
+}
+
+fn roundTripMap(_: void, smith: *std.testing.Smith) anyerror!void {
+    var names: [4][16]u8 = undefined;
+    var palette: [4]Tile = undefined;
+    const palette_len = smith.valueRangeAtMost(u8, 1, palette.len);
+    for (palette[0..palette_len], names[0..palette_len]) |*entry, *name| entry.* = .{
+        .sprite = if (smith.value(bool)) name[0..smith.slice(name)] else "ground",
+        .solid = smith.value(bool),
+        .one_way = smith.value(bool),
+        .inset = .{
+            .left = chooseFloat(smith, 0),
+            .right = chooseFloat(smith, 0),
+            .top = chooseFloat(smith, 0),
+            .bottom = chooseFloat(smith, 0),
+        },
+    };
+    var cells: [64]u16 = undefined;
+    const width = smith.valueRangeAtMost(u32, 1, 8);
+    const height = smith.valueRangeAtMost(u32, 1, 8);
+    for (cells[0 .. width * height]) |*cell| cell.* = smith.valueRangeAtMost(u16, 0, palette_len);
+    const map: Tilemap = .{
+        .atlas = "00000000-0000-4000-8000-0000000000a1",
+        .width = width,
+        .height = height,
+        .cell_size = chooseFloat(smith, 1),
+        .palette = palette[0..palette_len],
+        .cells = cells[0 .. width * height],
+    };
+    // Only what the format accepts has to survive it.
+    map.validate() catch return;
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    var written: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer written.deinit();
+    try map.write(&written.writer);
+    const read = try parse(arena_state.allocator(), written.written());
+
+    try std.testing.expectEqualStrings(map.atlas, read.atlas);
+    try std.testing.expectEqual(map.width, read.width);
+    try std.testing.expectEqual(map.height, read.height);
+    try expectSameBits(map.cell_size, read.cell_size);
+    try std.testing.expectEqual(map.palette.len, read.palette.len);
+    for (map.palette, read.palette) |entry, back| {
+        try std.testing.expectEqualStrings(entry.sprite, back.sprite);
+        try std.testing.expectEqual(entry.solid, back.solid);
+        try std.testing.expectEqual(entry.one_way, back.one_way);
+        inline for (@typeInfo(Inset).@"struct".field_names) |edge| try expectSameBits(@field(entry.inset, edge), @field(back.inset, edge));
+    }
+    try std.testing.expectEqualSlices(u16, map.cells, read.cells);
+
+    var again: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer again.deinit();
+    try read.write(&again.writer);
+    try std.testing.expectEqualStrings(written.written(), again.written());
+}
+
+/// `typical` unless the fuzzer chooses a fraction of a cell, or any bits at all.
+fn chooseFloat(smith: *std.testing.Smith, typical: f32) f32 {
+    return switch (smith.index(3)) {
+        0 => typical,
+        1 => @as(f32, @floatFromInt(smith.value(u16))) / 65536,
+        else => smith.value(f32),
+    };
+}
+
+fn expectSameBits(expected: f32, actual: f32) !void {
+    try std.testing.expectEqual(@as(u32, @bitCast(expected)), @as(u32, @bitCast(actual)));
 }

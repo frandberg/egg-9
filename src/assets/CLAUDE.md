@@ -187,6 +187,11 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     in another order.
   - **`write` puts one grid row per line**, so painting a tile is a one-line diff, and parse-then-write
     is byte-identical (tested).
+  - **Any map `validate` accepts writes a file `parse` reads back as the same map, to the byte** —
+    fuzzed over maps built at random, floats by their bits. That is what refuses a sprite name that is
+    not UTF-8 (`TilemapSpriteNameNotUtf8`): JSON cannot hold it, so `write` would make a file `parse`
+    refuses. `validate` is the one statement of what a file may hold, so whatever it accepts must
+    survive the file.
   - **`clone` copies a map into an allocator of the caller's**, strings and cells included — how a
     loaded map, which is immutable, is taken to be changed. Its test frees the source before writing
     the copy, so a clone sharing the cells or the names reads freed memory.

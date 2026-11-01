@@ -29,7 +29,8 @@ At the root:
 
 - `zig build test` — every test that needs no device, by module:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, font-layout and collections formats round-tripped, the page rules both pages share, the
+    tilemap, font-layout and collections formats round-tripped — the tilemap fuzzed, any map it
+    accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
     the registry's operations failing with an error and a sentence and writing nothing;
