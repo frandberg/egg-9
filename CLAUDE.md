@@ -288,6 +288,15 @@ The rules that come with it:
   the clear colour's encode, which corner of the texture lands where, the blend of the overlap.
   Those are what fail on a wrong first render; the reference is what catches the drift no probe
   names — quads shrunk by a fraction of a pixel pass every probe and fail the reference.
+- **A test run prints nothing.** A test that provokes a warning on purpose raises
+  `std.testing.log_level` to `.err` around the call that provokes it, and puts it back with `defer` —
+  under `zig build test` the runner does not reset it between tests, so a level left raised hides the
+  next test's warnings. Any warning that prints is then one nobody expected, and a `--fuzz` run, where
+  every test binary runs uncached, prints its report alone. Zig's build runner shows a passing binary
+  that wrote to stderr as a `run test w` block ending in `failed command`, which is why this matters.
+- **A test is written where a bug could come back unnoticed** — data loss, a swallowed error, a
+  plausible wrong result — and for each error a module returns itself (`### Code practices`). A fix
+  that is plainly right on reading needs no test of its own.
 - **Look at a regenerated reference before committing it.** `EGG9_UPDATE_GOLDEN=1` writes whatever
   rendered.
 - **A fuzz test is a unit test whose input the fuzzer chooses** (`std.testing.fuzz`), for code that
@@ -334,6 +343,16 @@ The rules that come with it:
   a glance what moves in the engine, what is editor behaviour and what is only an example, and
   check each against the rule for its part: engine code an app other than the editor would call,
   editor code nothing else would, an example that only uses the engine.
+
+### How work is done
+
+- **Straight to main, one commit per logical change**, however many a task takes.
+- **A task fixes what it uncovers.** A related problem found along the way is fixed in the same task,
+  and the report says what grew beyond what was agreed.
+- **The right shape over the smaller diff.** A fix that changes a function's signature changes it
+  through every caller, however far that reaches; a local workaround to avoid the ripple is not one.
+- **A design decision this file gives no basis for is asked, not guessed.** Where what the owner would
+  want is unclear — a new kind of code, a convention not written here — ask before writing it.
 
 ## Architecture
 
@@ -632,21 +651,6 @@ made, and add a line here with it.
   Roadmap.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
-- **Out of memory is never an absence.** A catch that goes on without something — a file, an asset,
-  a value — passes `error.OutOfMemory` on wherever its function can return an error, and logs only
-  the rest: the failure is the process's, not the file's, and the top of the program decides — the
-  runtime logs a failed update or render and runs on, the editor fails the action whole and keeps
-  its edits. Never renamed into the file's own error (`catch error.AssetManifestInvalid`); an
-  allocating writer's `error.WriteFailed` is out of memory too. Where the signature cannot carry it —
-  an `Assets` entry answering `?T`, a widget drawing — the code goes without for that frame but
-  records nothing: no failure cached, no source marked unreadable, no default that a later save
-  writes over the file. Not a panic: a library leaves the decision to its app, and an editor would
-  lose its unsaved edits with it.
-  - **Tested by failing each allocation in turn** (`std.testing.FailingAllocator`): the call fails
-    with `error.OutOfMemory` or succeeds with no failure induced. It fails every allocation after its
-    index as well, so a failure swallowed and followed by another allocation still comes back as out
-    of memory: the test calls the function that catches, not one far above it (`Document.zig`'s
-    collections, `manager_test.zig`'s reload, `Settings.zig`).
 - **A test that passes is not a test that works. Check it fails when inverted** — break the behaviour
   it names and watch it fail, before trusting it. The shapes to watch for:
   - **An assertion that restates the implementation in different arithmetic**, which passes forever.
@@ -756,6 +760,67 @@ made, and add a line here with it.
     scope levels, so `.log_scope_levels = &.{.{ .scope = .vulkan, .level = .info }}` shows more.
     **Raising the global `log_level` alone does not**: a scope's entry beats it, so the scope must be
     named.
+  - **A level says whose fault it is.** `.err` is a fault in the program itself — a validation error,
+    a broken invariant, an app's callback that failed — which no input should cause, so a test that
+    fails on `.err` (the runner's rule) fails on a bug. `.warn` is bad input or an operation that
+    failed: a file that will not parse, an asset missing, a fallback taken. Bad input is never
+    logged at `.err`.
+  - **A message is written once, where its detail is known.** The module that knows which file,
+    field or name logs it, under its scope; whoever gets the error back adds its own decision — the
+    editor's status line — and does not log it again. A fallback taken is always logged, once per
+    thing rather than every frame: nobody else knows it was taken.
+
+### Code practices
+
+How code is written, beside where it goes (`### Structure`) and what it is shaped like (`### Design
+principles`).
+
+- **Zig's conventions apply wherever this file says nothing**: the language reference's style guide,
+  `zig fmt`, and std's idioms.
+- **Nothing is added for one case.** Before adding a type, a helper, a module import or a build
+  change, solve the problem where it arises, with what is there: std, the module's own code, the
+  test itself. A test works around its tools' limits inside the test, never through a new utility in
+  a library module; a module's public surface grows only by what its users would call. Every
+  addition is one more thing the next reader learns and keeps in step, so shared machinery that does
+  seem needed is proposed first, not written.
+- **What std or a pinned dependency provides is used, not rewritten** — a container, an allocator, a
+  parser, a test tool. egg-9 writes its own generic piece only when nothing provides it *and* several
+  places need it, as `utils`' `SlotMap` and `BoundedArray`; a limit of std's met in one place is
+  worked around in that place.
+- **A public function names its error set.** Every `pub` function returns a named set — a constant
+  (`pub const LoadError = …`) or `error{…}`, composed with `||` from the sets it passes on — as std
+  names its sets where they are a contract (`Allocator.Error`, `File.ReadError`). It is what callers
+  switch on, what autodoc shows and what tests assert, and an error added to it breaks each caller
+  that switches exhaustively, which then decides what it means. A private function infers its set,
+  unless a test names one of its errors: then the set is a contract too.
+  - **A named set catches what passes unnoticed.** An error a callee starts returning is a compile
+    error at the `try` that would pass it on — `error.WriteFailed` from an allocating writer standing
+    in for out of memory.
+  - **Each error a module returns itself is provoked by a test that names it** (`expectError`), on
+    the public function that returns it. Errors passed through from std or a lower module — a file
+    system error, out of memory — are that module's to test; out of memory is tested where a swallow
+    would lose data (below).
+- **Out of memory is never an absence.** A catch that goes on without something — a file, an asset,
+  a value — passes `error.OutOfMemory` on wherever its function can return an error, and logs only
+  the rest: the failure is the process's, not the file's, and the top of the program decides — the
+  runtime logs a failed update or render and runs on, the editor fails the action whole and keeps
+  its edits. Never renamed into the file's own error (`catch error.AssetManifestInvalid`); an
+  allocating writer's `error.WriteFailed` is out of memory too. Where the signature cannot carry it —
+  an `Assets` entry answering `?T`, a widget drawing — the code goes without for that frame but
+  records nothing: no failure cached, no source marked unreadable, no default that a later save
+  writes over the file. Not a panic: a library leaves the decision to its app, and an editor would
+  lose its unsaved edits with it.
+  - **Tested by failing each allocation in turn** (`std.testing.FailingAllocator`): the call fails
+    with `error.OutOfMemory` or succeeds with no failure induced. It fails every allocation after its
+    index as well, so a failure swallowed and followed by another allocation still comes back as out
+    of memory: the test calls the function that catches, not one far above it (`Document.zig`'s
+    collections, `manager_test.zig`'s reload, `Settings.zig`).
+- **Code stays inline until it is long or used twice.** A few lines used once are written where
+  they are used; a function is extracted to keep its caller readable, or at its second use — not only
+  to give lines a name.
+- **What cannot happen is `unreachable`** — `catch unreachable`, `orelse unreachable`,
+  `std.debug.assert` — a panic in Debug and ReleaseSafe if the reasoning is wrong, with no error path
+  carried for it. An error is for what input, the platform or memory can cause.
 
 ### Comments and documentation
 
@@ -898,6 +963,11 @@ lands or a decision changes the order.
 
 **Residue**, for a later pass. What a pass leaves undone goes here, with why.
 
+- **Rules written before the code follows them**, each a pass of its own: `pub` functions returning
+  inferred error sets (about 570 of them; `### Code practices`); bad input logged at `.err` in the
+  engine and the runtime's asset manager (`scene.load`, the manager's readers, `sprite.lookup`, an
+  animator's first state) where the levels rule says `.warn`, which also leaves those paths
+  untestable; and the tests that provoke a warning without raising the level around it (`### Testing`).
 - **`World` with a texture sprite has no device test**: spawning one, and the warning that leaves an
   animated one standing (`World.instantiate`, `addAnimator`). The world tests' asset manager is
   headless (`Manager(.{})`, `tests/world/world.zig`), and a texture loads only on the device: the test
