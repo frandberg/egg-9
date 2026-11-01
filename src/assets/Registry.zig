@@ -44,7 +44,17 @@ entries: std.ArrayList(Entry) = .empty,
 /// does — pass an arena. Unknown fields are refused (`error.UnknownField`), as are a name or uuid used
 /// twice (`DuplicateAssetName`, `DuplicateAssetUuid`), two sources building to one artifact
 /// (`DuplicateArtifactPath`, `findSharedArtifact`) and metadata its kind's `validate` refuses.
-pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Registry {
+/// What a registry is refused with, read or written: an entry's metadata, and a name, uuid or artifact
+/// two entries share.
+pub const ValidateError = format.texture.ValidateError || format.AtlasLayout.MetaData.ValidateError || format.font.MetaData.ValidateError || error{ DuplicateAssetName, DuplicateAssetUuid, DuplicateArtifactPath };
+
+/// What `parse` fails with: the JSON, and `ValidateError`.
+pub const ParseError = std.json.ParseError(std.json.Scanner) || ValidateError;
+
+/// What `add` refuses: a name or uuid already taken.
+pub const AddError = std.mem.Allocator.Error || error{ DuplicateAssetName, DuplicateAssetUuid };
+
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Registry {
     const parsed = try std.json.parseFromSliceLeaky([]Entry, allocator, bytes, .{});
 
     const registry: Registry = .{ .entries = .fromOwnedSlice(parsed) };
@@ -54,7 +64,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Registry {
 
 /// Needs no allocator: `Uuid.jsonStringify` formats into a stack buffer. Refuses a registry `parse`
 /// would refuse, so the tool cannot write one the next build cannot read.
-pub fn write(self: Registry, writer: *std.Io.Writer) !void {
+pub fn write(self: Registry, writer: *std.Io.Writer) (std.Io.Writer.Error || ValidateError)!void {
     try self.validate();
     // An optional field left unset is left out, as the file had it: the field's default fills it on
     // the next read, and adding one to a kind does not write `null` into every entry of it.
@@ -85,7 +95,7 @@ fn findByUuid(self: *Registry, uuid: handles.Uuid) ?*Entry {
 }
 
 /// `entry`'s strings must outlive the registry; `allocator` only grows the entry list.
-pub fn add(self: *Registry, allocator: std.mem.Allocator, entry: Entry) !void {
+pub fn add(self: *Registry, allocator: std.mem.Allocator, entry: Entry) AddError!void {
     if (self.find(entry.name) != null) return error.DuplicateAssetName;
     if (self.findByUuid(entry.uuid) != null) return error.DuplicateAssetUuid;
     try self.entries.append(allocator, entry);

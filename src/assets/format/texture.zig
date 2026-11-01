@@ -14,8 +14,11 @@ pub const Filter = enum {
     nearest,
 };
 
+/// What a texture's metadata is refused with.
+pub const ValidateError = error{InvalidPixelsPerUnit};
+
 /// A scale is positive and finite: a zero would size everything to nothing, a negative mirror it.
-pub fn validatePixelsPerUnit(pixels_per_unit: f32) !void {
+pub fn validatePixelsPerUnit(pixels_per_unit: f32) ValidateError!void {
     if (!(pixels_per_unit > 0) or !std.math.isFinite(pixels_per_unit)) return error.InvalidPixelsPerUnit;
 }
 
@@ -37,7 +40,7 @@ pub const MetaData = struct {
     /// can zoom out from wants them.
     mipmaps: bool = true,
 
-    pub fn validate(self: MetaData) !void {
+    pub fn validate(self: MetaData) ValidateError!void {
         try validatePixelsPerUnit(self.pixels_per_unit);
     }
 

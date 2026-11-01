@@ -39,7 +39,9 @@ pub const MetaData = struct {
     distance_range: u32 = 8,
     charset: Charset = .ascii,
 
-    pub fn validate(self: MetaData) !void {
+    pub const ValidateError = error{ FontBakeSizeInvalid, FontDistanceRangeInvalid };
+
+    pub fn validate(self: MetaData) ValidateError!void {
         if (self.bake_size < 8 or self.bake_size > 256) return error.FontBakeSizeInvalid;
         if (self.distance_range < 2 or self.distance_range > 64 or self.distance_range % 2 != 0) return error.FontDistanceRangeInvalid;
     }

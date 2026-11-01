@@ -49,7 +49,7 @@ pub fn fromRegistry(
     allocator: std.mem.Allocator,
     registry: Registry,
     artifact_root: ?[]const u8,
-) !Manifest {
+) std.mem.Allocator.Error!Manifest {
     var entries: std.AutoArrayHashMapUnmanaged(handles.Handle, Entry) = .empty;
     errdefer entries.deinit(allocator);
     try entries.ensureTotalCapacity(allocator, @intCast(registry.entries.items.len));
@@ -90,7 +90,10 @@ pub fn fromRegistry(
 ///
 /// `ignore_unknown_fields` is what lets each element carry the `uuid` key that `Entry` does not
 /// have; it also means a stale manifest with `name`/`source_path` still parses.
-pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Manifest {
+/// What `parse` fails with: the JSON, an entry that is not one, and one uuid named twice.
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ InvalidManifestEntry, DuplicateManifestUuid };
+
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Manifest {
     const values = try std.json.parseFromSliceLeaky([]std.json.Value, allocator, bytes, .{});
 
     var entries: std.AutoArrayHashMapUnmanaged(handles.Handle, Entry) = .empty;
@@ -120,7 +123,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Manifest {
 
 /// Writes each entry's uuid from its key, then every `Entry` field by reflection, so the on-disk
 /// shape tracks the struct. Unset optionals are left out, as `Registry.write` leaves them.
-pub fn write(self: Manifest, writer: *std.Io.Writer) !void {
+pub fn write(self: Manifest, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     var stringify: std.json.Stringify = .{ .writer = writer, .options = .{ .whitespace = .indent_2, .emit_null_optional_fields = false } };
 
     try stringify.beginArray();

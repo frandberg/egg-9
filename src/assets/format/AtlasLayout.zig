@@ -34,7 +34,9 @@ pub const MetaData = struct {
     /// layout, as `meta.image` is, and loaded linear whatever `color_space` says: it is data.
     normal_map: ?[]const u8 = null,
 
-    pub fn validate(self: MetaData) !void {
+    pub const ValidateError = texture.ValidateError || error{ AtlasNormalMapEmpty, AtlasNormalMapEscapesLayout };
+
+    pub fn validate(self: MetaData) ValidateError!void {
         try texture.validatePixelsPerUnit(self.pixels_per_unit);
         if (self.normal_map) |path| {
             if (path.len == 0) return error.AtlasNormalMapEmpty;
@@ -157,13 +159,30 @@ meta: Meta,
 
 /// Every string is owned by `allocator` and lives exactly as long as it does — pass an arena.
 ///
+/// What a layout that contradicts itself is refused with.
+pub const LayoutError = error{
+    AtlasMissingImage,
+    AtlasPageEscapesLayout,
+    AtlasEmptyPage,
+    AtlasEmptyFrame,
+    AtlasFrameOutOfBounds,
+    AtlasDuplicateFrame,
+    AtlasZeroDuration,
+    AtlasTagOutOfBounds,
+    AtlasTagRepeatInvalid,
+    AtlasDuplicateTag,
+};
+
+/// What `parse` fails with: the JSON, a file that is no layout or a hash export, and `LayoutError`.
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ InvalidAtlasLayout, AtlasFramesMustBeArray } || LayoutError;
+
 /// Parsed via `std.json.Value` first so that `frames` being an object rather than an array — the
 /// `json-hash` export that Aseprite also offers — is `error.AtlasFramesMustBeArray`, naming the fix,
 /// instead of a generic type error. A layout that contradicts itself is refused by name (`Atlas…`
 /// errors): a page image unnamed or escaping the layout's directory, a page or frame of no size, a
 /// frame outside the page or named twice, a frame of no time, a tag outside the frames or named twice,
 /// a repeat that is not a number.
-pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Layout {
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Layout {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     const object = switch (root) {
         .object => |object| object,
@@ -185,7 +204,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Layout {
     return layout;
 }
 
-fn validate(self: Layout) !void {
+fn validate(self: Layout) LayoutError!void {
     if (self.meta.image.len == 0) return error.AtlasMissingImage;
     // Rejected once, at parse, rather than at each join of the page onto the layout's directory.
     if (!pages.isBeside(self.meta.image)) return error.AtlasPageEscapesLayout;
@@ -465,6 +484,23 @@ test "layouts that are internally inconsistent are rejected" {
         \\{ "frames": [], "meta": { "image": "", "size": { "w": 1, "h": 1 } } }
     ;
     try std.testing.expectError(error.AtlasMissingImage, parse(arena.allocator(), no_image));
+
+    const empty_page =
+        \\{ "frames": [], "meta": { "image": "p.png", "size": { "w": 0, "h": 64 } } }
+    ;
+    try std.testing.expectError(error.AtlasEmptyPage, parse(arena.allocator(), empty_page));
+
+    const empty_frame =
+        \\{ "frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 4, "h": 0 } } ],
+        \\  "meta": { "image": "p.png", "size": { "w": 64, "h": 64 } } }
+    ;
+    try std.testing.expectError(error.AtlasEmptyFrame, parse(arena.allocator(), empty_frame));
+
+    // Not a layout at all: no object, or one with no frames.
+    try std.testing.expectError(error.InvalidAtlasLayout, parse(arena.allocator(), "[]"));
+    try std.testing.expectError(error.InvalidAtlasLayout, parse(arena.allocator(),
+        \\{ "meta": { "image": "p.png", "size": { "w": 64, "h": 64 } } }
+    ));
 }
 
 test "find locates a frame by name for data-driven callers" {

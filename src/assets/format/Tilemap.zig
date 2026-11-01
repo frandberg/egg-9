@@ -104,7 +104,24 @@ pub fn findPaletteIndex(self: Tilemap, x: u32, y: u32) ?usize {
 /// Every string is owned by `allocator` — pass an arena. Parsed through `std.json.Value` first, so
 /// the envelope is checked by name before the body's types are: `error.NotATilemapFile` for another
 /// format, `UnsupportedTilemapVersion` for another version, then `validate`'s errors.
-pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
+/// What `validate` refuses.
+pub const ValidateError = error{
+    TilemapAtlasNotUuid,
+    TilemapEmpty,
+    TilemapCellSizeInvalid,
+    TilemapCellCountMismatch,
+    TilemapEmptyPalette,
+    TilemapEmptySpriteName,
+    TilemapSpriteNameNotUtf8,
+    TilemapCollisionWithoutSolid,
+    TilemapInsetInvalid,
+    TilemapPaletteIndexOutOfRange,
+};
+
+/// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotATilemapFile, UnsupportedTilemapVersion } || ValidateError;
+
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Tilemap {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
         error.OtherFormat => error.NotATilemapFile,
@@ -138,7 +155,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Tilemap {
 /// sprite name that is not UTF-8 (`TilemapSpriteNameNotUtf8`), a collision field on a tile that is not
 /// solid (`TilemapCollisionWithoutSolid`), an inset that is negative, not finite or leaves nothing of
 /// the cell (`TilemapInsetInvalid`), and a cell naming no palette entry (`TilemapPaletteIndexOutOfRange`).
-pub fn validate(self: Tilemap) !void {
+pub fn validate(self: Tilemap) ValidateError!void {
     if (!isUuidText(self.atlas)) return error.TilemapAtlasNotUuid;
     if (self.width == 0 or self.height == 0) return error.TilemapEmpty;
     if (!std.math.isFinite(self.cell_size) or self.cell_size <= 0) return error.TilemapCellSizeInvalid;
@@ -162,7 +179,7 @@ pub fn validate(self: Tilemap) !void {
 }
 
 /// The file, in the shape `parse` reads and with one grid row per line. Does not flush.
-pub fn write(self: Tilemap, writer: *std.Io.Writer) !void {
+pub fn write(self: Tilemap, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     try writer.print("{{\n  \"format\": \"{s}\",\n  \"version\": {d},\n", .{ format_name, format_version });
     try writer.print("  \"atlas\": \"{s}\",\n  \"width\": {d},\n  \"height\": {d},\n  \"cell_size\": {d},\n", .{ self.atlas, self.width, self.height, self.cell_size });
     try writer.writeAll("  \"palette\": [\n");
@@ -200,7 +217,7 @@ pub fn write(self: Tilemap, writer: *std.Io.Writer) !void {
 ///
 /// Pass an arena, as to `parse`: the copy is several allocations with no `deinit`, and a clone that
 /// fails part-way leaves what it had copied in `allocator`.
-pub fn clone(self: Tilemap, allocator: std.mem.Allocator) !Tilemap {
+pub fn clone(self: Tilemap, allocator: std.mem.Allocator) std.mem.Allocator.Error!Tilemap {
     const palette = try allocator.alloc(Tile, self.palette.len);
     for (palette, self.palette) |*copy, entry| {
         copy.* = entry;

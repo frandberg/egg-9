@@ -52,7 +52,13 @@ pub const Problem = struct {
 /// name (`error.NotACollectionsFile`, `error.UnsupportedCollectionsVersion`) and its shape by
 /// `std.json`, but not its content: whoever reads it says what it does with a problem
 /// (`findProblem`) — the build names it and fails, an editor drops what it cannot keep.
-pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !Collections {
+/// What `parse` fails with: the JSON, and a file of another format or version.
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotACollectionsFile, UnsupportedCollectionsVersion };
+
+/// What `validate` refuses.
+pub const ValidateError = error{ CollectionNameInvalid, CollectionNameTaken, CollectionEntityNotUuid, CollectionEntityRepeated };
+
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Collections {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
         error.OtherFormat => error.NotACollectionsFile,
@@ -82,7 +88,7 @@ pub fn findProblem(self: Collections) ?Problem {
 
 /// `findProblem` as an error: `error.CollectionNameInvalid`, `CollectionNameTaken`,
 /// `CollectionEntityNotUuid`, `CollectionEntityRepeated`.
-pub fn validate(self: Collections) !void {
+pub fn validate(self: Collections) ValidateError!void {
     const problem = self.findProblem() orelse return;
     return switch (problem.kind) {
         .name_invalid => error.CollectionNameInvalid,
@@ -94,7 +100,7 @@ pub fn validate(self: Collections) !void {
 
 /// The file, in the shape `parse` reads, one entity per line — so adding, removing or moving one is a
 /// one-line diff. Does not flush.
-pub fn write(self: Collections, writer: *std.Io.Writer) !void {
+pub fn write(self: Collections, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     try writer.print("{{\n  \"format\": \"{s}\",\n  \"version\": {d},\n  \"collections\": [", .{ format_name, format_version });
     for (self.collections, 0..) |collection, index| {
         try writer.writeAll(if (index == 0) "\n" else ",\n");
@@ -165,6 +171,11 @@ test "each problem is found where it is: a bad or taken name, an entity not a uu
         .{ .collections = &.{.{ .name = "coins", .entities = &.{ a, b, a } }}, .expected = .{ .collection = 0, .entity = 2, .kind = .entity_repeated } },
     };
     for (cases) |case| try std.testing.expectEqual(case.expected, (Collections{ .collections = case.collections }).findProblem());
+    // `validate` refuses each kind by its own error.
+    try std.testing.expectError(error.CollectionNameInvalid, (Collections{ .collections = cases[1].collections }).validate());
+    try std.testing.expectError(error.CollectionNameTaken, (Collections{ .collections = cases[3].collections }).validate());
+    try std.testing.expectError(error.CollectionEntityNotUuid, (Collections{ .collections = cases[4].collections }).validate());
+    try std.testing.expectError(error.CollectionEntityRepeated, (Collections{ .collections = cases[5].collections }).validate());
     // The same entity in two collections is no problem.
     try std.testing.expectEqual(@as(?Problem, null), (Collections{ .collections = &.{ .{ .name = "coins", .entities = &.{a} }, .{ .name = "pickups", .entities = &.{a} } } }).findProblem());
 }

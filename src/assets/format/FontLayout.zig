@@ -61,7 +61,23 @@ glyphs: []const Glyph,
 kerning: []const Pair = &.{},
 
 /// Every string and slice is owned by `allocator` — pass an arena.
-pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !FontLayout {
+/// What `validate` refuses.
+pub const ValidateError = error{
+    FontMissingPage,
+    FontPageEscapesLayout,
+    FontEmptyPage,
+    FontBakeInvalid,
+    FontMetricsInvalid,
+    FontGlyphsUnsorted,
+    FontEmptyGlyph,
+    FontGlyphOutOfBounds,
+    FontKerningUnsorted,
+};
+
+/// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotAFontFile, UnsupportedFontVersion } || ValidateError;
+
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!FontLayout {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
         error.OtherFormat => error.NotAFontFile,
@@ -73,7 +89,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) !FontLayout {
     return layout;
 }
 
-pub fn validate(self: FontLayout) !void {
+pub fn validate(self: FontLayout) ValidateError!void {
     if (self.page.len == 0) return error.FontMissingPage;
     if (!pages.isBeside(self.page)) return error.FontPageEscapesLayout;
     if (self.page_size.w == 0 or self.page_size.h == 0) return error.FontEmptyPage;
@@ -140,7 +156,7 @@ pub fn countMipLevels(self: FontLayout, full: u32) u32 {
 }
 
 /// The file, envelope first — what the baker writes, and `parse` reads back unchanged.
-pub fn write(self: FontLayout, writer: *std.Io.Writer) !void {
+pub fn write(self: FontLayout, writer: *std.Io.Writer) std.Io.Writer.Error!void {
     const File = struct {
         format: []const u8 = format_name,
         version: u32 = format_version,
@@ -234,6 +250,28 @@ test "an inconsistent font layout is refused" {
     var kerned_twice = testLayout();
     kerned_twice.kerning = &.{ .{ .left = 'A', .right = 'V', .advance = -0.08 }, .{ .left = 'A', .right = 'V', .advance = -0.08 } };
     try std.testing.expectError(error.FontKerningUnsorted, kerned_twice.validate());
+
+    var no_page = testLayout();
+    no_page.page = "";
+    try std.testing.expectError(error.FontMissingPage, no_page.validate());
+
+    var empty_page = testLayout();
+    empty_page.page_size = .{ .w = 64, .h = 0 };
+    try std.testing.expectError(error.FontEmptyPage, empty_page.validate());
+
+    var unbaked = testLayout();
+    unbaked.distance_range = 0;
+    try std.testing.expectError(error.FontBakeInvalid, unbaked.validate());
+
+    var no_line = testLayout();
+    no_line.line_height = 0;
+    try std.testing.expectError(error.FontMetricsInvalid, no_line.validate());
+
+    var empty_glyph = testLayout();
+    var glyphs = testLayout().glyphs[0..3].*;
+    glyphs[1].ink.?.rect.w = 0;
+    empty_glyph.glyphs = &glyphs;
+    try std.testing.expectError(error.FontEmptyGlyph, empty_glyph.validate());
 }
 
 test "a font page is mipped as deep as its glyphs' edges are apart, padding included" {

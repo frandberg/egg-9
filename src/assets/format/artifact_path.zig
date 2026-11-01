@@ -17,7 +17,7 @@ pub const manifest_file_name = "manifest.json";
 /// gaining `.spv` unless it has it and a font named for its stem, `.json`. Only the basename counts, so
 /// two sources of one kind with one basename build to one file — which `Registry` refuses
 /// (`isSameArtifact`). The caller owns the result.
-pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) ![]u8 {
+pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) std.mem.Allocator.Error![]u8 {
     const name = artifactName(asset_kind, source_path);
     const file_name = try std.mem.concat(allocator, u8, &.{ name.base, name.suffix });
     defer allocator.free(file_name);
@@ -83,7 +83,7 @@ fn kindDirectory(asset_kind: kind.Kind) []const u8 {
 /// The page image a font's source bakes to, as its layout names it: the source's stem, as a PNG. The
 /// build passes it to the baker, which writes it into the layout, so the layout and the file beside it
 /// agree by construction.
-pub fn fontPageName(allocator: std.mem.Allocator, source_path: []const u8) ![]u8 {
+pub fn fontPageName(allocator: std.mem.Allocator, source_path: []const u8) std.mem.Allocator.Error![]u8 {
     return std.fmt.allocPrint(allocator, "{s}.png", .{std.fs.path.stem(source_path)});
 }
 
@@ -94,7 +94,7 @@ pub fn fontPageName(allocator: std.mem.Allocator, source_path: []const u8) ![]u8
 /// because the rule has several callers that must agree: the build, which copies an atlas's page
 /// beside its layout artifact and resolves the page's *source*, and puts a baked font's page beside
 /// its layout; and the runtime loader, which derives either page from `Manifest.Entry.artifact_path`.
-pub fn pagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []const u8) ![]u8 {
+pub fn pagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []const u8) std.mem.Allocator.Error![]u8 {
     const dir = std.fs.path.dirname(layout_path) orelse "";
     return std.fs.path.join(allocator, &.{ dir, image });
 }

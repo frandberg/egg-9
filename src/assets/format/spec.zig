@@ -32,7 +32,7 @@ pub fn nameFromSourcePath(
     allocator: std.mem.Allocator,
     asset_kind: kind.Kind,
     source_path: []const u8,
-) ![]u8 {
+) std.mem.Allocator.Error![]u8 {
     const basename = std.fs.path.basename(source_path);
 
     switch (asset_kind) {
