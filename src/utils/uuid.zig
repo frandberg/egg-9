@@ -115,7 +115,7 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
 
         /// `parse`'s own errors aren't members of `std.json.ParseFromValueError`, so a malformed
         /// uuid surfaces as `error.InvalidCharacter` — the closest member, via `ParseIntError`.
-        pub fn jsonParse(allocator: std.mem.Allocator, source: anytype, options: std.json.ParseOptions) std.json.ParseError(@TypeOf(source.*))!Self {
+        pub fn jsonParse(allocator: std.mem.Allocator, source: anytype, options: std.json.ParseOptions) (@TypeOf(source.*).AllocError || error{ UnexpectedToken, InvalidCharacter })!Self {
             const token = try source.nextAllocMax(allocator, .alloc_if_needed, options.max_value_len.?);
             defer switch (token) {
                 .allocated_string => |slice| allocator.free(slice),
@@ -129,7 +129,7 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
             return Self.parse(slice) catch error.InvalidCharacter;
         }
 
-        pub fn jsonParseFromValue(allocator: std.mem.Allocator, source: std.json.Value, options: std.json.ParseOptions) std.json.ParseFromValueError!Self {
+        pub fn jsonParseFromValue(allocator: std.mem.Allocator, source: std.json.Value, options: std.json.ParseOptions) error{ UnexpectedToken, InvalidCharacter }!Self {
             _ = allocator;
             _ = options;
             return switch (source) {
