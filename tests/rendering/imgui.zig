@@ -59,7 +59,7 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
-    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    const context = ig.createContext(null).?;
     defer ig.destroyContext(context);
     const io = ig.getIO().?;
     io.ini_filename = null;
@@ -121,7 +121,7 @@ fn expectImage(comptime frames: u32) !void {
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
-    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    const context = ig.createContext(null).?;
     defer ig.destroyContext(context);
     const io = ig.getIO().?;
     io.ini_filename = null;
@@ -202,7 +202,7 @@ fn drawTwoTexels(filter: Gpu.Sampler.Filter) ![]u8 {
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
-    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    const context = ig.createContext(null).?;
     defer ig.destroyContext(context);
     const io = ig.getIO().?;
     io.ini_filename = null;
@@ -252,7 +252,7 @@ test "an output the UI is told to clear is cleared before it is drawn" {
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
-    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    const context = ig.createContext(null).?;
     defer ig.destroyContext(context);
     const io = ig.getIO().?;
     io.ini_filename = null;
@@ -362,4 +362,67 @@ fn expectProbes(pixels: []const u8, srgb: bool) !void {
         }
     }
     if (failures > 0) return error.ProbeMismatch;
+}
+
+test "a frame the renderer cannot draw is refused by name: an output of another format, a user callback" {
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+
+    const context = ig.createContext(null).?;
+    defer ig.destroyContext(context);
+    const io = ig.getIO().?;
+    io.ini_filename = null;
+    io.display_size = .{ .x = 64, .y = 64 };
+    io.display_framebuffer_scale = .{ .x = 1, .y = 1 };
+    io.delta_time = 1.0 / 60.0;
+
+    const srgb = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_srgb } });
+    defer gpu.destroyOffscreenTarget(srgb);
+    const unorm = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_unorm } });
+    defer gpu.destroyOffscreenTarget(unorm);
+    var renderer = try imgui.Renderer.init(std.testing.allocator, gpu, .r8g8b8a8_srgb, .{});
+    defer renderer.deinit();
+
+    ig.newFrame();
+    const draw_list = ig.getBackgroundDrawListEx(ig.getMainViewport()).?;
+    rect(draw_list, 8, 8, 24, 24, rgba(255, 0, 0, 255));
+    draw_list.addCallback(&struct {
+        fn never(_: [*c]const ig.DrawList, _: [*c]const ig.DrawCmd) callconv(.c) void {}
+    }.never);
+    rect(draw_list, 32, 32, 48, 48, rgba(0, 255, 0, 255));
+    ig.render();
+
+    const frame = try backend.beginRendering();
+    defer vulkan.testing.abandonFrame(backend);
+    // Built for sRGB: a unorm output would get its colours decoded for an encode that never happens.
+    try std.testing.expectError(error.OutputFormatChanged, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = unorm }));
+    try std.testing.expectError(error.ImGuiDrawCallbackUnsupported, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = srgb }));
+}
+
+test "an ImGui texture in a format the renderer cannot upload is refused by name" {
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+
+    const context = ig.createContext(null).?;
+    defer ig.destroyContext(context);
+    const io = ig.getIO().?;
+    io.ini_filename = null;
+    io.display_size = .{ .x = 64, .y = 64 };
+    io.display_framebuffer_scale = .{ .x = 1, .y = 1 };
+    io.delta_time = 1.0 / 60.0;
+    // A one-channel atlas: the renderer uploads RGBA32 alone.
+    io.fonts.*.tex_desired_format = .alpha8;
+
+    const output = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_srgb } });
+    defer gpu.destroyOffscreenTarget(output);
+    var renderer = try imgui.Renderer.init(std.testing.allocator, gpu, .r8g8b8a8_srgb, .{});
+    defer renderer.deinit();
+
+    ig.newFrame();
+    ig.getBackgroundDrawListEx(ig.getMainViewport()).?.addText(.{ .x = 4, .y = 48 }, rgba(255, 255, 255, 255), "egg9");
+    ig.render();
+
+    const frame = try backend.beginRendering();
+    defer vulkan.testing.abandonFrame(backend);
+    try std.testing.expectError(error.UnsupportedImGuiTextureFormat, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = output }));
 }

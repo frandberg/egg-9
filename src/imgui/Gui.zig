@@ -90,19 +90,24 @@ pub const Desc = struct {
     };
 };
 
+/// What `create` fails with: the canvas and the device asked, and the refusals `create`'s doc names.
+pub const CreateError = WindowSystem.Canvas.Error || Gpu.Context.Error || error{ ImGuiContextAlreadyExists, UnsupportedRenderTargetFormat, ImGuiFontLoadFailed };
+
 /// Make ImGui's context current on `desc.canvas`, with the renderer built for the canvas target's
 /// colour format and the UI scaled for its display. Free it with `destroy`.
 ///
 /// `error.ImGuiContextAlreadyExists` when an ImGui context is already current (a second `Gui`);
 /// `error.UnsupportedRenderTargetFormat` when the canvas's target is not a colour format;
-/// `error.ImGuiFontLoadFailed` when ImGui cannot read `desc.font`'s bytes.
-pub fn create(allocator: std.mem.Allocator, desc: Desc) !*Gui {
+/// `error.ImGuiFontLoadFailed` when ImGui cannot read `desc.font`'s bytes — in a build with
+/// assertions, ImGui's own assertion stops first, unless its error recovery is set to return.
+pub fn create(allocator: std.mem.Allocator, desc: Desc) CreateError!*Gui {
     if (ig.getCurrentContext() != null) return error.ImGuiContextAlreadyExists;
 
     const self = try allocator.create(Gui);
     errdefer allocator.destroy(self);
 
-    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    // ImGui constructs the context in its allocation before returning it: never null.
+    const context = ig.createContext(null).?;
     errdefer ig.destroyContext(context);
 
     const io = ig.getIO().?;
@@ -172,7 +177,7 @@ pub fn captures(self: *const Gui, event: WindowSystem.Event) bool {
 }
 
 /// Start a UI frame. Every `ig.*` call that builds UI goes between this and `render`.
-pub fn newFrame(self: *Gui, dt: f32) !void {
+pub fn newFrame(self: *Gui, dt: f32) WindowSystem.Canvas.Error!void {
     try self.platform.newFrame(dt);
     self.applyScale();
     ig.newFrame();
@@ -181,19 +186,19 @@ pub fn newFrame(self: *Gui, dt: f32) !void {
 /// Finish the UI frame and record it into `frame`, over whatever the canvas already holds (or onto it
 /// cleared, with `Desc.clear_color`). Call it after everything else drawn to the canvas this frame.
 /// `error.OutputFormatChanged` when the canvas's target is no longer in the format `create` saw.
-pub fn render(self: *Gui, frame: rendering.Frame) !void {
+pub fn render(self: *Gui, frame: rendering.Frame) (Renderer.RenderError || WindowSystem.Canvas.Error)!void {
     ig.render();
     try self.renderer.render(frame, ig.getDrawData().?, try self.platform.canvas.target());
 }
 
 /// An id for an engine texture in ImGui's draw data. See `Renderer.textureId`.
-pub fn textureId(self: *Gui, texture: Gpu.Texture.Handle) !ig.TextureID {
+pub fn textureId(self: *Gui, texture: Gpu.Texture.Handle) Gpu.Context.Error!ig.TextureID {
     return self.renderer.textureId(texture);
 }
 
 /// The same, as the `TextureRef` that `ig.image` and friends take — an id with no ImGui-owned
 /// texture data behind it, which is what an engine texture is to ImGui.
-pub fn textureRef(self: *Gui, texture: Gpu.Texture.Handle) !ig.TextureRef {
+pub fn textureRef(self: *Gui, texture: Gpu.Texture.Handle) Gpu.Context.Error!ig.TextureRef {
     return .{ ._tex_data = null, ._tex_id = try self.textureId(texture) };
 }
 
@@ -331,7 +336,7 @@ fn loadFont(self: *Gui, font: Desc.Font) !void {
 
 /// `ttf` added to ImGui's atlas, copied into ImGui's own allocation, which the atlas owns: these bytes
 /// usually live in the executable, and ImGui frees what it is given.
-fn addFont(ttf: []const u8, size: f32, config: ?*const ig.FontConfig) !void {
+fn addFont(ttf: []const u8, size: f32, config: ?*const ig.FontConfig) (std.mem.Allocator.Error || error{ImGuiFontLoadFailed})!void {
     const data = ig.memAlloc(ttf.len) orelse return error.OutOfMemory;
     @memcpy(@as([*]u8, @ptrCast(data))[0..ttf.len], ttf);
     const atlas: *ig.FontAtlas = ig.getIO().?.fonts;
@@ -356,8 +361,26 @@ fn defaultFontConfig() ig.FontConfig {
     return config;
 }
 
+test "a second Gui while an ImGui context is current is refused" {
+    const context = ig.createContext(null).?;
+    defer ig.destroyContext(context);
+    // Refused before anything of the description is read.
+    try std.testing.expectError(error.ImGuiContextAlreadyExists, create(std.testing.allocator, undefined));
+}
+
+test "font bytes ImGui cannot read are refused by name" {
+    const context = ig.createContext(null).?;
+    defer ig.destroyContext(context);
+    // ImGui asserts on a font it cannot read unless its error recovery returns instead, as a build
+    // without assertions does; and logs it as an error unless told not to.
+    const io = ig.getIO().?;
+    io.config_error_recovery_enable_assert = false;
+    io.config_error_recovery_enable_debug_log = false;
+    try std.testing.expectError(error.ImGuiFontLoadFailed, addFont("not a font", 13, null));
+}
+
 test "a theme set by the style hook survives a change of display scale" {
-    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    const context = ig.createContext(null).?;
     defer ig.destroyContext(context);
     const red = ig.Vec4{ .x = 1, .y = 0, .z = 0, .w = 1 };
     const theme = struct {

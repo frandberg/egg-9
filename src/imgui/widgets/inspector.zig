@@ -695,7 +695,7 @@ test "a field name reads as a label" {
 /// `renderer_has_textures` set, ImGui builds its font atlas lazily and asks for textures in the draw
 /// data, which nothing here reads.
 fn testFrame(draw: anytype, args: anytype) !void {
-    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    const context = ig.createContext(null).?;
     defer ig.destroyContext(context);
     const io = ig.getIO().?;
     io.ini_filename = null;

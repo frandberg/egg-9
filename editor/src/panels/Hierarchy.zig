@@ -396,7 +396,7 @@ test "rows scrolled out of view at the top level draw without a trap" {
 
     // A headless frame: with `renderer_has_textures` ImGui builds its font atlas lazily and only asks
     // for textures in the draw data, which nothing here reads.
-    const context = ig.createContext(null) orelse return error.ImGuiContextCreationFailed;
+    const context = ig.createContext(null).?;
     defer ig.destroyContext(context);
     const io = ig.getIO().?;
     io.ini_filename = null;

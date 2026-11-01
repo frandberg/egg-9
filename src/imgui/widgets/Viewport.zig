@@ -72,7 +72,7 @@ pub fn renderTarget(self: *const Viewport) ?engine.rendering.RenderTarget {
 /// **Between frames only — `onUpdate`.** Destroying a target waits for the device, but only for work
 /// already submitted; recreating it while a frame records into the old one would leave that frame
 /// naming a destroyed image.
-pub fn applyResize(self: *Viewport) !void {
+pub fn applyResize(self: *Viewport) Gpu.Context.Error!void {
     // The first size is taken at once; there is nothing to show until it is.
     const wanted = if (self.target == null) self.resize.wanted else self.resize.settled() orelse return;
     if (wanted.width == 0 or wanted.height == 0) return;
@@ -152,15 +152,15 @@ fn viewportOf(ctx: *anyopaque) *Viewport {
     return @ptrCast(@alignCast(ctx));
 }
 
-fn canvasTarget(ctx: *anyopaque) anyerror!engine.rendering.RenderTarget {
+fn canvasTarget(ctx: *anyopaque) !engine.rendering.RenderTarget {
     return viewportOf(ctx).renderTarget() orelse error.NoTarget;
 }
 
-fn canvasFramebufferSize(ctx: *anyopaque) anyerror!math.Size2Du {
+fn canvasFramebufferSize(ctx: *anyopaque) !math.Size2Du {
     return viewportOf(ctx).size;
 }
 
-fn canvasWindowSize(ctx: *anyopaque) anyerror!math.Size2Du {
+fn canvasWindowSize(ctx: *anyopaque) !math.Size2Du {
     const self = viewportOf(ctx);
     return .{
         .width = @intFromFloat(@as(f32, @floatFromInt(self.size.width)) / self.framebuffer_scale.x),
@@ -168,15 +168,15 @@ fn canvasWindowSize(ctx: *anyopaque) anyerror!math.Size2Du {
     };
 }
 
-fn canvasContentScale(ctx: *anyopaque) anyerror!math.Vec2f {
+fn canvasContentScale(ctx: *anyopaque) !math.Vec2f {
     return viewportOf(ctx).content_scale;
 }
 
-fn canvasSetCursorMode(ctx: *anyopaque, mode: WindowSystem.CursorMode) anyerror!void {
+fn canvasSetCursorMode(ctx: *anyopaque, mode: WindowSystem.CursorMode) !void {
     viewportOf(ctx).cursor_hidden = mode != .normal;
 }
 
-fn canvasSetCursorShape(ctx: *anyopaque, shape: WindowSystem.CursorShape) anyerror!void {
+fn canvasSetCursorShape(ctx: *anyopaque, shape: WindowSystem.CursorShape) !void {
     viewportOf(ctx).cursor_shape = shape;
 }
 
@@ -281,4 +281,9 @@ test "a size the window holds is taken once it settles, and one still changing i
     try std.testing.expectEqual(@as(?math.Size2Du, null), resize.settled());
     resize.want(.{ .width = 300, .height = 200 });
     try std.testing.expectEqual(math.Size2Du{ .width = 300, .height = 200 }, resize.settled().?);
+}
+
+test "a viewport is a canvas with no target until a resize has made one" {
+    var viewport: Viewport = .{ .gpu = undefined, .format = .r8g8b8a8_srgb, .id = .{ .value = 77 } };
+    try std.testing.expectError(error.NoTarget, viewport.asCanvas().target());
 }

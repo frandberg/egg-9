@@ -25,6 +25,9 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 
+/// What `render` fails with: recording the frame, and the refusals its doc names.
+pub const RenderError = rendering.CommandBuffer.Error || error{ OutputFormatChanged, ImGuiDrawCallbackUnsupported, UnsupportedImGuiTextureFormat, InvalidImGuiTexture };
+
 const Renderer = @This();
 
 allocator: std.mem.Allocator,
@@ -87,7 +90,7 @@ pub const Options = struct {
 
 /// Must be called with an ImGui context current — `Gui.create` does that. `format` is the colour
 /// format of the outputs `render` will be handed. Free it with `deinit`, with the context still current.
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, format: Gpu.Format.Color, options: Options) !Renderer {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, format: Gpu.Format.Color, options: Options) Gpu.Context.Error!Renderer {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
     const image_sampler = try gpu.createSampler(.{
@@ -157,7 +160,7 @@ pub fn deinit(self: *Renderer) void {
 /// The id ImGui's draw data uses for an engine texture — an atlas page, a loaded sprite: its global
 /// table index plus one. Nothing is registered or written; the texture stays owned by whoever
 /// created it, and the id is valid until it is destroyed.
-pub fn textureId(self: *Renderer, texture: Gpu.Texture.Handle) !ig.TextureID {
+pub fn textureId(self: *Renderer, texture: Gpu.Texture.Handle) Gpu.Context.Error!ig.TextureID {
     return idForIndex(try self.gpu.textureIndex(texture));
 }
 
@@ -193,7 +196,7 @@ fn sourceOf(id: ig.TextureID) !Source {
 /// `error.ImGuiDrawCallbackUnsupported` for a draw command with a user callback;
 /// `error.UnsupportedImGuiTextureFormat` when ImGui asks for a texture that is not RGBA32;
 /// `error.InvalidImGuiTexture` for a draw command with `ImTextureID_Invalid`.
-pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: rendering.RenderTarget) !void {
+pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: rendering.RenderTarget) RenderError!void {
     switch (try output.getFormat(self.gpu)) {
         .color => |color| if (color != self.format) return error.OutputFormatChanged,
         else => return error.OutputFormatChanged,

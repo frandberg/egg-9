@@ -92,7 +92,7 @@ pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
 /// and `display_framebuffer_scale` the ratio to pixels, which is what the renderer scales clip rects
 /// by. Both are queried from the canvas every frame: the window system reports framebuffer resizes,
 /// not screen-coordinate ones. `dt` is in seconds; zero or less is taken as a 60th of a second.
-pub fn newFrame(self: *Platform, dt: f32) !void {
+pub fn newFrame(self: *Platform, dt: f32) WindowSystem.Canvas.Error!void {
     const io = ig.getIO().?;
     const window_size = try self.canvas.windowSize();
     const framebuffer_size = try self.canvas.framebufferSize();

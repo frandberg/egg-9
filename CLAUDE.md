@@ -96,7 +96,8 @@ At the root:
     engine's `AssetSet`, scene loading and drawn bounds against the real manager;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
     mapping, the style scaled only by what a window's coordinates do not carry, viewports' mapping, drag payloads, a texture's thumbnail fit, the gizmo's matrices, a colour split into a picker's
-    sRGB colour and its intensity in stops and joined back, a body drawn with its collider read-only;
+    sRGB colour and its intensity in stops and joined back, a body drawn with its collider read-only,
+    a viewport's canvas with no target yet, a second `Gui` and font bytes ImGui cannot read refused by name;
   - **the editor** (`editor/src/tests.zig`): selection, history — a settings change undone and
     redone — the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
@@ -176,7 +177,8 @@ At the root:
   through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a text's shadow under it on the screen layer; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
-  image at depth 3 and an app image's filter, nearest and linear; and a frame that fails drawing
+  image at depth 3 and an app image's filter, nearest and linear, and an output of another format, a
+  user callback and an ImGui texture it cannot upload refused by name; and a frame that fails drawing
   nothing it recorded in the next. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
   one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).
