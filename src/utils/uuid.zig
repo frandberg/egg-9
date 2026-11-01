@@ -48,10 +48,12 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
             return .{ .value = value };
         }
 
+        pub const ParseError = error{ InvalidUuid, InvalidUuidVersion, InvalidUuidVariant };
+
         /// The canonical 36-character form, either case. `error.InvalidUuid` for anything else,
         /// `InvalidUuidVersion` for a uuid of another version, `InvalidUuidVariant` for one not of the
         /// RFC 4122 variant.
-        pub fn parse(text: []const u8) !Self {
+        pub fn parse(text: []const u8) ParseError!Self {
             if (text.len != 36) return error.InvalidUuid;
             if (text[8] != '-' or text[13] != '-' or text[18] != '-' or text[23] != '-') return error.InvalidUuid;
 
@@ -101,19 +103,19 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
             return buffer[0..];
         }
 
-        pub fn format(self: Self, writer: *std.Io.Writer) !void {
+        pub fn format(self: Self, writer: *std.Io.Writer) std.Io.Writer.Error!void {
             var buffer: [36]u8 = undefined;
             try writer.writeAll(self.toString(&buffer));
         }
 
-        pub fn jsonStringify(self: Self, jws: anytype) !void {
+        pub fn jsonStringify(self: Self, jws: anytype) std.json.Stringify.Error!void {
             var buffer: [36]u8 = undefined;
             try jws.write(self.toString(&buffer));
         }
 
         /// `parse`'s own errors aren't members of `std.json.ParseFromValueError`, so a malformed
         /// uuid surfaces as `error.InvalidCharacter` — the closest member, via `ParseIntError`.
-        pub fn jsonParse(allocator: std.mem.Allocator, source: anytype, options: std.json.ParseOptions) !Self {
+        pub fn jsonParse(allocator: std.mem.Allocator, source: anytype, options: std.json.ParseOptions) std.json.ParseError(@TypeOf(source.*))!Self {
             const token = try source.nextAllocMax(allocator, .alloc_if_needed, options.max_value_len.?);
             defer switch (token) {
                 .allocated_string => |slice| allocator.free(slice),
@@ -127,7 +129,7 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
             return Self.parse(slice) catch error.InvalidCharacter;
         }
 
-        pub fn jsonParseFromValue(allocator: std.mem.Allocator, source: std.json.Value, options: std.json.ParseOptions) !Self {
+        pub fn jsonParseFromValue(allocator: std.mem.Allocator, source: std.json.Value, options: std.json.ParseOptions) std.json.ParseFromValueError!Self {
             _ = allocator;
             _ = options;
             return switch (source) {
@@ -154,7 +156,7 @@ fn isV4(value: u128) bool {
     return version == 4 and variant == 0x2;
 }
 
-fn hexValue(char: u8) !u128 {
+fn hexValue(char: u8) error{InvalidUuid}!u128 {
     return switch (char) {
         '0'...'9' => char - '0',
         'a'...'f' => char - 'a' + 10,
@@ -188,6 +190,18 @@ test "uuid parses and formats canonical v4 values" {
 
     var buffer: [36]u8 = undefined;
     try std.testing.expectEqualStrings("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61c", id.toString(&buffer));
+}
+
+test "parse says what is wrong: not the form, another version, or another variant" {
+    const TestId = Uuid(.uuid_test);
+    // A digit that is not hex, a hyphen moved, a digit short: none is the canonical form.
+    try std.testing.expectError(error.InvalidUuid, TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61g"));
+    try std.testing.expectError(error.InvalidUuid, TestId.parse("8b8f60f79-a6e-4c7d-9122-9f2d43a3d61c"));
+    try std.testing.expectError(error.InvalidUuid, TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61"));
+    // The version digit, the 13th, is 1, not 4.
+    try std.testing.expectError(error.InvalidUuidVersion, TestId.parse("8b8f60f7-9a6e-1c7d-9122-9f2d43a3d61c"));
+    // The variant, the 17th digit's top two bits, is 11 (c), not 10 (8 to b).
+    try std.testing.expectError(error.InvalidUuidVariant, TestId.parse("8b8f60f7-9a6e-4c7d-c122-9f2d43a3d61c"));
 }
 
 test "uuid round-trips through json as a canonical string" {

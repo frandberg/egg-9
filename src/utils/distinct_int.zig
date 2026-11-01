@@ -28,7 +28,7 @@ pub fn DistinctInt(comptime tag: @EnumLiteral(), IntT: type) type {
             return lhs.value == rhs.value;
         }
 
-        pub fn format(self: @This(), writer: *std.Io.Writer) !void {
+        pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
             try writer.print("{s}: {}", .{ @tagName(tag), self.value });
         }
     };

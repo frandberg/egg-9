@@ -2,9 +2,12 @@
 
 const std = @import("std");
 
+/// What `writeAtomically` fails with: making the temporary file, writing, syncing and renaming it.
+pub const WriteAtomicallyError = std.Io.Dir.CreateFileAtomicError || std.Io.File.Writer.Error || std.Io.File.SyncError || std.Io.File.Atomic.ReplaceError;
+
 /// Replace the file at `path` with `data`, all or nothing: written to a temporary file beside it, synced,
 /// then renamed over it, so the old file is whole until the new one is.
-pub fn writeAtomically(io: std.Io, path: []const u8, data: []const u8) !void {
+pub fn writeAtomically(io: std.Io, path: []const u8, data: []const u8) WriteAtomicallyError!void {
     var atomic = try std.Io.Dir.cwd().createFileAtomic(io, path, .{ .replace = true });
     defer atomic.deinit(io);
     try atomic.file.writeStreamingAll(io, data);

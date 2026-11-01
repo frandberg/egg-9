@@ -28,9 +28,14 @@ const Win = if (is_windows) struct {
     ) callconv(.winapi) windows.BOOL;
 } else struct {};
 
+/// What `open` fails with: std's on every platform it loads through, and on Windows a path that is
+/// not UTF-8 or a library the loader cannot open.
+pub const OpenError = if (is_windows) std.mem.Allocator.Error || error{ InvalidUtf8, LibraryNotFound } else std.DynLib.Error;
+
 /// `allocator` is only used on Windows, where the path has to be widened to UTF-16 for
 /// `LoadLibraryW`. It is taken unconditionally so callers have one signature to target.
-pub fn open(allocator: std.mem.Allocator, path: []const u8) !DynamicLibrary {
+/// `error.LibraryNotFound` (Windows only) when the loader cannot open `path`.
+pub fn open(allocator: std.mem.Allocator, path: []const u8) OpenError!DynamicLibrary {
     if (is_windows) {
         // Windows copies the path, so the widened copy is ours to free immediately.
         const path_w = try std.unicode.utf8ToUtf16LeAllocZ(allocator, path);

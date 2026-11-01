@@ -29,7 +29,7 @@ pub fn SlotHandle(comptime tag: @EnumLiteral()) type {
             return lhs.index == rhs.index and lhs.generation == rhs.generation;
         }
 
-        pub fn format(self: @This(), writer: *std.Io.Writer) !void {
+        pub fn format(self: @This(), writer: *std.Io.Writer) std.Io.Writer.Error!void {
             try writer.print("{s}: {}/{}", .{ @tagName(tag), self.index, self.generation });
         }
     };
@@ -77,7 +77,7 @@ pub fn SlotMap(comptime tag: @EnumLiteral(), comptime T: type) type {
 
         /// Add a value. `undefined` is fine when the caller fills it in afterwards — that is how a slot
         /// is reserved so other values can be given a handle to it first.
-        pub fn create(self: *Self, value: T) !Handle {
+        pub fn create(self: *Self, value: T) std.mem.Allocator.Error!Handle {
             const index: u32 = if (self.first_free != none) blk: {
                 const reused = self.first_free;
                 self.first_free = self.slots.items[reused].next_free;
