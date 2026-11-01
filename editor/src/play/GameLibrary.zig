@@ -124,3 +124,15 @@ fn logFromGame(level: std.log.Level, scope: []const u8, message: []const u8) voi
         .debug => game_log.debug("{s}{s}{s}", .{ shown, separator, message }),
     }
 }
+
+test "a game library that was never built is refused by name, and nothing is made for it" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const path = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "libgame.so" });
+    defer allocator.free(path);
+    try std.testing.expectError(error.LibraryNotBuilt, load(allocator, io, path));
+    // No copy beside it either.
+    try std.testing.expectError(error.FileNotFound, tmp.dir.access(io, ".loaded", .{}));
+}

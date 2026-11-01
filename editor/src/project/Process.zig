@@ -163,3 +163,13 @@ test "a line is logged at the level it was written at" {
     try std.testing.expectEqual(.info, levelOf("errors are words too"));
     try std.testing.expectEqual(.info, levelOf("install"));
 }
+
+test "a second program is refused while one runs" {
+    // A shell that waits: one on every platform but Windows, which is not tried here.
+    if (builtin.os.tag == .windows) return error.SkipZigTest;
+    const io = std.testing.io;
+    var process: Process = .{ .source = .build };
+    try process.start(io, &.{ "/bin/sh", "-c", "sleep 2" }, ".");
+    defer process.stop();
+    try std.testing.expectError(error.AlreadyRunning, process.start(io, &.{ "/bin/sh", "-c", "true" }, "."));
+}

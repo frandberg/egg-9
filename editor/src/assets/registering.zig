@@ -147,3 +147,22 @@ test "a typed name becomes a file's stem: spaces and separators made safe" {
     try std.testing.expectEqualStrings("a_b_c", makeFileStem(&buffer, " a/b.c "));
     try std.testing.expectEqualStrings("", makeFileStem(&buffer, "   "));
 }
+
+test "a new file is refused where one already is, and the one there is left as it was" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer allocator.free(directory);
+    var registry_index: RegistryIndex = try .parse(allocator, directory, "[]");
+    defer registry_index.deinit();
+    try tmp.dir.writeFile(io, .{ .sub_path = "taken.json", .data = "kept" });
+
+    var scene: Scene = .init(allocator);
+    defer scene.deinit();
+    try std.testing.expectError(error.PathAlreadyExists, writeNewFile(allocator, io, &registry_index, "taken.json", .{ .scene = &scene }));
+    const there = try tmp.dir.readFileAlloc(io, "taken.json", allocator, .limited(64));
+    defer allocator.free(there);
+    try std.testing.expectEqualStrings("kept", there);
+}

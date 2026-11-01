@@ -885,6 +885,37 @@ test "a text's cache goes when its entity or component does, and only then" {
     try std.testing.expect(!drawing.writing.contains(testUuid(1)) and !drawing.writing.contains(testUuid(2)) and drawing.writing.contains(testUuid(3)));
 }
 
+test "an entity is refused by name what it lacks to be drawn, and a screen entity with no screen to be on" {
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {});
+    var owned = AssetSet.init(std.testing.allocator, .{ .ctx = undefined, .vtab = &vtab });
+    defer owned.deinit();
+    var authored = Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    const sprite: Sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("crate") } } };
+    // Placed and nothing else; a sprite and a map with no transform; a sprite on the screen layer.
+    try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
+    try authored.put(testUuid(2), .{ .sprite = sprite, .tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a2) } });
+    try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .sprite = sprite, .screen_anchor = .{ .anchor = .top_left } });
+    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    defer placed.deinit();
+    var edits: TileEdits = .init(std.testing.allocator, undefined);
+    defer edits.deinit();
+    var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
+    defer animator_edits.deinit();
+    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    defer drawing.deinit();
+    // Shown on no output: the screen layer has nowhere to be.
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
+
+    try std.testing.expectError(error.NoSprite, drawing.resolveSprite(of, &owned, testUuid(1)));
+    try std.testing.expectError(error.NoTilemap, drawing.resolveTiles(of, &owned, testUuid(1)));
+    try std.testing.expectError(error.NoText, drawing.resolveWriting(of, &owned, testUuid(1)));
+    try std.testing.expectError(error.NoTilemapCollider, drawing.resolveTileBodies(of, &owned, testUuid(1)));
+    try std.testing.expectError(error.NoTransform, drawing.resolveSprite(of, &owned, testUuid(2)));
+    try std.testing.expectError(error.NoTransform, drawing.resolveTiles(of, &owned, testUuid(2)));
+    try std.testing.expectError(error.NotShown, drawing.resolveSprite(of, &owned, testUuid(3)));
+}
+
 test "a sprite that cannot be resolved is asked again only once it changes or the assets are reloaded" {
     // An atlas that is never there, its loads counted: each load is a resolution the engine logs,
     // so a sprite asked about every frame — drawn, picked, outlined, inspected — would flood the Log.

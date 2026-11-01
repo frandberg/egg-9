@@ -110,7 +110,11 @@ At the root:
     registry lacks — carrying an edit across a selection, a scene's collections — opened with it, what
     they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
     duplicate joining after its original and a paste joining none, the first save writing them and
-    recording their file — bodies fitted to a shape or a sprite — its trimmed content, or the whole of a texture sprite, colliding where
+    recording their file — what the editor returns itself refused by name: a game needing a device or a canvas
+    its host cannot lend or failing to start, an entity lacking what drawing it needs and a screen
+    entity with no screen, an entity with nothing to make a prefab of, a map or an animator the
+    registry lacks, a new file where one is, a game library never built, a second program while one
+    runs — bodies fitted to a shape or a sprite — its trimmed content, or the whole of a texture sprite, colliding where
     each draws at any turn, stretch and flip, refitted in the edit's undo step, dropped with what they
     fit and kept in the editor's file beside the scene or prefab, in uuid order — the registry index, text's
     drawing cache, a backdrop refused once until the assets reload, a texture dropped as a sprite of it, drawn whole and left standing by an animator, the Assets panel's texture refused once until a reload, a sprite added naming the registry's first atlas or texture through its source, an image suggested as sRGB, the commands the Game and File menus run on a project and the level of a build's line.

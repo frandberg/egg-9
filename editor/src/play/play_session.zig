@@ -417,6 +417,47 @@ test "a game stepped at another rate than its host is refused" {
     try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), application.library.Library(Slow).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
 }
 
+test "a game needing what its host cannot lend, or failing to start, is refused by name" {
+    const Drawing = struct {
+        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = true, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+            return .none;
+        }
+    };
+    const Windowed = struct {
+        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+            return .none;
+        }
+    };
+    const Failing = struct {
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {
+            return error.LevelMissing;
+        }
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+            return .none;
+        }
+    };
+    var authored = TestSession.Scene.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var session: TestSession = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
+    // The test host is headless: no device, no canvas.
+    try std.testing.expectError(error.GameNeedsDevice, session.start(testHostContext(&environ), application.library.Library(Drawing).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
+    try std.testing.expect(!session.playing());
+    try std.testing.expectEqualStrings("LevelMissing", session.failure.?.text());
+}
+
 /// The scene the last `Starting` started on: a test-only global, as `counter_updates` is.
 var started_on: ?engine.asset.SceneHandle = null;
 

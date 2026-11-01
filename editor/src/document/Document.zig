@@ -977,7 +977,7 @@ fn seedTiles(self: *Document, handle: TilemapHandle) !void {
     };
 }
 
-fn readTiles(self: *Document, handle: TilemapHandle) !void {
+fn readTiles(self: *Document, handle: TilemapHandle) (std.Io.Dir.ReadFileAllocError || engine.asset.Tilemap.ParseError || error{NotInRegistry})!void {
     const entry = RegistryIndex.find(RegistryIndex.Tilemap, self.registry_index.tilemaps, handle) orelse return error.NotInRegistry;
     const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
     defer self.allocator.free(path);
@@ -1009,7 +1009,7 @@ fn seedAnimator(self: *Document, handle: engine.asset.AnimatorHandle) !void {
     };
 }
 
-fn readAnimator(self: *Document, handle: engine.asset.AnimatorHandle) !void {
+fn readAnimator(self: *Document, handle: engine.asset.AnimatorHandle) (std.Io.Dir.ReadFileAllocError || engine.scene.AnimatorParseError || error{NotInRegistry})!void {
     const entry = RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, handle) orelse return error.NotInRegistry;
     const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
     defer self.allocator.free(path);
@@ -1693,6 +1693,20 @@ test "an entity saved as a prefab takes what is under it as its entities, a nest
     try std.testing.expect(!document.scene.has(post, .shape));
     try std.testing.expect(!document.scene.contains(bulb) and !document.scene.contains(torch));
     try std.testing.expectEqual(0, fixture.countEntries());
+}
+
+test "an entity with nothing to make a prefab of, and a map or an animator the registry lacks, are refused by name" {
+    var fixture: TreeFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const document = &fixture.document;
+    // A tag and a place, which stay the instance's, and nothing under it.
+    const bare = testUuid(2);
+    try document.scene.put(bare, .{ .tag = try .fromText("bare"), .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 } } });
+    try std.testing.expectError(error.EmptyPrefab, document.makePrefabFile(bare));
+    // The fixture's registry holds two prefabs and nothing else.
+    try std.testing.expectError(error.NotInRegistry, document.readTiles(.fromInt(0x00000000_0000_4000_8000_0000000000f1)));
+    try std.testing.expectError(error.NotInRegistry, document.readAnimator(.fromInt(0x00000000_0000_4000_8000_0000000000f2)));
 }
 
 /// A project in a temporary directory with one scene, `level` — `coin_1`, `coin_2` and `saw` — and,
