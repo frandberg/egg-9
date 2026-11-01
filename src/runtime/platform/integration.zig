@@ -8,7 +8,9 @@ const core = @import("core");
 const config = @import("config");
 const vulkan = @import("vulkan_api");
 const vulkan_glfw = @import("vulkan_glfw_integration");
-const Bootstrap = @import("gpu_backend.zig").Bootstrap;
+const gpu_backend = @import("gpu_backend.zig");
+const Bootstrap = gpu_backend.Bootstrap;
+const GpuBackend = gpu_backend.GpuBackend;
 const WindowSystemBackend = @import("window_system_backend.zig").WindowSystemBackend;
 
 /// Hand the window system the GPU library the runtime opened. **Before the window system starts**:
@@ -21,21 +23,30 @@ pub fn connectLoader(bootstrap: *const Bootstrap, window_system_api: config.Wind
     }
 }
 
+/// What `vulkanWsi` fails with: the window system's own errors, asked what it needs.
+pub const VulkanWsiError = vulkan_glfw.Error;
+
 /// What the Vulkan backend needs from `window_system` to present through it.
-pub fn vulkanWsi(window_system: *WindowSystemBackend) !vulkan.Wsi {
+pub fn vulkanWsi(window_system: *WindowSystemBackend) VulkanWsiError!vulkan.Wsi {
     return switch (window_system.*) {
         .glfw => try vulkan_glfw.wsi(),
     };
 }
 
-/// A surface for `window`, at its framebuffer size, owned by `gpu` (a `GpuBackend`) as
-/// `surface_handle`.
+/// What `createSurface` fails with: the window's size and native window, the window system making the
+/// surface, and the GPU backend adopting it.
+pub fn CreateSurfaceError(comptime gpu_config: config.GpuConfig) type {
+    return core.WindowSystem.Context.Error || vulkan_glfw.Error || vulkan.Backend(gpu_config).AdoptSurfaceError;
+}
+
+/// A surface for `window`, at its framebuffer size, owned by `gpu` as `surface_handle`.
 pub fn createSurface(
-    gpu: anytype,
+    comptime gpu_config: config.GpuConfig,
+    gpu: *GpuBackend(gpu_config),
     window_system: *WindowSystemBackend,
     window: core.WindowSystem.WindowHandle,
     surface_handle: core.Gpu.Surface.Handle,
-) !void {
+) CreateSurfaceError(gpu_config)!void {
     const size = try window_system.context().framebufferSize(window);
     switch (window_system.*) {
         .glfw => |*glfw_backend| switch (gpu.*) {

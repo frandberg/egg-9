@@ -5,6 +5,9 @@ const vk = @import("vulkan");
 const glfw = @import("glfw");
 const vulkan = @import("vulkan_api");
 
+/// What `wsi` and `createSurface` fail with: GLFW's own errors.
+pub const Error = glfw.Error;
+
 /// Hand GLFW the `vkGetInstanceProcAddr` of the Vulkan library the runtime opened.
 ///
 /// **Before `glfw.init`.** GLFW reads this as an init hint: set afterwards it is ignored, and GLFW
@@ -15,7 +18,7 @@ pub fn initLoader(get_instance_proc_addr: vk.PfnGetInstanceProcAddr) void {
 
 /// What the Vulkan backend needs from GLFW to present: its surfaces' instance extensions, and a
 /// presentation-support query. After `glfw.init`, which the extensions query needs.
-pub fn wsi() !vulkan.Wsi {
+pub fn wsi() Error!vulkan.Wsi {
     return .{
         .instance_extensions = try glfw.getRequiredInstanceExtensions(),
         .presentationSupport = &presentationSupport,
@@ -27,7 +30,7 @@ fn presentationSupport(instance: vk.Instance, physical_device: vk.PhysicalDevice
 }
 
 /// A surface for `window`, against `instance`, for `Backend.adoptSurface` to take over.
-pub fn createSurface(window: *glfw.Window, instance: vk.Instance) !vk.SurfaceKHR {
+pub fn createSurface(window: *glfw.Window, instance: vk.Instance) Error!vk.SurfaceKHR {
     var surface: vk.SurfaceKHR = undefined;
     try glfw.createWindowSurface(instance, window, null, &surface);
     return surface;

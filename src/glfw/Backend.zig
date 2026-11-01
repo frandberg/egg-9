@@ -24,7 +24,10 @@ event_queue: EventQueue,
 cursors: std.EnumArray(WindowSystem.CursorShape, ?*glfw.Cursor) = .initFill(null),
 
 const log = std.log.scoped(.glfw);
-pub fn init(allocator: std.mem.Allocator) glfw.Error!Backend {
+/// What `init` fails with: GLFW's own errors, starting it.
+pub const InitError = glfw.Error;
+
+pub fn init(allocator: std.mem.Allocator) InitError!Backend {
     try glfw.init();
     errdefer glfw.terminate();
 

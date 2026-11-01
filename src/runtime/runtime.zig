@@ -35,7 +35,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
         @compileError(@typeName(App) ++ " is handed the device or draws, so the program's platform needs a GPU with rendering");
     }
 
-    const ConfiguredGpuBackend = GpuBackend(config.gpu orelse config_module.GpuConfig{});
+    const gpu_config = config.gpu orelse config_module.GpuConfig{};
+    const ConfiguredGpuBackend = GpuBackend(gpu_config);
     const Hosted = application.Hosted(App);
 
     return struct {
@@ -74,9 +75,23 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
         const Self = @This();
 
+        /// What `init` fails with: memory, the signal handler, the executable's path, the asset
+        /// manifest and the app's `onInit` — and each service the platform configures starting: the
+        /// GPU library and backend, the window system, and a window and surface per canvas.
+        pub const InitError = std.mem.Allocator.Error || shutdown.InstallError || std.process.ExecutablePathError || AssetManager(config).ManifestError || Hosted.StartError ||
+            (if (config.hasGpu()) gpu_backend.Bootstrap.InitError || ConfiguredGpuBackend.InitError else error{}) ||
+            (if (config.hasWindowSystem()) WindowSystemBackend.InitError else error{}) ||
+            (if (has_canvases) core.WindowSystem.Context.Error || integration.CreateSurfaceError(gpu_config) else error{});
+        /// What `run` fails with: the step's wait cancelled, and — as the platform configures them —
+        /// a frame begun and ended, uploads flushed, the frame submitted and presented.
+        pub const RunError = std.Io.Cancelable ||
+            (if (draws) ConfiguredGpuBackend.BeginRenderingError || ConfiguredGpuBackend.EndRenderingError else error{}) ||
+            (if (config.hasGpu()) ConfiguredGpuBackend.FlushUploadsError || ConfiguredGpuBackend.SubmitError else error{}) ||
+            (if (config.hasPresentation()) ConfiguredGpuBackend.PresentError else error{});
+
         /// Start the program: the GPU library, the window system, the GPU backend, the asset manager,
         /// a window and surface per declared canvas, then the app. A failure unwinds what was made.
-        pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map, args: []const [:0]const u8) !*Self {
+        pub fn init(allocator: std.mem.Allocator, io: std.Io, environ: *std.process.Environ.Map, args: []const [:0]const u8) InitError!*Self {
             // Every subsystem is built straight into `runtime`, and every `errdefer` names
             // `runtime.<field>`, never a local: the backends hold their maps by value, so a local stops
             // sharing state with `runtime` once copied, and unwinding through it leaks
@@ -184,7 +199,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             self.allocator.destroy(self);
         }
 
-        pub fn run(self: *Self) !void {
+        pub fn run(self: *Self) RunError!void {
             while (self.is_running.load(.monotonic)) {
                 const frame_start_time = std.Io.Clock.Timestamp.now(self.io, .awake);
                 const frame_end_time = frame_start_time.addDuration(.{ .clock = .awake, .raw = declaration.time_step });
@@ -274,7 +289,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 const window = try window_system.createWindow(comptime desc.findWindow(@tagName(name)));
                 errdefer window_system.destroyWindow(window);
                 const surface = core.Gpu.Surface.Handle.next();
-                try integration.createSurface(&self.gpu, &self.window_system, window, surface);
+                try integration.createSurface(gpu_config, &self.gpu, &self.window_system, window, surface);
                 self.windows.set(name, .{ .window_system = window_system, .window = window, .surface = surface });
                 self.windows_made += 1;
             }

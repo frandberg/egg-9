@@ -7,7 +7,9 @@ const WindowSystem = core.WindowSystem;
 pub const WindowSystemBackend = union(config.WindowSystemApi) {
     glfw: glfw.Backend,
 
-    pub fn init(allocator: std.mem.Allocator, api: config.WindowSystemApi) !WindowSystemBackend {
+    pub const InitError = glfw.Backend.InitError;
+
+    pub fn init(allocator: std.mem.Allocator, api: config.WindowSystemApi) InitError!WindowSystemBackend {
         return switch (api) {
             .glfw => .{ .glfw = try glfw.Backend.init(allocator) },
         };
@@ -18,7 +20,7 @@ pub const WindowSystemBackend = union(config.WindowSystemApi) {
         }
     }
 
-    pub fn pollEvents(self: *WindowSystemBackend, frame_allocator: std.mem.Allocator) ![]const WindowSystem.Event {
+    pub fn pollEvents(self: *WindowSystemBackend, frame_allocator: std.mem.Allocator) std.mem.Allocator.Error![]const WindowSystem.Event {
         return switch (self.*) {
             .glfw => |*glfw_backend| try glfw_backend.pollEvents(frame_allocator),
         };

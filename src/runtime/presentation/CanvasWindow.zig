@@ -36,31 +36,31 @@ fn from(ctx: *anyopaque) *CanvasWindow {
     return @ptrCast(@alignCast(ctx));
 }
 
-fn target(ctx: *anyopaque) anyerror!RenderTarget {
+fn target(ctx: *anyopaque) !RenderTarget {
     return .{ .surface = from(ctx).surface };
 }
 
-fn framebufferSize(ctx: *anyopaque) anyerror!math.Size2Du {
+fn framebufferSize(ctx: *anyopaque) !math.Size2Du {
     const self = from(ctx);
     return self.window_system.framebufferSize(self.window);
 }
 
-fn windowSize(ctx: *anyopaque) anyerror!math.Size2Du {
+fn windowSize(ctx: *anyopaque) !math.Size2Du {
     const self = from(ctx);
     return self.window_system.windowSize(self.window);
 }
 
-fn contentScale(ctx: *anyopaque) anyerror!math.Vec2f {
+fn contentScale(ctx: *anyopaque) !math.Vec2f {
     const self = from(ctx);
     return self.window_system.contentScale(self.window);
 }
 
-fn setCursorMode(ctx: *anyopaque, mode: WindowSystem.CursorMode) anyerror!void {
+fn setCursorMode(ctx: *anyopaque, mode: WindowSystem.CursorMode) !void {
     const self = from(ctx);
     return self.window_system.setCursorMode(self.window, mode);
 }
 
-fn setCursorShape(ctx: *anyopaque, shape: WindowSystem.CursorShape) anyerror!void {
+fn setCursorShape(ctx: *anyopaque, shape: WindowSystem.CursorShape) !void {
     const self = from(ctx);
     return self.window_system.setCursorShape(self.window, shape);
 }

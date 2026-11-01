@@ -6,6 +6,7 @@
 
 const presentation = @import("presentation.zig");
 
+pub const Error = presentation.Error;
 pub const initLoader = presentation.initLoader;
 pub const wsi = presentation.wsi;
 pub const createSurface = presentation.createSurface;

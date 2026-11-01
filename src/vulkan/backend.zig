@@ -57,8 +57,20 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         /// What `init` fails with: bringing the device up, its transfer context, global tables and
         /// command pool, and a table larger than the device binds.
         pub const InitError = VulkanCore.InitError || TransferContext.InitError || GlobalTables.InitError || per_frame_command_pool.CreateError || error{ TextureTableTooLarge, SamplerTableTooLarge };
+        /// What `waitIdle` fails with: the device's own wait.
+        pub const WaitIdleError = vk.DeviceWrapper.DeviceWaitIdleError;
         /// What adopting a surface fails with: its swapchain, out of memory, and a handle taken.
         pub const AdoptSurfaceError = std.mem.Allocator.Error || swapchain.InitError || error{SurfaceAlreadyExists};
+        /// What `resizeSurface` fails with: no surface by that handle.
+        pub const ResizeSurfaceError = error{MissingSurface};
+        /// What `flushUploads` fails with: ending and submitting the upload batch.
+        pub const FlushUploadsError = TransferContext.SubmitError;
+        /// What `beginRendering` fails with: waiting for the frame slot, resetting its pool, and a
+        /// frame already begun.
+        pub const BeginRenderingError = render_context.BeginError;
+        /// What `endRendering` fails with: ending the frame's command buffers, no frame begun, and a
+        /// render pass left open.
+        pub const EndRenderingError = render_context.EndError;
         /// What `submit` fails with: gathering the frame, asking the transfer queue, submitting, and no
         /// frame begun.
         pub const SubmitError = std.mem.Allocator.Error || vk.DeviceWrapper.GetSemaphoreCounterValueError || vk.DeviceWrapper.QueueSubmit2Error || error{NoActiveFrame};
@@ -124,7 +136,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.core.deinit();
         }
 
-        pub fn waitIdle(self: *VulkanBackend) vk.DeviceWrapper.DeviceWaitIdleError!void {
+        pub fn waitIdle(self: *VulkanBackend) WaitIdleError!void {
             try self.core.device.deviceWaitIdle();
         }
 
@@ -152,7 +164,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         /// The window behind `surface_handle` changed size. The runtime calls this on every
         /// `window_resized` (`Runtime.resizeSurfaces`, which says why that is the runtime's to do).
-        pub fn resizeSurface(self: *VulkanBackend, surface_handle: Gpu.Surface.Handle, size: math.Size2Du) error{MissingSurface}!void {
+        pub fn resizeSurface(self: *VulkanBackend, surface_handle: Gpu.Surface.Handle, size: math.Size2Du) ResizeSurfaceError!void {
             try self.resource_manager.resizeSurface(surface_handle, size);
         }
 
@@ -216,13 +228,13 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         }
 
         /// Submit any staged uploads to the transfer queue now. Independent of frames.
-        pub fn flushUploads(self: *VulkanBackend) TransferContext.SubmitError!void {
+        pub fn flushUploads(self: *VulkanBackend) FlushUploadsError!void {
             self.lockUploads();
             defer self.unlockUploads();
             try self.transfer_ctx.submit(self.core.transferQueue());
         }
 
-        pub fn beginRendering(self: *VulkanBackend) render_context.BeginError!rendering.Frame {
+        pub fn beginRendering(self: *VulkanBackend) BeginRenderingError!rendering.Frame {
             try self.renderContext().begin();
             return .{
                 .ctx = self,
@@ -230,7 +242,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             };
         }
 
-        pub fn endRendering(self: *VulkanBackend) render_context.EndError!void {
+        pub fn endRendering(self: *VulkanBackend) EndRenderingError!void {
             try self.renderContext().end();
         }
 
