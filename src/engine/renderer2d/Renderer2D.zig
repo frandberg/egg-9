@@ -126,6 +126,8 @@ pub const Options = struct {
     max_quads: u32 = 1024,
 };
 
+/// What `init` fails with: the device's errors, and a sprite capacity of no quads.
+pub const InitError = SpritePass.InitError;
 /// What adding to a group fails with: a removed or never-issued group, and out of memory.
 pub const GroupError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHandle };
 /// What `addSprite` fails with: finding the sprite in its atlas or texture.
@@ -140,7 +142,7 @@ pub const SetStringError = TextSet.SetStringError;
 /// What `render` fails with: recording, and an output in a format the post pass cannot write.
 pub const RenderError = rendering.CommandBuffer.Error || error{UnsupportedRenderTargetFormat};
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) SpritePass.InitError!Renderer2D {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) InitError!Renderer2D {
     // The first pass into the scene, so it is the one that clears.
     // Cleared to `clear_color`, set at each `render`.
     var background = try BackgroundPass.init(allocator, gpu, options.formats, .{

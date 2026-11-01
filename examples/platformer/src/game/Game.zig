@@ -110,7 +110,17 @@ debug: bool = false,
 coins_total: usize,
 coins_taken: usize = 0,
 
-pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
+/// What counting the coins taken fails with: writing the counter's string, and setting it.
+const CountError = std.fmt.BufPrintError || engine.renderer2d.Renderer2D.SetStringError;
+
+/// What each callback can fail with: making the renderer and loading the level, then counting its
+/// coins; moving and animating the player, stepping the world and counting coins taken; drawing the
+/// physics view and the world.
+pub const InitError = engine.renderer2d.Renderer2D.InitError || World.LoadError || CountError;
+pub const UpdateError = World.SlideError || engine.animation.AnimatorSet.ParameterError || engine.WindowSystem.Canvas.Error || CountError;
+pub const RenderError = std.mem.Allocator.Error || World.RenderError;
+
+pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) InitError!void {
     self.ctx = ctx;
     // Made in place: the world keeps a pointer to the renderer.
     self.renderer = try .init(ctx.allocator, ctx.gpu(), .{});
@@ -156,7 +166,7 @@ pub fn onDeinit(self: *Game) void {
     self.renderer.deinit();
 }
 
-pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) !application.Request {
+pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) UpdateError!application.Request {
     // Asked of the host rather than done: the runtime ends the program, the editor stops playing.
     if (input.wasKeyPressed(.escape)) return .quit;
 
@@ -286,7 +296,7 @@ fn countCoins(self: *Game) !void {
     try self.world.renderer.setString(text, counted);
 }
 
-pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
+pub fn onRender(self: *Game, frame: engine.rendering.Frame) RenderError!void {
     if (self.debug) {
         try self.world.drawDebug();
         try self.drawGroundRay();

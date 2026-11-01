@@ -43,8 +43,14 @@ renderer: engine.renderer2d.Renderer2D,
 /// The scene, live: its entities, the systems they move in, and its drawables in `renderer`.
 world: engine.World,
 
+/// What each callback can fail with — exactly that, as every public function names its set: making
+/// the renderer and loading the scene, then the world's own.
+pub const InitError = engine.renderer2d.Renderer2D.InitError || engine.World.LoadError;
+pub const UpdateError = std.mem.Allocator.Error;
+pub const RenderError = engine.World.RenderError;
+
 /// Load `start_scene`, whichever of the game's scenes it is, into a world: none means anything yet.
-pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
+pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) InitError!void {
     self.ctx = ctx;
     // Made in place: the world keeps a pointer to the renderer.
     self.renderer = try .init(ctx.allocator, ctx.gpu(), .{});
@@ -58,13 +64,13 @@ pub fn onDeinit(self: *Game) void {
     self.renderer.deinit();
 }
 
-pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) !application.Request {
+pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) UpdateError!application.Request {
     // Asked of the host rather than done: the runtime ends the program, the editor stops playing.
     if (input.wasKeyPressed(.escape)) return .quit;
     try self.world.update(engine.utils.time.seconds(time_step));
     return .none;
 }
 
-pub fn onRender(self: *Game, frame: engine.rendering.Frame) !void {
+pub fn onRender(self: *Game, frame: engine.rendering.Frame) RenderError!void {
     try self.world.render(frame, self.ctx.canvas(.main));
 }
