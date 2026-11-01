@@ -227,8 +227,9 @@ In a project (an example, or one `new-project` made):
   binary is installed with egg-9's tools too, and `--registry` is optional — it falls back to the
   nearest `registry.json` at or above the working directory.
 
-Formatting is the only lint: `zig fmt --check`, run by `zig build test`. Window, surface, swapchain and input have no
-automated coverage; those are verified by building and smoke-testing the platformer (see below).
+Formatting is the only lint: `zig fmt --check`, run by `zig build test`. Window, surface, swapchain
+and input have no automated coverage; those are verified by building and smoke-testing the platformer
+(see below).
 
 ### Testing
 
@@ -794,6 +795,12 @@ principles`).
   switch on, what autodoc shows and what tests assert, and an error added to it breaks each caller
   that switches exhaustively, which then decides what it means. A private function infers its set,
   unless a test names one of its errors: then the set is a contract too.
+  - **The set is exactly what the function can return**: every member reachable, none missing. A
+    member that cannot happen sends every caller to handle it; the compiler refuses a set too small
+    but never one too large, so a set is written from what the compiler infers for the function
+    (`@typeInfo` of its inferred set), not from what it seems to return, and shrunk with the body
+    when an error stops being reachable. A set shared by several functions — a format's
+    `ValidateError` — is shared only by functions that each return all of it.
   - **A named set catches what passes unnoticed.** An error a callee starts returning is a compile
     error at the `try` that would pass it on — `error.WriteFailed` from an allocating writer standing
     in for out of memory.
