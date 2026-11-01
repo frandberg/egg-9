@@ -27,10 +27,15 @@ pub const Tag = @import("tag.zig").Tag;
 /// Load the scene asset `handle`, deserialized and checked, its prefab instances made whole. See
 /// `load.zig`.
 pub const load = @import("load.zig").load;
+/// What `load` fails with.
+pub const LoadError = @import("load.zig").LoadError;
 /// An animator asset read and written: its file, the scene format's way. See `animator_file.zig`.
 pub const loadAnimator = @import("animator_file.zig").loadAnimator;
 pub const parseAnimator = @import("animator_file.zig").parseAnimator;
 pub const saveAnimator = @import("animator_file.zig").saveAnimator;
+/// What `loadAnimator` fails with, and `parseAnimator`.
+pub const AnimatorLoadError = @import("animator_file.zig").LoadError;
+pub const AnimatorParseError = @import("animator_file.zig").ParseError;
 /// Where an entity is drawn — the world, or the screen layer — and what the screen layer refuses.
 /// See `space.zig`.
 pub const findSpace = @import("space.zig").findSpace;
@@ -64,6 +69,13 @@ pub const deriveInstanceEntity = prefab.deriveInstanceEntity;
 pub const deriveNestedInstanceEntity = prefab.deriveNestedInstanceEntity;
 pub const findInstanceEntity = prefab.findInstanceEntity;
 pub const includesPrefab = prefab.includesPrefab;
+/// What the prefab calls fail with: `parsePrefab`, `checkPrefab`, `findPrefabRoot`,
+/// `resolveInstances` and `findInstanceEntity`.
+pub const PrefabParseError = prefab.ParseError;
+pub const PrefabCheckError = prefab.CheckError;
+pub const PrefabRootError = prefab.RootError;
+pub const ResolveError = prefab.ResolveError;
+pub const FindInstanceEntityError = prefab.FindInstanceEntityError;
 pub const findInstances = prefab.findInstances;
 pub const Instances = prefab.Instances;
 /// An override entry's component — which entity of an instance it overrides — and its rules. See

@@ -103,7 +103,20 @@ uuids: std.AutoHashMapUnmanaged(EntityUuid, Id) = .empty,
 
 /// The scene asset `handle` loaded (`scene.load`) and spawned (`init`), drawn by `renderer`. Errors:
 /// the load's, and `init`'s.
-pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, handle: asset.SceneHandle) !World {
+/// What `init` fails with: placing the scene's entities, loading what they draw, are animated by and
+/// collide as, and each system's refusal of what it is given.
+pub const InitError = scenes.Hierarchy.BuildError || Renderer2D.GroupError || Renderer2D.AddSpriteError || Renderer2D.AddTextError || Renderer2D.AddTilemapError || Physics.AddError || scenes.AnimatorLoadError;
+
+/// What `load` fails with: loading the scene (`scene.LoadError`), and `InitError`.
+pub const LoadError = scenes.LoadError || InitError;
+
+/// What `moveAndSlide` refuses: an entity removed, one with no body, and the slide's own.
+pub const SlideError = Physics.SlideError || error{ StaleEntityHandle, EntityWithoutBody };
+
+/// What `render` fails with: the canvas's target, and the renderer's.
+pub const RenderError = core.WindowSystem.Canvas.Error || Renderer2D.RenderError;
+
+pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, handle: asset.SceneHandle) LoadError!World {
     var scene = try scenes.load(allocator, assets, handle);
     defer scene.deinit();
     return init(allocator, assets, renderer, &scene);
@@ -115,7 +128,7 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
 /// parent as an `Id`. `scene` is read, not kept; `renderer` is borrowed (the file's header). Errors:
 /// a backdrop or an instance that cannot be made — a sprite, map or font that cannot be loaded
 /// through `assets`, a body the simulation refuses — and a parent naming nothing or a cycle.
-pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, scene: *const Scene) !World {
+pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, scene: *const Scene) InitError!World {
     const settings = &scene.settings;
     const group = try renderer.createGroup();
     var self: World = .{
@@ -203,7 +216,7 @@ fn instantiate(self: *World, components: Scene.Entity, transform: math.Transform
                     log.warn("{s}: an animator plays an atlas's frames, and its sprite is a whole texture; it stands still", .{if (components.tag) |tag| tag.text() else "an entity"});
                     break :animated null;
                 },
-                else => return err,
+                else => |e| return e,
             };
         }
     }
@@ -312,7 +325,7 @@ fn placeChildren(self: *World, parent: Id) void {
 /// it — so what it draws is there at once, and its transform is current for the rest of the frame.
 /// The body must be kinematic. Errors: `error.StaleEntityHandle` for an entity removed,
 /// `error.EntityWithoutBody`, and the slide's own.
-pub fn moveAndSlide(self: *World, id: Id, velocity: math.Vec2f, dt: f32, options: Physics.SlideOptions) !Physics.Slide {
+pub fn moveAndSlide(self: *World, id: Id, velocity: math.Vec2f, dt: f32, options: Physics.SlideOptions) SlideError!Physics.Slide {
     const entity = self.entries.get(id) orelse return error.StaleEntityHandle;
     const handle = entity.instance.body orelse return error.EntityWithoutBody;
     const slide = try self.physics.moveAndSlide(handle, velocity, dt, options);
@@ -327,7 +340,7 @@ pub fn moveAndSlide(self: *World, id: Id, velocity: math.Vec2f, dt: f32, options
 /// One step of `dt` seconds: physics stepped, every entity whose body moved or turned placed where
 /// the body now is, with everything under it, so what it draws follows; then every animator moved
 /// on, each frame it now shows handed to the renderer. The step's contacts are `contacts`.
-pub fn update(self: *World, dt: f32) !void {
+pub fn update(self: *World, dt: f32) std.mem.Allocator.Error!void {
     self.contacts = try self.physics.step(dt);
     self.syncBodies();
     for (try self.animators.update(dt)) |change| self.renderer.setFrame(change.sprite, change.frame);
@@ -367,7 +380,7 @@ pub fn remove(self: *World, id: Id) bool {
 /// The physics simulation drawn over the world for this frame — every collider, those touching in
 /// red, an arrow along each of the last step's contacts (`Simulation.debugDraw`) — through the
 /// renderer's lines.
-pub fn drawDebug(self: *World) !void {
+pub fn drawDebug(self: *World) std.mem.Allocator.Error!void {
     var lines: LinesDrawer = .{ .lines = self.renderer.lines(.{}) };
     try self.physics.debugDraw(self.contacts, lines.drawer(), .{});
 }
@@ -394,6 +407,6 @@ const LinesDrawer = struct {
 
 /// The world rendered onto `canvas` through `camera` — its group, and whatever was drawn into the
 /// renderer for this frame: the last world call of the frame.
-pub fn render(self: *const World, frame: rendering.Frame, canvas: core.WindowSystem.Canvas) !void {
+pub fn render(self: *const World, frame: rendering.Frame, canvas: core.WindowSystem.Canvas) RenderError!void {
     try self.renderer.render(frame, self.group, self.camera, try canvas.target(), (try canvas.contentScale()).y);
 }

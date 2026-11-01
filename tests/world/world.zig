@@ -239,6 +239,9 @@ test "an entity slid is placed where its body went, with what is under it, befor
     try std.testing.expectApproxEqAbs(@as(f32, 2), world.physics.get(entity.instance.body.?).?.position.x, 1e-4);
     try std.testing.expectApproxEqAbs(@as(f32, 1), fixture.findLight(testUuid(2)).x, 1e-4);
     try std.testing.expectError(error.EntityWithoutBody, world.moveAndSlide(world.findByUuid(testUuid(2)).?, .{ .x = 1, .y = 0 }, 1, .{}));
+    // Removed, it is no entity to slide.
+    try std.testing.expect(world.remove(runner));
+    try std.testing.expectError(error.StaleEntityHandle, world.moveAndSlide(runner, .{ .x = 1, .y = 0 }, 1, .{}));
 }
 
 test "a scene's prefab instances spawn as authored, and the map their colliders were built from is the world's" {

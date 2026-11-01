@@ -128,6 +128,14 @@ pub const Options = struct {
 
 /// What adding to a group fails with: a removed or never-issued group, and out of memory.
 pub const GroupError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHandle };
+/// What `addSprite` fails with: finding the sprite in its atlas or texture.
+pub const AddSpriteError = SpriteSet.AddError;
+/// What `addText` fails with: loading the font, and a string that is not UTF-8.
+pub const AddTextError = TextSet.AddError;
+/// What `addTilemap` fails with: building the map's quads.
+pub const AddTilemapError = TilemapSet.AddError;
+/// What `setString` fails with. See `TextSet.SetStringError`.
+pub const SetStringError = TextSet.SetStringError;
 
 /// What `render` fails with: recording, and an output in a format the post pass cannot write.
 pub const RenderError = rendering.CommandBuffer.Error || error{UnsupportedRenderTargetFormat};
@@ -243,7 +251,7 @@ pub fn addBackdrop(self: *Renderer2D, group: Group, layer: BackgroundLayer) Grou
 /// not, which must hold it while the sprite is drawn. Shows an atlas sprite's own frame, or the whole
 /// texture. Errors as `sprite.resolve`'s: a name the atlas lacks is `error.UnknownAtlasSprite`, logged
 /// with the name.
-pub fn addSprite(self: *Renderer2D, group: Group, assets: *AssetSet, sprite: Sprite, placement: math.Mat4f, space: screen_space.Space) SpriteSet.AddError!SpriteHandle {
+pub fn addSprite(self: *Renderer2D, group: Group, assets: *AssetSet, sprite: Sprite, placement: math.Mat4f, space: screen_space.Space) AddSpriteError!SpriteHandle {
     _ = try self.groups.validate(group);
     return self.sprites.add(assets, group, sprite, placement, space);
 }
@@ -251,7 +259,7 @@ pub fn addSprite(self: *Renderer2D, group: Group, assets: *AssetSet, sprite: Spr
 /// `text` written in `group` at `placement`, as a sprite is placed, its font loaded into `assets` if
 /// it was not, which must hold it while the text is drawn. Codepoints the font lacks are logged once
 /// here. Errors: the font's load, and `error.InvalidUtf8`.
-pub fn addText(self: *Renderer2D, group: Group, assets: *AssetSet, text: Text, placement: math.Mat4f, space: screen_space.Space) TextSet.AddError!TextHandle {
+pub fn addText(self: *Renderer2D, group: Group, assets: *AssetSet, text: Text, placement: math.Mat4f, space: screen_space.Space) AddTextError!TextHandle {
     _ = try self.groups.validate(group);
     return self.texts.add(assets, group, text, placement, space);
 }
@@ -272,7 +280,7 @@ pub fn addLight(self: *Renderer2D, group: Group, light: Light, placement: math.M
 /// `tilemap`'s tiles drawn in `group` at `placement`, in the world, its map and the atlases its
 /// palette names loaded into `assets` if they were not, which must hold them while it is drawn.
 /// Errors as `tilemap.buildQuads`'s.
-pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: Tilemap, placement: math.Mat4f) TilemapSet.AddError!TilemapHandle {
+pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: Tilemap, placement: math.Mat4f) AddTilemapError!TilemapHandle {
     _ = try self.groups.validate(group);
     return self.tilemaps.add(assets, group, tilemap, placement);
 }
@@ -332,7 +340,7 @@ pub fn setFrame(self: *Renderer2D, sprite: SpriteHandle, frame: u32) void {
 /// The text writing `string` from the next `render` — a score, a counter. `error.CapacityExceeded`
 /// for a string longer than a `Text` holds and `error.InvalidUtf8` for one that is not text, the old
 /// one kept either way; `error.StaleHandle` for a removed text.
-pub fn setString(self: *Renderer2D, text: TextHandle, string: []const u8) TextSet.SetStringError!void {
+pub fn setString(self: *Renderer2D, text: TextHandle, string: []const u8) SetStringError!void {
     try self.texts.setString(text, string);
 }
 
