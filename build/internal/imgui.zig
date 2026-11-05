@@ -77,7 +77,7 @@ pub fn createDearImgui(b: *std.Build, target: std.Build.ResolvedTarget, optimize
         .root_module = b.createModule(.{
             .root_source_file = b.path(bindings_dir ++ "generate.zig"),
             .target = b.graph.host,
-            .optimize = optimize,
+            .optimize = @import("modules.zig").tool_optimize,
         }),
     });
     const generate = b.addRunArtifact(generator);

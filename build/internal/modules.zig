@@ -6,6 +6,11 @@ const imgui_build = @import("imgui.zig");
 const file_dialog_build = @import("file_dialog.zig");
 const asset_pipeline = @import("../assets/assets.zig");
 
+/// The mode every tool the build runs is built in, whatever the app's: the shader compiler, vulkan-zig's
+/// generator, the registry tool, the baker, the project generator, the fingerprint and ImGui's bindings
+/// generator, with the modules and libraries only they import (`build/CLAUDE.md`, hazards).
+pub const tool_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
+
 /// The engine's build products: the modules an app links against, the build tools the asset pipeline
 /// and the project generator run, the modules only a test step reads, and this repository's test and
 /// benchmark roots.
@@ -131,13 +136,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ asset_import, utils_import },
     });
 
-    const host_modules = createHostModules(b, optimize);
-    const registry_tool = createAssetRegistry(b, optimize, host_modules);
+    const host_modules = createHostModules(b);
+    const registry_tool = createAssetRegistry(b, host_modules);
     b.installArtifact(registry_tool.tool);
-    const asset_baker = createAssetBaker(b, optimize, host_modules);
+    const asset_baker = createAssetBaker(b, host_modules);
     // Installed for the reason the shader compiler is (below): `Tools.get` finds it only installed.
     b.installArtifact(asset_baker);
-    const project_init = createProjectInit(b, optimize, host_modules);
+    const project_init = createProjectInit(b, host_modules);
 
     // `core` needs `asset` only for the handle types on the `Assets` interface.
     const core = b.addModule("core", .{
@@ -167,7 +172,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // build machine can execute. Building it for the app's target breaks every cross-compile.
     const shader_compiler = b.dependency("mr_glsl", .{
         .target = b.graph.host,
-        .optimize = optimize,
+        .optimize = tool_optimize,
     }).artifact(asset_pipeline.artifact_names.shader_compiler);
     // Installed so downstream consumers can reach it: `std.Build.Dependency.artifact` only searches
     // a dependency's *install* steps, so an artifact that is never installed is invisible to them.
@@ -198,9 +203,10 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const vk_registry = b.dependency("vulkan_headers", .{}).path("registry/vk.xml");
     // Host-targeted for the same reason: what this dependency contributes is a *generator* that is
     // run to emit `vk.zig`. The module it produces is source, so the app's target is irrelevant here.
+    // Its mode is the generator's alone: the `vulkan-zig` module names none, so it takes its importer's.
     const vk_dep = b.dependency("vulkan", .{
         .target = b.graph.host,
-        .optimize = optimize,
+        .optimize = tool_optimize,
         .registry = vk_registry,
     });
     const vk_import = std.Build.Module.Import{ .name = "vulkan", .module = vk_dep.module("vulkan-zig") };
@@ -404,7 +410,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 /// Host-targeted, as the shader compiler is: it runs *during* the build, so building it for the app's
 /// target breaks every cross-compile. Its `asset` and `clap` are the host instances every build tool
 /// shares (`createHostModules`).
-fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode, host: HostModules) struct {
+fn createAssetRegistry(b: *std.Build, host: HostModules) struct {
     tool: *std.Build.Step.Compile,
     ops: *std.Build.Module,
 } {
@@ -413,7 +419,7 @@ fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode, host: 
     const ops = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
         .target = b.graph.host,
-        .optimize = optimize,
+        .optimize = tool_optimize,
         .imports = &.{ asset_import, .{ .name = "utils", .module = host.utils } },
     });
 
@@ -424,7 +430,7 @@ fn createAssetRegistry(b: *std.Build, optimize: std.builtin.OptimizeMode, host: 
             .root_module = b.createModule(.{
                 .root_source_file = b.path("src/tools/asset_registry/main.zig"),
                 .target = b.graph.host,
-                .optimize = optimize,
+                .optimize = tool_optimize,
                 .imports = &.{
                     asset_import,
                     .{ .name = "registry_ops", .module = ops },
@@ -446,24 +452,24 @@ const HostModules = struct {
     zigimg: *std.Build.Module,
 };
 
-fn createHostModules(b: *std.Build, optimize: std.builtin.OptimizeMode) HostModules {
+fn createHostModules(b: *std.Build) HostModules {
     const utils = b.createModule(.{
         .root_source_file = b.path("src/utils/root.zig"),
         .target = b.graph.host,
-        .optimize = optimize,
+        .optimize = tool_optimize,
     });
     return .{
         .asset = b.createModule(.{
             .root_source_file = b.path("src/assets/root.zig"),
             .target = b.graph.host,
-            .optimize = optimize,
+            .optimize = tool_optimize,
             .imports = &.{.{ .name = "utils", .module = utils }},
         }),
         .utils = utils,
         // Argument parsing. A host-tool dependency only — nothing at runtime uses it.
-        .clap = b.dependency("clap", .{ .target = b.graph.host, .optimize = optimize }).module("clap"),
+        .clap = b.dependency("clap", .{ .target = b.graph.host, .optimize = tool_optimize }).module("clap"),
         // The baker writes a font's page as a PNG with the decoder the runtime reads it with.
-        .zigimg = b.dependency("zigimg", .{ .target = b.graph.host, .optimize = optimize }).module("zigimg"),
+        .zigimg = b.dependency("zigimg", .{ .target = b.graph.host, .optimize = tool_optimize }).module("zigimg"),
     };
 }
 
@@ -471,20 +477,20 @@ fn createHostModules(b: *std.Build, optimize: std.builtin.OptimizeMode) HostModu
 /// face into a distance-field page and its layout. Host-targeted and installed, as the registry tool
 /// is, and apart from it because it links C: stb_truetype, a plain source package pinned by commit
 /// (public domain), compiled with the shim `font/truetype_shim.c` the Zig side declares by hand.
-fn createAssetBaker(b: *std.Build, optimize: std.builtin.OptimizeMode, host: HostModules) *std.Build.Step.Compile {
+fn createAssetBaker(b: *std.Build, host: HostModules) *std.Build.Step.Compile {
     const stb = b.dependency("stb", .{});
     // A library of its own, as ImGuizmo is: C compiled into the tested module fails `--fuzz`'s link
     // (`build/CLAUDE.md`, hazards).
     const truetype = b.addLibrary(.{
         .name = "truetype",
-        .root_module = b.createModule(.{ .target = b.graph.host, .optimize = optimize, .link_libc = true }),
+        .root_module = b.createModule(.{ .target = b.graph.host, .optimize = tool_optimize, .link_libc = true }),
     });
     truetype.root_module.addIncludePath(stb.path(""));
     truetype.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/font/truetype_shim.c") });
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_baker/main.zig"),
         .target = b.graph.host,
-        .optimize = optimize,
+        .optimize = tool_optimize,
         .link_libc = true,
         .imports = &.{
             .{ .name = "asset", .module = host.asset },
@@ -509,9 +515,8 @@ fn makeFingerprint(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/tools/fingerprint/main.zig"),
             .target = b.graph.host,
-            // Optimised whatever the mode: it hashes all of `src/` on every build, about ten times
-            // slower in a debug build.
-            .optimize = .ReleaseFast,
+            // It hashes all of `src/` on every build, about ten times slower in a debug build.
+            .optimize = tool_optimize,
         }),
     });
     const run = b.addRunArtifact(tool);
@@ -527,13 +532,13 @@ fn makeFingerprint(b: *std.Build, target: std.Build.ResolvedTarget, optimize: st
 /// The project generator (`src/tools/project_init/`): writes a new project's files and runs nothing
 /// else, so it is host-targeted — it runs where the build does — and needs only the registry's format,
 /// which writes the project's `registry.json`, and `clap`.
-fn createProjectInit(b: *std.Build, optimize: std.builtin.OptimizeMode, host: HostModules) *std.Build.Step.Compile {
+fn createProjectInit(b: *std.Build, host: HostModules) *std.Build.Step.Compile {
     return b.addExecutable(.{
         .name = "project_init",
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/tools/project_init/main.zig"),
             .target = b.graph.host,
-            .optimize = optimize,
+            .optimize = tool_optimize,
             .imports = &.{
                 .{ .name = "asset", .module = host.asset },
                 .{ .name = "clap", .module = host.clap },

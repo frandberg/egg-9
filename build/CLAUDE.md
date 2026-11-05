@@ -23,7 +23,7 @@ project (`examples/platformer/project.zon` for the platformer).
   fingerprint, Zig's layouts and calling convention are trusted to match across the two binaries.
   **Run on every build** (`has_side_effects`): its input is a source tree, which no step can list —
   a directory argument hashes only its path — and hashing its ten megabytes takes about 10 ms, the
-  tool built `ReleaseFast` whatever the mode (ten times that in a debug build). Its output
+  tool built in the tools' mode whatever the app's (ten times that in a debug build). Its output
   is the same bytes while nothing changed, so nothing that imports it is rebuilt: a no-change `zig build`
   leaves the game and the editor cached. `src/` and not the editor's sources: what the two binaries
   share is the engine's types.
@@ -342,6 +342,14 @@ compile error: each is an invariant a copied line silently violates.
   targeting the app's platform makes every cross-compile fail with "unable to execute binaries from
   the target" before any of your own code is compiled. This is easy to reintroduce by copying the
   surrounding `.target = target` lines.
+  - **They are built in one mode, `tool_optimize` (`internal/modules.zig`): `ReleaseSafe`, whatever
+    the app's.** Not the app's `optimize`, which every line around them passes: a debug baker slows
+    every font baked, a debug fingerprint every build, and each tool would be built again for each mode
+    a project builds in. mr_glsl builds glslang and SPIRV-Tools `ReleaseSafe` in a debug build itself
+    (its `optimize_external`); the mode decides its own Zig. Not `ReleaseFast`: the baker and the registry tool read what a user hands
+    them, and their safety checks are what turn a bad font or registry into an error instead of a wrong
+    artifact. Their own tests run in that mode too, being their modules' — with every safety check and
+    the testing allocator's leak check, but no allocation traces.
   - **Their modules are private host instances too** (`createHostModules`: `asset`, `utils`, `clap`,
     `zigimg`), made with `b.createModule` — never a second `b.addModule("asset", …)`, which would
     overwrite the public entry a consumer resolves. A `Module` carries its own `resolved_target` and
