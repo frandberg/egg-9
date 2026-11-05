@@ -99,8 +99,9 @@ In a project:
 | `zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb` | register an asset (`list`, `set`, `remove` too) |
 | `zig build game-library` | build the game as a library, which the editor reloads |
 
-From the editor, **Game → Build** (Ctrl+B, Cmd+B on macOS), **Game → Run** (Ctrl+R, Cmd+R) and
-**File → Export** do the same.
+From the editor, **Game → Run** (Ctrl+R, Cmd+R on macOS) and **File → Export** do the same. The
+editor keeps the game and its assets built while a project is open, rebuilding them as their sources
+change, and loads each rebuild.
 
 ## The example
 

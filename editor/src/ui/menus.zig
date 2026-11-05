@@ -71,8 +71,8 @@ const menu_bar = [_]Menu{
         .{ .command = .reset_layout },
     } },
     .{ .title = "Game", .items = &.{
-        .{ .command = .play },       .{ .command = .pause },    .{ .command = .step }, .{ .command = .restart_play }, .separator,
-        .{ .command = .build_game }, .{ .command = .run_game },
+        .{ .command = .play },     .{ .command = .pause }, .{ .command = .step }, .{ .command = .restart_play }, .separator,
+        .{ .command = .run_game },
     } },
 };
 
@@ -162,7 +162,7 @@ fn showRecentProjectsMenu(self: *Application) !void {
 /// The toolbar's middle.
 const play_controls = [_]Commands.Id{ .play, .pause, .step };
 /// Its right: the project's, then the palette, a separator between them.
-const project_controls = [_]Commands.Id{ .build_game, .run_game };
+const project_controls = [_]Commands.Id{.run_game};
 
 /// Under the menu, in three groups, each command's glyph (`editor/CLAUDE.md`): what edits and shows the
 /// scene on the left, play in the middle of the window, the project and the palette on the right.

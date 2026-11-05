@@ -117,21 +117,32 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
 - **New project** asks for a name and the folder to make it in, then three steps, each waiting on the
   one before: the generator (`zig build new-project` in egg-9's root, `src/tools/project_init/`), the
   new project built, and opened in place.
-- **Build, Run and Export are `zig build` as a program of its own** (`project/Process.zig`), in the
+- **The game is kept built, and Run and Export are `zig build`, each as a program of its own** (`project/Process.zig`), in the
   project's directory, watched on a thread that logs each line of its stderr as it comes — under
   `build` or `game`, at the level it was written at, so a compiler's error is an error in the Log — and
   keeps how it ended for the next `onUpdate` (`Project.poll`), which says so in the status line and
   does what follows. Each program is its own process group, and an interrupt goes to the group: a
   build's compilers stop with it, and a Ctrl+C in the editor's terminal reaches the editor alone.
-- **Each builds what its action needs, of the game's own steps**, into the project's own `zig-out` —
-  never `install`, which would also build an editor. **Build**, and opening a project never built, is
-  what Play runs: `install-<name>-assets` and `game-library`, the manifest and the library. **Run** is
-  the game as its own program: `install-<name>`, then its executable started directly — never
-  `zig build run`, so Stop's interrupt reaches the game, which shuts down as it does under a terminal's
-  Ctrl+C. Run leaves the library as it was, so Play runs a code change after the next Build.
-  **Export** asks for a folder and, on macOS, a kind (`dist` with MoltenVK, or `portable`), then runs
-  `zig build export --prefix <folder>`.
-- **Build, Run and opening a project pass `-fincremental` on x86_64 Linux alone**
+- **The game is kept built while its project is open** (`Project.watcher`): `zig build --watch` over
+  what Play runs, `install-<name>-assets` and `game-library` — the manifest and the library — started
+  when the project opens and stopped when it closes. Zig watches every input of those steps — the
+  game's sources, the engine's, the assets' sources and the registry — and the build itself, which it
+  configures again when `build.zig` or a file it reads changes, so nothing the editor lists can go
+  stale, and the editor loads what it rebuilds (below). There is no Build command: the watcher is it.
+  - **It ends when the build itself cannot be compiled** — Zig 0.17 watches nothing until it is started
+    again ("TODO set up fs watching even when build.zig compilation fails") — so the editor says so and
+    starts it again once `build.zig`, `build.zig.zon`, `project.zon` or the registry is newer
+    (`Project.keepWatching`, once a second). An egg-9 build file of the engine's is not among them: a
+    broken one is restarted from by reopening the project.
+  - **A compile error leaves it watching**: the error is in the Log, and the game plays on the last
+    library that built.
+- **Each other build builds what its action needs, of the game's own steps**, into the project's own
+  `zig-out` — never `install`, which would also build an editor. Opening a project never built is
+  the watcher's steps once. **Run** is the game as its own program: `install-<name>`, then its
+  executable started directly — never `zig build run`, so Stop's interrupt reaches the game, which
+  shuts down as it does under a terminal's Ctrl+C. **Export** asks for a folder and, on macOS, a kind
+  (`dist` with MoltenVK, or `portable`), then runs `zig build export --prefix <folder>`.
+- **The watcher, Run and opening a project pass `-fincremental` on x86_64 Linux alone**
   (`Project.compile_flags`): Zig's incremental compilation, which recompiles only what a change
   touches. On macOS Zig 0.17's compiler panics with it ("TODO(MachO2): load archive", its Mach-O
   linker), so it is left off there, and off on Windows until it is tried there. Not on Export, a
@@ -147,8 +158,9 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   seconds. Not `--system <egg-9>/zig-pkg` with a shared `--cache-dir`, which cuts it to seconds,
   because `--system` turns fetching off: a project with a dependency of its own would no longer build
   from the editor.
-- **One build at a time**: Build, Run, Export, New project and Open project are off while one runs; a
-  running game can always be stopped. Closing the editor interrupts both and waits.
+- **One build at a time beside the watcher**: Run, Export, New project and Open project are off while
+  one runs, and run beside the watcher, which Zig's cache allows; a running game can always be
+  stopped. Closing the editor interrupts all three and waits.
 - **A project is a directory with a `build.zig` and a `project.zon`** (`Project.isProject`), asked
   once wherever a directory is offered — the command line, the recent list, Open project — and by
   `Project.read`.
@@ -189,7 +201,7 @@ editor.
   nothing allocated; the editor's footprint moves by tens to hundreds of megabytes between samples
   whether or not anything reloads (the GPU driver's), so a footprint is no measure of a reload's cost.
 
-**Reloaded when it is rebuilt** — by Build, or by a terminal: the editor looks at the library's time
+**Reloaded when it is rebuilt** — by the watcher, or by a terminal: the editor looks at the library's time
 once a second (`Application.watchGame`) and loads the rebuilt one before the running one goes, so one
 that cannot be loaded leaves the game as it was. Each build is tried once, so a refused one is not
 retried every second. **While the game plays, its code is swapped under its state** when the rebuilt
@@ -921,7 +933,7 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   (`io.want_text_input`), only if the command says so — Save and the play keys do; the rest are the
   game's, or the field's own undo, clipboard and letters.
 - **The keys** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut, paste,
-  duplicate; A select all; Shift+N a new entity; Shift+P the palette; B build, R run; Delete or
+  duplicate; A select all; Shift+N a new entity; Shift+P the palette; R run; Delete or
   Backspace delete; F2 rename; F frames the selection — centres the view on it and zooms out until it
   fits, never in; W, E, R the move, rotate and scale handles; X local axes; G the grid; Shift+G snap;
   C colliders; L lighting; B alone the tile brush; F5, F6, F10 play, pause, step. Routed globally (`ImGuiInputFlags_RouteGlobal`), so they work
@@ -951,8 +963,8 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   glyphs (`Commands.iconButton`) in three groups: on the left what edits and shows the scene — Back
   from a prefab, the gizmo's handles and Local, grid and snap with the grid's step, colliders and
   lighting; **play, pause and step in the middle of the window**, where they are looked for, put
-  there by their measured widths (`Commands.iconButtonWidth`), not last frame's; Build, Run and the
-  palette on the right. A window too narrow pushes a group right, never over the one before. Each is
+  there by their measured widths (`Commands.iconButtonWidth`), not last frame's; Run and the palette
+  on the right. A window too narrow pushes a group right, never over the one before. Each is
   named, with its key and purpose, on hover, and pressed while it is on; Play shows Stop while the
   game plays. Menu items carry the same glyphs.
 - **The menus are the whole list; the toolbar and the Hierarchy's menu are quicker ways to some of

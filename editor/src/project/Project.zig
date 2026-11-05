@@ -3,9 +3,13 @@
 //! directory as a child process (`Process`), so the editor stays responsive and the build's lines reach
 //! the Log as they come.
 //!
-//! **One build at a time, and the game apart from it.** A build is refused while one runs. Each builds
-//! what its action needs, into the project's own `zig-out`: Build and opening a project the game's
-//! library and its assets, what Play runs (`buildCommand`); Run the game's own program and its assets
+//! **The game kept built while a project is open** (`watcher`): `zig build --watch` over what Play runs,
+//! the game's library and its assets (`watchCommand`), rebuilding them as their sources change — the
+//! game's, the engine's, its assets' and its build's own — which the editor then loads.
+//!
+//! **One build at a time beside it, and the game apart from both.** A build is refused while one runs.
+//! Each builds what its action needs, into the project's own `zig-out`: opening a project never built
+//! the game's library and its assets (`buildCommand`); Run the game's own program and its assets
 //! (`runCommand`), then its executable started directly, never through `zig build run`, so Stop's
 //! interrupt reaches the game rather than a build runner (root `CLAUDE.md`, smoke tests).
 //!
@@ -35,6 +39,14 @@ zig: [:0]const u8 = options.zig_exe,
 open: ?Opened = null,
 /// The build running now, if any.
 build: Process = .{ .source = .build },
+/// The open project's game rebuilt as its sources change, while one is open (`startWatching`).
+watcher: Process = .{ .source = .build },
+/// When the watcher ended by itself, the newest of the files configuring the project reads
+/// (`readConfigureTime`): it starts again once one is newer. `null` while it runs or none is open.
+watcher_ended: ?i96 = null,
+/// Frames since the files configuring the project reads were last looked at, while the watcher is
+/// ended.
+configure_watch: u32 = 0,
 /// The game, run as its own program, while it runs.
 game: Process = .{ .source = .game },
 /// What follows the build running now, if it succeeds.
@@ -163,9 +175,10 @@ pub const Event = union(enum) {
     open: Opened,
 };
 
-/// Stop what runs, waiting for it — a build, the game — and forget the project.
+/// Stop what runs, waiting for it — a build, the watcher, the game — and forget the project.
 pub fn deinit(self: *Project, allocator: std.mem.Allocator) void {
     self.build.stop();
+    self.stopWatching();
     self.game.stop();
     freeThen(allocator, &self.then);
     if (self.open) |*opened| opened.deinit();
@@ -216,11 +229,64 @@ fn startBuild(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: 
     status.set("{s}…", .{what});
 }
 
-/// Build the open project's game as Play runs it: its library and its assets.
-pub fn buildGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status) void {
+/// Start keeping the open project's game built: its library and its assets rebuilt as their sources
+/// change, until `stopWatching`. A watcher that cannot start says so in the status line.
+pub fn startWatching(self: *Project, io: std.Io, status: *Status) void {
     const paths = (self.open orelse return).paths;
+    self.watcher_ended = null;
     var argv: [8][]const u8 = undefined;
-    self.startBuild(allocator, io, status, buildCommand(self.zig, paths, compile_flags, &argv), paths.build_root, .nothing, "building");
+    self.watcher.start(io, watchCommand(self.zig, paths, compile_flags, &argv), paths.build_root) catch |err| {
+        status.set("cannot keep the game built: {t}", .{err});
+    };
+}
+
+/// Stop keeping the game built, waiting for the watcher to end.
+pub fn stopWatching(self: *Project) void {
+    self.watcher.stop();
+    self.watcher_ended = null;
+}
+
+/// Each update: a watcher that ended by itself said so in the status line, and started again once a
+/// file configuring the project reads is newer than when it ended — `zig build --watch` ends when the
+/// build itself cannot be compiled, and watches nothing until it is started again.
+pub fn keepWatching(self: *Project, io: std.Io, status: *Status) void {
+    const paths = (self.open orelse return).paths;
+    if (self.watcher.collect()) |end| {
+        self.watcher_ended = readConfigureTime(io, paths) orelse 0;
+        self.configure_watch = 0;
+        switch (end) {
+            .ended => status.set("the game is no longer kept built; the Log has why, and a change to {s} starts it again", .{configure_files_named}),
+            .failed => |err| status.set("the game's build could not be watched: {t}", .{err}),
+        }
+        return;
+    }
+    const ended = self.watcher_ended orelse return;
+    self.configure_watch += 1;
+    if (self.configure_watch < 60) return;
+    self.configure_watch = 0;
+    const newest = readConfigureTime(io, paths) orelse return;
+    if (newest <= ended) return;
+    self.startWatching(io, status);
+    if (self.watcher.isRunning()) status.set("the build changed; keeping the game built again", .{});
+}
+
+/// The files configuring a project reads, its own: its build, its packages, its description and its
+/// registry, by the build's convention.
+const configure_files = [_][]const u8{ "build.zig", "build.zig.zon", asset.Project.file_name };
+const configure_files_named = "build.zig, build.zig.zon, " ++ asset.Project.file_name ++ " or the registry";
+
+/// The newest modification time, in nanoseconds, among the files configuring `paths`' project reads;
+/// `null` when none can be read.
+fn readConfigureTime(io: std.Io, paths: Paths) ?i96 {
+    const cwd = std.Io.Dir.cwd();
+    var newest: ?i96 = null;
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    for (configure_files ++ [_][]const u8{""}) |name| {
+        const path = if (name.len == 0) paths.registry_path else std.fmt.bufPrint(&buffer, "{s}{s}{s}", .{ paths.build_root, std.fs.path.sep_str, name }) catch continue;
+        const stat = cwd.statFile(io, path, .{}) catch continue;
+        newest = @max(newest orelse stat.mtime.nanoseconds, stat.mtime.nanoseconds);
+    }
+    return newest;
 }
 
 /// Run the open project's game as its own program, built first; stop it while it runs.
@@ -278,7 +344,7 @@ pub fn poll(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *S
         return null;
     }
     switch (then) {
-        .nothing => if (self.open) |opened| status.set("built {s}", .{opened.paths.name}),
+        .nothing => {},
         .run => {
             const paths = (self.open orelse return null).paths;
             const executable = try std.fs.path.join(allocator, &.{ paths.install_prefix, paths.game_executable });
@@ -334,11 +400,19 @@ fn reportGame(status: *Status, end: Process.End) void {
 const compile_flags: []const []const u8 = if (builtin.os.tag == .linux and builtin.cpu.arch == .x86_64) &.{"-fincremental"} else &.{};
 
 /// `zig build install-<name>-assets game-library --prefix <prefix>`: the game as the library Play
-/// loads, and its assets, into the project's own `zig-out`.
+/// loads, and its assets, into the project's own `zig-out` — once, for a project never built.
 fn buildCommand(zig: []const u8, paths: Paths, flags: []const []const u8, argv: *[8][]const u8) []const []const u8 {
     argv[0..6].* = .{ zig, "build", paths.assets_install_step, "game-library", "--prefix", paths.install_prefix };
     @memcpy(argv[6..][0..flags.len], flags);
     return argv[0 .. 6 + flags.len];
+}
+
+/// The same as `buildCommand`, kept built: `--watch`, so it rebuilds as its inputs change until it is
+/// interrupted.
+fn watchCommand(zig: []const u8, paths: Paths, flags: []const []const u8, argv: *[8][]const u8) []const []const u8 {
+    argv[0..7].* = .{ zig, "build", paths.assets_install_step, "game-library", "--prefix", paths.install_prefix, "--watch" };
+    @memcpy(argv[7..][0..flags.len], flags);
+    return argv[0 .. 7 + flags.len];
 }
 
 /// `zig build install-<name> --prefix <prefix>`: the game as its own program, and its assets, into the
@@ -385,6 +459,12 @@ test "a build is the game's library and its assets, into the project's own zig-o
     var argv: [8][]const u8 = undefined;
     try expectArgv(&.{ "/z/zig", "build", "install-Game-assets", "game-library", "--prefix", "/p/zig-out" }, buildCommand("/z/zig", test_paths, &.{}, &argv));
     try expectArgv(&.{ "/z/zig", "build", "install-Game-assets", "game-library", "--prefix", "/p/zig-out", "-fincremental" }, buildCommand("/z/zig", test_paths, &.{"-fincremental"}, &argv));
+}
+
+test "the game is kept built by the same steps, watched, its flags after" {
+    var argv: [8][]const u8 = undefined;
+    try expectArgv(&.{ "/z/zig", "build", "install-Game-assets", "game-library", "--prefix", "/p/zig-out", "--watch" }, watchCommand("/z/zig", test_paths, &.{}, &argv));
+    try expectArgv(&.{ "/z/zig", "build", "install-Game-assets", "game-library", "--prefix", "/p/zig-out", "--watch", "-fincremental" }, watchCommand("/z/zig", test_paths, &.{"-fincremental"}, &argv));
 }
 
 test "a build to run is the game's install step alone, into the project's own zig-out, its flags after" {

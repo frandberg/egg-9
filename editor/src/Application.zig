@@ -312,6 +312,7 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     self.game_path = try std.fs.path.join(allocator, &.{ opened_paths.install_prefix, opened_paths.game_library });
     self.view.framed = false;
     self.project.open = owned_opened;
+    self.project.startWatching(self.ctx.io, &self.status);
     GameLibrary.deleteStaleCopies(allocator, self.ctx.io, self.game_path);
     self.game = self.loadBuilt();
     self.recent_projects.remember(allocator, self.ctx.io, opened_paths.build_root);
@@ -325,6 +326,7 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
 fn closeProject(self: *Application) void {
     if (!self.isOpen()) return;
     const allocator = self.ctx.allocator;
+    self.project.stopWatching();
     self.play.stop(allocator);
     self.releaseRetired();
     if (self.game) |*game| game.unload(allocator, self.ctx.io);
@@ -468,7 +470,7 @@ fn loadBuilt(self: *Application) ?GameLibrary {
     self.game_built = GameLibrary.readBuildTime(self.ctx.io, self.game_path);
     const loaded = GameLibrary.load(self.ctx.allocator, self.ctx.io, self.game_path) catch |err| {
         if (err == error.LibraryNotBuilt) {
-            log.info("{s} is not built yet: Build (Ctrl+B) makes it", .{self.game_path});
+            log.info("{s} is not built yet: it is loaded once its build finishes", .{self.game_path});
         } else self.status.set("cannot load the game ({t}): {s}", .{ err, self.game_path });
         return null;
     };
@@ -476,8 +478,8 @@ fn loadBuilt(self: *Application) ?GameLibrary {
     return loaded;
 }
 
-/// Once a second: the game's library loaded again when it was built again — by Build, or a build in a
-/// terminal — so the game's new code plays with the editor still open. The rebuilt library is loaded
+/// Once a second: the game's library loaded again when it was built again — by the watcher keeping it
+/// built (`Project.keepWatching`), or a build in a terminal — so the game's new code plays with the editor still open. The rebuilt library is loaded
 /// before the running one goes, so one that cannot be loaded leaves the game as it was. While the game
 /// plays, its code is swapped under its state when the state's layout and the declaration are the same
 /// (`PlaySession.swap`), the old library kept until play stops; otherwise play starts again on the new
@@ -670,6 +672,7 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
         .open => |opened| self.arrive(opened),
     };
     if (!self.isOpen()) return .none;
+    self.project.keepWatching(self.ctx.io, &self.status);
     try self.watchRegistry();
     self.watchAssets();
     self.watchGame();

@@ -73,7 +73,6 @@ pub const Id = enum {
     back_to_scene,
     reset_layout,
     imgui_demo,
-    build_game,
     run_game,
     export_game,
     new_project,
@@ -163,7 +162,6 @@ pub fn spec(id: Id) Spec {
         .back_to_scene => .{ .label = "Back to the scene", .icon = icons.back, .tooltip = "Leave the prefab for the scene it was opened over" },
         .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
         .imgui_demo => .{ .label = "ImGui demo" },
-        .build_game => .{ .label = "Build", .icon = icons.build, .chords = &.{.{ .key = .b, .ctrl = true }}, .tooltip = "Build the game's library and its assets: what Play runs" },
         .run_game => .{ .label = "Run", .icon = icons.run, .chords = &.{.{ .key = .r, .ctrl = true }}, .tooltip = "Build the game as its own program, then run it" },
         .export_game => .{ .label = "Export...", .icon = icons.export_game, .tooltip = "Package the game to ship, into a folder" },
         .new_project => .{ .label = "New project...", .icon = icons.new_project, .scene_only = true, .tooltip = "Make a project, build it and open it here" },
@@ -327,7 +325,7 @@ fn find(app: *Application, id: Id) State {
         .brush => .{ .enabled = true, .label = label, .checked = app.view.brush.painting },
         .imgui_demo => .{ .enabled = true, .label = label, .checked = app.show_demo },
         // One build at a time; a running game can always be stopped.
-        .build_game, .export_game, .new_project, .open_project => .{ .enabled = !app.project.isBuilding(), .label = label },
+        .export_game, .new_project, .open_project => .{ .enabled = !app.project.isBuilding(), .label = label },
         .run_game => .{
             .enabled = app.project.isGameRunning() or !app.project.isBuilding(),
             .label = if (app.project.isGameRunning()) "Stop game" else label,
@@ -392,7 +390,6 @@ fn run(app: *Application, id: Id) !void {
         .back_to_scene => app.leavePrefab(false),
         .reset_layout => app.reset_layout = true,
         .imgui_demo => app.show_demo = !app.show_demo,
-        .build_game => app.project.buildGame(app.ctx.allocator, app.ctx.io, &app.status),
         .run_game => app.project.runGame(app.ctx.allocator, app.ctx.io, &app.status),
         .export_game => app.project_dialog.begin(.export_game, app),
         .new_project => app.project_dialog.begin(.new_project, app),
@@ -458,7 +455,7 @@ test "a prefab, entities under one root with no place, is offered nothing that m
     }
     // What edits its entities, saves them and goes back — and makes another prefab, which asks over
     // this one's unsaved edits as Edit prefab does.
-    for ([_]Id{ .save, .revert, .undo, .redo, .new_entity, .new_child, .copy, .cut, .paste, .duplicate, .delete, .rename, .select_all, .frame_selection, .back_to_scene, .grid, .colliders, .build_game, .new_prefab }) |id| {
+    for ([_]Id{ .save, .revert, .undo, .redo, .new_entity, .new_child, .copy, .cut, .paste, .duplicate, .delete, .rename, .select_all, .frame_selection, .back_to_scene, .grid, .colliders, .new_prefab }) |id| {
         try std.testing.expect(isOffered(spec(id), true, false, true));
     }
 }
