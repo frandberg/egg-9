@@ -123,11 +123,19 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   keeps how it ended for the next `onUpdate` (`Project.poll`), which says so in the status line and
   does what follows. Each program is its own process group, and an interrupt goes to the group: a
   build's compilers stop with it, and a Ctrl+C in the editor's terminal reaches the editor alone.
-- **Build is the game's own steps** — `install-<name>` and `game-library`, into the project's own
-  `zig-out` — never `install`, which would also build an editor. **Run** is that build, then the game's
-  executable started directly — never `zig build run`, so Stop's interrupt reaches the game, which
-  shuts down as it does under a terminal's Ctrl+C. **Export** asks for a folder and, on macOS, a kind
-  (`dist` with MoltenVK, or `portable`), then runs `zig build export --prefix <folder>`.
+- **Each builds what its action needs, of the game's own steps**, into the project's own `zig-out` —
+  never `install`, which would also build an editor. **Build**, and opening a project never built, is
+  what Play runs: `install-<name>-assets` and `game-library`, the manifest and the library. **Run** is
+  the game as its own program: `install-<name>`, then its executable started directly — never
+  `zig build run`, so Stop's interrupt reaches the game, which shuts down as it does under a terminal's
+  Ctrl+C. Run leaves the library as it was, so Play runs a code change after the next Build.
+  **Export** asks for a folder and, on macOS, a kind (`dist` with MoltenVK, or `portable`), then runs
+  `zig build export --prefix <folder>`.
+- **Build, Run and opening a project pass `-fincremental` on x86_64 Linux alone**
+  (`Project.compile_flags`): Zig's incremental compilation, which recompiles only what a change
+  touches. On macOS Zig 0.17's compiler panics with it ("TODO(MachO2): load archive", its Mach-O
+  linker), so it is left off there, and off on Windows until it is tried there. Not on Export, a
+  release build made once.
 - **A build reloads what it changed.** The editor declares `reload_assets`, so its runtime reads the
   game's assets again when a build reinstalls them. `Application.watchAssets` sees the revision move and
   drops what was built from assets — the drawing's map and text quads and map bodies

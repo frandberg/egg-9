@@ -3,11 +3,11 @@
 //! directory as a child process (`Process`), so the editor stays responsive and the build's lines reach
 //! the Log as they come.
 //!
-//! **One build at a time, and the game apart from it.** A build is refused while one runs. A build is
-//! the game's own steps — its `install-<name>` and its library (`buildCommand`) — into the project's own
-//! `zig-out`. Run is that build, then the game's executable started directly, never through
-//! `zig build run`, so Stop's interrupt reaches the game rather than a build runner (root `CLAUDE.md`,
-//! smoke tests).
+//! **One build at a time, and the game apart from it.** A build is refused while one runs. Each builds
+//! what its action needs, into the project's own `zig-out`: Build and opening a project the game's
+//! library and its assets, what Play runs (`buildCommand`); Run the game's own program and its assets
+//! (`runCommand`), then its executable started directly, never through `zig build run`, so Stop's
+//! interrupt reaches the game rather than a build runner (root `CLAUDE.md`, smoke tests).
 //!
 //! **The project is chosen at run time** (`read`): its directory, its `project.zon` (`asset.Project`),
 //! and where its build installs the game, by the build's own convention (`asset.Project.findInstalled`).
@@ -59,8 +59,10 @@ pub const Paths = struct {
     build_root: [:0]const u8,
     /// Where the editor's builds of the project install: its own `zig-out`.
     install_prefix: [:0]const u8,
-    /// The step installing the game alone, with its assets.
+    /// The step installing the game alone, with its assets: what Run builds.
     game_install_step: [:0]const u8,
+    /// The step installing the game's assets alone: what Build builds beside the library.
+    assets_install_step: [:0]const u8,
     /// The game's executable, from the install prefix.
     game_executable: [:0]const u8,
     /// The game as a library, from the install prefix: what Play loads, and reloads when it changes.
@@ -117,6 +119,7 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) (as
         .build_root = try arena.dupeSentinel(u8, root, 0),
         .install_prefix = try arena.dupeSentinel(u8, prefix, 0),
         .game_install_step = try arena.dupeSentinel(u8, installed.install_step, 0),
+        .assets_install_step = try arena.dupeSentinel(u8, installed.assets_install_step, 0),
         .game_executable = try arena.dupeSentinel(u8, installed.executable, 0),
         .game_library = try arena.dupeSentinel(u8, installed.library, 0),
         .assets_root = try std.fs.path.joinZ(arena, &.{ prefix, installed.assets }),
@@ -213,11 +216,11 @@ fn startBuild(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: 
     status.set("{s}…", .{what});
 }
 
-/// Build the open project's game: its install step, with its assets, and its library.
+/// Build the open project's game as Play runs it: its library and its assets.
 pub fn buildGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status) void {
     const paths = (self.open orelse return).paths;
     var argv: [8][]const u8 = undefined;
-    self.startBuild(allocator, io, status, buildCommand(self.zig, paths, &argv), paths.build_root, .nothing, "building");
+    self.startBuild(allocator, io, status, buildCommand(self.zig, paths, compile_flags, &argv), paths.build_root, .nothing, "building");
 }
 
 /// Run the open project's game as its own program, built first; stop it while it runs.
@@ -229,7 +232,7 @@ pub fn runGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status:
     }
     const paths = (self.open orelse return).paths;
     var argv: [8][]const u8 = undefined;
-    self.startBuild(allocator, io, status, buildCommand(self.zig, paths, &argv), paths.build_root, .run, "building to run");
+    self.startBuild(allocator, io, status, runCommand(self.zig, paths, compile_flags, &argv), paths.build_root, .run, "building to run");
 }
 
 /// Package the open project's game to ship into `folder`.
@@ -260,7 +263,7 @@ pub fn buildToOpen(self: *Project, allocator: std.mem.Allocator, io: std.Io, sta
     var argv: [8][]const u8 = undefined;
     var message: [128]u8 = undefined;
     const what = std.fmt.bufPrint(&message, "building {s} to open it", .{opened.paths.name}) catch "building the project to open it";
-    self.startBuild(allocator, io, status, buildCommand(self.zig, opened.paths, &argv), opened.paths.build_root, .{ .open = opened }, what);
+    self.startBuild(allocator, io, status, buildCommand(self.zig, opened.paths, compile_flags, &argv), opened.paths.build_root, .{ .open = opened }, what);
 }
 
 /// Once an update: a build or a game that ended said so, and what follows a build done.
@@ -325,11 +328,25 @@ fn reportGame(status: *Status, end: Process.End) void {
     }
 }
 
-/// `zig build install-<name> game-library --prefix <prefix>`: the game and its assets, and the game as
-/// the library Play loads, into the project's own `zig-out`.
-fn buildCommand(zig: []const u8, paths: Paths, argv: *[8][]const u8) []const []const u8 {
-    argv[0..6].* = .{ zig, "build", paths.game_install_step, "game-library", "--prefix", paths.install_prefix };
-    return argv[0..6];
+/// What every build of a project from the editor passes `zig build` beside its steps:
+/// `-fincremental` where Zig's incremental compilation runs, x86_64 Linux. On macOS Zig 0.17's
+/// compiler panics with it (`editor/CLAUDE.md`).
+const compile_flags: []const []const u8 = if (builtin.os.tag == .linux and builtin.cpu.arch == .x86_64) &.{"-fincremental"} else &.{};
+
+/// `zig build install-<name>-assets game-library --prefix <prefix>`: the game as the library Play
+/// loads, and its assets, into the project's own `zig-out`.
+fn buildCommand(zig: []const u8, paths: Paths, flags: []const []const u8, argv: *[8][]const u8) []const []const u8 {
+    argv[0..6].* = .{ zig, "build", paths.assets_install_step, "game-library", "--prefix", paths.install_prefix };
+    @memcpy(argv[6..][0..flags.len], flags);
+    return argv[0 .. 6 + flags.len];
+}
+
+/// `zig build install-<name> --prefix <prefix>`: the game as its own program, and its assets, into the
+/// project's own `zig-out`.
+fn runCommand(zig: []const u8, paths: Paths, flags: []const []const u8, argv: *[8][]const u8) []const []const u8 {
+    argv[0..5].* = .{ zig, "build", paths.game_install_step, "--prefix", paths.install_prefix };
+    @memcpy(argv[5..][0..flags.len], flags);
+    return argv[0 .. 5 + flags.len];
 }
 
 /// `zig build export --prefix <folder> -Dexport-kind=<kind>`.
@@ -351,6 +368,7 @@ const test_paths: Paths = .{
     .build_root = "/p",
     .install_prefix = "/p/zig-out",
     .game_install_step = "install-Game",
+    .assets_install_step = "install-Game-assets",
     .game_library = "lib/libGame.dylib",
     .game_executable = "bin/Game",
     .assets_root = "/p/zig-out/Resources/Game/Assets",
@@ -363,9 +381,16 @@ fn expectArgv(expected: []const []const u8, actual: []const []const u8) !void {
     for (expected, actual) |a, b| try std.testing.expectEqualStrings(a, b);
 }
 
-test "a build is the game's install step and its library, into the project's own zig-out" {
+test "a build is the game's library and its assets, into the project's own zig-out, its flags after" {
     var argv: [8][]const u8 = undefined;
-    try expectArgv(&.{ "/z/zig", "build", "install-Game", "game-library", "--prefix", "/p/zig-out" }, buildCommand("/z/zig", test_paths, &argv));
+    try expectArgv(&.{ "/z/zig", "build", "install-Game-assets", "game-library", "--prefix", "/p/zig-out" }, buildCommand("/z/zig", test_paths, &.{}, &argv));
+    try expectArgv(&.{ "/z/zig", "build", "install-Game-assets", "game-library", "--prefix", "/p/zig-out", "-fincremental" }, buildCommand("/z/zig", test_paths, &.{"-fincremental"}, &argv));
+}
+
+test "a build to run is the game's install step alone, into the project's own zig-out, its flags after" {
+    var argv: [8][]const u8 = undefined;
+    try expectArgv(&.{ "/z/zig", "build", "install-Game", "--prefix", "/p/zig-out" }, runCommand("/z/zig", test_paths, &.{}, &argv));
+    try expectArgv(&.{ "/z/zig", "build", "install-Game", "--prefix", "/p/zig-out", "-fincremental" }, runCommand("/z/zig", test_paths, &.{"-fincremental"}, &argv));
 }
 
 test "an export names its folder and its kind" {
@@ -404,5 +429,6 @@ test "a project is a directory with its build and a project.zon: its name, and w
     try std.testing.expectEqualStrings(sep ++ "assets/registry.json", paths.registry_path[paths.build_root.len..]);
     try std.testing.expectEqualStrings(sep ++ "zig-out" ++ sep ++ "Resources/Game/Assets", paths.assets_root[paths.build_root.len..]);
     try std.testing.expectEqualStrings("install-Game", paths.game_install_step);
+    try std.testing.expectEqualStrings("install-Game-assets", paths.assets_install_step);
     try std.testing.expectError(error.NotAProject, read(std.testing.allocator, std.testing.io, "/nowhere/at/all"));
 }

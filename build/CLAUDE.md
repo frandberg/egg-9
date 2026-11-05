@@ -35,9 +35,10 @@ project (`examples/platformer/project.zon` for the platformer).
 - **A default install has `install-<app>-assets` too** (`install.zig`'s `installDefaultApp`): the
   manifest alone, which `install-<app>` depends on: for an app running while its assets are rebuilt
   (`Declaration.reload_assets`), whose executable a whole install would write over for nothing. The
-  editor's Build is the game's whole install (`install-<game> game-library`): the editor plays the
-  game from its library, not its executable, and reads the manifest that install writes. Packaged
-  kinds have none: their assets are inside them, and a packaged install never reloads.
+  editor's Build is that step and the library (`install-<game>-assets game-library`): the editor plays
+  the game from its library, not its executable, and reads the manifest the step writes; its Run is
+  `install-<game>`. Packaged kinds have none: their assets are inside them, and a packaged install
+  never reloads.
 - **The editor is built once and is the root's too** (`editor/build.zig`'s `add`): `zig build editor` at
   egg-9's root builds it and runs it on the project named after `--`, else the one opened last. A
   project builds the same editor in its own graph for its `editor` step, which installs the game and

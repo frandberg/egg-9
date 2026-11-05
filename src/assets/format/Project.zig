@@ -40,8 +40,10 @@ pub fn parse(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const
 /// Where `egg9.project.add` installs a project's game, relative to the prefix it installs into — what a
 /// tool running the project's build looks for after it.
 pub const Installed = struct {
-    /// The step installing the game alone.
+    /// The step installing the game alone: its executable and its assets.
     install_step: []const u8,
+    /// The step installing the game's assets alone: for a default install, its manifest.
+    assets_install_step: []const u8,
     /// The game's executable.
     executable: []const u8,
     /// The game as a dynamic library (`game-library`).
@@ -56,18 +58,21 @@ pub fn findInstalled(arena: std.mem.Allocator, name: []const u8, os: std.Target.
         // A DLL goes beside the executable; there is no `lib/` on Windows.
         .windows => .{
             .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
+            .assets_install_step = try std.fmt.allocPrint(arena, "install-{s}-assets", .{name}),
             .executable = try std.fmt.allocPrint(arena, "bin/{s}.exe", .{name}),
             .library = try std.fmt.allocPrint(arena, "bin/{s}.dll", .{name}),
             .assets = try assetsOf(arena, name),
         },
         .macos, .ios => .{
             .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
+            .assets_install_step = try std.fmt.allocPrint(arena, "install-{s}-assets", .{name}),
             .executable = try std.fmt.allocPrint(arena, "bin/{s}", .{name}),
             .library = try std.fmt.allocPrint(arena, "lib/lib{s}.dylib", .{name}),
             .assets = try assetsOf(arena, name),
         },
         else => .{
             .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
+            .assets_install_step = try std.fmt.allocPrint(arena, "install-{s}-assets", .{name}),
             .executable = try std.fmt.allocPrint(arena, "bin/{s}", .{name}),
             .library = try std.fmt.allocPrint(arena, "lib/lib{s}.so", .{name}),
             .assets = try assetsOf(arena, name),
@@ -112,6 +117,7 @@ test "a game is installed where the build puts it on each platform" {
     const arena = arena_state.allocator();
     const mac = try findInstalled(arena, "Game", .macos);
     try std.testing.expectEqualStrings("install-Game", mac.install_step);
+    try std.testing.expectEqualStrings("install-Game-assets", mac.assets_install_step);
     try std.testing.expectEqualStrings("bin/Game", mac.executable);
     try std.testing.expectEqualStrings("lib/libGame.dylib", mac.library);
     try std.testing.expectEqualStrings("Resources/Game/Assets", mac.assets);
