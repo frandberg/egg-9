@@ -40,9 +40,12 @@
             .url = "git+https://github.com/KhronosGroup/Vulkan-Headers.git#b379292b2ab6df5771ba9870d53cf8b2c9295daf",
             .hash = "N-V-__8AAM34oAGhETbSClWAuslf16TtTxxQw-N6kDUPpFM0",
         },
+        // Used only by the build tools, which only egg-9's own build makes, so lazy: a project depending
+        // on egg-9 never fetches it (`modules.fetchToolPackages`).
         .mr_glsl = .{
             .url = "git+https://codeberg.org/Games-by-Mason/mr_glsl#7d74ea88801a33f2513137b433b23135e70991c5",
             .hash = "mr_glsl-1.2.0-TvZVkHO9AAA9V1FlIo9-nHlmx7HkvcIC62JQmPZ9aCHt",
+            .lazy = true,
         },
         .zglfw = .{
             .url = "git+https://github.com/frandberg/zglfw#b36fc41b8bcff827a19d257139bf6f0cf0611730",
@@ -61,9 +64,12 @@
             .url = "git+https://github.com/frandberg/vma#04bd9a9b05e1ae55fabe58761dfc8a9a4088f6d8",
             .hash = "vma-0.0.0-Mdy0h9DoAABJvSMfYIPc0IVNmEua7dSSs7xtqJmHIE8A",
         },
+        // Used only by the build tools, which only egg-9's own build makes, so lazy: a project depending
+        // on egg-9 never fetches it (`modules.fetchToolPackages`).
         .clap = .{
             .url = "git+https://github.com/Hejsil/zig-clap#05faf3905e8548f5cc269a8836e154065e70128d",
             .hash = "clap-0.12.0-oBajB4XpAQCF1WRKnD5KOKPsnwwT_NNdAJ7Ww3irYJac",
+            .lazy = true,
         },
         .imguizmo = .{
             .url = "git+https://github.com/CedricGuillemet/ImGuizmo#105e4fde45e4e74aae8973d98750820ef7aca7e2",

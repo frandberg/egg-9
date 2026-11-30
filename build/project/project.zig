@@ -20,6 +20,9 @@
 //! - `zig build game-library` — the game as a dynamic library, for an editor to load and reload as its
 //!   code changes (`application.library`); never what `run`, `install` or `export` ship.
 //!
+//! **Each runs the editor's build tools**, which the editor and its `egg9` pass as options
+//! (`findEditorTools`); a step that runs one refuses without them, naming where they come from.
+//!
 //! The project's own files are the caller's: `b.path`, from the project's root. Everything of the
 //! engine's — its modules and its tools — is reached through `Engine`, from the dependency, never
 //! by a path into egg-9.
@@ -33,17 +36,14 @@ const fingerprint = @import("../internal/fingerprint.zig");
 /// Paths are relative to the project's root.
 pub const Description = @import("../../src/assets/format/Project.zig");
 
-/// The engine a project is built on: whose builder holds its modules, and its build tools.
+/// The engine a project is built on: whose builder holds its modules.
 pub const Engine = struct {
     /// The builder that ran egg-9's `build()`: the dependency's.
     builder: *std.Build,
-    tools: asset_pipeline.Tools,
-    /// The fingerprint tool, for the fingerprint the game library carries (`internal/fingerprint.zig`).
-    fingerprint: std.Build.LazyPath,
 
     /// The engine of an egg-9 dependency, as `b.dependency("egg_9", …)` returns it.
     pub fn fromDependency(dep: *std.Build.Dependency) Engine {
-        return .{ .builder = dep.builder, .tools = .get(dep), .fingerprint = dep.artifact(asset_pipeline.artifact_names.fingerprint).getEmittedBin() };
+        return .{ .builder = dep.builder };
     }
 
     /// One of the engine's public modules, by the name a consumer would `dep.module` it by.
@@ -71,7 +71,8 @@ pub const Added = struct {
 pub fn add(b: *std.Build, options: Options) Added {
     const engine = options.engine;
     const description = options.description;
-    const tools = engine.tools;
+    const editor_tools = findEditorTools(b, description.name);
+    const tools = editor_tools.assets;
     // The engine's target and mode: what its modules were built for, which a consumer chose when it
     // asked for the dependency.
     const engine_module = engine.module("egg-9");
@@ -171,10 +172,52 @@ pub fn add(b: *std.Build, options: Options) Added {
             },
         }),
     });
-    library.root_module.addAnonymousImport("fingerprint", .{ .root_source_file = fingerprint.makeFingerprint(b, engine.fingerprint, engine.builder, target, optimize) });
+    library.root_module.addAnonymousImport("fingerprint", .{ .root_source_file = fingerprint.makeFingerprint(b, editor_tools.fingerprint, engine.builder, target, optimize) });
     const library_install = b.addInstallArtifact(library, .{});
     b.step("game-library", b.fmt("Build {s} as a library for the editor to load", .{description.name})).dependOn(&library_install.step);
     b.getInstallStep().dependOn(&library_install.step);
 
     return .{ .game = game, .app = app, .library = library };
+}
+
+/// The build tools a project's build runs: the editor's, which it passes to every build it runs as
+/// `-D<tool>=<path>`, each the full path of its executable, named as egg-9 names them
+/// (`assets.artifact_names`). A project builds no tools of its own. A tool not passed is a path whose
+/// step fails the build, naming what is missing and where the tools come from, so only a step that
+/// runs one fails.
+fn findEditorTools(b: *std.Build, project_name: []const u8) struct {
+    assets: asset_pipeline.Tools,
+    fingerprint: std.Build.LazyPath,
+} {
+    const names = [_][]const u8{
+        asset_pipeline.artifact_names.shader_compiler,
+        asset_pipeline.artifact_names.asset_registry,
+        asset_pipeline.artifact_names.asset_baker,
+        asset_pipeline.artifact_names.fingerprint,
+    };
+    var given: [names.len]?std.Build.LazyPath = undefined;
+    var missing: std.ArrayList(u8) = .empty;
+    for (names, &given) |name, *path| {
+        path.* = b.option(std.Build.LazyPath, name, b.fmt("The editor's {s}: passed by the editor and egg9, never by hand", .{name}));
+        if (path.* == null) missing.print(b.allocator, "{s}-D{s}", .{ if (missing.items.len == 0) "" else ", ", name }) catch @panic("OOM");
+    }
+    var paths: [names.len]std.Build.LazyPath = undefined;
+    if (missing.items.len > 0) {
+        const fail = b.addFail(b.fmt(
+            "{s} was built without {s}. egg-9's build tools come from its editor, which passes them to every build it runs: " ++
+                "open the project in the editor, or build it with `egg9 build <project> …`, installed beside the editor",
+            .{ project_name, missing.items },
+        ));
+        for (names, given, &paths) |name, maybe, *path| path.* = maybe orelse missing: {
+            const files = b.addWriteFiles();
+            files.step.dependOn(&fail.step);
+            break :missing files.add(name, "");
+        };
+    } else for (given, &paths) |maybe, *path| {
+        path.* = maybe.?;
+    }
+    return .{
+        .assets = .{ .shader_compiler = paths[0], .asset_registry = paths[1], .asset_baker = paths[2] },
+        .fingerprint = paths[3],
+    };
 }

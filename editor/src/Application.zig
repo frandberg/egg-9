@@ -234,6 +234,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
     // project is (`self` is where the document will live, `application`'s in-place init).
     try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.document.animator_edits);
     errdefer self.view.deinit();
+    try self.project.findTools(ctx.allocator, ctx.io);
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
 }
 

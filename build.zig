@@ -15,7 +15,7 @@ const editor_build = @import("editor/build.zig");
 pub const App = @import("build/app/App.zig");
 /// A project — a game made with egg-9 — and everything built from it: the app, its export, its game library.
 pub const project = @import("build/project/project.zig");
-/// The asset pipeline, as a project's `build.zig` sees it: the tools (`Tools.get`), the
+/// The asset pipeline, as a project's `build.zig` sees it: the tools it runs (`Tools`), the
 /// `asset-reg` command (`registryCommand`) and the generated asset names (`assetNames`). Artifacts
 /// are produced by `App.install`; there is no separate asset step.
 // Declared member by member, not a re-export of `build/assets/assets.zig`: that file's other `pub`
@@ -37,16 +37,18 @@ pub fn build(b: *std.Build) void {
     // modules, its tools — and nothing of this repository's own: no tests. Those read files a fetched
     // package does not carry (`tests/assets/`), and configuring them costs every consumer's configure.
     const is_root = b.dep_prefix.len == 0;
+    // This build makes the tools, whose packages are lazy; configure runs again once they are fetched.
+    if (is_root and !modules.fetchToolPackages(b)) return;
     const engine_modules = modules.createModules(b, target, optimize, is_root);
-    if (!is_root) return;
+    const repository = engine_modules.repository orelse return;
 
-    const test_step = addTests(b, engine_modules, engine_modules.tests.?);
+    const test_step = addTests(b, engine_modules, repository);
     // The editor's own logic, needing no project (`editor/build.zig`).
     test_step.dependOn(editor_build.addTests(b));
 
     // The editor, for no project: it opens the one named on its command line, else the one opened
     // last, else its welcome.
-    const editor = editor_build.add(b, engine_modules.tools);
+    const editor = editor_build.add(b, repository.tools);
     const editor_install = editor.install();
     b.getInstallStep().dependOn(editor_install);
     const run_editor = b.addRunArtifact(editor.exe);
@@ -54,12 +56,12 @@ pub fn build(b: *std.Build) void {
     run_editor.addPassthruArgs();
     b.step("editor", "Run the editor: on the project given after --, else the one opened last").dependOn(&run_editor.step);
 
-    addProjectSteps(b, engine_modules.project_init);
+    addProjectSteps(b, repository.project_init, editor.installation_kind, editor_install);
     addDocs(b, engine_modules);
     // Root-only and opt-in: it writes committed sources (`build/internal/imgui.zig`).
     // Root-only and opt-in, as `imgui-bindings` below: it writes the engine's committed shaders
     // (`build/internal/shaders.zig`).
-    b.step("engine-shaders", "Recompile the engine's own shaders into their committed SPIR-V, each mode's variant").dependOn(shaders.addInternalUpdate(b, engine_modules.tools.shader_compiler.getEmittedBin()));
+    b.step("engine-shaders", "Recompile the engine's own shaders into their committed SPIR-V, each mode's variant").dependOn(shaders.addInternalUpdate(b, repository.tools.shader_compiler.getEmittedBin()));
     const imgui_bindings = b.step("imgui-bindings", "Regenerate Dear ImGui's C wrapper and its description from the pinned ImGui (needs python3 with ply 3.11)");
     if (imgui_build.addBindingsUpdate(b)) |update| imgui_bindings.dependOn(update);
 }
@@ -94,8 +96,9 @@ fn addDocs(b: *std.Build, engine_modules: modules.Modules) void {
 }
 
 /// `new-project`, the generator as typed, and `test-project`, a generated project built against this
-/// checkout. Root-only: a project's own build has no use for either.
-fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile) void {
+/// checkout by the editor's command line, installed by `editor_install` as `editor_kind` says.
+/// Root-only: a project's own build has no use for either.
+fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile, editor_kind: App.InstallationKind, editor_install: *std.Build.Step) void {
     // Where the project points at egg-9 from: this checkout. A string, not a directory argument, which
     // would hash the whole tree into the step's cache key.
     const engine_flag = b.fmt("--engine={s}", .{b.root.joinString(b.allocator, "") catch @panic("OOM")});
@@ -108,30 +111,49 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile) void {
     b.step("new-project", "Make a new project: zig build new-project -- <dir> --name=<Name>").dependOn(&new_project.step);
 
     // A project generated into the cache, then built as its author would build it — its game, its
-    // export and its game as a library — on this checkout by path. What being a dependency of a real
-    // project means, checked end to end; never part of `test`, since it builds two apps.
+    // export and its game as a library, by the editor's tools through `egg9` — on this checkout by
+    // path. What being a dependency of a real project means, checked end to end; never part of `test`,
+    // since it builds two apps.
+    const test_project = b.step("test-project", "Generate a project and build it and every example — game, export, game library — with the editor's tools, against this checkout");
+    // `egg9` finds the tools beside itself, so it runs installed: where a default install puts it.
+    if (editor_kind != .default) {
+        test_project.dependOn(&b.addFail("test-project runs the editor's egg9 from a default install: leave -Deditor-kind at its default").step);
+        return;
+    }
+    const egg9: std.Build.LazyPath = .{ .relative = .{ .base = .install_bin, .sub_path = b.fmt("egg9{s}", .{b.graph.host.result.exeFileExt()}) } };
     const generate = b.addRunArtifact(project_init);
     const project_root = generate.addOutputDirectoryArg("project");
     generate.addArgs(&.{ "--name=TestProject", "--bundle-identifier=dev.egg9.test-project" });
     generate.addArg(engine_flag);
-    const build_project = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install", "export", "game-library", "--prefix" });
-    _ = build_project.addOutputDirectoryArg("zig-out");
-    build_project.setCwd(project_root);
-    // Its inputs are the engine's sources, which this step cannot list: always run, and let the
-    // project's own build decide what is out of date.
-    build_project.has_side_effects = true;
-    const test_project = b.step("test-project", "Generate a project and build it and every example — game, export, game library — against this checkout");
-    test_project.dependOn(&build_project.step);
+    test_project.dependOn(buildWithEgg9(b, egg9, editor_install, project_root));
+
+    // Without the editor's tools, the project's build refuses, saying where they come from.
+    const refused = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install" });
+    refused.setCwd(project_root);
+    refused.has_side_effects = true;
+    refused.expectExitCode(1);
+    refused.expectStdErrMatch("egg-9's build tools come from its editor");
+    test_project.dependOn(&refused.step);
 
     // Each example, built the same way: a project like the generated one, depending on this checkout by
     // path, with content of its own.
-    for (examples) |example| {
-        const build_example = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install", "export", "game-library", "--prefix" });
-        _ = build_example.addOutputDirectoryArg("zig-out");
-        build_example.setCwd(b.path(example));
-        build_example.has_side_effects = true;
-        test_project.dependOn(&build_example.step);
-    }
+    for (examples) |example| test_project.dependOn(buildWithEgg9(b, egg9, editor_install, b.path(example)));
+}
+
+/// The project in `directory` built through the editor's installed `egg9` — its game, its export and its
+/// game as a library, into a prefix of its own.
+fn buildWithEgg9(b: *std.Build, egg9: std.Build.LazyPath, editor_install: *std.Build.Step, directory: std.Build.LazyPath) *std.Build.Step {
+    const build_project = std.Build.Step.Run.create(b, "egg9 build");
+    build_project.addFileArg(egg9);
+    build_project.addArgs(&.{ "build", ".", "install", "export", "game-library", "--prefix" });
+    _ = build_project.addOutputDirectoryArg("zig-out");
+    // In the project, so the prefix is written relative to where its build runs.
+    build_project.setCwd(directory);
+    build_project.step.dependOn(editor_install);
+    // Its inputs are the engine's sources, which this step cannot list: always run, and let the
+    // project's own build decide what is out of date.
+    build_project.has_side_effects = true;
+    return &build_project.step;
 }
 
 /// The example projects, each a directory with its own `build.zig` on this checkout by path.
@@ -144,7 +166,8 @@ const examples = [_][]const u8{"examples/platformer"};
 /// Each `addTest` root is a *module*, and a module's tests are not collected by a root that merely
 /// imports it — which is why `registry_ops` needs its own line below even though `asset_registry` imports
 /// it. Miss that and the step builds, reports success and runs nothing.
-fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestRoots) *std.Build.Step {
+fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.Repository) *std.Build.Step {
+    const roots = repository.tests;
     const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, a Windows DLL's debug info, the engine's committed shaders, the ImGui integration and the editor");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
     // `utils`: the bounded containers, the slot map, uuids, steps, the log ring and PE debug records.
@@ -157,16 +180,16 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.engine })).step);
     // `asset_registry` for its logic: the `add` flags generated from `MetaData`'s own fields, and the
     // generated asset names. Its root module is already host-targeted, which is what `addTest` needs.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.tools.asset_registry.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = repository.tools.asset_registry.root_module })).step);
     // `registry_ops` separately: a module's tests are not collected by a root that imports it, so
     // `asset_registry`'s step above does not reach the shared registry operations.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.host_registry_ops })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = repository.host_registry_ops })).step);
     // `asset_baker` for its packer and its GPOS kerning reader. Host-targeted like the registry tool,
     // and linking the C shim it bakes through; the bake itself is checked end to end by the pipeline's
     // fixture font below.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.tools.asset_baker.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = repository.tools.asset_baker.root_module })).step);
     // The project generator: names, the fingerprint, substitution, and a new project's files parsed.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.project_init.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = repository.project_init.root_module })).step);
     // `math` for `Vector`/`Matrix`/`Transform`. Its own root, since `engine` merely imports it (the
     // trap above), and it needs the `test {}` block in `math/root.zig` too: a step alone collects zero.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.math })).step);

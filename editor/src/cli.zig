@@ -1,0 +1,58 @@
+//! `egg9`, the editor's command line: a project built as the editor builds it, with no window, for CI,
+//! scripts and a terminal. `egg9 build <project> [zig build arguments…]` runs `zig build` in the
+//! project with the build tools installed beside it (`project/tools.zig`), as the editor hands them to
+//! every build it runs, and exits as the build does:
+//!
+//! ```sh
+//! egg9 build examples/platformer run
+//! egg9 build . export --prefix out
+//! egg9 build . asset-reg -- add --texture=textures/hero.png --color-space=srgb
+//! ```
+
+const std = @import("std");
+const options = @import("editor_options");
+const tools = @import("project/tools.zig");
+
+pub fn main(init: std.process.Init) !u8 {
+    const arena = init.arena.allocator();
+    const io = init.io;
+    const args = try init.minimal.args.toSlice(arena);
+    if (args.len < 3 or !std.mem.eql(u8, args[1], "build")) {
+        std.debug.print("usage: egg9 build <project> [zig build arguments…]\n", .{});
+        return 2;
+    }
+    const flags = tools.findFlags(arena, io) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            std.debug.print("egg9: cannot find the build tools beside it: {t}\n", .{err});
+            return 1;
+        },
+    };
+    const argv = try buildCommand(arena, options.zig_exe, &flags, args[3..]);
+    var child = std.process.spawn(io, .{ .argv = argv, .cwd = .{ .path = args[2] } }) catch |err| {
+        std.debug.print("egg9: cannot run {s} in {s}: {t}\n", .{ options.zig_exe, args[2], err });
+        return 1;
+    };
+    return switch (try child.wait(io)) {
+        .exited => |code| code,
+        else => 1,
+    };
+}
+
+/// `zig build`, the tools' options, then `given`: the options first, since what follows a `--` in
+/// `given` is a step's own arguments.
+fn buildCommand(allocator: std.mem.Allocator, zig: []const u8, flags: []const []const u8, given: []const []const u8) std.mem.Allocator.Error![]const []const u8 {
+    const argv = try allocator.alloc([]const u8, 2 + flags.len + given.len);
+    argv[0..2].* = .{ zig, "build" };
+    @memcpy(argv[2..][0..flags.len], flags);
+    @memcpy(argv[2 + flags.len ..], given);
+    return argv;
+}
+
+test "the tools' options come before what was given, so a step's arguments after -- stay its own" {
+    const argv = try buildCommand(std.testing.allocator, "/z/zig", &.{ "-Dmr_glsl=/e/mr_glsl", "-Dfingerprint=/e/fingerprint" }, &.{ "asset-reg", "--", "list" });
+    defer std.testing.allocator.free(argv);
+    const expected = [_][]const u8{ "/z/zig", "build", "-Dmr_glsl=/e/mr_glsl", "-Dfingerprint=/e/fingerprint", "asset-reg", "--", "list" };
+    try std.testing.expectEqual(expected.len, argv.len);
+    for (expected, argv) |want, got| try std.testing.expectEqualStrings(want, got);
+}

@@ -68,9 +68,9 @@ zig build new-project -- ../my-game --name=MyGame
 zig build editor -- ../my-game   # the editor, on the new project
 ```
 
-`zig build run` in the project runs the game: an empty window. Or from the editor: `zig build editor`
-in egg-9 opens on a welcome when no project has been opened yet, and **New project** there makes one,
-builds it and opens it. The editor is one program for every
+`zig-out/bin/egg9 build ../my-game run` runs the game: an empty window. Or from the editor:
+`zig build editor` in egg-9 opens on a welcome when no project has been opened yet, and **New
+project** there makes one, builds it and opens it. The editor is one program for every
 project; **Open project** switches in place.
 
 A project depends on its egg-9 checkout by path, so keep the checkout where it is. What it holds:
@@ -88,14 +88,16 @@ my-game/
   .gitignore           the build's outputs
 ```
 
-In a project:
+A project builds with the editor's build tools — the shader compiler, the font baker, the registry
+tool — which the editor installs beside itself and passes to every build it runs. Outside the editor,
+`egg9`, installed beside it (`zig-out/bin/egg9` in egg-9), runs a project's steps the same way:
 
 | Command | |
 |---|---|
-| `zig build run` | build and run the game |
-| `zig build export --prefix <dir>` | package the game to ship (a `.app` with MoltenVK on macOS) |
-| `zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb` | register an asset (`list`, `set`, `remove` too) |
-| `zig build game-library` | build the game as a library, which the editor reloads |
+| `egg9 build <project> run` | build and run the game |
+| `egg9 build <project> export --prefix <dir>` | package the game to ship (a `.app` with MoltenVK on macOS) |
+| `egg9 build <project> asset-reg -- add --texture=textures/hero.png --color-space=srgb` | register an asset (`list`, `set`, `remove` too) |
+| `egg9 build <project> game-library` | build the game as a library, which the editor reloads |
 
 From the editor, **Game → Run** (Ctrl+R, Cmd+R on macOS) and **File → Export** do the same. The
 editor keeps the game and its assets built while a project is open, rebuilding them as their sources
@@ -107,8 +109,8 @@ change, and loads each rebuild.
 tilemap, lights and a sign — and is the best place to see how a game uses the engine:
 
 ```sh
-zig build editor -- examples/platformer   # in egg-9: the editor, on the platformer
-cd examples/platformer && zig build run   # the game
+zig build editor -- examples/platformer             # in egg-9: the editor, on the platformer
+zig-out/bin/egg9 build examples/platformer run     # the game
 ```
 
 ## Documentation

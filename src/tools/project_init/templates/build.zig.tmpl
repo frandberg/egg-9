@@ -1,5 +1,6 @@
 //! {{name}}'s build: everything comes from its project.zon through egg-9 (`egg9.project.add`) —
-//! `zig build run`, `zig build export --prefix <dir>`, `zig build asset-reg -- …`, `zig build game-library`.
+//! `run`, `export --prefix <dir>`, `asset-reg -- …`, `game-library` — each run with the editor's build
+//! tools, by the editor or `egg9 build <this directory> <step>`.
 
 const std = @import("std");
 const egg9 = @import("egg_9");

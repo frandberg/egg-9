@@ -7,8 +7,8 @@ that runs it.
 
 - **Run by the build, one cached `Run` per registry entry, never typed** — as `mr_glsl` is per
   shader (`build/assets/assets.zig`, `addArtifacts`' `.font` arm). Its outputs are both of the entry's
-  artifacts, so editing the face or its metadata re-bakes that font alone. Host-targeted and
-  installed, as the registry tool is, so `assets.Tools.get(dep)` finds it.
+  artifacts, so editing the face or its metadata re-bakes that font alone. Installed beside the
+  editor, as the registry tool is, which passes it to a project's build (`build/CLAUDE.md`).
 - **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype), which
   the registry tool has no reason to carry, and turns sources into artifacts; that one edits the
   registry and generates what is read from it. It is also where other build-time processing goes

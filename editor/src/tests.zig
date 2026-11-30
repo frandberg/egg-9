@@ -53,6 +53,8 @@ test {
     _ = @import("ui/Naming.zig");
     _ = @import("ui/welcome.zig");
     _ = @import("project/Process.zig");
+    _ = @import("project/tools.zig");
+    _ = @import("cli.zig");
     _ = @import("ui/ProjectDialog.zig");
     _ = @import("Application.zig");
     _ = @import("root.zig");

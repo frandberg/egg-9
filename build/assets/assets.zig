@@ -18,13 +18,10 @@ const shaders = @import("../internal/shaders.zig");
 /// A registry entry minus its identity: the shape `readRegistry` gives the build.
 const AssetSpec = format.AssetSpec;
 
-/// The names egg-9's build tools are installed under: the pipeline's, and the fingerprint a game
-/// library is built with (`internal/fingerprint.zig`).
-///
-/// Shared between where they are created (`internal/modules.zig`) and where a project looks them up
-/// (`Tools.get`, which `project.zig`'s `Engine.fromDependency` calls). A name changed on one side
-/// breaks every project: `Dependency.artifact` panics on it at configure time, listing the
-/// dependency's artifacts.
+/// The names of egg-9's build tools: the pipeline's, and the fingerprint a game library is built with
+/// (`internal/fingerprint.zig`). Each is its executable's name, installed beside the editor, and the
+/// option a project's build takes its path by (`-Dmr_glsl=…`, `project.zig`), which the editor is
+/// told by its build (`editor/build.zig`) — so the three cannot disagree.
 pub const artifact_names = struct {
     pub const shader_compiler = "mr_glsl";
     pub const asset_registry = "asset_registry";
@@ -46,21 +43,6 @@ pub const Tools = struct {
     /// Turning a source into an artifact of another shape: a TrueType face into a font's page and
     /// layout.
     asset_baker: std.Build.LazyPath,
-
-    /// The tools as published by an egg-9 dependency, so a consumer need not know which artifacts
-    /// the asset pipeline needs or what they are called:
-    /// ```zig
-    /// const egg9 = b.dependency("egg_9", .{ .target = target, .optimize = optimize });
-    /// const tools = assets.Tools.get(egg9);
-    /// ```
-    /// Panics, listing the dependency's artifacts, if one is missing.
-    pub fn get(dep: *std.Build.Dependency) Tools {
-        return .{
-            .shader_compiler = dep.artifact(artifact_names.shader_compiler).getEmittedBin(),
-            .asset_registry = dep.artifact(artifact_names.asset_registry).getEmittedBin(),
-            .asset_baker = dep.artifact(artifact_names.asset_baker).getEmittedBin(),
-        };
-    }
 };
 
 /// The directory every asset `source_path` is relative to: the one `registry.json` lives in.

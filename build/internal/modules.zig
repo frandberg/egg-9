@@ -11,9 +11,9 @@ const asset_pipeline = @import("../assets/assets.zig");
 /// generator, with the modules and libraries only they import (`build/CLAUDE.md`, hazards).
 pub const tool_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
 
-/// The engine's build products: the modules an app links against, the build tools the asset pipeline
-/// and the project generator run, the modules only a test step reads, and this repository's test and
-/// benchmark roots.
+/// The engine's build products: the modules an app links against, and — in this repository's own
+/// build — the build tools, the project generator, the modules only a test step reads, and the test
+/// and benchmark roots.
 ///
 /// Only what has a reader — a module is added here when something needs it. `runtime` is absent:
 /// `App.create` resolves it by name, the same way a consumer would.
@@ -25,27 +25,33 @@ pub const Modules = struct {
     asset: *std.Build.Module,
     utils: *std.Build.Module,
     core: *std.Build.Module,
-    /// The build tools, built for the host: what this build runs.
-    tools: Tools,
-    /// The project generator (`src/tools/project_init/`): a new project's directory, run by
-    /// `zig build new-project` and the editor's New project. Not installed: nothing downstream finds it
-    /// by name.
-    project_init: *std.Build.Step.Compile,
-    /// The registry operations `asset_registry` writes through, built for the host as the tool is.
-    /// Exported only so `build.zig` can give it a test step: a module's tests are not collected by a
-    /// root that merely imports it, so `asset_registry`'s step does not cover this one.
-    host_registry_ops: *std.Build.Module,
     /// Exported only so `build.zig` can give it a test step: `engine` merely imports it, and a
     /// module's tests are not collected by a root that merely imports it.
     math: *std.Build.Module,
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui built by `imgui.zig`. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
-    /// The test and benchmark roots — this repository's own, built only when it is the root build. A
-    /// project depending on egg-9 configures the engine and nothing else: the roots read fixtures
-    /// (`tests/assets/registry.json`) a fetched package does not carry, and building them for every
-    /// consumer's configure would cost it for nothing.
-    tests: ?TestRoots,
+    /// What only this repository's own build makes, `null` when egg-9 is a dependency. A project
+    /// depending on egg-9 configures the engine and nothing else: it runs its editor's tools, never
+    /// builds its own, and the test roots read fixtures (`tests/assets/registry.json`) a fetched package
+    /// does not carry.
+    repository: ?Repository,
+};
+
+/// The root build's own products (`Modules.repository`).
+pub const Repository = struct {
+    /// The build tools, built for the host: what this build runs, and what the editor carries when it
+    /// is built for the host.
+    tools: Tools,
+    /// The project generator (`src/tools/project_init/`): a new project's directory, run by
+    /// `zig build new-project` and the editor's New project.
+    project_init: *std.Build.Step.Compile,
+    /// The registry operations `asset_registry` writes through, built for the host as the tool is.
+    /// Exported only so `build.zig` can give it a test step: a module's tests are not collected by a
+    /// root that merely imports it, so `asset_registry`'s step does not cover this one.
+    host_registry_ops: *std.Build.Module,
+    /// The test and benchmark roots.
+    tests: TestRoots,
 };
 
 /// The roots `build.zig`'s test and benchmark steps run, built here because they need the graph's
@@ -99,7 +105,8 @@ pub const Tools = struct {
 };
 
 /// The build tools built for `target`: what the editor carries when it is built for a target other
-/// than the host, whose tools `createModules` already makes. `b` is egg-9's own builder.
+/// than the host, whose tools `createModules` already makes. `b` is egg-9's own builder, its tool
+/// packages fetched (`fetchToolPackages`).
 pub fn createTools(b: *std.Build, target: std.Build.ResolvedTarget) Tools {
     const tool_modules = createToolModules(b, target);
     return .{
@@ -110,8 +117,17 @@ pub fn createTools(b: *std.Build, target: std.Build.ResolvedTarget) Tools {
     };
 }
 
-/// The engine's modules and tools, and — `is_root`, this repository's own build — its test and
-/// benchmark roots.
+/// Whether the packages only the build tools use are fetched, asking for them if not. Lazy, so a
+/// project depending on egg-9 — which builds no tools — never fetches glslang; the root build asks
+/// first, and configure runs again once they are.
+pub fn fetchToolPackages(b: *std.Build) bool {
+    const shader_compiler = b.lazyDependency("mr_glsl", .{ .target = b.graph.host, .optimize = tool_optimize });
+    const clap = b.lazyDependency("clap", .{ .target = b.graph.host, .optimize = tool_optimize });
+    return shader_compiler != null and clap != null;
+}
+
+/// The engine's modules, and — `is_root`, this repository's own build, its tool packages fetched
+/// (`fetchToolPackages`) — its tools, generator and test and benchmark roots.
 pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, is_root: bool) Modules {
     const math = b.addModule("math", .{
         .root_source_file = b.path("src/math/root.zig"),
@@ -162,22 +178,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .optimize = optimize,
         .imports = &.{ asset_import, utils_import },
     });
-
-    // Host-targeted, not `target`: the tools run *during* the build, so each has to be a binary the
-    // build machine can execute. Building one for the app's target breaks every cross-compile.
-    const host_modules = createToolModules(b, b.graph.host);
-    const registry_tool = createAssetRegistry(b, host_modules);
-    const tools: Tools = .{
-        .shader_compiler = createShaderCompiler(b, b.graph.host),
-        .asset_registry = registry_tool.tool,
-        .asset_baker = createAssetBaker(b, host_modules),
-        .fingerprint = createFingerprint(b, b.graph.host),
-    };
-    // Installed for a project to find: `std.Build.Dependency.artifact` only searches a dependency's
-    // *install* steps, so a tool never installed is invisible to it (`assets.Tools.get`). Not at the
-    // root, whose editor installs its own beside it (`editor/build.zig`).
-    if (!is_root) inline for (@typeInfo(Tools).@"struct".field_names) |name| b.installArtifact(@field(tools, name));
-    const project_init = createProjectInit(b, host_modules);
 
     // `core` needs `asset` only for the handle types on the `Assets` interface.
     const core = b.addModule("core", .{
@@ -291,7 +291,18 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // Imported by name, by the editor (`editor/build.zig`).
     createFileDialog(b, target, optimize);
 
-    const tests: ?TestRoots = if (!is_root) null else tests: {
+    const repository: ?Repository = if (!is_root) null else repository: {
+        // Host-targeted, not `target`: the tools run *during* the build, so each has to be a binary the
+        // build machine can execute. Building one for the app's target breaks every cross-compile.
+        const host_modules = createToolModules(b, b.graph.host);
+        const registry_tool = createAssetRegistry(b, host_modules);
+        const tools: Tools = .{
+            .shader_compiler = createShaderCompiler(b, b.graph.host),
+            .asset_registry = registry_tool.tool,
+            .asset_baker = createAssetBaker(b, host_modules),
+            .fingerprint = createFingerprint(b, b.graph.host),
+        };
+
         const golden_tests = b.createModule(.{
             .root_source_file = b.path("tests/rendering/golden.zig"),
             .target = target,
@@ -408,7 +419,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .optimize = optimize,
             .imports = &.{ engine_import, vulkan_api_import, asset_manager_tests_import, asset_import, .{ .name = "fixtures", .module = fixtures_module } },
         });
-        break :tests .{
+        const tests: TestRoots = .{
             .runtime = runtime_tests,
             .asset_pipeline = asset_pipeline_tests,
             .asset_set = asset_set_tests,
@@ -422,6 +433,12 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
                 .world = world_tests,
             },
         };
+        break :repository .{
+            .tools = tools,
+            .project_init = createProjectInit(b, host_modules),
+            .host_registry_ops = registry_tool.ops,
+            .tests = tests,
+        };
     };
 
     return .{
@@ -431,11 +448,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .asset = assets,
         .utils = utils,
         .core = core,
-        .tools = tools,
-        .project_init = project_init,
-        .host_registry_ops = registry_tool.ops,
         .math = math,
-        .tests = tests,
+        .repository = repository,
     };
 }
 
@@ -505,7 +519,7 @@ fn createToolModules(b: *std.Build, target: std.Build.ResolvedTarget) ToolModule
         }),
         .utils = utils,
         // Argument parsing. A tool dependency only — nothing at runtime uses it.
-        .clap = b.dependency("clap", .{ .target = target, .optimize = tool_optimize }).module("clap"),
+        .clap = (b.lazyDependency("clap", .{ .target = target, .optimize = tool_optimize }) orelse unreachable).module("clap"),
         // The baker writes a font's page as a PNG with the decoder the runtime reads it with.
         .zigimg = b.dependency("zigimg", .{ .target = target, .optimize = tool_optimize }).module("zigimg"),
     };
@@ -513,7 +527,8 @@ fn createToolModules(b: *std.Build, target: std.Build.ResolvedTarget) ToolModule
 
 /// The GLSL compiler, `mr_glsl`, which builds glslang and SPIRV-Tools from source.
 fn createShaderCompiler(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Compile {
-    return b.dependency("mr_glsl", .{ .target = target, .optimize = tool_optimize }).artifact(asset_pipeline.artifact_names.shader_compiler);
+    const dependency = b.lazyDependency("mr_glsl", .{ .target = target, .optimize = tool_optimize }) orelse unreachable;
+    return dependency.artifact(asset_pipeline.artifact_names.shader_compiler);
 }
 
 /// The baker (`src/tools/asset_baker/`): a source into an artifact of another shape — a TrueType

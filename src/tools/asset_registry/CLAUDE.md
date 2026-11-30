@@ -1,14 +1,15 @@
 # src/tools/asset_registry/
 
 The pipeline's build-time executable. Everything that touches `registry.json`, plus the two
-generators that need an asset's uuid. The root `CLAUDE.md` holds the `zig build asset-reg` command
+generators that need an asset's uuid. The root `CLAUDE.md` holds the `asset-reg` command
 and the `mr_glsl` rationale this file cites; `src/assets/CLAUDE.md` holds the formats it reads and
 writes; `build/CLAUDE.md` holds the build steps that run it.
 
 - **Named for the registry**: it edits the registry and generates what is read from it. Turning
   sources into artifacts of another shape is `asset_baker`'s. Its ops module is `registry_ops`; the
-  command is `zig build asset-reg`.
-- `add`, `set`, `remove` and `list` **are** meant to be typed, through `zig build asset-reg -- …`.
+  command is a project's `asset-reg` step.
+- `add`, `set`, `remove` and `list` **are** meant to be typed, through `egg9 build . asset-reg -- …`
+  in a project.
   `manifest` and `names` are not — each is driven by a cached `Run` in `build/assets/assets.zig`.
 - **Files by concern**: `main.zig` parses the command line and dispatches, `args.zig` derives `add`'s
   flags, `command_line.zig` is the command line's failure and its registry lookup, `ops.zig` is the
@@ -147,6 +148,5 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
 - **Its `asset`, `utils` and `clap` are private instances for its own target** (`createToolModules` in
   `build/internal/modules.zig`): handing a tool the app-targeted `asset` miscompiles quietly on a
   cross-compile (`build/CLAUDE.md`, known hazards).
-- Installed, for the same reason `mr_glsl` is: `Dependency.artifact` only searches install steps,
-  so an artifact that is never installed is invisible downstream. That is what makes
-  `assets.Tools.get(dep)` able to hand a consumer its tools.
+- Installed beside the editor, as every build tool is, which passes it to a project's build
+  (`build/CLAUDE.md`).

@@ -6,8 +6,8 @@ own code. The root `CLAUDE.md` holds the build and smoke-test commands; `src/img
 the ImGui integration's rules.
 
 - **One editor for every project.** `zig build editor` at egg-9's root builds it and opens the project
-  named after `--`, else the one opened last; a project has no editor of its own. `zig build install`
-  installs it as `zig-out/bin/Editor`, which takes a project's directory as its argument, with the
+  named after `--`, else the one opened last; a project has no editor of its own, and builds with
+  its tools (below). `zig build install` installs it as `zig-out/bin/Editor`, which takes a project's directory as its argument, with the
   build tools beside it, built for the editor's target (`build/CLAUDE.md`). Smoke-test the installed binary with the same
   interrupt-within-seconds rule as any app.
 - **Its tests are egg-9's** (`editor/src/tests.zig`, run by the root's `zig build test`): every file of
@@ -149,12 +149,19 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   drops what was built from assets — the drawing's map and text quads and map bodies
   (`SceneDrawing.forgetBuilt`), the parsed prefabs (`Prefabs.forgetAll`) — and, if the game plays,
   stops and starts it, since a game builds its quads when it starts.
-- **A project's first build takes about a minute**, most of it the GLSL compiler's C++ (glslang,
-  SPIRV-Tools): each project unpacks its dependencies into its own `zig-pkg/`, and compiled C++ is
-  cached by its source's path, so nothing another project compiled is reused. Later builds take
-  seconds. Not `--system <egg-9>/zig-pkg` with a shared `--cache-dir`, which cuts it to seconds,
-  because `--system` turns fetching off: a project with a dependency of its own would no longer build
-  from the editor.
+- **Every build of a project runs the editor's build tools** (`project/tools.zig`): the four
+  installed beside the editor, found from where its executable is at startup (`Project.findTools`)
+  and passed to each build as `-D<tool>=<path>` after its compile flags — the watcher's, Run's,
+  Export's and opening's alike; New project runs at egg-9's root and needs none. A project's build
+  compiles no tools of its own, so a new project's first build is the game's own compile, seconds. A
+  platform that will not say where the editor is is logged, and each build then refuses for want of
+  the tools.
+- **`egg9`, the editor's command line** (`src/cli.zig`), installed beside it: `egg9 build <project>
+  [zig build arguments…]` runs `zig build` in the project with the same tools, for CI, scripts and a
+  terminal, and exits as the build does. The tools' options go before what it is given, since what
+  follows a `--` is a step's own (`asset-reg -- …`). A program of its own rather than the editor run
+  headless: the runtime opens every canvas an app declares, so a windowless editor would need the app
+  contract to allow none.
 - **One build at a time beside the watcher**: Run, Export, New project and Open project are off while
   one runs, and run beside the watcher, which Zig's cache allows; a running game can always be
   stopped. Closing the editor interrupts all three and waits.

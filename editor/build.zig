@@ -12,7 +12,8 @@ const modules = @import("../build/internal/modules.zig");
 pub const name = "egg-9 Editor";
 
 /// The editor app, built with egg-9's root builder `b`, and its install (`-Deditor-kind` says how),
-/// which carries the build tools beside the editor, built for its target. `host_tools` are the
+/// which carries the build tools beside the editor, built for its target, and `egg9`, its command
+/// line. `host_tools` are the
 /// tools this build runs: for the editor's own assets — its registry, `editor/assets/registry.json`,
 /// is empty, since the editor serves the assets of the project it opens (`Assets.openRoot`) and its
 /// own manifest only has to exist — and the fingerprint it compares a game library's with
@@ -28,6 +29,7 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     editor_options.addOption([:0]const u8, "name", name);
     editor_options.addOption([:0]const u8, "engine_root", b.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "zig_exe", b.allocator.dupeSentinel(u8, b.graph.zig_exe, 0) catch @panic("OOM"));
+    editor_options.addOption([]const []const u8, "tool_names", &tool_options);
 
     const imports = editorImports(b);
     const editor_module = b.createModule(.{
@@ -45,8 +47,20 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = b.path("editor/fonts/Lucide.ttf") });
 
     // The tools it carries run where it does: the host's when it is built for the host, a set of their
-    // own when it is cross-compiled.
+    // own when it is cross-compiled. Beside them, `egg9`, its command line (`src/cli.zig`).
     const carried = if (engine.resolved_target.?.query.isNative()) host_tools else modules.createTools(b, engine.resolved_target.?);
+    const cli = b.addExecutable(.{
+        .name = "egg9",
+        .root_module = b.createModule(.{
+            .root_source_file = b.path("editor/src/cli.zig"),
+            .target = engine.resolved_target.?,
+            .optimize = engine.optimize.?,
+        }),
+    });
+    cli.root_module.addOptions("editor_options", editor_options);
+    const helpers = b.allocator.alloc(*std.Build.Step.Compile, tool_names.len + 1) catch @panic("OOM");
+    helpers[0..tool_names.len].* = toolsArray(carried);
+    helpers[tool_names.len] = cli;
     return App.create(b, .{
         .name = "Editor",
         .engine_builder = b,
@@ -60,7 +74,7 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
             },
             .registry_path = "editor/assets/registry.json",
         },
-        .helpers = b.allocator.dupe(*std.Build.Step.Compile, &toolsArray(carried)) catch @panic("OOM"),
+        .helpers = helpers,
         .gfx_backend = .vulkan,
         .macos_info_plist = .{ .generated = .{ .bundle_identifier = "dev.egg9.editor", .bundle_name = name } },
     });
@@ -74,6 +88,7 @@ pub fn addTests(b: *std.Build) *std.Build.Step {
     const options = b.addOptions();
     options.addOption([:0]const u8, "name", name);
     inline for (.{ "engine_root", "zig_exe" }) |option| options.addOption([:0]const u8, option, "test-" ++ option);
+    options.addOption([]const []const u8, "tool_names", &tool_options);
     const imports = editorImports(b);
     const tests_module = b.createModule(.{
         .root_source_file = b.path("editor/src/tests.zig"),
@@ -112,6 +127,15 @@ fn toolsArray(tools: modules.Tools) [tool_names.len]*std.Build.Step.Compile {
 }
 
 const tool_names = @typeInfo(modules.Tools).@"struct".field_names;
+
+/// The tools by the names the editor passes them under, which a project's build reads them by
+/// (`asset_pipeline.artifact_names`), in the order of `modules.Tools`.
+const tool_options = [_][]const u8{
+    asset_pipeline.artifact_names.shader_compiler,
+    asset_pipeline.artifact_names.asset_registry,
+    asset_pipeline.artifact_names.asset_baker,
+    asset_pipeline.artifact_names.fingerprint,
+};
 
 fn engineModule(engine_builder: *std.Build, module_name: []const u8) *std.Build.Module {
     return engine_builder.modules.get(module_name) orelse std.debug.panic("egg-9 has no module '{s}'", .{module_name});
