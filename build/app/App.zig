@@ -20,6 +20,7 @@ exe: *std.Build.Step.Compile,
 installation_kind: InstallationKind,
 install_step_name: ?[]const u8,
 assets: AssetInfo,
+helpers: []const *std.Build.Step.Compile,
 gfx_backend: ?ConfiguredGpuBackend,
 macos_info_plist: ?MacOSInfoPlist,
 
@@ -37,6 +38,9 @@ pub const Options = struct {
     /// game under the same name.
     install_step_name: ?[]const u8 = null,
     assets: AssetInfo,
+    /// Executables installed beside the app's own, in every kind, for the app to run: the editor's
+    /// build tools. Built for the app's target, since they run where it does.
+    helpers: []const *std.Build.Step.Compile = &.{},
     gfx_backend: ?ConfiguredGpuBackend = null,
     macos_info_plist: ?MacOSInfoPlist = null,
 };
@@ -78,6 +82,7 @@ pub fn create(b: *std.Build, options: Options) App {
         .installation_kind = options.installation_kind,
         .install_step_name = options.install_step_name,
         .assets = options.assets,
+        .helpers = options.helpers,
         .gfx_backend = options.gfx_backend,
         .macos_info_plist = options.macos_info_plist,
     };
@@ -101,6 +106,7 @@ fn installInfo(self: App) installation.InstallInfo {
         .step_name = self.install_step_name,
         .kind = self.installation_kind,
         .assets = self.assets,
+        .helpers = self.helpers,
         .gfx_backend = self.gfx_backend,
         .macos_info_plist = self.macos_info_plist,
     };

@@ -607,11 +607,8 @@ made, and add a line here with it.
 
 - **Shader compilation** — `mr_glsl` (a pinned URL dep) is the one GLSL→SPIR-V compiler, used by
   the asset pipeline, the engine's internal shaders and `imgui_integration`'s. It builds glslang and
-  SPIRV-Tools from source, so `zig build` needs no Vulkan SDK installed. It has no runtime role,
-  but it **is** installed: `std.Build.Dependency.artifact` only searches a dependency's *install*
-  steps, so an artifact that is never installed is invisible downstream. That is what makes
-  `assets.Tools.get(dep)` possible. The cost is a compiler binary in `zig-out/bin/` even for a dist
-  build — outside the `.app` bundle, so it isn't shipped with the app itself.
+  SPIRV-Tools from source, so `zig build` needs no Vulkan SDK installed. It has no runtime role in a
+  game; the editor carries it, with the other build tools, beside itself (`build/CLAUDE.md`).
   - `build/internal/shaders.zig:compileShader` is the **single** place shader flags are decided
     (`--target Vulkan-1.3`, SPIR-V 1.6), and every caller goes through it — the engine's shaders, the
     assets' and ImGui's — so no shader silently gets a compiler's Vulkan 1.0 default.

@@ -55,6 +55,8 @@ pub const InstallInfo = struct {
     step_name: ?[]const u8 = null,
     kind: InstallationKind,
     assets: AssetInfo,
+    /// Executables installed beside `exe` (`App.Options.helpers`).
+    helpers: []const *std.Build.Step.Compile = &.{},
     gfx_backend: ?ConfiguredGpuBackend = null,
     macos_info_plist: ?MacOSInfoPlist,
 };
@@ -126,6 +128,7 @@ fn installDefaultApp(step: *std.Build.Step, info: InstallInfo) void {
 
     const install_exe = b.addInstallArtifact(info.exe, .{});
     step.dependOn(&install_exe.step);
+    installHelpers(step, info, .default, null);
 
     // Manifest only: the artifacts stay in the build cache and the manifest names them absolutely,
     // so `zig-out` holds the executable and that one file. Under a step of its own as well,
@@ -165,6 +168,7 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, macos_info_pl
         .dest_sub_path = b.pathJoin(&.{ paths.mac_os, info.exe.out_filename }),
     });
     step.dependOn(&install_exe.step);
+    installHelpers(step, info, .{ .override = install_root }, paths.mac_os);
 
     const artifacts = createAssetArtifacts(info);
     installAssetManifest(step, b, install_root, paths.assets, info.assets, null);
@@ -218,10 +222,23 @@ fn installPortableAppWindowsLinux(step: *std.Build.Step, info: InstallInfo) void
         .dest_dir = .{ .override = install_root },
     });
     step.dependOn(&install_exe.step);
+    installHelpers(step, info, .{ .override = install_root }, null);
 
     const artifacts = createAssetArtifacts(info);
     installAssetManifest(step, b, install_root, paths.assets, info.assets, null);
     installAssetTree(step, b, install_root, artifacts);
+}
+
+/// Installs each of the app's helpers where its executable is: `dest_dir`, under `sub_dir` when the
+/// executable is (a bundle's `MacOS/`, where Apple puts helper tools beside the main executable).
+fn installHelpers(step: *std.Build.Step, info: InstallInfo, dest_dir: std.Build.Step.InstallArtifact.Options.Dir, sub_dir: ?[]const u8) void {
+    for (info.helpers) |helper| {
+        const install_helper = info.b.addInstallArtifact(helper, .{
+            .dest_dir = dest_dir,
+            .dest_sub_path = if (sub_dir) |dir| info.b.pathJoin(&.{ dir, helper.out_filename }) else null,
+        });
+        step.dependOn(&install_helper.step);
+    }
 }
 
 fn installMoltenVkMacOS(step: *std.Build.Step, b: *std.Build, engine_builder: *std.Build, install_root: std.Build.InstallDir) void {

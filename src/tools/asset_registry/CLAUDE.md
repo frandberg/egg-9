@@ -144,8 +144,8 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
 - **The registry is a file edited through this tool, not assets declared in Zig in a `build.zig`**:
   the editor registers what it makes, which needs data both it and the command line write through
   one path.
-- **Its `asset`, `utils` and `clap` are private host-targeted instances** (`createHostModules` in
-  `build/internal/modules.zig`): handing a host tool the app-targeted `asset` miscompiles quietly on a
+- **Its `asset`, `utils` and `clap` are private instances for its own target** (`createToolModules` in
+  `build/internal/modules.zig`): handing a tool the app-targeted `asset` miscompiles quietly on a
   cross-compile (`build/CLAUDE.md`, known hazards).
 - Installed, for the same reason `mr_glsl` is: `Dependency.artifact` only searches install steps,
   so an artifact that is never installed is invisible downstream. That is what makes

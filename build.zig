@@ -46,11 +46,7 @@ pub fn build(b: *std.Build) void {
 
     // The editor, for no project: it opens the one named on its command line, else the one opened
     // last, else its welcome.
-    const editor = editor_build.add(b, .{
-        .shader_compiler = engine_modules.shader_compiler.getEmittedBin(),
-        .asset_registry = engine_modules.asset_registry.getEmittedBin(),
-        .asset_baker = engine_modules.asset_baker.getEmittedBin(),
-    }, engine_modules.fingerprint.getEmittedBin());
+    const editor = editor_build.add(b, engine_modules.tools);
     const editor_install = editor.install();
     b.getInstallStep().dependOn(editor_install);
     const run_editor = b.addRunArtifact(editor.exe);
@@ -63,7 +59,7 @@ pub fn build(b: *std.Build) void {
     // Root-only and opt-in: it writes committed sources (`build/internal/imgui.zig`).
     // Root-only and opt-in, as `imgui-bindings` below: it writes the engine's committed shaders
     // (`build/internal/shaders.zig`).
-    b.step("engine-shaders", "Recompile the engine's own shaders into their committed SPIR-V, each mode's variant").dependOn(shaders.addInternalUpdate(b, engine_modules.shader_compiler.getEmittedBin()));
+    b.step("engine-shaders", "Recompile the engine's own shaders into their committed SPIR-V, each mode's variant").dependOn(shaders.addInternalUpdate(b, engine_modules.tools.shader_compiler.getEmittedBin()));
     const imgui_bindings = b.step("imgui-bindings", "Regenerate Dear ImGui's C wrapper and its description from the pinned ImGui (needs python3 with ply 3.11)");
     if (imgui_build.addBindingsUpdate(b)) |update| imgui_bindings.dependOn(update);
 }
@@ -161,14 +157,14 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.engine })).step);
     // `asset_registry` for its logic: the `add` flags generated from `MetaData`'s own fields, and the
     // generated asset names. Its root module is already host-targeted, which is what `addTest` needs.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_registry.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.tools.asset_registry.root_module })).step);
     // `registry_ops` separately: a module's tests are not collected by a root that imports it, so
     // `asset_registry`'s step above does not reach the shared registry operations.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.host_registry_ops })).step);
     // `asset_baker` for its packer and its GPOS kerning reader. Host-targeted like the registry tool,
     // and linking the C shim it bakes through; the bake itself is checked end to end by the pipeline's
     // fixture font below.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset_baker.root_module })).step);
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.tools.asset_baker.root_module })).step);
     // The project generator: names, the fingerprint, substitution, and a new project's files parsed.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.project_init.root_module })).step);
     // `math` for `Vector`/`Matrix`/`Transform`. Its own root, since `engine` merely imports it (the

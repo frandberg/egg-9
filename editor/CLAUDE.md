@@ -7,8 +7,8 @@ the ImGui integration's rules.
 
 - **One editor for every project.** `zig build editor` at egg-9's root builds it and opens the project
   named after `--`, else the one opened last; a project has no editor of its own. `zig build install`
-  installs it as `zig-out/bin/Editor`, which takes a
-  project's directory as its argument. Smoke-test the installed binary with the same
+  installs it as `zig-out/bin/Editor`, which takes a project's directory as its argument, with the
+  build tools beside it, built for the editor's target (`build/CLAUDE.md`). Smoke-test the installed binary with the same
   interrupt-within-seconds rule as any app.
 - **Its tests are egg-9's** (`editor/src/tests.zig`, run by the root's `zig build test`): every file of
   the editor, through a root of its own, since `root.zig` is a whole app, which a test binary cannot

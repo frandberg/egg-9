@@ -71,8 +71,8 @@ by relative path.
   consumer would, and so is the published `registry_ops` (the registry's operations for the app's
   target, which the editor writes through), which `editor/build.zig` resolves by name the same way.
   Besides the modules an app links (`engine`, `application`, `asset`, `utils`, `core`, `imgui`), it
-  holds the `shader_compiler`, `asset_registry` and `asset_baker` the asset pipeline drives, the
-  `project_init` generator, the host instance of the registry's operations and `math`, each only for
+  holds the build tools (`Tools`: `shader_compiler`, `asset_registry`, `asset_baker`, `fingerprint`)
+  built for the host, the `project_init` generator, the host instance of the registry's operations and `math`, each only for
   a test step of its own, and `tests` — `TestRoots`, every test and benchmark root, which need
   `createModules`' private imports: `runtime`, `asset_pipeline`, `asset_set`, `windows_debug_info`,
   `committed_shaders`, `bench_physics` and `gpu` (`vulkan`, `golden`, `imgui_golden`). **Roots are built here;
@@ -355,12 +355,16 @@ compile error: each is an invariant a copied line silently violates.
   bundle wrapped around a Linux executable. Read through the exe, `install.zig`'s configure-time
   platform check and `vulkan/device/Loader.zig`'s compile-time `builtin.os.tag` are the same value by
   construction.
-- **Build tools must be host-targeted.** `mr_glsl`, `asset_registry`, `asset_baker`, `project_init`,
+- **Build tools a build runs must be host-targeted.** `mr_glsl`, `asset_registry`, `asset_baker`, `project_init`,
   `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg` and stb_truetype) and vulkan-zig's
   generator are built with `b.graph.host`, not the app's `target`. They *run* during the build, so
   targeting the app's platform makes every cross-compile fail with "unable to execute binaries from
   the target" before any of your own code is compiled. This is easy to reintroduce by copying the
   surrounding `.target = target` lines.
+  - **The tools the editor carries are built for the editor's target** (`modules.createTools`, the
+    editor's `App.Options.helpers`), installed beside its executable — `bin/`, or a bundle's `MacOS/` —
+    since they run where it does. Built for the host they are the build's own (`Modules.tools`), not
+    a second set; cross-compiled, a set of their own for that target.
   - **They are built in one mode, `tool_optimize` (`internal/modules.zig`): `ReleaseSafe`, whatever
     the app's.** Not the app's `optimize`, which every line around them passes: a debug baker slows
     every font baked, a debug fingerprint every build, and each tool would be built again for each mode
@@ -369,8 +373,8 @@ compile error: each is an invariant a copied line silently violates.
     them, and their safety checks are what turn a bad font or registry into an error instead of a wrong
     artifact. Their own tests run in that mode too, being their modules' — with every safety check and
     the testing allocator's leak check, but no allocation traces.
-  - **Their modules are private host instances too** (`createHostModules`: `asset`, `utils`, `clap`,
-    `zigimg`), made with `b.createModule` — never a second `b.addModule("asset", …)`, which would
+  - **Their modules are private instances too, one set per tool target** (`createToolModules`: `asset`,
+    `utils`, `clap`, `zigimg`), made with `b.createModule` — never a second `b.addModule("asset", …)`, which would
     overwrite the public entry a consumer resolves. A `Module` carries its own `resolved_target` and
     emits a per-module `-target`, and **nothing checks that an imported module's target matches the
     compilation's root**: handing a host tool the app-targeted `asset` does not fail, it miscompiles

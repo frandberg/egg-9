@@ -6,15 +6,18 @@ const std = @import("std");
 const App = @import("../build/app/App.zig");
 const asset_pipeline = @import("../build/assets/assets.zig");
 const fingerprint = @import("../build/internal/fingerprint.zig");
+const modules = @import("../build/internal/modules.zig");
 
 /// The editor's name: its window, its settings directory, its bundle.
 pub const name = "egg-9 Editor";
 
-/// The editor app, built with egg-9's root builder `b`, and its install (`-Deditor-kind` says how). Its own registry,
-/// `editor/assets/registry.json`, is empty: the editor serves the assets of the project it opens
-/// (`Assets.openRoot`), and its own manifest only has to exist. `fingerprint_tool` makes the
-/// fingerprint it compares a game library's with (`build/internal/fingerprint.zig`).
-pub fn add(b: *std.Build, tools: asset_pipeline.Tools, fingerprint_tool: std.Build.LazyPath) App {
+/// The editor app, built with egg-9's root builder `b`, and its install (`-Deditor-kind` says how),
+/// which carries the build tools beside the editor, built for its target. `host_tools` are the
+/// tools this build runs: for the editor's own assets — its registry, `editor/assets/registry.json`,
+/// is empty, since the editor serves the assets of the project it opens (`Assets.openRoot`) and its
+/// own manifest only has to exist — and the fingerprint it compares a game library's with
+/// (`build/internal/fingerprint.zig`).
+pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
     const engine = engineModule(b, "egg-9");
 
@@ -34,19 +37,30 @@ pub fn add(b: *std.Build, tools: asset_pipeline.Tools, fingerprint_tool: std.Bui
         .imports = &imports,
     });
     editor_module.addOptions("editor_options", editor_options);
-    editor_module.addAnonymousImport("fingerprint", .{ .root_source_file = fingerprint.makeFingerprint(b, fingerprint_tool, b, engine.resolved_target.?, engine.optimize.?) });
+    editor_module.addAnonymousImport("fingerprint", .{ .root_source_file = fingerprint.makeFingerprint(b, host_tools.fingerprint.getEmittedBin(), b, engine.resolved_target.?, engine.optimize.?) });
     // The UI font and the icons merged into it (`ui/icons.zig`), embedded. Anonymous imports because
     // `@embedFile` cannot reach outside a module's own directory, and each font sits beside its licence
     // in `editor/fonts/`, not among the sources.
     editor_module.addAnonymousImport("inter_ttf", .{ .root_source_file = b.path("editor/fonts/Inter-Regular.ttf") });
     editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = b.path("editor/fonts/Lucide.ttf") });
 
+    // The tools it carries run where it does: the host's when it is built for the host, a set of their
+    // own when it is cross-compiled.
+    const carried = if (engine.resolved_target.?.query.isNative()) host_tools else modules.createTools(b, engine.resolved_target.?);
     return App.create(b, .{
         .name = "Editor",
         .engine_builder = b,
         .installation_kind = installation_kind,
         .app_module = editor_module,
-        .assets = .{ .tools = tools, .registry_path = "editor/assets/registry.json" },
+        .assets = .{
+            .tools = .{
+                .shader_compiler = host_tools.shader_compiler.getEmittedBin(),
+                .asset_registry = host_tools.asset_registry.getEmittedBin(),
+                .asset_baker = host_tools.asset_baker.getEmittedBin(),
+            },
+            .registry_path = "editor/assets/registry.json",
+        },
+        .helpers = b.allocator.dupe(*std.Build.Step.Compile, &toolsArray(carried)) catch @panic("OOM"),
         .gfx_backend = .vulkan,
         .macos_info_plist = .{ .generated = .{ .bundle_identifier = "dev.egg9.editor", .bundle_name = name } },
     });
@@ -89,6 +103,15 @@ fn editorImports(engine_builder: *std.Build) [7]std.Build.Module.Import {
         .{ .name = "file_dialog", .module = engineModule(engine_builder, "file_dialog") },
     };
 }
+
+/// The tools as the executables `App` installs beside the editor.
+fn toolsArray(tools: modules.Tools) [tool_names.len]*std.Build.Step.Compile {
+    var array: [tool_names.len]*std.Build.Step.Compile = undefined;
+    inline for (tool_names, 0..) |tool, index| array[index] = @field(tools, tool);
+    return array;
+}
+
+const tool_names = @typeInfo(modules.Tools).@"struct".field_names;
 
 fn engineModule(engine_builder: *std.Build, module_name: []const u8) *std.Build.Module {
     return engine_builder.modules.get(module_name) orelse std.debug.panic("egg-9 has no module '{s}'", .{module_name});

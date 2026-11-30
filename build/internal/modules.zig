@@ -25,12 +25,8 @@ pub const Modules = struct {
     asset: *std.Build.Module,
     utils: *std.Build.Module,
     core: *std.Build.Module,
-    shader_compiler: *std.Build.Step.Compile,
-    asset_registry: *std.Build.Step.Compile,
-    /// The baker: a source into an artifact of another shape, run per entry (`build/assets/assets.zig`).
-    asset_baker: *std.Build.Step.Compile,
-    /// The fingerprint tool, which hashes what builds a binary (`fingerprint.zig`).
-    fingerprint: *std.Build.Step.Compile,
+    /// The build tools, built for the host: what this build runs.
+    tools: Tools,
     /// The project generator (`src/tools/project_init/`): a new project's directory, run by
     /// `zig build new-project` and the editor's New project. Not installed: nothing downstream finds it
     /// by name.
@@ -89,8 +85,34 @@ pub const TestRoots = struct {
     },
 };
 
-/// The engine's modules and tools, and — `with_tests` — this repository's test and benchmark roots.
-pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, with_tests: bool) Modules {
+/// The build tools a build runs and the editor carries, each built for one target in `tool_optimize`.
+pub const Tools = struct {
+    /// The one GLSL compiler, `mr_glsl`: registry shaders, and the engine's own where they are committed
+    /// and checked (`shaders.Internal`).
+    shader_compiler: *std.Build.Step.Compile,
+    /// Everything that touches `registry.json`, plus the two generators that need an asset's uuid.
+    asset_registry: *std.Build.Step.Compile,
+    /// The baker: a source into an artifact of another shape, run per entry (`build/assets/assets.zig`).
+    asset_baker: *std.Build.Step.Compile,
+    /// The fingerprint tool, which hashes what builds a binary (`fingerprint.zig`).
+    fingerprint: *std.Build.Step.Compile,
+};
+
+/// The build tools built for `target`: what the editor carries when it is built for a target other
+/// than the host, whose tools `createModules` already makes. `b` is egg-9's own builder.
+pub fn createTools(b: *std.Build, target: std.Build.ResolvedTarget) Tools {
+    const tool_modules = createToolModules(b, target);
+    return .{
+        .shader_compiler = createShaderCompiler(b, target),
+        .asset_registry = createAssetRegistry(b, tool_modules).tool,
+        .asset_baker = createAssetBaker(b, tool_modules),
+        .fingerprint = createFingerprint(b, target),
+    };
+}
+
+/// The engine's modules and tools, and — `is_root`, this repository's own build — its test and
+/// benchmark roots.
+pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, is_root: bool) Modules {
     const math = b.addModule("math", .{
         .root_source_file = b.path("src/math/root.zig"),
         .target = target,
@@ -133,7 +155,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // The registry operations for the app's target, on the public `asset`, for an app that registers
     // what it makes — the editor, which resolves it by name through the engine's builder as it reaches
     // the rest. The host instance in `createAssetRegistry` is the tool's: handing a compilation a module
-    // of another target miscompiles quietly (`HostModules`).
+    // of another target miscompiles quietly (`ToolModules`).
     _ = b.addModule("registry_ops", .{
         .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
         .target = target,
@@ -141,17 +163,21 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ asset_import, utils_import },
     });
 
-    const host_modules = createHostModules(b);
+    // Host-targeted, not `target`: the tools run *during* the build, so each has to be a binary the
+    // build machine can execute. Building one for the app's target breaks every cross-compile.
+    const host_modules = createToolModules(b, b.graph.host);
     const registry_tool = createAssetRegistry(b, host_modules);
-    b.installArtifact(registry_tool.tool);
-    const asset_baker = createAssetBaker(b, host_modules);
-    // Installed for the reason the shader compiler is (below): `Tools.get` finds it only installed.
-    b.installArtifact(asset_baker);
+    const tools: Tools = .{
+        .shader_compiler = createShaderCompiler(b, b.graph.host),
+        .asset_registry = registry_tool.tool,
+        .asset_baker = createAssetBaker(b, host_modules),
+        .fingerprint = createFingerprint(b, b.graph.host),
+    };
+    // Installed for a project to find: `std.Build.Dependency.artifact` only searches a dependency's
+    // *install* steps, so a tool never installed is invisible to it (`assets.Tools.get`). Not at the
+    // root, whose editor installs its own beside it (`editor/build.zig`).
+    if (!is_root) inline for (@typeInfo(Tools).@"struct".field_names) |name| b.installArtifact(@field(tools, name));
     const project_init = createProjectInit(b, host_modules);
-    // What a game library and the editor loading it each carry (`fingerprint.zig`). Installed for the
-    // reason the shader compiler is (below): `Tools.get` finds it only installed.
-    const fingerprint = createFingerprint(b);
-    b.installArtifact(fingerprint);
 
     // `core` needs `asset` only for the handle types on the `Assets` interface.
     const core = b.addModule("core", .{
@@ -171,19 +197,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ core_import, config_import, asset_import },
     });
     const application_import = std.Build.Module.Import{ .name = "application", .module = application };
-
-    // The one GLSL compiler: an app's registry assets via `Modules.shader_compiler`, and the engine's
-    // own shaders where they are committed and checked (`shaders.Internal`).
-    // Host-targeted, not `target`: this runs *during* the build, so it has to be a binary the
-    // build machine can execute. Building it for the app's target breaks every cross-compile.
-    const shader_compiler = b.dependency("mr_glsl", .{
-        .target = b.graph.host,
-        .optimize = tool_optimize,
-    }).artifact(asset_pipeline.artifact_names.shader_compiler);
-    // Installed so downstream consumers can reach it: `std.Build.Dependency.artifact` only searches
-    // a dependency's *install* steps, so an artifact that is never installed is invisible to them.
-    // That is what lets `assets.Tools.get(dep)` work. It has no runtime role otherwise.
-    b.installArtifact(shader_compiler);
 
     const engine = b.addModule("egg-9", .{
         .root_source_file = b.path("src/engine/root.zig"),
@@ -278,7 +291,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // Imported by name, by the editor (`editor/build.zig`).
     createFileDialog(b, target, optimize);
 
-    const tests: ?TestRoots = if (!with_tests) null else tests: {
+    const tests: ?TestRoots = if (!is_root) null else tests: {
         const golden_tests = b.createModule(.{
             .root_source_file = b.path("tests/rendering/golden.zig"),
             .target = target,
@@ -316,13 +329,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         // The pipeline's fixtures, built by the real pipeline — what an app's install does — and
         // handed to the test as paths.
         const fixture_registry = "tests/assets/registry.json";
-        const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler.getEmittedBin(), asset_baker.getEmittedBin(), fixture_registry, optimize);
+        const fixture_artifacts = asset_pipeline.createArtifacts(b, tools.shader_compiler.getEmittedBin(), tools.asset_baker.getEmittedBin(), fixture_registry, optimize);
         const fixture_options = b.addOptions();
         fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
         // Where the fixtures' sources are, relative to the build root the test runs in: what a copied
         // artifact is compared with.
         fixture_options.addOption([]const u8, "source_root", std.fs.path.dirname(fixture_registry).?);
-        fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool.getEmittedBin(), fixture_registry, fixture_artifacts));
+        fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, tools.asset_registry.getEmittedBin(), fixture_registry, fixture_artifacts));
         // The golden test draws text in the fixtures' baked font, read from their artifacts as the
         // pipeline test reads them.
         const fixtures_module = fixture_options.createModule();
@@ -366,7 +379,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
                 const index = committed_paths.items.len;
                 const path = shader.committedPath(b, variant);
                 committed_paths.append(b.allocator, path) catch @panic("OOM");
-                committed_shaders_tests.addAnonymousImport(b.fmt("compiled_{d}", .{index}), .{ .root_source_file = shader.compile(b, shader_compiler.getEmittedBin(), variant) });
+                committed_shaders_tests.addAnonymousImport(b.fmt("compiled_{d}", .{index}), .{ .root_source_file = shader.compile(b, tools.shader_compiler.getEmittedBin(), variant) });
                 committed_shaders_tests.addAnonymousImport(b.fmt("committed_{d}", .{index}), .{ .root_source_file = b.path(path) });
             }
         }
@@ -418,10 +431,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .asset = assets,
         .utils = utils,
         .core = core,
-        .shader_compiler = shader_compiler,
-        .asset_registry = registry_tool.tool,
-        .asset_baker = asset_baker,
-        .fingerprint = fingerprint,
+        .tools = tools,
         .project_init = project_init,
         .host_registry_ops = registry_tool.ops,
         .math = math,
@@ -430,26 +440,23 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 }
 
 /// The registry tool (`src/tools/asset_registry/`): everything that touches `registry.json`, plus the
-/// two generators that need an asset's uuid. Run as `zig build asset-reg -- …`, and installed, so it
-/// can be run directly and `Tools.get` finds it.
+/// two generators that need an asset's uuid. Run as `zig build asset-reg -- …`.
 ///
 /// `ops` is a module of its own (`src/tools/asset_registry/CLAUDE.md`), so it needs its own test
 /// step: a module's tests are not collected by a root that merely imports it.
 ///
-/// Host-targeted, as the shader compiler is: it runs *during* the build, so building it for the app's
-/// target breaks every cross-compile. Its `asset` and `clap` are the host instances every build tool
-/// shares (`createHostModules`).
-fn createAssetRegistry(b: *std.Build, host: HostModules) struct {
+/// Built for `tools.target`, on the instances of `asset` and `clap` every tool for it shares.
+fn createAssetRegistry(b: *std.Build, tools: ToolModules) struct {
     tool: *std.Build.Step.Compile,
     ops: *std.Build.Module,
 } {
-    const asset_import = std.Build.Module.Import{ .name = "asset", .module = host.asset };
+    const asset_import = std.Build.Module.Import{ .name = "asset", .module = tools.asset };
 
     const ops = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_registry/ops.zig"),
-        .target = b.graph.host,
+        .target = tools.target,
         .optimize = tool_optimize,
-        .imports = &.{ asset_import, .{ .name = "utils", .module = host.utils } },
+        .imports = &.{ asset_import, .{ .name = "utils", .module = tools.utils } },
     });
 
     return .{
@@ -458,73 +465,80 @@ fn createAssetRegistry(b: *std.Build, host: HostModules) struct {
             .name = asset_pipeline.artifact_names.asset_registry,
             .root_module = b.createModule(.{
                 .root_source_file = b.path("src/tools/asset_registry/main.zig"),
-                .target = b.graph.host,
+                .target = tools.target,
                 .optimize = tool_optimize,
                 .imports = &.{
                     asset_import,
                     .{ .name = "registry_ops", .module = ops },
-                    .{ .name = "clap", .module = host.clap },
+                    .{ .name = "clap", .module = tools.clap },
                 },
             }),
         }),
     };
 }
 
-/// What the build tools import, built for the host: private instances of `asset`, `utils`, `clap`
-/// and `zigimg`, made with `b.createModule` — never a second `b.addModule("asset", …)`, which would
-/// overwrite the public entry a consumer resolves. Handing a host tool an app-targeted module
-/// miscompiles quietly on a cross-compile (`build/CLAUDE.md`, known hazards).
-const HostModules = struct {
+/// What the build tools import, built for one target (`target`): private instances of `asset`,
+/// `utils`, `clap` and `zigimg`, made with `b.createModule` — never a second `b.addModule("asset", …)`,
+/// which would overwrite the public entry a consumer resolves. Handing a tool a module of another
+/// target miscompiles quietly on a cross-compile (`build/CLAUDE.md`, known hazards).
+const ToolModules = struct {
+    target: std.Build.ResolvedTarget,
     asset: *std.Build.Module,
     utils: *std.Build.Module,
     clap: *std.Build.Module,
     zigimg: *std.Build.Module,
 };
 
-fn createHostModules(b: *std.Build) HostModules {
+fn createToolModules(b: *std.Build, target: std.Build.ResolvedTarget) ToolModules {
     const utils = b.createModule(.{
         .root_source_file = b.path("src/utils/root.zig"),
-        .target = b.graph.host,
+        .target = target,
         .optimize = tool_optimize,
     });
     return .{
+        .target = target,
         .asset = b.createModule(.{
             .root_source_file = b.path("src/assets/root.zig"),
-            .target = b.graph.host,
+            .target = target,
             .optimize = tool_optimize,
             .imports = &.{.{ .name = "utils", .module = utils }},
         }),
         .utils = utils,
-        // Argument parsing. A host-tool dependency only — nothing at runtime uses it.
-        .clap = b.dependency("clap", .{ .target = b.graph.host, .optimize = tool_optimize }).module("clap"),
+        // Argument parsing. A tool dependency only — nothing at runtime uses it.
+        .clap = b.dependency("clap", .{ .target = target, .optimize = tool_optimize }).module("clap"),
         // The baker writes a font's page as a PNG with the decoder the runtime reads it with.
-        .zigimg = b.dependency("zigimg", .{ .target = b.graph.host, .optimize = tool_optimize }).module("zigimg"),
+        .zigimg = b.dependency("zigimg", .{ .target = target, .optimize = tool_optimize }).module("zigimg"),
     };
 }
 
+/// The GLSL compiler, `mr_glsl`, which builds glslang and SPIRV-Tools from source.
+fn createShaderCompiler(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Compile {
+    return b.dependency("mr_glsl", .{ .target = target, .optimize = tool_optimize }).artifact(asset_pipeline.artifact_names.shader_compiler);
+}
+
 /// The baker (`src/tools/asset_baker/`): a source into an artifact of another shape — a TrueType
-/// face into a distance-field page and its layout. Host-targeted and installed, as the registry tool
-/// is, and apart from it because it links C: stb_truetype, a plain source package pinned by commit
+/// face into a distance-field page and its layout. Built for `tools.target` as the registry tool is,
+/// and apart from it because it links C: stb_truetype, a plain source package pinned by commit
 /// (public domain), compiled with the shim `font/truetype_shim.c` the Zig side declares by hand.
-fn createAssetBaker(b: *std.Build, host: HostModules) *std.Build.Step.Compile {
+fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     const stb = b.dependency("stb", .{});
     // A library of its own, as ImGuizmo is: C compiled into the tested module fails `--fuzz`'s link
     // (`build/CLAUDE.md`, hazards).
     const truetype = b.addLibrary(.{
         .name = "truetype",
-        .root_module = b.createModule(.{ .target = b.graph.host, .optimize = tool_optimize, .link_libc = true }),
+        .root_module = b.createModule(.{ .target = tools.target, .optimize = tool_optimize, .link_libc = true }),
     });
     truetype.root_module.addIncludePath(stb.path(""));
     truetype.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/font/truetype_shim.c") });
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_baker/main.zig"),
-        .target = b.graph.host,
+        .target = tools.target,
         .optimize = tool_optimize,
         .link_libc = true,
         .imports = &.{
-            .{ .name = "asset", .module = host.asset },
-            .{ .name = "clap", .module = host.clap },
-            .{ .name = "zigimg", .module = host.zigimg },
+            .{ .name = "asset", .module = tools.asset },
+            .{ .name = "clap", .module = tools.clap },
+            .{ .name = "zigimg", .module = tools.zigimg },
         },
     });
     root_module.linkLibrary(truetype);
@@ -535,12 +549,12 @@ fn createAssetBaker(b: *std.Build, host: HostModules) *std.Build.Step.Compile {
 }
 
 /// The fingerprint tool (`src/tools/fingerprint/`), which `fingerprint.zig`'s `makeFingerprint` runs.
-fn createFingerprint(b: *std.Build) *std.Build.Step.Compile {
+fn createFingerprint(b: *std.Build, target: std.Build.ResolvedTarget) *std.Build.Step.Compile {
     return b.addExecutable(.{
         .name = asset_pipeline.artifact_names.fingerprint,
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/tools/fingerprint/main.zig"),
-            .target = b.graph.host,
+            .target = target,
             .optimize = tool_optimize,
         }),
     });
@@ -549,7 +563,7 @@ fn createFingerprint(b: *std.Build) *std.Build.Step.Compile {
 /// The project generator (`src/tools/project_init/`): writes a new project's files and runs nothing
 /// else, so it is host-targeted — it runs where the build does — and needs only the registry's format,
 /// which writes the project's `registry.json`, and `clap`.
-fn createProjectInit(b: *std.Build, host: HostModules) *std.Build.Step.Compile {
+fn createProjectInit(b: *std.Build, host: ToolModules) *std.Build.Step.Compile {
     return b.addExecutable(.{
         .name = "project_init",
         .root_module = b.createModule(.{
