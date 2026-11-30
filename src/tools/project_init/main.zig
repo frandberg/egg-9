@@ -1,5 +1,5 @@
 //! The project generator: a new project's directory — a build on egg-9 by path, a game with empty
-//! callbacks, a registry and a first scene — ready for `zig build run` and `zig build editor`.
+//! callbacks, a registry and a first scene — ready for `zig build run`, and for the editor to open.
 //!
 //! Typed, through `zig build new-project -- <dir> --name=<Name>` in egg-9, which passes `--engine`
 //! (its own root); the editor's New project runs the same command. What the files are is
@@ -76,11 +76,10 @@ pub fn main(init: std.process.Init) !void {
     var stdout = std.Io.File.stdout().writerStreaming(io, &buffer);
     try stdout.interface.print(
         \\Made {s} in {s}, on egg-9 at {s}.
-        \\  cd {s}
-        \\  zig build run      the game
-        \\  zig build editor   its editor
+        \\  zig build editor -- {s}   in egg-9: the editor, on it
+        \\  zig build run                 in {s}: the game
         \\
-    , .{ names.name, root, engine_path, root });
+    , .{ names.name, root, engine_path, root, root });
     try stdout.interface.flush();
 }
 

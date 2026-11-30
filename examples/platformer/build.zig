@@ -1,6 +1,6 @@
 //! The platformer's build: one call to `egg9.project.add`, which makes every step from `project.zon` —
-//! `zig build run`, `zig build editor`, `zig build export --prefix <dir>`, `zig build asset-reg -- …`
-//! and `zig build game-library`.
+//! `zig build run`, `zig build export --prefix <dir>`, `zig build asset-reg -- …` and
+//! `zig build game-library`.
 
 const std = @import("std");
 const egg9 = @import("egg_9");

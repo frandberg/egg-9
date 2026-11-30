@@ -1,6 +1,6 @@
 # src/tools/project_init/
 
-The project generator: a new project's directory, ready for `zig build run` and `zig build editor`.
+The project generator: a new project's directory, ready for `zig build run` and for the editor to open.
 The root `CLAUDE.md` holds the commands (`new-project`, `test-project`); `build/CLAUDE.md` holds
 `egg9.project.add`, which every generated `build.zig` calls, and the steps that run this.
 

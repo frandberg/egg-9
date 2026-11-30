@@ -1,11 +1,5 @@
-//! The scene editor's build: the editor app, built once for no project — it opens one at run time
-//! (`editor/CLAUDE.md`) — and its unit tests, which egg-9's own build runs (`addTests`). egg-9's root
-//! builds it for `zig build editor` there; `egg9.project.add` builds it in a project, run on that
-//! project.
-//!
-//! **Through the engine's builder.** The editor's sources, its fonts and the engine's modules are
-//! reached through `engine_builder` — the builder that ran egg-9's `build()` — never through the
-//! caller's `b`, whose paths are a project's. So the same call builds the editor anywhere.
+//! The scene editor's build: the editor app, built once at egg-9's root for no project — it opens one
+//! at run time (`editor/CLAUDE.md`) — and its unit tests, which egg-9's own build runs (`addTests`).
 
 const std = @import("std");
 
@@ -16,43 +10,43 @@ const fingerprint = @import("../build/internal/fingerprint.zig");
 /// The editor's name: its window, its settings directory, its bundle.
 pub const name = "egg-9 Editor";
 
-/// The editor app, built with `b`, and its install (`-Deditor-kind` says how). Its own registry,
+/// The editor app, built with egg-9's root builder `b`, and its install (`-Deditor-kind` says how). Its own registry,
 /// `editor/assets/registry.json`, is empty: the editor serves the assets of the project it opens
 /// (`Assets.openRoot`), and its own manifest only has to exist. `fingerprint_tool` makes the
 /// fingerprint it compares a game library's with (`build/internal/fingerprint.zig`).
-pub fn add(b: *std.Build, engine_builder: *std.Build, tools: asset_pipeline.Tools, fingerprint_tool: std.Build.LazyPath) App {
+pub fn add(b: *std.Build, tools: asset_pipeline.Tools, fingerprint_tool: std.Build.LazyPath) App {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
-    const engine = engineModule(engine_builder, "egg-9");
+    const engine = engineModule(b, "egg-9");
 
     // Its name, and what it runs builds with — egg-9's root, for New project, and the `zig` that built
     // it, so a project's game library is built by the compiler its fingerprint names — the editor's
     // own, whatever it opens.
     const editor_options = b.addOptions();
     editor_options.addOption([:0]const u8, "name", name);
-    editor_options.addOption([:0]const u8, "engine_root", engine_builder.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "engine_root", b.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "zig_exe", b.allocator.dupeSentinel(u8, b.graph.zig_exe, 0) catch @panic("OOM"));
 
-    const imports = editorImports(engine_builder);
-    const editor_module = engine_builder.createModule(.{
-        .root_source_file = engine_builder.path("editor/src/root.zig"),
+    const imports = editorImports(b);
+    const editor_module = b.createModule(.{
+        .root_source_file = b.path("editor/src/root.zig"),
         .target = engine.resolved_target.?,
         .optimize = engine.optimize.?,
         .imports = &imports,
     });
     editor_module.addOptions("editor_options", editor_options);
-    editor_module.addAnonymousImport("fingerprint", .{ .root_source_file = fingerprint.makeFingerprint(b, fingerprint_tool, engine_builder, engine.resolved_target.?, engine.optimize.?) });
+    editor_module.addAnonymousImport("fingerprint", .{ .root_source_file = fingerprint.makeFingerprint(b, fingerprint_tool, b, engine.resolved_target.?, engine.optimize.?) });
     // The UI font and the icons merged into it (`ui/icons.zig`), embedded. Anonymous imports because
     // `@embedFile` cannot reach outside a module's own directory, and each font sits beside its licence
     // in `editor/fonts/`, not among the sources.
-    editor_module.addAnonymousImport("inter_ttf", .{ .root_source_file = engine_builder.path("editor/fonts/Inter-Regular.ttf") });
-    editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = engine_builder.path("editor/fonts/Lucide.ttf") });
+    editor_module.addAnonymousImport("inter_ttf", .{ .root_source_file = b.path("editor/fonts/Inter-Regular.ttf") });
+    editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = b.path("editor/fonts/Lucide.ttf") });
 
     return App.create(b, .{
         .name = "Editor",
-        .engine_builder = engine_builder,
+        .engine_builder = b,
         .installation_kind = installation_kind,
         .app_module = editor_module,
-        .assets = .{ .tools = tools, .registry_path = "editor/assets/registry.json", .registry_builder = engine_builder },
+        .assets = .{ .tools = tools, .registry_path = "editor/assets/registry.json" },
         .gfx_backend = .vulkan,
         .macos_info_plist = .{ .generated = .{ .bundle_identifier = "dev.egg9.editor", .bundle_name = name } },
     });

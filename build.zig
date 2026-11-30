@@ -13,7 +13,7 @@ const editor_build = @import("editor/build.zig");
 
 /// An application built on the engine, and how it is installed.
 pub const App = @import("build/app/App.zig");
-/// A project — a game made with egg-9 — and everything built from it: the app, its export, the editor run on it.
+/// A project — a game made with egg-9 — and everything built from it: the app, its export, its game library.
 pub const project = @import("build/project/project.zig");
 /// The asset pipeline, as a project's `build.zig` sees it: the tools (`Tools.get`), the
 /// `asset-reg` command (`registryCommand`) and the generated asset names (`assetNames`). Artifacts
@@ -46,7 +46,7 @@ pub fn build(b: *std.Build) void {
 
     // The editor, for no project: it opens the one named on its command line, else the one opened
     // last, else its welcome.
-    const editor = editor_build.add(b, b, .{
+    const editor = editor_build.add(b, .{
         .shader_compiler = engine_modules.shader_compiler.getEmittedBin(),
         .asset_registry = engine_modules.asset_registry.getEmittedBin(),
         .asset_baker = engine_modules.asset_baker.getEmittedBin(),
@@ -112,8 +112,8 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile) void {
     b.step("new-project", "Make a new project: zig build new-project -- <dir> --name=<Name>").dependOn(&new_project.step);
 
     // A project generated into the cache, then built as its author would build it — its game, its
-    // editor (`install`), its export and its game as a library — on this checkout by path. What being a dependency of a real
-    // project means, checked end to end; never part of `test`, since it builds two apps and an editor.
+    // export and its game as a library — on this checkout by path. What being a dependency of a real
+    // project means, checked end to end; never part of `test`, since it builds two apps.
     const generate = b.addRunArtifact(project_init);
     const project_root = generate.addOutputDirectoryArg("project");
     generate.addArgs(&.{ "--name=TestProject", "--bundle-identifier=dev.egg9.test-project" });
@@ -124,7 +124,7 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile) void {
     // Its inputs are the engine's sources, which this step cannot list: always run, and let the
     // project's own build decide what is out of date.
     build_project.has_side_effects = true;
-    const test_project = b.step("test-project", "Generate a project and build it and every example — game, editor, export — against this checkout");
+    const test_project = b.step("test-project", "Generate a project and build it and every example — game, export, game library — against this checkout");
     test_project.dependOn(&build_project.step);
 
     // Each example, built the same way: a project like the generated one, depending on this checkout by

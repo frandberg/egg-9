@@ -16,20 +16,18 @@
 //!   `zig build install`, `-Dkind` choosing how it is installed;
 //! - the export — `zig build export`, the app packaged to ship (`-Dexport-kind`, `dist` on macOS,
 //!   where MoltenVK is bundled, `portable` elsewhere) under `--prefix`, the game compiled in;
-//! - `zig build editor` — egg-9's editor (`editor/build.zig`), run on the project;
 //! - `zig build asset-reg -- …`, the registry tool on the project's registry;
 //! - `zig build game-library` — the game as a dynamic library, for an editor to load and reload as its
 //!   code changes (`application.library`); never what `run`, `install` or `export` ship.
 //!
 //! The project's own files are the caller's: `b.path`, from the project's root. Everything of the
-//! engine's — its modules, the editor's sources and fonts — is reached through `Engine.builder`, the
-//! dependency's builder, never by a path into egg-9.
+//! engine's — its modules and its tools — is reached through `Engine`, from the dependency, never
+//! by a path into egg-9.
 
 const std = @import("std");
 const App = @import("../app/App.zig");
 const asset_pipeline = @import("../assets/assets.zig");
 const fingerprint = @import("../internal/fingerprint.zig");
-const editor_build = @import("../../editor/build.zig");
 
 /// What a project is: its `project.zon` (`src/assets/format/Project.zig`, which the editor reads too).
 /// Paths are relative to the project's root.
@@ -68,7 +66,7 @@ pub const Added = struct {
     library: *std.Build.Step.Compile,
 };
 
-/// Adds the project's game, app, export, editor, `asset-reg` and game library to `b`, as the module
+/// Adds the project's game, app, export, `asset-reg` and game library to `b`, as the module
 /// documentation lists them.
 pub fn add(b: *std.Build, options: Options) Added {
     const engine = options.engine;
@@ -176,20 +174,7 @@ pub fn add(b: *std.Build, options: Options) Added {
     library.root_module.addAnonymousImport("fingerprint", .{ .root_source_file = fingerprint.makeFingerprint(b, engine.fingerprint, engine.builder, target, optimize) });
     const library_install = b.addInstallArtifact(library, .{});
     b.step("game-library", b.fmt("Build {s} as a library for the editor to load", .{description.name})).dependOn(&library_install.step);
-
-    // The editor, the same for every project, run on this one: its game and its library installed first,
-    // where the editor reads them (`asset.Project.findInstalled`).
-    const editor = editor_build.add(b, engine.builder, tools, engine.fingerprint);
-    const editor_install = editor.install();
-    b.getInstallStep().dependOn(editor_install);
     b.getInstallStep().dependOn(&library_install.step);
-    const run_editor = b.addRunArtifact(editor.exe);
-    run_editor.step.dependOn(editor_install);
-    run_editor.step.dependOn(install_step);
-    run_editor.step.dependOn(&library_install.step);
-    run_editor.addArg(b.root.joinString(b.allocator, "") catch @panic("OOM"));
-    run_editor.addPassthruArgs();
-    b.step("editor", b.fmt("Run the editor on {s}", .{description.name})).dependOn(&run_editor.step);
 
     return .{ .game = game, .app = app, .library = library };
 }

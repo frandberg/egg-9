@@ -65,13 +65,12 @@ Shaders are compiled by a GLSL compiler built from source, so no shader tools ne
 git clone https://github.com/frandberg/egg-9
 cd egg-9
 zig build new-project -- ../my-game --name=MyGame
-cd ../my-game
-zig build run        # the game: an empty window
-zig build editor     # the editor, on this project
+zig build editor -- ../my-game   # the editor, on the new project
 ```
 
-Or from the editor: `zig build editor` in egg-9 opens on a welcome when no project has been opened
-yet, and **New project** there makes one, builds it and opens it. The editor is one program for every
+`zig build run` in the project runs the game: an empty window. Or from the editor: `zig build editor`
+in egg-9 opens on a welcome when no project has been opened yet, and **New project** there makes one,
+builds it and opens it. The editor is one program for every
 project; **Open project** switches in place.
 
 A project depends on its egg-9 checkout by path, so keep the checkout where it is. What it holds:
@@ -94,7 +93,6 @@ In a project:
 | Command | |
 |---|---|
 | `zig build run` | build and run the game |
-| `zig build editor` | build and open the editor |
 | `zig build export --prefix <dir>` | package the game to ship (a `.app` with MoltenVK on macOS) |
 | `zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb` | register an asset (`list`, `set`, `remove` too) |
 | `zig build game-library` | build the game as a library, which the editor reloads |
@@ -109,9 +107,8 @@ change, and loads each rebuild.
 tilemap, lights and a sign — and is the best place to see how a game uses the engine:
 
 ```sh
-cd examples/platformer
-zig build run
-zig build editor
+zig build editor -- examples/platformer   # in egg-9: the editor, on the platformer
+cd examples/platformer && zig build run   # the game
 ```
 
 ## Documentation

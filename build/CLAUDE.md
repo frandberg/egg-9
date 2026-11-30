@@ -43,15 +43,13 @@ project (`examples/platformer/project.zon` for the platformer).
   plays the game from its library, not its executable, and reads the manifest the step writes; its
   Run is `install-<game>`. Packaged kinds have none: their assets are inside them, and a packaged install
   never reloads.
-- **The editor is built once and is the root's too** (`editor/build.zig`'s `add`): `zig build editor` at
-  egg-9's root builds it and runs it on the project named after `--`, else the one opened last. A
-  project builds the same editor in its own graph for its `editor` step, which installs the game and
-  its library first and passes the project's directory. **Its unit tests are the root's** (`addTests`),
-  with fixed values for its options: the tests need them to compile and read none.
-- **The editor's own registry is `editor/assets/registry.json`, empty, in every build**: the editor
-  serves the assets of the project it opens (`Assets.openRoot`), and the runtime needs a manifest to
-  start. In a project it is the package's file, so `AssetInfo.registry_builder` names the engine's
-  builder for it: resolved against the project's, the path would not exist.
+- **The editor is built once, at egg-9's root** (`editor/build.zig`'s `add`): `zig build editor` there
+  builds it and runs it on the project named after `--`, else the one opened last. A project builds
+  no editor: one editor opens every project, and a second built in a project's graph would be a second
+  copy of it and of everything it is built from. **Its unit tests are the root's** (`addTests`), with
+  fixed values for its options: the tests need them to compile and read none.
+- **The editor's own registry is `editor/assets/registry.json`, empty**: the editor serves the assets
+  of the project it opens (`Assets.openRoot`), and the runtime needs a manifest to start.
 - **`new-project` and `test-project` are the root's** (`build.zig`'s `addProjectSteps`); `test-project`
   also builds each example (`build.zig`'s `examples`). Both hand the generator (`Modules.project_init`,
   host-targeted, not installed) egg-9's root as a *string* (`--engine=`): a directory argument would

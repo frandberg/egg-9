@@ -6,8 +6,8 @@ own code. The root `CLAUDE.md` holds the build and smoke-test commands; `src/img
 the ImGui integration's rules.
 
 - **One editor for every project.** `zig build editor` at egg-9's root builds it and opens the project
-  named after `--`, else the one opened last; a project's own `zig build editor` builds the same editor
-  and opens that project. `zig build install` installs it as `zig-out/bin/Editor`, which takes a
+  named after `--`, else the one opened last; a project has no editor of its own. `zig build install`
+  installs it as `zig-out/bin/Editor`, which takes a
   project's directory as its argument. Smoke-test the installed binary with the same
   interrupt-within-seconds rule as any app.
 - **Its tests are egg-9's** (`editor/src/tests.zig`, run by the root's `zig build test`): every file of
@@ -69,10 +69,7 @@ the ImGui integration's rules.
 ## Built once (`editor/build.zig`)
 
 - **One editor, built for no project; it opens one at run time** (`project/Project.zig`). egg-9's root
-  builds it for `zig build editor` there, and `egg9.project.add` builds the same in a project, its
-  `editor` step running it on that project's directory. **It is built through the engine's builder** —
-  the editor's sources, fonts and the engine's modules reached through the builder that ran egg-9's
-  `build()`, never the caller's `b` — so the same call builds it anywhere.
+  builds it, for `zig build editor` there, and nothing else does.
 - **What the build tells the editor** (`editor_options`) is the editor's own alone: its name, egg-9's
   root, where New project runs the generator, and the `zig` that built it, which every build of a project runs,
   so the game library it builds carries the editor's fingerprint. Nothing of a project.

@@ -6,10 +6,11 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
 
 ## Working from here
 
-- **The root build is the engine's alone; the game and its export are built here, and the editor run on it**, from
+- **The root build is the engine's alone; the game and its export are built here**, from
   `examples/platformer/`, with the steps every project has (root `CLAUDE.md`, `### Build & run`, in a
-  project). `zig build run` opens a 960×540 window titled "Platformer"; `zig build editor` opens the
-  editor on the platformer, at the scene opened last or `project.zon`'s `first_scene`.
+  project). `zig build run` opens a 960×540 window titled "Platformer"; `zig build editor --
+  examples/platformer` at egg-9's root opens the editor on it, at the scene opened last or
+  `project.zon`'s `first_scene`.
 - **A smoke test runs the installed binary, not `zig build run`**, and interrupts it within seconds:
   the command is the root `CLAUDE.md`'s, `### Verifying changes`.
 
