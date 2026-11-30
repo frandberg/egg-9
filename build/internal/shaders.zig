@@ -15,7 +15,8 @@ const target = "Vulkan-1.3";
 /// file's extension, so a shader's stage is not a property of its filename and a `.glsl` file works.
 pub fn compileShader(
     b: *std.Build,
-    compiler: *std.Build.Step.Compile,
+    /// The shader compiler's executable.
+    compiler: std.Build.LazyPath,
     optimize: std.builtin.OptimizeMode,
     source_path: std.Build.LazyPath,
     stage: format.shader.Stage,
@@ -25,7 +26,8 @@ pub fn compileShader(
     /// `b.path("src/…")` would name the consumer's tree.
     include_dirs: []const std.Build.LazyPath,
 ) std.Build.LazyPath {
-    const compile_shader = b.addRunArtifact(compiler);
+    const compile_shader = std.Build.Step.Run.create(b, b.fmt("run mr_glsl ({s})", .{output_name}));
+    compile_shader.addFileArg(compiler);
     compile_shader.addArgs(&.{ "--target", target, "--stage", stageArg(stage) });
     for (include_dirs) |dir| {
         compile_shader.addArg("--include-path");
@@ -72,7 +74,7 @@ pub const Internal = struct {
 
     /// Its source compiled as `variant`, by `compiler`. `b` is egg-9's own builder, whose root its
     /// paths are relative to.
-    pub fn compile(shader: Internal, b: *std.Build, compiler: *std.Build.Step.Compile, variant: Variant) std.Build.LazyPath {
+    pub fn compile(shader: Internal, b: *std.Build, compiler: std.Build.LazyPath, variant: Variant) std.Build.LazyPath {
         // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes; the
         // includes the renderer's shaders share (`color.glsl`, `quad.glsl`, …) beside those shaders.
         const include_dirs: []const std.Build.LazyPath = switch (shader.module) {
@@ -130,7 +132,7 @@ pub fn embedInternal(b: *std.Build, module: *std.Build.Module, owner: Internal.M
 
 /// What `zig build engine-shaders` runs: each of the engine's shaders compiled as each variant, copied
 /// over its committed file.
-pub fn addInternalUpdate(b: *std.Build, compiler: *std.Build.Step.Compile) *std.Build.Step {
+pub fn addInternalUpdate(b: *std.Build, compiler: std.Build.LazyPath) *std.Build.Step {
     const update = b.addUpdateSourceFiles();
     for (internal) |shader| {
         for (std.enums.values(Variant)) |variant| update.addCopyFileToSource(shader.compile(b, compiler, variant), shader.committedPath(b, variant));

@@ -41,11 +41,11 @@ pub const Engine = struct {
     builder: *std.Build,
     tools: asset_pipeline.Tools,
     /// The fingerprint tool, for the fingerprint the game library carries (`internal/fingerprint.zig`).
-    fingerprint: *std.Build.Step.Compile,
+    fingerprint: std.Build.LazyPath,
 
     /// The engine of an egg-9 dependency, as `b.dependency("egg_9", …)` returns it.
     pub fn fromDependency(dep: *std.Build.Dependency) Engine {
-        return .{ .builder = dep.builder, .tools = .get(dep), .fingerprint = dep.artifact(asset_pipeline.artifact_names.fingerprint) };
+        return .{ .builder = dep.builder, .tools = .get(dep), .fingerprint = dep.artifact(asset_pipeline.artifact_names.fingerprint).getEmittedBin() };
     }
 
     /// One of the engine's public modules, by the name a consumer would `dep.module` it by.

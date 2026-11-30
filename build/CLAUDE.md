@@ -170,8 +170,11 @@ in `std.json.Value` calls.
   is relative — which it is by default (`.zig-cache`). Without that the manifest ships paths like
   `./.zig-cache/o/…`, which the runtime would join onto the installed asset directory.
 - `Tools.get(dep)` is the consumer-facing accessor: given an egg-9 `*Dependency` it returns the
-  build tools the asset pipeline needs, so a downstream build.zig never has to know which
-  artifacts exist or what they're named.
+  build tools the asset pipeline needs, each as the path of its executable, so a downstream
+  build.zig never has to know which artifacts exist or what they're named.
+- **Every tool is run by path** (`Step.Run.create` then `addFileArg`), never `addRunArtifact`: what a
+  step runs is a `LazyPath`, whether a compile step's output or an executable built elsewhere, and a
+  `Run` keys on the file's contents, so a rebuilt tool reruns exactly the steps that ran it.
 - `assetNames` renders a Zig file of kind-typed handle constants
   (`pub const test_texture: asset.TextureHandle = .fromInt(0x…);`) and returns it as a
   `LazyPath`; `project.add` makes it **one** `asset_names` module, imported by the game and by its
@@ -192,7 +195,7 @@ in `std.json.Value` calls.
     (`asset.scene.readEntityTags`). Each prefab's named entities likewise (`coin_entities`), its
     source a file argument too (`asset.scene.readPrefabEntityNames`).
 - `addArtifacts` uses **plain build primitives, one per entry**: a shader is an
-  `addRunArtifact` of the compiler, a font one of the baker (`asset_baker font`, both its outputs
+  `Run` of the compiler, a font one of the baker (`asset_baker font`, both its outputs
   copied to their artifact paths), anything else an `addCopyFile` of the source. Each is cached
   per-artifact by the build system itself, so editing one shader recompiles that shader and
   nothing else. Resist wrapping these in a shared "create one artifact" routine — `Step.make`

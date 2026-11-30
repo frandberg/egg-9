@@ -47,10 +47,10 @@ pub fn build(b: *std.Build) void {
     // The editor, for no project: it opens the one named on its command line, else the one opened
     // last, else its welcome.
     const editor = editor_build.add(b, b, .{
-        .shader_compiler = engine_modules.shader_compiler,
-        .asset_registry = engine_modules.asset_registry,
-        .asset_baker = engine_modules.asset_baker,
-    }, engine_modules.fingerprint);
+        .shader_compiler = engine_modules.shader_compiler.getEmittedBin(),
+        .asset_registry = engine_modules.asset_registry.getEmittedBin(),
+        .asset_baker = engine_modules.asset_baker.getEmittedBin(),
+    }, engine_modules.fingerprint.getEmittedBin());
     const editor_install = editor.install();
     b.getInstallStep().dependOn(editor_install);
     const run_editor = b.addRunArtifact(editor.exe);
@@ -63,7 +63,7 @@ pub fn build(b: *std.Build) void {
     // Root-only and opt-in: it writes committed sources (`build/internal/imgui.zig`).
     // Root-only and opt-in, as `imgui-bindings` below: it writes the engine's committed shaders
     // (`build/internal/shaders.zig`).
-    b.step("engine-shaders", "Recompile the engine's own shaders into their committed SPIR-V, each mode's variant").dependOn(shaders.addInternalUpdate(b, engine_modules.shader_compiler));
+    b.step("engine-shaders", "Recompile the engine's own shaders into their committed SPIR-V, each mode's variant").dependOn(shaders.addInternalUpdate(b, engine_modules.shader_compiler.getEmittedBin()));
     const imgui_bindings = b.step("imgui-bindings", "Regenerate Dear ImGui's C wrapper and its description from the pinned ImGui (needs python3 with ply 3.11)");
     if (imgui_build.addBindingsUpdate(b)) |update| imgui_bindings.dependOn(update);
 }

@@ -595,8 +595,8 @@ made, and add a line here with it.
     true, and the compiler enforces it — `assets.createArtifacts` is *"struct 'build.assets' has no
     member named 'createArtifacts'"*.
   - **Each pipeline helper takes only the tools it uses**, not the `Tools` bundle: `registryCommand`,
-    `createManifest` and `assetNames` take the `asset_registry` compile step, `createArtifacts` takes
-    the shader compiler and the baker — not the bundle, which would declare a dependency on every
+    `createManifest` and `assetNames` take the `asset_registry` executable, `createArtifacts` takes
+    the shader compiler's and the baker's — not the bundle, which would declare a dependency on every
     binary in every signature. `Tools` is what `Tools.get(dep)` hands a consumer and what `AssetInfo` carries. Modules
     and artifacts travel the other route — `dep.module("egg-9")`, `dep.module("asset")`,
     `dep.artifact("mr_glsl")`.

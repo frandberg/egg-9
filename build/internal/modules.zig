@@ -316,13 +316,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         // The pipeline's fixtures, built by the real pipeline — what an app's install does — and
         // handed to the test as paths.
         const fixture_registry = "tests/assets/registry.json";
-        const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler, asset_baker, fixture_registry, optimize);
+        const fixture_artifacts = asset_pipeline.createArtifacts(b, shader_compiler.getEmittedBin(), asset_baker.getEmittedBin(), fixture_registry, optimize);
         const fixture_options = b.addOptions();
         fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
         // Where the fixtures' sources are, relative to the build root the test runs in: what a copied
         // artifact is compared with.
         fixture_options.addOption([]const u8, "source_root", std.fs.path.dirname(fixture_registry).?);
-        fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool, fixture_registry, fixture_artifacts));
+        fixture_options.addOptionPath("manifest", asset_pipeline.createManifest(b, registry_tool.tool.getEmittedBin(), fixture_registry, fixture_artifacts));
         // The golden test draws text in the fixtures' baked font, read from their artifacts as the
         // pipeline test reads them.
         const fixtures_module = fixture_options.createModule();
@@ -366,7 +366,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
                 const index = committed_paths.items.len;
                 const path = shader.committedPath(b, variant);
                 committed_paths.append(b.allocator, path) catch @panic("OOM");
-                committed_shaders_tests.addAnonymousImport(b.fmt("compiled_{d}", .{index}), .{ .root_source_file = shader.compile(b, shader_compiler, variant) });
+                committed_shaders_tests.addAnonymousImport(b.fmt("compiled_{d}", .{index}), .{ .root_source_file = shader.compile(b, shader_compiler.getEmittedBin(), variant) });
                 committed_shaders_tests.addAnonymousImport(b.fmt("committed_{d}", .{index}), .{ .root_source_file = b.path(path) });
             }
         }

@@ -20,7 +20,7 @@ pub const name = "egg-9 Editor";
 /// `editor/assets/registry.json`, is empty: the editor serves the assets of the project it opens
 /// (`Assets.openRoot`), and its own manifest only has to exist. `fingerprint_tool` makes the
 /// fingerprint it compares a game library's with (`build/internal/fingerprint.zig`).
-pub fn add(b: *std.Build, engine_builder: *std.Build, tools: asset_pipeline.Tools, fingerprint_tool: *std.Build.Step.Compile) App {
+pub fn add(b: *std.Build, engine_builder: *std.Build, tools: asset_pipeline.Tools, fingerprint_tool: std.Build.LazyPath) App {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
     const engine = engineModule(engine_builder, "egg-9");
 

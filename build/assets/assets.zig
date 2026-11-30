@@ -36,16 +36,16 @@ pub const artifact_names = struct {
 /// file to reach it.
 pub const manifest_file_name = format.manifest_file_name;
 
-/// The build-time executables the asset pipeline drives. Each function below takes only the tools it
-/// uses, not this bundle.
+/// The build-time executables the asset pipeline drives, each as the path of the executable a step
+/// runs. Each function below takes only the tools it uses, not this bundle.
 pub const Tools = struct {
-    shader_compiler: *std.Build.Step.Compile,
+    shader_compiler: std.Build.LazyPath,
     /// Everything in the pipeline that needs an asset's uuid: editing `registry.json`, rendering
     /// `manifest.json`, generating the asset-name constants.
-    asset_registry: *std.Build.Step.Compile,
+    asset_registry: std.Build.LazyPath,
     /// Turning a source into an artifact of another shape: a TrueType face into a font's page and
     /// layout.
-    asset_baker: *std.Build.Step.Compile,
+    asset_baker: std.Build.LazyPath,
 
     /// The tools as published by an egg-9 dependency, so a consumer need not know which artifacts
     /// the asset pipeline needs or what they are called:
@@ -56,9 +56,9 @@ pub const Tools = struct {
     /// Panics, listing the dependency's artifacts, if one is missing.
     pub fn get(dep: *std.Build.Dependency) Tools {
         return .{
-            .shader_compiler = dep.artifact(artifact_names.shader_compiler),
-            .asset_registry = dep.artifact(artifact_names.asset_registry),
-            .asset_baker = dep.artifact(artifact_names.asset_baker),
+            .shader_compiler = dep.artifact(artifact_names.shader_compiler).getEmittedBin(),
+            .asset_registry = dep.artifact(artifact_names.asset_registry).getEmittedBin(),
+            .asset_baker = dep.artifact(artifact_names.asset_baker).getEmittedBin(),
         };
     }
 };
@@ -80,15 +80,15 @@ fn anchor(registry_path: []const u8) []const u8 {
 ///
 /// The `--` is required: only what follows it is passed through, and anything else on the line is
 /// read as a step name or rejected as an unknown build option. The step runs every time — it writes
-/// a committed source file — with its output on the terminal, and depends only on the tool
-/// compiling. Keep it out of the default build: the artifact graph is read from `registry.json` at
+/// a committed source file — with its output on the terminal, and depends only on the tool. Keep it out of the default build: the artifact graph is read from `registry.json` at
 /// configure time, so an asset added is seen by the next `zig build`.
 pub fn registryCommand(
     b: *std.Build,
-    asset_registry: *std.Build.Step.Compile,
+    asset_registry: std.Build.LazyPath,
     registry_path: []const u8,
 ) *std.Build.Step {
-    const run = b.addRunArtifact(asset_registry);
+    const run = std.Build.Step.Run.create(b, "run asset_registry");
+    run.addFileArg(asset_registry);
     // Runs every time, and with its stdio inherited, which `list` and `add`'s echo need.
     run.has_side_effects = true;
 
@@ -156,15 +156,15 @@ fn checkTilemap(b: *std.Build, registry_path: []const u8, source_path: []const u
 
 /// Adds every registry entry's artifact to `merged`, at the path `manifest.json` will name it.
 ///
-/// Plain build primitives, one per entry: a shader is an `addRunArtifact` of the compiler, a font
-/// one of the baker, anything else an `addCopyFile` of the source. Each is cached per artifact by the
+/// Plain build primitives, one per entry: a shader is a `Run` of the compiler, a font one of the
+/// baker, anything else an `addCopyFile` of the source. Each is cached per artifact by the
 /// build system itself, so editing one shader recompiles that shader alone, and `registry.json` is an
 /// input to none of them (`build/CLAUDE.md`).
 fn addArtifacts(
     b: *std.Build,
     merged: *std.Build.Step.WriteFile,
-    shader_compiler: *std.Build.Step.Compile,
-    asset_baker: *std.Build.Step.Compile,
+    shader_compiler: std.Build.LazyPath,
+    asset_baker: std.Build.LazyPath,
     registry_path: []const u8,
     specs: []const AssetSpec,
     optimize: std.builtin.OptimizeMode,
@@ -226,7 +226,8 @@ fn addArtifacts(
             // it agree by construction (`fontPageName`, `pagePath`).
             .font => |font_metadata| {
                 const page_name = format.fontPageName(b.allocator, spec.source_path) catch @panic("OOM");
-                const bake = b.addRunArtifact(asset_baker);
+                const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker ({s})", .{spec.source_path}));
+                bake.addFileArg(asset_baker);
                 bake.addArg("font");
                 bake.addPrefixedFileArg("--source=", source);
                 bake.addArg(b.fmt("--bake-size={d}", .{font_metadata.bake_size}));
@@ -251,8 +252,8 @@ fn addArtifacts(
 /// manifest living inside it would change the hash it is trying to name.
 pub fn createArtifacts(
     b: *std.Build,
-    shader_compiler: *std.Build.Step.Compile,
-    asset_baker: *std.Build.Step.Compile,
+    shader_compiler: std.Build.LazyPath,
+    asset_baker: std.Build.LazyPath,
     registry_path: []const u8,
     optimize: std.builtin.OptimizeMode,
 ) std.Build.LazyPath {
@@ -274,11 +275,12 @@ pub fn createArtifacts(
 /// never re-runs.
 pub fn createManifest(
     b: *std.Build,
-    asset_registry: *std.Build.Step.Compile,
+    asset_registry: std.Build.LazyPath,
     registry_path: []const u8,
     artifact_root: ?std.Build.LazyPath,
 ) std.Build.LazyPath {
-    const run = b.addRunArtifact(asset_registry);
+    const run = std.Build.Step.Run.create(b, "run asset_registry (manifest)");
+    run.addFileArg(asset_registry);
     run.addArg("manifest");
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
     if (artifact_root) |root| run.addPrefixedDirectoryArg("--artifact-root=", root);
@@ -308,10 +310,11 @@ pub fn createManifest(
 /// from the importing module.
 pub fn assetNames(
     b: *std.Build,
-    asset_registry: *std.Build.Step.Compile,
+    asset_registry: std.Build.LazyPath,
     registry_path: []const u8,
 ) std.Build.LazyPath {
-    const run = b.addRunArtifact(asset_registry);
+    const run = std.Build.Step.Run.create(b, "run asset_registry (names)");
+    run.addFileArg(asset_registry);
     run.addArg("names");
     run.addPrefixedFileArg("--registry=", b.path(registry_path));
 

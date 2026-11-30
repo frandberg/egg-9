@@ -10,12 +10,13 @@ const std = @import("std");
 /// output is the same bytes while nothing changed, so what imports it is not rebuilt.
 pub fn makeFingerprint(
     b: *std.Build,
-    tool: *std.Build.Step.Compile,
+    tool: std.Build.LazyPath,
     engine_builder: *std.Build,
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.OptimizeMode,
 ) std.Build.LazyPath {
-    const run = b.addRunArtifact(tool);
+    const run = std.Build.Step.Run.create(b, "run fingerprint");
+    run.addFileArg(tool);
     run.has_side_effects = true;
     run.addArg(b.fmt("--zig={s}", .{@import("builtin").zig_version_string}));
     run.addArg(b.fmt("--target={s}", .{target.result.zigTriple(b.allocator) catch @panic("OOM")}));

@@ -16,7 +16,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   `grep -rn 'const .* = @import' src/assets/format/ | grep -v '"std"' | grep -v '\.zig")'` — it
   must report nothing. It matches the declaration rather than `@import("`, because that pattern also
   matches comments that mention an import. Formats only: *producing* artifacts is not here — the
-  build does it with its own cached primitives, a tool's `addRunArtifact` for shaders and fonts and
+  build does it with its own cached primitives, a tool's `Run` for shaders and fonts and
   `addCopyFile` for the rest (`build/assets/assets.zig`).
 - **Everything above `format/` — the handles, `Registry`, `Manifest` — imports `utils` (for `Uuid`),
   so the build graph cannot see it at all.** It reaches those through `asset_registry` instead; see
