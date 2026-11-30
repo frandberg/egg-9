@@ -62,9 +62,9 @@ The root `CLAUDE.md` holds the build commands, the root `build.zig`'s own public
 by relative path.
 
 - `internal/modules.zig` — builds the module graph and returns `Modules`. It also attaches the
-  engine's internal shader imports (`renderer2d/shaders/`: `batch_*`, `fullscreen_*`, `light_*`,
-  `bloom_*`, `background_frag_shader`) to `egg-9`, **because that module does not compile without
-  them** — completing it anywhere else means handing out a broken module. `Modules` carries only
+  engine's own committed shaders (`shaders.embedInternal`) to `egg-9` and `imgui_integration`,
+  **because neither module compiles without them** — completing one anywhere else means handing out
+  a broken module. `Modules` carries only
   fields with readers — `runtime` is absent, since `App.create` resolves it by name the way a
   consumer would, and so is the published `registry_ops` (the registry's operations for the app's
   target, which the editor writes through), which `editor/build.zig` resolves by name the same way.
@@ -73,7 +73,7 @@ by relative path.
   `project_init` generator, the host instance of the registry's operations and `math`, each only for
   a test step of its own, and `tests` — `TestRoots`, every test and benchmark root, which need
   `createModules`' private imports: `runtime`, `asset_pipeline`, `asset_set`, `windows_debug_info`,
-  `bench_physics` and `gpu` (`vulkan`, `golden`, `imgui_golden`). **Roots are built here;
+  `committed_shaders`, `bench_physics` and `gpu` (`vulkan`, `golden`, `imgui_golden`). **Roots are built here;
   `build.zig` only wires steps to them** — the pipeline's fixture module and the benchmark's root
   included.
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
@@ -86,7 +86,8 @@ by relative path.
   saying the two were coupled. Holding `name` as a field is what stops the executable name,
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
-- `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader`;
+- `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader` and the
+  engine's own shaders (below);
   `internal/imgui.zig` — Dear ImGui's C build and its bindings, and `internal/file_dialog.zig` — the
   file dialogs' C library (both below). `internal/`
   holds what a downstream consumer would never call directly (`createModules` isn't even
@@ -228,6 +229,19 @@ in `std.json.Value` calls.
   tree. Engine and ImGui shaders pass `src/core/gpu`, where `bindless.glsl` (the global tables'
   declaration) lives beside the interface it describes, and the engine's also its own
   `renderer2d/shaders/`; registry shaders pass none yet.
+- **The engine's own shaders are committed SPIR-V** (`shaders.internal`, one table read by all
+  three below): the renderer's and `imgui_integration`'s, compiled into `spirv/<variant>/` beside
+  each source, a `debug` variant — unoptimised, with the debug information a shader debugger reads,
+  the source text included — embedded by a debug build and a `release` one by any other
+  (`Variant.of`). So a build of the engine runs no shader compiler for them.
+  - **`zig build engine-shaders` rewrites them** (`addInternalUpdate`, `addUpdateSourceFiles`), at
+    egg-9's root, opt-in like `imgui-bindings`. Run at the root, the source path the debug variant
+    records is relative to it (`./src/…`), so the bytes are the same in every checkout.
+  - **`zig build test` checks them** (`tests/shaders/committed.zig`): each variant compiled by the
+    test step's build beside the committed file, compared byte for byte, naming each stale file. A
+    source edited without the step fails it — a comment too, since the debug variant carries the text.
+  - **`ReleaseSmall` embeds the `release` variant**, compiled `--optimize-perf` without
+    `--optimize-size`: the size pass on a dozen small shaders is not worth a third variant.
 - **With includes, it asks `mr_glsl` for a dependency file** (`--write-deps` +
   `addDepFileOutputArg`). A directory argument hashes its path, not its contents (see the hazard
   above), so without it an edit to `bindless.glsl` would recompile nothing.

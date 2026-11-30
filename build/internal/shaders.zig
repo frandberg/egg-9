@@ -7,9 +7,9 @@ const target = "Vulkan-1.3";
 
 /// Compiles one GLSL source to SPIR-V and returns the result.
 ///
-/// The single entry point for shader compilation in the whole build: engine-internal shaders (the
-/// ones `@embedFile`d into `Renderer2D`'s passes), `imgui_integration`'s, and registry assets all come
-/// through here, so they cannot drift apart on flags (`build/CLAUDE.md`).
+/// The single entry point for shader compilation in the whole build: the engine's own shaders
+/// (`Internal`) and registry assets both come through here, so they cannot drift apart on flags
+/// (`build/CLAUDE.md`).
 ///
 /// `stage` is passed explicitly — from the asset's metadata — not inferred by `mr_glsl` from the
 /// file's extension, so a shader's stage is not a property of its filename and a `.glsl` file works.
@@ -46,6 +46,96 @@ pub fn compileShader(
 
     compile_shader.addFileArg(source_path);
     return compile_shader.addOutputFileArg(output_name);
+}
+
+/// One of the engine's own shaders: the renderer's and `imgui_integration`'s, which their modules
+/// `@embedFile`. They are compiled once and committed beside their sources, a variant per mode
+/// (`Variant`), so a build embeds them without running a shader compiler; `zig build engine-shaders`
+/// rewrites them and `zig build test` checks them against their sources (`build/CLAUDE.md`).
+pub const Internal = struct {
+    /// The GLSL source, relative to egg-9's root.
+    source: []const u8,
+    stage: format.shader.Stage,
+    /// The module that embeds it, which decides the directories its `#include`s search.
+    module: Module,
+    /// The anonymous import its module embeds it under.
+    import_name: []const u8,
+
+    pub const Module = enum { engine, imgui };
+
+    /// Where its compiled `variant` is committed, relative to egg-9's root: `spirv/<variant>/` beside
+    /// its source.
+    pub fn committedPath(shader: Internal, b: *std.Build, variant: Variant) []const u8 {
+        const dir = std.fs.path.dirname(shader.source).?;
+        return b.fmt("{s}/spirv/{t}/{s}.spv", .{ dir, variant, std.fs.path.basename(shader.source) });
+    }
+
+    /// Its source compiled as `variant`, by `compiler`. `b` is egg-9's own builder, whose root its
+    /// paths are relative to.
+    pub fn compile(shader: Internal, b: *std.Build, compiler: *std.Build.Step.Compile, variant: Variant) std.Build.LazyPath {
+        // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes; the
+        // includes the renderer's shaders share (`color.glsl`, `quad.glsl`, …) beside those shaders.
+        const include_dirs: []const std.Build.LazyPath = switch (shader.module) {
+            .engine => &.{ b.path("src/core/gpu"), b.path("src/engine/renderer2d/shaders") },
+            .imgui => &.{b.path("src/core/gpu")},
+        };
+        const output_name = b.fmt("{s}.spv", .{std.fs.path.basename(shader.source)});
+        return compileShader(b, compiler, variant.mode(), b.path(shader.source), shader.stage, output_name, include_dirs);
+    }
+};
+
+/// Which compiled form of the engine's shaders a build embeds: `debug` — unoptimised, with the debug
+/// information a shader debugger reads — in a debug build, `release` in any other.
+pub const Variant = enum {
+    debug,
+    release,
+
+    pub fn of(optimize: std.builtin.OptimizeMode) Variant {
+        return if (optimize == .debug) .debug else .release;
+    }
+
+    /// The mode the variant is compiled in.
+    fn mode(variant: Variant) std.builtin.OptimizeMode {
+        return switch (variant) {
+            .debug => .debug,
+            .release => .fast,
+        };
+    }
+};
+
+/// Every shader of the engine's own (`Internal`).
+pub const internal = [_]Internal{
+    .{ .source = "src/engine/renderer2d/shaders/batch.vert", .stage = .vertex, .module = .engine, .import_name = "batch_vert_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/batch.frag", .stage = .fragment, .module = .engine, .import_name = "batch_frag_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/batch_lit.frag", .stage = .fragment, .module = .engine, .import_name = "batch_lit_frag_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/fullscreen.vert", .stage = .vertex, .module = .engine, .import_name = "fullscreen_vert_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/fullscreen.frag", .stage = .fragment, .module = .engine, .import_name = "fullscreen_frag_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/light.vert", .stage = .vertex, .module = .engine, .import_name = "light_vert_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/light.frag", .stage = .fragment, .module = .engine, .import_name = "light_frag_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/bloom_down.frag", .stage = .fragment, .module = .engine, .import_name = "bloom_down_frag_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/bloom_up.frag", .stage = .fragment, .module = .engine, .import_name = "bloom_up_frag_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/background.frag", .stage = .fragment, .module = .engine, .import_name = "background_frag_shader" },
+    .{ .source = "src/imgui/gui/shaders/imgui.vert", .stage = .vertex, .module = .imgui, .import_name = "imgui_vert_shader" },
+    .{ .source = "src/imgui/gui/shaders/imgui.frag", .stage = .fragment, .module = .imgui, .import_name = "imgui_frag_shader" },
+};
+
+/// Attaches to `module` the committed `optimize` variant of each of the engine's shaders that `owner`
+/// embeds. `b` is egg-9's own builder.
+pub fn embedInternal(b: *std.Build, module: *std.Build.Module, owner: Internal.Module, optimize: std.builtin.OptimizeMode) void {
+    for (internal) |shader| {
+        if (shader.module != owner) continue;
+        module.addAnonymousImport(shader.import_name, .{ .root_source_file = b.path(shader.committedPath(b, .of(optimize))) });
+    }
+}
+
+/// What `zig build engine-shaders` runs: each of the engine's shaders compiled as each variant, copied
+/// over its committed file.
+pub fn addInternalUpdate(b: *std.Build, compiler: *std.Build.Step.Compile) *std.Build.Step {
+    const update = b.addUpdateSourceFiles();
+    for (internal) |shader| {
+        for (std.enums.values(Variant)) |variant| update.addCopyFileToSource(shader.compile(b, compiler, variant), shader.committedPath(b, variant));
+    }
+    return &update.step;
 }
 
 /// `format.shader.Stage` spells stages out; the compiler uses glslang's abbreviations.

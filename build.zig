@@ -8,6 +8,7 @@
 const std = @import("std");
 const modules = @import("build/internal/modules.zig");
 const imgui_build = @import("build/internal/imgui.zig");
+const shaders = @import("build/internal/shaders.zig");
 const editor_build = @import("editor/build.zig");
 
 /// An application built on the engine, and how it is installed.
@@ -60,6 +61,9 @@ pub fn build(b: *std.Build) void {
     addProjectSteps(b, engine_modules.project_init);
     addDocs(b, engine_modules);
     // Root-only and opt-in: it writes committed sources (`build/internal/imgui.zig`).
+    // Root-only and opt-in, as `imgui-bindings` below: it writes the engine's committed shaders
+    // (`build/internal/shaders.zig`).
+    b.step("engine-shaders", "Recompile the engine's own shaders into their committed SPIR-V, each mode's variant").dependOn(shaders.addInternalUpdate(b, engine_modules.shader_compiler));
     const imgui_bindings = b.step("imgui-bindings", "Regenerate Dear ImGui's C wrapper and its description from the pinned ImGui (needs python3 with ply 3.11)");
     if (imgui_build.addBindingsUpdate(b)) |update| imgui_bindings.dependOn(update);
 }
@@ -145,7 +149,7 @@ const examples = [_][]const u8{"examples/platformer"};
 /// imports it — which is why `registry_ops` needs its own line below even though `asset_registry` imports
 /// it. Miss that and the step builds, reports success and runs nothing.
 fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestRoots) *std.Build.Step {
-    const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, a Windows DLL's debug info, the ImGui integration and the editor");
+    const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, a Windows DLL's debug info, the engine's committed shaders, the ImGui integration and the editor");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
     // `utils`: the bounded containers, the slot map, uuids, steps, the log ring and PE debug records.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.utils })).step);
@@ -186,6 +190,9 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, roots: modules.TestR
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.asset_set })).step);
     // `utils.pe` on a DLL cross-compiled for Windows: what a game library built there carries.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.windows_debug_info })).step);
+    // The engine's committed shaders against their sources, as `zig fmt --check` below holds the
+    // sources to their form (`zig build engine-shaders` rewrites them).
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.committed_shaders })).step);
     // Every source egg-9 owns is in `zig fmt`'s form: the tree's, and each example's but for what its
     // build fetched and made.
     const fetched_and_made = b.allocator.alloc(std.Build.LazyPath, examples.len * 3) catch @panic("OOM");

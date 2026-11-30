@@ -67,6 +67,9 @@ pub const TestRoots = struct {
     asset_set: *std.Build.Module,
     /// `tests/windows/debug_info.zig`: `utils.pe` on a DLL cross-compiled for Windows here.
     windows_debug_info: *std.Build.Module,
+    /// `tests/shaders/committed.zig`: each of the engine's committed shaders against its source compiled
+    /// here (`shaders.Internal`).
+    committed_shaders: *std.Build.Module,
     /// `bench/physics.zig`, the physics benchmark's root.
     bench_physics: *std.Build.Module,
     /// Roots for the device-backed test steps. None links GLFW: the Vulkan backend names no window
@@ -166,8 +169,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // (`application.library`): the compiler, the target, the mode and the engine's sources, hashed.
     application.addAnonymousImport("fingerprint", .{ .root_source_file = makeFingerprint(b, target, optimize) });
 
-    // The one GLSL compiler: the engine's internal shaders below, and an app's registry assets via
-    // `Modules.shader_compiler`.
+    // The one GLSL compiler: an app's registry assets via `Modules.shader_compiler`, and the engine's
+    // own shaders where they are committed and checked (`shaders.Internal`).
     // Host-targeted, not `target`: this runs *during* the build, so it has to be a binary the
     // build machine can execute. Building it for the app's target breaks every cross-compile.
     const shader_compiler = b.dependency("mr_glsl", .{
@@ -196,7 +199,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 
     // Attached here, not by the caller: `egg-9` does not compile without them, so handing it out
     // before they exist would hand out a broken module.
-    attachInternalShaders(b, engine, shader_compiler, optimize);
+    shaders.embedInternal(b, engine, .engine, optimize);
     const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
 
     //vulkan
@@ -268,7 +271,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ vulkan_api_import, glfw_api_import, vulkan_glfw_import, core_import, math_import, asset_import, zigimg_import, application_import, config_import },
     });
 
-    const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import, shader_compiler);
+    const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import);
     // Imported by name, by the editor (`editor/build.zig`).
     createFileDialog(b, target, optimize);
 
@@ -347,6 +350,27 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         });
         windows_debug_info_tests.addAnonymousImport("windows_dll_fixture", .{ .root_source_file = windows_dll.getEmittedBin() });
 
+        // Each of the engine's shaders compiled as each variant, beside its committed file, under
+        // `compiled_<i>` and `committed_<i>`, with the committed paths as `paths[i]`.
+        const committed_shaders_tests = b.createModule(.{
+            .root_source_file = b.path("tests/shaders/committed.zig"),
+            .target = target,
+            .optimize = optimize,
+        });
+        var committed_paths: std.ArrayList([]const u8) = .empty;
+        for (shaders.internal) |shader| {
+            for (std.enums.values(shaders.Variant)) |variant| {
+                const index = committed_paths.items.len;
+                const path = shader.committedPath(b, variant);
+                committed_paths.append(b.allocator, path) catch @panic("OOM");
+                committed_shaders_tests.addAnonymousImport(b.fmt("compiled_{d}", .{index}), .{ .root_source_file = shader.compile(b, shader_compiler, variant) });
+                committed_shaders_tests.addAnonymousImport(b.fmt("committed_{d}", .{index}), .{ .root_source_file = b.path(path) });
+            }
+        }
+        const committed_shaders_options = b.addOptions();
+        committed_shaders_options.addOption([]const []const u8, "paths", committed_paths.items);
+        committed_shaders_tests.addImport("shaders", committed_shaders_options.createModule());
+
         const bench_physics = b.createModule(.{
             .root_source_file = b.path("bench/physics.zig"),
             .target = target,
@@ -373,6 +397,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .asset_pipeline = asset_pipeline_tests,
             .asset_set = asset_set_tests,
             .windows_debug_info = windows_debug_info_tests,
+            .committed_shaders = committed_shaders_tests,
             .bench_physics = bench_physics,
             .gpu = .{
                 .vulkan = vulkan_api,
@@ -547,49 +572,6 @@ fn createProjectInit(b: *std.Build, host: HostModules) *std.Build.Step.Compile {
     });
 }
 
-/// `Renderer2D`'s passes (`src/engine/renderer2d/`) `@embedFile` these, so they are part of `egg-9`
-/// module rather than an app-level concern.
-fn attachInternalShaders(
-    b: *std.Build,
-    engine: *std.Build.Module,
-    shader_compiler: *std.Build.Step.Compile,
-    optimize: std.builtin.OptimizeMode,
-) void {
-    // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes; the
-    // includes the renderer's shaders share (`color.glsl`, `quad.glsl`, …) beside those shaders.
-    const engine_includes = [_]std.Build.LazyPath{ b.path("src/core/gpu"), b.path("src/engine/renderer2d/shaders") };
-    engine.addAnonymousImport("batch_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/batch.vert"), .vertex, "batch.vert.spv", &engine_includes),
-    });
-    engine.addAnonymousImport("batch_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/batch.frag"), .fragment, "batch.frag.spv", &engine_includes),
-    });
-    engine.addAnonymousImport("batch_lit_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/batch_lit.frag"), .fragment, "batch_lit.frag.spv", &engine_includes),
-    });
-    engine.addAnonymousImport("fullscreen_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/fullscreen.vert"), .vertex, "fullscreen.vert.spv", &engine_includes),
-    });
-    engine.addAnonymousImport("fullscreen_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/fullscreen.frag"), .fragment, "fullscreen.frag.spv", &engine_includes),
-    });
-    engine.addAnonymousImport("light_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/light.vert"), .vertex, "light.vert.spv", &engine_includes),
-    });
-    engine.addAnonymousImport("light_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/light.frag"), .fragment, "light.frag.spv", &engine_includes),
-    });
-    engine.addAnonymousImport("bloom_down_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/bloom_down.frag"), .fragment, "bloom_down.frag.spv", &engine_includes),
-    });
-    engine.addAnonymousImport("bloom_up_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/bloom_up.frag"), .fragment, "bloom_up.frag.spv", &engine_includes),
-    });
-    engine.addAnonymousImport("background_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/engine/renderer2d/shaders/background.frag"), .fragment, "background.frag.spv", &engine_includes),
-    });
-}
-
 /// Dear ImGui and the engine's integration of it, as the public `imgui_integration` module.
 ///
 /// ImGui is compiled from source with the C wrapper dear_bindings made of it, and its Zig bindings
@@ -603,7 +585,6 @@ fn createImgui(
     core_import: std.Build.Module.Import,
     math_import: std.Build.Module.Import,
     utils_import: std.Build.Module.Import,
-    shader_compiler: *std.Build.Step.Compile,
 ) *std.Build.Module {
     const dear_imgui = imgui_build.createDearImgui(b, target, optimize);
 
@@ -613,13 +594,7 @@ fn createImgui(
         .optimize = optimize,
         .imports = &.{ engine_import, core_import, math_import, utils_import, .{ .name = "dear_imgui", .module = dear_imgui.module } },
     });
-    const engine_includes = [_]std.Build.LazyPath{b.path("src/core/gpu")};
-    integration.addAnonymousImport("imgui_vert_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/gui/shaders/imgui.vert"), .vertex, "imgui.vert.spv", &engine_includes),
-    });
-    integration.addAnonymousImport("imgui_frag_shader", .{
-        .root_source_file = shaders.compileShader(b, shader_compiler, optimize, b.path("src/imgui/gui/shaders/imgui.frag"), .fragment, "imgui.frag.spv", &engine_includes),
-    });
+    shaders.embedInternal(b, integration, .imgui, optimize);
     integration.linkLibrary(imgui_build.createImGuizmo(b, target, optimize, dear_imgui.library));
     return integration;
 }

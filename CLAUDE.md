@@ -95,6 +95,8 @@ At the root:
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with
     its page and its normal map), and the
     engine's `AssetSet`, scene loading and drawn bounds against the real manager;
+  - **`tests/shaders/`**: the engine's committed shaders, each mode's variant, byte for byte what
+    their sources compile to;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
     mapping, the style scaled only by what a window's coordinates do not carry, viewports' mapping, drag payloads, a texture's thumbnail fit, the gizmo's matrices, a colour split into a picker's
     sRGB colour and its intensity in stops and joined back, a body drawn with its collider read-only,
@@ -198,6 +200,10 @@ At the root:
   engine (with what it forwards: `math`, `utils`, the `asset` vocabulary, `core`'s interfaces) and
   `application`, into `zig-out/docs/`. Autodoc loads wasm, so serve it to read it:
   `python3 -m http.server -d zig-out/docs`. Never part of the default build.
+- `zig build engine-shaders` — recompile the engine's own shaders (the renderer's and
+  `imgui_integration`'s) into the SPIR-V committed beside them, each mode's variant; what an edit to
+  one needs, since a build embeds the committed files and `test` fails on a stale one
+  (`build/CLAUDE.md`). Writes committed sources; never part of the default build.
 - `zig build imgui-bindings` — regenerate Dear ImGui's C wrapper and its description from the pinned
   ImGui and dear_bindings; needs a `python3` with `ply`. What moving ImGui to a new version starts with
   (`src/tools/imgui_bindings/CLAUDE.md`). Writes committed sources; never part of the default build.
@@ -273,8 +279,9 @@ and input have no automated coverage; those are verified by building and smoke-t
   its own module cannot compile is a trap for whoever next tidies the engine's test block. `src/`
   stays modules only.
   - **Recorded exception: a test of one module on an artifact the build makes** lives there too —
-    `tests/windows/debug_info.zig`, `utils.pe` on a DLL cross-compiled for Windows. Its input is a
-    build step's output, which only a test root of the build's (`TestRoots`) can be handed.
+    `tests/windows/debug_info.zig`, `utils.pe` on a DLL cross-compiled for Windows, and
+    `tests/shaders/committed.zig`, the engine's committed shaders against their sources compiled. Its
+    input is a build step's output, which only a test root of the build's (`TestRoots`) can be handed.
 
 The rules that come with it:
 
