@@ -196,6 +196,14 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     a HUD reads the same size on a dense display.
     The golden test puts a screen quad on exact pixels with the world camera far off and zoomed,
     encoded once through an sRGB and a unorm output.
+  - **Threading is the renderer's own.** The engine, `World` and the app loop are single-threaded. A
+    renderer that wants its CPU work — culling, the sort, packing, recording — to overlap the next
+    update owns that thread itself, behind the same calls on its handles: a double-buffered copy of
+    its drawables, written by those calls and read by its thread drawing the frame before. Not a
+    render thread in the runtime or `World`: what crosses between the two threads is the shape of the
+    renderer's data, which only the renderer lays out (root `CLAUDE.md`, systems own their data). The
+    GPU already runs frames behind the CPU (`src/vulkan/CLAUDE.md`), so only CPU-side render work
+    would move. Not built: nothing measured needs it yet.
   - **`render` is the last scene call, not the last call of the frame.** Command buffers are
     submitted in the order they are vended, so an overlay recorded after it — an editor's UI — lands
     on top of the same output. That is why there is no overlay hook.

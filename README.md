@@ -139,12 +139,10 @@ program for every project: it opens, makes and switches projects itself.
 
 In the order the pieces unblock each other:
 
-1. **Rendering on its own thread.** Uploads already run apart from frames; what remains is
-   per-thread transfer command pools and how an app's update and render hand off.
-2. **Streaming and eviction** — deciding when to load and unload, with destruction deferred to frame
+1. **Streaming and eviction** — deciding when to load and unload, with destruction deferred to frame
    completion rather than a device stall, and scenes requested asynchronously, a callback saying when
    one has loaded.
-3. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
+2. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
    one-shots, music and positioned sound for games.
 
 Then, per area, as a game needs them:
@@ -163,6 +161,10 @@ Then, per area, as a game needs them:
   between fixed steps, crush reporting.
 - **The editor**: mixed values in a multi-selection; a brush that grows a
   map; a free camera during play.
+- **Rendering**: a renderer recording on a thread of its own, so its culling, sorting and recording
+  overlap the next update — the renderer's choice, not the engine's: `Renderer2D` keeping a
+  double-buffered copy of its drawables and its own thread. The backend's part is a transfer command
+  pool per recording thread.
 - **Light**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
