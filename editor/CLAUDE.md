@@ -188,7 +188,7 @@ editor.
   longer name would not fit, and a directory per load needs no new name. Checked on the bytes of a DLL
   Zig cross-compiles for Windows (`tests/windows/`); a debugger attaching on Windows is not yet tried;
 - **refused unless its fingerprint is the editor's** — the same compiler, target, mode and engine
-  sources — with both named in the log and the reason in the status line; within one fingerprint,
+  sources, the editor's made by its own build (`build/CLAUDE.md`) — with both named in the log and the reason in the status line; within one fingerprint,
   Zig's layouts are trusted to match;
 - **installed with the editor's error names and log**, so the editor's errors read right in the game
   and the game's lines reach the Log under `game`;

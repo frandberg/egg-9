@@ -24,6 +24,9 @@ const engine = @import("egg-9");
 const application = @import("application");
 
 const GameApi = application.library.GameApi;
+/// What built the editor, which a library's must equal: made by the editor's build
+/// (`build/internal/fingerprint.zig`).
+const fingerprint = @import("fingerprint").fingerprint;
 const log = std.log.scoped(.editor);
 const game_log = std.log.scoped(.game);
 
@@ -56,8 +59,8 @@ pub fn load(allocator: std.mem.Allocator, io: std.Io, path: []const u8) LoadErro
     errdefer library.close();
     const entry = library.lookup(*const fn () callconv(.c) *const GameApi, application.library.entry_symbol) orelse return error.NotAGameLibrary;
     const api = entry();
-    if (!std.mem.eql(u8, api.fingerprint, application.library.fingerprint)) {
-        log.warn("{s} was built as {s}, the editor as {s}: rebuild the editor or the game", .{ path, api.fingerprint, application.library.fingerprint });
+    if (!std.mem.eql(u8, api.fingerprint, fingerprint)) {
+        log.warn("{s} was built as {s}, the editor as {s}: rebuild the editor or the game", .{ path, api.fingerprint, fingerprint });
         return error.FingerprintMismatch;
     }
     api.install(&host);

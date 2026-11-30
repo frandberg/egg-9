@@ -18,7 +18,8 @@ const shaders = @import("../internal/shaders.zig");
 /// A registry entry minus its identity: the shape `readRegistry` gives the build.
 const AssetSpec = format.AssetSpec;
 
-/// The names the pipeline's executables are installed under.
+/// The names egg-9's build tools are installed under: the pipeline's, and the fingerprint a game
+/// library is built with (`internal/fingerprint.zig`).
 ///
 /// Shared between where they are created (`internal/modules.zig`) and where a project looks them up
 /// (`Tools.get`, which `project.zig`'s `Engine.fromDependency` calls). A name changed on one side
@@ -28,6 +29,7 @@ pub const artifact_names = struct {
     pub const shader_compiler = "mr_glsl";
     pub const asset_registry = "asset_registry";
     pub const asset_baker = "asset_baker";
+    pub const fingerprint = "fingerprint";
 };
 
 /// The generated manifest's filename, forwarded from `format/` so `install.zig` needs only this

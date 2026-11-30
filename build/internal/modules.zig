@@ -29,6 +29,8 @@ pub const Modules = struct {
     asset_registry: *std.Build.Step.Compile,
     /// The baker: a source into an artifact of another shape, run per entry (`build/assets/assets.zig`).
     asset_baker: *std.Build.Step.Compile,
+    /// The fingerprint tool, which hashes what builds a binary (`fingerprint.zig`).
+    fingerprint: *std.Build.Step.Compile,
     /// The project generator (`src/tools/project_init/`): a new project's directory, run by
     /// `zig build new-project` and the editor's New project. Not installed: nothing downstream finds it
     /// by name.
@@ -146,6 +148,10 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // Installed for the reason the shader compiler is (below): `Tools.get` finds it only installed.
     b.installArtifact(asset_baker);
     const project_init = createProjectInit(b, host_modules);
+    // What a game library and the editor loading it each carry (`fingerprint.zig`). Installed for the
+    // reason the shader compiler is (below): `Tools.get` finds it only installed.
+    const fingerprint = createFingerprint(b);
+    b.installArtifact(fingerprint);
 
     // `core` needs `asset` only for the handle types on the `Assets` interface.
     const core = b.addModule("core", .{
@@ -165,9 +171,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ core_import, config_import, asset_import },
     });
     const application_import = std.Build.Module.Import{ .name = "application", .module = application };
-    // What built these modules, which a game library and the editor loading it must share
-    // (`application.library`): the compiler, the target, the mode and the engine's sources, hashed.
-    application.addAnonymousImport("fingerprint", .{ .root_source_file = makeFingerprint(b, target, optimize) });
 
     // The one GLSL compiler: an app's registry assets via `Modules.shader_compiler`, and the engine's
     // own shaders where they are committed and checked (`shaders.Internal`).
@@ -418,6 +421,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .shader_compiler = shader_compiler,
         .asset_registry = registry_tool.tool,
         .asset_baker = asset_baker,
+        .fingerprint = fingerprint,
         .project_init = project_init,
         .host_registry_ops = registry_tool.ops,
         .math = math,
@@ -530,28 +534,16 @@ fn createAssetBaker(b: *std.Build, host: HostModules) *std.Build.Step.Compile {
     });
 }
 
-/// The engine's fingerprint (`src/tools/fingerprint/`), as a Zig file: a hash of the compiler, the
-/// target, the mode and every file under `src/`. **Run on every build**, since its input is a source
-/// tree no step can list — a directory argument hashes only its path. Its output is the same bytes
-/// while nothing changed, so what imports it is not rebuilt.
-fn makeFingerprint(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode) std.Build.LazyPath {
-    const tool = b.addExecutable(.{
-        .name = "fingerprint",
+/// The fingerprint tool (`src/tools/fingerprint/`), which `fingerprint.zig`'s `makeFingerprint` runs.
+fn createFingerprint(b: *std.Build) *std.Build.Step.Compile {
+    return b.addExecutable(.{
+        .name = asset_pipeline.artifact_names.fingerprint,
         .root_module = b.createModule(.{
             .root_source_file = b.path("src/tools/fingerprint/main.zig"),
             .target = b.graph.host,
-            // It hashes all of `src/` on every build, about ten times slower in a debug build.
             .optimize = tool_optimize,
         }),
     });
-    const run = b.addRunArtifact(tool);
-    run.has_side_effects = true;
-    run.addArg(b.fmt("--zig={s}", .{@import("builtin").zig_version_string}));
-    run.addArg(b.fmt("--target={s}", .{target.result.zigTriple(b.allocator) catch @panic("OOM")}));
-    run.addArg(b.fmt("--optimize={t}", .{optimize}));
-    const output = run.addPrefixedOutputFileArg("--output=", "fingerprint.zig");
-    run.addArg(b.root.joinString(b.allocator, "src") catch @panic("OOM"));
-    return output;
 }
 
 /// The project generator (`src/tools/project_init/`): writes a new project's files and runs nothing

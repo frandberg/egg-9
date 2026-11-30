@@ -11,20 +11,22 @@ const std = @import("std");
 
 const App = @import("../build/app/App.zig");
 const asset_pipeline = @import("../build/assets/assets.zig");
+const fingerprint = @import("../build/internal/fingerprint.zig");
 
 /// The editor's name: its window, its settings directory, its bundle.
 pub const name = "egg-9 Editor";
 
 /// The editor app, built with `b`, and its install (`-Deditor-kind` says how). Its own registry,
 /// `editor/assets/registry.json`, is empty: the editor serves the assets of the project it opens
-/// (`Assets.openRoot`), and its own manifest only has to exist.
-pub fn add(b: *std.Build, engine_builder: *std.Build, tools: asset_pipeline.Tools) App {
+/// (`Assets.openRoot`), and its own manifest only has to exist. `fingerprint_tool` makes the
+/// fingerprint it compares a game library's with (`build/internal/fingerprint.zig`).
+pub fn add(b: *std.Build, engine_builder: *std.Build, tools: asset_pipeline.Tools, fingerprint_tool: *std.Build.Step.Compile) App {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
     const engine = engineModule(engine_builder, "egg-9");
 
     // Its name, and what it runs builds with — egg-9's root, for New project, and the `zig` that built
-    // it, so a project's game library carries the editor's fingerprint — the editor's own, whatever it
-    // opens.
+    // it, so a project's game library is built by the compiler its fingerprint names — the editor's
+    // own, whatever it opens.
     const editor_options = b.addOptions();
     editor_options.addOption([:0]const u8, "name", name);
     editor_options.addOption([:0]const u8, "engine_root", engine_builder.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
@@ -38,6 +40,7 @@ pub fn add(b: *std.Build, engine_builder: *std.Build, tools: asset_pipeline.Tool
         .imports = &imports,
     });
     editor_module.addOptions("editor_options", editor_options);
+    editor_module.addAnonymousImport("fingerprint", .{ .root_source_file = fingerprint.makeFingerprint(b, fingerprint_tool, engine_builder, engine.resolved_target.?, engine.optimize.?) });
     // The UI font and the icons merged into it (`ui/icons.zig`), embedded. Anonymous imports because
     // `@embedFile` cannot reach outside a module's own directory, and each font sits beside its licence
     // in `editor/fonts/`, not among the sources.
@@ -71,6 +74,7 @@ pub fn addTests(b: *std.Build) *std.Build.Step {
         .imports = &imports,
     });
     tests_module.addOptions("editor_options", options);
+    tests_module.addAnonymousImport("fingerprint", .{ .root_source_file = b.addWriteFiles().add("fingerprint.zig", "pub const fingerprint = \"test-fingerprint\";\n") });
     return &b.addRunArtifact(b.addTest(.{ .root_module = tests_module })).step;
 }
 

@@ -16,11 +16,15 @@ project (`examples/platformer/project.zon` for the platformer).
   from `application.library`, and `exportGame(@import("game").Game)` — so a game is written the same
   whichever way it is built. Installed to `lib/`. Only the editor loads it; `run`, `install` and
   `export` compile the game into the runtime.
-- **The fingerprint (`internal/modules.zig`'s `makeFingerprint`, `src/tools/fingerprint/`)**: a hash of
-  the Zig version, the target, the mode and every file under egg-9's `src/`, as a Zig file the
-  `application` module imports — so the editor and every game library carry it, and the editor refuses
-  a library whose fingerprint differs from its own (`src/application/CLAUDE.md`). Within one
-  fingerprint, Zig's layouts and calling convention are trusted to match across the two binaries.
+- **The fingerprint (`internal/fingerprint.zig`'s `makeFingerprint`, `src/tools/fingerprint/`)**: a hash of
+  the Zig version, the target, the mode and every file under egg-9's `src/`, as a Zig file — so the
+  editor and every game library carry it, and the editor refuses a library whose fingerprint differs
+  from its own (`src/application/CLAUDE.md`). Within one fingerprint, Zig's layouts and calling
+  convention are trusted to match across the two binaries.
+  - **Each binary's build makes its own**, for what it builds: `project.add` for the game library,
+    whose generated root hands it to `exportGame`, and `editor/build.zig` for the editor, which
+    compares with it. Not an import of `application`'s: that would make every build of the engine run
+    the tool, a project's included, when only the two binaries that compare it need one.
   **Run on every build** (`has_side_effects`): its input is a source tree, which no step can list —
   a directory argument hashes only its path — and hashing its ten megabytes takes about 10 ms, the
   tool built in the tools' mode whatever the app's (ten times that in a debug build). Its output
@@ -87,7 +91,7 @@ by relative path.
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader` and the
-  engine's own shaders (below);
+  engine's own shaders (below); `internal/fingerprint.zig` — the fingerprint (above);
   `internal/imgui.zig` — Dear ImGui's C build and its bindings, and `internal/file_dialog.zig` — the
   file dialogs' C library (both below). `internal/`
   holds what a downstream consumer would never call directly (`createModules` isn't even

@@ -2,11 +2,12 @@
 //! changes — and what crosses between the two binaries: `GameApi`.
 //!
 //! **The library's one export is `egg9_game`** (`exportGame`), returning the game's `GameApi`. Its root
-//! module is the build's (`build/project/project.zig`, `game-library`), and names the game:
+//! module is the build's (`build/project/project.zig`, `game-library`), and names the game and the
+//! fingerprint the build made for it:
 //!
 //! ```zig
 //! pub const std_options = application.library.std_options;
-//! comptime { application.library.exportGame(@import("game").Game); }
+//! comptime { application.library.exportGame(@import("game").Game, @import("fingerprint").fingerprint); }
 //! ```
 //!
 //! A game is written the same whether it is compiled into the runtime or built as a library, and runs
@@ -119,13 +120,15 @@ fn forwardLog(comptime level: std.log.Level, comptime scope: @EnumLiteral(), com
     sink(level, @tagName(scope), writer.buffered());
 }
 
-/// Export `Game` from the library being built, as `egg9_game`. Called once, in the library's root.
-pub fn exportGame(comptime Game: type) void {
-    @export(&Library(Game).entry, .{ .name = entry_symbol });
+/// Export `Game` from the library being built, as `egg9_game`, carrying `fingerprint` — what built
+/// the library: the compiler, the target, the mode and the engine's sources, hashed by its build
+/// (`src/tools/fingerprint/`). Called once, in the library's root.
+pub fn exportGame(comptime Game: type, comptime fingerprint: []const u8) void {
+    @export(&Library(Game, fingerprint).entry, .{ .name = entry_symbol });
 }
 
-/// `Game` behind a `GameApi`.
-pub fn Library(comptime Game: type) type {
+/// `Game` behind a `GameApi` carrying `fingerprint`.
+pub fn Library(comptime Game: type, comptime fingerprint: []const u8) type {
     const declaration = interface.declarationOf(Game);
     const Name = interface.CanvasName(declaration);
     const names = comptime std.enums.values(Name);
@@ -239,9 +242,8 @@ fn findCanvas(lent: []const NamedCanvas, name: []const u8) ?core.WindowSystem.Ca
     return null;
 }
 
-/// What built this binary — the compiler, the target, the mode and the engine's sources, hashed by the
-/// build (`src/tools/fingerprint`) — which a host compares with a library's `GameApi.fingerprint`.
-pub const fingerprint: []const u8 = @import("fingerprint").fingerprint;
+/// What the tests' libraries carry: no build made them.
+const test_fingerprint = "test";
 
 /// A fake game counting its updates and failing on request — the subject is what crosses, so faking
 /// the game is fine; nothing here needs a device.
@@ -261,7 +263,8 @@ const Counter = struct {
 };
 
 test "a game behind its api: started in the host's memory, stepped, its requests and errors carried back" {
-    const api = Library(Counter).entry();
+    const api = Library(Counter, test_fingerprint).entry();
+    try std.testing.expectEqualStrings(test_fingerprint, api.fingerprint);
     try std.testing.expectEqual(0, api.canvases.len);
     try std.testing.expectEqual(interface.hertz(60).toNanoseconds(), api.time_step.toNanoseconds());
 
@@ -302,7 +305,7 @@ test "a game whose host lends no canvas it declared does not start, and says whi
             return .none;
         }
     };
-    const api = Library(Drawing).entry();
+    const api = Library(Drawing, test_fingerprint).entry();
     try std.testing.expectEqualStrings("main", api.canvases[0]);
     const memory = try api.allocate(std.testing.allocator);
     defer api.free(std.testing.allocator, memory);
@@ -325,7 +328,7 @@ test "a game declaring a start scene starts on the one its host lends, and not w
             return .none;
         }
     };
-    const api = Library(Starting).entry();
+    const api = Library(Starting, test_fingerprint).entry();
     try std.testing.expect(api.start_scene);
     const memory = try api.allocate(std.testing.allocator);
     defer api.free(std.testing.allocator, memory);
@@ -339,7 +342,7 @@ test "a game declaring a start scene starts on the one its host lends, and not w
     lent.start_scene = level;
     try std.testing.expectEqual(null, api.start(memory.ptr, &lent));
     defer api.stop(memory.ptr);
-    const state: *Library(Starting).Instance = @ptrCast(@alignCast(memory.ptr));
+    const state: *Library(Starting, test_fingerprint).Instance = @ptrCast(@alignCast(memory.ptr));
     try std.testing.expect(state.hosted.app.started_on.eql(level));
 }
 
@@ -388,10 +391,10 @@ const Grown = struct {
 };
 
 test "a game's state goes on under rebuilt code of the same layout, which reloads it" {
-    const before = Library(Before).entry();
-    const after = Library(After).entry();
+    const before = Library(Before, test_fingerprint).entry();
+    const after = Library(After, test_fingerprint).entry();
     try std.testing.expectEqual(before.state_layout, after.state_layout);
-    try std.testing.expect(before.state_layout != Library(Grown).entry().state_layout);
+    try std.testing.expect(before.state_layout != Library(Grown, test_fingerprint).entry().state_layout);
 
     const memory = try before.allocate(std.testing.allocator);
     defer before.free(std.testing.allocator, memory);
@@ -407,7 +410,7 @@ test "a game's state goes on under rebuilt code of the same layout, which reload
     try std.testing.expectEqual(null, after.reload(memory.ptr));
     _ = after.tick(memory.ptr, after.time_step, &request);
     after.stop(memory.ptr);
-    const state: *Library(After).Instance = @ptrCast(@alignCast(memory.ptr));
+    const state: *Library(After, test_fingerprint).Instance = @ptrCast(@alignCast(memory.ptr));
     try std.testing.expectEqual(@as(u32, 12), state.hosted.app.count);
     try std.testing.expectEqual(@as(u32, 1), state.hosted.app.reloads);
 }

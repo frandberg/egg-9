@@ -50,7 +50,7 @@ pub fn build(b: *std.Build) void {
         .shader_compiler = engine_modules.shader_compiler,
         .asset_registry = engine_modules.asset_registry,
         .asset_baker = engine_modules.asset_baker,
-    });
+    }, engine_modules.fingerprint);
     const editor_install = editor.install();
     b.getInstallStep().dependOn(editor_install);
     const run_editor = b.addRunArtifact(editor.exe);
