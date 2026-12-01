@@ -95,7 +95,7 @@ fn findSource(scene: *Scene2D, resolution: *const Resolution, entity: EntityUuid
     return @field(origin.inherited, @tagName(component));
 }
 
-const History = @import("History.zig");
+const History = @import("history.zig").History(engine.scene2d.Scene2D);
 const BodyDesc = engine.physics2d.BodyDesc;
 const math = engine.math;
 

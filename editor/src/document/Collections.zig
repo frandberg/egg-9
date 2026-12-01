@@ -115,7 +115,7 @@ pub fn write(self: *const Collections, writer: *std.Io.Writer) (std.mem.Allocato
 
 /// Every member `scene` does not have taken out of its lists — a scene changed outside the editor.
 /// How many were.
-pub fn dropMissing(self: *Collections, scene: *const Scene2D) usize {
+pub fn dropMissing(self: *Collections, comptime Scene: type, scene: *const Scene) usize {
     var dropped: usize = 0;
     for (self.list.items) |*collection| {
         var index: usize = 0;
@@ -302,4 +302,20 @@ test "what a file holds that the editor cannot keep is dropped, and the rest kep
     defer read.deinit();
     try std.testing.expectEqual(@as(usize, 1), read.list.items.len);
     try std.testing.expectEqualSlices(EntityUuid, &.{testUuid(1)}, read.list.items[0].members.items);
+}
+
+test "a 3D scene's collections drop what it no longer has" {
+    const Scene3D = engine.scene3d.Scene3D;
+    var scene = Scene3D.init(std.testing.allocator);
+    defer scene.deinit();
+    const kept: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000001);
+    const gone: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000002);
+    try scene.put(kept, .{});
+    var collections: Collections = .init(std.testing.allocator);
+    defer collections.deinit();
+    const orbs = try collections.add("orbs");
+    try collections.addMember(orbs, kept);
+    try collections.addMember(orbs, gone);
+    try std.testing.expectEqual(@as(usize, 1), collections.dropMissing(Scene3D, &scene));
+    try std.testing.expectEqualSlices(EntityUuid, &.{kept}, collections.list.items[orbs].members.items);
 }

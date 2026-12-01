@@ -24,7 +24,7 @@ pub fn contains(self: *const Selection, uuid: EntityUuid) bool {
 
 /// Whether an ancestor of `uuid` in `hierarchy` — its parent, its parent's parent, and so on — is
 /// selected: what carries it along when the selection moves.
-pub fn containsAncestorOf(self: *const Selection, hierarchy: *const engine.scene.Hierarchy(engine.scene2d.Scene2D), uuid: EntityUuid) bool {
+pub fn containsAncestorOf(self: *const Selection, comptime Scene: type, hierarchy: *const engine.scene.Hierarchy(Scene), uuid: EntityUuid) bool {
     var at = hierarchy.parent(uuid);
     while (at) |ancestor| : (at = hierarchy.parent(ancestor)) {
         if (self.contains(ancestor)) return true;
@@ -87,7 +87,7 @@ pub fn selectRange(self: *Selection, allocator: std.mem.Allocator, order: []cons
 }
 
 /// Drop what `scene` no longer has — after a delete, an undo, a revert.
-pub fn prune(self: *Selection, scene: *const engine.scene2d.Scene2D) void {
+pub fn prune(self: *Selection, comptime Scene: type, scene: *const Scene) void {
     var index: usize = 0;
     while (index < self.items.count()) {
         if (scene.contains(self.items.keys()[index])) {
@@ -124,10 +124,10 @@ test "an entity whose parent, or its parent's parent, is selected has a selected
     var selection: Selection = .{};
     defer selection.deinit(allocator);
     try selection.setMany(allocator, &.{ testUuid(1), testUuid(3), testUuid(4) }, false);
-    try std.testing.expect(!selection.containsAncestorOf(&placed, testUuid(1)));
+    try std.testing.expect(!selection.containsAncestorOf(engine.scene2d.Scene2D, &placed, testUuid(1)));
     // Its grandparent is selected.
-    try std.testing.expect(selection.containsAncestorOf(&placed, testUuid(3)));
-    try std.testing.expect(!selection.containsAncestorOf(&placed, testUuid(4)));
+    try std.testing.expect(selection.containsAncestorOf(engine.scene2d.Scene2D, &placed, testUuid(3)));
+    try std.testing.expect(!selection.containsAncestorOf(engine.scene2d.Scene2D, &placed, testUuid(4)));
 }
 
 test "a toggle takes out what was in and hands the primary on" {
@@ -188,7 +188,7 @@ test "pruning drops what the scene lost and repicks the primary" {
     var scene: engine.scene2d.Scene2D = .init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(2), .{});
-    selection.prune(&scene);
+    selection.prune(engine.scene2d.Scene2D, &scene);
     try std.testing.expectEqual(@as(usize, 1), selection.count());
     try std.testing.expect(selection.primary.?.eql(testUuid(2)));
 }

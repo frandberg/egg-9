@@ -49,7 +49,7 @@ the ImGui integration's rules.
   `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits` and `*const AnimatorEdits`, the
   `*Status`, the registry index), which in-place init makes safe (`src/application/CLAUDE.md`).
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
-  `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `parenting`,
+  `document/` (`Document`, `Selection`, `history` — `History(Scene)`, over either kind's store — `clipboard`, `tags`, `instances`, `parenting`,
   `TileEdits`, `AnimatorEdits`, `Authoring` — what the editor keeps beside a scene or prefab — and
   `fitting`, bodies fitted to their shape or sprite), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
@@ -338,7 +338,7 @@ stopped: what that means is the host's to decide.
   frame it is made and there is no second copy to keep in step. Resolution failures (a sprite name the
   atlas lacks) skip that entity and show the error under the inspector rather than failing the frame.
 
-### Undo by diffing (`document/History.zig`)
+### Undo by diffing (`document/history.zig`)
 
 Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y (Cmd on a Mac).
 
@@ -378,6 +378,11 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
   scene would apply them to one they were not made against. The 256 newest steps are kept.
 
 ### Selection, clipboard, tags, parents
+
+**What is every kind's is generic over the scene's store**: the history (`History(Scene)`), the
+selection's pruning, the clipboard, tags, parents and collections take the store's type —
+`scene2d.Scene2D` or `scene3d.Scene3D` — as the engine's tag rules and `Hierarchy` do, so a 3D scene is
+undone, copied, tagged and reparented by the same code as a 2D one.
 
 - **Several entities can be selected (`document/Selection.zig`)**: an ordered set plus a *primary* —
   the last picked — which the inspector shows and outlines more heavily. In the Hierarchy a click

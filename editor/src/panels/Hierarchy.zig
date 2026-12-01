@@ -216,7 +216,7 @@ fn drawRename(self: *Hierarchy, document: *Document, uuid: EntityUuid) !void {
         document.status.set("a tag cannot be empty; kept {s}", .{tag.text()});
         return;
     }
-    const free = tags.free(&document.scene, typed, uuid);
+    const free = tags.free(Scene2D, &document.scene, typed, uuid);
     if (!std.mem.eql(u8, free.text(), typed)) document.status.set("{s} is another entity's tag; tagged {s}", .{ typed, free.text() });
     tag.* = free;
 }

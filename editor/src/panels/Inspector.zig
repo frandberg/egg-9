@@ -539,7 +539,7 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
     // A prefab has one root, so nothing in it hangs from the world.
     if (document.kind == .scene and ig.selectableEx(none, current == null, .{}, .{ .x = 0, .y = 0 })) return document.reparent(document.selection.uuids(), null);
     for (document.scene.uuids()) |uuid| {
-        if (document.selection.contains(uuid) or document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
+        if (document.selection.contains(uuid) or document.selection.containsAncestorOf(Scene2D, &document.hierarchy, uuid)) continue;
         // Override entries are not entities.
         if (document.scene.isOverrideEntry(uuid)) continue;
         var label: [64]u8 = undefined;

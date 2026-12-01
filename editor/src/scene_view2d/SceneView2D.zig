@@ -234,14 +234,14 @@ fn gizmoInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) 
     // so it is left alone here — the primary included, whose drag then carries the ancestor. Every
     // transform the drag writes is made the entity's own first, so running out of memory moves none.
     for (document.selection.uuids()) |uuid| {
-        if (document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
+        if (document.selection.containsAncestorOf(engine.scene2d.Scene2D, &document.hierarchy, uuid)) continue;
         _ = document.ensureOwnTransform(uuid) catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
             else => {},
         };
     }
     for (document.selection.uuids()) |uuid| {
-        if (document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
+        if (document.selection.containsAncestorOf(engine.scene2d.Scene2D, &document.hierarchy, uuid)) continue;
         const own = (document.ensureOwnTransform(uuid) catch continue) orelse continue;
         const before = SceneDrawing2D.findPlacement(drawn, uuid) orelse continue;
         const after = if (uuid.eql(primary)) world_after else gizmo.carry(operation, world_before, world_after, before);

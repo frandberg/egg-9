@@ -5,7 +5,7 @@
 
 test {
     _ = @import("document/Selection.zig");
-    _ = @import("document/History.zig");
+    _ = @import("document/history.zig");
     _ = @import("document/clipboard.zig");
     _ = @import("assets/RegistryIndex.zig");
     _ = @import("panels/widgets.zig");

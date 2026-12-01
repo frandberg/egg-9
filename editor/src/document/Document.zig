@@ -14,7 +14,7 @@ const utils = @import("utils");
 const asset_module = @import("asset");
 const tags = @import("tags.zig");
 const Selection = @import("Selection.zig");
-const History = @import("History.zig");
+const History = @import("history.zig").History(Scene2D);
 const clipboard = @import("clipboard.zig");
 const parenting = @import("parenting.zig");
 const instances = @import("instances.zig");
@@ -106,7 +106,7 @@ pub const Kind = union(enum) {
 
 /// Where a pasted or duplicated entity lands relative to its original: off to one side, so the copy
 /// is seen rather than hidden exactly on top.
-pub const copy_offset = math.Vec2f{ .x = 0.5, .y = -0.5 };
+pub const copy_offset = math.Vec3f{ .x = 0.5, .y = -0.5, .z = 0 };
 
 /// What rebuilding the view fails with: resolving the scene's instances — their prefabs loaded and
 /// checked — and their placements, and out of memory.
@@ -196,7 +196,7 @@ pub fn refreshView(self: *Document) ViewError!void {
     self.hierarchy = hierarchy;
     // What the scene lost — a delete, an undo, a revert — goes from the selection; an instance's
     // entity stays while its instance makes it.
-    self.selection.prune(&self.resolved);
+    self.selection.prune(Scene2D, &self.resolved);
 }
 
 pub fn deinit(self: *Document) void {
@@ -224,7 +224,7 @@ pub fn add(self: *Document, entity: Entity, label: []const u8) engine.scene.stor
     if (entity.prefab) |prefab| if (try self.refuseIncluding(prefab)) return;
     var tagged = entity;
     if (tagged.parent == null) tagged.parent = self.findPrefabRoot();
-    tagged.tag = tags.free(&self.scene, label, null);
+    tagged.tag = tags.free(Scene2D, &self.scene, label, null);
     const uuid = try self.scene.create(self.prng.random(), tagged);
     try self.selection.set(self.allocator, uuid);
     self.status.set("placed {s}", .{tagged.tag.?.text()});
@@ -286,7 +286,7 @@ fn collectSelectedWithDescendants(self: *Document) ![]EntityUuid {
     var authored: std.ArrayList(EntityUuid) = .empty;
     defer authored.deinit(self.allocator);
     for (self.selection.uuids()) |uuid| if (self.scene.contains(uuid)) try authored.append(self.allocator, uuid);
-    const taken = try parenting.collectWithDescendants(self.allocator, &self.scene, authored.items);
+    const taken = try parenting.collectWithDescendants(Scene2D, self.allocator, &self.scene, authored.items);
     defer self.allocator.free(taken);
     var all: std.ArrayList(EntityUuid) = .empty;
     errdefer all.deinit(self.allocator);
@@ -303,7 +303,7 @@ fn collectSelectedWithDescendants(self: *Document) ![]EntityUuid {
 /// under it and nothing but a tag, a place and a parent, which would make a prefab of nothing. Caller
 /// owns the file.
 pub fn makePrefabFile(self: *Document, uuid: EntityUuid) PrefabFileError!struct { file: Scene2D, under: usize } {
-    const taken = try parenting.collectWithDescendants(self.allocator, &self.scene, &.{uuid});
+    const taken = try parenting.collectWithDescendants(Scene2D, self.allocator, &self.scene, &.{uuid});
     defer self.allocator.free(taken);
     var fragment: Scene2D = .init(self.allocator);
     defer fragment.deinit();
@@ -342,7 +342,7 @@ pub fn countEntitiesUnder(self: *const Document, uuid: EntityUuid) usize {
 /// the instances among them — gone, now the prefab's entities. One undo step.
 pub fn replaceWithInstance(self: *Document, uuid: EntityUuid, prefab: engine.asset.PrefabHandle) TreeError!void {
     const entity = self.scene.entity(uuid) orelse return;
-    const taken = try parenting.collectWithDescendants(self.allocator, &self.scene, &.{uuid});
+    const taken = try parenting.collectWithDescendants(Scene2D, self.allocator, &self.scene, &.{uuid});
     defer self.allocator.free(taken);
     var doomed: std.ArrayList(EntityUuid) = .empty;
     defer doomed.deinit(self.allocator);
@@ -440,7 +440,7 @@ pub fn copySelection(self: *Document) (Hierarchy.BuildError || clipboard.WriteEr
     const copied = try self.collectSelectedWithDescendants();
     defer self.allocator.free(copied);
     if (copied.len == 0) return;
-    const text = try clipboard.writeFragment(self.allocator, &self.scene, copied);
+    const text = try clipboard.writeFragment(Scene2D, self.allocator, &self.scene, copied);
     defer self.allocator.free(text);
     self.system_clipboard.setText(text);
     self.status.set("copied {d} entities", .{copied.len});
@@ -463,7 +463,7 @@ pub fn duplicateSelection(self: *Document) (TreeError || clipboard.WriteError)!v
     if (self.selection.count() == 0) return;
     const copied = try self.collectSelectedWithDescendants();
     defer self.allocator.free(copied);
-    const text = try clipboard.writeFragment(self.allocator, &self.scene, copied);
+    const text = try clipboard.writeFragment(Scene2D, self.allocator, &self.scene, copied);
     defer self.allocator.free(text);
     try self.insertFragment(text, "duplicated", .join_originals);
 }
@@ -475,7 +475,7 @@ pub fn duplicateSelection(self: *Document) (TreeError || clipboard.WriteError)!v
 /// fragment came from another scene — is dropped, and the copy is a root (`parenting.settleCopies`).
 fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8, collections: enum { join_originals, stay_out }) !void {
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    const pasted = clipboard.paste(&self.scene, self.prng.random(), text, &diagnostics) catch |err| {
+    const pasted = clipboard.paste(Scene2D, &self.scene, self.prng.random(), text, &diagnostics) catch |err| {
         self.status.set("cannot paste: {t} {f}", .{ err, diagnostics });
         return;
     };
@@ -488,8 +488,8 @@ fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8, 
     // this document only, and another scene's originals are in none.
     try self.authoring.joinCopies(pasted.originals, copies);
     // A copy is tagged as its original, so numbered past it: a tag is one entity's.
-    tags.freeCopies(&self.scene, copies);
-    try parenting.settleCopies(self.allocator, &self.scene, copies, copy_offset);
+    tags.freeCopies(Scene2D, &self.scene, copies);
+    try parenting.settleCopies(Scene2D, self.allocator, &self.scene, copies, copy_offset);
     // In a prefab, a copy with no parent goes under the root, which a prefab has one of.
     if (self.findPrefabRoot()) |root| for (copies) |uuid| {
         if (!self.scene.has(uuid, .parent) and !self.scene.isOverrideEntry(uuid) and !uuid.eql(root)) try self.scene.set(uuid, .parent, root);
@@ -512,7 +512,7 @@ pub fn reparent(self: *Document, uuids: []const EntityUuid, parent: ?EntityUuid)
         if (parent == null) return self.status.set("a prefab has one root: move it under another of its entities", .{});
         for (uuids) |uuid| if (uuid.eql(root)) return self.status.set("the prefab's root stays its root", .{});
     }
-    const moved = parenting.reparent(self.allocator, &self.scene, uuids, parent) catch |err| switch (err) {
+    const moved = parenting.reparent(Scene2D, self.allocator, &self.scene, uuids, parent) catch |err| switch (err) {
         error.ParentCycle => {
             self.status.set("cannot parent an entity under itself or its own child", .{});
             return;
@@ -1068,7 +1068,7 @@ fn readCollections(allocator: std.mem.Allocator, io: std.Io, registry_index: *co
         },
     };
     var collections = try Collections.fromFile(allocator, file);
-    const dropped = collections.dropMissing(scene);
+    const dropped = collections.dropMissing(Scene2D, scene);
     if (dropped > 0) log.warn("{s}: {d} listed entities are not in the scene, and are dropped", .{ path, dropped });
     return collections;
 }
@@ -1882,7 +1882,7 @@ test "a duplicate joins its original's collections right after it, and a paste j
     try std.testing.expectEqualSlices(EntityUuid, &.{ CollectionsFixture.coin_1, copy, CollectionsFixture.coin_2 }, fixture.coins());
 
     // Pasted from the clipboard, as from another scene: a copy that joins nothing.
-    const text = try clipboard.writeFragment(std.testing.allocator, &document.scene, &.{CollectionsFixture.coin_2});
+    const text = try clipboard.writeFragment(Scene2D, std.testing.allocator, &document.scene, &.{CollectionsFixture.coin_2});
     defer std.testing.allocator.free(text);
     try document.insertFragment(text, "pasted", .stay_out);
     try std.testing.expectEqual(@as(usize, 3), fixture.coins().len);
