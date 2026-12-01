@@ -646,7 +646,8 @@ pub fn Manager(comptime config: Config) type {
             errdefer arena.deinit();
 
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, job.path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
-                error.OutOfMemory => |e| return e,
+                // Abandoned by its last unload: no fault of the file's.
+                error.OutOfMemory, error.Canceled => |e| return e,
                 else => {
                     log.warn("atlas layout '{s}': {t}", .{ job.path, err });
                     return error.AtlasLayoutUnreadable;
@@ -723,7 +724,8 @@ pub fn Manager(comptime config: Config) type {
             errdefer arena.deinit();
 
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, job.path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
-                error.OutOfMemory => |e| return e,
+                // Abandoned by its last unload: no fault of the file's.
+                error.OutOfMemory, error.Canceled => |e| return e,
                 else => {
                     log.warn("font layout '{s}': {t}", .{ job.path, err });
                     return error.FontLayoutUnreadable;
@@ -771,7 +773,8 @@ pub fn Manager(comptime config: Config) type {
             errdefer arena.deinit();
 
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, job.path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
-                error.OutOfMemory => |e| return e,
+                // Abandoned by its last unload: no fault of the file's.
+                error.OutOfMemory, error.Canceled => |e| return e,
                 else => {
                     log.warn("mesh layout '{s}': {t}", .{ job.path, err });
                     return error.MeshLayoutUnreadable;
@@ -1005,7 +1008,8 @@ pub fn Manager(comptime config: Config) type {
         /// allocator.
         fn readSceneFile(allocator: std.mem.Allocator, io: std.Io, job: *const Job) ![]const u8 {
             return std.Io.Dir.cwd().readFileAlloc(io, job.path, allocator, max_scene_bytes) catch |err| {
-                if (err != error.OutOfMemory) log.warn("{t} '{s}': {t}", .{ std.meta.activeTag(job.handle), job.path, err });
+                // Out of memory is the process's, and a load abandoned by its last unload no fault of the file's.
+                if (err != error.OutOfMemory and err != error.Canceled) log.warn("{t} '{s}': {t}", .{ std.meta.activeTag(job.handle), job.path, err });
                 return err;
             };
         }
@@ -1020,7 +1024,7 @@ pub fn Manager(comptime config: Config) type {
             var arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer arena.deinit();
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
-                if (err != error.OutOfMemory) log.warn("tilemap '{s}': {t}", .{ path, err });
+                if (err != error.OutOfMemory and err != error.Canceled) log.warn("tilemap '{s}': {t}", .{ path, err });
                 return err;
             };
             // The build validated it already; this catches an artifact edited behind the build's back.

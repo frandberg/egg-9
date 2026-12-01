@@ -127,7 +127,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     future is awaited once its flag is set, which returns at once and releases the task.
   - **The last unload of a load still working abandons it**: `Future.cancel` asks the work to stop
     at its next cancelation point — a file read — and returns once it has stopped either way; what
-    it made is freed.
+    it made is freed. The read it stopped at fails with `error.Canceled`, which no read path logs:
+    no fault of the file's.
 - **Each entry is `Counted`: a reference count and its state — the load still working, the
   resource, or the error its load failed with.** Every `load*` starts with `addReference`, which turns a repeat load into a lookup,
   and the first load records one reference whatever its read did; `unload` frees at zero. A reload
