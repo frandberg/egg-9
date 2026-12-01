@@ -15,16 +15,16 @@ fn uuid(n: u8) EntityUuid {
     return EntityUuid.fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
 }
 
-fn saveToString(comptime Components: type, authored: *const storage.Store(Components, void)) ![]u8 {
+fn saveToString(comptime Components: type, authored: *const storage.Store(Components, void, .scene)) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     errdefer out.deinit();
     try authored.save(&out.writer, null);
     return out.toOwnedSlice();
 }
 
-fn loadFromString(comptime Components: type, bytes: []const u8) !storage.Store(Components, void) {
+fn loadFromString(comptime Components: type, bytes: []const u8) !storage.Store(Components, void, .scene) {
     var reader: std.Io.Reader = .fixed(bytes);
-    return storage.Store(Components, void).load(testing.allocator, &reader, null);
+    return storage.Store(Components, void, .scene).load(testing.allocator, &reader, null);
 }
 
 /// Small enough to write out by hand, and covering what the format has to decide: a default, a union
@@ -38,7 +38,7 @@ const Small = struct {
     tag: utils.BoundedString(8),
 };
 
-const SmallScene = storage.Store(Small, void);
+const SmallScene = storage.Store(Small, void, .scene);
 
 // Entities are added out of uuid order and come out sorted; components come out in declaration order
 // whatever order they were added in; the reference is the target's uuid; the `void` variant is `{}`;
@@ -316,7 +316,7 @@ const Fat = struct {
 const FatComponents = struct { fat: Fat, place: math.Transform2D };
 
 test "every supported field kind survives a round trip" {
-    var authored = storage.Store(FatComponents, void).init(testing.allocator);
+    var authored = storage.Store(FatComponents, void, .scene).init(testing.allocator);
     defer authored.deinit();
 
     const original = Fat{
@@ -355,7 +355,7 @@ const Kinds = struct {
 };
 
 test "a union component round-trips every variant" {
-    var authored = storage.Store(Kinds, void).init(testing.allocator);
+    var authored = storage.Store(Kinds, void, .scene).init(testing.allocator);
     defer authored.deinit();
 
     try authored.put(uuid(1), .{ .kind = .marker });
@@ -415,7 +415,7 @@ test "a missing field with no default fails, and says which component and field"
     );
     // The first entity is already in the scene being built when the second fails; the testing
     // allocator's leak check is what proves a failed load frees it.
-    try testing.expectError(error.MissingField, storage.Store(Evolving, void).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.MissingField, storage.Store(Evolving, void, .scene).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.stats.kept", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(3)));
 
@@ -459,7 +459,7 @@ const Tagged = struct {
 };
 
 test "bounded strings and arrays are written as a string and as only their live items" {
-    var authored = storage.Store(Tagged, void).init(testing.allocator);
+    var authored = storage.Store(Tagged, void, .scene).init(testing.allocator);
     defer authored.deinit();
 
     try authored.put(uuid(1), .{
@@ -497,7 +497,7 @@ const Rich = struct {
 };
 
 test "bounded containers round-trip, including text that needs escaping and references in a list" {
-    var authored = storage.Store(Rich, void).init(testing.allocator);
+    var authored = storage.Store(Rich, void, .scene).init(testing.allocator);
     defer authored.deinit();
 
     const label = "Ångström \"quoted\" \\ ok";
@@ -524,7 +524,7 @@ test "text or a list longer than the field's capacity fails the load, and says w
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tag":"thirty-three bytes is one too many"}}
         \\]}
     );
-    try testing.expectError(error.CapacityExceeded, storage.Store(Tagged, void).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.CapacityExceeded, storage.Store(Tagged, void, .scene).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.tag", diagnostics.path);
 
     diagnostics = .{};
@@ -533,12 +533,12 @@ test "text or a list longer than the field's capacity fails the load, and says w
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tags":[1,2,3,4,5]}}
         \\]}
     );
-    try testing.expectError(error.CapacityExceeded, storage.Store(Tagged, void).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.CapacityExceeded, storage.Store(Tagged, void, .scene).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.tags", diagnostics.path);
 }
 
 test "saving text that is not UTF-8 fails, and says which component" {
-    var authored = storage.Store(Tagged, void).init(testing.allocator);
+    var authored = storage.Store(Tagged, void, .scene).init(testing.allocator);
     defer authored.deinit();
     try authored.put(uuid(1), .{ .tag = try .fromText("bad \xff byte") });
 
@@ -556,11 +556,11 @@ test "an empty tag is refused as a file is read and as one is written, and says 
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tag":""}}
         \\]}
     );
-    try testing.expectError(error.EmptyTag, storage.Store(Tagged, void).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.EmptyTag, storage.Store(Tagged, void, .scene).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.tag", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(1)));
 
-    var authored = storage.Store(Tagged, void).init(testing.allocator);
+    var authored = storage.Store(Tagged, void, .scene).init(testing.allocator);
     defer authored.deinit();
     try authored.put(uuid(2), .{ .tag = try .fromText("") });
     diagnostics = .{};
@@ -572,7 +572,7 @@ test "an empty tag is refused as a file is read and as one is written, and says 
 }
 
 test "a cleared store holds nothing, and fills again" {
-    var authored = storage.Store(Tagged, void).init(testing.allocator);
+    var authored = storage.Store(Tagged, void, .scene).init(testing.allocator);
     defer authored.deinit();
     try authored.put(uuid(1), .{ .tag = try .fromText("crate") });
     authored.clearRetainingCapacity();
@@ -608,4 +608,26 @@ test "a float that is not finite is refused as it is saved: no JSON number holds
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
     try testing.expectError(error.NonFiniteFloat, authored.save(&out.writer, null));
+}
+
+test "a store writes its own kind of scene, and refuses the other kind's file by name" {
+    const Flat = storage.Store(Small, void, .scene);
+    const Deep = storage.Store(Small, void, .scene3d);
+    var flat: Flat = .init(testing.allocator);
+    defer flat.deinit();
+    var written: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer written.deinit();
+    try flat.save(&written.writer, null);
+    try testing.expect(std.mem.indexOf(u8, written.written(), "\"egg9.scene\"") != null);
+    try testing.expectError(error.SceneOfAnotherKind, Deep.parse(testing.allocator, written.written(), null));
+
+    var deep: Deep = .init(testing.allocator);
+    defer deep.deinit();
+    var deep_written: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer deep_written.deinit();
+    try deep.save(&deep_written.writer, null);
+    try testing.expect(std.mem.indexOf(u8, deep_written.written(), "\"egg9.scene3d\"") != null);
+    try testing.expectError(error.SceneOfAnotherKind, Flat.parse(testing.allocator, deep_written.written(), null));
+    var read = try Deep.parse(testing.allocator, deep_written.written(), null);
+    read.deinit();
 }

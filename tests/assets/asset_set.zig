@@ -32,7 +32,7 @@ test "what the manager hands back is what Store.parse reads, and the store outli
     try manager.loadScene(demo);
     try manager.wait(.{ .scene = demo });
     const Authored = struct { health: struct { hp: u8 } };
-    var level = try engine.scene.storage.Store(Authored, void).parse(testing.allocator, manager.sceneBytes(demo).?, null);
+    var level = try engine.scene.storage.Store(Authored, void, .scene).parse(testing.allocator, manager.sceneBytes(demo).?, null);
     defer level.deinit();
     manager.unload(.{ .scene = demo });
 
@@ -42,7 +42,7 @@ test "what the manager hands back is what Store.parse reads, and the store outli
     try testing.expectEqual(@as(u8, 7), level.all(.health).values[0].hp);
 }
 
-test "a scene breaking a scene's rules is refused by name: an entity untagged, one placed nowhere, a light on the screen" {
+test "a scene breaking a scene's rules is refused by name: an entity untagged, one placed nowhere, a light on the screen, a 3D scene" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
@@ -58,6 +58,8 @@ test "a scene breaking a scene's rules is refused by name: an entity untagged, o
     try testing.expectError(error.UntaggedEntity, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.demo));
     try testing.expectError(error.UntransformedEntity, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.nowhere));
     try testing.expectError(error.ScreenEntityNotDrawable, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.lit_hud));
+    // Logged at `.warn`, as bad input: a 3D scene is a file a 2D load is handed by mistake.
+    try testing.expectError(error.SceneOfAnotherKind, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.deep));
 }
 
 test "a scene loads with each prefab instance made whole, its own components kept, and every file but what it uses unloaded" {

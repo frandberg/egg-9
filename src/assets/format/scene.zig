@@ -18,9 +18,24 @@ pub const MetaData = struct {
     collections: ?[]const u8 = null,
 };
 
-/// The `"format"` every scene file carries, so a file that is merely JSON is rejected by name.
-pub const format_name = "egg9.scene";
-/// The format's version. The components themselves are not versioned here — they evolve through
+/// Which kind of scene a file holds, named by its `"format"`: a 2D scene's entities or a 3D scene's —
+/// one envelope and one entity layout, holding the engine's components of that kind. A reader of one
+/// kind refuses the other's file by name (`error.SceneOfAnotherKind`), and a file that is merely JSON as
+/// no scene at all.
+pub const Format = enum {
+    scene,
+    scene3d,
+
+    /// What a file of this kind says it is.
+    pub fn name(self: Format) []const u8 {
+        return switch (self) {
+            .scene => "egg9.scene",
+            .scene3d => "egg9.scene3d",
+        };
+    }
+};
+
+/// Both kinds' version. The components themselves are not versioned here — they evolve through
 /// component and field names and defaults, which is what the engine's missing/unknown rules are for.
 pub const format_version = 2;
 
@@ -39,18 +54,19 @@ pub const Tagged = struct {
     uuid: []const u8,
 };
 
-pub const EnvelopeError = error{ NotASceneFile, UnsupportedSceneVersion, SceneMalformed };
+pub const EnvelopeError = error{ NotASceneFile, SceneOfAnotherKind, UnsupportedSceneVersion, SceneMalformed };
 
-/// The entities of the scene file `root`, once its envelope is checked: an object naming this format,
-/// a version that is this format's, and an `entities` array. The one statement of the envelope, which
-/// the build (`readEntityTags`) and `engine.scene.storage` both read through.
+/// The entities of the scene file `root`, once its envelope is checked: an object naming `format`, a
+/// version that is the format's, and an `entities` array. The one statement of the envelope, which the
+/// build (`readEntityTags`) and `engine.scene.storage` both read through.
 ///
-/// A version is read whether the JSON was parsed with numbers or with numbers as strings: missing, or
-/// not an integer, it is not this format's envelope (`error.NotASceneFile`); an integer that is not
-/// `format_version` is `error.UnsupportedSceneVersion` (`envelope.checkEnvelope`).
-pub fn checkEnvelope(root: std.json.Value) EnvelopeError![]const std.json.Value {
-    const object = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
-        error.OtherFormat => error.NotASceneFile,
+/// A file naming the other kind of scene is `error.SceneOfAnotherKind`; one naming no kind of scene,
+/// or with no integer version, is not a scene file (`error.NotASceneFile`); a version that is not
+/// `format_version` is `error.UnsupportedSceneVersion`. A version is read whether the JSON was parsed
+/// with numbers or with numbers as strings (`envelope.checkEnvelope`).
+pub fn checkEnvelope(root: std.json.Value, format: Format) EnvelopeError![]const std.json.Value {
+    const object = envelope.checkEnvelope(root, format.name(), format_version) catch |err| return switch (err) {
+        error.OtherFormat => if (findFormat(root)) |found| (if (found != format) error.SceneOfAnotherKind else error.NotASceneFile) else error.NotASceneFile,
         error.UnsupportedVersion => error.UnsupportedSceneVersion,
     };
     const entities = object.get("entities") orelse return error.SceneMalformed;
@@ -58,9 +74,21 @@ pub fn checkEnvelope(root: std.json.Value) EnvelopeError![]const std.json.Value 
     return entities.array.items;
 }
 
+/// The kind of scene `root` says it is, or `null` for a file naming none.
+fn findFormat(root: std.json.Value) ?Format {
+    if (root != .object) return null;
+    const format = root.object.get("format") orelse return null;
+    if (format != .string) return null;
+    for (std.enums.values(Format)) |kind| {
+        if (std.mem.eql(u8, format.string, kind.name())) return kind;
+    }
+    return null;
+}
+
 pub const ReadError = EnvelopeError || std.mem.Allocator.Error || error{ EmptyTag, UntaggedEntity };
 
-/// Every entity in a scene file with its tag, in file order. Reads the envelope, each entity's uuid and
+/// Every entity in a scene file of either kind with its tag, in file order. Reads the envelope, each
+/// entity's uuid and
 /// its `tag_component`, nothing else. Every entity of a scene has a tag — it is what code and an editor
 /// know it by — so one without is `error.UntaggedEntity`, and an empty one `error.EmptyTag`; an
 /// override entry is not an entity and is skipped. Everything returned is in `arena`.
@@ -81,7 +109,7 @@ fn readTagged(arena: std.mem.Allocator, bytes: []const u8, comptime untagged: en
         else => return error.SceneMalformed,
     };
     var tagged: std.ArrayList(Tagged) = .empty;
-    for (try checkEnvelope(root)) |entity| {
+    for (try checkEnvelope(root, findFormat(root) orelse return error.NotASceneFile)) |entity| {
         if (entity != .object) return error.SceneMalformed;
         const uuid = entity.object.get("uuid") orelse return error.SceneMalformed;
         if (uuid != .string) return error.SceneMalformed;
@@ -201,7 +229,7 @@ test "the envelope is checked the same whether numbers were parsed or kept as te
     for (cases) |case| {
         for ([_]bool{ true, false }) |parse_numbers| {
             const root = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), case.bytes, .{ .parse_numbers = parse_numbers });
-            const got: EnvelopeError!usize = if (checkEnvelope(root)) |items| items.len else |err| err;
+            const got: EnvelopeError!usize = if (checkEnvelope(root, .scene)) |items| items.len else |err| err;
             try std.testing.expectEqual(case.expected, got);
         }
     }
@@ -217,4 +245,32 @@ test "every tag used more than once is found, with every entity using it" {
     try std.testing.expectEqualSlices(usize, &.{ 0, 4 }, conflicts[0].entities);
     try std.testing.expectEqualStrings("coin", conflicts[1].tag);
     try std.testing.expectEqualSlices(usize, &.{ 1, 3, 5 }, conflicts[1].entities);
+}
+
+test "a reader of one kind of scene refuses the other's file by name, and a file of no kind as no scene" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const parse = struct {
+        fn parse(allocator: std.mem.Allocator, bytes: []const u8) !std.json.Value {
+            return std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
+        }
+    }.parse;
+    const flat = try parse(arena.allocator(), "{\"format\":\"egg9.scene\",\"version\":2,\"entities\":[]}");
+    const deep = try parse(arena.allocator(), "{\"format\":\"egg9.scene3d\",\"version\":2,\"entities\":[]}");
+    _ = try checkEnvelope(flat, .scene);
+    _ = try checkEnvelope(deep, .scene3d);
+    try std.testing.expectError(error.SceneOfAnotherKind, checkEnvelope(deep, .scene));
+    try std.testing.expectError(error.SceneOfAnotherKind, checkEnvelope(flat, .scene3d));
+    try std.testing.expectError(error.NotASceneFile, checkEnvelope(try parse(arena.allocator(), "{\"format\":\"egg9.tilemap\",\"version\":2}"), .scene));
+}
+
+test "tags are read from a scene of either kind" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const tagged = try readEntityTags(arena.allocator(),
+        \\{"format":"egg9.scene3d","version":2,"entities":[
+        \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tag":"crate"}}]}
+    );
+    try std.testing.expectEqual(@as(usize, 1), tagged.len);
+    try std.testing.expectEqualStrings("crate", tagged[0].tag);
 }

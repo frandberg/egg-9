@@ -1496,6 +1496,8 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   because `core.Assets` sits below the engine and cannot name its types (`src/core/CLAUDE.md`,
   `assets/`). `engine.scene2d.load` is the one call on top (the helpers section above, and `scene/`
   below).
+- **A store is of one kind of scene** (`Store(Components, Settings, format)`, `asset.scene.Format`): it
+  writes its kind's `"format"` and refuses the other kind's file by name (`error.SceneOfAnotherKind`).
 - **Format version 2**: `{"uuid": …, "components": {"transform": {…}, "sprite": {…}}}`. A version-1
   file — a fat struct under `"data"` — is rejected with `UnsupportedSceneVersion`; it is not read as
   components.

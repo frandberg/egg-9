@@ -1,4 +1,4 @@
-//! `Store(Components, Settings)`: authored entities keyed by uuid, at most one component of each type,
+//! `Store(Components, Settings, format)`: authored entities keyed by uuid, at most one component of each type,
 //! and what the file holds one of beside them, saved and loaded as a scene file — the machinery
 //! `engine.scene` fixes to the engine's own components and settings.
 
@@ -13,7 +13,6 @@ const Diagnostics = serialize.Diagnostics;
 const EntityUuid = asset.EntityUuid;
 
 /// The envelope's name and version, defined where the build can read them too (`asset.scene`).
-const format_name = asset.scene.format_name;
 const format_version = asset.scene.format_version;
 /// The key a tag is stored under, which the build reads from the file.
 const tag_component = asset.scene.tag_component;
@@ -47,12 +46,13 @@ pub const LoadError = std.json.ParseError(std.json.Reader) || asset.scene.Envelo
 ///
 /// `Settings` is what the file holds exactly one of beside its entities — a struct whose every field
 /// has a default, written as the `settings` block only when not all default — or `void` for a store
-/// with none.
+/// with none. `format` is the kind of scene its file is (`asset.scene.Format`), which it writes and
+/// which it refuses the other kind's file for.
 ///
 /// Errors: `error.UnknownEntity` for a uuid the store does not hold, `error.DuplicateEntityUuid` for
 /// one it already does, `error.ComponentExists` for a second component of one type, and out of
 /// memory.
-pub fn Store(comptime Components: type, comptime Settings: type) type {
+pub fn Store(comptime Components: type, comptime Settings: type, comptime format: asset.scene.Format) type {
     const component_info = switch (@typeInfo(Components)) {
         .@"struct" => |info| info,
         else => @compileError("Store(Components): Components must be a struct whose fields are the component types"),
@@ -351,7 +351,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
             var jws: std.json.Stringify = .{ .writer = writer, .options = .{ .whitespace = .indent_2 } };
             try jws.beginObject();
             try jws.objectField("format");
-            try jws.write(format_name);
+            try jws.write(format.name());
             try jws.objectField("version");
             try jws.write(format_version);
             if (has_settings and !values.eql(Settings, self.settings, default_settings)) {
@@ -437,7 +437,8 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
         /// A component key `Components` does not have is ignored, as an unknown field is, so removing a
         /// component type does not turn every file into a migration.
         ///
-        /// Errors: the envelope's (`error.NotASceneFile`, `error.UnsupportedSceneVersion`),
+        /// Errors: the envelope's (`error.NotASceneFile`, `error.SceneOfAnotherKind` for a file of the
+        /// other kind of scene, `error.UnsupportedSceneVersion`),
         /// `error.SceneMalformed`, `error.MissingField`, `error.InvalidEntityUuid`,
         /// `error.DuplicateEntityUuid`, `error.EmptyTag`, and a value's own parse errors.
         pub fn load(allocator: std.mem.Allocator, reader: *std.Io.Reader, diagnostics: ?*Diagnostics) LoadError!Self {
@@ -450,7 +451,7 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
             // an `f32` and a `u64` as a `u64` — never through an `f64`, which would round both.
             const root = try std.json.parseFromTokenSourceLeaky(std.json.Value, arena, &json_reader, .{ .parse_numbers = false });
 
-            const items = try asset.scene.checkEnvelope(root);
+            const items = try asset.scene.checkEnvelope(root, format);
 
             var result = Self.init(allocator);
             errdefer result.deinit();

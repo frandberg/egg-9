@@ -1,7 +1,7 @@
 //! How **authored** entities are stored and saved: a uuid plus components, at most one of each type,
 //! keyed by uuid, in the JSON format a scene file holds. Generic over the component set and what the
-//! file holds one of beside them (`Store(Components, Settings)`); a scene's are `engine.scene`'s
-//! (`scene2d.Scene2D = Store(scene.Components, scene.Settings)`).
+//! file holds one of beside them (`Store(Components, Settings, format)`); a scene's are `engine.scene`'s
+//! (`scene2d.Scene2D = Store(scene2d.Components, scene2d.Settings, .scene)`).
 //!
 //! This is the authored side only, and it is **not a runtime ECS**. There are two kinds of entity,
 //! and this namespace knows only the first:

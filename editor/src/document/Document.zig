@@ -1221,6 +1221,41 @@ test "a document that cannot be opened, or open another scene, frees what it hol
     }
 }
 
+test "a 3D scene is refused by name, and the scene open stays as it was" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var scene = Scene2D.init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("crate"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    try scene.save(&out.writer, null);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "flat.json", .data = out.written() });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "deep.json", .data =
+        \\{"format":"egg9.scene3d","version":2,"entities":[]}
+    });
+    const flat = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "flat.json" });
+    defer std.testing.allocator.free(flat);
+    const deep = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "deep.json" });
+    defer std.testing.allocator.free(deep);
+
+    var status: Status = .{};
+    var registry_index: RegistryIndex = .empty(std.testing.allocator);
+    defer registry_index.deinit();
+    var document: Document = undefined;
+    try document.init(std.testing.allocator, std.testing.io, undefined, undefined, &registry_index, "registry.json", &status, flat, .scene);
+    defer document.deinit();
+    {
+        const level = std.testing.log_level;
+        std.testing.log_level = .err;
+        defer std.testing.log_level = level;
+        try document.open(deep);
+    }
+    try std.testing.expectEqualStrings(flat, document.scene_path);
+    try std.testing.expectEqual(@as(usize, 1), document.scene.count());
+    try std.testing.expect(std.mem.indexOf(u8, status.message.text(), "SceneOfAnotherKind") != null);
+}
+
 /// The editor's scenes and prefabs served from their source files, for the fixtures below.
 const SourceAssets = @import("../assets/SourceAssets.zig");
 

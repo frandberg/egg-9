@@ -36,7 +36,8 @@ At the root:
     tilemap, font-layout, mesh-layout and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
-    flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
+    flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
+    other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
     the registry's operations failing with an error and a sentence and writing nothing;
     the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
     its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
@@ -113,7 +114,8 @@ At the root:
     its page and its normal map; two hand-made models baked — a `.gltf` quad whose buffer and images
     sit beside it, its pages copied in their roles' colour spaces and its tangents MikkTSpace's, and a
     `.glb` cube placed by its nodes — each triangle facing its normal), and the
-    engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a scene
+    engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a 3D scene's
+    file refused by it by name, a scene
     requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
     poll by name — and drawn bounds against the real manager;
   - **`tests/shaders/`**: the engine's committed shaders, each mode's variant, byte for byte what

@@ -55,6 +55,13 @@ pub const lit_hud_bytes =
     \\]}
 ;
 
+/// A 3D scene, which a 2D scene's load refuses as of another kind.
+pub const deep_bytes =
+    \\{"format":"egg9.scene3d","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000041","components":{"tag":"crate"}}
+    \\]}
+;
+
 pub const tilemap_bytes =
     \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":2,"height":1,
     \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0]}
@@ -68,6 +75,7 @@ const registry_json =
     \\ {"name":"spinner","uuid":"7e8f9a0b-2c3d-4e4f-9a5b-6c7d8e9f0a1b","source_path":"animators/spinner.json","metadata":{"animator":{}}},
     \\ {"name":"nowhere","uuid":"9b0c1d2e-3f4a-4b5c-8d6e-7f8091a2b3c4","source_path":"scenes/nowhere.json","metadata":{"scene":{}}},
     \\ {"name":"lit_hud","uuid":"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d","source_path":"scenes/lit_hud.json","metadata":{"scene":{}}},
+    \\ {"name":"deep","uuid":"125634c3-1ad7-4c28-815f-b35cf71f011f","source_path":"scenes/deep.json","metadata":{"scene":{}}},
     \\ {"name":"tint","uuid":"b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e","source_path":"shaders/tint.spv","metadata":{"shader":{"stage":"fragment"}}}]
 ;
 
@@ -87,6 +95,7 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/placed.json", .data = placed_bytes });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/nowhere.json", .data = nowhere_bytes });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/lit_hud.json", .data = lit_hud_bytes });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/deep.json", .data = deep_bytes });
     try tmp.dir.createDirPath(std.testing.io, "tilemaps");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tilemaps/ground.json", .data = tilemap_bytes });
     try tmp.dir.createDirPath(std.testing.io, "prefabs");
@@ -185,6 +194,8 @@ pub const placed: asset.SceneHandle = .fromInt(0x6d7e8f90_1a2b_4c3d_8e4f_5a6b7c8
 pub const nowhere: asset.SceneHandle = .fromInt(0x9b0c1d2e_3f4a_4b5c_8d6e_7f8091a2b3c4);
 
 pub const lit_hud: asset.SceneHandle = .fromInt(0xa1b2c3d4_e5f6_4a7b_8c9d_0e1f2a3b4c5d);
+/// `deep_bytes`: a 3D scene.
+pub const deep: asset.SceneHandle = .fromInt(0x125634c3_1ad7_4c28_815f_b35cf71f011f);
 
 /// A shader the manifest names and no file holds: a test writes the artifact it needs.
 pub const tint: asset.ShaderHandle = .fromInt(0xb2c3d4e5_f6a7_4b8c_9d0e_1f2a3b4c5d6e);

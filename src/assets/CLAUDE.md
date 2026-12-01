@@ -72,7 +72,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   asset pipeline registers, copies and names the file, and an app reads it as bytes through
   `Assets.loadScene`/`sceneBytes`.
   - **The envelope and the entities' tags are here (`format/scene.zig`); the components are not.**
-    `format_name` and `format_version` live here, so the one definition is one the build can see too,
+    `Format` — `scene` or `scene3d`, each its `"format"` name — and `format_version` live here, so the
+    one definition is one the build can see too,
     and `checkEnvelope` is the one check of them — the build's reader and `engine.scene.storage`' load both
     call it, and agree on a version kept as text. It is the scene's naming of `format/envelope.zig`,
     the one check of the `"format"`/`"version"` envelope every format of ours opens with — a scene, a
@@ -86,6 +87,13 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     one entity's, returning every shared tag with every entity using it — values, not an error, which
     carries no payload — and `engine.scene` applies it to a scene in memory. The key `tag_component`
     is checked against the engine's component at compile time.
+  - **A 2D and a 3D scene are one asset kind, told apart by their file's `"format"`** (`Format`): the
+    same envelope, entity layout, tags and registry entry, holding the engine's components of that
+    kind. A reader of one kind refuses the other's file by name (`error.SceneOfAnotherKind`) — a 2D
+    scene's load, the editor's document — not as no scene at all, which would send its reader looking
+    for a broken file; the build reads tags from either, so a 3D scene's entities are named as a 2D
+    one's. In the file alone, not in the registry: a kind of its own would be a second set of handles,
+    registry flags and editor paths for what is the same file shape.
   - **The build does not check a scene's components.** `format/` is pure `std` and cannot import the
     engine, and restating the check here would be a second definition of the format. A malformed
     component fails at `Scene.parse`, whose `Diagnostics` names the field and entity — a better error
