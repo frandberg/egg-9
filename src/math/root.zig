@@ -42,6 +42,9 @@ pub const AABB3 = Geometry.AABB3;
 
 pub const AABB2f = AABB2(f32);
 pub const AABB3f = AABB3(f32);
+/// A ray, and where it meets a box or a triangle. See `geometry.zig`.
+pub const Ray3 = Geometry.Ray3;
+pub const Ray3f = Ray3(f32);
 
 pub const Quad2D = Geometry.Quad2D;
 /// A circle as an even polygon of as many points as it is given. See `geometry.zig`.
