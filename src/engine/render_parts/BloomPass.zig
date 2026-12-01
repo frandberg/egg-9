@@ -1,8 +1,12 @@
 //! Bloom: light brighter than a threshold spilling into its surroundings. A dual filter — the scene
 //! downsampled into a chain of half-size images, its first level keeping only what is above the
-//! threshold, then each level added back into the one above it, blurred as it is enlarged. The post
-//! pass adds level 0 to the scene before exposure and the tonemap. A chain rather than one wide blur:
-//! each halving doubles how far a tap reaches for the same cost.
+//! threshold, then each level added back into the one above it, blurred as it is enlarged. A
+//! renderer's post pass adds level 0 to its scene before exposure and the tonemap. A chain rather than
+//! one wide blur: each halving doubles how far a tap reaches for the same cost.
+//!
+//! **Every renderer's**: the scene is an image, whatever made it. A renderer whose first level reads
+//! more than its scene — the 2D one's light image and unlit mask — hands `init` a first downsample of
+//! its own, which reads two images more (`shaders/bloom.glsl`).
 
 const std = @import("std");
 const math = @import("math");
@@ -11,9 +15,7 @@ const core = @import("core");
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
-const SceneImages = @import("SceneImages.zig");
-const LightPass = @import("LightPass.zig");
-const fullscreen = @import("../render_parts/fullscreen.zig");
+const fullscreen = @import("fullscreen.zig");
 
 const BloomPass = @This();
 
@@ -27,20 +29,20 @@ const Level = struct {
     size: math.Size2Du,
 };
 
-/// What both shaders read (`shaders/bloom.glsl`), push-constant layout.
+/// What every bloom shader reads (`shaders/bloom.glsl`), push-constant layout.
 const Params = extern struct {
     source_index: u32,
     sampler_index: u32,
     texel: [2]f32,
     first: u32,
-    lit: u32,
-    light_index: u32,
-    mask_index: u32,
+    extra_index0: u32,
+    extra_index1: u32,
     threshold: f32,
 
     comptime {
         std.debug.assert(@offsetOf(Params, "texel") == 8);
-        std.debug.assert(@offsetOf(Params, "threshold") == 32);
+        std.debug.assert(@offsetOf(Params, "threshold") == 28);
+        std.debug.assert(@sizeOf(Params) == 32);
     }
 };
 
@@ -49,15 +51,21 @@ gpu: Gpu.Context,
 /// Linear and clamped: the filter's taps fall between texels and at the edges.
 sampler: Gpu.Sampler.Handle,
 pipeline_layout: Gpu.PipelineLayout.Handle,
-/// Writes a level from the one above it.
+/// The chain's images' format: the scene's, which bloom adds back into.
+image_format: Gpu.Format.Color,
+/// Writes a level from the one above it, the first from the scene alone.
 down: Gpu.Pipeline.Handle,
+/// The renderer's own first downsample, reading two images beside the scene; `null` when it has none.
+first_down: ?Gpu.Pipeline.Handle,
 /// Adds a level, enlarged, into the one above it.
 up: Gpu.Pipeline.Handle,
 /// The chain for `levels_size`, made the first time a frame blooms and remade when the scene resizes.
 levels: std.ArrayList(Level) = .empty,
 levels_size: math.Size2Du = .{ .width = 0, .height = 0 },
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!BloomPass {
+/// The pass, its chain in `image_format`, and `first_down` — the SPIR-V of a renderer's own first
+/// downsample, reading `bloom.glsl`'s two extra images — or `null` for the plain one alone.
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, image_format: Gpu.Format.Color, comptime first_down: ?[]const u8) Gpu.Context.Error!BloomPass {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
     const pipeline_layout = try gpu.createPipelineLayout(.{ .shader_constants = &.{.{
@@ -66,17 +74,20 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!Bl
         .visibility = .{ .fragment = true },
     }} });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
-    const down = try fullscreen.createPipeline(gpu, pipeline_layout, LightPass.image_format, @embedFile("bloom_down_frag_shader"), null);
+    const down = try fullscreen.createPipeline(gpu, pipeline_layout, image_format, @embedFile("bloom_down_frag_shader"), null);
     errdefer gpu.destroyPipeline(down);
+    const own_first: ?Gpu.Pipeline.Handle = if (first_down) |bytes| try fullscreen.createPipeline(gpu, pipeline_layout, image_format, bytes, null) else null;
+    errdefer if (own_first) |pipeline| gpu.destroyPipeline(pipeline);
     // Added: each level accumulates the blurred levels below it.
-    const up = try fullscreen.createPipeline(gpu, pipeline_layout, LightPass.image_format, @embedFile("bloom_up_frag_shader"), .additive);
-    return .{ .allocator = allocator, .gpu = gpu, .sampler = sampler, .pipeline_layout = pipeline_layout, .down = down, .up = up };
+    const up = try fullscreen.createPipeline(gpu, pipeline_layout, image_format, @embedFile("bloom_up_frag_shader"), .additive);
+    return .{ .allocator = allocator, .gpu = gpu, .sampler = sampler, .pipeline_layout = pipeline_layout, .image_format = image_format, .down = down, .first_down = own_first, .up = up };
 }
 
 pub fn deinit(self: *BloomPass) void {
     self.destroyLevels();
     self.levels.deinit(self.allocator);
     self.gpu.destroyPipeline(self.up);
+    if (self.first_down) |pipeline| self.gpu.destroyPipeline(pipeline);
     self.gpu.destroyPipeline(self.down);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
     self.gpu.destroySampler(self.sampler);
@@ -90,36 +101,38 @@ fn countBloomLevels(size: math.Size2Du) u32 {
     return @min(max_levels, std.math.log2_int(u32, shorter));
 }
 
-/// Bloom `scene` — lit by `light` through its mask when it is lit — keeping what is above `threshold`,
-/// and return the level the post pass adds: the chain's top, half the scene's size.
-pub fn render(self: *BloomPass, frame: Frame, scene: SceneImages, light: ?Gpu.OffscreenTarget.Handle, threshold: f32) rendering.CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
-    const levels = try self.fitLevels(scene.size);
+/// Bloom `scene`, of `size`, keeping what is above `threshold` — its first level through the renderer's
+/// own downsample, reading `extra` beside it, when `extra` is given — and return the level a post pass
+/// adds: the chain's top, half the scene's size. `extra` needs the first downsample `init` was given.
+pub fn render(self: *BloomPass, frame: Frame, scene: Gpu.OffscreenTarget.Handle, size: math.Size2Du, threshold: f32, extra: ?[2]Gpu.OffscreenTarget.Handle) rendering.CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
+    std.debug.assert(extra == null or self.first_down != null);
+    const levels = try self.fitLevels(size);
     const cmd_buffer = try frame.commandBuffer();
     const sampler_index = try self.gpu.samplerIndex(self.sampler);
 
     // Down: the scene into level 0, each level into the next.
     for (levels, 0..) |level, index| {
         const first = index == 0;
-        const source = if (first) scene.color else levels[index - 1].target;
-        const source_size = if (first) scene.size else levels[index - 1].size;
-        const sampled_first = [_]Gpu.OffscreenTarget.Handle{ scene.color, light orelse scene.color, scene.mask };
-        const sampled_next = [_]Gpu.OffscreenTarget.Handle{source};
+        const source = if (first) scene else levels[index - 1].target;
+        const source_size = if (first) size else levels[index - 1].size;
+        const own = first and extra != null;
+        const sampled_own = if (extra) |images| [_]Gpu.OffscreenTarget.Handle{ scene, images[0], images[1] } else [_]Gpu.OffscreenTarget.Handle{ scene, scene, scene };
+        const sampled_one = [_]Gpu.OffscreenTarget.Handle{source};
         try cmd_buffer.beginRenderPass(.{
             .color_attachments = &.{.{ .target = .{ .offscreen = level.target }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
             .depth_stencil_attachment = null,
-            .sampled_targets = if (!first) &sampled_next else if (light != null) &sampled_first else sampled_first[0..1],
+            .sampled_targets = if (own) &sampled_own else &sampled_one,
             .size = level.size,
         });
         defer cmd_buffer.endRenderPass();
-        try cmd_buffer.bindPipeline(self.down);
+        try cmd_buffer.bindPipeline(if (own) self.first_down.? else self.down);
         const params: Params = .{
             .source_index = try cmd_buffer.offscreenTextureIndex(source),
             .sampler_index = sampler_index,
             .texel = measureTexel(source_size),
             .first = @intFromBool(first),
-            .lit = @intFromBool(first and light != null),
-            .light_index = if (first and light != null) try cmd_buffer.offscreenTextureIndex(light.?) else 0,
-            .mask_index = if (first and light != null) try cmd_buffer.offscreenTextureIndex(scene.mask) else 0,
+            .extra_index0 = if (own) try cmd_buffer.offscreenTextureIndex(extra.?[0]) else 0,
+            .extra_index1 = if (own) try cmd_buffer.offscreenTextureIndex(extra.?[1]) else 0,
             .threshold = threshold,
         };
         try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
@@ -144,9 +157,8 @@ pub fn render(self: *BloomPass, frame: Frame, scene: SceneImages, light: ?Gpu.Of
             .sampler_index = sampler_index,
             .texel = measureTexel(source.size),
             .first = 0,
-            .lit = 0,
-            .light_index = 0,
-            .mask_index = 0,
+            .extra_index0 = 0,
+            .extra_index1 = 0,
             .threshold = 0,
         };
         try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
@@ -170,7 +182,7 @@ fn fitLevels(self: *BloomPass, size: math.Size2Du) ![]const Level {
     }
     for (1..countBloomLevels(size) + 1) |level| {
         const level_size = Gpu.Texture.computeLevelSize(size, @intCast(level));
-        const target = try self.gpu.createOffscreenTarget(.{ .size = level_size, .format = .{ .color = LightPass.image_format }, .sampled = true });
+        const target = try self.gpu.createOffscreenTarget(.{ .size = level_size, .format = .{ .color = self.image_format }, .sampled = true });
         made.append(self.allocator, .{ .target = target, .size = level_size }) catch |err| {
             self.gpu.destroyOffscreenTarget(target);
             return err;

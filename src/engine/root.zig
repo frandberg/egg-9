@@ -73,6 +73,12 @@ pub const Assets = Core.Assets;
 /// (`implement`, `narrowing`) — a host serving what it runs its own `Assets`, its own canvas.
 pub const boundary = Core.boundary;
 
+/// What every renderer is built from; what an app names of it is how light reaches a display — the
+/// tonemap and bloom an environment says, in every renderer's terms. See `render_parts/display.zig`.
+pub const render_parts = struct {
+    pub const Tonemap = @import("render_parts/display.zig").Tonemap;
+    pub const Bloom = @import("render_parts/display.zig").Bloom;
+};
 /// The assets one owner has loaded, any kind, one reference each, given back in `deinit`. See
 /// `assets/AssetSet.zig`.
 pub const AssetSet = @import("assets/AssetSet.zig");
@@ -130,7 +136,8 @@ test {
     _ = @import("renderer2d/BackgroundPass.zig");
     _ = @import("renderer2d/PostPass.zig");
     _ = @import("renderer2d/LightPass.zig");
-    _ = @import("renderer2d/BloomPass.zig");
+    _ = @import("render_parts/BloomPass.zig");
+    _ = @import("render_parts/display.zig");
     _ = @import("render_parts/fullscreen.zig");
     _ = @import("render_parts/pipeline_cache.zig");
     _ = @import("render_parts/culling.zig");

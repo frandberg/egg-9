@@ -42,7 +42,7 @@ const SceneImages = @import("SceneImages.zig");
 const Camera = @import("../camera/Camera.zig").Camera;
 const Environment = @import("light/Environment.zig");
 const LightPass = @import("LightPass.zig");
-const BloomPass = @import("BloomPass.zig");
+const BloomPass = @import("../render_parts/BloomPass.zig");
 const screen_space = @import("screen/screen.zig");
 const utils = @import("utils");
 const AssetSet = @import("../assets/AssetSet.zig");
@@ -168,7 +168,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     var lights = try LightPass.init(allocator, gpu);
     errdefer lights.deinit();
 
-    var bloom = try BloomPass.init(allocator, gpu);
+    // Its first level is the lit scene: times the light image, except under the unlit mask.
+    var bloom = try BloomPass.init(allocator, gpu, LightPass.image_format, @embedFile("bloom_down_lit_frag_shader"));
     errdefer bloom.deinit();
 
     return .{
@@ -434,7 +435,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     } else null;
     // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.
     const bloom: ?PostPass.Bloom = if (environment.bloom) |settings| .{
-        .image = try self.bloom_pass.render(frame, scene, light, settings.threshold),
+        .image = try self.bloom_pass.render(frame, scene.color, scene.size, settings.threshold, if (light) |lit| .{ lit, scene.mask } else null),
         .intensity = settings.intensity,
     } else null;
     const output_format = switch (try output.getFormat(self.gpu)) {

@@ -784,5 +784,5 @@ test "lighting a scene gives it a white ambient and keeps the rest of its enviro
     lightScene(&settings);
     try std.testing.expectEqual(@as(?engine.math.Color, .white), settings.environment.ambient);
     try std.testing.expectEqual(@as(f32, 2), settings.environment.exposure);
-    try std.testing.expectEqual(engine.renderer2d.light.Environment.Tonemap.aces, settings.environment.tonemap);
+    try std.testing.expectEqual(engine.render_parts.Tonemap.aces, settings.environment.tonemap);
 }

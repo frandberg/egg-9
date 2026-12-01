@@ -6,7 +6,7 @@ component lives under the system that consumes it, and the root holds `root.zig`
 
 The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom2D` and `Follow2D`
 controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
-`SpritePass`, `LightPass`, `BloomPass`, `PostPass`), its `SceneImages` and its shaders private, and
+`SpritePass`, `LightPass`, `PostPass`, and bloom through `render_parts/BloomPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
 it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
 the drawables section below): `sprite/`, the `Sprite` component — an atlas sprite named by
@@ -523,7 +523,14 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   key on first use, the sprite pass's per set of formats and the post pass's per output format;
   `record_buffer.zig`, a per-frame storage buffer of records read by address that doubles when a frame
   needs more, the sprite pass's quads and the light pass's lights; `culling.zig`, clip-space culling,
-  right for any camera; and in the shaders `color.glsl`, the sRGB encode and the tonemaps.
+  right for any camera; `display.zig`, the `Tonemap` and `Bloom` an environment says, every
+  renderer's terms (`engine.render_parts`); `BloomPass.zig`, bloom's chain over any scene image; and
+  in the shaders `color.glsl`, the sRGB encode and the tonemaps, and `bloom.glsl`.
+- **`BloomPass` takes a renderer's own first downsample**, reading two images beside its scene
+  (`bloom.glsl`'s `extra_index0/1`), as the 2D renderer's reads its light image and unlit mask
+  (`renderer2d/shaders/bloom_down_lit.frag`); without one, the first level is the scene thresholded.
+  Not flags for one renderer's images in the shared pass, which would make every renderer's bloom
+  know the 2D lit formula. The downsample's filter is written once (`BLOOM_DOWNSAMPLE`).
 - **What one renderer's passes share stays in it**: the 2D renderer's `quad.glsl` (a quad pulled as
   six vertices, its corners), `quad_flags.glsl` (the texture word's bits, for `batch.vert` and
   `sprite.glsl`) and `lit.glsl` (the lit formula — the scene times the light image, except under the
@@ -646,7 +653,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `Text`): a glow, a lamp, a sign. The sprite pass writes a second attachment into the scene, an r8
   **unlit mask** (`SceneImages.mask`), under the same alpha blend as the colour — an unlit quad writes
   1, a lit one 0 — so the mask follows coverage: an unlit quad covers what is beneath it, a lit quad in
-  front uncovers it. The post pass mixes `scene × light` toward `scene` by it (`color.glsl`'s `lit`).
+  front uncovers it. The post pass mixes `scene × light` toward `scene` by it (`lit.glsl`'s `lit`).
   - **A mask and not a second pass for unlit quads after the light**: drawn after, an unlit quad
     behind a translucent lit one would land on top of it, and its depth would be rejected under the
     transparent texels of anything nearer, since every texel writes depth.
@@ -684,9 +691,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     flipped with it"`, in the dark with one light: facing the light and facing away, a flat quad
     beside it and one in front of it, the quad turned 180°, flipped, and rotated in its page — each
     value derived by hand from `N·L` through the buffer's eight bits.
-- **Bloom is a dual-filter chain** (`BloomPass`): the lit scene downsampled into up to six half-size
+- **Bloom is a dual-filter chain** (`render_parts/BloomPass`, every renderer's): the lit scene downsampled into up to six half-size
   fp16 levels — the first keeping only what is above the threshold, read through the same lit formula
-  the post pass uses (`color.glsl`'s `lit`, one statement for both) — then each level, enlarged and
+  the post pass uses (`lit.glsl`'s `lit`, one statement for both) — then each level, enlarged and
   blurred, added into the one above it; the post pass adds the top level at the bloom's intensity,
   before exposure and the tonemap. The chain is made the first time a frame blooms and remade with the
   scene's size. A chain rather than one wide blur: each halving doubles a tap's reach for the same
