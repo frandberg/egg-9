@@ -221,6 +221,29 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **The artifact is not the source**: `fonts/<stem>.json` and `fonts/<stem>.png`
     (`artifact_path.zig`, `fontPageName`), where every other kind keeps its source's name.
 
+## Meshes
+
+- **A mesh is a model baked at build time into a layout, a binary buffer and texture pages beside it**
+  (`format/MeshLayout.zig`): `{"format":"egg9.mesh","version":1,"buffer","vertex_count","index_count",
+  "bounds","submeshes","materials","textures"}`. The source is glTF 2.0, read by the baker through
+  cgltf (`src/tools/asset_baker/CLAUDE.md`); what comes out is ours, so the runtime parses no model
+  file and a second source format would be a second reader writing the same layout.
+  - **In egg-9's space**: left-handed, +y up, +z forward, metres, every node's placement already in
+    the vertices — the baker's conversion — so nothing downstream knows a model's own conventions.
+  - **The buffer is the GPU's layout, little-endian**: vertices of three 16-byte rows (`Vertex`:
+    position and u, normal and v, tangent), then `u32` indices — read by address in a shader, uploaded
+    as it is. **`validateBuffer` checks every index against the vertex count before upload**: a shader
+    pulling past the end reads outside the buffer, which nothing on the device reports.
+  - **Materials are glTF's metallic-roughness model**, factors times textures, alpha `opaque` or `mask`.
+    No `blend`: a translucent material is refused by the baker by name rather than drawn opaque.
+  - **A mesh owns its buffer and pages**, named beside the layout and checked so (`pages.isBeside`), as a
+    font owns its page. Each texture says its colour space by role — sRGB for base colour and emissive,
+    linear for the data maps — since one image file says nothing of it.
+  - **`format/gltf.zig` finds the files a glTF reaches** (`findExternalFiles`: its buffers and images by
+    `uri`, not embedded, percent-decoded, refused when not beside it), so the build can rebuild a mesh
+    when one changes; reading the model is the baker's alone.
+  - **The registry's metadata is empty** (`mesh.zig`), by the rule above.
+
 ## Atlases
 
 - `AtlasLayout.zig` — the sprite-atlas layout format, which is **Aseprite/TexturePacker JSON, adopted

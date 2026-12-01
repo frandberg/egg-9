@@ -29,6 +29,12 @@ pub const Tilemap = @import("Tilemap.zig");
 pub const font = @import("font.zig");
 /// A baked font: its glyphs in a distance-field page, their advances and kerning, its vertical metrics.
 pub const FontLayout = @import("FontLayout.zig");
+/// What the registry stores for a mesh. See `mesh.zig`.
+pub const mesh = @import("mesh.zig");
+/// A mesh baked from a model: its buffer, submeshes, materials and pages. See `MeshLayout.zig`.
+pub const MeshLayout = @import("MeshLayout.zig");
+/// The files a glTF model reaches beside it. See `gltf.zig`.
+pub const gltf = @import("gltf.zig");
 /// What every packed page shares — an atlas's and a font's.
 pub const pages = @import("pages.zig");
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with, checked once for all.
@@ -66,6 +72,9 @@ test {
     _ = @import("texture.zig");
     _ = @import("font.zig");
     _ = @import("FontLayout.zig");
+    _ = @import("mesh.zig");
+    _ = @import("MeshLayout.zig");
+    _ = @import("gltf.zig");
     _ = @import("pages.zig");
     _ = @import("Project.zig");
     _ = @import("envelope.zig");

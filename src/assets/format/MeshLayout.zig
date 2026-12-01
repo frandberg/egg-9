@@ -1,0 +1,347 @@
+//! A mesh baked from a model file: its vertices and indices in one binary buffer beside this file, the
+//! submeshes that index ranges of it, each drawn in one of its materials, and the texture pages those
+//! name, beside it too. What `asset_baker mesh` writes and the loader reads — the one definition both go
+//! through, as `FontLayout.zig` is for fonts.
+//!
+//! **In egg-9's space**: left-handed, +x right, +y up, +z forward, in metres, the model's nodes' placements
+//! already applied. A triangle's front is where its vertices go round anticlockwise seen from in front.
+//!
+//! **A mesh owns its pages and its buffer**, named beside this file as a font's page is (`pages.zig`): one
+//! registry entry is one asset with one lifetime.
+
+const std = @import("std");
+const envelope = @import("envelope.zig");
+const pages = @import("pages.zig");
+const texture = @import("texture.zig");
+
+pub const format_name = "egg9.mesh";
+pub const format_version = 1;
+
+const MeshLayout = @This();
+
+/// The binary file, relative to the directory holding this file: `vertex_count` vertices (`Vertex`),
+/// then `index_count` indices, each a little-endian `u32`.
+buffer: []const u8,
+vertex_count: u32,
+/// A multiple of three: every three indices are a triangle.
+index_count: u32,
+/// The box around every vertex.
+bounds: Bounds,
+/// What is drawn: each a run of indices in one material. At least one.
+submeshes: []const Submesh,
+materials: []const Material,
+textures: []const Texture = &.{},
+
+/// One vertex, as the buffer holds it and a shader reads it: three 16-byte rows, so it is laid out the
+/// same in a `std430` buffer, where a `vec3` would take 16 bytes of its own.
+pub const Vertex = extern struct {
+    position: [3]f32,
+    u: f32,
+    normal: [3]f32,
+    v: f32,
+    /// The direction the texture's +u runs across the surface, and in `w` the side +v runs to: +1
+    /// when `cross(normal, tangent)` points along +v, -1 when against.
+    tangent: [4]f32,
+
+    comptime {
+        std.debug.assert(@sizeOf(Vertex) == 48);
+        std.debug.assert(@offsetOf(Vertex, "normal") == 16);
+        std.debug.assert(@offsetOf(Vertex, "tangent") == 32);
+    }
+};
+
+pub const Bounds = struct {
+    min: [3]f32,
+    max: [3]f32,
+};
+
+pub const Submesh = struct {
+    /// Its first index's place among the indices, and how many it has: a multiple of three.
+    first_index: u32,
+    index_count: u32,
+    /// Which of `materials` it is drawn in.
+    material: u32,
+    bounds: Bounds,
+};
+
+/// How a surface reflects light: glTF's metallic-roughness model, each factor multiplied by its
+/// texture's where it has one.
+pub const Material = struct {
+    /// Linear colour and alpha.
+    base_color: [4]f32 = .{ 1, 1, 1, 1 },
+    /// 0 a dielectric, 1 a metal.
+    metallic: f32 = 1,
+    /// 0 a mirror, 1 fully rough.
+    roughness: f32 = 1,
+    /// Light the surface gives off, linear.
+    emissive: [3]f32 = .{ 0, 0, 0 },
+    alpha: Alpha = .@"opaque",
+    /// Below this the surface is not drawn, for `.mask`.
+    alpha_cutoff: f32 = 0.5,
+    /// Drawn from behind as from in front, its normal turned to face the viewer.
+    double_sided: bool = false,
+    /// Each `textures` index, or `null` for none.
+    base_color_texture: ?u32 = null,
+    /// Roughness in green, metallic in blue, as glTF packs them.
+    metallic_roughness_texture: ?u32 = null,
+    /// Tangent-space normals, +z out of the surface.
+    normal_texture: ?u32 = null,
+    normal_scale: f32 = 1,
+    /// Ambient occlusion in red.
+    occlusion_texture: ?u32 = null,
+    occlusion_strength: f32 = 1,
+    emissive_texture: ?u32 = null,
+};
+
+/// How a surface's alpha decides what is drawn. Blended surfaces are not supported: the baker refuses
+/// them by name.
+pub const Alpha = enum {
+    /// Every fragment drawn, alpha ignored.
+    @"opaque",
+    /// A fragment drawn only where alpha reaches `alpha_cutoff`.
+    mask,
+};
+
+/// A texture page beside the layout, as its materials sample it.
+pub const Texture = struct {
+    page: []const u8,
+    /// sRGB for colour — a base colour, an emissive — and linear for data — normals, occlusion,
+    /// metallic and roughness.
+    color_space: texture.ColorSpace,
+    filter: texture.Filter = .linear,
+    wrap_u: Wrap = .repeat,
+    wrap_v: Wrap = .repeat,
+    mipmaps: bool = true,
+};
+
+/// What sampling does past a texture's edge.
+pub const Wrap = enum { repeat, mirrored_repeat, clamp_to_edge };
+
+/// What `validate` refuses.
+pub const ValidateError = error{
+    MeshPageNotBeside,
+    MeshWithoutSubmeshes,
+    MeshIndexCountNotTriangles,
+    MeshSubmeshOutOfRange,
+    MeshMaterialOutOfRange,
+    MeshTextureOutOfRange,
+    MeshValuesInvalid,
+};
+
+/// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotAMeshFile, UnsupportedMeshVersion } || ValidateError;
+
+/// Every string and slice is owned by `allocator` — pass an arena.
+pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!MeshLayout {
+    const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
+    _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
+        error.OtherFormat => error.NotAMeshFile,
+        error.UnsupportedVersion => error.UnsupportedMeshVersion,
+    };
+    const layout = try std.json.parseFromValueLeaky(MeshLayout, allocator, root, .{ .ignore_unknown_fields = true });
+    try layout.validate();
+    return layout;
+}
+
+pub fn validate(self: MeshLayout) ValidateError!void {
+    if (!isPage(self.buffer)) return error.MeshPageNotBeside;
+    for (self.textures) |page| if (!isPage(page.page)) return error.MeshPageNotBeside;
+    if (self.submeshes.len == 0) return error.MeshWithoutSubmeshes;
+    if (self.index_count % 3 != 0) return error.MeshIndexCountNotTriangles;
+    if (!isBounds(self.bounds)) return error.MeshValuesInvalid;
+    for (self.submeshes) |submesh| {
+        if (submesh.index_count == 0 or submesh.index_count % 3 != 0) return error.MeshIndexCountNotTriangles;
+        if (submesh.first_index > self.index_count or submesh.index_count > self.index_count - submesh.first_index) return error.MeshSubmeshOutOfRange;
+        if (submesh.material >= self.materials.len) return error.MeshMaterialOutOfRange;
+        if (!isBounds(submesh.bounds)) return error.MeshValuesInvalid;
+    }
+    for (self.materials) |material| {
+        inline for (.{ "base_color_texture", "metallic_roughness_texture", "normal_texture", "occlusion_texture", "emissive_texture" }) |slot| {
+            if (@field(material, slot)) |index| if (index >= self.textures.len) return error.MeshTextureOutOfRange;
+        }
+        const factors = material.base_color ++ material.emissive ++ [_]f32{ material.metallic, material.roughness, material.alpha_cutoff, material.normal_scale, material.occlusion_strength };
+        for (factors) |factor| if (!std.math.isFinite(factor)) return error.MeshValuesInvalid;
+    }
+}
+
+/// A page name beside the layout, and not empty.
+fn isPage(name: []const u8) bool {
+    return name.len > 0 and pages.isBeside(name);
+}
+
+fn isBounds(bounds: Bounds) bool {
+    for (bounds.min, bounds.max) |low, high| {
+        if (!std.math.isFinite(low) or !std.math.isFinite(high) or low > high) return false;
+    }
+    return true;
+}
+
+/// What `validateBuffer` refuses: a buffer not the size its counts make, and an index naming no vertex.
+pub const BufferError = error{ MeshBufferSizeMismatch, MeshIndexOutOfRange };
+
+/// Whether `bytes`, the buffer file, holds what this layout says — the size its counts make, and every
+/// index below the vertex count. Checked before the buffer reaches a device: a shader pulling a vertex
+/// by an index past the end reads outside the buffer, which nothing on the device catches.
+pub fn validateBuffer(self: MeshLayout, bytes: []const u8) BufferError!void {
+    const vertex_bytes = @as(usize, self.vertex_count) * @sizeOf(Vertex);
+    if (bytes.len != vertex_bytes + @as(usize, self.index_count) * @sizeOf(u32)) return error.MeshBufferSizeMismatch;
+    var index_bytes = bytes[vertex_bytes..];
+    while (index_bytes.len > 0) : (index_bytes = index_bytes[4..]) {
+        if (std.mem.readInt(u32, index_bytes[0..4], .little) >= self.vertex_count) return error.MeshIndexOutOfRange;
+    }
+}
+
+/// The file, envelope first — what the baker writes, and `parse` reads back unchanged.
+pub fn write(self: MeshLayout, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+    const File = struct {
+        format: []const u8 = format_name,
+        version: u32 = format_version,
+        buffer: []const u8,
+        vertex_count: u32,
+        index_count: u32,
+        bounds: Bounds,
+        submeshes: []const Submesh,
+        materials: []const Material,
+        textures: []const Texture,
+    };
+    const file: File = .{
+        .buffer = self.buffer,
+        .vertex_count = self.vertex_count,
+        .index_count = self.index_count,
+        .bounds = self.bounds,
+        .submeshes = self.submeshes,
+        .materials = self.materials,
+        .textures = self.textures,
+    };
+    try std.json.Stringify.value(file, .{ .whitespace = .indent_1, .emit_null_optional_fields = false }, writer);
+}
+
+const unit_bounds: Bounds = .{ .min = .{ -1, 0, -1 }, .max = .{ 1, 0, 1 } };
+
+/// A quad of two triangles in one textured, normal-mapped material.
+fn testLayout() MeshLayout {
+    return .{
+        .buffer = "quad.bin",
+        .vertex_count = 4,
+        .index_count = 6,
+        .bounds = unit_bounds,
+        .submeshes = &.{.{ .first_index = 0, .index_count = 6, .material = 0, .bounds = unit_bounds }},
+        .materials = &.{.{ .base_color = .{ 1, 0.5, 0.25, 1 }, .metallic = 0, .roughness = 0.75, .base_color_texture = 0, .normal_texture = 1, .alpha = .mask }},
+        .textures = &.{
+            .{ .page = "quad_color.png", .color_space = .srgb },
+            .{ .page = "quad_normal.png", .color_space = .linear, .wrap_u = .clamp_to_edge },
+        },
+    };
+}
+
+/// A buffer for `testLayout`: four vertices, then the six indices.
+fn testBuffer(indices: [6]u32) [4 * @sizeOf(Vertex) + 6 * 4]u8 {
+    var bytes: [4 * @sizeOf(Vertex) + 6 * 4]u8 = @splat(0);
+    for (indices, 0..) |index, at| std.mem.writeInt(u32, bytes[4 * @sizeOf(Vertex) + at * 4 ..][0..4], index, .little);
+    return bytes;
+}
+
+test "a mesh layout writes and parses back the same" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var written: std.Io.Writer.Allocating = .init(arena.allocator());
+    try testLayout().write(&written.writer);
+
+    const parsed = try parse(arena.allocator(), written.written());
+    var rewritten: std.Io.Writer.Allocating = .init(arena.allocator());
+    try parsed.write(&rewritten.writer);
+    try std.testing.expectEqualStrings(written.written(), rewritten.written());
+    try std.testing.expectEqual(Alpha.mask, parsed.materials[0].alpha);
+    try std.testing.expectEqual(@as(?u32, 1), parsed.materials[0].normal_texture);
+    try std.testing.expectEqual(@as(?u32, null), parsed.materials[0].emissive_texture);
+    try std.testing.expectEqual(Wrap.clamp_to_edge, parsed.textures[1].wrap_u);
+}
+
+test "a file that is not a mesh, or of another version, is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectError(error.NotAMeshFile, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":1}"));
+    try std.testing.expectError(error.UnsupportedMeshVersion, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":2}"));
+}
+
+test "each thing a layout must keep is refused by name when it is broken" {
+    var layout = testLayout();
+    layout.buffer = "../quad.bin";
+    try std.testing.expectError(error.MeshPageNotBeside, layout.validate());
+    layout = testLayout();
+    layout.textures = &.{.{ .page = "/abs/quad.png", .color_space = .srgb }};
+    try std.testing.expectError(error.MeshPageNotBeside, layout.validate());
+    layout = testLayout();
+    layout.submeshes = &.{};
+    try std.testing.expectError(error.MeshWithoutSubmeshes, layout.validate());
+    layout = testLayout();
+    layout.index_count = 7;
+    try std.testing.expectError(error.MeshIndexCountNotTriangles, layout.validate());
+    layout = testLayout();
+    layout.submeshes = &.{.{ .first_index = 3, .index_count = 6, .material = 0, .bounds = unit_bounds }};
+    try std.testing.expectError(error.MeshSubmeshOutOfRange, layout.validate());
+    layout = testLayout();
+    layout.submeshes = &.{.{ .first_index = 0, .index_count = 6, .material = 1, .bounds = unit_bounds }};
+    try std.testing.expectError(error.MeshMaterialOutOfRange, layout.validate());
+    layout = testLayout();
+    layout.materials = &.{.{ .occlusion_texture = 2 }};
+    try std.testing.expectError(error.MeshTextureOutOfRange, layout.validate());
+    layout = testLayout();
+    layout.materials = &.{.{ .roughness = std.math.nan(f32) }};
+    try std.testing.expectError(error.MeshValuesInvalid, layout.validate());
+    layout = testLayout();
+    layout.bounds = .{ .min = .{ 1, 0, 0 }, .max = .{ 0, 0, 0 } };
+    try std.testing.expectError(error.MeshValuesInvalid, layout.validate());
+}
+
+test "a buffer is the size its counts make, and every index names a vertex" {
+    const layout = testLayout();
+    try layout.validateBuffer(&testBuffer(.{ 0, 1, 2, 2, 3, 0 }));
+    // The last vertex is 3: an index of 4 names none.
+    try std.testing.expectError(error.MeshIndexOutOfRange, layout.validateBuffer(&testBuffer(.{ 0, 1, 2, 2, 4, 0 })));
+    const whole = testBuffer(.{ 0, 1, 2, 2, 3, 0 });
+    try std.testing.expectError(error.MeshBufferSizeMismatch, layout.validateBuffer(whole[0 .. whole.len - 4]));
+}
+
+test "any layout edited at random is parsed and checked, or refused by name, never more" {
+    // The corpus's empty input is the test layout unedited. A layout `parse` accepts must have passed
+    // `validate`: a submesh past the indices or a material past the list reaching the loader is a read
+    // out of bounds there.
+    try std.testing.fuzz({}, parseEditedLayout, .{ .corpus = &.{""} });
+}
+
+fn parseEditedLayout(_: void, smith: *std.testing.Smith) anyerror!void {
+    var written: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer written.deinit();
+    try testLayout().write(&written.writer);
+    const bytes = written.written();
+    for (0..smith.valueRangeAtMost(u8, 0, 8)) |_| {
+        const at = smith.index(bytes.len);
+        const len = @min(smith.valueRangeAtMost(u8, 1, 4), bytes.len - at);
+        smith.bytes(bytes[at..][0..len]);
+    }
+    const edited = bytes[0 .. bytes.len - smith.valueRangeAtMost(u32, 0, @intCast(bytes.len))];
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const layout = parse(arena.allocator(), edited) catch return;
+    for (layout.submeshes) |submesh| {
+        try std.testing.expect(submesh.first_index + submesh.index_count <= layout.index_count);
+        try std.testing.expect(submesh.material < layout.materials.len);
+    }
+}
+
+test "any buffer accepted names a vertex with every index" {
+    try std.testing.fuzz({}, validateEditedBuffer, .{ .corpus = &.{""} });
+}
+
+fn validateEditedBuffer(_: void, smith: *std.testing.Smith) anyerror!void {
+    var indices: [6]u32 = .{ 0, 1, 2, 2, 3, 0 };
+    for (&indices) |*index| if (smith.value(bool)) {
+        index.* = smith.value(u32);
+    };
+    const bytes = testBuffer(indices);
+    const cut: usize = smith.valueRangeAtMost(u32, 0, 8);
+    testLayout().validateBuffer(bytes[0 .. bytes.len - cut]) catch return;
+    try std.testing.expectEqual(@as(usize, 0), cut);
+    for (indices) |index| try std.testing.expect(index < 4);
+}
