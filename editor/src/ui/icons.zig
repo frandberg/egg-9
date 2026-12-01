@@ -20,6 +20,7 @@ pub const shape = "\u{e4b3}";
 pub const light = "\u{e1c2}";
 pub const body = "\u{e061}";
 pub const camera = "\u{e064}";
+pub const mesh = "\u{e524}";
 /// The scene's settings, and the environment among them.
 pub const environment = "\u{e2b2}";
 pub const prefab = "\u{e129}";

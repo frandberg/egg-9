@@ -25,7 +25,10 @@ const application = @import("application");
 const imgui = @import("imgui_integration");
 const GameLibrary = @import("play/GameLibrary.zig");
 const RecentProjects = @import("settings/RecentProjects.zig");
-const Document = @import("document/document.zig").Document(.scene);
+const asset_module = @import("asset");
+const document_file = @import("document/document.zig");
+const Document2D = document_file.Document(.scene);
+const Document3D = document_file.Document(.scene3d);
 const clipboard = @import("document/clipboard.zig");
 const unregistered = @import("assets/unregistered.zig");
 const SceneView2D = @import("scene_view2d/SceneView2D.zig");
@@ -123,17 +126,19 @@ game_watch: u32 = 0,
 /// The build of the library last loaded or refused, as its file's time: tried once each, so a library
 /// refused — built by another engine — is not tried again until it is built again.
 game_built: ?std.Io.Timestamp = null,
-/// The editor's own references to what it draws — atlases and tilemaps — never whether something is
-/// loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
-/// through `document.tile_edits.assets()`, so a map being painted is drawn as painted.
+/// The editor's own references to what it draws — atlases, tilemaps, meshes — never whether something
+/// is loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
+/// through what the document serves (`servedBy`): a 2D scene's tile edits, so a map being painted is
+/// drawn as painted.
 owned: engine.AssetSet,
 asset_browser: AssetBrowser = .{},
-/// The scene being edited: what the project's parts are about — the view's tile edits, `owned`, play.
-document: Document,
-/// A prefab edited over the scene, while one is (`openPrefab`): what the panels, the commands and the
+/// The scene being edited, of the kind its file says: what the project's parts are about — the view,
+/// `owned`, play.
+document: Opened,
+/// A prefab edited over a 2D scene, while one is (`openPrefab`): what the panels, the commands and the
 /// frame's history are about until Back (`editing`). The scene stays as it was behind it, its unsaved
 /// edits and its undo included.
-prefab_document: ?Document = null,
+prefab_document: ?Document2D = null,
 /// The scene's camera while a prefab is edited over it, put back on leaving.
 scene_camera: ?engine.camera.Camera = null,
 /// A prefab to open over the scene, or leaving the one open: asked for this frame and done at the top of
@@ -182,7 +187,7 @@ pub const Confirm = union(enum) {
 pub const InitError = engine.renderer2d.Renderer2D.InitError || imgui.Gui.CreateError;
 /// What `onRender` fails with: the scene's view rebuilt, the UI and the edit view drawn, the panels'
 /// work — the Assets panel's scan, a copy, a prefab saved — and out of memory.
-pub const RenderError = Document.ViewError || engine.renderer2d.Renderer2D.RenderError || imgui.Renderer.RenderError || engine.WindowSystem.Canvas.Error || unregistered.FindError || clipboard.WriteError || error{EmptyPrefab};
+pub const RenderError = OpenSceneError || engine.renderer2d.Renderer2D.RenderError || imgui.Renderer.RenderError || engine.WindowSystem.Canvas.Error || unregistered.FindError || clipboard.WriteError || error{EmptyPrefab};
 
 pub const PrefabChange = union(enum) {
     open: engine.asset.PrefabHandle,
@@ -303,11 +308,11 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     self.registry_changed = self.readRegistryTime(opened_paths.registry_path);
     self.sources = .init(allocator, self.ctx.io, self.ctx.assets, &self.registry_index);
     errdefer self.sources.deinit();
-    try self.document.init(allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, opened_paths.registry_path, &self.status, self.findFirstScene(opened_paths), .scene);
-    errdefer self.document.deinit();
-    // Through the tile edits, as the game it plays will be: the maps being painted are served as
-    // painted.
-    self.owned = .init(allocator, self.document.tile_edits.assets());
+    self.document = try self.makeDocument(self.findFirstScene(opened_paths), opened_paths.registry_path);
+    errdefer self.destroyDocument(self.document);
+    // Through what the document serves, as the game it plays will be: a 2D scene's maps being painted
+    // are served as painted.
+    self.owned = .init(allocator, self.servedBy(self.document));
     errdefer self.owned.deinit();
     self.game_path = try std.fs.path.join(allocator, &.{ opened_paths.install_prefix, opened_paths.game_library });
     self.view.framed = false;
@@ -316,8 +321,8 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     GameLibrary.deleteStaleCopies(allocator, self.ctx.io, self.game_path);
     self.game = self.loadBuilt();
     self.recent_projects.remember(allocator, self.ctx.io, opened_paths.build_root);
-    self.status.set("opened {s}: {s}", .{ opened_paths.name, self.document.scene_path });
-    self.settings.rememberScene(allocator, self.document.scene_path) catch {};
+    self.status.set("opened {s}: {s}", .{ opened_paths.name, self.scenePath() });
+    self.settings.rememberScene(allocator, self.scenePath()) catch {};
     self.settings.save(allocator, self.ctx.io);
 }
 
@@ -346,12 +351,80 @@ fn closeProject(self: *Application) void {
     self.prefab_document = null;
     self.scene_camera = null;
     self.prefab_change = null;
-    self.document.deinit();
+    self.destroyDocument(self.document);
     self.sources.deinit();
     self.registry_index.deinit();
     self.registry_index = .empty(allocator);
     self.project.open.?.deinit();
     self.project.open = null;
+}
+
+/// A scene of either kind and the document for it — on the heap, so it stays where it is while the
+/// application holds it — read from `path`, its kind its file's (`asset.scene.readFormat`).
+fn makeDocument(self: *Application, path: []const u8, registry_path: []const u8) MakeDocumentError!Opened {
+    const allocator = self.ctx.allocator;
+    const format = format: {
+        const bytes = try std.Io.Dir.cwd().readFileAlloc(self.ctx.io, path, allocator, .limited(16 << 20));
+        defer allocator.free(bytes);
+        var arena: std.heap.ArenaAllocator = .init(allocator);
+        defer arena.deinit();
+        break :format try asset_module.scene.readFormat(arena.allocator(), bytes);
+    };
+    switch (format) {
+        inline else => |kind| {
+            const made = try allocator.create(document_file.Document(kind));
+            errdefer allocator.destroy(made);
+            try made.init(allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, registry_path, &self.status, path, .scene);
+            return @unionInit(Opened, @tagName(kind), made);
+        },
+    }
+}
+
+/// What `makeDocument` fails with: the file read and its kind, and either kind's document made.
+pub const MakeDocumentError = std.Io.Dir.ReadFileAllocError || asset_module.scene.ReadFormatError || Document2D.InitError || Document3D.InitError;
+
+/// What opening a scene fails with: either kind's view made, out of memory among them. What cannot be
+/// read is said in the status line.
+pub const OpenSceneError = Document2D.ViewError || Document3D.ViewError;
+
+fn destroyDocument(self: *Application, opened: Opened) void {
+    switch (opened) {
+        inline else => |document| {
+            document.deinit();
+            self.ctx.allocator.destroy(document);
+        },
+    }
+}
+
+/// What the editor's assets are served through for `opened`: a 2D scene's tile edits — the maps being
+/// painted, and under them the animators being edited — or, for a 3D scene, the sources alone.
+fn servedBy(self: *Application, opened: Opened) engine.Assets {
+    return switch (opened) {
+        .scene => |document| document.tile_edits.assets(),
+        .scene3d => self.sources.assets(),
+    };
+}
+
+/// The scene file being edited.
+pub fn scenePath(self: *const Application) [:0]const u8 {
+    return switch (self.document) {
+        inline else => |document| document.scene_path,
+    };
+}
+
+/// The 2D scene being edited, or `null` while a 3D one is.
+pub fn scene2d(self: *Application) ?*Document2D {
+    return switch (self.document) {
+        .scene => |document| document,
+        .scene3d => null,
+    };
+}
+
+/// Whether the scene being edited differs from what was last saved.
+pub fn isSceneDirty(self: *const Application) bool {
+    return switch (self.document) {
+        inline else => |document| document.history.isDirty(),
+    };
 }
 
 /// The scene to start a project on: the last one opened in it, while its file is there, or the
@@ -372,11 +445,17 @@ pub fn paths(self: *const Application) Project.Paths {
 
 /// A new, empty scene named `name`, registered and opened — asking first over unsaved edits
 /// (`registering.createFile`).
-pub fn createScene(self: *Application, name: []const u8) Document.ViewError!void {
-    var empty: engine.scene2d.Scene2D = .init(self.ctx.allocator);
-    defer empty.deinit();
+pub fn createScene(self: *Application, name: []const u8, format: asset_module.scene.Format) OpenSceneError!void {
+    var empty_2d: engine.scene2d.Scene2D = .init(self.ctx.allocator);
+    defer empty_2d.deinit();
+    var empty_3d: engine.scene3d.Scene3D = .init(self.ctx.allocator);
+    defer empty_3d.deinit();
+    const file: registering.File = switch (format) {
+        .scene => .{ .scene = &empty_2d },
+        .scene3d => .{ .scene3d = &empty_3d },
+    };
     var source_buffer: [96]u8 = undefined;
-    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .scene = &empty }, name) orelse return;
+    const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, file, name) orelse return;
     try self.reloadRegistry();
     const path = try self.registry_index.sourcePath(self.ctx.allocator, made.source);
     defer self.ctx.allocator.free(path);
@@ -388,7 +467,7 @@ pub fn createScene(self: *Application, name: []const u8) Document.ViewError!void
 pub fn createPrefab(self: *Application, name: []const u8) engine.scene.storage.PutError!void {
     var file: engine.scene2d.Scene2D = .init(self.ctx.allocator);
     defer file.deinit();
-    _ = try file.create(self.document.prng.random(), .{});
+    _ = try file.create(self.prefabRandom(), .{});
     var source_buffer: [96]u8 = undefined;
     const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .prefab = &file }, name) orelse return;
     try self.reloadRegistry();
@@ -409,8 +488,9 @@ pub fn createAnimator(self: *Application, name: []const u8) std.mem.Allocator.Er
 /// registered (`registering.createFile`), and the entity made its first instance in their place
 /// (`Document.replaceWithInstance`). An entity that is itself an instance would make a variant, which
 /// is not built (the command is off for one).
-pub fn saveAsPrefab(self: *Application, name: []const u8) Document.PrefabFileError!void {
-    const document = &self.document;
+pub fn saveAsPrefab(self: *Application, name: []const u8) Document2D.PrefabFileError!void {
+    // The command is a 2D scene's alone (`Spec.only_2d`).
+    const document = self.scene2d() orelse return;
     const uuid = document.selection.primary orelse return;
     const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "the entity";
     var made = document.makePrefabFile(uuid) catch |err| switch (err) {
@@ -458,7 +538,7 @@ fn watchAssets(self: *Application) void {
     if (revision == self.assets_revision) return;
     self.assets_revision = revision;
     self.view.drawing.forgetBuilt();
-    self.document.prefabs.forgetAll();
+    if (self.scene2d()) |document| document.prefabs.forgetAll();
     if (self.play.playing()) {
         self.stopPlay("the assets changed; playing again", .{});
         self.play.pending = .play;
@@ -544,7 +624,7 @@ fn readRegistryTime(self: *Application, registry_path: []const u8) ?std.Io.Times
 
 /// Edit the scene at `path` — asking first while there are unsaved edits, unless that was `asked` —
 /// framed afresh and remembered. Not while the game plays, which may be playing this scene.
-pub fn openScene(self: *Application, path: []const u8, asked: bool) Document.ViewError!void {
+pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneError!void {
     if (self.play.playing()) {
         self.status.set("stop the game to open another scene", .{});
         return;
@@ -553,17 +633,52 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) Document.Vie
         self.status.set("go back to the scene to open another", .{});
         return;
     }
-    if (self.document.history.isDirty() and !asked) {
+    if (self.isSceneDirty() and !asked) {
         self.clearConfirm();
         self.confirm = .{ .open = try self.ctx.allocator.dupeSentinel(u8, path, 0) };
         return;
     }
-    try self.document.open(path);
-    // Opened only if the document now edits it: one that cannot be read leaves the old.
-    if (!std.mem.eql(u8, self.document.scene_path, path)) return;
+    // A scene of the open kind is opened in the document, which keeps what is its own — a 2D scene's
+    // painted maps and edited animators; one of the other kind gets a document of its kind, made whole
+    // before the old one goes.
+    var arena: std.heap.ArenaAllocator = .init(self.ctx.allocator);
+    defer arena.deinit();
+    const bytes = std.Io.Dir.cwd().readFileAlloc(self.ctx.io, path, arena.allocator(), .limited(16 << 20)) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => return self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err }),
+    };
+    const format = asset_module.scene.readFormat(arena.allocator(), bytes) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => return self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err }),
+    };
+    if (format == std.meta.activeTag(self.document)) {
+        switch (self.document) {
+            inline else => |document| try document.open(path),
+        }
+        // Opened only if the document now edits it: one that cannot be read leaves the old.
+        if (!std.mem.eql(u8, self.scenePath(), path)) return;
+    } else {
+        const made = self.makeDocument(path, self.paths().registry_path) catch |err| switch (err) {
+            error.OutOfMemory => |e| return e,
+            else => return self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err }),
+        };
+        self.replaceDocument(made);
+        self.status.set("opened {s}", .{self.scenePath()});
+    }
     self.view.framed = false;
-    try self.settings.rememberScene(self.ctx.allocator, self.document.scene_path);
+    try self.settings.rememberScene(self.ctx.allocator, self.scenePath());
     self.settings.save(self.ctx.allocator, self.ctx.io);
+}
+
+/// `made` the document edited, the old one gone, with what was built from or loaded through it: the
+/// drawing's caches and the editor's references, then made again through the new one.
+fn replaceDocument(self: *Application, made: Opened) void {
+    self.view.drawing.forgetBuilt();
+    // The references before the edits they are served through.
+    self.owned.deinit();
+    self.destroyDocument(self.document);
+    self.document = made;
+    self.owned = .init(self.ctx.allocator, self.servedBy(made));
 }
 
 /// Edit the project in `directory` instead, in this editor — built first if it never was — asking
@@ -571,7 +686,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) Document.Vie
 pub fn openProject(self: *Application, directory: []const u8, asked: bool) std.mem.Allocator.Error!void {
     if (self.isOpen() and self.play.playing()) return self.status.set("stop the game to open another project", .{});
     if (!Project.isProject(self.ctx.io, directory)) return self.refuseNotAProject(directory);
-    if (self.isOpen() and self.document.history.isDirty() and !asked) {
+    if (self.isOpen() and self.isSceneDirty() and !asked) {
         self.clearConfirm();
         self.confirm = .{ .open_project = try self.ctx.allocator.dupeSentinel(u8, directory, 0) };
         return;
@@ -582,7 +697,7 @@ pub fn openProject(self: *Application, directory: []const u8, asked: bool) std.m
 /// A project built to be opened: opened now, unless the one open has unsaved edits made since the
 /// build began — then asked about first (`Confirm.switch_project`).
 fn arrive(self: *Application, opened: Project.Opened) void {
-    if (self.isOpen() and self.document.history.isDirty()) {
+    if (self.isOpen() and self.isSceneDirty()) {
         if (self.built_to_open) |*waiting| waiting.deinit();
         self.built_to_open = opened;
         self.clearConfirm();
@@ -740,9 +855,11 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
     const editing_document = self.editing();
     // The animators the scene's sprites are drawn by, read before the session that may edit one: from
     // the scene as last drawn, so one first drawn this frame is read at the next.
-    try self.document.seedAnimators();
+    if (self.scene2d()) |document| try document.seedAnimators();
     // Every edit this frame — and on until no widget is held — is one session of the history.
-    try editing_document.beginEdit();
+    switch (editing_document) {
+        inline else => |document| try document.beginEdit(),
+    }
     // What each command can do this frame, found once, then the keys pressed: asked, and run with
     // whatever the menus and panels ask once they are drawn.
     self.commands.refresh(self);
@@ -766,8 +883,13 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
     // The scene as drawn, rebuilt here before any panel reads it rather than by the viewport, which
     // draws nothing while the game plays or its tab is hidden. After the menus, whose shortcuts edit;
     // an edit a panel makes below shows the next frame.
-    try editing_document.refreshView();
-    try editing_document.seedTilemaps();
+    switch (editing_document) {
+        .scene => |document| {
+            try document.refreshView();
+            try document.seedTilemaps();
+        },
+        .scene3d => |document| try document.refreshView(),
+    }
     // The frame after the default layout is built, the panels declared `front` are focused.
     const bringing_front = self.bring_front == 1;
     if (self.bring_front > 0) self.bring_front -= 1;
@@ -788,11 +910,16 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
     try self.commands.runAsked(self);
     // Fitted bodies after everything that edits, so one that follows its shape is part of the edit's
     // undo step.
-    editing_document.refitBodies(&self.owned);
+    switch (editing_document) {
+        .scene => |document| document.refitBodies(&self.owned),
+        .scene3d => {},
+    }
 
     // A gesture ends when nothing is held — no widget, no handle: a drag is one step back, not one per
     // frame. ImGuizmo is not an ImGui item, so its drag is asked about separately.
-    if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) try editing_document.commitEdit();
+    if (!ig.isAnyItemActive() and !imgui.gizmo.isUsing()) switch (editing_document) {
+        inline else => |document| try document.commitEdit(),
+    };
 
     if (self.play.playing()) {
         // The game draws itself, through its own camera, into its canvases — the viewport and any panels.
@@ -803,7 +930,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
             self.status.set("stopping: the game's render failed ({s})", .{why});
             self.play.pending = .stop;
         };
-    } else try self.view.render(frame);
+    } else if (self.editing() == .scene) try self.view.render(frame);
     try self.gui.render(frame);
 }
 
@@ -811,9 +938,13 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
 /// its entry in `panels` and an arm here.
 fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
     switch (id) {
-        .hierarchy => try self.hierarchy_panel.show(self.editing(), &self.commands, &self.registry_index, open),
-        .inspector => if (self.inspector.show(self.gui, self.editing(), &self.view, &self.registry_index, &self.owned, open)) |request| switch (request) {
-            .edit_prefab => |handle| self.openPrefab(handle, false),
+        .hierarchy => switch (self.editing()) {
+            inline else => |document, format| try self.hierarchy_panel.show(format, document, &self.commands, &self.registry_index, open),
+        },
+        .inspector => switch (self.editing()) {
+            inline else => |document, format| if (self.inspector.show(self.gui, format, document, &self.view, &self.registry_index, &self.owned, open)) |request| switch (request) {
+                .edit_prefab => |handle| self.openPrefab(handle, false),
+            },
         },
         .assets => if (try self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.commands, &self.owned, self.gui, open)) |request| switch (request) {
             .open_scene => |scene| {
@@ -829,32 +960,56 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
             },
         },
         .log => self.log_panel.show(self.ctx.io, open),
-        .viewport => try self.view.showWindow(self.gui, self.editing(), &self.owned, &self.registry_index, self.dt, self.play.playing()),
+        .viewport => switch (self.editing()) {
+            .scene => |document| try self.view.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
+            .scene3d => {
+                defer ig.end();
+                if (ig.begin(panels.title(.viewport), null, .{})) ig.textDisabled("A 3D scene: its Hierarchy and Inspector edit it, and Play plays it.");
+            },
+        },
     }
 }
 
+/// A document of either kind, by the format of its scene's file — each on the heap, so a scene of the
+/// other kind is opened whole before the old one goes (`openScene`), and nothing points into a union.
+pub const Opened = union(asset_module.scene.Format) {
+    scene: *Document2D,
+    scene3d: *Document3D,
+};
+
 /// What is edited: the prefab open over the scene, or the scene.
-pub fn editing(self: *Application) *Document {
-    if (self.prefab_document) |*prefab| return prefab;
-    return &self.document;
+pub fn editing(self: *Application) Opened {
+    if (self.prefab_document) |*prefab| return .{ .scene = prefab };
+    return self.document;
 }
 
 /// Whether anything open has edits not saved: the scene, or a prefab over it.
 pub fn hasUnsavedEdits(self: *Application) bool {
     if (self.prefab_document) |*prefab| if (prefab.history.isDirty()) return true;
-    return self.document.history.isDirty();
+    return self.isSceneDirty();
 }
 
 /// Save everything open with unsaved edits — the prefab over the scene, then the scene — for closing.
 pub fn saveAll(self: *Application) std.mem.Allocator.Error!void {
     if (self.prefab_document) |*prefab| if (prefab.history.isDirty()) try prefab.save();
-    if (self.document.history.isDirty()) try self.document.save();
+    switch (self.document) {
+        inline else => |document| if (document.history.isDirty()) try document.save(),
+    }
+}
+
+/// A random source for a prefab file made new: the scene's.
+fn prefabRandom(self: *Application) std.Random {
+    return switch (self.document) {
+        inline else => |document| document.prng.random(),
+    };
 }
 
 /// Edit the prefab `handle` over the scene — asking first while a prefab open has unsaved edits, unless
 /// that was `asked`. Not while the game plays, whose view the viewport is.
 pub fn openPrefab(self: *Application, handle: engine.asset.PrefabHandle, asked: bool) void {
     if (self.play.playing()) return self.status.set("stop the game to edit a prefab", .{});
+    // A prefab is a 2D scene's, edited over one.
+    if (self.scene2d() == null) return self.status.set("a prefab is edited over a 2D scene", .{});
     if (self.prefab_document) |*open| {
         if (open.kind.prefab.eql(handle)) return;
         if (open.history.isDirty() and !asked) {
@@ -886,14 +1041,14 @@ fn applyPrefabChange(self: *Application) !void {
     const change = self.prefab_change orelse return;
     self.prefab_change = null;
     if (self.prefab_document) |*open| {
-        self.document.prefabs.forget(open.kind.prefab);
+        if (self.scene2d()) |document| document.prefabs.forget(open.kind.prefab);
         open.deinit();
         self.prefab_document = null;
     }
     switch (change) {
         .leave => {
             self.restoreSceneCamera();
-            self.status.set("back to {s}", .{self.document.findName()});
+            self.status.set("back to {s}", .{std.fs.path.basename(self.scenePath())});
         },
         .open => |handle| self.openPrefabNow(handle),
     }
@@ -911,7 +1066,7 @@ fn openPrefabNow(self: *Application, handle: engine.asset.PrefabHandle) void {
         return self.status.set("cannot edit {s}: {t}", .{ entry.name, err });
     };
     defer self.ctx.allocator.free(path);
-    self.prefab_document = @as(Document, undefined);
+    self.prefab_document = @as(Document2D, undefined);
     self.prefab_document.?.init(self.ctx.allocator, self.ctx.io, self.ctx.clipboard(), self.sources.assets(), &self.registry_index, self.paths().registry_path, &self.status, path, .{ .prefab = handle }) catch |err| {
         self.prefab_document = null;
         self.restoreSceneCamera();
@@ -936,14 +1091,17 @@ fn startPlay(self: *Application) void {
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     const game = if (self.game) |*game| game else return self.status.set("no game to play: Build (Ctrl+B) makes it", .{});
     const scene = self.findEditedScene() catch |err| {
-        return self.status.set("cannot play: finding {s} in the registry: {t}", .{ std.fs.path.basename(self.document.scene_path), err });
+        return self.status.set("cannot play: finding {s} in the registry: {t}", .{ std.fs.path.basename(self.scenePath()), err });
     };
-    self.play.start(self.ctx, game.api, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), engine.scene2d.Scene2D, &self.document.scene, scene, &diagnostics) catch |err| {
-        if (err == error.SceneUnregistered) return self.status.set("cannot play: the game starts on the scene it is handed, and {s} is not in the registry; register it from the Assets panel", .{std.fs.path.basename(self.document.scene_path)});
+    const started = switch (self.document) {
+        inline else => |document| self.play.start(self.ctx, game.api, self.servedBy(self.document), &self.view.viewport, self.gui.canvasFormat(), @TypeOf(document.scene), &document.scene, scene, &diagnostics),
+    };
+    started catch |err| {
+        if (err == error.SceneUnregistered) return self.status.set("cannot play: the game starts on the scene it is handed, and {s} is not in the registry; register it from the Assets panel", .{std.fs.path.basename(self.scenePath())});
         self.status.set("cannot play: {s} {f}", .{ self.failureOf(err), diagnostics });
         return;
     };
-    if (scene == null) log.warn("{s} is not in the registry; its unsaved edits do not reach the game", .{self.document.scene_path});
+    if (scene == null) log.warn("{s} is not in the registry; its unsaved edits do not reach the game", .{self.scenePath()});
     if (self.play_again) |why| {
         self.status.set("playing again from the start: {s}", .{why});
         self.play_again = null;
@@ -953,7 +1111,7 @@ fn startPlay(self: *Application) void {
 /// The scene being edited as the registry names it — what the game starts on, and what serves it the
 /// edits — or `null` when the registry has no entry for its file.
 fn findEditedScene(self: *Application) !?engine.asset.SceneHandle {
-    const entry = try self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, self.registry_index.scenes, self.document.scene_path) orelse return null;
+    const entry = try self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, self.registry_index.scenes, self.scenePath()) orelse return null;
     return entry.handle;
 }
 

@@ -38,7 +38,8 @@ pub const Widgets = struct {
     filter: *[32:0]u8,
     /// The tile brush, which a tilemap's panel turns on and chooses the tile of.
     brush: *Brush,
-    tile_edits: *const TileEdits,
+    /// The maps being painted, in a 2D scene; `null` in a 3D one, which has no tilemaps.
+    tile_edits: ?*const TileEdits = null,
     /// The atlas of the entity's sprite, which its animator's states are named in; `null` with no
     /// sprite.
     sprite_atlas: ?engine.asset.AtlasHandle = null,
@@ -374,7 +375,7 @@ pub const Widgets = struct {
     /// cells it paints are the map's, not the component's, so none of this is a change to it.
     fn showBrushRows(self: *Self, handle: engine.asset.TilemapHandle) void {
         inspector.row("Paint");
-        const map = self.tile_edits.get(handle) orelse {
+        const map = (self.tile_edits orelse return).get(handle) orelse {
             ig.textDisabled("its source could not be read; see the log");
             return;
         };

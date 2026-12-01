@@ -24,12 +24,15 @@ pub const entity = "EGG9_ENTITY";
 
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
-const Document = @import("../document/document.zig").Document(.scene);
+const document_file = @import("../document/document.zig");
+const Format = @import("asset").scene.Format;
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 
-/// The asset dropped on the current target this frame, if one was — of any kind an entity is made from.
-/// Inside `beginDragDropTarget`. The one reading of them, for every target that makes an entity.
-pub fn acceptAsset() ?Document.Asset {
+/// The asset dropped on the current target this frame, if one was — of any kind an entity of a scene of
+/// `format` is made from. Inside `beginDragDropTarget`. The one reading of them, for every target that
+/// makes an entity.
+pub fn acceptAsset(comptime format: Format) ?document_file.Document(format).Asset {
+    if (format == .scene3d) return null;
     if (imgui.payload.accept(engine.renderer2d.sprite.SpriteRef, sprite)) |ref| return .{ .sprite = ref };
     if (imgui.payload.accept(engine.asset.TextureHandle, texture)) |handle| return .{ .texture = handle };
     if (imgui.payload.accept(engine.asset.TilemapHandle, tilemap)) |map| return .{ .tilemap = map };
@@ -40,7 +43,10 @@ pub fn acceptAsset() ?Document.Asset {
 
 /// What to tag an entity made from `asset`: its name in the registry, the sprite's, or what it is.
 /// Points into `asset` or the registry index.
-pub fn findLabel(asset: *const Document.Asset, registry_index: *const RegistryIndex) []const u8 {
+pub fn findLabel(comptime format: Format, asset: *const document_file.Document(format).Asset, registry_index: *const RegistryIndex) []const u8 {
+    if (format == .scene3d) return switch (asset.*) {
+        .mesh => "mesh",
+    };
     return switch (asset.*) {
         .sprite => |*ref| ref.name.text(),
         .texture => |handle| if (RegistryIndex.find(RegistryIndex.Texture, registry_index.textures, handle)) |found| found.name else "texture",
@@ -67,13 +73,13 @@ test "a texture dropped is an entity drawing the whole texture, tagged after its
     );
     defer registry_index.deinit();
     var status: @import("Status.zig") = .{};
-    var document: Document = undefined;
+    var document: document_file.Document(.scene) = undefined;
     try document.init(std.testing.allocator, std.testing.io, undefined, undefined, &registry_index, "registry.json", &status, path, .scene);
     defer document.deinit();
 
     const butterfly: engine.asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
-    const dropped: Document.Asset = .{ .texture = butterfly };
-    try document.addAsset(dropped, findLabel(&dropped, &registry_index), .{ .position = .{ .x = 1, .y = 2, .z = 0 } }, null);
+    const dropped: document_file.Document(.scene).Asset = .{ .texture = butterfly };
+    try document.addAsset(dropped, findLabel(.scene, &dropped, &registry_index), .{ .position = .{ .x = 1, .y = 2, .z = 0 } }, null);
     const placed = document.selection.primary.?;
     try std.testing.expectEqualStrings("butterfly", document.scene.get(placed, .tag).?.text());
     try std.testing.expect(document.scene.get(placed, .sprite).?.source.texture.eql(butterfly));

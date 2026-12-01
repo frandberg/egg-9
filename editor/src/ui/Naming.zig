@@ -4,7 +4,7 @@
 const std = @import("std");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
-const Document = @import("../document/document.zig").Document(.scene);
+
 const icons = @import("icons.zig");
 const theme = @import("theme.zig");
 
@@ -16,7 +16,7 @@ const Naming = @This();
 purpose: ?Purpose = null,
 text: [64:0]u8 = @splat(0),
 
-pub const Purpose = enum { new_scene, new_prefab, new_animator, save_as_prefab, new_collection };
+pub const Purpose = enum { new_scene, new_scene_3d, new_prefab, new_animator, save_as_prefab, new_collection };
 
 const title = "Name##naming";
 
@@ -26,13 +26,14 @@ pub fn begin(self: *Naming, purpose: Purpose, suggested: []const u8) void {
     _ = imgui.c_string.terminate(&self.text, suggested);
 }
 
-pub fn show(self: *Naming, app: *Application) (Document.ViewError || error{EmptyPrefab})!void {
+pub fn show(self: *Naming, app: *Application) (Application.OpenSceneError || error{EmptyPrefab})!void {
     const purpose = self.purpose orelse return;
     if (!ig.isPopupOpen(title, .{})) _ = ig.openPopup(title, .{});
     if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;
     defer ig.endPopup();
     ig.text("%s", @as([*:0]const u8, switch (purpose) {
-        .new_scene => icons.scene ++ "  A new scene, registered and opened",
+        .new_scene => icons.scene ++ "  A new 2D scene, registered and opened",
+        .new_scene_3d => icons.mesh ++ "  A new 3D scene, registered and opened",
         .new_prefab => icons.prefab ++ "  A new prefab, registered and opened to edit",
         .new_animator => icons.animation ++ "  A new animator, registered, for an entity's Animation to name",
         .save_as_prefab => icons.prefab ++ "  The selected entity and what is under it as a prefab, registered, the entity its instance",
@@ -40,8 +41,8 @@ pub fn show(self: *Naming, app: *Application) (Document.ViewError || error{Empty
     }));
     // What is under it stops being the scene's own: code naming those entities by the scene's names
     // will not build until it names them through the prefab.
-    if (purpose == .save_as_prefab) if (app.document.selection.primary) |primary| {
-        const under = app.document.countEntitiesUnder(primary);
+    if (purpose == .save_as_prefab) if (app.scene2d()) |document| if (document.selection.primary) |primary| {
+        const under = document.countEntitiesUnder(primary);
         if (under > 0) ig.textColored(theme.log_warning, "%d entities under it become the prefab's: code naming them by the scene's names will name them through the prefab.", @as(c_int, @intCast(under)));
     };
     if (ig.isWindowAppearing()) ig.setKeyboardFocusHere();
@@ -57,10 +58,13 @@ pub fn show(self: *Naming, app: *Application) (Document.ViewError || error{Empty
     if (cancelled) return;
     const name = std.mem.sliceTo(&self.text, 0);
     switch (purpose) {
-        .new_scene => try app.createScene(name),
+        .new_scene => try app.createScene(name, .scene),
+        .new_scene_3d => try app.createScene(name, .scene3d),
         .new_prefab => try app.createPrefab(name),
         .new_animator => try app.createAnimator(name),
         .save_as_prefab => try app.saveAsPrefab(name),
-        .new_collection => try app.editing().collectSelection(name),
+        .new_collection => switch (app.editing()) {
+            inline else => |document| try document.collectSelection(name),
+        },
     }
 }

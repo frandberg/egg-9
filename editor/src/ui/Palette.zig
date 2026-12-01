@@ -57,13 +57,16 @@ pub fn show(self: *Palette, app: *Application) std.mem.Allocator.Error!void {
         const score = measureMatch(typed, app.commands.states.get(id).label) orelse continue;
         try matches.append(app.ctx.allocator, .{ .what = .{ .command = id }, .score = score });
     }
-    var tagged = app.editing().scene.constQuery(&.{.tag});
-    while (tagged.next()) |entity| {
-        // Entities only once something is typed: a list of every one of them is the Hierarchy.
-        if (typed.len == 0) break;
-        const score = measureMatch(typed, entity.tag.text()) orelse continue;
-        try matches.append(app.ctx.allocator, .{ .what = .{ .entity = entity.uuid }, .score = score + 1 });
-    }
+    // Entities only once something is typed: a list of every one of them is the Hierarchy.
+    if (typed.len > 0) switch (app.editing()) {
+        inline else => |document| {
+            var tagged = document.scene.constQuery(&.{.tag});
+            while (tagged.next()) |entity| {
+                const score = measureMatch(typed, entity.tag.text()) orelse continue;
+                try matches.append(app.ctx.allocator, .{ .what = .{ .entity = entity.uuid }, .score = score + 1 });
+            }
+        },
+    };
     std.mem.sort(Match, matches.items, {}, struct {
         fn lessThan(_: void, a: Match, b: Match) bool {
             return a.score < b.score;
@@ -82,7 +85,9 @@ pub fn show(self: *Palette, app: *Application) std.mem.Allocator.Error!void {
         var label: [96]u8 = undefined;
         const text = switch (match.what) {
             .command => |id| std.fmt.bufPrintSentinel(&label, "{s}##command{d}", .{ app.commands.states.get(id).label, index }, 0),
-            .entity => |uuid| std.fmt.bufPrintSentinel(&label, "Go to {s}##entity{d}", .{ app.editing().scene.constGet(uuid, .tag).?.text(), index }, 0),
+            .entity => |uuid| std.fmt.bufPrintSentinel(&label, "Go to {s}##entity{d}", .{ switch (app.editing()) {
+                inline else => |document| document.scene.constGet(uuid, .tag).?.text(),
+            }, index }, 0),
         } catch continue;
         if (ig.selectableEx(text, index == self.highlighted, .{}, .{ .x = 0, .y = 0 })) chosen = match;
     }
@@ -96,8 +101,13 @@ pub fn show(self: *Palette, app: *Application) std.mem.Allocator.Error!void {
     if (chosen) |match| switch (match.what) {
         .command => |id| app.commands.ask(id),
         .entity => |uuid| {
-            try app.editing().selection.set(app.ctx.allocator, uuid);
-            app.view.frameSelection(app.editing(), &app.owned);
+            switch (app.editing()) {
+                .scene => |document| {
+                    try document.selection.set(app.ctx.allocator, uuid);
+                    app.view.frameSelection(document, &app.owned);
+                },
+                .scene3d => |document| try document.selection.set(app.ctx.allocator, uuid),
+            }
         },
     };
 }

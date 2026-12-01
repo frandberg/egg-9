@@ -328,6 +328,14 @@ stopped: what that means is the host's to decide.
 - **It edits the scene *source* file and saves back to it.** Loading the built artifact through
   `Assets` would edit a copy in the build cache; the next `zig build` turns the saved source into the
   artifact the game loads.
+- **The application holds a document of the open scene's kind** (`Application.Opened`, a pointer per
+  kind, tagged by `asset.scene.Format`): opening a scene reads its file's kind (`asset.scene.readFormat`)
+  and opens it in the document if the kind is the same — keeping a 2D scene's painted maps and edited
+  animators — or makes a document of the other kind, whole, before the old one goes, with the editor's
+  references (`owned`) and the drawing's caches made again through it (`replaceDocument`). Each document
+  is on the heap, so nothing points into a union that changes kind. The panels, the commands, the menus
+  and the palette are handed the document in front by its kind (`inline else => |document, format|`).
+  File → New 3D scene makes one; a prefab is a 2D scene's, edited over one.
 - **Which scene is the document's (`Document.scene_path`), not the build's.** The editor starts on the
   scene opened last, while its file is there, or the project's first scene (`project.zon`'s
   `first_scene`), and opens any other: File → Open scene lists the registry's scenes, File → Recent
@@ -871,6 +879,10 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
 
 ## The inspector (`panels/Inspector.zig`)
 
+- **The Hierarchy and the Inspector are written once for either kind** (`For(format)` in each): what is a
+  2D scene's alone — prefab instances and overrides, animators, fitted bodies, why a sprite draws
+  nothing — only for a 2D one. A 3D scene's settings are its camera, environment, clear colour and
+  collections.
 - **With nothing selected in a scene, it is the Scene panel**: the scene's settings
   (`engine.scene2d.Settings`), a header each — the starting camera, picked among the entities with a
   `camera`; the environment, the clear colour and gravity by reflection; the backdrops, farthest first,
@@ -950,13 +962,17 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   starts; a menu, a button, a key or the palette `ask`s; the application runs what was asked once the
   panels are drawn (`runAsked`), inside the frame's history session, so each is one undo step like any
   other edit.
-- **Three rules, and nothing else** (`isOffered`, `isKeyLive`, each tested): an action that edits the
+- **Four rules, and nothing else** (`isOffered`, `isKeyLive`, each tested): an action that edits the
   scene is off while the game plays, wherever it is offered — an edit mid-play would be recorded
   against a scene the player cannot see; an action that is a scene's alone (`Spec.scene_only`) — one
   that moves an entity to the top, saves a selection as a prefab, makes a scene, plays, paints or opens
-  a project — is off while a prefab is edited; and a key reaches its command during play, or while a text field has the keyboard
+  a project — is off while a prefab is edited; an action that is a 2D scene's alone (`Spec.only_2d`) —
+  the tile brush, a prefab made or saved, colliders shown — is off while a 3D scene is edited; and a
+  key reaches its command during play, or while a text field has the keyboard
   (`io.want_text_input`), only if the command says so — Save and the play keys do; the rest are the
   game's, or the field's own undo, clipboard and letters.
+- **Each command is found and run on the document in front, of its kind** (`findIn`, `runIn`, generic
+  over the format), so a command every kind has is written once.
 - **The keys** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut, paste,
   duplicate; A select all; Shift+N a new entity; Shift+P the palette; R run; Delete or
   Backspace delete; F2 rename; F frames the selection — centres the view on it and zooms out until it

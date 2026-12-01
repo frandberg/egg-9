@@ -8,13 +8,14 @@
 
 const std = @import("std");
 const imgui = @import("imgui_integration");
-const Document = @import("../document/document.zig").Document(.scene);
+const document_file = @import("../document/document.zig");
+const Format = @import("asset").scene.Format;
 const Commands = @import("Commands.zig");
 const icons = @import("icons.zig");
 
 const ig = imgui.ig;
 
-pub fn show(commands: *Commands, document: *Document) std.mem.Allocator.Error!void {
+pub fn show(comptime format: Format, commands: *Commands, document: *document_file.Document(format)) std.mem.Allocator.Error!void {
     const offered = commands.isEnabled(.new_collection);
     const collections = &document.collections;
     if (ig.beginMenuEx(icons.collection ++ "  Add to collection", offered)) {

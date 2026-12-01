@@ -21,7 +21,8 @@ const builtin = @import("builtin");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
-const Document = @import("../document/document.zig").Document(.scene);
+const document_file = @import("../document/document.zig");
+const Format = @import("asset").scene.Format;
 const clipboard = @import("../document/clipboard.zig");
 const icons = @import("icons.zig");
 const SceneView2D = @import("../scene_view2d/SceneView2D.zig");
@@ -66,6 +67,7 @@ pub const Id = enum {
     brush,
     command_palette,
     new_scene,
+    new_scene_3d,
     new_prefab,
     new_animator,
     save_as_prefab,
@@ -115,6 +117,9 @@ pub const Spec = struct {
     /// A scene's alone, so it is off while a prefab is edited: it moves an entity to the top, where a
     /// prefab has only its root, makes a prefab or a scene, plays, paints, or opens another project.
     scene_only: bool = false,
+    /// A 2D scene's alone, so it is off while a 3D one is edited: it paints a tilemap, makes or saves a
+    /// prefab — a 2D scene's — or shows colliders.
+    only_2d: bool = false,
     /// Its keys work while the game plays: the play keys, and Save.
     keys_in_play: bool = false,
     /// Its keys work while a text field has the keyboard — only keys no field uses.
@@ -151,14 +156,15 @@ pub fn spec(id: Id) Spec {
         .local_axes => .{ .label = "Local", .icon = icons.local, .chords = &.{.{ .key = .x }}, .tooltip = "Move and turn along the entity's own axes rather than the world's" },
         .grid => .{ .label = "Grid", .icon = icons.grid, .chords = &.{.{ .key = .g }} },
         .snap => .{ .label = "Snap", .icon = icons.snap, .chords = &.{.{ .key = .g, .shift = true }}, .tooltip = std.fmt.comptimePrint("Moves land on the grid, turns on {d} degrees, stretches on {d}. Hold Ctrl or Cmd to do the opposite.", .{ SceneView2D.rotate_snap, SceneView2D.scale_snap }) },
-        .colliders => .{ .label = "Colliders", .icon = icons.colliders, .chords = &.{.{ .key = .c }} },
+        .colliders => .{ .label = "Colliders", .icon = icons.colliders, .chords = &.{.{ .key = .c }}, .only_2d = true },
         .lighting => .{ .label = "Lighting", .icon = icons.lighting, .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
-        .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .scene_only = true, .tooltip = "Paint the selected tilemap" },
+        .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .scene_only = true, .only_2d = true, .tooltip = "Paint the selected tilemap" },
         .command_palette => .{ .label = "Command palette", .icon = icons.palette, .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
-        .new_scene => .{ .label = "New scene", .icon = icons.scene, .edits = true, .scene_only = true, .tooltip = "Make a scene file, register it and open it" },
-        .new_prefab => .{ .label = "New prefab", .icon = icons.prefab, .edits = true, .tooltip = "Make a prefab file of a root alone, register it and edit it" },
+        .new_scene => .{ .label = "New scene", .icon = icons.scene, .edits = true, .scene_only = true, .tooltip = "Make a 2D scene file, register it and open it" },
+        .new_scene_3d => .{ .label = "New 3D scene", .icon = icons.mesh, .edits = true, .scene_only = true, .tooltip = "Make a 3D scene file, register it and open it" },
+        .new_prefab => .{ .label = "New prefab", .icon = icons.prefab, .edits = true, .only_2d = true, .tooltip = "Make a prefab file of a root alone, register it and edit it over the 2D scene" },
         .new_animator => .{ .label = "New animator", .icon = icons.animation, .edits = true, .tooltip = "Make an animator file with nothing in it and register it: an entity's Animation names it, and its inspector edits it" },
-        .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .scene_only = true, .tooltip = "Make the selected entity and what is under it a prefab, registered, the entity its first instance" },
+        .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .scene_only = true, .only_2d = true, .tooltip = "Make the selected entity and what is under it a prefab, registered, the entity its first instance" },
         .back_to_scene => .{ .label = "Back to the scene", .icon = icons.back, .tooltip = "Leave the prefab for the scene it was opened over" },
         .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
         .imgui_demo => .{ .label = "ImGui demo" },
@@ -184,7 +190,7 @@ pub fn refresh(self: *Commands, app: *Application) void {
     self.asked.len = 0;
     for (std.enums.values(Id)) |id| {
         var state = find(app, id);
-        state.enabled = isOffered(spec(id), state.enabled, app.play.playing(), app.prefab_document != null);
+        state.enabled = isOffered(spec(id), state.enabled, app.play.playing(), app.prefab_document != null, app.editing() == .scene3d);
         self.states.set(id, state);
     }
 }
@@ -267,9 +273,9 @@ pub fn readKeys(self: *Commands, app: *Application) void {
 }
 
 /// Whether a command is offered: what the editor's state allows, never an edit while the game plays,
-/// and never a scene's alone while a prefab is edited.
-fn isOffered(command: Spec, allowed: bool, playing: bool, editing_prefab: bool) bool {
-    return allowed and !(command.edits and playing) and !(command.scene_only and editing_prefab);
+/// never a scene's alone while a prefab is edited, and never a 2D scene's alone while a 3D one is.
+fn isOffered(command: Spec, allowed: bool, playing: bool, editing_prefab: bool, editing_3d: bool) bool {
+    return allowed and !(command.edits and playing) and !(command.scene_only and editing_prefab) and !(command.only_2d and editing_3d);
 }
 
 /// Whether a command's keys reach it: while the game plays they are the game's, and while a text field
@@ -281,14 +287,20 @@ fn isKeyLive(command: Spec, playing: bool, typing: bool) bool {
 }
 
 /// Run what was asked this frame, in the order asked.
-pub fn runAsked(self: *Commands, app: *Application) (Document.TreeError || clipboard.WriteError)!void {
+pub fn runAsked(self: *Commands, app: *Application) (document_file.Document(.scene).TreeError || document_file.Document(.scene3d).TreeError || clipboard.WriteError)!void {
     for (self.asked.constSlice()) |id| try run(app, id);
     self.asked.len = 0;
 }
 
 /// The state of `id` in the editor as it is: the one place each command's condition is written.
 fn find(app: *Application, id: Id) State {
-    const document = app.editing();
+    return switch (app.editing()) {
+        inline else => |document, format| findIn(format, app, document, id),
+    };
+}
+
+/// `find` for a document of `format`.
+fn findIn(comptime format: Format, app: *Application, document: *document_file.Document(format), id: Id) State {
     const selected = document.selection.count() > 0;
     const made = document.hasInstanceEntitySelected();
     const root = document.hasPrefabRootSelected();
@@ -306,8 +318,8 @@ fn find(app: *Application, id: Id) State {
         .rename => .{ .enabled = document.selection.count() == 1 and !made and !root, .label = label },
         // One entity, not already an instance: a prefab whose root is another's instance is a variant,
         // not built.
-        .save_as_prefab => .{ .enabled = document.selection.count() == 1 and !made and !document.scene.has(document.selection.primary.?, .prefab), .label = label },
-        .unparent => .{ .enabled = !made and hasParented(app), .label = label },
+        .save_as_prefab => .{ .enabled = format == .scene and document.selection.count() == 1 and !made and !isInstance(format, document, document.selection.primary.?), .label = label },
+        .unparent => .{ .enabled = !made and hasParented(format, document), .label = label },
         // The scene's own entities: an instance's are its prefab's, and listed by none.
         .new_collection => .{ .enabled = selected and !made, .label = label },
         .play => .{ .enabled = true, .label = if (playing) "Stop" else "Play", .checked = playing },
@@ -332,19 +344,30 @@ fn find(app: *Application, id: Id) State {
             .checked = app.project.isGameRunning(),
         },
         .back_to_scene => .{ .enabled = app.prefab_document != null, .label = label },
-        .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .new_prefab, .new_animator, .reset_layout => .{ .enabled = true, .label = label },
+        .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .new_scene_3d, .new_prefab, .new_animator, .reset_layout => .{ .enabled = true, .label = label },
     };
 }
 
-fn hasParented(app: *Application) bool {
-    const document = app.editing();
+fn hasParented(comptime format: Format, document: *document_file.Document(format)) bool {
     for (document.selection.uuids()) |uuid| if (document.scene.has(uuid, .parent)) return true;
     return false;
 }
 
+/// Whether `uuid` is a prefab's instance, which only a 2D scene has.
+fn isInstance(comptime format: Format, document: *document_file.Document(format), uuid: engine.asset.EntityUuid) bool {
+    if (format != .scene) return false;
+    return document.scene.has(uuid, .prefab);
+}
+
 /// What `id` does: the one place each command's effect is written.
 fn run(app: *Application, id: Id) !void {
-    const document = app.editing();
+    switch (app.editing()) {
+        inline else => |document, format| try runIn(format, app, document, id),
+    }
+}
+
+/// `run` for a document of `format`.
+fn runIn(comptime format: Format, app: *Application, document: *document_file.Document(format), id: Id) !void {
     switch (id) {
         .save => try document.save(),
         .revert => app.confirm = .revert,
@@ -356,14 +379,15 @@ fn run(app: *Application, id: Id) !void {
         .duplicate => try document.duplicateSelection(),
         .delete => try document.deleteSelection(),
         .select_all => try document.selectAll(),
-        .frame_selection => app.view.frameSelection(document, &app.owned),
+        .frame_selection => if (format == .scene) app.view.frameSelection(document, &app.owned),
         // Where the view is looking, so it is seen; a child at its parent's origin.
         .new_entity => {
             const centre = app.view.camera.transform().position;
-            try document.add(.{ .transform = .{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 } } }, "entity");
+            const at: document_file.Document(format).Transform = if (format == .scene) .{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 } } else .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
+            try document.add(.{ .transform = at }, "entity");
         },
         .new_child => try document.add(.{ .parent = document.selection.primary.?, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } }, "entity"),
-        .rename => app.hierarchy_panel.beginRename(document.selection.primary.?, document),
+        .rename => app.hierarchy_panel.beginRename(format, document.selection.primary.?, document),
         .unparent => try document.reparent(document.selection.uuids(), null),
         .play => app.togglePlay(),
         .pause => app.play.togglePause(),
@@ -380,6 +404,7 @@ fn run(app: *Application, id: Id) !void {
         .brush => app.view.brush.painting = !app.view.brush.painting,
         .command_palette => app.palette.open = true,
         .new_scene => app.naming.begin(.new_scene, ""),
+        .new_scene_3d => app.naming.begin(.new_scene_3d, ""),
         .new_prefab => app.naming.begin(.new_prefab, ""),
         .new_animator => app.naming.begin(.new_animator, ""),
         .save_as_prefab => {
@@ -437,26 +462,26 @@ test "a key shows as a menu writes it" {
 }
 
 test "an edit is never offered while the game plays, and other commands are as the editor allows" {
-    try std.testing.expect(!isOffered(spec(.undo), true, true, false));
-    try std.testing.expect(!isOffered(spec(.revert), true, true, false));
-    try std.testing.expect(isOffered(spec(.undo), true, false, false));
+    try std.testing.expect(!isOffered(spec(.undo), true, true, false, false));
+    try std.testing.expect(!isOffered(spec(.revert), true, true, false, false));
+    try std.testing.expect(isOffered(spec(.undo), true, false, false, false));
     // Making a prefab writes the registry and opens it, which waits for the game to stop.
-    try std.testing.expect(!isOffered(spec(.new_prefab), true, true, false));
+    try std.testing.expect(!isOffered(spec(.new_prefab), true, true, false, false));
     // Copying changes nothing, so the menu offers it during play.
-    try std.testing.expect(isOffered(spec(.copy), true, true, false));
-    try std.testing.expect(!isOffered(spec(.copy), false, false, false));
+    try std.testing.expect(isOffered(spec(.copy), true, true, false, false));
+    try std.testing.expect(!isOffered(spec(.copy), false, false, false, false));
 }
 
 test "a prefab, entities under one root with no place, is offered nothing that moves to the top, saves a prefab, makes a scene, plays or paints" {
     for ([_]Id{ .unparent, .save_as_prefab, .new_scene, .play, .restart_play, .brush, .new_project, .open_project }) |id| {
-        try std.testing.expect(!isOffered(spec(id), true, false, true));
+        try std.testing.expect(!isOffered(spec(id), true, false, true, false));
         // The scene offers each.
-        try std.testing.expect(isOffered(spec(id), true, false, false));
+        try std.testing.expect(isOffered(spec(id), true, false, false, false));
     }
     // What edits its entities, saves them and goes back — and makes another prefab, which asks over
     // this one's unsaved edits as Edit prefab does.
     for ([_]Id{ .save, .revert, .undo, .redo, .new_entity, .new_child, .copy, .cut, .paste, .duplicate, .delete, .rename, .select_all, .frame_selection, .back_to_scene, .grid, .colliders, .new_prefab }) |id| {
-        try std.testing.expect(isOffered(spec(id), true, false, true));
+        try std.testing.expect(isOffered(spec(id), true, false, true, false));
     }
 }
 
@@ -470,4 +495,14 @@ test "keys are the game's while it plays and a text field's while it types, but 
     try std.testing.expect(!isKeyLive(spec(.move_tool), false, true));
     try std.testing.expect(isKeyLive(spec(.step), false, true));
     try std.testing.expect(isKeyLive(spec(.delete), false, false));
+}
+
+test "a 2D scene's own commands are not offered on a 3D scene, and what every kind has is" {
+    for ([_]Id{ .brush, .save_as_prefab, .new_prefab, .colliders }) |id| {
+        try std.testing.expect(!isOffered(spec(id), true, false, false, true));
+        try std.testing.expect(isOffered(spec(id), true, false, false, false));
+    }
+    for ([_]Id{ .save, .revert, .undo, .redo, .copy, .cut, .paste, .duplicate, .delete, .rename, .new_entity, .new_child, .unparent, .new_collection, .play, .new_scene, .new_scene_3d, .grid, .lighting }) |id| {
+        try std.testing.expect(isOffered(spec(id), true, false, false, true));
+    }
 }
