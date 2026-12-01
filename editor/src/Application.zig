@@ -26,6 +26,7 @@ const imgui = @import("imgui_integration");
 const GameLibrary = @import("play/GameLibrary.zig");
 const RecentProjects = @import("settings/RecentProjects.zig");
 const asset_module = @import("asset");
+const ViewOptions = @import("ui/ViewOptions.zig");
 const document_file = @import("document/document.zig");
 const Document2D = document_file.Document(.scene);
 const Document3D = document_file.Document(.scene3d);
@@ -144,6 +145,11 @@ scene_camera: ?engine.camera.Camera = null,
 /// A prefab to open over the scene, or leaving the one open: asked for this frame and done at the top of
 /// the next (`applyPrefabChange`), so a frame's history is begun and committed on one document.
 prefab_change: ?PrefabChange = null,
+/// The editor's one viewport — the scene in a dockable window — which the view of either kind draws
+/// into and a game playing is shown in.
+viewport: imgui.Viewport,
+/// The toolbar's choices, the same whichever kind of scene is open.
+view_options: ViewOptions = .{},
 view: SceneView2D,
 /// The game playing the scene, while it is. Its input is its own: the runtime's events routed to it
 /// as to a consumer with the keyboard while the viewport window is focused and the pointer while its
@@ -231,12 +237,14 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
         .sources = undefined,
         .owned = undefined,
         .document = undefined,
+        .viewport = .init(ctx.gpu(), format),
         .view = undefined,
         .recent_projects = try .load(ctx.allocator, ctx.io, try settings_file.findPath(ctx, "projects.json")),
     };
     errdefer self.recent_projects.deinit(ctx.allocator);
+    errdefer self.viewport.deinit();
     // The view is the editor's, whatever is open.
-    try self.view.init(ctx.allocator, ctx.gpu(), format);
+    try self.view.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
     errdefer self.view.deinit();
     try self.project.findTools(ctx.allocator, ctx.io);
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
@@ -739,6 +747,7 @@ pub fn onDeinit(self: *Application) void {
     if (self.built_to_open) |*waiting| waiting.deinit();
     self.recent_projects.deinit(self.ctx.allocator);
     self.view.deinit();
+    self.viewport.deinit();
     // Empty since `closeProject`, which left the panels a project fills empty too.
     self.registry_index.deinit();
     self.settings.deinit(self.ctx.allocator);
@@ -792,7 +801,7 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     self.watchAssets();
     self.watchGame();
     // Here, between frames, because a frame draws into the target it took: see `applyResize`.
-    self.view.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
+    self.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     self.play.applyResizes();
     if (self.play.pending) |transition| {
         self.play.pending = null;
@@ -1094,7 +1103,7 @@ fn startPlay(self: *Application) void {
         return self.status.set("cannot play: finding {s} in the registry: {t}", .{ std.fs.path.basename(self.scenePath()), err });
     };
     const started = switch (self.document) {
-        inline else => |document| self.play.start(self.ctx, game.api, self.servedBy(self.document), &self.view.viewport, self.gui.canvasFormat(), @TypeOf(document.scene), &document.scene, scene, &diagnostics),
+        inline else => |document| self.play.start(self.ctx, game.api, self.servedBy(self.document), &self.viewport, self.gui.canvasFormat(), @TypeOf(document.scene), &document.scene, scene, &diagnostics),
     };
     started catch |err| {
         if (err == error.SceneUnregistered) return self.status.set("cannot play: the game starts on the scene it is handed, and {s} is not in the registry; register it from the Assets panel", .{std.fs.path.basename(self.scenePath())});

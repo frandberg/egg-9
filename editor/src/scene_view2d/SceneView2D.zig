@@ -26,6 +26,7 @@ const math = engine.math;
 
 const EntityUuid = engine.asset.EntityUuid;
 const SceneDrawing2D = @import("SceneDrawing2D.zig");
+const ViewOptions = @import("../ui/ViewOptions.zig");
 
 const SceneView2D = @This();
 
@@ -37,17 +38,17 @@ const default_scale: f32 = 64;
 /// How wide a light's handle is on screen, in pixels: what picks it, whatever the zoom.
 const light_handle_pixels: f32 = 14;
 
-/// Degrees a turn snaps to, and the step a stretch snaps to, while snapping.
-pub const rotate_snap = 15;
-pub const scale_snap = 0.25;
-
 allocator: std.mem.Allocator,
 /// Draws the edit view into the viewport's target.
 renderer: engine.renderer2d.Renderer2D,
 /// How the edit view looks — the scene's environment, unless lighting is off, and its clear colour —
 /// set on it every frame. Everything else the view draws is drawn for that frame alone.
 look: engine.renderer2d.Renderer2D.Group,
-viewport: Viewport,
+/// The editor's one viewport, shared with the 3D view and a game playing: the application's, set at
+/// init.
+viewport: *Viewport,
+/// The toolbar's choices, shared with the 3D view: the application's, set at init.
+options: *const ViewOptions,
 /// The editor's own view, orthographic by its choice: every use goes through `Camera`'s methods.
 camera: engine.camera.Camera,
 camera_control: engine.camera.PanZoom2D,
@@ -57,20 +58,6 @@ panning: bool = false,
 /// draws a selection box.
 select_drag: ?struct { start: math.Vec2f, boxing: bool = false } = null,
 show_colliders: bool = true,
-show_grid: bool = true,
-/// The edit view lit as the game lights it — the scene's environment and its lights — or every sprite
-/// at its own colour, which is what placing things in a dark level needs.
-show_lighting: bool = true,
-/// What the gizmo's handles do — W, E and R.
-gizmo_operation: gizmo.Operation = .translate,
-/// Move and turn along the entity's own axes rather than the world's. A stretch is always along its
-/// own.
-gizmo_local: bool = false,
-/// Moves land on the grid, turns on `rotate_snap` degrees, stretches on `scale_snap`. Holding Ctrl or
-/// Cmd during a drag does the opposite.
-snap: bool = false,
-/// The grid's step in world units: where its lines are, and what a move snaps to.
-grid_step: f32 = 0.5,
 /// The tile brush's settings; a stroke under way is the document's.
 brush: Brush = .{},
 /// The scene as it draws — quads in the game's order, drawn rectangles, colliders, picking — with
@@ -79,14 +66,13 @@ drawing: SceneDrawing2D,
 /// Whether the view has been framed on the scene, which waits for the viewport to have a size.
 framed: bool = false,
 
-/// `edits` are the maps the drawing's tile cache follows the revisions of, `animator_edits` the
-/// animators it draws sprites by as edited; `format` is the UI's output format, which the viewport's
-/// image is drawn into.
+/// `viewport` and `options` are the application's, shared with the 3D view, and outlive the view.
 pub fn init(
     self: *SceneView2D,
     allocator: std.mem.Allocator,
     gpu: engine.Gpu.Context,
-    format: engine.Gpu.Format.Color,
+    viewport: *Viewport,
+    options: *const ViewOptions,
 ) engine.renderer2d.Renderer2D.InitError!void {
     // No filter to say: each quad carries its art's own, so the view samples as the game does.
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
@@ -97,7 +83,8 @@ pub fn init(
         .allocator = allocator,
         .renderer = renderer,
         .look = look,
-        .viewport = Viewport.init(gpu, format),
+        .viewport = viewport,
+        .options = options,
         // Room to zoom out over a large level and in on one sprite.
         .camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = default_scale } }) },
         .camera_control = .{ .pan_speed = 8, .zoom_range = .{ default_scale / 32, default_scale * 8 } },
@@ -106,7 +93,6 @@ pub fn init(
 }
 
 pub fn deinit(self: *SceneView2D) void {
-    self.viewport.deinit();
     self.drawing.deinit();
     self.renderer.deinit();
 }
@@ -134,11 +120,11 @@ pub fn showWindow(self: *SceneView2D, gui: *imgui.Gui, document: *Document, owne
     // handles on top, then the selection box.
     const draw_list = ig.getWindowDrawList().?;
     self.drawing.clock += dt;
-    if (self.show_grid) self.drawGrid(draw_list);
+    if (self.options.show_grid) self.drawGrid(draw_list);
     // Lit as the game will light it (the scene's settings), unless the toolbar says not; behind it, the
     // scene's clear colour and backdrops, as the game draws them.
     const settings = &document.resolved.settings;
-    self.renderer.setEnvironment(self.look, if (self.show_lighting) settings.environment else .{});
+    self.renderer.setEnvironment(self.look, if (self.options.show_lighting) settings.environment else .{});
     self.renderer.setClearColor(self.look, settings.clear_color);
     for (settings.backdrops.constSlice()) |backdrop| {
         // A texture not built yet, or that cannot be read, draws nothing, the Scene panel saying why.
@@ -177,14 +163,14 @@ pub fn render(self: *SceneView2D, frame: engine.rendering.Frame) engine.renderer
 fn place(self: *SceneView2D, document: *Document, asset: *const Document.Asset, label: []const u8) !void {
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
-    if (self.isSnapping()) at = .{ .x = grid.snap(at.x, self.grid_step), .y = grid.snap(at.y, self.grid_step) };
+    if (self.isSnapping()) at = .{ .x = grid.snap(at.x, self.options.grid_step), .y = grid.snap(at.y, self.options.grid_step) };
     try document.addAsset(asset.*, label, .{ .position = .{ .x = at.x, .y = at.y, .z = 0 } }, null);
 }
 
 /// Whether a move or a drop snaps: the toolbar's toggle, inverted while Ctrl or Cmd is held.
 fn isSnapping(self: *const SceneView2D) bool {
     const io = ig.getIO().?;
-    return self.snap != (io.key_ctrl or io.key_super);
+    return self.options.snap != (io.key_ctrl or io.key_super);
 }
 
 /// The handles on the primary selection. A drag moves, turns or stretches it, and the rest of the
@@ -204,13 +190,13 @@ fn gizmoInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) 
 
     // The grid is the world's: what is on the screen moves freely.
     const snap_on = self.isSnapping() and !SceneDrawing2D.isOnScreen(drawn, primary);
-    const operation = self.gizmo_operation;
+    const operation = self.options.tool;
     // A move is snapped to the grid by `gizmo.snap`, not by ImGuizmo, which counts steps from where
     // the drag began.
     const step: f32 = switch (operation) {
         .translate => 0,
-        .rotate => rotate_snap,
-        .scale => scale_snap,
+        .rotate => ViewOptions.rotate_snap,
+        .scale => ViewOptions.scale_snap,
     };
     const snap = [3]f32{ step, step, step };
     const view = imgui.gizmo.matrices(self.camera, self.viewport.size);
@@ -218,14 +204,14 @@ fn gizmoInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) 
     var matrix = handed;
     const changed = imgui.gizmo.manipulate(
         &view,
-        operation.handles(),
-        if (self.gizmo_local or operation == .scale) .local else .world,
+        gizmo.findHandles(operation),
+        if (self.options.local or operation == .scale) .local else .world,
         &matrix,
         if (snap_on and operation != .translate) &snap else null,
     );
     if (!changed) return;
-    const dragged = imgui.gizmo.apply2D(operation.handles(), world_before, handed, matrix);
-    const world_after = if (snap_on and operation == .translate) gizmo.snap(world_before, dragged, self.grid_step) else dragged;
+    const dragged = imgui.gizmo.apply2D(gizmo.findHandles(operation), world_before, handed, matrix);
+    const world_after = if (snap_on and operation == .translate) gizmo.snap(world_before, dragged, self.options.grid_step) else dragged;
     // Each selected entity moves once: one whose ancestor is selected too moves with that ancestor,
     // so it is left alone here — the primary included, whose drag then carries the ancestor. Every
     // transform the drag writes is made the entity's own first, so running out of memory moves none.
@@ -251,7 +237,7 @@ fn gizmoInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) 
 fn drawGrid(self: *SceneView2D, draw_list: *ig.DrawList) void {
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const bounds = self.camera.worldBounds(self.viewport.size);
-    const gap = grid.findLineGap(self.grid_step, self.measurePixelsPerUnit());
+    const gap = grid.findLineGap(self.options.grid_step, self.measurePixelsPerUnit());
     const columns = grid.findLines(bounds.min.x, bounds.max.x, gap);
     const rows = grid.findLines(bounds.min.y, bounds.max.y, gap);
     // The edit camera only pans and zooms, so the lines are the screen's verticals and horizontals:

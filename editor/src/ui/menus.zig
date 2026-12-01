@@ -189,7 +189,7 @@ pub fn showToolbar(self: *Application) void {
         ig.sameLine();
     }
     ig.setNextItemWidth(4 * ig.getFrameHeight());
-    _ = ig.dragFloatEx("##step", &self.view.grid_step, 0.05, 0.05, 64, "step %.2f", .{ .clamp_on_input = true });
+    _ = ig.dragFloatEx("##step", &self.view_options.grid_step, 0.05, 0.05, 64, "step %.2f", .{ .clamp_on_input = true });
     ig.setItemTooltip("The grid's step in world units");
     ig.sameLine();
     drawSeparator();

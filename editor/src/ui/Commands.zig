@@ -21,6 +21,7 @@ const builtin = @import("builtin");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
+const ViewOptions = @import("ViewOptions.zig");
 const document_file = @import("../document/document.zig");
 const Format = @import("asset").scene.Format;
 const clipboard = @import("../document/clipboard.zig");
@@ -155,7 +156,7 @@ pub fn spec(id: Id) Spec {
         .scale_tool => .{ .label = "Scale", .icon = icons.scale, .chords = &.{.{ .key = .r }} },
         .local_axes => .{ .label = "Local", .icon = icons.local, .chords = &.{.{ .key = .x }}, .tooltip = "Move and turn along the entity's own axes rather than the world's" },
         .grid => .{ .label = "Grid", .icon = icons.grid, .chords = &.{.{ .key = .g }} },
-        .snap => .{ .label = "Snap", .icon = icons.snap, .chords = &.{.{ .key = .g, .shift = true }}, .tooltip = std.fmt.comptimePrint("Moves land on the grid, turns on {d} degrees, stretches on {d}. Hold Ctrl or Cmd to do the opposite.", .{ SceneView2D.rotate_snap, SceneView2D.scale_snap }) },
+        .snap => .{ .label = "Snap", .icon = icons.snap, .chords = &.{.{ .key = .g, .shift = true }}, .tooltip = std.fmt.comptimePrint("Moves land on the grid, turns on {d} degrees, stretches on {d}. Hold Ctrl or Cmd to do the opposite.", .{ ViewOptions.rotate_snap, ViewOptions.scale_snap }) },
         .colliders => .{ .label = "Colliders", .icon = icons.colliders, .chords = &.{.{ .key = .c }}, .only_2d = true },
         .lighting => .{ .label = "Lighting", .icon = icons.lighting, .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
         .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .scene_only = true, .only_2d = true, .tooltip = "Paint the selected tilemap" },
@@ -326,14 +327,14 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
         .pause => .{ .enabled = playing, .label = if (app.play.paused) "Resume" else "Pause", .checked = app.play.paused },
         .step => .{ .enabled = app.play.paused, .label = label },
         .restart_play => .{ .enabled = playing, .label = label },
-        .move_tool => .{ .enabled = true, .label = label, .checked = app.view.gizmo_operation == .translate },
-        .rotate_tool => .{ .enabled = true, .label = label, .checked = app.view.gizmo_operation == .rotate },
-        .scale_tool => .{ .enabled = true, .label = label, .checked = app.view.gizmo_operation == .scale },
-        .local_axes => .{ .enabled = true, .label = label, .checked = app.view.gizmo_local },
-        .grid => .{ .enabled = true, .label = label, .checked = app.view.show_grid },
-        .snap => .{ .enabled = true, .label = label, .checked = app.view.snap },
+        .move_tool => .{ .enabled = true, .label = label, .checked = app.view_options.tool == .translate },
+        .rotate_tool => .{ .enabled = true, .label = label, .checked = app.view_options.tool == .rotate },
+        .scale_tool => .{ .enabled = true, .label = label, .checked = app.view_options.tool == .scale },
+        .local_axes => .{ .enabled = true, .label = label, .checked = app.view_options.local },
+        .grid => .{ .enabled = true, .label = label, .checked = app.view_options.show_grid },
+        .snap => .{ .enabled = true, .label = label, .checked = app.view_options.snap },
         .colliders => .{ .enabled = true, .label = label, .checked = app.view.show_colliders },
-        .lighting => .{ .enabled = true, .label = label, .checked = app.view.show_lighting },
+        .lighting => .{ .enabled = true, .label = label, .checked = app.view_options.show_lighting },
         .brush => .{ .enabled = true, .label = label, .checked = app.view.brush.painting },
         .imgui_demo => .{ .enabled = true, .label = label, .checked = app.show_demo },
         // One build at a time; a running game can always be stopped.
@@ -393,14 +394,14 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .pause => app.play.togglePause(),
         .step => app.play.step(),
         .restart_play => app.restartPlay(),
-        .move_tool => app.view.gizmo_operation = .translate,
-        .rotate_tool => app.view.gizmo_operation = .rotate,
-        .scale_tool => app.view.gizmo_operation = .scale,
-        .local_axes => app.view.gizmo_local = !app.view.gizmo_local,
-        .grid => app.view.show_grid = !app.view.show_grid,
-        .snap => app.view.snap = !app.view.snap,
+        .move_tool => app.view_options.tool = .translate,
+        .rotate_tool => app.view_options.tool = .rotate,
+        .scale_tool => app.view_options.tool = .scale,
+        .local_axes => app.view_options.local = !app.view_options.local,
+        .grid => app.view_options.show_grid = !app.view_options.show_grid,
+        .snap => app.view_options.snap = !app.view_options.snap,
         .colliders => app.view.show_colliders = !app.view.show_colliders,
-        .lighting => app.view.show_lighting = !app.view.show_lighting,
+        .lighting => app.view_options.show_lighting = !app.view_options.show_lighting,
         .brush => app.view.brush.painting = !app.view.brush.painting,
         .command_palette => app.palette.open = true,
         .new_scene => app.naming.begin(.new_scene, ""),

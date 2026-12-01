@@ -30,8 +30,11 @@ the ImGui integration's rules.
     (`TileEdits`), the animators being edited (`AnimatorEdits`) and a brush stroke under way, and what
     changes them as a whole: the clipboard, undo, redo, save, revert, opening another scene, reading
     tile and animator sources;
-  - `scene_view2d/SceneView2D` — the viewport and the scene seen through it: the edit view's renderer and
-    drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings;
+  - `scene_view2d/SceneView2D` — a 2D scene seen through the viewport: the edit view's renderer and
+    drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings — drawing
+    into the application's one `imgui.Viewport` (shared with the 3D view and a game playing) by the
+    toolbar's choices (`ui/ViewOptions`: the grid and its step, snapping, lighting, the gizmo's tool and
+    axes), the same whichever kind of scene is open;
   - `play/PlaySession(host)` — the game playing the scene, through its `GameApi`, paused or stepped,
     with what it is lent: its canvases and the scene served to it (`ServedScene`), held together as
     one `Playing`;

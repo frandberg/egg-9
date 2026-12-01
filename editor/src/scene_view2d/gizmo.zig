@@ -7,23 +7,18 @@ const std = @import("std");
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const grid = @import("grid.zig");
+const ViewOptions = @import("../ui/ViewOptions.zig");
 
 const math = engine.math;
 
-/// The handles the editor shows: W, E, R.
-pub const Operation = enum {
-    translate,
-    rotate,
-    scale,
-
-    pub fn handles(self: Operation) imgui.gizmo.Operation {
-        return switch (self) {
-            .translate => .translate2d,
-            .rotate => .rotate2d,
-            .scale => .scale2d,
-        };
-    }
-};
+/// The handles a 2D view shows for the toolbar's tool (W, E, R): two axes and a turn about z.
+pub fn findHandles(tool: ViewOptions.Tool) imgui.gizmo.Operation {
+    return switch (tool) {
+        .translate => .translate2d,
+        .rotate => .rotate2d,
+        .scale => .scale2d,
+    };
+}
 
 /// `after` — a move's answer from `gizmo.apply2D` — with the axes it moved put on the grid of `step`.
 pub fn snap(before: math.Transform2D, after: math.Transform2D, step: f32) math.Transform2D {
@@ -36,7 +31,7 @@ pub fn snap(before: math.Transform2D, after: math.Transform2D, step: f32) math.T
 /// What a drag of the primary does to another selected entity: moved by the same amount, or turned
 /// and stretched about the primary's position — so a selection moves, turns and scales as one piece.
 /// The same fields as `gizmo.apply2D`, and never z. All three are where each is in the world.
-pub fn carry(operation: Operation, primary_before: math.Transform2D, primary_after: math.Transform2D, other: math.Transform2D) math.Transform2D {
+pub fn carry(operation: ViewOptions.Tool, primary_before: math.Transform2D, primary_after: math.Transform2D, other: math.Transform2D) math.Transform2D {
     var after = other;
     const pivot = primary_before.xy();
     const offset = math.Vec2f{ .x = other.position.x - pivot.x, .y = other.position.y - pivot.y };
