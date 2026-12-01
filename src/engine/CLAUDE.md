@@ -514,17 +514,20 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     mid-resize, which rebuilds itself. Anything else is a fault and returns: swallowed, it would be a
     silently successful `render`.
 
-## The passes' shared parts
+## render_parts/: what every renderer is built from
 
 - **What several passes do is written once, in a part file of its own** (root `CLAUDE.md`, one answer
-  per question): `fullscreen.zig`, the full-screen triangle's pipeline, for the background, bloom and
-  post passes; `pipeline_cache.zig`, pipelines made per key on first use, the sprite pass's per set of
-  formats and the post pass's per output format; `record_buffer.zig`, a per-frame storage buffer of
-  records read by address that doubles when a frame needs more, the sprite pass's quads and the light
-  pass's lights. In the shaders, `quad.glsl` (a quad pulled as six vertices, its corners),
-  `quad_flags.glsl` (the texture word's bits, for `batch.vert` and `sprite.glsl`), `color.glsl` (the
-  sRGB encode, the tonemaps and the lit formula) and `lit.glsl` (the light image and the mask applied
-  at a point, for the post pass and bloom's first level).
+  per question), and **what more than one renderer uses sits in `render_parts/`**, beside the
+  renderers — not in one renderer's directory for another to import sideways. `fullscreen.zig`, the
+  full-screen triangle's pipeline (with `fullscreen.vert`); `pipeline_cache.zig`, pipelines made per
+  key on first use, the sprite pass's per set of formats and the post pass's per output format;
+  `record_buffer.zig`, a per-frame storage buffer of records read by address that doubles when a frame
+  needs more, the sprite pass's quads and the light pass's lights; `culling.zig`, clip-space culling,
+  right for any camera; and in the shaders `color.glsl`, the sRGB encode and the tonemaps.
+- **What one renderer's passes share stays in it**: the 2D renderer's `quad.glsl` (a quad pulled as
+  six vertices, its corners), `quad_flags.glsl` (the texture word's bits, for `batch.vert` and
+  `sprite.glsl`) and `lit.glsl` (the lit formula — the scene times the light image, except under the
+  unlit mask — and the two images applied at a point, for the post pass and bloom's first level).
 
 ## renderer2d/Lines.zig
 

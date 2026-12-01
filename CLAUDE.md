@@ -449,7 +449,9 @@ piece of work is done and where new work goes. Every rule below protects that.
   systems: a scene's entities, the systems they move in — it owns physics and the animators — and
   their drawables in a renderer it borrows, updated and rendered as one). A system for one kind of
   world says so in its name — `renderer2d`, `physics2d`, `scene2d`, `world2d` — so its kind's
-  counterpart sits beside it. A system's directory holds its
+  counterpart sits beside it; `render_parts/` holds what more than one renderer is built from — the
+  full-screen triangle, the pipeline cache, the per-frame record buffer, clip-space culling, the
+  colour encodes and tonemaps — never one renderer's internals another imports. A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics2d/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.

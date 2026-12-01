@@ -13,7 +13,7 @@ const rendering = core.rendering;
 const Frame = rendering.Frame;
 const SceneImages = @import("SceneImages.zig");
 const LightPass = @import("LightPass.zig");
-const fullscreen = @import("fullscreen.zig");
+const fullscreen = @import("../render_parts/fullscreen.zig");
 
 const BloomPass = @This();
 

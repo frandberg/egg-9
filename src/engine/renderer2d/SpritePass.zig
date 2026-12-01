@@ -13,9 +13,9 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
-const culling = @import("culling.zig");
-const RecordBuffer = @import("record_buffer.zig").RecordBuffer;
-const PipelineCache = @import("pipeline_cache.zig").PipelineCache;
+const culling = @import("../render_parts/culling.zig");
+const RecordBuffer = @import("../render_parts/record_buffer.zig").RecordBuffer;
+const PipelineCache = @import("../render_parts/pipeline_cache.zig").PipelineCache;
 
 const SpritePass = @This();
 

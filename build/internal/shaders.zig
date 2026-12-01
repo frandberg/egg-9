@@ -75,10 +75,12 @@ pub const Internal = struct {
     /// Its source compiled as `variant`, by `compiler`. `b` is egg-9's own builder, whose root its
     /// paths are relative to.
     pub fn compile(shader: Internal, b: *std.Build, compiler: std.Build.LazyPath, variant: Variant) std.Build.LazyPath {
-        // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes; the
-        // includes the renderer's shaders share (`color.glsl`, `quad.glsl`, …) beside those shaders.
+        // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes; what
+        // every renderer's shaders include (`color.glsl`) beside the parts they share, and what one
+        // renderer's include (`quad.glsl`, …) beside its shaders. The directories are one namespace, so
+        // an include's name is unique across them (`build/CLAUDE.md`).
         const include_dirs: []const std.Build.LazyPath = switch (shader.module) {
-            .engine => &.{ b.path("src/core/gpu"), b.path("src/engine/renderer2d/shaders") },
+            .engine => &.{ b.path("src/core/gpu"), b.path("src/engine/render_parts/shaders"), b.path("src/engine/renderer2d/shaders") },
             .imgui => &.{b.path("src/core/gpu")},
         };
         const output_name = b.fmt("{s}.spv", .{std.fs.path.basename(shader.source)});
@@ -110,7 +112,7 @@ pub const internal = [_]Internal{
     .{ .source = "src/engine/renderer2d/shaders/batch.vert", .stage = .vertex, .module = .engine, .import_name = "batch_vert_shader" },
     .{ .source = "src/engine/renderer2d/shaders/batch.frag", .stage = .fragment, .module = .engine, .import_name = "batch_frag_shader" },
     .{ .source = "src/engine/renderer2d/shaders/batch_lit.frag", .stage = .fragment, .module = .engine, .import_name = "batch_lit_frag_shader" },
-    .{ .source = "src/engine/renderer2d/shaders/fullscreen.vert", .stage = .vertex, .module = .engine, .import_name = "fullscreen_vert_shader" },
+    .{ .source = "src/engine/render_parts/shaders/fullscreen.vert", .stage = .vertex, .module = .engine, .import_name = "fullscreen_vert_shader" },
     .{ .source = "src/engine/renderer2d/shaders/fullscreen.frag", .stage = .fragment, .module = .engine, .import_name = "fullscreen_frag_shader" },
     .{ .source = "src/engine/renderer2d/shaders/light.vert", .stage = .vertex, .module = .engine, .import_name = "light_vert_shader" },
     .{ .source = "src/engine/renderer2d/shaders/light.frag", .stage = .fragment, .module = .engine, .import_name = "light_frag_shader" },

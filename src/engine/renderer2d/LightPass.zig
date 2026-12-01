@@ -9,8 +9,8 @@ const core = @import("core");
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
-const culling = @import("culling.zig");
-const RecordBuffer = @import("record_buffer.zig").RecordBuffer;
+const culling = @import("../render_parts/culling.zig");
+const RecordBuffer = @import("../render_parts/record_buffer.zig").RecordBuffer;
 
 const LightPass = @This();
 

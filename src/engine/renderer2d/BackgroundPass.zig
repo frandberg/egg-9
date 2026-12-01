@@ -12,7 +12,7 @@ const rendering = core.rendering;
 const Frame = rendering.Frame;
 const NdcToWorld = @import("../camera/NdcToWorld.zig");
 const SceneImages = @import("SceneImages.zig");
-const fullscreen = @import("fullscreen.zig");
+const fullscreen = @import("../render_parts/fullscreen.zig");
 
 const BackgroundPass = @This();
 

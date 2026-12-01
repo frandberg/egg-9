@@ -13,8 +13,8 @@ const Frame = rendering.Frame;
 const CommandBuffer = rendering.CommandBuffer;
 const SceneImages = @import("SceneImages.zig");
 const Environment = @import("light/Environment.zig");
-const PipelineCache = @import("pipeline_cache.zig").PipelineCache;
-const fullscreen = @import("fullscreen.zig");
+const PipelineCache = @import("../render_parts/pipeline_cache.zig").PipelineCache;
+const fullscreen = @import("../render_parts/fullscreen.zig");
 
 const PostPass = @This();
 

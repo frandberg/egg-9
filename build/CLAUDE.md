@@ -250,8 +250,12 @@ in `std.json.Value` calls.
 - **`compileShader` takes its include directories as an argument**, never `b.path(...)`: the asset
   pipeline calls it with a *consumer's* builder, where `b.path("src/…")` would name the consumer's
   tree. Engine and ImGui shaders pass `src/core/gpu`, where `bindless.glsl` (the global tables'
-  declaration) lives beside the interface it describes, and the engine's also its own
-  `renderer2d/shaders/`; registry shaders pass none yet.
+  declaration) lives beside the interface it describes, and the engine's also
+  `render_parts/shaders/` (what every renderer includes) and each renderer's own `shaders/`; registry
+  shaders pass none yet.
+  - **The directories are one namespace**: an `#include` finds the first file of its name in any of
+    them, so a name is unique across the engine's include directories — a renderer's own `color.glsl`
+    would be one of two, chosen by the order of a list.
 - **The engine's own shaders are committed SPIR-V** (`shaders.internal`, one table read by all
   three below): the renderer's and `imgui_integration`'s, compiled into `spirv/<variant>/` beside
   each source, a `debug` variant — unoptimised, with the debug information a shader debugger reads,

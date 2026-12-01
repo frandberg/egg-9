@@ -131,10 +131,10 @@ test {
     _ = @import("renderer2d/PostPass.zig");
     _ = @import("renderer2d/LightPass.zig");
     _ = @import("renderer2d/BloomPass.zig");
-    _ = @import("renderer2d/fullscreen.zig");
-    _ = @import("renderer2d/pipeline_cache.zig");
-    _ = @import("renderer2d/culling.zig");
-    _ = @import("renderer2d/record_buffer.zig");
+    _ = @import("render_parts/fullscreen.zig");
+    _ = @import("render_parts/pipeline_cache.zig");
+    _ = @import("render_parts/culling.zig");
+    _ = @import("render_parts/record_buffer.zig");
     _ = @import("renderer2d/SceneImages.zig");
     _ = @import("renderer2d/Lines.zig");
     _ = @import("renderer2d/screen/screen.zig");

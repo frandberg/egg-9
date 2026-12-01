@@ -1,4 +1,4 @@
-// Colour encodings the renderer's shaders share — one statement of each.
+// Colour encodings and tonemaps every renderer's shaders share — one statement of each.
 
 // The exact sRGB transfer function, not a 2.2 gamma approximation: the linear toe below 0.0031308 is
 // what keeps darks from crushing, and it is what the hardware path does, so the two agree.
@@ -9,13 +9,8 @@ vec3 linearToSrgb(vec3 linear) {
   return mix(low, high, cutoff);
 }
 
-// The scene's colour as lit: multiplied by the light image, except where the unlit mask says an unlit
-// quad is on top. The one statement of it, for the post pass and bloom alike.
-vec3 lit(vec3 color, vec3 light, float unlit) {
-  return color * mix(light, vec3(1.0), unlit);
-}
-
-// Tonemaps: scene-referred colour, any brightness, to 0..1. The numbers are `Environment.Tonemap`'s.
+// Tonemaps: scene-referred colour, any brightness, to 0..1. The numbers are `Tonemap`'s
+// (`render_parts/display.zig`, today the 2D `Environment.Tonemap`).
 const uint tonemap_none = 0u;
 const uint tonemap_reinhard = 1u;
 const uint tonemap_aces = 2u;
