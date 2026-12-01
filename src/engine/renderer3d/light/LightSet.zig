@@ -71,6 +71,24 @@ pub fn setVisible(self: *LightSet, handle: Handle, visible: bool) void {
     (self.entries.get(handle) orelse return).visible = visible;
 }
 
+/// `group`'s visible directional light, if it has one: the way it shines, and its shadow.
+pub fn findSun(self: *const LightSet, group: Renderer3D.Group) ?struct { forward: math.Vec3f, shadow: ?Light.Shadow } {
+    var it = self.entries.constIterator();
+    while (it.next()) |found| {
+        const entry = found.value;
+        if (!entry.visible or !entry.group.eql(group)) continue;
+        switch (entry.light.kind) {
+            .directional => |directional| {
+                const m = entry.placement;
+                const forward = normalize(.{ m[2][0], m[2][1], m[2][2] });
+                return .{ .forward = .{ .x = forward[0], .y = forward[1], .z = forward[2] }, .shadow = directional.shadow };
+            },
+            .point => {},
+        }
+    }
+    return null;
+}
+
 /// `group`'s visible lights handed to `pass` for its next frame: its sun, and each point light.
 pub fn draw(self: *const LightSet, group: Renderer3D.Group, pass: *ForwardPass) std.mem.Allocator.Error!void {
     var it = self.entries.constIterator();

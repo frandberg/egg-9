@@ -28,6 +28,7 @@ const Frame = rendering.Frame;
 const Camera = @import("../camera/Camera.zig").Camera;
 const AssetSet = @import("../assets/AssetSet.zig");
 const ForwardPass = @import("ForwardPass.zig");
+const ShadowPass = @import("ShadowPass.zig");
 const PostPass = @import("PostPass.zig");
 const SceneImages = @import("SceneImages.zig");
 const Samplers = @import("Samplers.zig");
@@ -66,7 +67,14 @@ meshes: MeshSet,
 lights: LightSet,
 samplers: Samplers = .{},
 forward_pass: ForwardPass,
+shadow_pass: ShadowPass,
 post_pass: PostPass,
+
+pub const Options = struct {
+    /// The sun's shadow map's side, in texels: the shadow distance's view spread over it, so more is
+    /// sharper. Made the first time a frame is shadowed.
+    shadow_map_size: u32 = 2048,
+};
 
 /// What `init` fails with: the device's errors.
 pub const InitError = Gpu.Context.Error;
@@ -79,9 +87,11 @@ pub const AddLightError = GroupError || LightSet.AddError;
 /// What `render` fails with: recording, and an output in a format the post pass cannot write.
 pub const RenderError = rendering.CommandBuffer.Error || error{UnsupportedRenderTargetFormat};
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) InitError!Renderer3D {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) InitError!Renderer3D {
     var forward = try ForwardPass.init(allocator, gpu);
     errdefer forward.deinit();
+    var shadow = try ShadowPass.init(allocator, gpu, options.shadow_map_size);
+    errdefer shadow.deinit();
     const post = try PostPass.init(allocator, gpu);
     return .{
         .allocator = allocator,
@@ -90,6 +100,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) InitError!Renderer3D
         .meshes = .init(allocator),
         .lights = .init(allocator),
         .forward_pass = forward,
+        .shadow_pass = shadow,
         .post_pass = post,
     };
 }
@@ -101,6 +112,7 @@ pub fn deinit(self: *Renderer3D) void {
     self.groups.deinit();
     self.samplers.deinit(self.allocator, self.gpu);
     self.post_pass.deinit();
+    self.shadow_pass.deinit();
     self.forward_pass.deinit();
     if (self.scene) |scene| scene.destroy(self.gpu);
 }
@@ -185,20 +197,36 @@ pub fn remove(self: *Renderer3D, drawable: Drawable) void {
 /// `error.StaleHandle` for a removed group. Anything recorded into `frame` after this lands on top.
 pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, output: rendering.RenderTarget) RenderError!void {
     defer self.forward_pass.discard();
+    defer self.shadow_pass.list.discard();
     const look = try self.groups.validate(group);
     const size = try output.getSize(self.gpu);
     if (size.width == 0 or size.height == 0) return;
     const scene = try self.fitScene(size);
     const view_projection = camera.viewProjectionMatrix(size);
 
-    try self.meshes.draw(group, &self.forward_pass, view_projection);
+    try self.meshes.draw(group, &self.forward_pass.list, view_projection, .all);
     try self.lights.draw(group, &self.forward_pass);
+    // The sun's shadow, drawn before the scene that samples it.
+    const shadow: ?ForwardPass.Shadow = if (self.lights.findSun(group)) |sun| shadowed: {
+        const settings = sun.shadow orelse break :shadowed null;
+        const sphere = ShadowPass.fitSphere(camera.frustumCorners(size, 0, settings.distance));
+        // Casters as far again behind the sphere, towards the sun, still shadow into it.
+        const light_view = ShadowPass.fitLightView(sphere, sun.forward, self.shadow_pass.size, settings.distance);
+        try self.meshes.draw(group, &self.shadow_pass.list, light_view, .casters);
+        break :shadowed .{
+            .map = try self.shadow_pass.render(frame, light_view),
+            .view_projection = light_view,
+            .texel = 2 * sphere.radius / @as(f32, @floatFromInt(self.shadow_pass.size)),
+            .distance = settings.distance,
+            .sampler = self.shadow_pass.sampler,
+        };
+    } else null;
     const environment = look.environment;
     try self.forward_pass.render(frame, .{
         .view_projection = view_projection,
         .camera_position = camera.transform().position,
         .ambient = environment.ambient,
-    }, .{ .scene = scene, .clear_color = look.clear_color });
+    }, shadow, .{ .scene = scene, .clear_color = look.clear_color });
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,

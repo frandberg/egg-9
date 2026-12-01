@@ -62,6 +62,13 @@ struct FrameData {
   vec4 sun_radiance;
   PointLights lights;
   uint light_count;
+  // The shadow map's global index, `no_texture` for none; the sun's view it was drawn through.
+  uint shadow_map;
+  mat4 shadow_view_projection;
+  // A map texel's side in world units, how far from the camera shadows reach, and the map's sampler.
+  float shadow_texel;
+  float shadow_distance;
+  uint shadow_sampler;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Frames {

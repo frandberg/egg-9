@@ -54,6 +54,30 @@ vec3 shade(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 base, float metallic, flo
   return (diffuse + specular) * radiance * n_dot_l;
 }
 
+// How much of the sun reaches `world`: 1 lit, 0 in shadow, between on a shadow's edge — the shadow map's
+// texels around the point compared with its depth in the sun's view, nine of them, each lit or not. The
+// point is moved out along its surface's normal by a texel and a half first, so a surface does not
+// shadow itself where its depth rounds across a texel. Lit where there is no map, past the shadow
+// distance, and outside the map.
+float findSunLight(FrameData frame, vec3 world, vec3 normal) {
+  if (frame.shadow_map == no_texture) return 1.0;
+  if (distance(world, frame.camera_position.xyz) > frame.shadow_distance) return 1.0;
+  vec4 clip = frame.shadow_view_projection * vec4(world + normal * (frame.shadow_texel * 1.5), 1.0);
+  vec3 ndc = clip.xyz / clip.w;
+  // NDC to the map's texture coordinates: the map was drawn through the same view, so -1 is its top row.
+  vec2 uv = ndc.xy * 0.5 + 0.5;
+  if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) || ndc.z > 1.0) return 1.0;
+  vec2 texel = 1.0 / vec2(textureSize(sampler2D(u_textures[frame.shadow_map], u_samplers[frame.shadow_sampler]), 0));
+  float lit = 0.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      float depth = texture(sampler2D(u_textures[frame.shadow_map], u_samplers[frame.shadow_sampler]), uv + vec2(x, y) * texel).r;
+      lit += ndc.z <= depth ? 1.0 : 0.0;
+    }
+  }
+  return lit / 9.0;
+}
+
 // The surface's normal: its vertex normal, bent by its normal texture where it has one, turned to face
 // the viewer on a double-sided material's back.
 vec3 findNormal(Draw draw) {
@@ -88,7 +112,9 @@ void main() {
   float occlusion = 1.0 + draw.factors.w * (sampleOr(draw.textures.w, draw.samplers.w, vec4(1.0)).r - 1.0);
   vec3 color = base.rgb * frame.ambient.rgb * occlusion;
   if (frame.sun_direction.w != 0.0) {
-    color += shade(n, v, frame.sun_direction.xyz, frame.sun_radiance.rgb, base.rgb, metallic, a);
+    vec3 surface = normalize(in_normal) * (gl_FrontFacing ? 1.0 : -1.0);
+    float sun = findSunLight(frame, in_world, surface);
+    color += shade(n, v, frame.sun_direction.xyz, frame.sun_radiance.rgb * sun, base.rgb, metallic, a);
   }
   for (uint index = 0u; index < frame.light_count; index++) {
     // Through the push constants, not the copy above: a buffer address copied out of a buffer within a

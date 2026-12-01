@@ -123,6 +123,8 @@ pub const internal = [_]Internal{
     .{ .source = "src/engine/renderer3d/shaders/mesh.vert", .stage = .vertex, .module = .engine, .import_name = "mesh_vert_shader" },
     .{ .source = "src/engine/renderer3d/shaders/mesh.frag", .stage = .fragment, .module = .engine, .import_name = "mesh_frag_shader" },
     .{ .source = "src/engine/renderer3d/shaders/mesh_mask.frag", .stage = .fragment, .module = .engine, .import_name = "mesh_mask_frag_shader" },
+    .{ .source = "src/engine/renderer3d/shaders/shadow.vert", .stage = .vertex, .module = .engine, .import_name = "shadow_vert_shader" },
+    .{ .source = "src/engine/renderer3d/shaders/shadow_mask.frag", .stage = .fragment, .module = .engine, .import_name = "shadow_mask_frag_shader" },
     .{ .source = "src/engine/renderer3d/shaders/post.frag", .stage = .fragment, .module = .engine, .import_name = "post_frag_shader" },
     .{ .source = "src/imgui/gui/shaders/imgui.vert", .stage = .vertex, .module = .imgui, .import_name = "imgui_vert_shader" },
     .{ .source = "src/imgui/gui/shaders/imgui.frag", .stage = .fragment, .module = .imgui, .import_name = "imgui_frag_shader" },

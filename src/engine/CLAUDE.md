@@ -550,10 +550,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   was added through (valid until that set unloads it, or a reload — a world rebuilt on `revision`), each
   of its materials resolved once into what the shader reads — factors, each texture's global index and
   its sampler's — and its placement's normal matrix and whether it mirrors, made when it moves.
-- **The forward pass binds nothing but an index buffer** (`ForwardPass`'s file comment): vertices
-  pulled by address, each draw's placement and material a record in a per-frame buffer read by
-  address, named by the draw's first instance. A submesh is one indexed draw, ordered by pipeline then
-  mesh so each is bound once a run.
+- **The forward pass and the shadow pass draw from one `DrawList`** (its file comment): the mesh set
+  records each submesh as a call and a record; vertices are pulled by address, each record read by
+  address and named by the draw's first instance, so a submesh is one indexed draw, ordered by pipeline
+  then mesh so each is bound once a run. The two passes differ in their pipelines and their targets
+  alone, so the bookkeeping is written once.
   - **Pipelines differ by three things** (`ForwardPass.Variant`): a masked material's fragment shader
     discards (`mesh_mask.frag`, the same body as `mesh.frag` with `ALPHA_MASK` defined — a shader that
     can discard gives up early depth for every draw, so opaque draws keep one that cannot); a
@@ -595,6 +596,29 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     the masking term 0.5 / (n·l + n·v), and a light of π cancels Lambert's 1/π, so a sun square on, at
     60°, on a metal of (1, 0.5, 0), a point light 2 away, a normal texture's normal from either side
     against a flat quad, and occlusion each have a number that a wrong term misses.
+- **The sun casts one shadow map** (`ShadowPass`, `Light.Shadow`): every caster
+  (`Mesh.cast_shadows`) drawn depth-only from the sun — a masked one through a fragment stage that
+  discards its holes — into a D32 map the forward pass samples. Not cascades: one map over the shadow
+  distance, which is the knob between reach and sharpness (README).
+  - **Fitted to a sphere around the camera's view out to the shadow distance** (`fitSphere`, on
+    `Camera.frustumCorners`): a sphere is the same whichever way the camera turns, so turning does not
+    resize the map's texels and set the edges swimming. **Snapped to whole texels** (`fitLightView`), so
+    an edge keeps to its texels as the camera moves rather than shimmering across them. The view reaches
+    back towards the sun by the shadow distance again, for casters outside the sphere whose shadows fall
+    in it. Its unit tests: the sphere holds every corner and touches the farthest; the view moves by
+    whole texels however little the sphere does.
+  - **Filtered by hand** (`shading.glsl`'s `findSunLight`): nine texels around the point, each compared
+    with its depth through a nearest sampler — no comparison sampler, which the global tables have no
+    way to say — so an edge goes in thirds over a texel either side. Lit where there is no map, past the
+    shadow distance from the camera, and outside the map.
+  - **Against acne, a slope-scaled depth bias and a normal offset**: the casters' pipelines push
+    steeper surfaces back, and the forward pass looks the point up 1.5 texels out along its surface's
+    normal. The offset moves a shadow by as much where the sun is low, which the golden test's
+    derivation counts.
+  - **The golden probes are derived by hand** (`tests/rendering/renderer3d.zig`): in a shadow the ambient
+    alone, beside it the ambient and the sun at 45°, on its edge strictly between, the occluder itself
+    lit; a mesh casting none, and a ground past the shadow distance, lit. A texel lies along the ground
+    1/cos of the sun's angle wider than square to it, which is the edge's width.
 - **Samplers are the textures'** (`Samplers`): one per filter and wrap a texture asks for, made the
   first time and kept, each with as much anisotropy as the device allows.
 - **The golden test builds its meshes in code** (`tests/rendering/renderer3d.zig`): layouts, buffers

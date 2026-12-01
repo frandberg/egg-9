@@ -10,7 +10,7 @@ const utils = @import("utils");
 
 const Gpu = core.Gpu;
 const Renderer3D = @import("../Renderer3D.zig");
-const ForwardPass = @import("../ForwardPass.zig");
+const DrawList = @import("../DrawList.zig");
 const Samplers = @import("../Samplers.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
 const culling = @import("../../render_parts/culling.zig");
@@ -26,8 +26,9 @@ const Entry = struct {
     visible: bool = true,
     /// Borrowed from the asset set the mesh was added through, which holds it while it is drawn.
     mesh: core.Assets.Mesh,
+    cast_shadows: bool,
     /// One per material of its layout, in its order.
-    materials: []ForwardPass.Material,
+    materials: []DrawList.Material,
     /// Where its entity is, as it was handed over.
     placement: math.Mat4f,
     placed: Placed,
@@ -76,7 +77,7 @@ pub const AddError = core.Assets.Error || Gpu.Context.Error;
 /// hold it while it is drawn; its materials resolved through `samplers`.
 pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *AssetSet, group: Renderer3D.Group, mesh: Mesh, placement: math.Mat4f) AddError!Handle {
     const loaded = try assets.loadMesh(mesh.mesh);
-    const materials = try self.allocator.alloc(ForwardPass.Material, loaded.layout.materials.len);
+    const materials = try self.allocator.alloc(DrawList.Material, loaded.layout.materials.len);
     errdefer self.allocator.free(materials);
     for (materials, loaded.layout.materials) |*out, material| {
         out.* = .{
@@ -84,24 +85,24 @@ pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *Asset
             .emissive_cutoff = material.emissive ++ [_]f32{material.alpha_cutoff},
             .factors = .{ material.metallic, material.roughness, material.normal_scale, material.occlusion_strength },
             .textures = undefined,
-            .more_textures = .{ undefined, if (material.double_sided) ForwardPass.Material.flag_double_sided else 0, 0, 0 },
+            .more_textures = .{ undefined, if (material.double_sided) DrawList.Material.flag_double_sided else 0, 0, 0 },
             .samplers = .{ 0, 0, 0, 0 },
             .more_samplers = .{ 0, 0, 0, 0 },
         };
         const slots = [_]?u32{ material.base_color_texture, material.metallic_roughness_texture, material.normal_texture, material.occlusion_texture, material.emissive_texture };
         for (slots, 0..) |slot, at| {
             const index = slot orelse {
-                setSlot(out, at, ForwardPass.Material.no_texture, 0);
+                setSlot(out, at, DrawList.Material.no_texture, 0);
                 continue;
             };
             setSlot(out, at, try gpu.textureIndex(loaded.textures[index]), try samplers.findIndex(self.allocator, gpu, loaded.layout.textures[index]));
         }
     }
-    return self.entries.create(.{ .group = group, .mesh = loaded, .materials = materials, .placement = placement, .placed = .of(placement) });
+    return self.entries.create(.{ .group = group, .mesh = loaded, .cast_shadows = mesh.cast_shadows, .materials = materials, .placement = placement, .placed = .of(placement) });
 }
 
 /// The texture slot `at` — base colour, metallic-roughness, normal, occlusion, emissive — set.
-fn setSlot(material: *ForwardPass.Material, at: usize, texture: u32, sampler: u32) void {
+fn setSlot(material: *DrawList.Material, at: usize, texture: u32, sampler: u32) void {
     if (at < 4) {
         material.textures[at] = texture;
         material.samplers[at] = sampler;
@@ -146,18 +147,23 @@ pub fn setVisible(self: *MeshSet, handle: Handle, visible: bool) void {
     (self.entries.get(handle) orelse return).visible = visible;
 }
 
-/// `group`'s visible meshes handed to `pass` for its next frame, each submesh `view_projection` sees.
-pub fn draw(self: *const MeshSet, group: Renderer3D.Group, pass: *ForwardPass, view_projection: math.Mat4f) std.mem.Allocator.Error!void {
+/// Which of a group's meshes `draw` records.
+pub const Which = enum { all, casters };
+
+/// `group`'s visible meshes — all, or those casting shadows — recorded into `list` for its next frame,
+/// each submesh `view_projection` sees.
+pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view_projection: math.Mat4f, which: Which) std.mem.Allocator.Error!void {
     var it = self.entries.constIterator();
     while (it.next()) |found| {
         const entry = found.value;
         if (!entry.visible or !entry.group.eql(group)) continue;
+        if (which == .casters and !entry.cast_shadows) continue;
         const layout = entry.mesh.layout;
         const model = entry.placement;
         for (layout.submeshes) |submesh| {
             if (!isSeen(view_projection, model, submesh.bounds)) continue;
             const material = layout.materials[submesh.material];
-            try pass.record(.{
+            try list.record(.{
                 .variant = .{ .mask = material.alpha == .mask, .double_sided = material.double_sided, .mirrored = entry.placed.mirrored },
                 .vertices = entry.mesh.vertices,
                 .indices = entry.mesh.indices,

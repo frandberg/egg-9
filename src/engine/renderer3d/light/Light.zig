@@ -20,7 +20,18 @@ pub const Kind = union(enum) {
     point: Point,
 };
 
-pub const Directional = struct {};
+pub const Directional = struct {
+    /// Whether it casts a shadow, and how: `null` for none.
+    shadow: ?Shadow = null,
+};
+
+/// A directional light's shadow: every mesh that casts one (`Mesh.cast_shadows`) shadowing what is
+/// behind it from the light, out to `distance` from the camera.
+pub const Shadow = struct {
+    /// How far from the camera shadows reach, in world units; past it everything is lit. Shorter is
+    /// sharper: one map covers it all.
+    distance: f32 = 40,
+};
 
 pub const Point = struct {
     /// How far it reaches, in world units, scaled by the larger axis of its entity's scale: it falls to

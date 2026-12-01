@@ -4,3 +4,5 @@
 const asset = @import("asset");
 
 mesh: asset.MeshHandle,
+/// Whether it shadows what is behind it from a directional light that casts shadows.
+cast_shadows: bool = true,

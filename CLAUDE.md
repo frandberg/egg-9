@@ -96,7 +96,8 @@ At the root:
     turning by its angular velocity, a dynamic one refused, a contact's other side; a text's shadow
     first and offset; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header; the 3D renderer's normal matrix under a
-    stretch and a mirror, and a submesh culled by its box as its placement carries it;
+    stretch and a mirror, a submesh culled by its box as its placement carries it, and the shadow's
+    sphere tight around the view and its view moved by whole texels;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept,
     nothing changed by a reload that runs out of memory — a failed load reported to every owner and
@@ -218,8 +219,9 @@ At the root:
   the ambient, through an sRGB and a unorm output, a back culled and a double-sided quad drawn, a mirrored
   instance drawn mirrored, a mask's hole, the nearer of two quads in either order through a perspective
   camera, and its light — a sun square on and at 60°, a metal, a point light at a distance and past its
-  range, a normal texture's normal from either side, occlusion — each derived by hand, and a group's
-  second sun refused by name. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+  range, a normal texture's normal from either side, occlusion — each derived by hand, a group's
+  second sun refused by name, and the sun's shadow — the ambient alone in it, lit beside it, between
+  on its edge, the occluder lit, a mesh casting none and a ground past the shadow distance lit. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
   one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).
 - `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
@@ -970,7 +972,8 @@ live`).
   atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
   `Shape` component. `Renderer3D` (`renderer3d/`) the same way for 3D — meshes in groups, each submesh
   culled by its box and drawn by its index buffer alone, its vertices and draws read by address, lit
-  physically — a sun and point lights, glTF's metallic-roughness, normal and occlusion maps. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
+  physically — a sun with one shadow map and point lights, glTF's metallic-roughness, normal and
+  occlusion maps. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
   `Perspective`, placed by a `math.Transform3D` whether the world is 2D or 3D, and the `PanZoom2D` and
   `Follow2D` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,

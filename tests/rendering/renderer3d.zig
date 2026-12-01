@@ -289,6 +289,71 @@ test "a group's second directional light is refused by name, and one may be adde
     _ = try scene.renderer.addLight(group, first[0], first[1]);
 }
 
+// The shadow scene: a ground 2 a side at z = 0 filling the view, and a 0.4 occluder 1 in front of it at
+// x = −0.5, both facing the camera, under a sun shining along (1, 0, 1)/√2 — so the occluder's shadow
+// falls 1 to its right, x from 0.3 to 0.7. The map is 128 texels over the sphere around the view out to
+// the shadow distance of 10: the camera's box, 2 by 2 by 10, radius √27 = 5.196, so a texel is
+// 10.39 / 128 = 0.081 square to the sun, 0.081 / cos 45° = 0.115 along the ground. The normal offset,
+// 1.5 texels square to the ground (0.122), meets the sun's 45° ray 0.122 further left: the shadow is
+// 0.178 to 0.578, filtered over a texel either side — wholly shadowed from 0.293 to 0.463, wholly lit
+// left of 0.063, in steps of a third between.
+//
+// Lit, the ground shows the ambient 0.2 plus the sun at 45°: n·l = 0.7071, h = (−0.383, 0, −0.924),
+// v·h = 0.924, F = 0.04, masking 0.5 / 1.7071 = 0.2929, (0.96 + 0.0117) · 0.7071 = 0.6871; 0.8871, sRGB
+// 0.9486, 242. In shadow, the ambient alone: 0.2, sRGB 0.4845, 124.
+const lit_ground: [4]u8 = .{ 242, 242, 242, 255 };
+const shadowed_ground: [4]u8 = .{ 124, 124, 124, 255 };
+
+fn renderShadowScene(cast_shadows: bool, distance: f32) ![]const u8 {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    stage.options.shadow_map_size = 128;
+    const plain = try stage.addMesh("plain", .{ .material = white_rough, .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.2, .g = 0.2, .b = 0.2, .a = 1 } });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = plain }, place(0, 0, 0, 2, 2));
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = plain, .cast_shadows = cast_shadows }, place(-0.5, 0, -1, 0.4, 0.4));
+    var light, const placement = sun(math.Vector.normalize(math.Vec3f{ .x = 1, .y = 0, .z = 1 }));
+    light.kind = .{ .directional = .{ .shadow = .{ .distance = distance } } };
+    _ = try scene.renderer.addLight(group, light, placement);
+    const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+    return std.testing.allocator.dupe(u8, pixels);
+}
+
+fn pixelAt(pixels: []const u8, x: usize) [4]u8 {
+    return pixels[(32 * size.width + x) * 4 ..][0..4].*;
+}
+
+test "a sun's shadow: ambient alone in it, lit beside it, between on its edge, and the occluder lit" {
+    const pixels = try renderShadowScene(true, 10);
+    defer std.testing.allocator.free(pixels);
+    // Pixel x is at (x + 0.5) / 32 − 1: 32 at 0.016, lit; 44 at 0.39, shadowed; 37 at 0.172, on the edge.
+    try expectColor(lit_ground, pixelAt(pixels, 32));
+    try expectColor(shadowed_ground, pixelAt(pixels, 44));
+    const edge = pixelAt(pixels, 37)[0];
+    if (!(edge > shadowed_ground[0] + 4 and edge < lit_ground[0] - 4)) {
+        std.debug.print("the shadow's edge is {d}, not between {d} and {d}\n", .{ edge, shadowed_ground[0], lit_ground[0] });
+        return error.TestUnexpectedPixel;
+    }
+    // The occluder, at x = −0.48, faces the sun with nothing between: lit, not shadowing itself.
+    try expectColor(lit_ground, pixelAt(pixels, 16));
+}
+
+test "a mesh that casts no shadow leaves the ground lit" {
+    const pixels = try renderShadowScene(false, 10);
+    defer std.testing.allocator.free(pixels);
+    try expectColor(lit_ground, pixelAt(pixels, 44));
+}
+
+test "past the shadow distance everything is lit" {
+    // The ground is 5 from the camera and more: past a distance of 4.5, though the occluder is within it.
+    const pixels = try renderShadowScene(true, 4.5);
+    defer std.testing.allocator.free(pixels);
+    try expectColor(lit_ground, pixelAt(pixels, 44));
+}
+
 fn expectColor(want: [4]u8, got: [4]u8) !void {
     if (!reference.withinTolerance(&got, &want)) {
         std.debug.print("the quad's centre is {any}, expected {any}\n", .{ got, want });
@@ -339,6 +404,7 @@ const Stage = struct {
     arena: std.heap.ArenaAllocator,
     manifest: asset.Manifest = .{},
     count: u8 = 0,
+    options: Renderer3D.Options = .{},
 
     fn init() !Stage {
         return .{ .tmp = std.testing.tmpDir(.{}), .arena = .init(std.testing.allocator) };
@@ -398,6 +464,7 @@ const Stage = struct {
 
     /// A renderer and an asset manager over the meshes added, on the shared headless device.
     fn open(self: *Stage) !Scene {
+        const stage = self;
         const arena = self.arena.allocator();
         var written: std.Io.Writer.Allocating = .init(arena);
         try self.manifest.write(&written.writer);
@@ -408,7 +475,7 @@ const Stage = struct {
         errdefer std.testing.allocator.destroy(manager);
         manager.* = try .init(std.testing.allocator, std.testing.io, gpu, try self.root());
         errdefer manager.deinit();
-        var renderer: Renderer3D = try .init(std.testing.allocator, gpu);
+        var renderer: Renderer3D = try .init(std.testing.allocator, gpu, stage.options);
         errdefer renderer.deinit();
         return .{ .backend = backend, .manager = manager, .assets = .init(std.testing.allocator, manager.assets()), .renderer = renderer };
     }

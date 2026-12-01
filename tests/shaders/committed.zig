@@ -6,6 +6,8 @@ const std = @import("std");
 const paths = @import("shaders").paths;
 
 test "each committed shader is what its source compiles to" {
+    // Each name is formatted at compile time, which costs branches by the shader.
+    @setEvalBranchQuota(1000 * paths.len + 1000);
     var stale: usize = 0;
     inline for (paths, 0..) |path, index| {
         const compiled = @embedFile(std.fmt.comptimePrint("compiled_{d}", .{index}));
