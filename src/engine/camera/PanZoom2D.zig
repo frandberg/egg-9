@@ -113,12 +113,12 @@ test "panning moves the camera by speed times time, in the pressed direction" {
 test "panning amends the camera's transform rather than replacing it" {
     var camera: Camera = .{ .orthographic = .init(.{
         .projection = .{ .fixed_scale = 100 },
-        .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 }, .rotation = 0.5, .scale = .{ .x = 2, .y = 2 } },
+        .transform = .fromTransform2D(.{ .position = .{ .x = 3, .y = 0, .z = 0 }, .rotation = 0.5, .scale = .{ .x = 2, .y = 2 } }),
     }) };
     const controller: PanZoom2D = .{ .pan_speed = 1 };
     controller.apply(&camera, .{ .pan = .{ .x = 1, .y = 0 } }, 1);
     try std.testing.expectApproxEqAbs(@as(f32, 4), camera.transform().position.x, 1e-6);
-    try std.testing.expectEqual(@as(f32, 0.5), camera.transform().rotation);
+    try std.testing.expectEqual(math.Quat.fromAxisAngle(.{ .x = 0, .y = 0, .z = 1 }, 0.5), camera.transform().rotation);
     try std.testing.expectEqual(@as(f32, 2), camera.transform().scale.x);
 }
 
@@ -159,7 +159,7 @@ test "zooming about a pivot keeps the world point under it in place" {
 }
 
 test "dragging carries the world point under the cursor along with it" {
-    var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 50 }, .transform = .{ .position = .{ .x = 2, .y = 1, .z = 0 }, .rotation = 0.3, .scale = .{ .x = 1, .y = 1 } } }) };
+    var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 50 }, .transform = .fromTransform2D(.{ .position = .{ .x = 2, .y = 1, .z = 0 }, .rotation = 0.3, .scale = .{ .x = 1, .y = 1 } }) }) };
     const size = math.Size2Du{ .width = 640, .height = 480 };
     const from = math.Vec2f{ .x = 100, .y = 400 };
     const to = math.Vec2f{ .x = 350, .y = 120 };

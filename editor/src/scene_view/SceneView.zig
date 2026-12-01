@@ -397,9 +397,8 @@ fn drawCameraOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *cons
     var cameras = document.resolved.constQuery(&.{.camera});
     while (cameras.next()) |entry| {
         // Its frame is the rectangle it shows at its depth.
-        const view = entry.camera.placeAt(document.hierarchy.world(entry.uuid));
-        const extent = view.visibleExtent(self.viewport.size);
-        const placed = view.transform();
+        const placed = document.hierarchy.world(entry.uuid);
+        const extent = entry.camera.placeAt(.fromTransform2D(placed)).visibleExtent(self.viewport.size);
         const frame: math.Transform2D = .{
             .position = placed.position,
             .rotation = placed.rotation,

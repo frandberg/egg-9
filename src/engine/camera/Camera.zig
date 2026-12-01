@@ -1,30 +1,38 @@
-//! A camera of any kind: what a world views itself through and a renderer is handed. A tagged union
-//! of the kinds and nothing else — each kind holds all it needs, what every kind has included — so a
-//! kind's own settings are reached through its field (`camera.orthographic.projection`), and what
-//! any kind can answer through the methods here, which is all a consumer — a renderer, a controller —
-//! asks. One kind so far; a perspective camera is the next.
+//! A camera of any kind: what a world views itself through and a renderer is handed, a 2D world's or
+//! a 3D one's. Its kinds are its projections — orthographic and perspective — not the kind of world it
+//! views: each is placed by a `math.Transform3D`, looking along its forward, and a 2D view is one
+//! turned only about +z (`math.Transform3D.fromTransform2D`). A tagged union of the kinds and nothing
+//! else — each kind holds all it needs, what every kind has included — so a kind's own settings are
+//! reached through its field (`camera.orthographic.projection`), and what any kind can answer through
+//! the methods here, which is all a consumer — a renderer, a controller — asks.
 //!
-//! What a camera shows is described at its own depth, the z of its transform: where an orthographic
-//! camera shows everything at one size, and where a kind with depth would still show its view's
-//! rectangle. A target's pixels count from its top-left; world units have y up.
+//! **What a camera answers about a plane** — `visibleExtent`, `worldBounds`, `ndcToWorld`,
+//! `pixelToWorld`, `worldToPixel` — **is about its focus plane**, facing it: any plane ahead for an
+//! orthographic camera, which shows everything at one size, and the one `focus_distance` ahead for a
+//! perspective one. Given in world x and y, those answers place a 2D world, viewed by a camera facing
+//! +z; of a camera turned off +z they say only where its focus plane's points are across x and y. A
+//! target's pixels count from its top-left; world units have y up.
 
 const math = @import("math");
 const Orthographic = @import("Orthographic.zig");
+const Perspective = @import("Perspective.zig");
 const NdcToWorld = @import("NdcToWorld.zig");
 
 pub const Camera = union(enum) {
-    /// A 2D view: where it is, and how much of the world a target shows.
+    /// Everything at one size, however far: a 2D view, or a 3D one without depth's foreshortening.
     orthographic: Orthographic,
+    /// What it shows widens with distance: a 3D view.
+    perspective: Perspective,
 
     /// Where the camera is: its position, its turn, and its scale.
-    pub fn transform(self: Camera) math.Transform2D {
+    pub fn transform(self: Camera) math.Transform3D {
         return switch (self) {
             inline else => |kind| kind.transform(),
         };
     }
 
     /// The camera moved, turned or scaled to `new_transform`.
-    pub fn setTransform(self: *Camera, new_transform: math.Transform2D) void {
+    pub fn setTransform(self: *Camera, new_transform: math.Transform3D) void {
         switch (self.*) {
             inline else => |*kind| kind.setTransform(new_transform),
         }
@@ -51,15 +59,15 @@ pub const Camera = union(enum) {
         };
     }
 
-    /// How much of the world a target of `target_size` shows at the camera's depth, before the
-    /// camera's own scale and turn.
+    /// How much of its focus plane a target of `target_size` shows, before the camera's own scale and
+    /// turn.
     pub fn visibleExtent(self: Camera, target_size: math.Size2Du) math.Size2Df {
         return switch (self) {
             inline else => |kind| kind.visibleExtent(target_size),
         };
     }
 
-    /// The world-space box around what a target of `target_size` shows at the camera's depth, its
+    /// The box, in world x and y, around what a target of `target_size` shows of its focus plane, its
     /// scale and turn included: larger than what is visible under a turn, never smaller.
     pub fn worldBounds(self: Camera, target_size: math.Size2Du) math.AABB2f {
         return switch (self) {
@@ -67,15 +75,15 @@ pub const Camera = union(enum) {
         };
     }
 
-    /// The map from a target's NDC to the world at the camera's depth (`NdcToWorld`).
+    /// The map from a target's NDC onto its focus plane, in world x and y (`NdcToWorld`).
     pub fn ndcToWorld(self: Camera, target_size: math.Size2Du) NdcToWorld {
         return switch (self) {
             inline else => |kind| kind.ndcToWorld(target_size),
         };
     }
 
-    /// The world point under `pixel` at the camera's depth, on a target of `target_size`. A cursor
-    /// in the window system's screen coordinates is scaled to pixels first.
+    /// The point of its focus plane under `pixel`, in world x and y, on a target of `target_size`. A
+    /// cursor in the window system's screen coordinates is scaled to pixels first.
     pub fn pixelToWorld(self: Camera, pixel: math.Vec2f, target_size: math.Size2Du) math.Vec2f {
         return switch (self) {
             inline else => |kind| kind.pixelToWorld(pixel, target_size),
@@ -89,8 +97,18 @@ pub const Camera = union(enum) {
         };
     }
 
+    /// The corners of what a target of `target_size` shows between `near` and `far` ahead, in the
+    /// world: the near rectangle's bottom-left, bottom-right, top-right and top-left, then the far
+    /// one's. What a shadow is fitted to.
+    pub fn frustumCorners(self: Camera, target_size: math.Size2Du, near: f32, far: f32) [8]math.Vec3f {
+        return switch (self) {
+            inline else => |kind| kind.frustumCorners(target_size, near, far),
+        };
+    }
+
     /// Zoom by `factor`: above 1 zooms in, so things get larger and less of the world is visible.
-    /// What changes is the kind's — an orthographic camera's projection scalar.
+    /// What changes is the kind's — an orthographic camera's projection scalar, a perspective one's
+    /// field of view.
     pub fn zoomBy(self: *Camera, factor: f32) void {
         switch (self.*) {
             inline else => |*kind| kind.zoomBy(factor),
@@ -98,7 +116,8 @@ pub const Camera = union(enum) {
     }
 
     /// The scalar a zoom changes, in the kind's own units — an orthographic camera's
-    /// `Orthographic.zoomScalar`. For bounds on a zoom, with `clampZoom`; zoom with `zoomBy`.
+    /// `Orthographic.zoomScalar`, a perspective one's field of view in radians. For bounds on a zoom,
+    /// with `clampZoom`; zoom with `zoomBy`.
     pub fn zoomScalar(self: Camera) f32 {
         return switch (self) {
             inline else => |kind| kind.zoomScalar(),
@@ -124,7 +143,7 @@ test "a camera's transform is its kind's, read and written" {
 
 test "a pixel taken into the world through a camera comes back to itself" {
     var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fit_height = 4 } }) };
-    camera.setTransform(.{ .position = .{ .x = 3, .y = 1, .z = 0 }, .rotation = 0.4, .scale = .{ .x = 1.5, .y = 1.5 } });
+    camera.setTransform(.fromTransform2D(.{ .position = .{ .x = 3, .y = 1, .z = 0 }, .rotation = 0.4, .scale = .{ .x = 1.5, .y = 1.5 } }));
     const size: math.Size2Du = .{ .width = 300, .height = 200 };
     const pixel: math.Vec2f = .{ .x = 70, .y = 160 };
     const world = camera.pixelToWorld(pixel, size);

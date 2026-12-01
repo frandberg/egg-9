@@ -156,8 +156,6 @@ Then, per area, as a game needs them:
   `SceneLoad` and counted loads; assets kept past their last owner, under a memory budget, once a game
   switching back and forth between levels shows it reloads too much (until then an asset is freed at
   its last unload).
-- **Cameras**: a perspective camera, the second kind of `camera.Camera` and of a scene camera's
-  projection.
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field
   overrides; collections of an instance's inner entities, and membership given by a prefab.
 - **Physics**: queries through the broad phase for large worlds (a dynamic tree; `bench-physics` times

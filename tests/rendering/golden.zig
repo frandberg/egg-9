@@ -449,7 +449,7 @@ test "a screen quad lands on the output's pixels whatever the camera does, encod
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     var camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 3.0 } }) };
-    camera.setTransform(.{ .position = .{ .x = 500, .y = -300, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    camera.setTransform(.fromTransform2D(.{ .position = .{ .x = 500, .y = -300, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }));
     const tint = engine.math.Color{ .r = 0.314, .g = 0.153, .b = 0.107, .a = 1 };
 
     for ([_]Gpu.Format.Color{ .r8g8b8a8_srgb, .r8g8b8a8_unorm }) |format| {
@@ -900,7 +900,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
     defer gpu.destroyBuffer(readback);
 
     var camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) };
-    camera.setTransform(.{ .position = .{ .x = 4, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    camera.setTransform(.fromTransform2D(.{ .position = .{ .x = 4, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }));
 
     try renderer.drawBackground(.{ .texture = quadrants, .tile_size = .{ .x = 8, .y = 8 } });
     try renderer.drawBackground(.{

@@ -87,8 +87,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## camera/
 
-- **`Camera` is a tagged union of the kinds and nothing else** (`camera/Camera.zig`): one kind so
-  far, `orthographic`; a perspective camera is the next. What every kind has — where it is — is
+- **`Camera` is a tagged union of the kinds and nothing else** (`camera/Camera.zig`): `orthographic`
+  and `perspective`. **Its kinds are projections, not dimensions**: one camera type views a 2D world
+  and a 3D one, each kind placed by a `math.Transform3D` and looking along its forward, a 2D view
+  being one turned only about +z (`Transform3D.fromTransform2D`). Not a 2D camera beside a 3D one,
+  which would split what both share — the matrices, the zoom, the controllers' hold on it — and leave
+  an orthographic 3D view or a perspective 2D one belonging to neither. What every kind has — where it is — is
   duplicated in each kind rather than lifted onto the union, so a kind is whole on its own and its
   own settings are reached through its field (`camera.orthographic.projection`). Not a base struct
   of common fields beside a kind: the common part would be spelled twice, on the union and on the
@@ -101,16 +105,26 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   controller moves any camera. Not a consumer that names its kind — a renderer that is "the
   orthographic path" — which would make every consumer decide again, for each new kind, what that
   kind means to it.
-  - **What a camera shows is described at its own depth** — its transform's z — since a kind with
-    depth shows more of the world farther away; an orthographic camera shows the same at every depth.
+  - **What a camera answers about a plane is about its focus plane** (`visibleExtent`, `worldBounds`,
+    `ndcToWorld`, `pixelToWorld`, `worldToPixel`): any plane ahead of an orthographic camera, which
+    shows the same at every depth, and the one `focus_distance` ahead of a perspective one, since it
+    shows more farther away. In world x and y, as a 2D world needs them — exact for a camera facing
+    +z, as every 2D camera does. What a 3D consumer asks is the matrices and `frustumCorners`; a ray
+    under a pixel waits for the editor's 3D view, which picks by one.
+  - **A perspective camera's scale is no part of its view**: its eye is a position and a turn, and
+    scaling a perspective view changes nothing visible but its depth range.
   - **The renderer asks two things, once a frame**: the view-projection matrix, which the sprite and
     light passes draw and cull by (`renderer2d/culling.zig`, below), and the NDC map a background's
     pixels take back into the world (`NdcToWorld`). The screen layer's camera is its own, an
     orthographic one in output pixels: that space is defined in pixels, whatever the world's camera.
   - **The one switch left is ImGuizmo's**: whether a projection is orthographic is something ImGuizmo
-    is told (`imgui_integration.gizmo.matrices`), so the gizmo asks the kind.
-  - **The controllers move any camera**: `Follow2D` and `PanZoom2D` take a `*Camera` and use only its
-    methods.
+    is told (`imgui_integration.gizmo.matrices`), so the gizmo asks the kind; only an orthographic eye
+    needs moving back off its plane.
+  - **The controllers move any camera over a 2D world**: `Follow2D` and `PanZoom2D` take a `*Camera`
+    and use only its methods, moving its x and y; the suffix is the world's, not the camera's.
+  - **The projections are `math`'s** (`makeOrthographic`, `makePerspective`), written once for every
+    kind; each kind's `frustumCorners` places its view's rectangles through one helper
+    (`camera/frustum.zig`).
   - **The component's kind is its projection** (`SceneCamera.projection`, a union of each kind's
     projection — `{ "orthographic": { "fixed_scale": 48 } }` in a scene file): what one kind of
     camera differs from another in. `placeAt` makes the `Camera` of that kind, as `Light.kind`

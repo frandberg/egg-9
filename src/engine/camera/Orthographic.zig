@@ -1,7 +1,8 @@
-//! A 2D orthographic camera: a `Transform2D` placing the view in the world, and a `Projection`
-//! saying how much of the world a target of a given size shows. World units with y up; a target's
-//! pixels count from its top-left. A plain value, handed to whatever draws as a `Camera`
-//! (`.{ .orthographic = camera }`).
+//! An orthographic camera: a `Transform3D` placing the view in the world, looking along its forward,
+//! and a `Projection` saying how much of the world a target of a given size shows, the same at every
+//! distance. World units with y up; a target's pixels count from its top-left. A plain value, handed to
+//! whatever draws as a `Camera` (`.{ .orthographic = camera }`). A 2D view is one turned only about +z
+//! (`math.Transform3D.fromTransform2D`).
 //!
 //! Set the placement with `setTransform`, which keeps the matrices in step; to pan, read
 //! `transform()`, amend it and set it back.
@@ -9,12 +10,13 @@
 const math = @import("math");
 
 const NdcToWorld = @import("NdcToWorld.zig");
+const frustum = @import("frustum.zig");
 
 const Orthographic = @This();
 
 /// What `world_matrix` and `view_matrix` are derived from. Read it with `transform()`; set it with
 /// `setTransform`.
-transform_value: math.Transform2D,
+transform_value: math.Transform3D,
 /// The camera's transform as a matrix: view space to world.
 world_matrix: math.Mat4f,
 /// The inverse of `world_matrix`: world to view space.
@@ -45,7 +47,7 @@ pub const Desc = struct {
     /// The z range drawn, relative to the camera's own z: `near` maps to depth 0 and `far` to 1.
     near: f32 = 0.0,
     far: f32 = 1.0,
-    transform: math.Transform2D = .identity,
+    transform: math.Transform3D = .identity,
 };
 
 pub fn init(desc: Desc) Orthographic {
@@ -64,14 +66,14 @@ pub fn init(desc: Desc) Orthographic {
 
 /// Place the camera: `position` is the world point at the view's centre, `rotation` turns the
 /// view, and a `scale` above 1 shows more of the world (zooms out).
-pub fn setTransform(self: *Orthographic, new_transform: math.Transform2D) void {
+pub fn setTransform(self: *Orthographic, new_transform: math.Transform3D) void {
     self.transform_value = new_transform;
     self.world_matrix = new_transform.mat4();
     self.view_matrix = new_transform.inverseMat4();
 }
 
 /// The transform this camera was last given.
-pub fn transform(self: Orthographic) math.Transform2D {
+pub fn transform(self: Orthographic) math.Transform3D {
     return self.transform_value;
 }
 
@@ -228,16 +230,27 @@ pub fn viewProjectionMatrix(self: Orthographic, target_size: math.Size2Du) math.
     return math.Matrix.mulMat(self.projectionMatrix(target_size), self.view_matrix);
 }
 
+/// The corners of what a target of this size shows between `near` and `far` ahead of the camera's
+/// plane, in the world: the near rectangle's bottom-left, bottom-right, top-right and top-left, then
+/// the far one's — the same rectangle twice, the camera's scale and turn included.
+pub fn frustumCorners(self: Orthographic, target_size: math.Size2Du, near: f32, far: f32) [8]math.Vec3f {
+    const extent = self.visibleExtent(target_size);
+    var corners: [8]math.Vec3f = undefined;
+    frustum.placeRectangle(self.world_matrix, near, extent.width * 0.5, extent.height * 0.5, corners[0..4]);
+    frustum.placeRectangle(self.world_matrix, far, extent.width * 0.5, extent.height * 0.5, corners[4..8]);
+    return corners;
+}
+
 const std = @import("std");
 
 test "world bounds follow the camera's position" {
     const camera = Orthographic.init(.{
         .projection = .{ .fit_height = 2.0 },
-        .transform = .{
+        .transform = .fromTransform2D(.{
             .position = .{ .x = 10.0, .y = -4.0, .z = 0.0 },
             .scale = .{ .x = 1.0, .y = 1.0 },
             .rotation = 0.0,
-        },
+        }),
     });
 
     // A square target, so `fit_height = 2` gives a 2x2 world extent centred on the camera.
@@ -252,12 +265,12 @@ test "world bounds follow the camera's position" {
 test "world bounds grow to contain a rotated view" {
     const camera = Orthographic.init(.{
         .projection = .{ .fit_height = 2.0 },
-        .transform = .{
+        .transform = .fromTransform2D(.{
             .position = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
             .scale = .{ .x = 1.0, .y = 1.0 },
             // 45 degrees, where a 2x2 square's axis-aligned bound is widest.
             .rotation = std.math.pi / 4.0,
-        },
+        }),
     });
 
     const bounds = camera.worldBounds(.{ .width = 100, .height = 100 });
@@ -272,11 +285,11 @@ test "world bounds include the camera's own scale" {
     // Scaling the camera up is zooming out: the same view box covers twice the world.
     const camera = Orthographic.init(.{
         .projection = .{ .fit_height = 2.0 },
-        .transform = .{
+        .transform = .fromTransform2D(.{
             .position = .{ .x = 0.0, .y = 0.0, .z = 0.0 },
             .scale = .{ .x = 2.0, .y = 2.0 },
             .rotation = 0.0,
-        },
+        }),
     });
 
     const bounds = camera.worldBounds(.{ .width = 100, .height = 100 });
@@ -294,11 +307,11 @@ fn testProject(camera: Orthographic, target_size: math.Size2Du, x: f32, y: f32) 
 test "world bounds reach exactly the view edges when unrotated" {
     const camera = Orthographic.init(.{
         .projection = .{ .fixed_scale = 300.0 },
-        .transform = .{
+        .transform = .fromTransform2D(.{
             .position = .{ .x = 1.5, .y = -0.25, .z = 0.0 },
             .scale = .{ .x = 1.0, .y = 1.0 },
             .rotation = 0.0,
-        },
+        }),
     });
     const size = math.Size2Du{ .width = 600, .height = 400 };
     const bounds = camera.worldBounds(size);
@@ -319,11 +332,11 @@ test "world bounds reach exactly the view edges when unrotated" {
 test "world bounds contain the whole view when rotated" {
     const camera = Orthographic.init(.{
         .projection = .{ .fit_width = 3.0 },
-        .transform = .{
+        .transform = .fromTransform2D(.{
             .position = .{ .x = -2.0, .y = 1.0, .z = 0.0 },
             .scale = .{ .x = 1.0, .y = 1.0 },
             .rotation = 0.9,
-        },
+        }),
     });
     const size = math.Size2Du{ .width = 800, .height = 600 };
     const bounds = camera.worldBounds(size);
@@ -403,7 +416,7 @@ test "pixelToWorld inverts the matrix the shader projects with" {
     // `viewProjectionMatrix` rather than against a re-derivation of the same arithmetic.
     const camera = Orthographic.init(.{
         .projection = .{ .fixed_scale = 120 },
-        .transform = .{ .position = .{ .x = 3, .y = -2, .z = 0 }, .rotation = 0.7, .scale = .{ .x = 1.5, .y = 1.5 } },
+        .transform = .fromTransform2D(.{ .position = .{ .x = 3, .y = -2, .z = 0 }, .rotation = 0.7, .scale = .{ .x = 1.5, .y = 1.5 } }),
     });
     const size = math.Size2Du{ .width = 640, .height = 360 };
     const view_projection = camera.viewProjectionMatrix(size);
@@ -428,7 +441,7 @@ test "the top-left pixel is up and to the left of the camera" {
 test "worldToPixel and pixelToWorld are inverses" {
     const camera = Orthographic.init(.{
         .projection = .{ .fit_width = 5 },
-        .transform = .{ .position = .{ .x = -1, .y = 4, .z = 0 }, .rotation = -1.2, .scale = .{ .x = 0.5, .y = 0.5 } },
+        .transform = .fromTransform2D(.{ .position = .{ .x = -1, .y = 4, .z = 0 }, .rotation = -1.2, .scale = .{ .x = 0.5, .y = 0.5 } }),
     });
     const size = math.Size2Du{ .width = 300, .height = 500 };
     const pixel = math.Vec2f{ .x = 37, .y = 410 };
@@ -440,7 +453,7 @@ test "worldToPixel and pixelToWorld are inverses" {
 test "the NDC map sends the corners to the camera's visible rectangle" {
     // An unrotated camera at (3, -2), 10 px per unit on a 200 x 100 target: 20 x 10 units visible.
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 10 } });
-    camera.setTransform(.{ .position = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    camera.setTransform(.fromTransform2D(.{ .position = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }));
     const size = math.Size2Du{ .width = 200, .height = 100 };
     const map = camera.ndcToWorld(size);
 
@@ -458,7 +471,7 @@ test "the NDC map sends the corners to the camera's visible rectangle" {
 
 test "the NDC map inverts the projection the shader draws with, turned and stretched" {
     var camera = Orthographic.init(.{ .projection = .{ .fixed_scale = 40 } });
-    camera.setTransform(.{ .position = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1.5, .y = 0.5 }, .rotation = 0.6 });
+    camera.setTransform(.fromTransform2D(.{ .position = .{ .x = 3, .y = -2, .z = 0 }, .scale = .{ .x = 1.5, .y = 0.5 }, .rotation = 0.6 }));
     const size = math.Size2Du{ .width = 320, .height = 180 };
     const map = camera.ndcToWorld(size);
     // Each NDC point mapped to the world and back through `viewProjectionMatrix` — the shader's own

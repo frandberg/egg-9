@@ -146,6 +146,8 @@ test {
     _ = @import("renderer2d/shape/shapes.zig");
     _ = @import("camera/cameras.zig");
     _ = @import("camera/Orthographic.zig");
+    _ = @import("camera/Perspective.zig");
+    _ = @import("camera/frustum.zig");
     _ = @import("camera/SceneCamera.zig");
     _ = @import("camera/Camera.zig");
     _ = @import("camera/NdcToWorld.zig");

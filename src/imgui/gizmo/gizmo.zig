@@ -172,6 +172,8 @@ pub fn matrices(camera: engine.camera.Camera, target_size: math.Size2Du) Matrice
             // column.
             inline for (0..4) |row| projection[3][row] -= projection[2][row];
         },
+        // The eye is already behind everything it draws: nothing it shows is level with it.
+        .perspective => {},
     }
     // Negate the second row: diag(1, -1, 1, 1) · projection.
     inline for (0..4) |column| projection[column][1] = -projection[column][1];
@@ -223,7 +225,7 @@ fn imguizmoScreen(view: Matrices, world: math.Vec3f, rect_size: math.Vec2f) math
 
 test "ImGuizmo sees each world point where the engine draws it, under a turned and zoomed camera" {
     var camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 40 } }) };
-    camera.setTransform(.{ .position = .{ .x = 3, .y = -1, .z = 0 }, .rotation = 0.4, .scale = .{ .x = 1.5, .y = 1.5 } });
+    camera.setTransform(.fromTransform2D(.{ .position = .{ .x = 3, .y = -1, .z = 0 }, .rotation = 0.4, .scale = .{ .x = 1.5, .y = 1.5 } }));
     const size = math.Size2Du{ .width = 800, .height = 600 };
     const view = matrices(camera, size);
     for ([_]math.Vec3f{ .{ .x = 3, .y = -1, .z = 0 }, .{ .x = 7, .y = 2, .z = 0.5 }, .{ .x = -2, .y = -4, .z = 1 } }) |point| {

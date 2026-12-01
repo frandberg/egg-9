@@ -157,7 +157,7 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
     const default_camera: cameras.SceneCamera = .{};
     self.camera = default_camera.placeAt(.identity);
     if (settings.camera) |entity| if (scene.constGet(entity, .camera)) |camera| {
-        self.camera = camera.placeAt(placed.world(entity));
+        self.camera = camera.placeAt(.fromTransform2D(placed.world(entity)));
     };
     self.bounds = try scenes.measureDrawnBounds(scene, &placed, &self.assets);
 

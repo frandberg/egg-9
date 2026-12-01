@@ -868,7 +868,7 @@ test "through a turned camera, what is on screen is kept and what is off it drop
     const Orthographic = @import("../camera/Orthographic.zig");
     const view = Orthographic.init(.{
         .projection = .{ .fit_height = 10 },
-        .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi / 4.0, .scale = .{ .x = 1, .y = 1 } },
+        .transform = .fromTransform2D(.{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi / 4.0, .scale = .{ .x = 1, .y = 1 } }),
     });
     const size: math.Size2Du = .{ .width = 100, .height = 100 };
 

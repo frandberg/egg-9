@@ -77,7 +77,7 @@ pub fn locate(size: math.Size2Du, anchor: Anchor, offset: math.Vec2f) math.Vec2f
 pub fn makeCamera(size: math.Size2Du) Orthographic {
     const centre = locate(size, .center, .{ .x = 0, .y = 0 });
     var view = Orthographic.init(.{ .projection = .{ .fixed_scale = 1 } });
-    view.setTransform(.{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 });
+    view.setTransform(.fromTransform2D(.{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }));
     return view;
 }
 

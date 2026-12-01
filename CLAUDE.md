@@ -62,7 +62,9 @@ At the root:
     anywhere the state reaches;
   - **`engine`**: what a scene needs loaded, listed by each component that names an asset; the sprite pass's draw order, quad packing and view culling — in clip space,
     through a perspective matrix too — the camera and its controllers, a camera's answers through its
-    union, collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
+    union, a perspective camera's frustum corners on clip space's, a pixel through its focus plane and
+    back, its zoom by field of view, the quaternion, the 3D placement against the 2D one and the
+    product of matrices, and the projections, collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
     face's two points solved together, a turning platform carrying what stands on it — bouncing — a box
     as high as a ball, across a tile seam as on a flat floor, the threshold the app's — `moveAndSlide`
@@ -942,8 +944,9 @@ live`).
   images it owns, blitted to whatever output it is handed, then a screen layer over it in the output's
   pixels (a HUD). A sprite is a named sprite of an atlas or a whole texture (`Sprite.Source`);
   atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
-  `Shape` component. Cameras in `camera/`: `Camera`, a tagged union of kinds — `Orthographic` the one
-  so far — and the `PanZoom2D` and `Follow2D` controllers.
+  `Shape` component. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
+  `Perspective`, placed by a `math.Transform3D` whether the world is 2D or 3D, and the `PanZoom2D` and
+  `Follow2D` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
   exposure, a Reinhard or ACES tonemap, bloom — and point `Light`s added into a light image the scene
   is multiplied by; unlit quads kept at their colour by a mask; normal-mapped sprites, an atlas's
