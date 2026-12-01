@@ -30,6 +30,7 @@ test "what the manager hands back is what Store.parse reads, and the store outli
     defer manager.deinit();
 
     try manager.loadScene(demo);
+    try manager.wait(.{ .scene = demo });
     const Authored = struct { health: struct { hp: u8 } };
     var level = try engine.scene.storage.Store(Authored, void).parse(testing.allocator, manager.sceneBytes(demo).?, null);
     defer level.deinit();
@@ -183,6 +184,7 @@ test "a load that fails takes no reference, so the set gives back none" {
     // Another owner's reference, which this set's failed loads must never give back.
     try manager.loadTilemap(ground);
     defer manager.unload(.{ .tilemap = ground });
+    try manager.wait(.{ .tilemap = ground });
     var set: engine.AssetSet = .init(testing.allocator, manager.assets());
     const unknown: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_000000000099);
     try testing.expectError(error.AssetNotFound, set.loadTilemap(unknown));
@@ -190,6 +192,31 @@ test "a load that fails takes no reference, so the set gives back none" {
     try testing.expect(!set.holds(.{ .tilemap = unknown }));
     set.deinit();
     try testing.expect(manager.tilemap(ground) != null);
+}
+
+test "a load the wait reports failed gives back the set's own reference, and only that" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    try tmp.dir.deleteFile(testing.io, "tilemaps/ground.json");
+    const level = testing.log_level;
+    testing.log_level = .err;
+    defer testing.log_level = level;
+
+    // Another owner holds the failed load; the set's load takes a second reference, and its wait fails.
+    try manager.loadTilemap(ground);
+    var set: engine.AssetSet = .init(testing.allocator, manager.assets());
+    try testing.expectError(error.FileNotFound, set.loadTilemap(ground));
+    try testing.expect(!set.holds(.{ .tilemap = ground }));
+    set.deinit();
+    // The other owner's reference is still there, and the last.
+    try testing.expectError(error.FileNotFound, manager.status(.{ .tilemap = ground }));
+    manager.unload(.{ .tilemap = ground });
+    try testing.expectError(error.AssetNotLoaded, manager.status(.{ .tilemap = ground }));
 }
 
 test "what a scene draws over is each tilemap's whole grid and each shape, and a sprite that cannot be drawn is left out" {

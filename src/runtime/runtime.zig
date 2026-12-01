@@ -209,6 +209,9 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 if (config.window_system != null) {
                     self.processEvents();
                 }
+                // Loads whose work finished since the last frame reach the device here, on this thread,
+                // so the update sees them ready.
+                _ = self.asset_manager.finishLoads();
                 if (comptime declaration.reload_assets) self.watchAssets();
                 self.updateApplication(declaration.time_step);
                 if (comptime draws) try self.renderApplication();

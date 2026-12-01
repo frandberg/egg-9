@@ -18,6 +18,10 @@ const coin = fixtures.coin;
 
 const testing = std.testing;
 
+/// An `Io` that runs a load's work within the `load*` call: what a single-threaded program has, and
+/// what a test whose allocator is not thread-safe — a `FailingAllocator` — needs. Needs no `deinit`.
+var single_threaded: std.Io.Threaded = .init_single_threaded;
+
 test "a scene asset is read on load, and resident until its last unload" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -32,11 +36,13 @@ test "a scene asset is read on load, and resident until its last unload" {
     try testing.expectEqual(null, manager.sceneBytes(demo));
 
     try manager.loadScene(demo);
+    try manager.wait(.{ .scene = demo });
     try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
 
     // A second load is a second reference to the same bytes, not a second read into a second buffer.
     const first = manager.sceneBytes(demo).?.ptr;
     try manager.loadScene(demo);
+    try manager.wait(.{ .scene = demo });
     try testing.expectEqual(first, manager.sceneBytes(demo).?.ptr);
 
     // One unload gives back one reference; the other load still holds the bytes, and the last frees
@@ -60,12 +66,15 @@ test "a prefab asset is read on load as its file's bytes, and resident until its
 
     try testing.expectEqual(null, manager.prefabBytes(coin));
     try manager.loadPrefab(coin);
+    try manager.wait(.{ .prefab = coin });
     try manager.loadPrefab(coin);
+    try manager.wait(.{ .prefab = coin });
     try testing.expectEqualStrings(fixtures.prefab_bytes, manager.prefabBytes(coin).?);
     // Its own kind, with both loaded: the prefab's uuid asked as a scene reads nothing, and so does the
     // scene's asked as a prefab. (A scene that is not loaded would read nothing whatever the keying.)
     try manager.loadScene(demo);
     defer manager.unload(.{ .scene = demo });
+    try manager.wait(.{ .scene = demo });
     try testing.expectEqual(null, manager.sceneBytes(.fromInt(coin.value)));
     try testing.expectEqual(null, manager.prefabBytes(.fromInt(demo.value)));
     try testing.expectEqualStrings(fixtures.scene_bytes, manager.sceneBytes(demo).?);
@@ -87,7 +96,9 @@ test "an animator asset is read on load as its file's bytes, without a GPU, and 
 
     try testing.expectEqual(null, manager.animatorBytes(fixtures.spinner));
     try manager.loadAnimator(fixtures.spinner);
+    try manager.wait(.{ .animator = fixtures.spinner });
     try manager.loadAnimator(fixtures.spinner);
+    try manager.wait(.{ .animator = fixtures.spinner });
     try testing.expectEqualStrings(fixtures.animator_bytes, manager.animatorBytes(fixtures.spinner).?);
     manager.unload(.{ .animator = fixtures.spinner });
     try testing.expectEqualStrings(fixtures.animator_bytes, manager.animatorBytes(fixtures.spinner).?);
@@ -155,11 +166,12 @@ test "a load that fails is reported to every owner, held until the last unload, 
         const level = testing.log_level;
         testing.log_level = .err;
         defer testing.log_level = level;
-        // Started: the reference is taken, and the failure is the load's to report.
+        // Started: the reference is taken, and the failure is the load's to report — once its work,
+        // which logs it, has run.
         try manager.loadScene(demo);
         try manager.loadScene(demo);
+        try testing.expectError(error.FileNotFound, manager.wait(.{ .scene = demo }));
     }
-    try testing.expectError(error.FileNotFound, manager.wait(.{ .scene = demo }));
     try testing.expectError(error.FileNotFound, manager.status(.{ .scene = demo }));
     try testing.expectEqual(null, manager.sceneBytes(demo));
 
@@ -191,7 +203,7 @@ test "out of memory, a load is refused at once or reports it, and leaves nothing
     var fail_index: usize = 0;
     while (true) : (fail_index += 1) {
         var failing = testing.FailingAllocator.init(testing.allocator, .{});
-        var manager = try Manager(.{}).init(failing.allocator(), testing.io, {}, root);
+        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, root);
         defer manager.deinit();
         failing.fail_index = failing.alloc_index + fail_index;
         manager.loadTilemap(ground) catch |err| {
@@ -223,6 +235,7 @@ test "a tilemap asset is parsed on load, resident until its last unload, and mis
 
     try testing.expectEqual(null, manager.tilemap(ground));
     try manager.loadTilemap(ground);
+    try manager.wait(.{ .tilemap = ground });
     const map = manager.tilemap(ground).?;
     try testing.expectEqual(@as(u32, 2), map.width);
     try testing.expectEqualStrings("ground", map.tile(0, 0).?.sprite);
@@ -230,6 +243,7 @@ test "a tilemap asset is parsed on load, resident until its last unload, and mis
 
     // A second load is a second reference to the same parse, not a second one.
     try manager.loadTilemap(ground);
+    try manager.wait(.{ .tilemap = ground });
     try testing.expectEqual(map, manager.tilemap(ground).?);
 
     manager.unload(.{ .tilemap = ground });
@@ -253,8 +267,10 @@ test "two owners of one asset: it outlives the first to unload and goes with the
 
     // An editor holds the tilemap; a game it hosts loads it too, and stops first.
     try manager.loadTilemap(ground);
+    try manager.wait(.{ .tilemap = ground });
     const editors = manager.tilemap(ground).?;
     try manager.loadTilemap(ground);
+    try manager.wait(.{ .tilemap = ground });
     manager.unload(.{ .tilemap = ground });
     try testing.expectEqual(editors, manager.tilemap(ground).?);
 
@@ -265,6 +281,7 @@ test "two owners of one asset: it outlives the first to unload and goes with the
     // Past the last reference an unload is a no-op, not an underflow that would swallow a later load.
     manager.unload(.{ .tilemap = ground });
     try manager.loadTilemap(ground);
+    try manager.wait(.{ .tilemap = ground });
     try testing.expect(manager.tilemap(ground) != null);
     manager.unload(.{ .tilemap = ground });
     try testing.expectEqual(null, manager.tilemap(ground));
@@ -281,9 +298,13 @@ test "a reload reads again what a build changed, in place and its count kept, an
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
     try manager.loadScene(demo);
+    try manager.wait(.{ .scene = demo });
     try manager.loadScene(demo);
+    try manager.wait(.{ .scene = demo });
     try manager.loadTilemap(ground);
+    try manager.wait(.{ .tilemap = ground });
     try manager.loadPrefab(coin);
+    try manager.wait(.{ .prefab = coin });
     const map = manager.tilemap(ground).?;
     const prefab = manager.prefabBytes(coin).?.ptr;
 
@@ -339,10 +360,12 @@ test "out of memory, a reload changes nothing, and the next one finds every chan
     while (true) : (fail_index += 1) {
         const root = try makeArtifactRoot(arena, &tmp);
         var failing = testing.FailingAllocator.init(testing.allocator, .{});
-        var manager = try Manager(.{}).init(failing.allocator(), testing.io, {}, root);
+        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, root);
         defer manager.deinit();
         try manager.loadScene(demo);
+        try manager.wait(.{ .scene = demo });
         try manager.loadTilemap(ground);
+        try manager.wait(.{ .tilemap = ground });
         try fixtures.rebuildArtifactRoot(arena, &tmp, rebuilt_scene, rebuilt_tilemap);
 
         failing.fail_index = failing.alloc_index + fail_index;
@@ -399,6 +422,7 @@ test "a manifest that cannot be read leaves everything loaded as it was" {
     defer manager.deinit();
     try manager.loadScene(demo);
     defer manager.unload(.{ .scene = demo });
+    try manager.wait(.{ .scene = demo });
 
     try tmp.dir.writeFile(testing.io, .{ .sub_path = asset.manifest_file_name, .data = "{ half written" });
     {
@@ -429,7 +453,9 @@ test "another root is served once nothing is loaded, and one that cannot be read
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, first);
     defer manager.deinit();
     try manager.loadScene(demo);
+    // Loaded, though perhaps still loading: refused either way.
     try testing.expectError(error.AssetsStillLoaded, manager.openRoot(second));
+    try manager.wait(.{ .scene = demo });
     try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
     manager.unload(.{ .scene = demo });
 
@@ -437,6 +463,7 @@ test "another root is served once nothing is loaded, and one that cannot be read
     try manager.openRoot(second);
     try testing.expect(manager.revision != before);
     try manager.loadScene(demo);
+    try manager.wait(.{ .scene = demo });
     try testing.expectEqualStrings(other_scene, manager.sceneBytes(demo).?);
     manager.unload(.{ .scene = demo });
 
@@ -449,5 +476,87 @@ test "another root is served once nothing is loaded, and one that cannot be read
     }
     try manager.loadScene(demo);
     defer manager.unload(.{ .scene = demo });
+    try manager.wait(.{ .scene = demo });
     try testing.expectEqualStrings(other_scene, manager.sceneBytes(demo).?);
+}
+
+test "a load's work runs within its call on a single-threaded Io, and finishes at the next finishLoads" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, single_threaded.io(), {}, root);
+    defer manager.deinit();
+
+    try manager.loadScene(demo);
+    defer manager.unload(.{ .scene = demo });
+    // Read already, but not yet the manager's: finished on its own thread, at the next collection.
+    try testing.expectEqual(null, manager.sceneBytes(demo));
+    try testing.expectEqual(1, manager.finishLoads());
+    try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
+    try testing.expectEqual(0, manager.finishLoads());
+}
+
+test "on a threaded Io a load finishes once its work is done, by finishLoads or by status" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    try manager.loadScene(demo);
+    defer manager.unload(.{ .scene = demo });
+    while (manager.sceneBytes(demo) == null) _ = manager.finishLoads();
+    try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
+
+    try manager.loadTilemap(ground);
+    defer manager.unload(.{ .tilemap = ground });
+    while (try manager.status(.{ .tilemap = ground }) == .loading) {}
+    try testing.expectEqual(2, manager.tilemap(ground).?.width);
+}
+
+test "the last unload of a load still working abandons it, whatever its work has done" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    // On a pool, the work is anywhere from not started to done when the unload comes; inline, it is
+    // done. The testing allocator reports anything either leaves behind.
+    for ([_]std.Io{ testing.io, single_threaded.io() }) |io| {
+        var manager = try Manager(.{}).init(testing.allocator, io, {}, root);
+        defer manager.deinit();
+        try manager.loadTilemap(ground);
+        try manager.loadScene(demo);
+        manager.unload(.{ .tilemap = ground });
+        manager.unload(.{ .scene = demo });
+        try testing.expectError(error.AssetNotLoaded, manager.status(.{ .tilemap = ground }));
+        try testing.expectEqual(0, manager.finishLoads());
+        // And a manager going away with a load still working abandons it alike.
+        try manager.loadPrefab(coin);
+    }
+}
+
+test "a reload finishes the loads still working before it compares, so a build during one is seen" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena, &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    // Started under the first manifest, perhaps read before the build, perhaps after.
+    try manager.loadScene(demo);
+    defer manager.unload(.{ .scene = demo });
+    const rebuilt =
+        \\{"format":"egg9.scene","version":2,"entities":[]}
+    ;
+    try fixtures.rebuildArtifactRoot(arena, &tmp, rebuilt, fixtures.tilemap_bytes);
+    _ = try manager.reloadChanged();
+    try testing.expectEqualStrings(rebuilt, manager.sceneBytes(demo).?);
 }

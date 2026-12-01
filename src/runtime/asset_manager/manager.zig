@@ -10,6 +10,10 @@
 //! `src/core/CLAUDE.md`. A load that fails keeps its error, which `wait` and `status` report, until
 //! its last unload.
 //!
+//! **A load's work runs through the `std.Io` the manager is handed** — reading, decoding, mip levels —
+//! and is finished on the manager's own thread (`finishLoads`, `wait`, `status`), where its textures
+//! are made: see `src/runtime/CLAUDE.md`.
+//!
 //! **What is loaded can be reloaded** (`reloadChanged`), for an app that declared `reload_assets`:
 //! the manifest read again, and each loaded asset whose files or metadata changed read again in
 //! place, its count kept. Every load reads through `read`, so a reload is the same work as a first
@@ -57,21 +61,6 @@ const LoadedFont = struct {
     /// Heap-allocated so the pointer `Font` borrows stays valid when the map rehashes.
     layout: *asset.FontLayout,
 };
-
-/// A loaded asset and the number of loads not yet balanced by an `unload`. Counted because two owners
-/// can hold one asset without knowing about each other — an editor and the game it hosts — and the
-/// manager is the one place both go through (`src/core/CLAUDE.md`).
-fn Counted(comptime LoadError: type) type {
-    return struct {
-        references: u32,
-        state: union(enum) {
-            ready: Loaded,
-            /// What its owners are told until the last of them unloads it: one load's failure, not
-            /// the file's, so a load after that reads it again.
-            failed: LoadError,
-        },
-    };
-}
 
 const Loaded = union(asset.Kind) {
     texture: LoadedTexture,
@@ -153,10 +142,81 @@ pub fn Manager(comptime config: Config) type {
         manifest_modified: ?std.Io.Timestamp = null,
         /// How many reloads replaced something (`core.Assets.revision`).
         revision: u64 = 0,
-        loaded: std.AutoHashMapUnmanaged(asset.Handle, Counted(LoadError)) = .empty,
+        loaded: std.AutoHashMapUnmanaged(asset.Handle, Counted) = .empty,
+
+        /// A loaded asset and the number of loads not yet balanced by an `unload`. Counted because two
+        /// owners can hold one asset without knowing about each other — an editor and the game it
+        /// hosts — and the manager is the one place both go through (`src/core/CLAUDE.md`).
+        const Counted = struct {
+            references: u32,
+            state: union(enum) {
+                loading: *Pending,
+                ready: Loaded,
+                /// What its owners are told until the last of them unloads it: one load's failure,
+                /// not the file's, so a load after that reads it again.
+                failed: LoadError,
+            },
+        };
+
+        /// A load not yet finished: started by its first `load*`, its work run through `io` — on a
+        /// thread of its pool, on an event loop, or within the call when the `Io` runs work inline —
+        /// and finished on the manager's thread (`finishLoads`, `wait`, `status`), where what it made
+        /// reaches the device. Heap-allocated, since the work holds it.
+        const Pending = struct {
+            job: Job,
+            future: std.Io.Future(void),
+            /// Set by the work as its last act, once `prepared` holds what it made.
+            done: std.atomic.Value(bool) = .init(false),
+            /// `error.Canceled` until the work sets it: what a load abandoned before its work ran made.
+            prepared: LoadError!Prepared = error.Canceled,
+        };
+
+        /// What a load needs of its manifest entry, copied when it starts: a reload replaces the
+        /// manifest while the work runs, and the work touches nothing of the manager's.
+        const Job = struct {
+            handle: asset.Handle,
+            /// The artifact's path, resolved against the root.
+            path: []u8,
+            metadata: union(enum) {
+                none,
+                texture: asset.texture.MetaData,
+                atlas: struct { color_space: asset.texture.ColorSpace, mipmaps: bool, normal_map: ?[]u8 },
+                shader: [:0]u8,
+            },
+
+            fn deinit(self: Job, allocator: std.mem.Allocator) void {
+                allocator.free(self.path);
+                switch (self.metadata) {
+                    .atlas => |metadata| if (metadata.normal_map) |normal_map| allocator.free(normal_map),
+                    .shader => |entry_point| allocator.free(entry_point),
+                    .none, .texture => {},
+                }
+            }
+        };
+
+        /// What a load's work made, before anything reaches the device: what needs none is done.
+        const Prepared = union(enum) {
+            ready: Loaded,
+            texture: PreparedImage,
+            atlas: struct { arena: std.heap.ArenaAllocator, layout: *asset.AtlasLayout, page: PreparedImage, normal_page: ?PreparedImage },
+            font: struct { arena: std.heap.ArenaAllocator, layout: *asset.FontLayout, page: PreparedImage },
+        };
+
+        /// An image decoded and its mip levels made, ready to upload.
+        const PreparedImage = struct {
+            image: image_loader.DecodedImage,
+            below: []mipmaps.Level,
+            texels: mipmaps.Texels,
+
+            fn deinit(self: *PreparedImage, allocator: std.mem.Allocator) void {
+                mipmaps.freeLevels(allocator, self.below);
+                self.image.deinit(allocator);
+            }
+        };
 
         /// `artifact_root` is the directory holding `manifest.json` and the artifacts it names. Both it and
         /// the manifest's contents are copied, so the caller's strings need not outlive this call.
+        /// `allocator` must be thread-safe: a load's work allocates from it wherever `io` runs it.
         pub fn init(
             allocator: std.mem.Allocator,
             io: std.Io,
@@ -212,14 +272,27 @@ pub fn Manager(comptime config: Config) type {
         /// manager.
         pub fn deinit(self: *Self) void {
             var it = self.loaded.valueIterator();
-            while (it.next()) |entry| switch (entry.state) {
-                .ready => |resource| self.release(resource),
-                .failed => {},
-            };
+            while (it.next()) |entry| self.releaseState(entry);
             self.loaded.deinit(self.allocator);
             self.manifest_arena.deinit();
             self.arena.deinit();
             self.* = undefined;
+        }
+
+        /// What an entry holds, given up: a resource released, a load abandoned.
+        fn releaseState(self: *Self, counted: *Counted) void {
+            switch (counted.state) {
+                .loading => |pending| {
+                    // Its work stops at its next cancelation point, or runs to its end: either way it
+                    // has stopped when this returns.
+                    pending.future.cancel(self.io);
+                    if (pending.prepared) |prepared| self.freePrepared(prepared) else |_| {}
+                    pending.job.deinit(self.allocator);
+                    self.allocator.destroy(pending);
+                },
+                .ready => |resource| self.release(resource),
+                .failed => {},
+            }
         }
 
         fn release(self: *Self, resource: Loaded) void {
@@ -264,16 +337,23 @@ pub fn Manager(comptime config: Config) type {
             const entry = self.loaded.get(handle) orelse return null;
             return switch (entry.state) {
                 .ready => |resource| resource,
-                .failed => null,
+                .loading, .failed => null,
             };
         }
 
-        /// The resource `handle` became, or its load's error, or `error.AssetNotLoaded`.
-        fn findLoad(self: *const Self, handle: asset.Handle) WaitError!Loaded {
-            const entry = self.loaded.get(handle) orelse return error.AssetNotLoaded;
-            return switch (entry.state) {
+        /// The resource `handle` became, or its load's error, or `error.AssetNotLoaded` — its load
+        /// finished first, waiting for its work if `wait_for_work`, else only if its work is done;
+        /// `null` while it is still working.
+        fn findLoad(self: *Self, handle: asset.Handle, wait_for_work: bool) WaitError!?Loaded {
+            const counted = self.loaded.getPtr(handle) orelse return error.AssetNotLoaded;
+            if (counted.state == .loading) {
+                if (!wait_for_work and !counted.state.loading.done.load(.acquire)) return null;
+                self.finish(counted);
+            }
+            return switch (counted.state) {
                 .ready => |resource| resource,
                 .failed => |err| err,
+                .loading => unreachable,
             };
         }
 
@@ -289,40 +369,160 @@ pub fn Manager(comptime config: Config) type {
             try self.loadCounted(.{ .texture = handle });
         }
 
-        /// The first load of `handle` reads it (`read`) and records it with one reference, read or
-        /// failed; every later one takes another reference.
+        /// The first load of `handle` starts its work (`work`) and records it with one reference;
+        /// every later one takes another reference.
         fn loadCounted(self: *Self, handle: asset.Handle) StartError!void {
             if (self.addReference(handle)) return;
-            _ = try self.findEntry(handle);
-            try self.loaded.ensureUnusedCapacity(self.allocator, 1);
-            const resource = self.read(handle) catch |err| {
-                self.loaded.putAssumeCapacity(handle, .{ .references = 1, .state = .{ .failed = err } });
-                return;
-            };
-            self.loaded.putAssumeCapacity(handle, .{ .references = 1, .state = .{ .ready = resource } });
-        }
-
-        /// What `handle`'s artifacts become, read from the manifest as it is now: the work of a first
-        /// load, and of a reload.
-        fn read(self: *Self, handle: asset.Handle) LoadError!Loaded {
             const entry = try self.findEntry(handle);
-            return switch (handle) {
-                .texture => if (comptime config.hasGpu()) .{ .texture = try self.readTexture(entry) } else error.NeedsGpu,
-                .atlas => if (comptime config.hasGpu()) .{ .atlas = try self.readAtlas(entry) } else error.NeedsGpu,
-                .font => if (comptime config.hasGpu()) .{ .font = try self.readFont(entry) } else error.NeedsGpu,
-                .shader => .{ .shader = try self.readShader(entry) },
-                .scene => .{ .scene = try self.readSceneFile(handle, entry) },
-                .prefab => .{ .prefab = try self.readSceneFile(handle, entry) },
-                .animator => .{ .animator = try self.readSceneFile(handle, entry) },
-                .tilemap => .{ .tilemap = try self.readTilemap(entry) },
+            try self.loaded.ensureUnusedCapacity(self.allocator, 1);
+            const pending = try self.allocator.create(Pending);
+            errdefer self.allocator.destroy(pending);
+            pending.* = .{ .job = try self.makeJob(handle, entry), .future = undefined };
+            pending.future = self.io.async(work, .{ pending, self.allocator, self.io });
+            self.loaded.putAssumeCapacity(handle, .{ .references = 1, .state = .{ .loading = pending } });
+        }
+
+        /// A load's work, on whatever runs it: everything up to the device, into `pending.prepared`.
+        /// Touches only the job, the allocator — which is why it must be thread-safe — and `io`.
+        fn work(pending: *Pending, allocator: std.mem.Allocator, io: std.Io) void {
+            pending.prepared = prepare(allocator, io, &pending.job);
+            pending.done.store(true, .release);
+        }
+
+        /// Finish every load whose work is done: what it made brought to the device, on this thread,
+        /// and recorded ready or failed. The runtime calls it once a frame, before the app's update. How
+        /// many were finished.
+        pub fn finishLoads(self: *Self) usize {
+            var finished: usize = 0;
+            var entries = self.loaded.valueIterator();
+            while (entries.next()) |counted| switch (counted.state) {
+                .loading => |pending| if (pending.done.load(.acquire)) {
+                    self.finish(counted);
+                    finished += 1;
+                },
+                .ready, .failed => {},
+            };
+            return finished;
+        }
+
+        /// Finish every load still working, waiting for each.
+        fn finishAll(self: *Self) void {
+            var entries = self.loaded.valueIterator();
+            while (entries.next()) |counted| if (counted.state == .loading) self.finish(counted);
+        }
+
+        /// `counted`'s load, finished: its work awaited — instant once it is done — and what it made
+        /// brought to the device.
+        fn finish(self: *Self, counted: *Counted) void {
+            const pending = counted.state.loading;
+            pending.future.await(self.io);
+            counted.state = if (pending.prepared) |prepared|
+                if (self.upload(prepared)) |resource| .{ .ready = resource } else |err| .{ .failed = err }
+            else |err|
+                .{ .failed = err };
+            pending.job.deinit(self.allocator);
+            self.allocator.destroy(pending);
+        }
+
+        /// What `entry` names, as a load's work needs it.
+        fn makeJob(self: *const Self, handle: asset.Handle, entry: *const asset.Manifest.Entry) std.mem.Allocator.Error!Job {
+            const path = try self.resolve(entry.artifact_path);
+            errdefer self.allocator.free(path);
+            return .{ .handle = handle, .path = path, .metadata = switch (entry.metadata) {
+                .texture => |metadata| .{ .texture = metadata },
+                .atlas => |metadata| .{ .atlas = .{
+                    .color_space = metadata.color_space,
+                    .mipmaps = metadata.mipmaps,
+                    .normal_map = if (metadata.normal_map) |normal_map| try self.allocator.dupe(u8, normal_map) else null,
+                } },
+                .shader => |metadata| .{ .shader = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0) },
+                .scene, .tilemap, .prefab, .font, .animator => .none,
+            } };
+        }
+
+        /// What `handle`'s artifacts become, read from the manifest as it is now and within the call:
+        /// the work of a reload.
+        fn read(self: *Self, handle: asset.Handle) LoadError!Loaded {
+            const job = try self.makeJob(handle, try self.findEntry(handle));
+            defer job.deinit(self.allocator);
+            return self.upload(try prepare(self.allocator, self.io, &job));
+        }
+
+        /// Everything a load does before the device: reading, decoding, parsing, mip levels.
+        fn prepare(allocator: std.mem.Allocator, io: std.Io, job: *const Job) LoadError!Prepared {
+            return switch (job.handle) {
+                .texture => if (comptime config.hasGpu()) .{
+                    .texture = try prepareImage(allocator, io, job.path, .{ .color = job.metadata.texture.color_space }, if (job.metadata.texture.mipmaps) .full else .none),
+                } else error.NeedsGpu,
+                .atlas => if (comptime config.hasGpu()) try prepareAtlas(allocator, io, job) else error.NeedsGpu,
+                .font => if (comptime config.hasGpu()) try prepareFont(allocator, io, job) else error.NeedsGpu,
+                .shader => .{ .ready = .{ .shader = try readShader(allocator, io, job) } },
+                .scene => .{ .ready = .{ .scene = try readSceneFile(allocator, io, job) } },
+                .prefab => .{ .ready = .{ .prefab = try readSceneFile(allocator, io, job) } },
+                .animator => .{ .ready = .{ .animator = try readSceneFile(allocator, io, job) } },
+                .tilemap => .{ .ready = .{ .tilemap = try readTilemap(allocator, io, job.path) } },
             };
         }
 
-        fn readTexture(self: *Self, entry: *const asset.Manifest.Entry) !LoadedTexture {
-            // The key carries the kind, and was derived *from* this tag when the manifest was built,
-            // so a `.texture` lookup cannot return anything else.
-            const metadata = entry.metadata.texture;
-            return self.loadImageAsTexture(entry.artifact_path, .{ .color = metadata.color_space }, if (metadata.mipmaps) .full else .none);
+        /// What `prepared` holds, brought to the device: its images uploaded, consumed either way.
+        fn upload(self: *Self, prepared: Prepared) LoadError!Loaded {
+            switch (prepared) {
+                .ready => |resource| return resource,
+                .texture => |image| {
+                    if (comptime !config.hasGpu()) unreachable;
+                    var owned = image;
+                    defer owned.deinit(self.allocator);
+                    return .{ .texture = try self.uploadImage(&owned) };
+                },
+                .atlas => |made| {
+                    if (comptime !config.hasGpu()) unreachable;
+                    var arena = made.arena;
+                    errdefer arena.deinit();
+                    var page = made.page;
+                    defer page.deinit(self.allocator);
+                    var normal_image = made.normal_page;
+                    defer if (normal_image) |*normals| normals.deinit(self.allocator);
+                    const loaded_page = try self.uploadImage(&page);
+                    errdefer self.gpu.destroyTexture(loaded_page.handle);
+                    const normal_page = if (normal_image) |*normals| try self.uploadImage(normals) else null;
+                    return .{ .atlas = .{ .page = loaded_page, .normal_page = normal_page, .arena = arena, .layout = made.layout } };
+                },
+                .font => |made| {
+                    if (comptime !config.hasGpu()) unreachable;
+                    var arena = made.arena;
+                    errdefer arena.deinit();
+                    var page = made.page;
+                    defer page.deinit(self.allocator);
+                    return .{ .font = .{ .page = try self.uploadImage(&page), .arena = arena, .layout = made.layout } };
+                },
+            }
+        }
+
+        /// What a load's work made, freed: for a load abandoned before it reached the device.
+        fn freePrepared(self: *Self, prepared: Prepared) void {
+            switch (prepared) {
+                .ready => |resource| self.release(resource),
+                .texture => |image| {
+                    var owned = image;
+                    owned.deinit(self.allocator);
+                },
+                .atlas => |made| {
+                    var arena = made.arena;
+                    arena.deinit();
+                    var page = made.page;
+                    page.deinit(self.allocator);
+                    if (made.normal_page) |normal_page| {
+                        var normals = normal_page;
+                        normals.deinit(self.allocator);
+                    }
+                },
+                .font => |made| {
+                    var arena = made.arena;
+                    arena.deinit();
+                    var page = made.page;
+                    page.deinit(self.allocator);
+                },
+            }
         }
 
         /// Which mip levels an image is loaded with: none, every level, or as many as a page's padding
@@ -335,25 +535,18 @@ pub fn Manager(comptime config: Config) type {
             font: *const asset.FontLayout,
         };
 
-        /// Decode an image artifact, make its mip levels, and stage the upload of all of them in one
-        /// write. Shared by `readTexture`, `readAtlas` and `readFont` — a page is an ordinary image, it
-        /// just belongs to the atlas or the font rather than to an asset of its own.
+        /// Decode an image artifact and make its mip levels. Shared by textures, atlas pages and font
+        /// pages — a page is an ordinary image, it just belongs to the atlas or the font rather than to
+        /// an asset of its own.
         ///
         /// **A distance page is `r8_unorm`**, one byte a texel read as it was written: a distance is
         /// data, not colour, and decoding it as sRGB would move every edge (`src/runtime/CLAUDE.md`).
-        fn loadImageAsTexture(self: *Self, artifact_path: []const u8, texels: mipmaps.Texels, mips: Mips) !LoadedTexture {
-            if (comptime !config.hasGpu()) {
-                @compileError("Texture assets require gpu to be configured.");
-            }
-
-            const path = try self.resolve(artifact_path);
-            defer self.allocator.free(path);
-
+        fn prepareImage(allocator: std.mem.Allocator, io: std.Io, path: []const u8, texels: mipmaps.Texels, mips: Mips) !PreparedImage {
             var image = switch (texels) {
-                .color => try image_loader.loadRgba8(self.allocator, self.io, path),
-                .distance => try image_loader.loadR8(self.allocator, self.io, path),
+                .color => try image_loader.loadRgba8(allocator, io, path),
+                .distance => try image_loader.loadR8(allocator, io, path),
             };
-            defer image.deinit(self.allocator);
+            errdefer image.deinit(allocator);
 
             const full = Gpu.Texture.countLevels(image.size);
             const levels = switch (mips) {
@@ -362,27 +555,33 @@ pub fn Manager(comptime config: Config) type {
                 .atlas => |layout| layout.countMipLevels(full),
                 .font => |layout| layout.countMipLevels(full),
             };
-            const below = try mipmaps.buildLevels(self.allocator, image.pixels, image.size, texels, levels);
-            defer mipmaps.freeLevels(self.allocator, below);
+            const below = try mipmaps.buildLevels(allocator, image.pixels, image.size, texels, levels);
+            return .{ .image = image, .below = below, .texels = texels };
+        }
 
+        /// Create the texture an image becomes and stage the upload of every level in one write.
+        fn uploadImage(self: *Self, prepared: *const PreparedImage) !LoadedTexture {
+            if (comptime !config.hasGpu()) {
+                @compileError("Texture assets require gpu to be configured.");
+            }
             const gpu_texture = try self.gpu.createTexture(.{
-                .size = image.size,
-                .format = switch (texels) {
+                .size = prepared.image.size,
+                .format = switch (prepared.texels) {
                     .color => |color_space| switch (color_space) {
                         .srgb => .r8g8b8a8_srgb,
                         .linear => .r8g8b8a8_unorm,
                     },
                     .distance => .r8_unorm,
                 },
-                .mip_levels = levels,
+                .mip_levels = @intCast(prepared.below.len + 1),
             });
             errdefer self.gpu.destroyTexture(gpu_texture);
 
-            try self.upload(gpu_texture, image, below);
+            try self.uploadLevels(gpu_texture, prepared.image, prepared.below);
 
             // Staged, not yet copied. The ticket names the batch this upload rides in, so access can tell
             // whether the GPU has actually finished with it.
-            return .{ .handle = gpu_texture, .size = image.size, .upload_ticket = self.gpu.pendingUploadTicket() };
+            return .{ .handle = gpu_texture, .size = prepared.image.size, .upload_ticket = self.gpu.pendingUploadTicket() };
         }
 
         /// Reads an atlas's layout and uploads the page image the layout names. Counted, like
@@ -394,20 +593,16 @@ pub fn Manager(comptime config: Config) type {
             try self.loadCounted(.{ .atlas = handle });
         }
 
-        fn readAtlas(self: *Self, entry: *const asset.Manifest.Entry) !LoadedAtlas {
-            // The key carries the kind, so an `.atlas` lookup cannot return anything else.
-            const metadata = entry.metadata.atlas;
+        fn prepareAtlas(allocator: std.mem.Allocator, io: std.Io, job: *const Job) !Prepared {
+            const metadata = job.metadata.atlas;
 
-            var arena: std.heap.ArenaAllocator = .init(self.allocator);
+            var arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer arena.deinit();
 
-            const layout_path = try self.resolve(entry.artifact_path);
-            defer self.allocator.free(layout_path);
-
-            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, job.path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.warn("atlas layout '{s}': {t}", .{ layout_path, err });
+                    log.warn("atlas layout '{s}': {t}", .{ job.path, err });
                     return error.AtlasLayoutUnreadable;
                 },
             };
@@ -416,7 +611,7 @@ pub fn Manager(comptime config: Config) type {
             layout.* = asset.AtlasLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.warn("atlas layout '{s}' is malformed: {t}", .{ layout_path, err });
+                    log.warn("atlas layout '{s}' is malformed: {t}", .{ job.path, err });
                     return error.AtlasLayoutInvalid;
                 },
             };
@@ -424,33 +619,28 @@ pub fn Manager(comptime config: Config) type {
             // `meta.image` is relative to the directory holding the layout, which is the rule this family
             // of formats documents — so the page artifact sits beside the layout artifact. The build copies
             // it there using this same function, which is why it is shared rather than written out twice.
-            const page_artifact_path = try asset.pagePath(self.allocator, entry.artifact_path, layout.meta.image);
-            defer self.allocator.free(page_artifact_path);
+            const page_path = try asset.pagePath(allocator, job.path, layout.meta.image);
+            defer allocator.free(page_path);
 
             const mips: Mips = if (metadata.mipmaps) .{ .atlas = layout } else .none;
-            const page = try self.loadImageAsTexture(page_artifact_path, .{ .color = metadata.color_space }, mips);
-            errdefer self.gpu.destroyTexture(page.handle);
+            var page = try prepareImage(allocator, io, page_path, .{ .color = metadata.color_space }, mips);
+            errdefer page.deinit(allocator);
 
             // The normal map is data, not colour: linear whatever the page's colour space says, or a
             // normal's bytes would be decoded as light and every surface would face the wrong way
             // (`src/runtime/CLAUDE.md`). Mipped as deep as the page, since the sprites sit alike in it.
-            const normal_page: ?LoadedTexture = if (metadata.normal_map) |normal_map| loaded: {
-                const normal_artifact_path = try asset.pagePath(self.allocator, entry.artifact_path, normal_map);
-                defer self.allocator.free(normal_artifact_path);
-                const normals = try self.loadImageAsTexture(normal_artifact_path, .{ .color = .linear }, mips);
-                if (!normals.size.eql(page.size)) {
-                    self.gpu.destroyTexture(normals.handle);
-                    log.warn("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ layout_path, normals.size.width, normals.size.height, page.size.width, page.size.height });
+            const normal_page: ?PreparedImage = if (metadata.normal_map) |normal_map| made: {
+                const normal_path = try asset.pagePath(allocator, job.path, normal_map);
+                defer allocator.free(normal_path);
+                var normals = try prepareImage(allocator, io, normal_path, .{ .color = .linear }, mips);
+                if (!normals.image.size.eql(page.image.size)) {
+                    normals.deinit(allocator);
+                    log.warn("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ job.path, normals.image.size.width, normals.image.size.height, page.image.size.width, page.image.size.height });
                     return error.NormalPageSizeMismatch;
                 }
-                break :loaded normals;
+                break :made normals;
             } else null;
-            return .{
-                .page = page,
-                .normal_page = normal_page,
-                .arena = arena,
-                .layout = layout,
-            };
+            return .{ .atlas = .{ .arena = arena, .layout = layout, .page = page, .normal_page = normal_page } };
         }
 
         /// The loaded atlas, or `null` until its page is resident. Never loads and never fails, like
@@ -482,16 +672,14 @@ pub fn Manager(comptime config: Config) type {
             try self.loadCounted(.{ .font = handle });
         }
 
-        fn readFont(self: *Self, entry: *const asset.Manifest.Entry) !LoadedFont {
-            var arena: std.heap.ArenaAllocator = .init(self.allocator);
+        fn prepareFont(allocator: std.mem.Allocator, io: std.Io, job: *const Job) !Prepared {
+            var arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer arena.deinit();
 
-            const layout_path = try self.resolve(entry.artifact_path);
-            defer self.allocator.free(layout_path);
-            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, layout_path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, job.path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.warn("font layout '{s}': {t}", .{ layout_path, err });
+                    log.warn("font layout '{s}': {t}", .{ job.path, err });
                     return error.FontLayoutUnreadable;
                 },
             };
@@ -500,16 +688,16 @@ pub fn Manager(comptime config: Config) type {
             layout.* = asset.FontLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.warn("font layout '{s}' is malformed: {t}", .{ layout_path, err });
+                    log.warn("font layout '{s}' is malformed: {t}", .{ job.path, err });
                     return error.FontLayoutInvalid;
                 },
             };
 
             // Beside the layout, as the build put it (`pagePath`).
-            const page_artifact_path = try asset.pagePath(self.allocator, entry.artifact_path, layout.page);
-            defer self.allocator.free(page_artifact_path);
-            const page = try self.loadImageAsTexture(page_artifact_path, .distance, .{ .font = layout });
-            return .{ .page = page, .arena = arena, .layout = layout };
+            const page_path = try asset.pagePath(allocator, job.path, layout.page);
+            defer allocator.free(page_path);
+            const page = try prepareImage(allocator, io, page_path, .distance, .{ .font = layout });
+            return .{ .font = .{ .arena = arena, .layout = layout, .page = page } };
         }
 
         /// The loaded font, or `null` until its page is resident. Never loads and never fails.
@@ -544,14 +732,15 @@ pub fn Manager(comptime config: Config) type {
         /// it failed (`core.Assets.wait`). For load-time paths; anything rendering every frame polls
         /// `status` or the accessor and uses a placeholder instead.
         pub fn wait(self: *Self, handle: asset.Handle) WaitError!void {
-            const resource = try self.findLoad(handle);
+            const resource = (try self.findLoad(handle, true)).?;
             if (comptime config.hasGpu()) if (findUploadTicket(resource)) |ticket| try self.gpu.waitForUploads(ticket);
         }
 
         /// Where the load of `handle` is, at once (`core.Assets.status`): ready once read and, for
-        /// what uploads, copied.
-        pub fn status(self: *const Self, handle: asset.Handle) WaitError!core.Assets.Status {
-            const resource = try self.findLoad(handle);
+        /// what uploads, copied. A load whose work is done is finished here, without waiting for the
+        /// next `finishLoads`.
+        pub fn status(self: *Self, handle: asset.Handle) WaitError!core.Assets.Status {
+            const resource = try self.findLoad(handle, false) orelse return .loading;
             if (comptime config.hasGpu()) if (findUploadTicket(resource)) |ticket| {
                 if (ticket > try self.gpu.completedUploads()) return .loading;
             };
@@ -572,7 +761,7 @@ pub fn Manager(comptime config: Config) type {
         /// Every level in one write — the image as level 0, `below` after it — each copied row by row
         /// using the pitch the backend handed back. A flat `@memcpy` only works while the staging pitch
         /// happens to be tight.
-        fn upload(self: *Self, gpu_texture: Gpu.Texture.Handle, image: image_loader.DecodedImage, below: []const mipmaps.Level) !void {
+        fn uploadLevels(self: *Self, gpu_texture: Gpu.Texture.Handle, image: image_loader.DecodedImage, below: []const mipmaps.Level) !void {
             const write = try self.gpu.beginTextureWrite(gpu_texture, .{ .chain = .{ .levels = @intCast(below.len + 1) } });
             errdefer self.gpu.cancelTextureWrite(write);
 
@@ -593,15 +782,10 @@ pub fn Manager(comptime config: Config) type {
             try self.loadCounted(.{ .shader = handle });
         }
 
-        fn readShader(self: *Self, entry: *const asset.Manifest.Entry) !Gpu.Pipeline.ShaderCode {
-            // As above: the key guarantees the tag.
-            const metadata = entry.metadata.shader;
-            const path = try self.resolve(entry.artifact_path);
-            defer self.allocator.free(path);
-
-            const code = try self.readSpirv(path);
-            errdefer self.allocator.free(code);
-            const entry_point = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0);
+        fn readShader(allocator: std.mem.Allocator, io: std.Io, job: *const Job) !Gpu.Pipeline.ShaderCode {
+            const code = try readSpirv(allocator, io, job.path);
+            errdefer allocator.free(code);
+            const entry_point = try allocator.dupeSentinel(u8, job.metadata.shader, 0);
             return .{ .code = code, .entry_point = entry_point };
         }
 
@@ -613,18 +797,18 @@ pub fn Manager(comptime config: Config) type {
 
         /// SPIR-V is consumed as `[]const u32`, and `readFileAlloc` gives back unaligned `[]u8` — so
         /// allocate the words and read into their bytes rather than casting afterwards.
-        fn readSpirv(self: *Self, path: []const u8) ![]const u32 {
-            const file = try std.Io.Dir.cwd().openFile(self.io, path, .{});
-            defer file.close(self.io);
+        fn readSpirv(allocator: std.mem.Allocator, io: std.Io, path: []const u8) ![]const u32 {
+            const file = try std.Io.Dir.cwd().openFile(io, path, .{});
+            defer file.close(io);
 
-            const size = try file.length(self.io);
+            const size = try file.length(io);
             if (size == 0 or size % @sizeOf(u32) != 0 or size > max_shader_bytes) return error.InvalidShaderArtifact;
 
-            const code = try self.allocator.alloc(u32, size / @sizeOf(u32));
-            errdefer self.allocator.free(code);
+            const code = try allocator.alloc(u32, size / @sizeOf(u32));
+            errdefer allocator.free(code);
 
             var buffer: [4096]u8 = undefined;
-            var reader = file.readerStreaming(self.io, &buffer);
+            var reader = file.readerStreaming(io, &buffer);
             try reader.interface.readSliceAll(std.mem.sliceAsBytes(code));
 
             return code;
@@ -671,11 +855,9 @@ pub fn Manager(comptime config: Config) type {
 
         /// A scene-format artifact's bytes — a scene's, a prefab's or an animator's — in the manager's
         /// allocator.
-        fn readSceneFile(self: *Self, asset_handle: asset.Handle, entry: *const asset.Manifest.Entry) ![]const u8 {
-            const path = try self.resolve(entry.artifact_path);
-            defer self.allocator.free(path);
-            return std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, max_scene_bytes) catch |err| {
-                if (err != error.OutOfMemory) log.warn("{t} '{s}': {t}", .{ std.meta.activeTag(asset_handle), path, err });
+        fn readSceneFile(allocator: std.mem.Allocator, io: std.Io, job: *const Job) ![]const u8 {
+            return std.Io.Dir.cwd().readFileAlloc(io, job.path, allocator, max_scene_bytes) catch |err| {
+                if (err != error.OutOfMemory) log.warn("{t} '{s}': {t}", .{ std.meta.activeTag(job.handle), job.path, err });
                 return err;
             };
         }
@@ -686,13 +868,10 @@ pub fn Manager(comptime config: Config) type {
             try self.loadCounted(.{ .tilemap = handle });
         }
 
-        fn readTilemap(self: *Self, entry: *const asset.Manifest.Entry) !LoadedTilemap {
-            const path = try self.resolve(entry.artifact_path);
-            defer self.allocator.free(path);
-
-            var arena: std.heap.ArenaAllocator = .init(self.allocator);
+        fn readTilemap(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !LoadedTilemap {
+            var arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer arena.deinit();
-            const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
                 if (err != error.OutOfMemory) log.warn("tilemap '{s}': {t}", .{ path, err });
                 return err;
             };
@@ -704,8 +883,8 @@ pub fn Manager(comptime config: Config) type {
                     return error.TilemapInvalid;
                 },
             };
-            const map = try self.allocator.create(asset.Tilemap);
-            errdefer self.allocator.destroy(map);
+            const map = try allocator.create(asset.Tilemap);
+            errdefer allocator.destroy(map);
             map.* = parsed;
             return .{ .arena = arena, .map = map };
         }
@@ -727,11 +906,8 @@ pub fn Manager(comptime config: Config) type {
             const counted = self.loaded.getPtr(handle) orelse return;
             counted.references -= 1;
             if (counted.references > 0) return;
-            const removed = self.loaded.fetchRemove(handle).?;
-            switch (removed.value.state) {
-                .ready => |resource| self.release(resource),
-                .failed => {},
-            }
+            var removed = self.loaded.fetchRemove(handle).?;
+            self.releaseState(&removed.value);
         }
 
         /// Serve the artifacts under `artifact_root` from now on (`core.Assets.openRoot`): its manifest
@@ -793,6 +969,9 @@ pub fn Manager(comptime config: Config) type {
         /// kept as it was, logged. Out of memory, nothing changes: the manifest and every asset stay as
         /// they were, so a later reload finds the same changes.
         pub fn reloadChanged(self: *Self) ManifestError!usize {
+            // A load still working read what the old manifest named: finished first, so it is compared
+            // like everything else.
+            self.finishAll();
             var fresh_arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer fresh_arena.deinit();
             const fresh = readManifest(self.io, fresh_arena.allocator(), self.manifest_path) catch |err| {
@@ -812,6 +991,7 @@ pub fn Manager(comptime config: Config) type {
                 switch (loaded.value_ptr.state) {
                     .ready => |resource| if (!try self.isUnchanged(old, new, resource)) try changed.append(self.allocator, handle),
                     .failed => try changed.append(self.allocator, handle),
+                    .loading => unreachable,
                 }
             }
             var reads: std.ArrayList(struct { handle: asset.Handle, resource: Loaded }) = .empty;
@@ -858,6 +1038,7 @@ pub fn Manager(comptime config: Config) type {
                     counted.state = .{ .ready = resource };
                     return;
                 },
+                .loading => unreachable,
             };
             switch (resource) {
                 .tilemap => |fresh| {
@@ -1103,6 +1284,7 @@ comptime {
     _ = &Headless.unload;
     _ = &Headless.wait;
     _ = &Headless.status;
+    _ = &Headless.finishLoads;
     _ = &Headless.reloadIfChanged;
 }
 

@@ -107,8 +107,29 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   directory, so an install keeps working after it is copied. Loading is explicit and cached; texture
   format comes from `texture.MetaData.color_space`. The manager is constructed **after**
   `runtime.* = …`, since `gpuContext()` is a fat pointer into `runtime.gpu`.
-- **Each entry is `Counted`: a reference count and its state — the resource, or the error its load
-  failed with.** Every `load*` starts with `addReference`, which turns a repeat load into a lookup,
+- **A load's work runs through `std.Io`, never a thread pool of the manager's own.** The first
+  `load*` copies what it needs of its manifest entry (`Job`: the resolved path, the metadata it
+  reads) and starts `io.async(work, …)`, which reads, decodes, parses and makes mip levels into a
+  `Pending` entry and sets its `done` flag last. Whatever `Io` the program runs on decides where:
+  a threaded one's pool, or within the call when no thread is free or the `Io` is single-threaded —
+  today's synchronous loading, exactly; an event loop's fibers, which the frame loop lets run at
+  its `frame_end_time.wait(io)`. Nothing of the device is touched off the manager's thread:
+  `finishLoads`, which the runtime calls once a frame before the update, and `wait` and `status`,
+  finish a done load — creating its textures and staging their uploads — so the backend stays
+  single-threaded.
+  - **The work touches only its job, `io` and the allocator**, so the allocator handed to the
+    manager must be thread-safe (the runtime's general-purpose allocator is). A reload replaces the
+    manifest under a load still working; the job's copy is why that is safe, and a reload finishes
+    every such load first, so what it read is compared like the rest.
+  - **A flag per load, not an `Io.Queue` of results.** A future cannot be asked whether it is done
+    without blocking, so the work sets an atomic flag the manager reads; and a bounded queue would
+    deadlock where the work runs within the call — a single-threaded `Io` — and finds it full. Each
+    future is awaited once its flag is set, which returns at once and releases the task.
+  - **The last unload of a load still working abandons it**: `Future.cancel` asks the work to stop
+    at its next cancelation point — a file read — and returns once it has stopped either way; what
+    it made is freed.
+- **Each entry is `Counted`: a reference count and its state — the load still working, the
+  resource, or the error its load failed with.** Every `load*` starts with `addReference`, which turns a repeat load into a lookup,
   and the first load records one reference whatever its read did; `unload` frees at zero. A reload
   reads a failed entry again whatever changed, since the build may have mended it. `deinit` frees everything whatever its count — the owners are
   going away with the manager. Why loads are counted: `src/core/CLAUDE.md`.
