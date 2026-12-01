@@ -109,8 +109,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     `ndcToWorld`, `pixelToWorld`, `worldToPixel`): any plane ahead of an orthographic camera, which
     shows the same at every depth, and the one `focus_distance` ahead of a perspective one, since it
     shows more farther away. In world x and y, as a 2D world needs them — exact for a camera facing
-    +z, as every 2D camera does. What a 3D consumer asks is the matrices and `frustumCorners`; a ray
-    under a pixel waits for the editor's 3D view, which picks by one.
+    +z, as every 2D camera does. What a 3D consumer asks is the matrices, `frustumCorners`, the ray
+    under a pixel (`pixelToRay`, what picks the thing under a cursor) and the pixel a world point lands
+    on (`projectToPixel`, `null` nearer than the camera draws). Both are the union's own, written once
+    over what every kind answers — the rectangles a view shows, its view-projection — so a kind has
+    nothing to add for them. A ray's direction reaches the view's plane one unit ahead, so a distance
+    along it is a depth along the view.
   - **A perspective camera's scale is no part of its view**: its eye is a position and a turn, and
     scaling a perspective view changes nothing visible but its depth range.
   - **The renderer asks two things, once a frame**: the view-projection matrix, which the sprite and

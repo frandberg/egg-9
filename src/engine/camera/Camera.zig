@@ -106,6 +106,32 @@ pub const Camera = union(enum) {
         };
     }
 
+    /// The ray under `pixel` on a target of `target_size`, in the world: from the eye for a perspective
+    /// camera, from the pixel's point on the camera's own plane for an orthographic one, its direction
+    /// reaching the view's plane one unit ahead — so a `t` along it is a depth along the view. What
+    /// picks the thing under a cursor. Pixels count from the target's top-left.
+    pub fn pixelToRay(self: Camera, pixel: math.Vec2f, target_size: math.Size2Du) math.Ray3f {
+        const corners = self.frustumCorners(target_size, 0, 1);
+        const u = pixel.x / @as(f32, @floatFromInt(target_size.width));
+        const v = pixel.y / @as(f32, @floatFromInt(target_size.height));
+        // Each rectangle is bottom-left, bottom-right, top-right, top-left; v counts down from the top.
+        const near = blendRectangle(corners[0..4], u, v);
+        const far = blendRectangle(corners[4..8], u, v);
+        return .{ .origin = near, .direction = math.Vector.sub(far, near) };
+    }
+
+    /// The pixel a world point lands on, on a target of `target_size`, through `viewProjectionMatrix`;
+    /// `null` for a point nearer than what the camera draws, or behind it. Pixels count from the
+    /// target's top-left, and fall outside it for a point outside the view.
+    pub fn projectToPixel(self: Camera, world: math.Vec3f, target_size: math.Size2Du) ?math.Vec2f {
+        const clip = math.Matrix.mulVec(self.viewProjectionMatrix(target_size), math.Vec4f{ .x = world.x, .y = world.y, .z = world.z, .w = 1 });
+        if (clip.w <= 0 or clip.z < 0) return null;
+        return .{
+            .x = (clip.x / clip.w + 1.0) * 0.5 * @as(f32, @floatFromInt(target_size.width)),
+            .y = (clip.y / clip.w + 1.0) * 0.5 * @as(f32, @floatFromInt(target_size.height)),
+        };
+    }
+
     /// Zoom by `factor`: above 1 zooms in, so things get larger and less of the world is visible.
     /// What changes is the kind's — an orthographic camera's projection scalar, a perspective one's
     /// field of view.
@@ -131,6 +157,14 @@ pub const Camera = union(enum) {
         }
     }
 };
+
+/// The point at `u` across and `v` down a rectangle given bottom-left, bottom-right, top-right,
+/// top-left.
+fn blendRectangle(corners: *const [4]math.Vec3f, u: f32, v: f32) math.Vec3f {
+    const top = math.Vector.add(corners[3], math.Vector.mulScalar(math.Vector.sub(corners[2], corners[3]), u));
+    const bottom = math.Vector.add(corners[0], math.Vector.mulScalar(math.Vector.sub(corners[1], corners[0]), u));
+    return math.Vector.add(top, math.Vector.mulScalar(math.Vector.sub(bottom, top), v));
+}
 
 const std = @import("std");
 
@@ -161,4 +195,55 @@ test "zooming a camera moves its kind's projection, and clamping holds it" {
     try std.testing.expectEqual(@as(f32, 5), camera.orthographic.projection.fit_height);
     camera.clampZoom(6, 20);
     try std.testing.expectEqual(@as(f32, 6), camera.zoomScalar());
+}
+
+fn expectNear(expected: math.Vec3f, actual: math.Vec3f, within: f32) !void {
+    try std.testing.expectApproxEqAbs(expected.x, actual.x, within);
+    try std.testing.expectApproxEqAbs(expected.y, actual.y, within);
+    try std.testing.expectApproxEqAbs(expected.z, actual.z, within);
+}
+
+test "the ray under the centre pixel is the view's forward, from the eye" {
+    const turn = math.Quat.fromEuler(.{ .x = 0.3, .y = -1.1, .z = 0.2 });
+    const eye: math.Vec3f = .{ .x = 4, .y = 2, .z = -3 };
+    const camera: Camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = 1 }, .transform = .{ .position = eye, .rotation = turn } }) };
+    const size: math.Size2Du = .{ .width = 320, .height = 200 };
+    const ray = camera.pixelToRay(.{ .x = 160, .y = 100 }, size);
+    try expectNear(eye, ray.origin, 1e-5);
+    // One unit ahead along the forward, exactly: the direction reaches the plane one unit ahead.
+    try expectNear(turn.rotate(.{ .x = 0, .y = 0, .z = 1 }), ray.direction, 1e-5);
+    // The top-left pixel's ray leans up and to the left of the forward.
+    const corner = camera.pixelToRay(.{ .x = 0, .y = 0 }, size).direction;
+    try std.testing.expect(math.Vector.dot(corner, turn.rotate(.{ .x = 0, .y = 1, .z = 0 })) > 0.4);
+    try std.testing.expect(math.Vector.dot(corner, turn.rotate(.{ .x = 1, .y = 0, .z = 0 })) < -0.6);
+}
+
+test "every point of a pixel's ray projects back onto that pixel, for either kind of camera" {
+    const transform: math.Transform3D = .{ .position = .{ .x = -1, .y = 3, .z = 2 }, .rotation = math.Quat.fromEuler(.{ .x = 0.5, .y = 2.4, .z = -0.3 }) };
+    const cameras = [_]Camera{
+        .{ .perspective = .init(.{ .projection = .{ .fov_y = 0.9 }, .transform = transform }) },
+        .{ .orthographic = .init(.{ .projection = .{ .fit_height = 6 }, .transform = transform, .near = -50, .far = 50 }) },
+    };
+    const size: math.Size2Du = .{ .width = 300, .height = 170 };
+    for (cameras) |camera| {
+        for ([_]math.Vec2f{ .{ .x = 10, .y = 15 }, .{ .x = 280, .y = 40 }, .{ .x = 150, .y = 160 } }) |pixel| {
+            const ray = camera.pixelToRay(pixel, size);
+            for ([_]f32{ 0.5, 3.7, 20 }) |t| {
+                const back = camera.projectToPixel(ray.pointAt(t), size).?;
+                try std.testing.expectApproxEqAbs(pixel.x, back.x, 1e-2);
+                try std.testing.expectApproxEqAbs(pixel.y, back.y, 1e-2);
+            }
+        }
+    }
+    // An orthographic camera's rays all run along its forward.
+    const ortho = cameras[1];
+    try expectNear(ortho.pixelToRay(.{ .x = 0, .y = 0 }, size).direction, ortho.pixelToRay(.{ .x = 299, .y = 169 }, size).direction, 1e-5);
+}
+
+test "a point behind the camera, or nearer than it draws, lands on no pixel" {
+    const camera: Camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = 1, .near = 0.5 } }) };
+    const size: math.Size2Du = .{ .width = 100, .height = 100 };
+    try std.testing.expectEqual(@as(?math.Vec2f, null), camera.projectToPixel(.{ .x = 0, .y = 0, .z = -2 }, size));
+    try std.testing.expectEqual(@as(?math.Vec2f, null), camera.projectToPixel(.{ .x = 0, .y = 0, .z = 0.25 }, size));
+    try std.testing.expect(camera.projectToPixel(.{ .x = 0, .y = 0, .z = 0.75 }, size) != null);
 }
