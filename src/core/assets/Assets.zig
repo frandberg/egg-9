@@ -239,8 +239,9 @@ pub fn openRoot(self: Assets, artifact_root: []const u8) Error!void {
 /// Drops one reference to `handle`, and releases what it loaded when that was the last. A no-op
 /// if it is not loaded.
 ///
-/// Releasing a texture, atlas or font destroys its GPU texture, which waits for the device
-/// (`Gpu.Context`, Destroying resources): unload at load and teardown boundaries, not every frame.
+/// Releasing a texture, atlas or font destroys its GPU texture, which is freed once no frame in
+/// flight can sample it (`Gpu.Context`, Destroying resources): an unload costs no stall, whenever it
+/// is made.
 pub fn unload(self: Assets, handle: Handle) void {
     self.vtab.unload(self.ctx, handle);
 }

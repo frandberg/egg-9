@@ -157,7 +157,8 @@ At the root:
   - **One fuzzer per test at a time.** A second `--fuzz` run while one is going panics with
     *"corpus of '…' is in use by another fuzzer"*.
 - `zig build test-gpu` — the Vulkan backend against a **real headless device**: the global bindless
-  tables (index assignment and reuse, a full table, offscreen runs reclaimed across resizes with the
+  tables (index assignment and reuse, a destroyed texture's element held while a recording frame may
+  name it and not for a cancelled one, a full table waiting for what was destroyed, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
   limit query, texture uploads (a mip chain in one write, staging offsets aligned, a chain the texture
   cannot hold refused, a second write refused), the frame-scoped-write rejections, validation-clean
@@ -288,7 +289,7 @@ The rules that come with it:
 
 - **Don't fake `Gpu.Context` or `CommandBuffer`.** They are 39 and 16 non-optional vtable
   entries, so a fake is a compile error after every interface change; a fake must mint and keep
-  handles the way the backend does before a second call means anything; and the subtle parts — which `destroy*` calls stall, which writes need a frame slot — are
+  handles the way the backend does before a second call means anything; and the subtle parts — when a destroyed resource may be freed, which writes need a frame slot — are
   invisible to a fake by construction. A fake verifies agreement with the fake. The real device is
   reachable headless (`presentation = false`, `wsi = null`), so there is no reason to.
   - **The exception: fake an interface of about one method when the subject is the *caller's*
@@ -916,7 +917,7 @@ live`).
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
 - **The GPU** (`src/core/CLAUDE.md`, `src/vulkan/CLAUDE.md`): `Gpu.Context` and the frame-scoped
   `Frame`/`CommandBuffer`, implemented on Vulkan with VMA: offscreen and depth targets, a transfer
-  queue apart from frames, per-frame dynamic buffers reached by GPU address, one global bindless table
+  queue apart from frames, resources freed once no submission names them, never with a stall, per-frame dynamic buffers reached by GPU address, one global bindless table
   of textures and samplers, mip chains, readback.
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — its drawables kept in groups,
   each ready to draw and reached by a handle, plus what is drawn for one frame alone: tiled parallax

@@ -29,8 +29,8 @@ pub fn RecordBuffer(comptime Record: type) type {
         /// count creeping upward does not stall every frame. Never shrinks. The new buffer is built
         /// before the old one is destroyed, so a failure leaves the previous capacity. Where doubling
         /// would overflow a `u32` it takes `needed` exactly, and an absurd size fails in the allocation.
-        // Destroying the old buffer is safe only because `destroyBuffer` waits for the device: frames
-        // may still be reading its slots. Nothing holds the old addresses; a pass asks each frame.
+        // Destroying the old buffer is safe only because `destroyBuffer` frees it once the frames
+        // reading its slots finish. Nothing holds the old addresses; a pass asks each frame.
         pub fn reserve(self: *Self, gpu: Gpu.Context, needed: u32) Gpu.Context.Error!void {
             if (needed <= self.capacity) return;
             const next = growCapacity(self.capacity, needed);

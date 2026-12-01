@@ -139,9 +139,8 @@ program for every project: it opens, makes and switches projects itself.
 
 In the order the pieces unblock each other:
 
-1. **Streaming and eviction** — deciding when to load and unload, with destruction deferred to frame
-   completion rather than a device stall, and scenes requested asynchronously, a callback saying when
-   one has loaded.
+1. **Streaming and eviction** — deciding when to load and unload, assets read and decoded off the
+   main thread, and scenes requested asynchronously, a callback saying when one has loaded.
 2. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
    one-shots, music and positioned sound for games.
 

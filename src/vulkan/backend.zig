@@ -5,7 +5,8 @@ const RenderContext = render_context.RenderContext;
 const per_frame_command_pool = @import("recording/per_frame_command_pool.zig");
 const TransferContext = @import("transfer/TransferContext.zig");
 const device = @import("device/device.zig");
-const ResourceManager = @import("resources/resource_manager.zig").ResourceManager;
+const resource_manager_file = @import("resources/resource_manager.zig");
+const ResourceManager = resource_manager_file.ResourceManager;
 const GlobalTables = @import("resources/GlobalTables.zig");
 const swapchain = @import("resources/swapchain.zig");
 const core = @import("core");
@@ -123,7 +124,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         }
 
         pub fn deinit(self: *VulkanBackend) void {
-            self.waitIdle() catch |err| {
+            self.core.device.deviceWaitIdle() catch |err| {
                 log.err("failed to wait for device idle before teardown: {}", .{err});
             };
             self.lockUploads();
@@ -136,8 +137,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.core.deinit();
         }
 
+        /// Wait for everything submitted to finish, and destroy what was waiting for it: every
+        /// resource destroyed outside the frame being recorded.
         pub fn waitIdle(self: *VulkanBackend) WaitIdleError!void {
             try self.core.device.deviceWaitIdle();
+            self.releaseRetired();
         }
 
         /// The instance a window system creates its surfaces against.
@@ -214,6 +218,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             // every slot as it was, with nothing to un-cancel.
             self.renderContext().finishFrame(ticket);
             self.resource_manager.commitFrameUsages();
+            self.resource_manager.resolveRetiredFrame(ticket.value);
             if (gpu_config.presentation) {
                 self.resource_manager.setSwapchainSubmissionTicket(ticket);
             }
@@ -225,6 +230,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             if (!gpu_config.rendering) return;
             self.renderContext().cancelFrame();
             self.resource_manager.restoreFrameUsages();
+            self.resource_manager.resolveRetiredFrame(self.core.graphicsQueue().pendingValue() - 1);
         }
 
         /// Submit any staged uploads to the transfer queue now. Independent of frames.
@@ -236,6 +242,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         pub fn beginRendering(self: *VulkanBackend) BeginRenderingError!rendering.Frame {
             try self.renderContext().begin();
+            self.releaseRetired();
             return .{
                 .ctx = self,
                 .vtab = &frame_vtab,
@@ -268,23 +275,65 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         }
 
         /// Destroy what `handle` names once no unsubmitted upload can copy into it: an open batch is
-        /// submitted first, and the destroy's device-idle wait covers the copy. A batch that cannot be
-        /// submitted leaks the resource rather than racing the copy.
+        /// submitted first, so the copy is among the submissions the resource waits for. A batch that
+        /// cannot be submitted leaks the resource rather than racing the copy.
         fn destroyAfterUploads(
             self: *VulkanBackend,
             handle: anytype,
-            comptime destroy: fn (*ResourceManager(frames), @TypeOf(handle)) void,
+            comptime destroy: fn (*ResourceManager(frames), @TypeOf(handle), resource_manager_file.Retire) void,
         ) void {
-            self.lockUploads();
-            defer self.unlockUploads();
+            {
+                self.lockUploads();
+                defer self.unlockUploads();
 
-            if (self.transfer_ctx.hasPendingBatch()) {
-                self.transfer_ctx.submit(self.core.transferQueue()) catch |err| {
-                    log.err("could not submit pending uploads before destroying {f}: {t}; leaking it rather than racing the copy", .{ handle, err });
-                    return;
-                };
+                if (self.transfer_ctx.hasPendingBatch()) {
+                    self.transfer_ctx.submit(self.core.transferQueue()) catch |err| {
+                        log.err("could not submit pending uploads before destroying {f}: {t}; leaking it rather than racing the copy", .{ handle, err });
+                        return;
+                    };
+                }
+                destroy(&self.resource_manager, handle, self.findRetire());
             }
-            destroy(&self.resource_manager, handle);
+            self.releaseRetired();
+        }
+
+        /// The submissions a resource destroyed now waits for: the newest on each queue, and the frame
+        /// being recorded, if there is one — it may have named the resource, and is submitted later.
+        fn findRetire(self: *VulkanBackend) resource_manager_file.Retire {
+            const recording = gpu_config.rendering and self.render_ctx.currentFrameContext() != null;
+            return .{
+                .graphics = if (recording) null else self.core.graphicsQueue().pendingValue() - 1,
+                .transfer = self.core.transferQueue().pendingValue() - 1,
+            };
+        }
+
+        /// Destroy every queued resource whose submissions have finished. One whose queue cannot be
+        /// asked stays queued, for the next time.
+        fn releaseRetired(self: *VulkanBackend) void {
+            const completed: resource_manager_file.Completed = .{
+                .graphics = self.core.graphicsQueue().queryCompletedValue(self.core.device) catch |err| {
+                    log.warn("destroyed resources kept: the graphics queue's progress is unknown: {t}", .{err});
+                    return;
+                },
+                .transfer = self.core.transferQueue().queryCompletedValue(self.core.device) catch |err| {
+                    log.warn("destroyed resources kept: the transfer queue's progress is unknown: {t}", .{err});
+                    return;
+                },
+            };
+            self.resource_manager.releaseRetired(completed);
+        }
+
+        /// A creation found no room: wait for the destroyed resources `holding` it whose frames were
+        /// submitted, and release them. `false` when there are none, and waiting would free nothing.
+        fn waitForRetired(self: *VulkanBackend, holding: resource_manager_file.Holding) Queue.WaitError!bool {
+            const retire = self.resource_manager.findRetiredHolding(holding) orelse return false;
+            const forever = std.math.maxInt(u64);
+            const graphics: Queue.SubmissionTicket = .{ .semaphore = self.core.graphicsQueue().timelineSemaphore(), .value = retire.graphics.? };
+            try graphics.wait(self.core.device, forever);
+            const transfer: Queue.SubmissionTicket = .{ .semaphore = self.core.transferQueue().timelineSemaphore(), .value = retire.transfer };
+            try transfer.wait(self.core.device, forever);
+            self.releaseRetired();
+            return true;
         }
 
         fn lockUploads(self: *VulkanBackend) void {
@@ -376,7 +425,13 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         fn createTexture(ctx: *anyopaque, desc: Gpu.Texture.Desc) !Gpu.Texture.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             const texture_handle = Gpu.Texture.Handle.next();
-            try self.resource_manager.createTexture(texture_handle, desc);
+            self.resource_manager.createTexture(texture_handle, desc) catch |err| switch (err) {
+                error.TextureTableFull => {
+                    if (!try self.waitForRetired(.texture_elements)) return err;
+                    try self.resource_manager.createTexture(texture_handle, desc);
+                },
+                else => return err,
+            };
             return texture_handle;
         }
 
@@ -417,7 +472,13 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         fn createSampler(ctx: *anyopaque, desc: Gpu.Sampler.Desc) !Gpu.Sampler.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             const sampler_handle = Gpu.Sampler.Handle.next();
-            try self.resource_manager.createSampler(sampler_handle, desc);
+            self.resource_manager.createSampler(sampler_handle, desc) catch |err| switch (err) {
+                error.SamplerTableFull => {
+                    if (!try self.waitForRetired(.sampler_elements)) return err;
+                    try self.resource_manager.createSampler(sampler_handle, desc);
+                },
+                else => return err,
+            };
             return sampler_handle;
         }
 
@@ -428,7 +489,8 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn destroySampler(ctx: *anyopaque, sampler_handle: Gpu.Sampler.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroySampler(sampler_handle);
+            self.resource_manager.destroySampler(sampler_handle, self.findRetire());
+            self.releaseRetired();
         }
 
         fn createShaderDataLayout(ctx: *anyopaque, desc: Gpu.ShaderData.LayoutDesc) !Gpu.ShaderData.LayoutHandle {
@@ -452,13 +514,20 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn destroyShaderDataSetPool(ctx: *anyopaque, pool_handle: Gpu.ShaderData.SetPoolHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroyShaderDataSetPool(pool_handle);
+            self.resource_manager.destroyShaderDataSetPool(pool_handle, self.findRetire());
+            self.releaseRetired();
         }
 
         fn allocateShaderDataSet(ctx: *anyopaque, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) !Gpu.ShaderData.SetHandle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             const set_handle = Gpu.ShaderData.SetHandle.next();
-            try self.resource_manager.allocateShaderDataSet(set_handle, pool_handle, layout_handle);
+            self.resource_manager.allocateShaderDataSet(set_handle, pool_handle, layout_handle) catch |err| switch (err) {
+                error.ShaderDataSetPoolFull => {
+                    if (!try self.waitForRetired(.shader_data_sets)) return err;
+                    try self.resource_manager.allocateShaderDataSet(set_handle, pool_handle, layout_handle);
+                },
+                else => return err,
+            };
             return set_handle;
         }
 
@@ -469,7 +538,8 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn freeShaderDataSet(ctx: *anyopaque, set_handle: Gpu.ShaderData.SetHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.freeShaderDataSet(set_handle);
+            self.resource_manager.freeShaderDataSet(set_handle, self.findRetire());
+            self.releaseRetired();
         }
 
         fn createPipelineLayout(ctx: *anyopaque, desc: Gpu.PipelineLayout.Desc) !Gpu.PipelineLayout.Handle {
@@ -493,19 +563,27 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn destroyPipeline(ctx: *anyopaque, pipeline_handle: Gpu.Pipeline.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroyPipeline(pipeline_handle);
+            self.resource_manager.destroyPipeline(pipeline_handle, self.findRetire());
+            self.releaseRetired();
         }
 
         fn createOffscreenTarget(ctx: *anyopaque, desc: Gpu.OffscreenTarget.Desc) !Gpu.OffscreenTarget.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             const target_handle = Gpu.OffscreenTarget.Handle.next();
-            try self.resource_manager.createOffscreenTarget(target_handle, desc);
+            self.resource_manager.createOffscreenTarget(target_handle, desc) catch |err| switch (err) {
+                error.TextureTableFull => {
+                    if (!try self.waitForRetired(.texture_elements)) return err;
+                    try self.resource_manager.createOffscreenTarget(target_handle, desc);
+                },
+                else => return err,
+            };
             return target_handle;
         }
 
         fn destroyOffscreenTarget(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroyOffscreenTarget(target_handle);
+            self.resource_manager.destroyOffscreenTarget(target_handle, self.findRetire());
+            self.releaseRetired();
         }
 
         fn offscreenTargetSize(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle) !math.Size2Du {

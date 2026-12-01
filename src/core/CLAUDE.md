@@ -38,16 +38,22 @@ Key pieces:
     ReleaseFast, and worse on the wrong-kind arms: those skip handing the staging allocation back, so
     a release build would leak staging memory silently. The write store is
     `utils.SlotMap(.gpu_write, …)`, so a write ended or cancelled twice is `error.StaleHandle`.
-  - **Destroying resources** (`Gpu.Context`'s doc lists which calls wait): six `destroy*` calls and
-    `freeShaderDataSet` wait for device idle, the runtime's destruction of a surface is an eighth, and
-    `writeShaderData` waits when it writes a binding that is not `bindless`. The split is Vulkan's
-    rule — anything a submitted command can still refer to must outlive it, and with no
-    deferred-destruction queue the only way to be sure is to wait. Pipelines, samplers, set pools and
-    sets are on the waiting side even though nothing *reads through* them after recording: their
-    commands name them, and on MoltenVK destroying a pipeline under a pending frame loses the device.
-    Layouts are consumed at recording, so `destroyPipelineLayout`/`destroyShaderDataLayout` do not
-    wait. Every caller destroys at load and teardown boundaries; evicting per frame needs a
-    deferred-destruction queue keyed on frame completion instead (`README.md`, Roadmap).
+  - **Destroying resources** (`Gpu.Context`'s doc): **a destroy never waits for the device.** The
+    handle is gone at once; what it named is freed once no submission can name it — Vulkan's rule,
+    that anything a submitted command can refer to must outlive it, kept by the backend rather than
+    by every caller (`src/vulkan/CLAUDE.md`). So a resource may be destroyed whenever its owner is
+    done with it — a level unloaded as the game plays, a buffer grown mid-frame — with no frame
+    boundary to wait for and no stall. Pipelines, samplers, set pools and sets are deferred too, though
+    nothing *reads through* them after recording: their commands name them, and on MoltenVK
+    destroying a pipeline under a pending frame loses the device. Layouts are consumed at recording,
+    so `destroyPipelineLayout`/`destroyShaderDataLayout` free at once. What still waits for the
+    device: `writeShaderData` on a binding that is not `bindless`, `readbackBytes`, and the runtime's
+    destruction of a surface.
+    - **Not a destroy that waits for the frames in flight**, which stalls the caller — a game's
+      update — for up to the frame depth each time; the point is that a destroy costs nothing.
+    - **Until it is freed a resource still holds its memory and its table element**, so a creation
+      that finds the table full waits for what was destroyed (`Gpu.Context`), rather than failing
+      while elements are only waiting for their frames.
   - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
     pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
     right one, so two frames never write the same image. `Desc.format` decides depth vs colour — and
@@ -91,8 +97,8 @@ Key pieces:
       layout, pool, sampler and slot map each, per-texture descriptor writes in every system, and
       per-set bookkeeping in the backend to place offscreen targets in all of them.
   - **Readback is `CommandBuffer.copyOffscreenTargetToBuffer` plus `Context.readbackBytes`.** The copy
-    is on the recorder for the slot reason above; the read is on `Context` and stalls the device, like
-    the stalling `destroy*` calls. `OffscreenTarget.Desc.readable` is opt-in (it adds `transfer_src`
+    is on the recorder for the slot reason above; the read is on `Context` and stalls the device: there is
+    no ticket per copy to wait on, and a readback is a screenshot or a test. `OffscreenTarget.Desc.readable` is opt-in (it adds `transfer_src`
     usage), and `OffscreenTarget.computeReadbackSize` says which formats it supports — colour formats with a
     whole number of bytes per texel (`Format.Color.texelSize`, the one table of texel sizes, which the
     backend's uploads read too) — checked at target creation, so an unsupported format fails when the

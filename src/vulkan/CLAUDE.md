@@ -18,7 +18,8 @@ The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root
 - **`recording/`** — the frame side: `RenderContext`, `FrameContext`, `RenderPass`, and the
   `PerFrameCommandPool` only they use.
 - **`transfer/`** — the upload side, apart from frames: `TransferContext`.
-- **`resources/`** — what the resource manager creates and tracks, the global tables, and `format`,
+- **`resources/`** — what the resource manager creates and tracks, the queue of what was destroyed
+  and waits for its submissions (`destruction_queue`), the global tables, and `format`,
   the core ↔ Vulkan conversions: each Vulkan format question, such as an image's aspects, is
   answered once there. A texel's size is not a Vulkan question, and is `core`'s
   (`Format.Color.texelSize`), which readback sizes its rows by too.
@@ -199,33 +200,44 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     offscreen target is one image per slot; a copy issued through `Context` after the fact would read
     whichever image it guessed, which at depth 1 is always right and at depth 3 is usually an earlier
     frame. `tests/readback.zig` clears each frame to its own colour and reads every one back.
-  - **`readbackBytes` waits for device idle**, like the stalling `destroy*` calls: there is no
-    per-copy ticket to wait on, and a readback is a screenshot or a test, not a per-frame operation.
+  - **`readbackBytes` waits for device idle**: there is no per-copy ticket to wait on, and a readback is a screenshot or a test, not a per-frame operation.
     The copy also ends with a transfer → host barrier, because a fence or idle wait does not on its own
     make device writes visible to the host.
-- **Seven `destroy*` calls and `freeShaderDataSet` wait for device idle** — buffer, texture, sampler,
-  shader data set pool, offscreen target, surface, pipeline and set — because there is no
-  deferred-destruction queue and an in-flight frame or a submitted copy may still refer to what they
-  free. `writeShaderData` waits too when it writes a binding that is not update-after-bind. On
-  MoltenVK, destroying a pipeline under a pending frame loses the device ("Invalid Resource"); a
-  layout is the exception, since nothing reads through it after recording. A destroy that finds an unsubmitted upload batch
-  submits it first (`backend.zig`), and a buffer or texture with an open write is refused with a
-  logged error.
-  - **A pipeline, a sampler and a pool wait too**, though nothing seems to read through them after
-    recording: the validation layer says otherwise (`VUID-vkDestroyPipeline-pipeline-00765` and its
-    sampler and pool twins). A teardown that happens to destroy a buffer or texture first — which
-    stalls — hides it; the golden test's hand-built chain, torn down straight after a submit, does not.
-  - **`destroyTexture` is where the wait matters most, and nothing else catches it.** Its assert covers
-    only an *open* write and `hasPendingBatch` only an *unsubmitted* batch; neither covers a submitted
-    copy still running, or an in-flight frame whose bindless descriptor names the view. **Validation
-    cannot see it either**: `PARTIALLY_BOUND` and `UPDATE_AFTER_BIND` exist to stop the validator
-    checking stale table elements, so a texture unloaded and then sampled produces no diagnostic.
-  - A failed wait is logged and the destroy proceeds: returning would leak what was asked to be
-    destroyed, strictly worse than continuing without the wait.
-  - This is affordable because every caller is teardown, a resize, a load error path or `unload` —
-    never a frame. **Eviction is what breaks it**: a streaming engine unloads constantly, and a device
-    stall per eviction is pathological. That is when every stalling `destroy*` becomes a
-    deferred-destruction queue keyed on frame completion.
+- **Destroying a resource queues it; it is freed once no submission can name it**
+  (`resources/destruction_queue.zig`). Every `destroy*` that frees what a command may name — buffer,
+  texture, sampler, set pool, set, offscreen target, pipeline — takes the handle out of its map at once
+  and queues the resource with what it waits for: the newest submission on the graphics queue's
+  timeline and on the transfer queue's. The backend destroys what has passed when a frame begins, after
+  each destroy and in `waitIdle`, oldest first.
+  - **A destroy while a frame records waits for that frame**, which may have named the resource and
+    has no timeline value yet: its entries wait for no value until the frame is submitted, then for its
+    value — or, cancelled, for what was submitted before it, since nothing it recorded runs. Not the
+    graphics queue's next value guessed at the destroy: where uploads share the graphics family their
+    batches take values from the same timeline, so the frame's value is known only when it is
+    submitted.
+  - **Keyed on timeline values, not on frame slots**: an upload's copy into a texture is on the
+    transfer queue, which no frame slot sees, and a frame slot recycles only when the slot comes round.
+    A destroy that finds an unsubmitted upload batch submits it first (`backend.zig`), so the copy has a
+    value to wait for; a buffer or texture with an open write is refused with a logged error.
+  - **The queue never allocates when a destroy runs.** Each creation reserves room for every
+    resource alive and itself (`DestructionQueue.reserve`), so a destroy — `void`, often on an
+    `errdefer` path — has no out-of-memory case that would force it to leak the resource or free it
+    under a frame.
+  - **A full table waits for what holds its elements.** A texture's or sampler's element, and a
+    sampled target's run, are handed back when the resource is freed, so a `createTexture`,
+    `createSampler` or `createOffscreenTarget` that finds the table full, and an
+    `allocateShaderDataSet` whose pool is full, wait for the destroyed resources holding room whose
+    frames were submitted, and try once more. Never for the frame being recorded, which only its own
+    submission moves on: that is the error. `tests/bindless.zig` covers the recording frame, a
+    cancelled one and the full table.
+  - **The surface's destruction still waits for the device** (`ResourceManager.destroySurface`): a
+    swapchain's images are released by presentation, which no timeline value covers.
+  - **`destroyTexture` is where the timing matters most, and nothing else catches it.** Validation
+    cannot see a texture sampled after it was freed: `PARTIALLY_BOUND` and `UPDATE_AFTER_BIND` exist to
+    stop the validator checking stale table elements. On MoltenVK the validation layer does not report
+    an offscreen target destroyed straight after the frame that drew into it either, so the device
+    tests check the queue's timing through table elements, whose reuse they can see, and the queue's
+    own unit tests check its rules.
 - **Loader resolution is platform-shaped, and the shape is not obvious.** macOS is the only
   platform that resolves the library from `$VULKAN_SDK` or an app bundle, because it is the only
   one with no system Vulkan. On Windows `vulkan-1.dll` lives in System32 courtesy of the driver's
@@ -288,8 +300,8 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     sizes keeps reusing the same run instead of walking off the end of the table.
     `tests/bindless.zig` runs 20 resizes at depths 1/3/4 in a table with room for two runs, covering
     both the reclamation and the slot added to the run's base.
-  - **An element is given back only after the destroy's device-idle wait**, so no frame in flight can
-    still sample it when it is handed out again; its descriptor is left naming the destroyed view,
+  - **An element is given back only when its resource is freed** (the destruction queue, above), so
+    no frame in flight can still sample it when it is handed out again; its descriptor is left naming the destroyed view,
     harmless because the binding is partially bound and nothing samples an element it was not given.
     **Validation cannot see a stale element**: a shader indexing an element it was not given — a
     destroyed texture's, say — is undefined behaviour that no validation error reports.

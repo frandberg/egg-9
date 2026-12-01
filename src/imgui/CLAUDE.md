@@ -38,9 +38,9 @@ any app may import it.
     is over the image — hidden rather than locked when captured, since the UI around it still needs
     the pointer. `mapEvent` rewrites the host window's events to name the viewport's own minted id,
     with the cursor measured from the image's top-left.
-  - **A resize waits for the size to settle** (`Viewport.Resize`): each recreate stalls the device
-    for the target and again for every scene image a renderer sizes from it, so following a splitter
-    drag frame by frame would hitch the UI. Meanwhile the old image is stretched, and `toPixel` maps
+  - **A resize waits for the size to settle** (`Viewport.Resize`): each recreate allocates the target
+    and every scene image a renderer sizes from it, the old ones alive until their frames finish, so
+    following a splitter drag frame by frame would allocate and free them all every frame. Meanwhile the old image is stretched, and `toPixel` maps
     through the rectangle *and* the target's size so a click still lands on what it hits.
 - **`Gui.captures(event)` says which events ImGui keeps from what is drawn beneath it** — a game
   under an in-game UI, a scene view. It is `core.InputState.forwards` (`src/core/CLAUDE.md`) asked for
@@ -98,8 +98,8 @@ any app may import it.
     never-sampled regions, so a sub-rect copy would be safe in principle — but the engine's uploads
     run on the transfer queue while in-flight frames sample the image on the graphics queue, and the
     image cannot change layout for the copy without racing them. A new texture races nothing, and
-    destroying the old one waits for the device (and only then gives its index back); updates are
-    rare (a new glyph size), so that is affordable. A frame-ordered region upload is the change if
+    the old one is freed, and its index given back, once no frame in flight samples it; updates are
+    rare (a new glyph size), so a texture each is affordable. A frame-ordered region upload is the change if
     they stop being rare.
   - **Creation waits for the upload** (`Gpu.Context.waitForUploads`): ImGui samples a texture the
     frame it is acknowledged and makes no residency check of its own.

@@ -4,17 +4,20 @@
 //!
 //! # Destroying resources
 //!
-//! **Seven calls that destroy wait for the device to go idle**, because a submitted command may still
-//! refer to what they destroy: `destroyBuffer`, `destroyTexture` and `destroyOffscreenTarget` free
-//! memory an in-flight frame may be reading, and `destroyPipeline`, `destroySampler`,
-//! `destroyShaderDataSetPool` and `freeShaderDataSet` (the sets that frame binds) are named by its
-//! commands. `destroyPipelineLayout` and `destroyShaderDataLayout` do not wait: a layout is consumed
-//! when commands are recorded. A wait costs a full pipeline drain, so destroy at load and teardown
-//! boundaries, not every frame.
+//! **A destroy returns at once and never waits for the device.** The handle stops naming anything
+//! there and then; what it named is freed once no submitted work can still use it — the frames in
+//! flight, the frame being recorded once it is submitted, and the uploads copying into it. So a
+//! resource may be destroyed at any time, in the middle of a frame that drew with it included, and
+//! unloading as a game plays costs no stall. Until then it still holds its memory, and a texture or
+//! sampler its element of the global table: a creation that finds the table full waits for the
+//! destroyed resources holding elements, and fails only when they are waiting for the frame being
+//! recorded, as `allocateShaderDataSet` does for sets given back to a full pool.
+//! `destroyPipelineLayout` and `destroyShaderDataLayout` free at once: a layout is consumed when
+//! commands are recorded.
 //!
-//! `writeShaderData` waits too when it writes a binding that is not `bindless`, which must not change
-//! under a submitted frame binding its set. Neither wait covers the frame still being recorded: a set
-//! it has bound is not written or freed until it is submitted.
+//! `writeShaderData` waits for the device when it writes a binding that is not `bindless`, which must
+//! not change under a submitted frame binding its set; it cannot cover the frame still being
+//! recorded, so a set that frame has bound is not written until it is submitted.
 //!
 //! None of them fail. A resource that was never created, or was already destroyed, is logged as an
 //! error and ignored. Handles are never reused, so a stale one misses rather than aliasing something
@@ -176,8 +179,8 @@ pub fn createReadbackBuffer(self: Context, size: usize) Error!Buffer.Handle {
 
 /// What the last copy into a readback buffer wrote, valid until the next one.
 ///
-/// **Stalls the device**, the same blunt instrument as the stalling `destroy*` calls: there is no
-/// per-copy ticket to wait on, and a readback is a screenshot or a test, not a per-frame operation.
+/// **Stalls the device**: there is no per-copy ticket to wait on, and a readback is a screenshot or
+/// a test, not a per-frame operation.
 /// The copy must be in a frame that has already been submitted — one recorded into the frame still
 /// recording has not run yet, and this cannot tell.
 pub fn readbackBytes(self: Context, buffer_handle: Buffer.Handle) Error![]const u8 {
@@ -274,8 +277,7 @@ pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: 
     self.vtab.writeShaderData(self.ctx, set_handle, writes) catch |err| return boundary.receive(Error, err);
 }
 
-/// Give a set back to its pool. **Waits for the device to go idle**, like the stalling `destroy*`
-/// calls.
+/// Give a set back to its pool, once no submitted work can still bind it (Destroying resources).
 pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
     self.vtab.freeShaderDataSet(self.ctx, set_handle);
 }

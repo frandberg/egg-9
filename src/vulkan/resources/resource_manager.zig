@@ -20,6 +20,7 @@ const swapchain_file = @import("swapchain.zig");
 const Swapchain = swapchain_file.Swapchain;
 const vma = @import("vma");
 const format = @import("format.zig");
+const destruction_queue = @import("destruction_queue.zig");
 const utils = @import("utils");
 
 const assert = utils.assert;
@@ -35,6 +36,11 @@ pub const AcquireSurfaceImageError = swapchain_file.AcquireError || error{Missin
 pub const CreateBufferError = std.mem.Allocator.Error || vma.Error;
 /// What a frame-scoped write's handle refuses: one never issued, one spent, or one of another kind.
 pub const WriteHandleError = error{ InvalidHandle, StaleHandle, InvalidWriteKind };
+/// The submissions a destroyed resource waits for, and what the queues have reached.
+pub const Retire = destruction_queue.Retire;
+pub const Completed = destruction_queue.Completed;
+/// What a creation that found no room may wait for the destroyed resources holding.
+pub const Holding = enum { texture_elements, sampler_elements, shader_data_sets };
 
 pub fn ResourceManager(comptime frames: u32) type {
     return struct {
@@ -71,6 +77,8 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// Every texture, sampler and sampled offscreen target has an element here — see
         /// `GlobalTables`.
         global_tables: GlobalTables,
+        /// What was destroyed while a submission may still name it, released once none can.
+        retired: destruction_queue.DestructionQueue(Retired) = .{},
 
         pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles, capacity: GlobalTables.Capacity) GlobalTables.InitError!Self {
             return .{
@@ -81,8 +89,12 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
         }
 
+        /// Destroys what is still queued as well: the device is idle by now, so nothing can name it.
         pub fn deinit(self: *Self) void {
             assert(self.active_writes.count() == 0, "Cannot deinit Vulkan resources with active GPU writes", .{});
+
+            for (self.retired.entries.items) |entry| self.destroyRetired(entry.resource);
+            self.retired.deinit(self.allocator);
 
             var offscreen_target_it = self.offscreen_targets.iterator();
             while (offscreen_target_it.next()) |kv| {
@@ -183,8 +195,8 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         /// The bytes a readback buffer holds, valid until the next copy into it.
         ///
-        /// **Waits for device idle**, like the stalling `destroy*` calls and for the same reason: there
-        /// is no per-copy ticket to wait on instead, and a readback is not a per-frame operation.
+        /// **Waits for device idle**: there is no per-copy ticket to wait on instead, and a readback is
+        /// not a per-frame operation.
         /// So a copy recorded in a frame that has been submitted is always visible here; one recorded
         /// in the frame still being recorded is not, and nothing can detect that.
         pub fn readbackBytes(self: *Self, buffer_handle: BufferHandle) (vma.Error || error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotReadable })![]const u8 {
@@ -268,7 +280,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             });
         }
 
-        pub fn destroyBuffer(self: *Self, buffer_handle: BufferHandle) void {
+        pub fn destroyBuffer(self: *Self, buffer_handle: BufferHandle, retire: Retire) void {
             // A caller can break this, so it is a logged refusal rather than an assert — in ReleaseFast
             // an assert is nothing, and destroying here would leave the open write's bytes dangling.
             if (self.hasOpenBufferWrite(buffer_handle)) {
@@ -284,11 +296,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
 
             // Up to `frames` submissions may still read it.
-            self.core_handles.device.deviceWaitIdle() catch |err| {
-                log.err("failed to wait for device idle before destroying buffer: {}", .{err});
-            };
-
-            buffer.destroy(&self.core_handles);
+            self.retired.push(.{ .buffer = buffer }, retire);
         }
 
         /// The buffer backing `buffer_handle` for a given frame. A static buffer has one slot and ignores
@@ -413,6 +421,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
             // Reserve, write, commit: the map slot and the table element are bought first, so nothing
             // after the descriptor write can fail and leave an element written with no owner.
+            try self.reserveRetirement();
             try self.textures.ensureUnusedCapacity(self.allocator, 1);
             texture.table_index = self.global_tables.textures.take(1) catch return error.TextureTableFull;
             self.global_tables.writeTextures(&self.core_handles, texture.table_index, &.{texture.image.view});
@@ -429,7 +438,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             return self.textures.getPtr(texture_handle);
         }
 
-        pub fn destroyTexture(self: *Self, texture_handle: Gpu.Texture.Handle) void {
+        pub fn destroyTexture(self: *Self, texture_handle: Gpu.Texture.Handle, retire: Retire) void {
             if (self.hasOpenTextureWrite(texture_handle)) {
                 log.err("cannot destroy texture {f} while it has an open write; end or cancel the write first", .{texture_handle});
                 return;
@@ -441,17 +450,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
 
             // An in-flight frame may sample it, or a submitted copy still write it (`src/vulkan/CLAUDE.md`).
-            self.core_handles.device.deviceWaitIdle() catch |err| {
-                log.err("failed to wait for device idle before destroying texture: {}", .{err});
-            };
-
-            // After the wait, so no frame can still sample the element when it is handed out again.
-            // The descriptor is left naming the destroyed view: harmless, since the binding is
-            // partially bound and nothing samples an element it was not given.
-            self.global_tables.textures.give(self.allocator, texture.table_index, 1) catch |err| {
-                log.err("texture table element {} not reclaimed: {}", .{ texture.table_index, err });
-            };
-            texture.destroy(&self.core_handles);
+            self.retired.push(.{ .texture = texture }, retire);
         }
 
         pub fn beginTextureWrite(self: *Self, transfer_ctx: *TransferContext, texture_handle: Gpu.Texture.Handle, desc: Gpu.Texture.UploadDesc) (TransferContext.BeginTextureWriteError || error{ TextureNotFound, TextureAlreadyWritten })!Gpu.Texture.WriteDesc {
@@ -512,6 +511,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             var sampler = try Sampler.create(&self.core_handles, desc);
             errdefer sampler.destroy(&self.core_handles);
 
+            try self.reserveRetirement();
             try self.samplers.ensureUnusedCapacity(self.allocator, 1);
             sampler.table_index = self.global_tables.samplers.take(1) catch return error.SamplerTableFull;
             self.global_tables.writeSampler(&self.core_handles, sampler.table_index, sampler.handle);
@@ -528,20 +528,14 @@ pub fn ResourceManager(comptime frames: u32) type {
             return self.samplers.getPtr(sampler_handle);
         }
 
-        pub fn destroySampler(self: *Self, sampler_handle: Gpu.Sampler.Handle) void {
+        pub fn destroySampler(self: *Self, sampler_handle: Gpu.Sampler.Handle, retire: Retire) void {
             const sampler = if (self.samplers.fetchRemove(sampler_handle)) |kv| kv.value else {
                 log.err("Trying to destroy non-existent sampler: {f}", .{sampler_handle});
                 return;
             };
 
             // In-flight frames read the table holding it (`VUID-vkDestroySampler-sampler-01082`).
-            self.core_handles.device.deviceWaitIdle() catch |err| {
-                log.err("failed to wait for device idle before destroying sampler: {}", .{err});
-            };
-            self.global_tables.samplers.give(self.allocator, sampler.table_index, 1) catch |err| {
-                log.err("sampler table element {} not reclaimed: {}", .{ sampler.table_index, err });
-            };
-            sampler.destroy(&self.core_handles);
+            self.retired.push(.{ .sampler = sampler }, retire);
         }
 
         pub fn createShaderDataLayout(self: *Self, layout_handle: Gpu.ShaderData.LayoutHandle, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ EmptyShaderDataVisibility, EmptyShaderDataBinding })!void {
@@ -572,21 +566,19 @@ pub fn ResourceManager(comptime frames: u32) type {
             const pool = try ShaderData.SetPool.create(self.allocator, &self.core_handles, desc.capacity, desc.bindless);
             errdefer pool.destroy(&self.core_handles);
 
+            try self.reserveRetirement();
             try self.shader_data_set_pools.put(self.allocator, pool_handle, pool);
         }
 
-        pub fn destroyShaderDataSetPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle) void {
+        pub fn destroyShaderDataSetPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle, retire: Retire) void {
             const pool = if (self.shader_data_set_pools.fetchRemove(pool_handle)) |kv| kv.value else {
                 log.err("Trying to destroy non-existent shader data set pool: {f}", .{pool_handle});
                 return;
             };
 
             // Its sets may be bound by a submitted frame (`VUID-vkDestroyDescriptorPool-descriptorPool-00303`).
-            self.core_handles.device.deviceWaitIdle() catch |err| {
-                log.err("failed to wait for device idle before destroying shader data set pool: {}", .{err});
-            };
             self.removeShaderDataSetsForPool(pool_handle);
-            pool.destroy(&self.core_handles);
+            self.retired.push(.{ .shader_data_set_pool = pool }, retire);
         }
 
         pub fn allocateShaderDataSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) (std.mem.Allocator.Error || vk.DeviceWrapper.AllocateDescriptorSetsError || error{ ShaderDataSetPoolFull, ShaderDataLayoutNotFound, ShaderDataSetPoolNotFound })!void {
@@ -598,6 +590,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const descriptor_set = try pool.allocate(&self.core_handles, layout, cost);
             errdefer pool.free(&self.core_handles, descriptor_set, cost);
 
+            try self.reserveRetirement();
             try self.shader_data_sets.put(self.allocator, set_handle, .{
                 .handle = descriptor_set,
                 .layout_handle = layout_handle,
@@ -711,7 +704,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
         }
 
-        pub fn freeShaderDataSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle) void {
+        pub fn freeShaderDataSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle, retire: Retire) void {
             const set = self.shader_data_sets.get(set_handle) orelse {
                 log.err("Trying to destroy non-existent shader data set: {f}", .{set_handle});
                 return;
@@ -719,15 +712,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             _ = self.shader_data_sets.swapRemove(set_handle);
 
             // A submitted frame may still bind it (`VUID-vkFreeDescriptorSets-pDescriptorSets-00309`).
-            self.core_handles.device.deviceWaitIdle() catch |err| {
-                log.err("failed to wait for device idle before freeing shader data set: {}", .{err});
-            };
-            const pool = self.shader_data_set_pools.getPtr(set.pool_handle) orelse {
-                log.err("Trying to free shader data set {f} from missing pool: {f}", .{ set_handle, set.pool_handle });
-                return;
-            };
-
-            pool.free(&self.core_handles, set.handle, set.cost);
+            self.retired.push(.{ .shader_data_set = set }, retire);
         }
 
         pub fn createOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) (std.mem.Allocator.Error || @import("offscreen_target.zig").CreateError || error{TextureTableFull})!void {
@@ -740,6 +725,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             // per frame slot, which is what lets `offscreenTextureIndex` add the slot to a base. At
             // creation rather than on first use, so a shader can sample it the first frame and no
             // caller has anything to call.
+            try self.reserveRetirement();
             try self.offscreen_targets.ensureUnusedCapacity(self.allocator, 1);
             if (target.sampled) {
                 const base = self.global_tables.textures.take(frames) catch return error.TextureTableFull;
@@ -751,26 +737,14 @@ pub fn ResourceManager(comptime frames: u32) type {
             self.offscreen_targets.putAssumeCapacity(target_handle, target);
         }
 
-        pub fn destroyOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle) void {
+        pub fn destroyOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, retire: Retire) void {
             const target = if (self.offscreen_targets.fetchRemove(target_handle)) |kv| kv.value else {
                 log.err("Trying to destroy non-existent offscreen target: {f}", .{target_handle});
                 return;
             };
 
             // Its images may still be in flight.
-            self.core_handles.device.deviceWaitIdle() catch |err| {
-                log.err("failed to wait for device idle before destroying offscreen target: {}", .{err});
-            };
-
-            // Handed back after the wait, for the same reason as a texture's element. A resized scene
-            // target recreates its images, so without this every resize would walk the run further
-            // up the table until it filled.
-            if (target.table_base) |base| {
-                self.global_tables.textures.give(self.allocator, base, frames) catch |err| {
-                    log.err("offscreen table run at {} not reclaimed: {}", .{ base, err });
-                };
-            }
-            target.destroy(&self.core_handles);
+            self.retired.push(.{ .offscreen_target = target }, retire);
         }
 
         pub fn getOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle) ?*Target.OffscreenTarget(frames) {
@@ -853,6 +827,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const slots = try Buffer.Slots(frames).create(&self.core_handles, create_info, kind);
             errdefer slots.destroy(&self.core_handles);
 
+            try self.reserveRetirement();
             try self.buffers.put(self.allocator, buffer_handle, slots);
         }
 
@@ -965,6 +940,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const pipeline = try Pipeline.createGraphics(self.allocator, self.core_handles.device, desc, layout.handle, self.core_handles.vk_allocator);
             errdefer pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator);
 
+            try self.reserveRetirement();
             try self.pipelines.put(self.allocator, pipeline_handle, pipeline);
         }
 
@@ -972,7 +948,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             return self.pipelines.getPtr(pipeline_handle);
         }
 
-        pub fn destroyPipeline(self: *Self, pipeline_handle: Gpu.Pipeline.Handle) void {
+        pub fn destroyPipeline(self: *Self, pipeline_handle: Gpu.Pipeline.Handle, retire: Retire) void {
             const pipeline = if (self.pipelines.fetchRemove(pipeline_handle)) |kv| kv.value else {
                 log.err("Trying to destroy non-existent pipeline", .{});
                 return;
@@ -980,10 +956,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
             // A submitted frame may still name it (`VUID-vkDestroyPipeline-pipeline-00765`); on MoltenVK
             // destroying one under a pending frame loses the device.
-            self.core_handles.device.deviceWaitIdle() catch |err| {
-                log.err("failed to wait for device idle before destroying pipeline: {}", .{err});
-            };
-            pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator);
+            self.retired.push(.{ .pipeline = pipeline }, retire);
         }
 
         fn isPipelineLayoutInUse(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle) bool {
@@ -992,6 +965,105 @@ pub fn ResourceManager(comptime frames: u32) type {
                 if (kv.value_ptr.layout.eql(layout_handle)) return true;
             }
             return false;
+        }
+
+        /// A destroyed resource, waiting in `retired` for the submissions that may name it.
+        const Retired = union(enum) {
+            buffer: Buffer.Slots(frames),
+            texture: Texture,
+            sampler: Sampler,
+            shader_data_set_pool: ShaderData.SetPool,
+            shader_data_set: ShaderData.Set,
+            offscreen_target: Target.OffscreenTarget(frames),
+            pipeline: Pipeline,
+
+            fn holdsTextureElements(self: *const Retired) bool {
+                return switch (self.*) {
+                    .texture => true,
+                    .offscreen_target => |target| target.table_base != null,
+                    else => false,
+                };
+            }
+
+            fn holdsSamplerElement(self: *const Retired) bool {
+                return self.* == .sampler;
+            }
+
+            fn isShaderDataSet(self: *const Retired) bool {
+                return self.* == .shader_data_set;
+            }
+        };
+
+        /// Room in `retired` for every resource alive and the one being made, so that no destroy
+        /// allocates (`DestructionQueue.reserve`).
+        fn reserveRetirement(self: *Self) std.mem.Allocator.Error!void {
+            const live = self.buffers.count() + self.textures.count() + self.samplers.count() +
+                self.shader_data_set_pools.count() + self.shader_data_sets.count() +
+                self.offscreen_targets.count() + self.pipelines.count();
+            try self.retired.reserve(self.allocator, live + 1);
+        }
+
+        /// Destroy what no submission can name any longer: everything `completed` has passed.
+        pub fn releaseRetired(self: *Self, completed: Completed) void {
+            const count = self.retired.countPassed(completed);
+            for (self.retired.entries.items[0..count]) |entry| self.destroyRetired(entry.resource);
+            self.retired.dropOldest(count);
+        }
+
+        /// The frame being recorded was submitted as `graphics`, or cancelled with `graphics` the
+        /// last value submitted: what was destroyed while it recorded waits for that.
+        pub fn resolveRetiredFrame(self: *Self, graphics: u64) void {
+            self.retired.resolveFrame(graphics);
+        }
+
+        /// What to wait for to release every destroyed resource `holding` what a creation found no
+        /// room for, among those whose frames were submitted; `null` when none is.
+        pub fn findRetiredHolding(self: *const Self, holding: Holding) ?Retire {
+            return self.retired.findNewestSubmitted(switch (holding) {
+                .texture_elements => &Retired.holdsTextureElements,
+                .sampler_elements => &Retired.holdsSamplerElement,
+                .shader_data_sets => &Retired.isShaderDataSet,
+            });
+        }
+
+        fn destroyRetired(self: *Self, retired: Retired) void {
+            switch (retired) {
+                .buffer => |buffer| buffer.destroy(&self.core_handles),
+                .texture => |texture| {
+                    // Handed back only now, so no frame can still sample the element when it is
+                    // handed out again. The descriptor is left naming the destroyed view: harmless,
+                    // since the binding is partially bound and nothing samples an element it was not
+                    // given.
+                    self.global_tables.textures.give(self.allocator, texture.table_index, 1) catch |err| {
+                        log.err("texture table element {} not reclaimed: {}", .{ texture.table_index, err });
+                    };
+                    texture.destroy(&self.core_handles);
+                },
+                .sampler => |sampler| {
+                    self.global_tables.samplers.give(self.allocator, sampler.table_index, 1) catch |err| {
+                        log.err("sampler table element {} not reclaimed: {}", .{ sampler.table_index, err });
+                    };
+                    sampler.destroy(&self.core_handles);
+                },
+                .shader_data_set_pool => |pool| pool.destroy(&self.core_handles),
+                .shader_data_set => |set| {
+                    // A pool destroyed since freed the set with itself.
+                    const pool = self.shader_data_set_pools.getPtr(set.pool_handle) orelse return;
+                    pool.free(&self.core_handles, set.handle, set.cost);
+                },
+                .offscreen_target => |target| {
+                    // Handed back as a texture's element is. A resized scene target recreates its
+                    // images, so without this every resize would walk the run further up the table
+                    // until it filled.
+                    if (target.table_base) |base| {
+                        self.global_tables.textures.give(self.allocator, base, frames) catch |err| {
+                            log.err("offscreen table run at {} not reclaimed: {}", .{ base, err });
+                        };
+                    }
+                    target.destroy(&self.core_handles);
+                },
+                .pipeline => |pipeline| pipeline.destroy(self.core_handles.device, self.core_handles.vk_allocator),
+            }
         }
 
         const ActiveWrite = union(enum) {

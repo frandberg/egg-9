@@ -69,9 +69,8 @@ pub fn renderTarget(self: *const Viewport) ?engine.rendering.RenderTarget {
 
 /// Make the target the size the window asked for, once it has held that size long enough (`Resize`).
 ///
-/// **Between frames only — `onUpdate`.** Destroying a target waits for the device, but only for work
-/// already submitted; recreating it while a frame records into the old one would leave that frame
-/// naming a destroyed image.
+/// **Between frames only — `onUpdate`.** A frame takes the target once (`renderTarget`) and draws into
+/// it; replaced in its middle, the frame's later draws would name a handle that no longer exists.
 pub fn applyResize(self: *Viewport) Gpu.Context.Error!void {
     // The first size is taken at once; there is nothing to show until it is.
     const wanted = if (self.target == null) self.resize.wanted else self.resize.settled() orelse return;
@@ -219,10 +218,10 @@ pub fn toScreen(rect: Rect, target: math.Size2Du, pixel: math.Vec2f) math.Vec2f 
 
 /// Waits for the window's size to settle before the target follows it.
 ///
-/// **Every recreate stalls the device** — destroying the old target waits for it, and so does each
-/// scene image a renderer sizes from the target — so following a splitter drag frame by frame would
-/// hitch the whole UI. The image stretches meanwhile; `frames_to_settle` frames of one size is "done
-/// dragging".
+/// **Every recreate allocates a full set of images** — the target, and each scene image a renderer
+/// sizes from it — while the old ones stay alive until the frames using them finish, so following a
+/// splitter drag frame by frame would allocate and free them all every frame. The image stretches
+/// meanwhile; `frames_to_settle` frames of one size is "done dragging".
 pub const Resize = struct {
     wanted: math.Size2Du = .{ .width = 0, .height = 0 },
     /// Frames `wanted` has been asked for running, after the first.

@@ -345,9 +345,9 @@ fn clipRect(rect: ig.Vec4, display_pos: ig.Vec2, framebuffer_scale: ig.Vec2, out
     };
 }
 
-/// Grow the per-frame buffer to hold at least `needed` bytes, doubling. Destroying the old buffer
-/// waits for the device, which is what makes replacing it safe while frames may still read it —
-/// and growth is rare, since a UI's geometry plateaus within a few frames.
+/// Grow the per-frame buffer to hold at least `needed` bytes, doubling. The old buffer is freed once
+/// the frames reading it finish, which is what makes replacing it safe — and growth is rare, since a
+/// UI's geometry plateaus within a few frames.
 fn ensureCapacity(self: *Renderer, needed: usize) !void {
     if (self.buffer != null and self.buffer_capacity >= needed) return;
     var capacity = @max(self.buffer_capacity, 64 * 1024);
@@ -433,7 +433,7 @@ fn createTexture(self: *Renderer, tex: *ig.TextureData) !ig.TextureID {
 }
 
 /// Destroy a texture this renderer created for ImGui. Its global index goes back to the device's
-/// table after `destroyTexture`'s device-idle wait, so no in-flight frame can still be sampling it.
+/// table only once no frame in flight can still be sampling it (`Gpu.Context`, Destroying resources).
 fn destroyOwned(self: *Renderer, id: ig.TextureID) void {
     const texture = self.owned.fetchRemove(id) orelse return;
     self.gpu.destroyTexture(texture.value);

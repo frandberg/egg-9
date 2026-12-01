@@ -677,7 +677,7 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     try self.watchRegistry();
     self.watchAssets();
     self.watchGame();
-    // Here, between frames, because recreating the target waits for the device: see `applyResize`.
+    // Here, between frames, because a frame draws into the target it took: see `applyResize`.
     self.view.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     self.play.applyResizes();
     if (self.play.pending) |transition| {

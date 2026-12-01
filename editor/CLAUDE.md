@@ -304,8 +304,8 @@ stopped: what that means is the host's to decide.
   any other asset edit
   reaches play after a build, since the game loads built artifacts. Two `Renderer2D`s are live while
   playing, each with full-size scene images per frame in flight (roughly 150 MB extra at 2560×1600 and
-  three frames). Stop stalls once, destroying the game's renderer and background textures, which is
-  affordable for a button press. Detaching the view to the editor's camera during play is not built. A
+  three frames), held until the frames using them finish once Stop destroys the game's renderer.
+  Detaching the view to the editor's camera during play is not built. A
   cursor the game captures is hidden over its viewport, not locked.
 
 ## The document (`document/`)
@@ -625,11 +625,11 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     `toScreen`), never the framebuffer scale alone: while a resize settles, the image is the old target
     stretched, and only rectangle-and-size keeps a click on what it hits.
   - **The target follows the window once its size has held for six frames** (`Viewport.Resize`). Each
-    recreate stalls the device for every image remade — the target, and the renderer's scene images
-    (colour, depth, the unlit mask), its light image and its bloom chain — so following a splitter
-    drag frame by frame would hitch the whole editor; the old image stretches meanwhile. The recreate
-    happens in `onUpdate`, between frames, because destroying the old target waits only for submitted
-    work.
+    recreate allocates every image remade — the target, and the renderer's scene images (colour,
+    depth, the unlit mask), its light image and its bloom chain — the old ones held until the frames
+    using them finish, so following a splitter drag frame by frame would allocate and free them all
+    every frame; the old image stretches meanwhile. The recreate happens in `onUpdate`, between
+    frames, because a frame takes the target once and draws into it all the way through.
   - **Overlays draw on the viewport window's draw list**, while the window is current, so they are
     clipped to it; the scene's quads are submitted there too.
 - **The scene is drawn, outlined and picked through `scene_view/SceneDrawing.zig`** — the editor's, not

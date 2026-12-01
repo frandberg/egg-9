@@ -376,10 +376,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `draw` grows its own columns, so the only fixed size was ever the GPU buffer's. 100k quads render
   from the 1024 default by growth, with no validation complaints. Budget it — a quad is 80 B and the
   buffer is *dynamic*, so 100k quads is 24 MB at a frame depth of 3. It never shrinks: a scene that
-  peaked once will peak again, and shrinking means another device stall.
-  - **Growing destroys the old buffer, which waits for the device** — affordable because a scene
-    grows its peak once. Which destroys wait and why is `src/core/CLAUDE.md`'s (destroying resources)
-    and `src/vulkan/CLAUDE.md`'s.
+  peaked once will peak again, and shrinking means another buffer made and the old one held until
+  its frames finish.
+  - **Growing destroys the old buffer** mid-frame, which is safe because a destroy frees only once no
+    frame can read it, the one recording included (`src/core/CLAUDE.md`, destroying resources).
 - **View culling lives in `render`, is unconditional, and is narrow-phase, in clip space**
   (`culling.zig`, shared with the light pass): a quad is dropped only when it is wholly outside one
   side of the clip volume — left, right, top, bottom, near or far — through the view-projection
@@ -456,8 +456,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **The mask and the normal buffer are made with the colour whether or not a frame is lit**, so
     lighting can come and go without remaking the scene.
   - **Resizing builds the new images before destroying the old**, so a failure leaves the renderer
-    drawing at the old size; destroying waits for the device, affordable because sizes change on a
-    resize, not per frame.
+    drawing at the old size; the old ones are freed once the frames drawing into them finish.
 
 ## renderer2d/PostPass.zig
 

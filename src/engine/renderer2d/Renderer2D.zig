@@ -477,7 +477,7 @@ fn fitLightImage(self: *Renderer2D, size: math.Size2Du) !Gpu.OffscreenTarget.Han
 
 /// The scene images at `size`, recreating them if the output has changed size.
 // The replacements are built before the old ones are destroyed, so a failure leaves the renderer
-// drawing at the old size. Destroying waits for the device: affordable on a resize, never per frame.
+// drawing at the old size. The old ones are freed once the frames drawing into them finish.
 fn fitScene(self: *Renderer2D, size: math.Size2Du) !SceneImages {
     if (self.scene) |scene| {
         if (scene.size.eql(size)) return scene;
