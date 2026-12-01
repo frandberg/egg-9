@@ -9,7 +9,7 @@
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`, `boundary`;
 //! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `renderer3d`, `animation`,
-//!   `scene` and `scene2d`, `World2D`, `physics2d`.
+//!   `scene`, `scene2d` and `scene3d`, `World2D`, `physics2d`.
 //!
 //! A colour is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
 
@@ -133,6 +133,9 @@ pub const scene = @import("scene/scenes.zig");
 /// components and nothing else, each entity found by its tag, and its settings — prefab instances
 /// resolved, and `scene2d.load`.
 pub const scene2d = @import("scene2d/scene2d.zig");
+/// 3D scenes, the authored side: `scene3d.Scene3D`, a 3D scene asset deserialized — the engine's 3D
+/// components and nothing else, each entity found by its tag, and its settings — and `scene3d.load`.
+pub const scene3d = @import("scene3d/scene3d.zig");
 /// The engine's live 2D world, opt-in: a scene's entities, the systems they move in, and their drawables
 /// in a renderer it borrows — updated and rendered as one. See `world2d/World2D.zig`.
 pub const World2D = @import("world2d/World2D.zig");
@@ -189,4 +192,5 @@ test {
     _ = @import("physics2d/physics2d.zig");
     _ = @import("scene/scenes.zig");
     _ = @import("scene2d/scene2d.zig");
+    _ = @import("scene3d/scene3d.zig");
 }

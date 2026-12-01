@@ -87,6 +87,9 @@ At the root:
     animation to the last bit, an animator's transitions — first match, from any state, after a finish —
     a trigger spent once, a parameter of the wrong kind or another animator refused, a first state the atlas lacks refused by name, a frame reported
     only when it changes, the animator file round-tripped with its parameters read by the build;
+    a 3D scene's rules — an entity untagged or placed nowhere, a parent naming nothing or a cycle, a
+    starting camera that is none, two suns, a rotation not unit length — each refused by name, every 3D
+    component written and read back to the byte, a 2D file refused, and its assets its meshes;
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
     for a new frame or place, a texture sprite the whole texture at its own size and filter, with no
     frames to show, a sprite of either source saved and one with the old reference refused, one hidden or another group's not handed over, a text laid out again for
@@ -469,7 +472,8 @@ piece of work is done and where new work goes. Every rule below protects that.
   authored entities are stored and saved, the tag and its rules, and the hierarchy parents make,
   generic over a kind's components), `scene2d/` (the 2D authored side: what a 2D scene holds — the
   engine's 2D components, named together above the systems that own them — its prefabs, and a scene
-  asset loaded and checked), `world2d/` (the engine's live 2D world, opt-in, above the scene and the
+  asset loaded and checked), `scene3d/` (the 3D authored side: what a 3D scene holds — the engine's 3D
+  components — its rules, and a 3D scene asset loaded and checked), `world2d/` (the engine's live 2D world, opt-in, above the scene and the
   systems: a scene's entities, the systems they move in — it owns physics and the animators — and
   their drawables in a renderer it borrows, updated and rendered as one). A system for one kind of
   world says so in its name — `renderer2d`, `physics2d`, `scene2d`, `world2d` — so its kind's

@@ -1586,6 +1586,18 @@ file.
   naming the 2D systems would put them under a 3D scene; nor each kind's own copy of the hierarchy and
   the tag rules, which would drift.
 
+**`scene3d/` is a 3D scene**: its set (`Components3D` — `tag`, `parent`, `transform` a
+`math.Transform3D`, `mesh`, `light`, `camera`), its settings (`Settings3D` — the environment, the clear
+colour, the starting camera), `Scene3D = Store(Components3D, Settings3D, .scene3d)`, and its load with
+the rules a 3D scene keeps (`check`): every entity tagged and placed, parents naming entities with no
+cycle, a starting camera that is one, one directional light at most — the renderer shades by one sun —
+and every rotation unit length, since a quaternion that is not stretches what it turns. A tag two
+entities share is the build's to refuse, as for a 2D scene. **No prefabs yet**: 2D's are a resolution
+over 2D's components, and a 3D one waits for a scene to need it.
+- **What a scene needs loaded is listed once for every kind** (`scene/dependencies.zig`): each kind
+  names the components that load nothing, a compile-time check holds every other to its `listAssets`,
+  and one walk finds them — `scene2d.findAssets`, `scene3d.findAssets`.
+
 **A scene holds the engine's components and nothing else** (`scene2d/Components.zig`: `tag`, `parent`,
 `prefab`, `override_entry`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`,
 `text`, `shape`, `light`, `camera`, `screen_anchor`), **and its settings** (`scene2d/Settings.zig`), and

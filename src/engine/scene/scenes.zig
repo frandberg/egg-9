@@ -26,4 +26,5 @@ test {
     _ = @import("tag.zig");
     _ = @import("tags.zig");
     _ = @import("hierarchy.zig");
+    _ = @import("dependencies.zig");
 }
