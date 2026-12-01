@@ -24,6 +24,8 @@ pub const Handles = struct {
     /// concurrent sharing.
     transfer_queue: Queue.Ref,
     transfer_is_dedicated: bool,
+    /// The most anisotropy a sampler may ask for: 1 where the feature is off (`Features`).
+    max_sampler_anisotropy: f32,
     /// Sub-allocates all device memory. Buffers and images are created through it rather than with
     /// one `vkAllocateMemory` each, which is what `maxMemoryAllocationCount` would otherwise cap.
     memory_allocator: vma.Allocator,
@@ -209,7 +211,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
                 .debug_messenger = debug_messenger,
                 .physical_device = physical_device,
                 .device = device,
-                .device_limits = queryLimits(instance, physical_device),
+                .device_limits = queryLimits(instance, physical_device, device_info.features),
                 .queues = queues,
                 .memory_allocator = memory_allocator,
             };
@@ -247,6 +249,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
                 .graphics_queue = self.queues.graphicsRef(),
                 .transfer_queue = self.queues.transferRef(),
                 .transfer_is_dedicated = self.queues.isTransferDedicated(),
+                .max_sampler_anisotropy = self.device_limits.max_sampler_anisotropy,
                 .present_queue = if (gpu_config.presentation) self.queues.presentRef() else null,
             };
         }
@@ -271,7 +274,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
 /// rather than from `VkPhysicalDeviceLimits`, which is the whole point of reporting it: the ordinary
 /// `maxPerStageDescriptorSampledImages` is 256 on an M4 Pro where the update-after-bind one is
 /// 1,000,000, and a bindless table is bounded by the latter.
-fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice) Limits {
+fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice, enabled: Features) Limits {
     var indexing: vk.PhysicalDeviceDescriptorIndexingProperties = undefined;
     indexing.s_type = .physical_device_descriptor_indexing_properties;
     indexing.p_next = null;
@@ -285,7 +288,8 @@ fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice) Limits {
     return .{
         .max_texture_2d_size = l.max_image_dimension_2d,
         .max_texture_array_layers = l.max_image_array_layers,
-        .max_sampler_anisotropy = l.max_sampler_anisotropy,
+        // 1 where the feature is off: what a sampler may ask for, not what the hardware reports.
+        .max_sampler_anisotropy = if (enabled.sampler_anisotropy) l.max_sampler_anisotropy else 1,
         .max_shader_constants_size = l.max_push_constants_size,
         // A binding has to satisfy the per-stage *and* the per-set bound, so the usable count is the
         // smaller of the two.
@@ -587,7 +591,10 @@ fn createLogicalDevice(
     const supported_extensions = try instance.enumerateDeviceExtensionPropertiesAlloc(physical_device, null, allocator);
     defer allocator.free(supported_extensions);
 
-    const features = try requirements.features.makeFeatures2(allocator);
+    // What is required, and what is enabled wherever the device has it.
+    var enabled = requirements.features;
+    enabled.sampler_anisotropy = info.features.sampler_anisotropy;
+    const features = try enabled.makeFeatures2(allocator);
 
     for (supported_extensions) |extension| {
         const extension_name = std.mem.span(@as([*:0]const u8, @ptrCast(&extension.extension_name)));
@@ -659,6 +666,10 @@ pub const Features = struct {
     /// Required always, headless included: a device without it is not selected
     /// (`src/vulkan/CLAUDE.md`).
     buffer_device_address: bool = true,
+    /// Anisotropic filtering: a texture sampled at a steep angle stays sharp along it. Never required;
+    /// enabled wherever the device has it, and where it does not, `Limits.max_sampler_anisotropy` is 1
+    /// so no sampler asks for it (`Sampler.create`).
+    sampler_anisotropy: bool = false,
 
     fn getSupported(instance: Instance, physical_device: vk.PhysicalDevice) !Features {
         var features_12: vk.PhysicalDeviceVulkan12Features = .{};
@@ -697,6 +708,7 @@ pub const Features = struct {
             features_12.descriptor_binding_sampled_image_update_after_bind == .true and
             features_12.descriptor_binding_update_unused_while_pending == .true;
         supported_features.buffer_device_address = features_12.buffer_device_address == .true;
+        supported_features.sampler_anisotropy = features_2.features.sampler_anisotropy == .true;
         return supported_features;
     }
 
@@ -714,6 +726,9 @@ pub const Features = struct {
             return false;
         }
         if (required.buffer_device_address and !self.buffer_device_address) {
+            return false;
+        }
+        if (required.sampler_anisotropy and !self.sampler_anisotropy) {
             return false;
         }
         return true;
@@ -756,7 +771,7 @@ pub const Features = struct {
         const features_2 = vk.PhysicalDeviceFeatures2{
             .s_type = .physical_device_features_2,
             .p_next = features12,
-            .features = .{},
+            .features = .{ .sampler_anisotropy = if (self.sampler_anisotropy) .true else .false },
         };
         return features_2;
     }

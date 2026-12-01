@@ -23,8 +23,10 @@ pub fn create(core_handles: *const device.Handles, desc: Gpu.Sampler.Desc) vk.De
         .address_mode_v = addressModeToVk(desc.address_v),
         .address_mode_w = addressModeToVk(desc.address_w),
         .mip_lod_bias = 0,
-        .anisotropy_enable = .false,
-        .max_anisotropy = 1,
+        // Held to what the device allows, and off where it allows none: asking past the limit, or
+        // with the feature off, is a validation error.
+        .anisotropy_enable = if (@min(desc.max_anisotropy, core_handles.max_sampler_anisotropy) > 1) .true else .false,
+        .max_anisotropy = @max(1, @min(desc.max_anisotropy, core_handles.max_sampler_anisotropy)),
         .compare_enable = .false,
         .compare_op = .always,
         .min_lod = 0,

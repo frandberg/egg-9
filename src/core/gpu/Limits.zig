@@ -5,7 +5,8 @@
 max_texture_2d_size: u32,
 /// Layers in an array texture.
 max_texture_array_layers: u32,
-/// The device's ceiling on sampler anisotropy. `Sampler.Desc` has no anisotropy setting yet.
+/// The most anisotropy a sampler may ask for (`Sampler.Desc.max_anisotropy`): 1 on a device without
+/// anisotropic filtering.
 max_sampler_anisotropy: f32,
 /// Bytes of shader constants one pipeline layout may declare across all stages.
 max_shader_constants_size: u32,

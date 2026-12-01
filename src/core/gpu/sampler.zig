@@ -12,6 +12,10 @@ pub const Desc = struct {
     address_u: AddressMode = .repeat,
     address_v: AddressMode = .repeat,
     address_w: AddressMode = .repeat,
+    /// How many samples along a steep footprint a sample may take, so a texture seen at a grazing
+    /// angle — a floor into the distance — stays sharp along it. 1 is none; more is held to
+    /// `Limits.max_sampler_anisotropy`, which is 1 on a device without it.
+    max_anisotropy: f32 = 1,
 };
 
 pub const Filter = enum {
