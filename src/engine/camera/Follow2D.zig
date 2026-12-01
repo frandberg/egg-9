@@ -11,7 +11,7 @@ const math = @import("math");
 
 const Camera = @import("Camera.zig").Camera;
 
-const Follow = @This();
+const Follow2D = @This();
 
 /// Half the size of the box around the camera's centre the target may move in without the camera
 /// moving, in world units. Zero follows exactly.
@@ -28,7 +28,7 @@ bounds: ?math.AABB2f = null,
 ///
 /// The bounds clamp reads the camera's projection only, not its transform's scale or rotation, so it
 /// is exact for an unrotated, unscaled camera.
-pub fn update(self: Follow, camera: *Camera, target: math.Vec2f, target_size: math.Size2Du, dt: f32) void {
+pub fn update(self: Follow2D, camera: *Camera, target: math.Vec2f, target_size: math.Size2Du, dt: f32) void {
     var transform = camera.transform();
     const centre = math.Vec2f{ .x = transform.position.x, .y = transform.position.y };
 
@@ -83,14 +83,14 @@ fn position(camera: Camera) math.Vec2f {
 
 test "a target inside the dead zone does not move the camera" {
     var camera = testCamera();
-    const follow = Follow{ .dead_zone = .{ .x = 2, .y = 1 } };
+    const follow = Follow2D{ .dead_zone = .{ .x = 2, .y = 1 } };
     follow.update(&camera, .{ .x = 1.9, .y = -0.9 }, test_size, 1.0 / 60.0);
     try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, position(camera));
 }
 
 test "with no smoothing, the camera puts the target on the dead zone's edge" {
     var camera = testCamera();
-    const follow = Follow{ .dead_zone = .{ .x = 2, .y = 1 }, .rate = null };
+    const follow = Follow2D{ .dead_zone = .{ .x = 2, .y = 1 }, .rate = null };
     follow.update(&camera, .{ .x = 5, .y = -4 }, test_size, 1.0 / 60.0);
     // 5 is 3 past the right edge at 2; -4 is 3 past the bottom edge at -1.
     try std.testing.expectEqual(math.Vec2f{ .x = 3, .y = -3 }, position(camera));
@@ -99,7 +99,7 @@ test "with no smoothing, the camera puts the target on the dead zone's edge" {
 test "smoothing is the same at 60 and 120 Hz" {
     var slow = testCamera();
     var fast = testCamera();
-    const follow = Follow{ .dead_zone = .{ .x = 0, .y = 0 }, .rate = 4 };
+    const follow = Follow2D{ .dead_zone = .{ .x = 0, .y = 0 }, .rate = 4 };
     const target = math.Vec2f{ .x = 10, .y = 0 };
     for (0..30) |_| follow.update(&slow, target, test_size, 1.0 / 60.0);
     for (0..60) |_| follow.update(&fast, target, test_size, 1.0 / 120.0);
@@ -112,7 +112,7 @@ test "bounds keep the view inside the level, and centre a view wider than it" {
     var camera = testCamera();
     // The view is 20 x 10. The level is 30 wide (room to move 5 either way) and 6 tall (smaller than
     // the view, so the camera centres on it vertically).
-    const follow = Follow{ .dead_zone = .{ .x = 0, .y = 0 }, .rate = null, .bounds = .{
+    const follow = Follow2D{ .dead_zone = .{ .x = 0, .y = 0 }, .rate = null, .bounds = .{
         .min = .{ .x = -15, .y = 0 },
         .max = .{ .x = 15, .y = 6 },
     } };

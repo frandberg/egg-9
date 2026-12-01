@@ -16,7 +16,7 @@ pub const NdcToWorld = @import("NdcToWorld.zig");
 pub const SceneCamera = @import("SceneCamera.zig");
 /// A pan-and-zoom controller for a `Camera`: held keys pan, the scroll wheel zooms, a drag
 /// carries the world with the cursor.
-pub const PanZoom = @import("PanZoom.zig");
+pub const PanZoom2D = @import("PanZoom2D.zig");
 /// A follow controller for a `Camera`: a dead zone, frame-rate-independent smoothing and level
 /// bounds — a side-on game's camera.
-pub const Follow = @import("Follow.zig");
+pub const Follow2D = @import("Follow2D.zig");

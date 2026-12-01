@@ -11,7 +11,7 @@ const core = @import("core");
 const Camera = @import("Camera.zig").Camera;
 const Key = core.Input.Key;
 
-const PanZoom = @This();
+const PanZoom2D = @This();
 
 left: Key = .a,
 right: Key = .d,
@@ -48,7 +48,7 @@ pub const Pivot = struct {
 };
 
 /// Read this frame's input and move `camera` accordingly.
-pub fn update(self: PanZoom, camera: *Camera, input: core.Input, dt: f32) void {
+pub fn update(self: PanZoom2D, camera: *Camera, input: core.Input, dt: f32) void {
     var intent: Intent = .{ .scroll = input.scrollDelta().y };
     if (input.isKeyDown(self.left)) intent.pan.x -= 1;
     if (input.isKeyDown(self.right)) intent.pan.x += 1;
@@ -61,7 +61,7 @@ pub fn update(self: PanZoom, camera: *Camera, input: core.Input, dt: f32) void {
 /// pivot's world point under its pixel at the zoom that resulted.
 ///
 /// Amends the camera's own transform, so whatever else moved the camera this frame is kept.
-pub fn apply(self: PanZoom, camera: *Camera, intent: Intent, dt: f32) void {
+pub fn apply(self: PanZoom2D, camera: *Camera, intent: Intent, dt: f32) void {
     if (intent.pan.x != 0 or intent.pan.y != 0) {
         var panned = camera.transform();
         panned.position.x += intent.pan.x * self.pan_speed * dt;
@@ -104,7 +104,7 @@ const std = @import("std");
 
 test "panning moves the camera by speed times time, in the pressed direction" {
     var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
-    const controller: PanZoom = .{ .pan_speed = 4 };
+    const controller: PanZoom2D = .{ .pan_speed = 4 };
     controller.apply(&camera, .{ .pan = .{ .x = 1, .y = -1 } }, 0.5);
     try std.testing.expectApproxEqAbs(@as(f32, 2), camera.transform().position.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, -2), camera.transform().position.y, 1e-6);
@@ -115,7 +115,7 @@ test "panning amends the camera's transform rather than replacing it" {
         .projection = .{ .fixed_scale = 100 },
         .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 }, .rotation = 0.5, .scale = .{ .x = 2, .y = 2 } },
     }) };
-    const controller: PanZoom = .{ .pan_speed = 1 };
+    const controller: PanZoom2D = .{ .pan_speed = 1 };
     controller.apply(&camera, .{ .pan = .{ .x = 1, .y = 0 } }, 1);
     try std.testing.expectApproxEqAbs(@as(f32, 4), camera.transform().position.x, 1e-6);
     try std.testing.expectEqual(@as(f32, 0.5), camera.transform().rotation);
@@ -124,7 +124,7 @@ test "panning amends the camera's transform rather than replacing it" {
 
 test "scrolling up zooms in and the range holds it" {
     var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
-    const controller: PanZoom = .{ .zoom_speed = 0.5, .zoom_range = .{ 50, 120 } };
+    const controller: PanZoom2D = .{ .zoom_speed = 0.5, .zoom_range = .{ 50, 120 } };
 
     controller.apply(&camera, .{ .scroll = 1 }, 0);
     // 100 * 1.5 = 150, held at the top of the range.
@@ -139,7 +139,7 @@ test "a burst of scroll never drives the zoom to zero or below" {
     // Eight notches out in one frame, with no range to catch it. The linear factor 1 - 8 * 0.25
     // would be -1; the power is 1.25^-8.
     var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
-    (PanZoom{}).apply(&camera, .{ .scroll = -8 }, 0);
+    (PanZoom2D{}).apply(&camera, .{ .scroll = -8 }, 0);
     try std.testing.expect(camera.zoomScalar() > 0);
     try std.testing.expectApproxEqAbs(100 * std.math.pow(f32, 1.25, -8), camera.zoomScalar(), 1e-3);
 }
@@ -147,11 +147,11 @@ test "a burst of scroll never drives the zoom to zero or below" {
 test "zooming about a pivot keeps the world point under it in place" {
     var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
     const size = math.Size2Du{ .width = 800, .height = 600 };
-    const pivot = PanZoom.Pivot{ .pixel = .{ .x = 700, .y = 100 }, .target_size = size };
+    const pivot = PanZoom2D.Pivot{ .pixel = .{ .x = 700, .y = 100 }, .target_size = size };
     const before = camera.pixelToWorld(pivot.pixel, size);
 
     // Held at the range's top, so the correction has to follow the clamped zoom, not the asked-for one.
-    (PanZoom{ .zoom_range = .{ 50, 140 } }).apply(&camera, .{ .scroll = 3, .pivot = pivot }, 0);
+    (PanZoom2D{ .zoom_range = .{ 50, 140 } }).apply(&camera, .{ .scroll = 3, .pivot = pivot }, 0);
     try std.testing.expectEqual(@as(f32, 140), camera.zoomScalar());
     const after = camera.pixelToWorld(pivot.pixel, size);
     try std.testing.expectApproxEqAbs(before.x, after.x, 1e-4);
@@ -164,7 +164,7 @@ test "dragging carries the world point under the cursor along with it" {
     const from = math.Vec2f{ .x = 100, .y = 400 };
     const to = math.Vec2f{ .x = 350, .y = 120 };
     const grabbed = camera.pixelToWorld(from, size);
-    PanZoom.drag(&camera, from, to, size);
+    PanZoom2D.drag(&camera, from, to, size);
     const under = camera.pixelToWorld(to, size);
     try std.testing.expectApproxEqAbs(grabbed.x, under.x, 1e-4);
     try std.testing.expectApproxEqAbs(grabbed.y, under.y, 1e-4);
@@ -173,7 +173,7 @@ test "dragging carries the world point under the cursor along with it" {
 test "no intent leaves the camera untouched" {
     var camera: Camera = .{ .orthographic = .init(.{ .projection = .{ .fit_height = 2 } }) };
     const before = camera.transform();
-    (PanZoom{}).apply(&camera, .{}, 1);
+    (PanZoom2D{}).apply(&camera, .{}, 1);
     try std.testing.expectEqual(before, camera.transform());
     try std.testing.expectEqual(@as(f32, 2), camera.zoomScalar());
 }

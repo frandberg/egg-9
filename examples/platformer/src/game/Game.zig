@@ -90,10 +90,10 @@ renderer: engine.renderer2d.Renderer2D,
 /// The scene, live: its entities, the systems they move in, and its drawables in `renderer`.
 world: World2D,
 /// The scroll wheel zooms; the camera otherwise follows the player.
-zoom: engine.camera.PanZoom,
+zoom: engine.camera.PanZoom2D,
 /// Moves the camera when the player leaves a box around its centre, and keeps the view inside the
 /// level's bounds.
-follow: engine.camera.Follow,
+follow: engine.camera.Follow2D,
 player: ?Player,
 /// Sends the player back to the start on touch.
 hazard: ?World2D.Id,

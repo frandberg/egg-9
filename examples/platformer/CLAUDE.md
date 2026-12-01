@@ -237,9 +237,9 @@ page, so the whole level is one bound texture and one draw.
   22 points to the em — so it keeps to the corner whatever the camera does and however the window or
   the editor's viewport is sized, at the same size on a dense display. The game sets its string
   (`renderer.setString`) at load and on each coin.
-- **The camera follows the player** — the game's, through the engine's `camera.Follow` on
+- **The camera follows the player** — the game's, through the engine's `camera.Follow2D` on
   `&world.camera` — bounded by the level's extent (`world.bounds`) plus open sky above;
-  `camera.PanZoom` zooms it, within a quarter and four times the starting zoom.
+  `camera.PanZoom2D` zooms it, within a quarter and four times the starting zoom.
 - **The game owns its `Renderer2D` and the world borrows it** — made in place in `onInit`, freed after
   the world in `onDeinit`; the world renders to the canvas's target, asked for each frame (the
   window's surface under the runtime, the editor's viewport while it plays), and the renderer sizes

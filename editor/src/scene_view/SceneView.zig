@@ -52,7 +52,7 @@ look: engine.renderer2d.Renderer2D.Group,
 viewport: Viewport,
 /// The editor's own view, orthographic by its choice: every use goes through `Camera`'s methods.
 camera: engine.camera.Camera,
-camera_control: engine.camera.PanZoom,
+camera_control: engine.camera.PanZoom2D,
 /// A middle- or right-button drag that began over the viewport, carrying the view until released.
 panning: bool = false,
 /// A left press in the viewport, until it is released: a click picks, a drag past ImGui's threshold
@@ -303,11 +303,11 @@ fn viewportInput(self: *SceneView, document: *Document, owned: *engine.AssetSet,
             self.panning = false;
         } else {
             const from = math.Vec2f{ .x = mouse.x - io.mouse_delta.x, .y = mouse.y - io.mouse_delta.y };
-            engine.camera.PanZoom.drag(&self.camera, self.viewport.pixelAt(from), self.viewport.pixelAt(mouse), self.viewport.size);
+            engine.camera.PanZoom2D.drag(&self.camera, self.viewport.pixelAt(from), self.viewport.pixelAt(mouse), self.viewport.size);
         }
     }
     if (self.viewport.focused) {
-        var intent: engine.camera.PanZoom.Intent = .{};
+        var intent: engine.camera.PanZoom2D.Intent = .{};
         // Not WASD: W, E and R choose the gizmo's handles, as in every editor that has them.
         if (ig.isKeyDown(.left_arrow)) intent.pan.x -= 1;
         if (ig.isKeyDown(.right_arrow)) intent.pan.x += 1;

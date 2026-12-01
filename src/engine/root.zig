@@ -58,7 +58,7 @@ pub const asset = struct {
 
 pub const WindowSystem = Core.WindowSystem;
 /// The polled input state an app's `onUpdate` is handed, and what engine APIs that read input take
-/// (`camera.PanZoom.update`).
+/// (`camera.PanZoom2D.update`).
 pub const Input = Core.Input;
 /// The fold from window events to an `Input` — what `application.Hosted` keeps for the app it runs.
 pub const InputState = Core.InputState;
@@ -149,8 +149,8 @@ test {
     _ = @import("camera/SceneCamera.zig");
     _ = @import("camera/Camera.zig");
     _ = @import("camera/NdcToWorld.zig");
-    _ = @import("camera/PanZoom.zig");
-    _ = @import("camera/Follow.zig");
+    _ = @import("camera/PanZoom2D.zig");
+    _ = @import("camera/Follow2D.zig");
     _ = @import("world2d/World2D.zig");
     _ = @import("animation/animations.zig");
     _ = @import("assets/AssetSet.zig");

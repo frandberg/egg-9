@@ -89,7 +89,7 @@ physics: Physics,
 animators: animations.AnimatorSet,
 tilemap_colliders: TilemapColliderSet,
 /// The view: the starting camera's (`Settings.camera`), or with none an orthographic camera at the
-/// world's origin — the app's to move (an orthographic one through `camera.Follow`, `camera.PanZoom`).
+/// world's origin — the app's to move (an orthographic one through `camera.Follow2D`, `camera.PanZoom2D`).
 camera: cameras.Camera,
 /// The box around everything the world draws, as spawned, the screen layer left out: what a camera
 /// keeping to the level keeps inside.

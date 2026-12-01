@@ -638,7 +638,7 @@ made, and add a line here with it.
 
 - **The engine is a library shared by games and the editor; nothing in it is editor-specific.** A
   helper the editor motivated belongs in the engine only if another app would plausibly call it too —
-  `math.Grid.cellAt` (the tile under the player), `PanZoom`'s pivot (a map view's zoom),
+  `math.Grid.cellAt` (the tile under the player), `PanZoom2D`'s pivot (a map view's zoom),
   `Store.insertCopies` (copies of a group under fresh uuids). Editor behaviour stays in `editor/` even when it looks
   generic: drawing an authored scene without its game, picking rules, carrying an edit across a
   selection, pausing and stepping a hosted game, serving a hosted game edited assets. Engine docs
@@ -943,7 +943,7 @@ live`).
   pixels (a HUD). A sprite is a named sprite of an atlas or a whole texture (`Sprite.Source`);
   atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
   `Shape` component. Cameras in `camera/`: `Camera`, a tagged union of kinds — `Orthographic` the one
-  so far — and the `PanZoom` and `Follow` controllers.
+  so far — and the `PanZoom2D` and `Follow2D` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
   exposure, a Reinhard or ACES tonemap, bloom — and point `Light`s added into a light image the scene
   is multiplied by; unlit quads kept at their colour by a mask; normal-mapped sprites, an atlas's

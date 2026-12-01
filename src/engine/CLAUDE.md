@@ -4,7 +4,7 @@ Module name `egg-9` — higher-level engine features built purely on `core` inte
 goes here is the root `CLAUDE.md`'s Structure section**: this directory holds systems only, a
 component lives under the system that consumes it, and the root holds `root.zig` alone.
 
-The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom` and `Follow`
+The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom2D` and `Follow2D`
 controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
 `SpritePass`, `LightPass`, `BloomPass`, `PostPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
@@ -109,7 +109,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     orthographic one in output pixels: that space is defined in pixels, whatever the world's camera.
   - **The one switch left is ImGuizmo's**: whether a projection is orthographic is something ImGuizmo
     is told (`imgui_integration.gizmo.matrices`), so the gizmo asks the kind.
-  - **The controllers move any camera**: `Follow` and `PanZoom` take a `*Camera` and use only its
+  - **The controllers move any camera**: `Follow2D` and `PanZoom2D` take a `*Camera` and use only its
     methods.
   - **The component's kind is its projection** (`SceneCamera.projection`, a union of each kind's
     projection — `{ "orthographic": { "fixed_scale": 48 } }` in a scene file): what one kind of
@@ -144,7 +144,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **The camera keeps its transform, not just the matrices it derives** (`transform()`). A pan is
     an amendment to the current transform; with only the matrices, every caller that pans keeps its
     own copy and pushes the whole thing back in, and two sources of truth for one value are not
-    worth the 24 bytes saved. `PanZoom` and `Follow` amend the camera's own transform for the same
+    worth the 24 bytes saved. `PanZoom2D` and `Follow2D` amend the camera's own transform for the same
     reason, so a second thing moving the camera is not overwritten.
   - **`clampZoom` exists so clamping does not mean poking the union.** Bounds on a zoom are the most
     ordinary camera operation there is, and `zoomBy` alone cannot express them; without it a caller
@@ -677,7 +677,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   — a neighbour lifted well above the clear, the far corner less and close to it, nothing without
   bloom — since its exact shape is the filter's.
 
-## Helpers an app would otherwise write: `AssetSet`, `SpriteRef`, `background`, `PanZoom`, `Follow`
+## Helpers an app would otherwise write: `AssetSet`, `SpriteRef`, `background`, `PanZoom2D`, `Follow2D`
 
 The platformer example is the check on these: its `game/Game.zig` is meant to be engine calls plus
 game logic, and each of these is code that would otherwise be plumbing there
@@ -807,12 +807,12 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   at a time with no live state (`SceneDrawing.resolveSprite`). The pieces any host shares are here,
   per component — `sprite` resolution, `tilemap.buildQuads`, `physics2d.tilemap.describeBodies`,
   `math.Grid`, `BodyDesc.placeAt`, `Transform2D.contains`.
-- **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
+- **`camera/Follow2D.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
   dependent, and overshooting once it passes 1) instead of `1 − exp(−rate·dt)`, and bounds that
   ignore the view's own extent. `"smoothing is the same at 60 and 120 Hz"` and `"bounds keep the
   view inside the level, and centre a view wider than it"` pin each.
-- **`camera/PanZoom.zig` is a controller beside the camera, not a mode of it.** A camera is a view;
+- **`camera/PanZoom2D.zig` is a controller beside the camera, not a mode of it.** A camera is a view;
   how it moves is a gameplay decision — a platformer follows the player, a strategy game pans at the
   screen edge — and this is the one a debug view, a map or an editor viewport wants. `update` reads
   `Input` and `apply` does the maths on an `Intent`, so the maths is tested without faking `Input`.
@@ -1677,7 +1677,7 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
 - **`render` is the world's group through its camera, onto a canvas**, whose size and content scale
   the screen layer is placed by. The app's own one-frame draws — a debug view (`drawDebug`) — go
   into the renderer first, and are drawn over the world's at an equal depth.
-- **Not policy**: how the camera moves (`camera.Follow` on `&world.camera`, within `world.bounds`),
+- **Not policy**: how the camera moves (`camera.Follow2D` on `&world.camera`, within `world.bounds`),
   what a contact means, what input does — the app's.
 - **Tested on a real headless device** (`tests/world/world2d.zig`, `zig build test-gpu`), since a world
   draws through a renderer: the settings taken, parents as ids — one later in uuid order — bodies

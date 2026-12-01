@@ -664,8 +664,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   zoom range is relative to. F frames the selection the same way, but only ever zooms out.
 - **The camera is the viewport's**, a `Camera` the editor makes orthographic and uses only through
   the union's methods, so the view, picking, framing, the gizmo and the cameras' frames ask what any
-  kind can answer: the wheel zooms about the cursor (`PanZoom`'s pivot), a middle- or
-  right-button drag carries the view with the cursor (`PanZoom.drag`), the arrow keys pan while the
+  kind can answer: the wheel zooms about the cursor (`PanZoom2D`'s pivot), a middle- or
+  right-button drag carries the view with the cursor (`PanZoom2D.drag`), the arrow keys pan while the
   viewport window has the keyboard, a left click picks. Not WASD: W, E and R choose the gizmo's
   handles, as in every editor that has them. Read from ImGui's own state while the window is current —
   hovered, focused — rather than gated on `Gui.wantsMouse`, which is always true over a window.
