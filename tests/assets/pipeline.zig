@@ -9,7 +9,8 @@
 //! checked to be what the pipeline makes of it: SPIR-V for a shader, the PNG it copied for a texture,
 //! and for a font what the baker made of the TrueType file — a layout naming a page beside it, and a
 //! distance field in it; for an atlas, its layout and both pages, the colour and the normal map,
-//! beside it.
+//! beside it; for a mesh, what the baker made of the model — a layout naming a buffer and pages beside
+//! it, each triangle facing where its normal does.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -27,14 +28,15 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
 
     const manifest_bytes = try std.Io.Dir.cwd().readFileAlloc(io, fixtures.manifest, arena, .limited(1 << 20));
     const manifest = try asset.Manifest.parse(arena, manifest_bytes);
-    // The fixtures' two textures, two shaders, a font and an atlas: an entry dropped on the way is a
-    // miss too.
-    try std.testing.expectEqual(@as(usize, 6), manifest.entries.count());
+    // The fixtures' two textures, two shaders, a font, an atlas and two meshes: an entry dropped on
+    // the way is a miss too.
+    try std.testing.expectEqual(@as(usize, 8), manifest.entries.count());
 
     var shaders: usize = 0;
     var textures: usize = 0;
     var fonts: usize = 0;
     var atlases: usize = 0;
+    var meshes: usize = 0;
     for (manifest.entries.values()) |entry| {
         // A default build's manifest names artifacts absolutely, inside the artifact directory — which
         // the build hands this test relative to the build root, where the test runs.
@@ -66,6 +68,10 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
                 try expectAtlasPages(arena, entry.artifact_path, bytes, entry.metadata.atlas);
                 atlases += 1;
             },
+            .mesh => {
+                try expectBakedMesh(arena, entry.artifact_path, bytes);
+                meshes += 1;
+            },
             else => return error.UnexpectedFixtureKind,
         }
     }
@@ -73,6 +79,64 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
     try std.testing.expectEqual(@as(usize, 2), textures);
     try std.testing.expectEqual(@as(usize, 1), fonts);
     try std.testing.expectEqual(@as(usize, 1), atlases);
+    try std.testing.expectEqual(@as(usize, 2), meshes);
+}
+
+/// One of the two hand-made models, baked: its layout, the buffer beside it holding what the layout
+/// says, every triangle anticlockwise from the side its normal faces — which, written component-wise
+/// in egg-9's left-handed space, puts `cross(b - a, c - a)` against the normal. The quad (`quad.gltf`,
+/// its buffer and images files beside it, one named with a space its `uri` escapes) has its two images
+/// copied as pages, read in their roles' colour spaces, and tangents MikkTSpace made, its normal map's
+/// green up the image, along +y; the cube (`cube.glb`) is placed by its two nodes.
+fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8) !void {
+    const io = std.testing.io;
+    const layout = try asset.MeshLayout.parse(arena, bytes);
+    const buffer = try std.Io.Dir.cwd().readFileAlloc(io, try asset.pagePath(arena, layout_path, layout.buffer), arena, .limited(1 << 20));
+    try layout.validateBuffer(buffer);
+    const Vertex = asset.MeshLayout.Vertex;
+    var reader: std.Io.Reader = .fixed(buffer);
+    const vertices = try arena.alloc(Vertex, layout.vertex_count);
+    for (vertices) |*vertex| for (@as(*[12]u32, @ptrCast(vertex))) |*bits| {
+        bits.* = try reader.takeInt(u32, .little);
+    };
+    const indices = try arena.alloc(u32, layout.index_count);
+    for (indices) |*index| index.* = try reader.takeInt(u32, .little);
+    const Math = struct {
+        fn sub(a: [3]f32, b: [3]f32) @Vector(3, f32) {
+            return @as(@Vector(3, f32), a) - @as(@Vector(3, f32), b);
+        }
+        fn cross(a: @Vector(3, f32), b: @Vector(3, f32)) @Vector(3, f32) {
+            return .{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
+        }
+    };
+    var at: usize = 0;
+    while (at < indices.len) : (at += 3) {
+        const a = vertices[indices[at]];
+        const facing = Math.cross(Math.sub(vertices[indices[at + 1]].position, a.position), Math.sub(vertices[indices[at + 2]].position, a.position));
+        try std.testing.expect(@reduce(.Add, facing * @as(@Vector(3, f32), a.normal)) < 0);
+    }
+
+    if (std.mem.eql(u8, std.fs.path.stem(layout_path), "cube")) {
+        try std.testing.expectEqual(@as(u32, 24), layout.vertex_count);
+        try std.testing.expectEqual(@as(u32, 36), layout.index_count);
+        // The unit cube moved up one by its node and two along x by the root; z is symmetric.
+        try std.testing.expectEqual(asset.MeshLayout.Bounds{ .min = .{ 1.5, 0.5, -0.5 }, .max = .{ 2.5, 1.5, 0.5 } }, layout.bounds);
+        return;
+    }
+    try std.testing.expectEqual(@as(u32, 4), layout.vertex_count);
+    try std.testing.expectEqual(@as(usize, 2), layout.textures.len);
+    const sources = [_][]const u8{ "quad_color.png", "quad normal.png" };
+    const spaces = [_]asset.texture.ColorSpace{ .srgb, .linear };
+    for (layout.textures, sources, spaces) |texture, source_name, space| {
+        try std.testing.expectEqual(space, texture.color_space);
+        const page = try std.Io.Dir.cwd().readFileAlloc(io, try asset.pagePath(arena, layout_path, texture.page), arena, .limited(1 << 20));
+        const source = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ fixtures.source_root, "meshes", source_name }), arena, .limited(1 << 20));
+        try std.testing.expectEqualSlices(u8, source, page);
+    }
+    for (vertices) |vertex| {
+        const green = Math.cross(vertex.normal, vertex.tangent[0..3].*) * @as(@Vector(3, f32), @splat(vertex.tangent[3]));
+        for ([3]f32{ 0, 1, 0 }, @as([3]f32, green)) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-6);
+    }
 }
 
 /// The hand-made `bumps` atlas: its layout, and beside it the page and the normal map its registry

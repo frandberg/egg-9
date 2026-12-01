@@ -1,6 +1,6 @@
 //! The asset vocabulary and file formats: the kinds of asset and their registry metadata, the
 //! registry of source assets and the manifest of built artifacts, the kind-typed handles a game
-//! loads assets by, and the formats of atlases, tilemaps, scenes and fonts.
+//! loads assets by, and the formats of atlases, tilemaps, scenes, fonts and meshes.
 //!
 //! Two layers, split by whether a thing needs an asset's *identity*: `format/` is pure `std`, so the
 //! build graph can import it too; the handles, `Registry` and `Manifest` need `utils` for the uuid
@@ -64,6 +64,7 @@ pub const TilemapHandle = handle.TilemapHandle;
 pub const PrefabHandle = handle.PrefabHandle;
 pub const FontHandle = handle.FontHandle;
 pub const AnimatorHandle = handle.AnimatorHandle;
+pub const MeshHandle = handle.MeshHandle;
 /// An authored entity's identity in a scene file. See `handle.zig`.
 pub const EntityUuid = handle.EntityUuid;
 /// An entity of a prefab, apart from a scene's: its uuid in the prefab file, and with its prefab. See

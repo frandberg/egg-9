@@ -23,11 +23,11 @@
 //! failed load keeps its error until its last unload, so every owner sees it; a load after that tries
 //! again.
 //!
-//! **Textures, atlases and fonts need a GPU.** Without one their loads fail with `error.NeedsGpu` and
-//! their accessors return `null`. Shaders, scenes, tilemaps, prefabs and animators load without one.
+//! **Textures, atlases, fonts and meshes need a GPU.** Without one their loads fail with
+//! `error.NeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, prefabs and animators load without one.
 //!
 //! **Every kind is found and kept here, and decoded here when its types are below the engine.** A
-//! texture, an atlas, a font and a tilemap come back decoded; a scene, a prefab and an animator come
+//! texture, an atlas, a font, a mesh and a tilemap come back decoded; a scene, a prefab and an animator come
 //! back as their file's bytes, because what their fields are — the engine's components, its animators'
 //! states — is the engine's, which this service cannot name. The engine parses them (`engine.scene2d.load`), as a shader's code is the
 //! device's to compile.
@@ -47,6 +47,7 @@ const SceneHandle = asset.SceneHandle;
 const TilemapHandle = asset.TilemapHandle;
 pub const Atlas = @import("Atlas.zig");
 pub const Font = @import("Font.zig");
+pub const Mesh = @import("Mesh.zig");
 pub const Texture = @import("Texture.zig");
 
 const boundary = @import("../boundary/boundary.zig");
@@ -73,6 +74,10 @@ pub const Error = Gpu.Context.Error || error{
     AtlasLayoutUnreadable,
     FontLayoutInvalid,
     FontLayoutUnreadable,
+    MeshLayoutInvalid,
+    MeshLayoutUnreadable,
+    MeshBufferSizeMismatch,
+    MeshIndexOutOfRange,
     TilemapInvalid,
     NormalPageSizeMismatch,
     FileNotFound,
@@ -107,8 +112,8 @@ pub fn loadTexture(self: Assets, handle: TextureHandle) Error!void {
     return self.vtab.loadTexture(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
-/// Block until the load of `handle` has finished — read, decoded and, for a texture, an atlas or a
-/// font, uploaded — and return its error if it failed. `error.AssetNotLoaded` for a handle not loaded.
+/// Block until the load of `handle` has finished — read, decoded and, for a texture, an atlas, a font
+/// or a mesh, uploaded — and return its error if it failed. `error.AssetNotLoaded` for a handle not loaded.
 /// Takes the kind-tagged handle because any kind may be waited for.
 ///
 /// For load-time paths. A system that runs every frame polls `status` or the accessor, and draws a
@@ -258,11 +263,28 @@ pub fn openRoot(self: Assets, artifact_root: []const u8) Error!void {
 /// Drops one reference to `handle`, and releases what it loaded when that was the last. A no-op
 /// if it is not loaded.
 ///
-/// Releasing a texture, atlas or font destroys its GPU texture, which is freed once no frame in
-/// flight can sample it (`Gpu.Context`, Destroying resources): an unload costs no stall, whenever it
-/// is made.
+/// Releasing a texture, atlas, font or mesh destroys its GPU textures and buffers, which are freed once
+/// no frame in flight can read them (`Gpu.Context`, Destroying resources): an unload costs no stall,
+/// whenever it is made.
 pub fn unload(self: Assets, handle: Handle) void {
     self.vtab.unload(self.ctx, handle);
+}
+
+/// Starts reading a mesh's layout and buffer and uploading them, with the texture pages its materials
+/// name. Counted, like `loadTexture`; `mesh` returns `null` until every upload is done. A mesh owns its
+/// buffer and its pages, as a font owns its page. The buffer is checked before it reaches the device —
+/// its size against the layout's counts, every index against its vertices — and refused by name
+/// (`error.MeshBufferSizeMismatch`, `error.MeshIndexOutOfRange`), since nothing on the device reports
+/// a vertex pulled past the end. `error.NeedsGpu` in an app without a GPU.
+pub fn loadMesh(self: Assets, handle: asset.MeshHandle) Error!void {
+    return self.vtab.loadMesh(self.ctx, handle) catch |err| return boundary.receive(Error, err);
+}
+
+/// The loaded mesh, or `null` until its buffers and textures are resident. Never loads, never fails.
+/// Borrows the manager's layout and texture list, valid until the mesh is unloaded or reloaded
+/// (`revision`) — resolve it per use, as an atlas is.
+pub fn mesh(self: Assets, handle: asset.MeshHandle) ?Mesh {
+    return self.vtab.mesh(self.ctx, handle);
 }
 
 pub const VTab = struct {
@@ -276,6 +298,8 @@ pub const VTab = struct {
     atlas: *const fn (*anyopaque, AtlasHandle) ?Atlas,
     loadFont: *const fn (*anyopaque, asset.FontHandle) Error!void,
     font: *const fn (*anyopaque, asset.FontHandle) ?Font,
+    loadMesh: *const fn (*anyopaque, asset.MeshHandle) Error!void,
+    mesh: *const fn (*anyopaque, asset.MeshHandle) ?Mesh,
     loadShader: *const fn (*anyopaque, ShaderHandle) Error!void,
     shaderCode: *const fn (*anyopaque, ShaderHandle) ?Gpu.Pipeline.ShaderCode,
     loadScene: *const fn (*anyopaque, SceneHandle) Error!void,

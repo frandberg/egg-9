@@ -4,7 +4,7 @@
 //! `src/core/assets/Assets.zig` for the interface; the manager is its own adapter (`assets`), and
 //! `install_root.zig` beside it says where an installation keeps its artifacts.
 //!
-//! Loading is explicit and counted: `loadTexture`/`loadShader`/`loadAtlas`/`loadFont`/`loadScene`/
+//! Loading is explicit and counted: `loadTexture`/`loadShader`/`loadAtlas`/`loadFont`/`loadMesh`/`loadScene`/
 //! `loadPrefab`/`loadTilemap` do the work on the first load and take one more reference on every later one, `unload` drops a
 //! reference and frees the asset at zero, and access (`texture`, `shaderCode`, …) never loads — see
 //! `src/core/CLAUDE.md`. A load that fails keeps its error, which `wait` and `status` report, until
@@ -62,6 +62,21 @@ const LoadedFont = struct {
     layout: *asset.FontLayout,
 };
 
+/// A mesh owns its buffers and its textures, as a font owns its page: one lifetime, one count.
+const LoadedMesh = struct {
+    vertices: Gpu.Buffer.Handle,
+    indices: Gpu.Buffer.Handle,
+    /// One per `layout.textures`, in the arena.
+    textures: []Gpu.Texture.Handle,
+    /// Its layout's and its texture list's backing store.
+    arena: std.heap.ArenaAllocator,
+    /// Heap-allocated so the pointer `Mesh` borrows stays valid when the map rehashes.
+    layout: *asset.MeshLayout,
+    /// The batch its last write rides in, which covers every write before it: resident once the GPU
+    /// has passed it.
+    upload_ticket: u64,
+};
+
 const Loaded = union(asset.Kind) {
     texture: LoadedTexture,
     /// Kept resident so a pipeline can be rebuilt without re-reading the file. `entry_point` is the
@@ -78,6 +93,7 @@ const Loaded = union(asset.Kind) {
     font: LoadedFont,
     /// An animator file as authored, kept as a scene's bytes are: the engine's to parse.
     animator: []const u8,
+    mesh: LoadedMesh,
 };
 
 /// A parsed tilemap and the arena its strings and cells live in — per tilemap, like an atlas layout,
@@ -116,10 +132,11 @@ pub fn Manager(comptime config: Config) type {
         pub const StartError = std.mem.Allocator.Error || error{AssetNotFound};
         /// What a load fails with once started, as `wait` and `status` report it: reading the artifact
         /// (whole, or a shader's words), a handle the manifest lacks, a shader or a tilemap that is
-        /// malformed — and with a device, uploading and decoding an image and an atlas's or a font's
-        /// layout and pages; without one, `NeedsGpu` for what must be uploaded.
+        /// malformed — and with a device, uploading and decoding an image, an atlas's, a font's or a
+        /// mesh's layout and pages, and a mesh's buffer; without one, `NeedsGpu` for what must be
+        /// uploaded.
         pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, InvalidShaderArtifact, TilemapInvalid } || (if (config.hasGpu())
-            Gpu.Context.Error || image_loader.LoadError || error{ AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, NormalPageSizeMismatch }
+            Gpu.Context.Error || image_loader.LoadError || asset.MeshLayout.BufferError || error{ AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, MeshLayoutInvalid, MeshLayoutUnreadable, NormalPageSizeMismatch }
         else
             error{NeedsGpu});
         /// What `wait` and `status` fail with: the load's own error, the device's while it waits for
@@ -200,6 +217,8 @@ pub fn Manager(comptime config: Config) type {
             texture: PreparedImage,
             atlas: struct { arena: std.heap.ArenaAllocator, layout: *asset.AtlasLayout, page: PreparedImage, normal_page: ?PreparedImage },
             font: struct { arena: std.heap.ArenaAllocator, layout: *asset.FontLayout, page: PreparedImage },
+            /// Its buffer as the file holds it, and a page per texture, in the manager's allocator.
+            mesh: struct { arena: std.heap.ArenaAllocator, layout: *asset.MeshLayout, buffer: []u8, pages: []PreparedImage },
         };
 
         /// An image decoded and its mip levels made, ready to upload.
@@ -313,6 +332,15 @@ pub fn Manager(comptime config: Config) type {
                 .font => |loaded_font| {
                     if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_font.page.handle);
                     var arena = loaded_font.arena;
+                    arena.deinit();
+                },
+                .mesh => |loaded_mesh| {
+                    if (comptime config.hasGpu()) {
+                        self.gpu.destroyBuffer(loaded_mesh.vertices);
+                        self.gpu.destroyBuffer(loaded_mesh.indices);
+                        for (loaded_mesh.textures) |handle| self.gpu.destroyTexture(handle);
+                    }
+                    var arena = loaded_mesh.arena;
                     arena.deinit();
                 },
                 .scene, .prefab, .animator => |bytes| self.allocator.free(bytes),
@@ -436,7 +464,7 @@ pub fn Manager(comptime config: Config) type {
                     .normal_map = if (metadata.normal_map) |normal_map| try self.allocator.dupe(u8, normal_map) else null,
                 } },
                 .shader => |metadata| .{ .shader = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0) },
-                .scene, .tilemap, .prefab, .font, .animator => .none,
+                .scene, .tilemap, .prefab, .font, .animator, .mesh => .none,
             } };
         }
 
@@ -456,6 +484,7 @@ pub fn Manager(comptime config: Config) type {
                 } else error.NeedsGpu,
                 .atlas => if (comptime config.hasGpu()) try prepareAtlas(allocator, io, job) else error.NeedsGpu,
                 .font => if (comptime config.hasGpu()) try prepareFont(allocator, io, job) else error.NeedsGpu,
+                .mesh => if (comptime config.hasGpu()) try prepareMesh(allocator, io, job) else error.NeedsGpu,
                 .shader => .{ .ready = .{ .shader = try readShader(allocator, io, job) } },
                 .scene => .{ .ready = .{ .scene = try readSceneFile(allocator, io, job) } },
                 .prefab => .{ .ready = .{ .prefab = try readSceneFile(allocator, io, job) } },
@@ -495,6 +524,16 @@ pub fn Manager(comptime config: Config) type {
                     defer page.deinit(self.allocator);
                     return .{ .font = .{ .page = try self.uploadImage(&page), .arena = arena, .layout = made.layout } };
                 },
+                .mesh => |made| {
+                    if (comptime !config.hasGpu()) unreachable;
+                    var arena = made.arena;
+                    errdefer arena.deinit();
+                    defer self.allocator.free(made.buffer);
+                    // Defers run last first: the pages, then the list of them.
+                    defer self.allocator.free(made.pages);
+                    defer for (made.pages) |*page| page.deinit(self.allocator);
+                    return .{ .mesh = try self.uploadMesh(&arena, made.layout, made.buffer, made.pages) };
+                },
             }
         }
 
@@ -521,6 +560,13 @@ pub fn Manager(comptime config: Config) type {
                     arena.deinit();
                     var page = made.page;
                     page.deinit(self.allocator);
+                },
+                .mesh => |made| {
+                    var arena = made.arena;
+                    arena.deinit();
+                    self.allocator.free(made.buffer);
+                    for (made.pages) |*page| page.deinit(self.allocator);
+                    self.allocator.free(made.pages);
                 },
             }
         }
@@ -711,6 +757,107 @@ pub fn Manager(comptime config: Config) type {
             return .{ .page = loaded.font.page.handle, .layout = loaded.font.layout };
         }
 
+        /// Reads a mesh's layout and buffer and uploads them, with a texture per page its layout names.
+        /// Counted, like `loadTexture`.
+        pub fn loadMesh(self: *Self, handle: asset.MeshHandle) StartError!void {
+            if (comptime !config.hasGpu()) {
+                @compileError("Mesh assets require gpu to be configured.");
+            }
+            try self.loadCounted(.{ .mesh = handle });
+        }
+
+        fn prepareMesh(allocator: std.mem.Allocator, io: std.Io, job: *const Job) !Prepared {
+            var arena: std.heap.ArenaAllocator = .init(allocator);
+            errdefer arena.deinit();
+
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, job.path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                else => {
+                    log.warn("mesh layout '{s}': {t}", .{ job.path, err });
+                    return error.MeshLayoutUnreadable;
+                },
+            };
+            const layout = try arena.allocator().create(asset.MeshLayout);
+            // The baker wrote it through the same format; this catches an artifact edited behind its back.
+            layout.* = asset.MeshLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                else => {
+                    log.warn("mesh layout '{s}' is malformed: {t}", .{ job.path, err });
+                    return error.MeshLayoutInvalid;
+                },
+            };
+
+            // Beside the layout, as the build put it (`pagePath`); read one byte past the size its
+            // counts make, so a longer file is told apart from one of the right size.
+            const buffer_path = try asset.pagePath(allocator, job.path, layout.buffer);
+            defer allocator.free(buffer_path);
+            const expected = @as(usize, layout.vertex_count) * @sizeOf(asset.MeshLayout.Vertex) + @as(usize, layout.index_count) * @sizeOf(u32);
+            const buffer = std.Io.Dir.cwd().readFileAlloc(io, buffer_path, allocator, .limited(expected + 1)) catch |err| switch (err) {
+                error.StreamTooLong => {
+                    log.warn("mesh '{s}': its buffer is longer than its {d} vertices and {d} indices", .{ job.path, layout.vertex_count, layout.index_count });
+                    return error.MeshBufferSizeMismatch;
+                },
+                else => |e| return e,
+            };
+            errdefer allocator.free(buffer);
+            // A vertex pulled past the end reads outside the buffer, which nothing on the device reports.
+            layout.validateBuffer(buffer) catch |err| {
+                log.warn("mesh '{s}': {t}", .{ job.path, err });
+                return err;
+            };
+
+            const pages = try allocator.alloc(PreparedImage, layout.textures.len);
+            var made: usize = 0;
+            errdefer {
+                for (pages[0..made]) |*page| page.deinit(allocator);
+                allocator.free(pages);
+            }
+            for (layout.textures) |texture_page| {
+                const page_path = try asset.pagePath(allocator, job.path, texture_page.page);
+                defer allocator.free(page_path);
+                pages[made] = try prepareImage(allocator, io, page_path, .{ .color = texture_page.color_space }, if (texture_page.mipmaps) .full else .none);
+                made += 1;
+            }
+            return .{ .mesh = .{ .arena = arena, .layout = layout, .buffer = buffer, .pages = pages } };
+        }
+
+        /// Create a mesh's buffers and textures and stage every upload: its vertices into a storage
+        /// buffer, its indices into an index buffer, its pages into textures.
+        /// `arena` stays the caller's on an error.
+        fn uploadMesh(self: *Self, arena: *std.heap.ArenaAllocator, layout: *asset.MeshLayout, buffer: []const u8, pages: []const PreparedImage) !LoadedMesh {
+            const vertex_bytes = buffer[0 .. @as(usize, layout.vertex_count) * @sizeOf(asset.MeshLayout.Vertex)];
+            const index_bytes = buffer[vertex_bytes.len..];
+
+            const vertices = try self.gpu.createStaticBuffer(.storage, vertex_bytes.len);
+            errdefer self.gpu.destroyBuffer(vertices);
+            try self.gpu.uploadBufferSlice(u8, vertices, 0, vertex_bytes);
+            const indices = try self.gpu.createStaticBuffer(.index, index_bytes.len);
+            errdefer self.gpu.destroyBuffer(indices);
+            try self.gpu.uploadBufferSlice(u8, indices, 0, index_bytes);
+
+            const textures = try arena.allocator().alloc(Gpu.Texture.Handle, pages.len);
+            var made: usize = 0;
+            errdefer for (textures[0..made]) |handle| self.gpu.destroyTexture(handle);
+            for (pages) |*page| {
+                textures[made] = (try self.uploadImage(page)).handle;
+                made += 1;
+            }
+            // Read after the last write: the batch it names holds every write before it too.
+            return .{ .vertices = vertices, .indices = indices, .textures = textures, .arena = arena.*, .layout = layout, .upload_ticket = self.gpu.pendingUploadTicket() };
+        }
+
+        /// The loaded mesh, or `null` until its buffers and textures are resident. Never loads and
+        /// never fails.
+        pub fn mesh(self: *const Self, handle: asset.MeshHandle) ?core.Assets.Mesh {
+            if (comptime !config.hasGpu()) {
+                @compileError("Mesh assets require gpu to be configured.");
+            }
+            const loaded = self.findResource(.{ .mesh = handle }) orelse return null;
+            const completed = self.gpu.completedUploads() catch return null;
+            if (loaded.mesh.upload_ticket > completed) return null;
+            return .{ .vertices = loaded.mesh.vertices, .indices = loaded.mesh.indices, .textures = loaded.mesh.textures, .layout = loaded.mesh.layout };
+        }
+
         /// The GPU texture, or `null` while it is not yet resident.
         ///
         /// "Resident" means the upload has *completed on the GPU*, not merely that `loadTexture` returned.
@@ -754,6 +901,7 @@ pub fn Manager(comptime config: Config) type {
                 .texture => |loaded_texture| loaded_texture.upload_ticket,
                 .atlas => |loaded_atlas| @max(loaded_atlas.page.upload_ticket, if (loaded_atlas.normal_page) |normal_page| normal_page.upload_ticket else 0),
                 .font => |loaded_font| loaded_font.page.upload_ticket,
+                .mesh => |loaded_mesh| loaded_mesh.upload_ticket,
                 .shader, .scene, .tilemap, .prefab, .animator => null,
             };
         }
@@ -1057,7 +1205,7 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Whether an asset loaded under `old` reads the same under `new`: the same metadata, the same
-        /// artifact, and for an atlas or a font the same pages beside it — named by the loaded layout,
+        /// artifact, and for an atlas, a font or a mesh the same pages and buffer beside it — named by the loaded layout,
         /// which is the new one's too when the artifacts match.
         fn isUnchanged(self: *Self, old: *const asset.Manifest.Entry, new: *const asset.Manifest.Entry, resource: Loaded) !bool {
             if (!try self.isSameMetadata(old.metadata, new.metadata)) return false;
@@ -1068,6 +1216,10 @@ pub fn Manager(comptime config: Config) type {
                     if (old.metadata.atlas.normal_map) |normal_map| if (!try self.isSamePage(old, new, normal_map)) return false;
                 },
                 .font => |loaded_font| if (!try self.isSamePage(old, new, loaded_font.layout.page)) return false,
+                .mesh => |loaded_mesh| {
+                    if (!try self.isSamePage(old, new, loaded_mesh.layout.buffer)) return false;
+                    for (loaded_mesh.layout.textures) |page| if (!try self.isSamePage(old, new, page.page)) return false;
+                },
                 .texture, .shader, .scene, .prefab, .tilemap, .animator => {},
             }
             return true;
@@ -1144,6 +1296,8 @@ pub fn Manager(comptime config: Config) type {
                 .atlas = if (config.hasGpu()) &Adapter.atlas else &NoGpu.atlas,
                 .loadFont = if (config.hasGpu()) &Adapter.loadFont else &NoGpu.loadFont,
                 .font = if (config.hasGpu()) &Adapter.font else &NoGpu.font,
+                .loadMesh = if (config.hasGpu()) &Adapter.loadMesh else &NoGpu.loadMesh,
+                .mesh = if (config.hasGpu()) &Adapter.mesh else &NoGpu.mesh,
                 .loadShader = &Adapter.loadShader,
                 .shaderCode = &Adapter.shaderCode,
                 .loadScene = &Adapter.loadScene,
@@ -1185,6 +1339,12 @@ pub fn Manager(comptime config: Config) type {
             }
             fn font(ctx: *anyopaque, handle: asset.FontHandle) ?core.Assets.Font {
                 return from(ctx).font(handle);
+            }
+            fn loadMesh(ctx: *anyopaque, handle: asset.MeshHandle) !void {
+                return from(ctx).loadMesh(handle);
+            }
+            fn mesh(ctx: *anyopaque, handle: asset.MeshHandle) ?core.Assets.Mesh {
+                return from(ctx).mesh(handle);
             }
             fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) !void {
                 return from(ctx).loadShader(handle);
@@ -1246,6 +1406,12 @@ pub fn Manager(comptime config: Config) type {
                 return error.NeedsGpu;
             }
             fn font(_: *anyopaque, _: asset.FontHandle) ?core.Assets.Font {
+                return null;
+            }
+            fn loadMesh(_: *anyopaque, _: asset.MeshHandle) !void {
+                return error.NeedsGpu;
+            }
+            fn mesh(_: *anyopaque, _: asset.MeshHandle) ?core.Assets.Mesh {
                 return null;
             }
         };

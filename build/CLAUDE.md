@@ -212,12 +212,22 @@ in `std.json.Value` calls.
     source a file argument too (`asset.scene.readPrefabEntityNames`).
 - `addArtifacts` uses **plain build primitives, one per entry**: a shader is an
   `Run` of the compiler, a font one of the baker (`asset_baker font`, both its outputs
-  copied to their artifact paths), anything else an `addCopyFile` of the source. Each is cached
+  copied to their artifact paths), a mesh one too (`asset_baker mesh`, below), anything else an
+  `addCopyFile` of the source. Each is cached
   per-artifact by the build system itself, so editing one shader recompiles that shader and
   nothing else. Resist wrapping these in a shared "create one artifact" routine — `Step.make`
   does no caching of its own (it just calls `makeFn`), so a custom step would mean hand-rolling
   a `Cache.Manifest` to get back what `Run` and `WriteFile` already do. `registry.json` is never
   an input to any artifact step, so editing one entry can't invalidate another's cache.
+- **A mesh is baked into a directory of its `Run`'s own** (`addOutputDirectoryArg2`), copied into
+  `meshes/` (`WriteFile.addCopyDirectory`): the baker writes a layout, a buffer and a page per image,
+  how many only the model knows, all named after the source's stem (`format.meshName`), so meshes in
+  one directory cannot collide while their stems differ, which the registry checks. **Every file the
+  model names beside it is an input of the `Run`** (`addFileInput`), read from the model at
+  configure time (`readModelFiles`, `asset.gltf.findExternalFiles` — the names the baker opens), so
+  a changed buffer or image re-bakes it; a file argument alone would track the model and nothing it
+  names, and the mesh would go stale with no error. Read under `gltf.max_model_bytes`, since a `.glb`
+  carries its buffer and perhaps its images.
 - **A tilemap is parsed at configure time** (`checkTilemap`), so a malformed one fails `zig build`
   with the format's own error rather than the app at load: its format is pure `std`. A scene's and a
   prefab's are the engine's, which the build cannot import, so those are copied as authored and

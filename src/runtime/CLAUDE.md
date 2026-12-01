@@ -162,6 +162,16 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   as deep as its glyphs' padding allows (`asset.FontLayout.countMipLevels`), with no metadata to
   switch it off: text is drawn at every size. Headless, a font load is `error.NeedsGpu`, as an
   atlas's.
+- **A mesh's pages are each read in its texture's colour space** (`asset.MeshLayout.Texture`): the
+  baker decided it by the page's role — sRGB for a base colour or an emissive, linear for normals,
+  occlusion, metallic and roughness — since one image file says nothing of it. Mipped fully unless the
+  texture says not, as a texture is.
+- **A mesh's buffer is checked before anything reaches the device** (`MeshLayout.validateBuffer`):
+  read one byte past the size its counts make, so a longer file is told from one of the right size,
+  then every index against its vertices — the size refused as `error.MeshBufferSizeMismatch`, an
+  index as `error.MeshIndexOutOfRange`, logged with the file. Its vertices go into a static storage
+  buffer and its indices into a static index buffer, staged with its pages; the ticket read after the
+  last write covers every one, so one ticket says the whole mesh is resident.
 
 ### Mip levels
 

@@ -33,7 +33,7 @@ At the root:
 - `zig build test` — every test that needs no device, by module, and `zig fmt --check` over every
   source egg-9 owns (each example's fetched and built directories left out):
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, font-layout and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, font-layout, mesh-layout and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
@@ -101,13 +101,16 @@ At the root:
     nothing changed by a reload that runs out of memory — a failed load reported to every owner and
     held until its last unload, out of memory refused at the load or reported by it, leaving nothing,
     a load's work run inline on a single-threaded `Io` and on a threaded one's pool, abandoned by its
-    last unload at any stage, finished before a reload compares —
+    last unload at any stage, finished before a reload compares, and without a GPU a texture, atlas,
+    font or mesh load refused by name —
     mip levels made on the CPU, and a progressive JPEG with subsampled colour and a part block decoded to
     its pixels;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with
-    its page and its normal map), and the
+    its page and its normal map; two hand-made models baked — a `.gltf` quad whose buffer and images
+    sit beside it, its pages copied in their roles' colour spaces and its tangents MikkTSpace's, and a
+    `.glb` cube placed by its nodes — each triangle facing its normal), and the
     engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a scene
     requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
     poll by name — and drawn bounds against the real manager;
@@ -132,7 +135,7 @@ At the root:
     its host cannot lend or failing to start, an entity lacking what drawing it needs and a screen
     entity with no screen, an entity with nothing to make a prefab of, a map or an animator the
     registry lacks, a new file where one is, a game library never built, a second program while one
-    runs — bodies fitted to a shape or a sprite — its trimmed content, or the whole of a texture sprite, colliding where
+    runs, a model's buffers and images never offered as unregistered — bodies fitted to a shape or a sprite — its trimmed content, or the whole of a texture sprite, colliding where
     each draws at any turn, stretch and flip, refitted in the edit's undo step, dropped with what they
     fit and kept in the editor's file beside the scene or prefab, in uuid order — the registry index, text's
     drawing cache, a backdrop refused once until the assets reload, a texture dropped as a sprite of it, drawn whole and left standing by an animator, the Assets panel's texture refused once until a reload, a sprite added naming the registry's first atlas or texture through its source, an image suggested as sRGB, the commands the Game and File menus run on a project and the level of a build's line.
@@ -190,8 +193,11 @@ At the root:
   manager, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used and a normal
-  map not its page's size each refused by name, a wait on an asset nothing loaded refused, and a world
-  made from a scene requested without blocking loading nothing the load did not list. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
+  map not its page's size each refused by name, a mesh ready once waited for — its vertices
+  addressable, a texture per page — and freed by its unload, a mesh whose layout cannot be read or
+  used or whose buffer is short, long or indexes past its vertices each refused by name, a wait on an
+  asset nothing loaded refused, and a world made from a scene requested without blocking loading
+  nothing the load did not list. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
   see. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
@@ -935,7 +941,7 @@ live`).
 
 - **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_registry/CLAUDE.md`, `build/CLAUDE.md`): a
   committed `registry.json` edited through `asset-reg` (`egg9 build . asset-reg -- …`), a generated manifest, artifacts
-  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs and fonts (baked by `asset_baker`). The formats are
+  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, fonts and meshes (both baked by `asset_baker`, a mesh from glTF). The formats are
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
   tagged entity, so a rename breaks the build.
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset

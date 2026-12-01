@@ -248,7 +248,7 @@ fn showRegistrationForm(self: *AssetBrowser, index: usize) ?Request {
     _ = self.form.show();
     switch (kind) {
         .scene, .prefab, .tilemap, .animator => ig.textDisabled("Used at once: the editor reads it from its file."),
-        .texture, .atlas, .font, .shader => ig.textWrapped("Built by the next `zig build`: drawn after it, and a restart of the editor."),
+        .texture, .atlas, .font, .shader, .mesh => ig.textWrapped("Built by the next `zig build`: drawn after it, and a restart of the editor."),
     }
     if (!ig.button(icons.add ++ "  Register")) return null;
     return .{ .register = .{ .source_path = candidate.source_path, .name = self.form.chosenName(), .metadata = self.form.value } };

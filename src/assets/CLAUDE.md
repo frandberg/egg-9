@@ -31,13 +31,13 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 
 ## Kinds, handles and metadata
 
-- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font/animator); `Uuid` (a kind-less asset id, what the
+- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font/animator/mesh); `Uuid` (a kind-less asset id, what the
   file format stores) and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/
-  `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle`/`AnimatorHandle` built from it (`Handle.fromUuid`), which
+  `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle`/`AnimatorHandle`/`MeshHandle` built from it (`Handle.fromUuid`), which
   exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
   (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: colour space, pixels per
   unit, filter and mipmaps; `font.zig`: bake size, distance range and charset; `scene.zig`: its
-  collections file, if it has one; `Tilemap.zig` and `prefab.zig`: nothing) — plain data only; the compiler and the baker are external,
+  collections file, if it has one; `Tilemap.zig`, `prefab.zig` and `mesh.zig`: nothing) — plain data only; the compiler and the baker are external,
   invoked by the build.
 - **Compiler inputs that aren't authored in the registry** (the target environment, the optimize
   mode) are decided by `build/internal/shaders.zig`, deliberately *not* `MetaData` fields, so they
@@ -243,6 +243,10 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     `uri`, not embedded, percent-decoded, refused when not beside it), so the build can rebuild a mesh
     when one changes; reading the model is the baker's alone.
   - **The registry's metadata is empty** (`mesh.zig`), by the rule above.
+  - **The artifact is not the source**, as a font's: `meshes/<stem>.json`, its buffer `<stem>.bin` and
+    its pages `<stem>_<image>.png` or `.jpg` beside it, all named after the source's stem
+    (`artifact_path.zig`, `meshName`), which the build hands the baker. So two meshes of one stem are
+    one artifact, refused like any other pair (`isSameArtifact`).
 
 ## Atlases
 
@@ -362,7 +366,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 
 - `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
   and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` /
-  `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `fonts/<stem>.json` scheme lives in
+  `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `fonts/<stem>.json` / `meshes/<stem>.json` scheme lives in
   `format/artifact_path.zig` (`artifactPath`), beside `manifest_file_name` — **the single
   definition**, called both when writing `manifest.json` and when deciding where the build writes
   artifacts, so the two cannot drift. It sits in `format/` rather than here because the build needs

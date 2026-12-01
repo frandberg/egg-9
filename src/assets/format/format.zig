@@ -58,6 +58,7 @@ pub const artifactPath = artifact_path.artifactPath;
 pub const isSameArtifact = artifact_path.isSameArtifact;
 pub const pagePath = artifact_path.pagePath;
 pub const fontPageName = artifact_path.fontPageName;
+pub const meshName = artifact_path.meshName;
 
 // Every file, named: a `pub const` re-export does not make a file's tests collected (root `CLAUDE.md`).
 test {

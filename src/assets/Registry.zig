@@ -303,7 +303,7 @@ test "registry rejects unknown kinds, bad uuids and duplicates" {
 
     try std.testing.expectError(error.UnknownField, Registry.parse(arena.allocator(),
         \\[{"name": "a", "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
-        \\  "source_path": "meshes/a.obj", "metadata": {"mesh": {}}}]
+        \\  "source_path": "sounds/a.ogg", "metadata": {"sound": {}}}]
     ));
 
     try std.testing.expectError(error.InvalidCharacter, Registry.parse(arena.allocator(),

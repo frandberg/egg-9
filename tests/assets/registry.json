@@ -72,5 +72,21 @@
         "normal_map": "bumps_n.png"
       }
     }
+  },
+  {
+    "name": "quad",
+    "uuid": "1d46a4d2-623e-4ad6-985a-76f811d32b10",
+    "source_path": "meshes/quad.gltf",
+    "metadata": {
+      "mesh": {}
+    }
+  },
+  {
+    "name": "cube",
+    "uuid": "a46098c2-97ea-4bf7-8c22-7b47a1802ded",
+    "source_path": "meshes/cube.glb",
+    "metadata": {
+      "mesh": {}
+    }
   }
 ]

@@ -6,6 +6,11 @@
 const std = @import("std");
 const pages = @import("pages.zig");
 
+/// A sanity bound on reading a model file: a `.glb` carries its buffer and perhaps its images, so it
+/// may be far past `max_source_bytes`. The build reads one under it at configure time and the baker
+/// when it bakes.
+pub const max_model_bytes = 1 << 30;
+
 /// What `findExternalFiles` refuses: a file that is no glTF, and one reaching a file not beside it.
 pub const FindError = std.mem.Allocator.Error || error{ NotAGltfFile, GltfFileNotBeside };
 

@@ -123,7 +123,7 @@ fn bakeMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
     const out_dir_path = res.args.@"out-dir" orelse return fail("mesh needs --out-dir", .{});
 
     const cwd = std.Io.Dir.cwd();
-    const model = cwd.readFileAlloc(init.io, source, allocator, .limited(1 << 30)) catch |err| {
+    const model = cwd.readFileAlloc(init.io, source, allocator, .limited(asset.gltf.max_model_bytes)) catch |err| {
         return fail("cannot read '{s}': {t}", .{ source, err });
     };
     var beside: Beside = .{ .io = init.io, .allocator = allocator, .dir = std.fs.path.dirname(source) orelse "." };
@@ -160,7 +160,7 @@ const Beside = struct {
     fn read(context: ?*anyopaque, name: []const u8) Gltf.Files.ReadError![]const u8 {
         const self: *Beside = @ptrCast(@alignCast(context.?));
         const path = try std.fs.path.join(self.allocator, &.{ self.dir, name });
-        return std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(1 << 30)) catch |err| switch (err) {
+        return std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(asset.gltf.max_model_bytes)) catch |err| switch (err) {
             error.OutOfMemory => |e| e,
             else => error.ModelFileUnreadable,
         };

@@ -290,6 +290,7 @@ const GpuManager = asset_manager.Manager(.{ .gpu = .{} });
 const bumps: asset.AtlasHandle = .fromInt(0xebd99c00_80c8_4b0c_8f81_0795db67ffff);
 const inter: asset.FontHandle = .fromInt(0xacdf4690_2b73_4a2d_9b77_de5bce45d1dc);
 const test_texture: asset.TextureHandle = .fromInt(0x59872d1c_8aad_4abd_8757_748038857e51);
+const quad: asset.MeshHandle = .fromInt(0x1d46a4d2_623e_4ad6_985a_76f811d32b10);
 
 /// An artifact root in `tmp` holding the pipeline's fixtures — their manifest copied, naming the
 /// artifacts the build made — with `replaced`'s artifact, if any, moved to `artifact` under the root:
@@ -342,6 +343,34 @@ test "waiting on an asset nothing loaded is refused by name" {
     try manager.wait(.{ .texture = test_texture });
 }
 
+test "a mesh is ready once waited for, its buffers and textures on the device, and its unload frees them" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const gpu = backend.gpuContext();
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    try manager.loadMesh(quad);
+    try manager.wait(.{ .mesh = quad });
+    const mesh = manager.mesh(quad).?;
+    try std.testing.expectEqual(@as(u32, 4), mesh.layout.vertex_count);
+    // Its vertices addressable, as a shader reads them, and a texture per page.
+    _ = try gpu.gpuAddress(mesh.vertices);
+    try std.testing.expectEqual(@as(usize, 2), mesh.textures.len);
+    for (mesh.textures) |texture| _ = try gpu.textureIndex(texture);
+
+    // The list is the manager's, borrowed until the unload.
+    const textures = mesh.textures[0..2].*;
+    manager.unload(.{ .mesh = quad });
+    try std.testing.expectEqual(null, manager.mesh(quad));
+    try std.testing.expectError(error.BufferNotFound, gpu.gpuAddress(mesh.vertices));
+    try std.testing.expectError(error.BufferNotFound, gpu.gpuAddress(mesh.indices));
+    for (textures) |texture| try std.testing.expectError(error.TextureNotFound, gpu.textureIndex(texture));
+}
+
 test "an atlas or a font whose layout cannot be read or used is refused by name, and a normal map not its page's size" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
@@ -384,6 +413,51 @@ test "an atlas or a font whose layout cannot be read or used is refused by name,
         }
         defer manager.unload(case.handle);
         try std.testing.expectError(case.expected, manager.wait(case.handle));
+    }
+}
+
+test "a mesh whose layout cannot be read or used, or whose buffer holds other than it says, is refused by name" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const io = std.testing.io;
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
+
+    // The quad's buffer as built — four 48-byte vertices, then six indices — cut short, made longer,
+    // and with an index naming a fifth vertex.
+    const built = std.fs.path.dirname(try findFixtureArtifact(arena, .{ .mesh = quad })).?;
+    const whole = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, "quad.bin" }), arena, .limited(1 << 20));
+    const past = try arena.dupe(u8, whole);
+    std.mem.writeInt(u32, past[4 * 48 ..][0..4], 4, .little);
+    const Case = struct { artifact: []const u8, buffer: []const u8, expected: anyerror };
+    const cases = [_]Case{
+        .{ .artifact = "missing.json", .buffer = whole, .expected = error.MeshLayoutUnreadable },
+        .{ .artifact = "garbage.json", .buffer = whole, .expected = error.MeshLayoutInvalid },
+        .{ .artifact = "mesh/quad.json", .buffer = whole[0 .. whole.len - 4], .expected = error.MeshBufferSizeMismatch },
+        .{ .artifact = "mesh/quad.json", .buffer = try std.mem.concat(arena, u8, &.{ whole, "more" }), .expected = error.MeshBufferSizeMismatch },
+        .{ .artifact = "mesh/quad.json", .buffer = past, .expected = error.MeshIndexOutOfRange },
+    };
+    for (cases) |case| {
+        var tmp = std.testing.tmpDir(.{});
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(io, .{ .sub_path = "garbage.json", .data = "not a layout" });
+        // The quad whole — its layout and pages as built — but for its buffer.
+        try tmp.dir.createDirPath(io, "mesh");
+        for ([_][]const u8{ "quad.json", "quad_0.png", "quad_1.png" }) |name| {
+            const bytes = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, name }), arena, .limited(1 << 20));
+            try tmp.dir.writeFile(io, .{ .sub_path = try std.fs.path.join(arena, &.{ "mesh", name }), .data = bytes });
+        }
+        try tmp.dir.writeFile(io, .{ .sub_path = "mesh/quad.bin", .data = case.buffer });
+
+        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try makeFixtureRoot(arena, &tmp, .{ .mesh = quad }, case.artifact));
+        defer manager.deinit();
+        // Started, and the failure the load's: reported by the wait, its reference held until unloaded.
+        try manager.loadMesh(quad);
+        defer manager.unload(.{ .mesh = quad });
+        try std.testing.expectError(case.expected, manager.wait(.{ .mesh = quad }));
     }
 }
 

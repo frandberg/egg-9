@@ -9,7 +9,7 @@
 //!   once, so a later call — once every other owner has given its own back — tries again. A load
 //!   `start`ed without waiting is recorded at once, its failure `status`'s to report, and given back
 //!   in `deinit` with the rest.
-//! - **The getters (`texture`, `atlas`, `font`, `tilemap`) answer for what this set holds, never for
+//! - **The getters (`texture`, `atlas`, `font`, `mesh`, `tilemap`) answer for what this set holds, never for
 //!   what is loaded.** What another owner loaded can be unloaded under you; `null` means this set has
 //!   not loaded it.
 //!
@@ -103,6 +103,12 @@ pub fn loadFont(self: *AssetSet, handle: asset.FontHandle) core.Assets.Error!cor
     return self.assets.font(handle) orelse error.AssetNotLoaded;
 }
 
+/// The mesh, loading it and waiting for its buffers and textures if this set has not.
+pub fn loadMesh(self: *AssetSet, handle: asset.MeshHandle) core.Assets.Error!core.Assets.Mesh {
+    try self.take(.{ .mesh = handle });
+    return self.assets.mesh(handle) orelse error.AssetNotLoaded;
+}
+
 /// The texture if this set holds it, else `null` — whoever else may have it loaded.
 pub fn texture(self: *const AssetSet, handle: asset.TextureHandle) ?core.Assets.Texture {
     if (!self.holds(.{ .texture = handle })) return null;
@@ -119,6 +125,12 @@ pub fn atlas(self: *const AssetSet, handle: asset.AtlasHandle) ?core.Assets.Atla
 pub fn font(self: *const AssetSet, handle: asset.FontHandle) ?core.Assets.Font {
     if (!self.holds(.{ .font = handle })) return null;
     return self.assets.font(handle);
+}
+
+/// The mesh if this set holds it, else `null`.
+pub fn mesh(self: *const AssetSet, handle: asset.MeshHandle) ?core.Assets.Mesh {
+    if (!self.holds(.{ .mesh = handle })) return null;
+    return self.assets.mesh(handle);
 }
 
 /// The tilemap if this set holds it, else `null`.
@@ -157,5 +169,6 @@ fn load(self: *AssetSet, handle: asset.Handle) core.Assets.Error!void {
         .prefab => |prefab_handle| try self.assets.loadPrefab(prefab_handle),
         .font => |font_handle| try self.assets.loadFont(font_handle),
         .animator => |animator_handle| try self.assets.loadAnimator(animator_handle),
+        .mesh => |mesh_handle| try self.assets.loadMesh(mesh_handle),
     }
 }

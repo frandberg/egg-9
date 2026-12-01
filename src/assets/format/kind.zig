@@ -8,6 +8,7 @@ const Tilemap = @import("Tilemap.zig");
 const prefab = @import("prefab.zig");
 const font = @import("font.zig");
 const animator = @import("animator.zig");
+const mesh = @import("mesh.zig");
 
 pub const Kind = enum {
     texture,
@@ -29,6 +30,10 @@ pub const Kind = enum {
     /// them, in `engine.animation`'s JSON format: what entities name to animate their sprites. Read by
     /// the app as bytes; see `animator.zig`.
     animator,
+    /// A model baked at build time from glTF into a layout, a buffer of vertices and indices, and the
+    /// texture pages its materials name, in `MeshLayout.zig`'s format. One asset that owns its buffer
+    /// and pages; see `mesh.zig`.
+    mesh,
 
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
@@ -48,4 +53,5 @@ pub const MetaData = union(Kind) {
     prefab: prefab.MetaData,
     font: font.MetaData,
     animator: animator.MetaData,
+    mesh: mesh.MetaData,
 };

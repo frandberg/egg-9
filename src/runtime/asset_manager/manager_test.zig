@@ -121,7 +121,7 @@ test "a scene the manifest does not name is not found" {
     try testing.expectEqual(null, manager.sceneBytes(unknown));
 }
 
-test "without a GPU, texture, atlas and font loads fail by name and nothing is resident" {
+test "without a GPU, texture, atlas, font and mesh loads fail by name and nothing is resident" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
@@ -135,15 +135,19 @@ test "without a GPU, texture, atlas and font loads fail by name and nothing is r
     const texture: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_000000000011);
     const atlas: asset.AtlasHandle = .fromInt(0x00000000_0000_4000_8000_000000000012);
     const font: asset.FontHandle = .fromInt(0x00000000_0000_4000_8000_000000000013);
+    const mesh: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000014);
     try testing.expectError(error.NeedsGpu, assets.loadTexture(texture));
     try testing.expectError(error.NeedsGpu, assets.loadAtlas(atlas));
     try testing.expectError(error.NeedsGpu, assets.loadFont(font));
+    try testing.expectError(error.NeedsGpu, assets.loadMesh(mesh));
     // Refused at once, so nothing is loaded to wait for.
     try testing.expectError(error.AssetNotLoaded, assets.wait(.{ .atlas = atlas }));
     try testing.expectError(error.AssetNotLoaded, assets.status(.{ .font = font }));
+    try testing.expectError(error.AssetNotLoaded, assets.wait(.{ .mesh = mesh }));
     try testing.expectEqual(null, assets.texture(texture));
     try testing.expect(assets.atlas(atlas) == null);
     try testing.expect(assets.font(font) == null);
+    try testing.expect(assets.mesh(mesh) == null);
     // A kind with no upload is waited for as with a GPU.
     try assets.loadTilemap(ground);
     defer assets.unload(.{ .tilemap = ground });

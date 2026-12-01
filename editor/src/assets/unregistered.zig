@@ -1,6 +1,7 @@
 //! The files under the registry's directory that no entry names: what the Assets panel offers to
 //! register, each with the kind its name and place suggest. A file an entry reaches without naming it —
-//! an atlas's page and its normal map, which its layout and metadata name — is not a candidate, and
+//! an atlas's page and its normal map, which its layout and metadata name, a model's buffers and images,
+//! which the model names — is not a candidate, and
 //! nor is one no kind fits (a font's licence, a note): only an asset can be registered.
 //!
 //! **Found when asked, never each frame**: walking a project's asset tree is a disk read, so the
@@ -77,8 +78,9 @@ pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8)
     return found;
 }
 
-/// The files `entry` names, as source paths — `/` between directories: its source, and for an atlas
-/// its page and its normal map, which its layout and its metadata name relative to the layout.
+/// The files `entry` names, as source paths — `/` between directories: its source, for an atlas its
+/// page and its normal map, which its layout and its metadata name relative to the layout, and for a
+/// mesh the buffers and images its model names beside it (`asset.gltf.findExternalFiles`).
 fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8, entry: asset.Registry.Entry, named: *std.StringHashMapUnmanaged(void)) !void {
     try named.put(arena, entry.source_path, {});
     switch (entry.metadata) {
@@ -97,6 +99,19 @@ fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8
                 else => return,
             };
             try named.put(arena, try joinSource(arena, beside, layout.meta.image), {});
+        },
+        .mesh => {
+            const beside = std.fs.path.dirnamePosix(entry.source_path) orelse "";
+            const model_path = try std.fs.path.join(arena, &.{ directory, entry.source_path });
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, model_path, arena, .limited(asset.gltf.max_model_bytes)) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                else => return,
+            };
+            const files = asset.gltf.findExternalFiles(arena, bytes) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                else => return,
+            };
+            for (files) |file| try named.put(arena, try joinSource(arena, beside, file), {});
         },
         else => {},
     }
@@ -122,6 +137,7 @@ pub fn guessKind(source_path: []const u8) ?asset.Kind {
     if (is(extension, &.{ ".png", ".jpg", ".jpeg" })) return .texture;
     if (is(extension, &.{ ".vert", ".frag", ".comp" })) return .shader;
     if (is(extension, &.{ ".ttf", ".otf" })) return .font;
+    if (is(extension, &.{ ".gltf", ".glb" })) return .mesh;
     if (!is(extension, &.{".json"})) return null;
     // A scene's collections file is the scene's, never an asset of its own; nor is what the editor
     // keeps beside a scene or a prefab.
@@ -139,6 +155,8 @@ test "a file's kind is guessed from its extension and, for JSON, its directory" 
     try std.testing.expectEqual(@as(?asset.Kind, .texture), guessKind("textures/hero.PNG"));
     try std.testing.expectEqual(@as(?asset.Kind, .shader), guessKind("shaders/post.frag"));
     try std.testing.expectEqual(@as(?asset.Kind, .font), guessKind("fonts/Inter.ttf"));
+    try std.testing.expectEqual(@as(?asset.Kind, .mesh), guessKind("models/crate.GLB"));
+    try std.testing.expectEqual(@as(?asset.Kind, .mesh), guessKind("models/crate.gltf"));
     try std.testing.expectEqual(@as(?asset.Kind, .scene), guessKind("scenes/level_2.json"));
     try std.testing.expectEqual(@as(?asset.Kind, null), guessKind("scenes/level_2.collections.json"));
     try std.testing.expectEqual(@as(?asset.Kind, null), guessKind("scenes/level_2.editor.json"));
@@ -174,4 +192,29 @@ test "a file an entry names, or reaches, is not a candidate" {
     try std.testing.expectEqual(@as(usize, 1), found.candidates.len);
     try std.testing.expectEqualStrings("scenes/level.json", found.candidates[0].source_path);
     try std.testing.expectEqual(asset.Kind.scene, found.candidates[0].kind);
+}
+
+test "the buffers and images a registered model names are not candidates" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const io = std.testing.io;
+    try tmp.dir.createDirPath(io, "models");
+    try tmp.dir.writeFile(io, .{ .sub_path = "registry.json", .data =
+        \\[
+        \\  { "name": "crate", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "models/crate.gltf", "metadata": { "mesh": {} } }
+        \\]
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "models/crate.gltf", .data =
+        \\{ "asset": { "version": "2.0" }, "buffers": [{ "uri": "crate.bin", "byteLength": 4 }], "images": [{ "uri": "crate%20colour.png" }] }
+    });
+    // The model's image, and a texture of its own beside it.
+    for ([_][]const u8{ "models/crate.bin", "models/crate colour.png", "models/barrel.png" }) |name| {
+        try tmp.dir.writeFile(io, .{ .sub_path = name, .data = "x" });
+    }
+    const registry_path = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "registry.json" });
+    defer std.testing.allocator.free(registry_path);
+    var found = try find(std.testing.allocator, io, registry_path);
+    defer found.deinit();
+    try std.testing.expectEqual(@as(usize, 1), found.candidates.len);
+    try std.testing.expectEqualStrings("models/barrel.png", found.candidates[0].source_path);
 }

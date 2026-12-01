@@ -578,7 +578,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   Assets panel offers the three on a right-click in its list.
 - **Import: the Assets panel's Unregistered** lists the files under the registry's directory that no
   entry names (`assets/unregistered.zig`) — not an atlas's page or its normal map, which the atlas
-  reaches, nor a file no kind fits (a licence, a note) — each with the kind its extension and, for JSON,
+  reaches, nor a model's buffers and images, which a mesh's model names (`asset.gltf.findExternalFiles`,
+  the build's own reading), nor a file no kind fits (a licence, a note) — each with the kind its extension and, for JSON,
   its directory suggest. One chosen opens a form (`panels/MetaDataForm.zig`): its kind, a name (empty
   takes the one derived from the file) and the kind's metadata, each field by its type, as `asset-reg --
   add` takes them as flags — enums, bools, numbers, strings and optional strings, a compile error for
@@ -588,7 +589,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   default, right for data — draws washed out; linear stays a click away for a normal map or a mask. The
   form, not the format, makes the suggestion: the command line keeps the default and echoes it
   (`src/tools/asset_registry/CLAUDE.md`). Register goes through the one write path; scenes, prefabs,
-  tilemaps and animators are used at once, and textures, atlases, fonts and shaders after the next build, which the
+  tilemaps and animators are used at once, and textures, atlases, fonts, shaders and meshes after the next build, which the
   form says. Scanned when the panel opens, on request and after a registration, never each frame.
 - **The Assets panel (`panels/AssetBrowser.zig`) lists the game's scenes, atlases, textures, tilemaps,
   prefabs, fonts and animators** from the registry, and an atlas's sprites as thumbnails, filtered by
