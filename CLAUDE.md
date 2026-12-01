@@ -221,7 +221,8 @@ At the root:
   camera, and its light — a sun square on and at 60°, a metal, a point light at a distance and past its
   range, a normal texture's normal from either side, occlusion — each derived by hand, a group's
   second sun refused by name, and the sun's shadow — the ambient alone in it, lit beside it, between
-  on its edge, the occluder lit, a mesh casting none and a ground past the shadow distance lit. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+  on its edge, the occluder lit, a mesh casting none and a ground past the shadow distance lit — and
+  bloom spreading a bright quad's light, less with distance, and none without it. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
   one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).
 - `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory

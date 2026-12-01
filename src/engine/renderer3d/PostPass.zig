@@ -1,5 +1,5 @@
-//! Turns the 3D scene into the output: its linear colour exposed and tonemapped, then encoded for the
-//! output's format, over the whole of it — a full-screen triangle. One pipeline per output format, made
+//! Turns the 3D scene into the output: its linear colour with bloom added, exposed and tonemapped, then
+//! encoded for the output's format, over the whole of it — a full-screen triangle. One pipeline per output format, made
 //! the first time the format is seen.
 
 const std = @import("std");
@@ -28,6 +28,16 @@ const Params = extern struct {
     sampler_index: u32,
     exposure: f32,
     tonemap: u32,
+    /// Non-zero when bloom is added: the image at `bloom_index`, times `bloom_intensity`.
+    bloom: u32,
+    bloom_index: u32,
+    bloom_intensity: f32,
+};
+
+/// The bloom the post pass adds: the chain's top level, at its intensity.
+pub const Bloom = struct {
+    image: Gpu.OffscreenTarget.Handle,
+    intensity: f32,
 };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!PostPass {
@@ -45,16 +55,16 @@ pub fn deinit(self: *PostPass) void {
     self.gpu.destroySampler(self.sampler);
 }
 
-/// `scene` over the whole of `output`, whose colour format is `output_format`, exposed and tonemapped as
-/// `environment` says.
-pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment) rendering.CommandBuffer.Error!void {
+/// `scene` over the whole of `output`, whose colour format is `output_format`, `bloom` added, exposed and
+/// tonemapped as `environment` says.
+pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, bloom: ?Bloom) rendering.CommandBuffer.Error!void {
     const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, output_format, self.pipeline_layout, createPipeline);
     const cmd_buffer = try frame.commandBuffer();
     cmd_buffer.beginRenderPass(.{
         // The triangle covers every pixel; black shows only if the draw is dropped.
         .color_attachments = &.{.{ .target = output, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
         .depth_stencil_attachment = null,
-        .sampled_targets = &.{scene.color},
+        .sampled_targets = if (bloom) |added| &.{ scene.color, added.image } else &.{scene.color},
         .size = try output.getSize(self.gpu),
     }) catch |err| switch (err) {
         // A swapchain out of date mid-resize rebuilds itself; the next frame draws.
@@ -69,6 +79,9 @@ pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, outpu
         .sampler_index = try self.gpu.samplerIndex(self.sampler),
         .exposure = environment.exposure,
         .tonemap = @backingInt(environment.tonemap),
+        .bloom = @intFromBool(bloom != null),
+        .bloom_index = if (bloom) |added| try cmd_buffer.offscreenTextureIndex(added.image) else 0,
+        .bloom_intensity = if (bloom) |added| added.intensity else 0,
     };
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
     try cmd_buffer.draw(3, 1, 0, 0);

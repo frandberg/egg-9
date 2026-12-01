@@ -539,7 +539,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 ## renderer3d/
 
 - **`Renderer3D` is the 3D renderer, shaped as the 2D one is**: one public type, its private passes —
-  `ForwardPass`, `PostPass` — its `SceneImages` (linear fp16 colour and D32 depth, fitted to the output
+  `ForwardPass`, `ShadowPass`, `PostPass`, and bloom through `render_parts/BloomPass` — its `SceneImages` (linear fp16 colour and D32 depth, fitted to the output
   each frame) and its shaders, and under it the components it draws (`mesh/`, the `Mesh` component and
   the `MeshSet` that keeps them; `light/`, the `Environment`). Groups, drawables behind handles placed
   by a `math.Mat4f`, `render(frame, group, camera, output)` with no resize to call: a world uses either
@@ -619,6 +619,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     alone, beside it the ambient and the sun at 45°, on its edge strictly between, the occluder itself
     lit; a mesh casting none, and a ground past the shadow distance, lit. A texel lies along the ground
     1/cos of the sun's angle wider than square to it, which is the edge's width.
+- **Bloom is the shared chain** (`render_parts/BloomPass`), its first level the scene thresholded — a
+  3D scene's colour is lit as drawn, so it has no first downsample of its own as the 2D renderer's
+  does — added by the post pass before exposure and the tonemap, as the `Environment` says.
 - **Samplers are the textures'** (`Samplers`): one per filter and wrap a texture asks for, made the
   first time and kept, each with as much anisotropy as the device allows.
 - **The golden test builds its meshes in code** (`tests/rendering/renderer3d.zig`): layouts, buffers

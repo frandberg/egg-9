@@ -1,5 +1,5 @@
 //! A 3D scene's environment: the light everything gets before any light adds to it, and how its light
-//! reaches a display — exposure and the tonemap. One per scene, in its settings; set on a renderer group
+//! reaches a display — bloom, exposure and the tonemap. One per scene, in its settings; set on a renderer group
 //! (`Renderer3D.setEnvironment`), as a world does from its scene.
 
 const math = @import("math");
@@ -12,3 +12,5 @@ ambient: math.Color = .{ .r = 0.2, .g = 0.2, .b = 0.2, .a = 1 },
 exposure: f32 = 1,
 /// How its light becomes a display's, 0 to 1 (`render_parts.Tonemap`).
 tonemap: display.Tonemap = .none,
+/// Bright light spilling into its surroundings, before exposure and the tonemap. `null` is none.
+bloom: ?display.Bloom = null,

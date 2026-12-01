@@ -354,6 +354,39 @@ test "past the shadow distance everything is lit" {
     try expectColor(lit_ground, pixelAt(pixels, 44));
 }
 
+fn renderGlow(bloom: ?engine.render_parts.Bloom) ![]const u8 {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    // Black but for an emissive 4, past bloom's threshold of 1.
+    const glow = try stage.addMesh("glow", .{ .material = .{ .base_color = .{ 0, 0, 0, 1 }, .emissive = .{ 4, 4, 4 } }, .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0, .g = 0, .b = 0, .a = 1 }, .bloom = bloom });
+    // A quarter-unit quad, 8 pixels, at the centre: pixels 28 to 35.
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = glow }, place(0, 0, 0, 0.25, 0.25));
+    const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+    return std.testing.allocator.dupe(u8, pixels);
+}
+
+test "bloom spreads a bright quad's light into the clear beside it, less with distance, and nothing without it" {
+    // Its exact shape is the shared filter's (`render_parts/BloomPass`), checked by the 2D renderer's
+    // golden test; here, that the 3D renderer adds it: a pixel 3 beyond the quad's edge lifted well
+    // above the clear, the far corner lifted less than half as much — at 64 pixels the chain's deepest
+    // level is the whole image, so the corner is lifted too — and with no bloom the clear exactly.
+    const bloomed = try renderGlow(.{ .threshold = 1, .intensity = 0.5 });
+    defer std.testing.allocator.free(bloomed);
+    const plain = try renderGlow(null);
+    defer std.testing.allocator.free(plain);
+    const near = pixelAt(bloomed, 38)[0];
+    const corner = bloomed[(2 * size.width + 2) * 4];
+    try expectColor(clear, pixelAt(plain, 38));
+    if (!(near > clear[0] + 20 and corner > clear[0] and (corner - clear[0]) * 2 < near - clear[0])) {
+        std.debug.print("beside the glow {d}, the corner {d}, the clear {d}\n", .{ near, corner, clear[0] });
+        return error.TestUnexpectedPixel;
+    }
+}
+
 fn expectColor(want: [4]u8, got: [4]u8) !void {
     if (!reference.withinTolerance(&got, &want)) {
         std.debug.print("the quad's centre is {any}, expected {any}\n", .{ got, want });

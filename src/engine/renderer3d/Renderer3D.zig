@@ -29,6 +29,7 @@ const Camera = @import("../camera/Camera.zig").Camera;
 const AssetSet = @import("../assets/AssetSet.zig");
 const ForwardPass = @import("ForwardPass.zig");
 const ShadowPass = @import("ShadowPass.zig");
+const BloomPass = @import("../render_parts/BloomPass.zig");
 const PostPass = @import("PostPass.zig");
 const SceneImages = @import("SceneImages.zig");
 const Samplers = @import("Samplers.zig");
@@ -68,6 +69,8 @@ lights: LightSet,
 samplers: Samplers = .{},
 forward_pass: ForwardPass,
 shadow_pass: ShadowPass,
+/// The environment's bloom, its chain made the first time a frame blooms.
+bloom_pass: BloomPass,
 post_pass: PostPass,
 
 pub const Options = struct {
@@ -92,6 +95,9 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     errdefer forward.deinit();
     var shadow = try ShadowPass.init(allocator, gpu, options.shadow_map_size);
     errdefer shadow.deinit();
+    // Its first level is the scene thresholded: a 3D scene's colour is already lit.
+    var bloom = try BloomPass.init(allocator, gpu, SceneImages.color_format, null);
+    errdefer bloom.deinit();
     const post = try PostPass.init(allocator, gpu);
     return .{
         .allocator = allocator,
@@ -101,6 +107,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
         .lights = .init(allocator),
         .forward_pass = forward,
         .shadow_pass = shadow,
+        .bloom_pass = bloom,
         .post_pass = post,
     };
 }
@@ -112,6 +119,7 @@ pub fn deinit(self: *Renderer3D) void {
     self.groups.deinit();
     self.samplers.deinit(self.allocator, self.gpu);
     self.post_pass.deinit();
+    self.bloom_pass.deinit();
     self.shadow_pass.deinit();
     self.forward_pass.deinit();
     if (self.scene) |scene| scene.destroy(self.gpu);
@@ -227,11 +235,16 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         .camera_position = camera.transform().position,
         .ambient = environment.ambient,
     }, shadow, .{ .scene = scene, .clear_color = look.clear_color });
+    // Bloom reads the lit scene; the post pass adds it before exposure.
+    const bloom: ?PostPass.Bloom = if (environment.bloom) |settings| .{
+        .image = try self.bloom_pass.render(frame, scene.color, scene.size, settings.threshold, null),
+        .intensity = settings.intensity,
+    } else null;
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.UnsupportedRenderTargetFormat,
     };
-    try self.post_pass.render(frame, scene, output, output_format, environment);
+    try self.post_pass.render(frame, scene, output, output_format, environment, bloom);
 }
 
 /// The scene images at `size`, recreating them if the output has changed size. The replacements are
