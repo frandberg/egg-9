@@ -218,7 +218,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !v
     };
     const snap = [3]f32{ step, step, step };
     const view = imgui.gizmo.matrices(self.camera, self.viewport.size);
-    const handed = imgui.gizmo.compose(world_before);
+    const handed = imgui.gizmo.compose2D(world_before);
     var matrix = handed;
     const changed = imgui.gizmo.manipulate(
         &view,
@@ -228,7 +228,7 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !v
         if (snap_on and operation != .translate) &snap else null,
     );
     if (!changed) return;
-    const dragged = imgui.gizmo.apply(operation.handles(), world_before, handed, matrix);
+    const dragged = imgui.gizmo.apply2D(operation.handles(), world_before, handed, matrix);
     const world_after = if (snap_on and operation == .translate) gizmo.snap(world_before, dragged, self.grid_step) else dragged;
     // Each selected entity moves once: one whose ancestor is selected too moves with that ancestor,
     // so it is left alone here — the primary included, whose drag then carries the ancestor. Every

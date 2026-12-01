@@ -1,4 +1,4 @@
-//! What a gizmo drag does beyond ImGuizmo's own conventions (`imgui.gizmo.compose`/`apply`): which
+//! What a gizmo drag does beyond ImGuizmo's own conventions (`imgui.gizmo.compose2D`/`apply2D`): which
 //! handles the editor shows, putting a move on the grid (`snap`), carrying the rest of a selection
 //! (`carry`), and writing a drag in the world back relative to the parent (`localize`). Why each is
 //! shaped so is `editor/CLAUDE.md`'s (the gizmo and the grid).
@@ -18,14 +18,14 @@ pub const Operation = enum {
 
     pub fn handles(self: Operation) imgui.gizmo.Operation {
         return switch (self) {
-            .translate => .translate,
-            .rotate => .rotate,
-            .scale => .scale,
+            .translate => .translate2d,
+            .rotate => .rotate2d,
+            .scale => .scale2d,
         };
     }
 };
 
-/// `after` — a move's answer from `gizmo.apply` — with the axes it moved put on the grid of `step`.
+/// `after` — a move's answer from `gizmo.apply2D` — with the axes it moved put on the grid of `step`.
 pub fn snap(before: math.Transform2D, after: math.Transform2D, step: f32) math.Transform2D {
     var snapped = after;
     if (after.position.x != before.position.x) snapped.position.x = grid.snap(after.position.x, step);
@@ -35,7 +35,7 @@ pub fn snap(before: math.Transform2D, after: math.Transform2D, step: f32) math.T
 
 /// What a drag of the primary does to another selected entity: moved by the same amount, or turned
 /// and stretched about the primary's position — so a selection moves, turns and scales as one piece.
-/// The same fields as `gizmo.apply`, and never z. All three are where each is in the world.
+/// The same fields as `gizmo.apply2D`, and never z. All three are where each is in the world.
 pub fn carry(operation: Operation, primary_before: math.Transform2D, primary_after: math.Transform2D, other: math.Transform2D) math.Transform2D {
     var after = other;
     const pivot = primary_before.xy();

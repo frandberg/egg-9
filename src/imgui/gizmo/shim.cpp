@@ -23,9 +23,14 @@ bool egg9_gizmo_manipulate(const float* view, const float* projection, unsigned 
 
 extern const unsigned int egg9_gizmo_translate_x = ImGuizmo::TRANSLATE_X;
 extern const unsigned int egg9_gizmo_translate_y = ImGuizmo::TRANSLATE_Y;
+extern const unsigned int egg9_gizmo_translate_z = ImGuizmo::TRANSLATE_Z;
+extern const unsigned int egg9_gizmo_rotate_x = ImGuizmo::ROTATE_X;
+extern const unsigned int egg9_gizmo_rotate_y = ImGuizmo::ROTATE_Y;
 extern const unsigned int egg9_gizmo_rotate_z = ImGuizmo::ROTATE_Z;
+extern const unsigned int egg9_gizmo_rotate_screen = ImGuizmo::ROTATE_SCREEN;
 extern const unsigned int egg9_gizmo_scale_x = ImGuizmo::SCALE_X;
 extern const unsigned int egg9_gizmo_scale_y = ImGuizmo::SCALE_Y;
+extern const unsigned int egg9_gizmo_scale_z = ImGuizmo::SCALE_Z;
 extern const int egg9_gizmo_mode_local = ImGuizmo::LOCAL;
 extern const int egg9_gizmo_mode_world = ImGuizmo::WORLD;
 

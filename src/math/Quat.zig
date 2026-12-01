@@ -128,9 +128,10 @@ pub fn fromLookDirection(forward: Vec3f, up: Vec3f) Quat {
     return fromBasis(r, u, f);
 }
 
-/// The turn whose matrix's columns are `r`, `u` and `f`, an orthonormal basis of the same handedness as
-/// +x, +y, +z.
-fn fromBasis(r: Vec3f, u: Vec3f, f: Vec3f) Quat {
+/// The turn whose matrix's columns are `r`, `u` and `f` — where it sends +x, +y and +z — an orthonormal
+/// basis of the same handedness as they are: the rotation of a matrix with no skew, its columns scaled
+/// to length 1.
+pub fn fromBasis(r: Vec3f, u: Vec3f, f: Vec3f) Quat {
     // The largest of w, x, y and z is found first, so no division is by a value near zero.
     const trace = r.x + u.y + f.z;
     if (trace > 0) {

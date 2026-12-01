@@ -168,15 +168,18 @@ any app may import it.
     ImGui's own checks (an unbalanced ID or tree push asserts) run with them. That is what lets the
     override tests drive the real walk rather than a classifier that restates it.
 - **Gizmos are ImGuizmo, through `gizmo/gizmo.zig`** — the handles, and the matrices they trade in:
-  `matrices` for the camera, `compose` and `apply` for an entity. All of it is ImGuizmo's conventions,
+  `matrices` for the camera, `compose2D`/`apply2D` and `compose3D`/`apply3D` for an entity. All of it is ImGuizmo's conventions,
   so it lives here; snapping to a grid and carrying a selection are the editor's. ImGuizmo's API is
   C++ in a namespace, which the bindings generator does not reach, so `gizmo/shim.cpp` exposes the
-  calls a 2D view uses as C and `gizmo.zig` declares them by hand. `Operation`'s bits are
+  calls a 2D and a 3D view use as C and `gizmo.zig` declares them by hand. `Operation`'s bits are
   ImGuizmo's; the shim exports its own constants and a test compares them, so an upstream renumbering
   fails a test rather than turning a move handle into a scale handle.
-  - **`apply` writes back only what the operation changed** (its doc comment lists what that keeps),
-    not a decomposition of the returned matrix, because that rounds every field through trigonometry
-    on every frame of a drag and loses a flip and any turn past a full circle.
+  - **`apply2D` and `apply3D` write back only what the operation changed** (their doc comments list
+    what that keeps), not a decomposition of the returned matrix, because that rounds every field
+    through trigonometry on every frame of a drag and loses a flip and any turn past a full circle.
+    In 3D a turn is the rotation between the handed and the returned matrix, put before the entity's
+    own (`apply3D`): an Euler decomposition would lose the same things and add gimbal lock. Both are
+    handed a scale's magnitudes, since a mirror is no turn and ImGuizmo would read one as a turn.
   - **`matrices` takes a `Camera` and asks its kind what ImGuizmo is told**: it undoes the
     projection's Y flip, and for an orthographic camera moves the eye behind the camera's plane and
     marks the view orthographic, which `manipulate` hands ImGuizmo before each call (its doc comment

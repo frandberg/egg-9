@@ -680,12 +680,12 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   axes or, with "Local", the entity's own. A drag of the primary carries the rest of the selection with
   it, moved by as much or turned and stretched about the primary's position (`gizmo.carry`).
 - **It works on world placements and writes back relative to the parent.** The handles sit where the
-  entity is drawn (`imgui.gizmo.compose`/`apply` take a world placement), and `gizmo.localize` writes
+  entity is drawn (`imgui.gizmo.compose2D`/`apply2D` take a world placement), and `gizmo.localize` writes
   the answer back as the entity's own transform: only the parts the drag changed — position, turn or
   scale, compared in the world — so an untouched field keeps its exact value instead of a rounding from
   the world and back. A selected entity whose ancestor is selected is left to move with it
   (`Selection.containsAncestorOf`); moved as well, it would go twice as far.
-- **Only what the drag changes is written, and never z (`imgui.gizmo.apply`).** ImGuizmo hands back a
+- **Only what the drag changes is written, and never z (`imgui.gizmo.apply2D`).** ImGuizmo hands back a
   whole matrix; decomposing it would round every field each frame and lose two things a matrix cannot
   hold — a flip, and turns past a circle. Those are ImGuizmo's conventions, so the write-back lives with
   `gizmo.matrices` in `src/imgui/`; `scene_view/gizmo.zig` keeps what is the editor's: the grid snap and
