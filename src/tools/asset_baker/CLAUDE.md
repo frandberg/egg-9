@@ -93,6 +93,14 @@ formats it writes; `build/CLAUDE.md` the graph that runs it.
   float holds, or corners all at one point are undefined behaviour in C. The bake refuses the first two
   for every primitive (`error.ModelValuesInvalid`); `Gltf.generateTangents` gives no tangents for the
   third. Each has a unit test.
+- **MikkTSpace is compiled with one line fixed** (`build/internal/modules.zig`'s `patchMikkTSpace`): its
+  quicksorts rotate their seed by `seed >> (32 - t)`, a shift by 32 when `t` is 0 — undefined in C,
+  and a trap under the sanitizer on a mesh whose seed reaches it, which a cube's does and the fuzz
+  test's quad's never did. Masked to `(32 - t) & 31`, the shift x86 and arm64 make of it anyway, from
+  the pinned source read at configure time; the build fails if the line is not there twice. Not a
+  vendored copy, which would leave the pin and its provenance behind; not the sanitizer turned off for
+  the file, which would leave the behaviour undefined. `"a normal-mapped cube with no tangents gets
+  MikkTSpace's"` traps without it.
 - **Welded by the bits**: a vertex equal to one already in the mesh, every float to the bit, is that
   one, in the order first named — so a bake is deterministic, and an unwelded primitive goes back to
   its shared corners.

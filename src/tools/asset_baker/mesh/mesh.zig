@@ -562,6 +562,46 @@ test "corners all at one point under a normal texture keep the placeholder tange
     for (read.vertices) |vertex| try std.testing.expectEqual([4]f32{ 1, 0, 0, -1 }, vertex.tangent);
 }
 
+test "a normal-mapped cube with no tangents gets MikkTSpace's, whatever its sort's seed does" {
+    // MikkTSpace rotates its quicksort's seed by `seed >> (32 - t)`, a shift by 32 when t is 0 — undefined
+    // in C, a trap under the sanitizer — which a cube's corners reach where a quad's do not. The build
+    // compiles it with the shift masked (`build/internal/modules.zig`).
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var positions: [24][3]f32 = undefined;
+    var normals: [24][3]f32 = undefined;
+    var texcoords: [24][2]f32 = undefined;
+    var indices: [36]u32 = undefined;
+    var face: usize = 0;
+    for (0..3) |axis| for ([_]f32{ 1, -1 }) |sign| {
+        var n: [3]f32 = .{ 0, 0, 0 };
+        n[axis] = sign;
+        var u: [3]f32 = .{ 0, 0, 0 };
+        u[(axis + 1) % 3] = 1;
+        var v: [3]f32 = .{ 0, 0, 0 };
+        v[(axis + 2) % 3] = 1;
+        const corners = [_][2]f32{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 } };
+        for (corners, 0..) |corner, at| {
+            for (0..3) |i| positions[face * 4 + at][i] = 0.5 * n[i] + 0.5 * corner[0] * u[i] + 0.5 * corner[1] * v[i];
+            normals[face * 4 + at] = n;
+            texcoords[face * 4 + at] = .{ (corner[0] + 1) / 2, (1 - corner[1]) / 2 };
+        }
+        // Anticlockwise from outside: u, v, n is right-handed for a + face, so a − face turns back.
+        const order: [6]u32 = if (sign > 0) .{ 0, 1, 2, 2, 3, 0 } else .{ 0, 2, 1, 2, 0, 3 };
+        for (order, 0..) |corner, at| indices[face * 6 + at] = @intCast(face * 4 + corner);
+        face += 1;
+    };
+    const baked = try (TestModel{
+        .positions = &positions,
+        .normals = &normals,
+        .texcoords = &texcoords,
+        .indices = &indices,
+        .material = "{\"normalTexture\":{\"index\":0}}",
+        .extra = ",\"textures\":[{\"source\":0}]" ++ test_images,
+    }).bake(arena.allocator());
+    _ = try readBuffer(arena.allocator(), baked);
+}
+
 test "a glb's own buffer is read as an embedded one is, wherever its bytes sit in memory" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
