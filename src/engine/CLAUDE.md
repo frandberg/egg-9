@@ -114,7 +114,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **A perspective camera's scale is no part of its view**: its eye is a position and a turn, and
     scaling a perspective view changes nothing visible but its depth range.
   - **The renderer asks two things, once a frame**: the view-projection matrix, which the sprite and
-    light passes draw and cull by (`renderer2d/culling.zig`, below), and the NDC map a background's
+    light passes draw and cull by (`render_parts/culling.zig`, below), and the NDC map a background's
     pixels take back into the world (`NdcToWorld`). The screen layer's camera is its own, an
     orthographic one in output pixels: that space is defined in pixels, whatever the world's camera.
   - **The one switch left is ImGuizmo's**: whether a projection is orthographic is something ImGuizmo
@@ -396,7 +396,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **Growing destroys the old buffer** mid-frame, which is safe because a destroy frees only once no
     frame can read it, the one recording included (`src/core/CLAUDE.md`, destroying resources).
 - **View culling lives in `render`, is unconditional, and is narrow-phase, in clip space**
-  (`culling.zig`, shared with the light pass): a quad is dropped only when it is wholly outside one
+  (`render_parts/culling.zig`, shared with the light pass): a quad is dropped only when it is wholly outside one
   side of the clip volume — left, right, top, bottom, near or far — through the view-projection
   matrix alone, so it is right for any kind of camera, a perspective one whose view widens with
   distance included. Per side, the quad's centre and half its two axes taken toward the inside — a
