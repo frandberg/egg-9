@@ -590,8 +590,10 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `src/engine/CLAUDE.md` — `Renderer2D` and its private passes in `renderer2d/` (immediate sprite
   submission, the depth sort, capacity growth, view culling, background layers, the light, bloom and
   post passes, the screen layer, the scene images it owns and sizes from its output), the components
-  it draws (sprites and their animation, tilemaps, text, lights), the cameras and controllers,
-  scenes, entities, physics and its casts, and what the engine facade exports. The largest of these; read it before touching any render path.
+  it draws (sprites and their animation, tilemaps, text, lights), `Renderer3D` and its passes in
+  `renderer3d/` (the forward and shadow passes on one draw list, meshes, 3D lights, the physically
+  based shading), the cameras and controllers, scenes of either kind and both live worlds, entities,
+  physics and its casts, and what the engine facade exports. The largest of these; read it before touching any render path.
 - `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
   residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
   lifetime.

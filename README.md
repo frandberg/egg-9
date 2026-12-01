@@ -23,6 +23,11 @@ there is to learn here.
   parameters your game sets by ids generated typed by kind.
 - **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
   and Reinhard or ACES tonemapping. Off by default, and exact when off.
+- **3D** — meshes baked at build time from glTF, their tangents made by MikkTSpace where a normal map
+  needs them; a forward renderer with glTF's metallic-roughness materials, normal and occlusion maps,
+  a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
+  culled by its box; 3D scenes of meshes, lights and cameras, loaded into a live 3D world; a fly
+  camera. No 3D physics or editor view yet.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
   and fading cleanly when zoomed out.
 - **Physics** — circles and boxes that turn, sort-and-sweep and SAT with contact points, a
@@ -39,7 +44,7 @@ there is to learn here.
   spawned into the engine's systems in a call each, your game keeping its entities as it likes, and
   rendered in another — and your game adds what its things mean. A level can load behind the one
   being played: requested, polled each update, and spawned once it and everything it draws is ready.
-- **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs and fonts, built
+- **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs, fonts and meshes, built
   into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
   rename breaks the build instead of the game. Loaded through Zig's `std.Io` — read and decoded on
   its threads, or within the call on a single thread — and freed once the last owner lets go, with
@@ -116,6 +121,13 @@ zig build editor -- examples/platformer             # in egg-9: the editor, on t
 zig-out/bin/egg9 build examples/platformer run     # the game
 ```
 
+`examples/courtyard/` is a 3D one: a courtyard of glTF models — pillars, crates and glowing orbs under
+an evening sun — to fly around with W, A, S, D and the right mouse button:
+
+```sh
+zig-out/bin/egg9 build examples/courtyard run
+```
+
 ## Documentation
 
 - **The API reference**: `zig build docs` in this repository, then
@@ -142,14 +154,15 @@ program for every project: it opens, makes and switches projects itself.
 
 In the order the pieces unblock each other:
 
-1. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
+1. **The editor's 3D view** — a 3D scene opened, drawn through `Renderer3D`, flown through and picked
+   by a ray under the cursor, its entities moved by the gizmo in three dimensions, and played.
+2. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
    one-shots, music and positioned sound for games.
 
 Then, per area, as a game needs them:
 
-- **The live world**: configured at compile time — which systems a world has, and whether its
-  entities are placed by 2D or 3D transforms, one kind per world (a system that only reads a
-  placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
+- **The live world**: configured at compile time — which systems a world has — where `World2D` and
+  `World3D` are two types today (a system that only reads a placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
   in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from
   are reloaded (`Assets.revision`), which a world does not support yet.
 - **Loading**: streaming a large world's regions around the camera, by the app or the world, on
@@ -168,10 +181,13 @@ Then, per area, as a game needs them:
   overlap the next update — the renderer's choice, not the engine's: `Renderer2D` keeping a
   double-buffered copy of its drawables and its own thread. The backend's part is a transfer command
   pool per recording thread.
-- **Light**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
+- **Light in 2D**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
-- **3D**: the renderer, physics and editor grow a third dimension.
+- **3D**: physics; prefabs in 3D scenes; skeletal animation; translucent materials, which the baker
+  refuses by name today; cascaded shadows, for a shadow distance too long for one map; image-based
+  light and reflections; spot lights; point lights culled to clusters once a scene has many; a screen
+  layer and one-frame draws in the 3D renderer; instancing a mesh drawn many times.
 - **Testing**: the other formats fuzzed as they earn it — the font layout, collections, the
   registry, and a scene's round trip, which needs values made from the components' types.
 - **Platforms**: Windows and Linux run and fixed; CI.
