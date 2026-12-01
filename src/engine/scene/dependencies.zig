@@ -1,6 +1,6 @@
 //! What a scene needs loaded to be spawned: the assets its settings and its entities' components name,
 //! each listed by the component that names it (`listAssets`), so what a sprite draws with is said once,
-//! beside the sprite. What `SceneLoad` starts before a world is made, so that `World.init` waits for
+//! beside the sprite. What `SceneLoad` starts before a world is made, so that `World2D.init` waits for
 //! nothing.
 
 const std = @import("std");

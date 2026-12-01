@@ -86,7 +86,7 @@ test "a scene loads with each prefab instance made whole, its own components kep
     // Both still say what they are instances of.
     try testing.expect(plain.prefab.?.eql(fixtures.coin));
     // The files are gone once read: what a world spawns from is the scene, not them
-    // (`tests/world/world.zig` spawns this one).
+    // (`tests/world/world2d.zig` spawns this one).
     try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
     try testing.expectEqual(null, manager.prefabBytes(fixtures.coin));
 }

@@ -9,7 +9,7 @@
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`, `boundary`;
 //! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `animation`, `scene`,
-//!   `World`, `physics`.
+//!   `World2D`, `physics`.
 //!
 //! A colour is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
 
@@ -111,9 +111,9 @@ pub const animation = @import("animation/animations.zig");
 /// nothing else, each entity found by its tag, and its settings — how it is stored and saved
 /// (`scene.storage`), prefab instances resolved, the hierarchy, and `scene.load`.
 pub const scene = @import("scene/scenes.zig");
-/// The engine's live world, opt-in: a scene's entities, the systems they move in, and their drawables
-/// in a renderer it borrows — updated and rendered as one. See `world/World.zig`.
-pub const World = @import("world/World.zig");
+/// The engine's live 2D world, opt-in: a scene's entities, the systems they move in, and their drawables
+/// in a renderer it borrows — updated and rendered as one. See `world2d/World2D.zig`.
+pub const World2D = @import("world2d/World2D.zig");
 /// 2D physics: colliders, a `Simulation` of bodies, their contacts, dynamics and casts, and the components
 /// it consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics2d = @import("physics2d/physics2d.zig");
@@ -148,7 +148,7 @@ test {
     _ = @import("camera/NdcToWorld.zig");
     _ = @import("camera/PanZoom.zig");
     _ = @import("camera/Follow.zig");
-    _ = @import("world/World.zig");
+    _ = @import("world2d/World2D.zig");
     _ = @import("animation/animations.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics2d/physics2d.zig");

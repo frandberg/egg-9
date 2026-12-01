@@ -6,7 +6,7 @@
 //! prefab instances made whole, a starting camera that is one — and loading one (`load`, or without
 //! blocking, `SceneLoad`).
 //!
-//! Nothing here runs: a scene's entities are spawned into the systems by `engine.World`, the engine's
+//! Nothing here runs: a scene's entities are spawned into the systems by `engine.World2D`, the engine's
 //! live world, opt-in, or by an app's own.
 
 const tags = @import("tags.zig");

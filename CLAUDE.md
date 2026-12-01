@@ -439,7 +439,7 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
   `renderer2d/`, `physics2d/`, `camera/`, `assets/`, `scene/` (the authored side: what a scene holds —
   the engine's components, named together above the systems that own them — how authored entities
-  are stored and saved, prefabs and the hierarchy, and a scene asset loaded and checked), `world/`
+  are stored and saved, prefabs and the hierarchy, and a scene asset loaded and checked), `world2d/`
   (the engine's live world, opt-in, above the scene and the systems: a scene's entities, the systems
   they move in — it owns physics and the animators — and their drawables in a renderer it borrows,
   updated and rendered as one). A system's directory holds its
@@ -488,7 +488,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   central store of every system's data (an ECS): a system that lays its own data out can make it fast
   without anything outside noticing, so its public API is calls on a handle, never its entries.
 - **Systems meet in three ways, and only three:**
-  1. **Results flow through the world** (`engine.World`): a system reports what changed — bodies
+  1. **Results flow through the world** (`engine.World2D`): a system reports what changed — bodies
      moved, frames changed — and the world carries each change to the systems that need it. No
      system calls another.
   2. **A question goes through an interface the asking system declares**, in its own namespace and
@@ -950,7 +950,7 @@ live`).
   at build time from TrueType into a distance-field page with kerning; a pure layout (lines, alignment,
   a fallback glyph); each glyph a distance-field quad through the sprite pass, sharp at any size; a
   `Text` component the editor draws, picks and edits.
-- **Entities and scenes** (`src/engine/CLAUDE.md`, `scene/`, `world/`): authored entities as
+- **Entities and scenes** (`src/engine/CLAUDE.md`, `scene/`, `world2d/`): authored entities as
   components in a uuid-keyed `scene.storage.Store`, saved as JSON by reflection; a scene holds the engine's
   components only, and settings it has exactly one of — its environment, clear colour, backdrops,
   gravity and starting camera, a camera being an entity. Every entity has a tag, which names it for code and in the editor, and a transform;
@@ -960,7 +960,7 @@ live`).
   load — found by the prefab's, typed apart (`asset.PrefabEntity`) — and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
   is what components are placed by. `scene.load` hands an app the asset deserialized, a
-  `scene.Scene`, and `scene.SceneLoad` without blocking, once everything spawning it loads is ready; what runs is `engine.World`, opt-in: the scene's entities, the physics simulation
+  `scene.Scene`, and `scene.SceneLoad` without blocking, once everything spawning it loads is ready; what runs is `engine.World2D`, opt-in: the scene's entities, the physics simulation
   and the animators it owns, and the entities' drawables in a `Renderer2D` it borrows as a group —
   each entity owning its transform, which every system is placed by, the world carrying each system's
   results to the others, updated and rendered as one; an app with a layout of its own uses the

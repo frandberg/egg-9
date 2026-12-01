@@ -11,7 +11,7 @@
 //! - **Live** — whatever the app works with: a fat struct, pointers, handles into systems, caches, a
 //!   layout of its own choosing, in a `SlotMap(.entity, …)` or anything else. The engine never sees it.
 //!
-//! Turning one into the other is `engine.World`'s, opt-in, or the app's own. Nothing here spawns
+//! Turning one into the other is `engine.World2D`'s, opt-in, or the app's own. Nothing here spawns
 //! anything.
 //!
 //! A scene reaches an app as an **asset** (registered with `asset-reg -- add --scene=…`), as bytes:

@@ -4,14 +4,14 @@
 //! device, and never makes a window. The runtime runs it alone (`src/root.zig`); the editor runs the
 //! same type to play the scene it is editing. Either names the scene it starts on.
 //!
-//! The scene is loaded into the engine's live world (`engine.World.load`) — every sprite, animator,
+//! The scene is loaded into the engine's live world (`engine.World2D.load`) — every sprite, animator,
 //! light, text, tile and body — which simulates and draws it. What is this game's is what the level
 //! means, kept here as the game's own data keyed by the world's ids: the player it moves, the coins it
 //! counts — the level's `coins` collection — and the saw that sends the player back. On another scene
 //! none of them is found, and the scene runs as it is.
 //! - `onInit` loads the scene and finds what this game gives meaning to, by the uuids the build
 //!   generates from the scene.
-//! - `onUpdate` slides the player (`World.moveAndSlide`), tells its animator how it moves, steps the
+//! - `onUpdate` slides the player (`World2D.moveAndSlide`), tells its animator how it moves, steps the
 //!   world, decides what the contacts mean — coins, the saw — and has the camera follow the player.
 //! - `onRender` draws the physics view when it is on, then renders the world to the canvas.
 
@@ -21,7 +21,7 @@ const application = @import("application");
 const math = engine.math;
 const asset_names = @import("asset_names");
 
-const World = engine.World;
+const World2D = engine.World2D;
 
 /// The level's tagged entities, generated from the scene as asset names are from the registry:
 /// retagging one in the scene breaks this build rather than losing it at run time.
@@ -33,7 +33,7 @@ const player_parameters = asset_names.player_animator_parameters;
 
 /// The player: its entity, which has a body, where it starts, and how it is moving.
 const Player = struct {
-    entity: World.Id,
+    entity: World2D.Id,
     spawn: math.Transform2D,
     motion: Motion = .{},
 };
@@ -88,7 +88,7 @@ ctx: application.Context(declaration),
 /// while the world is alive.
 renderer: engine.renderer2d.Renderer2D,
 /// The scene, live: its entities, the systems they move in, and its drawables in `renderer`.
-world: World,
+world: World2D,
 /// The scroll wheel zooms; the camera otherwise follows the player.
 zoom: engine.camera.PanZoom,
 /// Moves the camera when the player leaves a box around its centre, and keeps the view inside the
@@ -96,11 +96,11 @@ zoom: engine.camera.PanZoom,
 follow: engine.camera.Follow,
 player: ?Player,
 /// Sends the player back to the start on touch.
-hazard: ?World.Id,
+hazard: ?World2D.Id,
 /// Each coin of the `coins` collection while it is in the world: collected on touch, then `null`.
-coins: [coin_uuids.len]?World.Id,
+coins: [coin_uuids.len]?World2D.Id,
 /// The entity in the corner the coins are counted in, a text.
-counter: ?World.Id,
+counter: ?World2D.Id,
 /// Below this the player has fallen out of the level and respawns.
 kill_y: f32,
 /// F1: the physics drawn over the game (`world.drawDebug`) and a ray cast down from the player
@@ -116,9 +116,9 @@ const CountError = std.fmt.BufPrintError || engine.renderer2d.Renderer2D.SetStri
 /// What each callback can fail with: making the renderer and loading the level, then counting its
 /// coins; moving and animating the player, stepping the world and counting coins taken; drawing the
 /// physics view and the world.
-pub const InitError = engine.renderer2d.Renderer2D.InitError || World.LoadError || CountError;
-pub const UpdateError = World.SlideError || engine.animation.AnimatorSet.ParameterError || engine.WindowSystem.Canvas.Error || CountError;
-pub const RenderError = std.mem.Allocator.Error || World.RenderError;
+pub const InitError = engine.renderer2d.Renderer2D.InitError || World2D.LoadError || CountError;
+pub const UpdateError = World2D.SlideError || engine.animation.AnimatorSet.ParameterError || engine.WindowSystem.Canvas.Error || CountError;
+pub const RenderError = std.mem.Allocator.Error || World2D.RenderError;
 
 pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) InitError!void {
     self.ctx = ctx;
@@ -135,7 +135,7 @@ pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: e
         if (entity.instance.body == null) break :player null;
         break :player .{ .entity = id, .spawn = entity.transform };
     } else null;
-    var coins: [coin_uuids.len]?World.Id = undefined;
+    var coins: [coin_uuids.len]?World2D.Id = undefined;
     var coins_total: usize = 0;
     for (&coins, coin_uuids) |*coin, uuid| {
         coin.* = world.findByUuid(uuid);
@@ -244,7 +244,7 @@ fn respawn(self: *Game) void {
 
 /// The player's entity — its transform, its handles, among them its body, which it always has — or
 /// `null` with no player.
-fn findPlayer(self: *const Game) ?*const World.Entity {
+fn findPlayer(self: *const Game) ?*const World2D.Entity {
     const player = self.player orelse return null;
     return self.world.get(player.entity);
 }
@@ -267,7 +267,7 @@ fn animatePlayer(self: *Game) !void {
 /// What touching things means: coins are collected, with what is under them; the hazard sends the
 /// player back to the start. The physics reports sensors' contacts and resolves nothing for them;
 /// this is where they mean something.
-fn handleContacts(self: *Game, contacts: []const World.Physics.Contact) !void {
+fn handleContacts(self: *Game, contacts: []const World2D.Physics.Contact) !void {
     const player = self.player orelse return;
     for (contacts) |contact| {
         const other = contact.other(player.entity) orelse continue;

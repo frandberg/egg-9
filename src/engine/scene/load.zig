@@ -22,7 +22,7 @@ const log = std.log.scoped(.engine);
 /// component were written on each, still naming their prefab (`findInstances`), each instance with an
 /// entity under it for each of its prefab's entities below the root (`deriveInstanceEntity`), and the
 /// scene's override entries applied, not kept. Nothing is spawned: what the entities become is the
-/// app's, or `engine.World`'s. The caller owns the result. Every file is unloaded on every path: the
+/// app's, or `engine.World2D`'s. The caller owns the result. Every file is unloaded on every path: the
 /// scene keeps nothing pointing into them.
 ///
 /// A scene that cannot be placed fails here rather than in the app: an entity without a tag

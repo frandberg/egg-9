@@ -2,7 +2,7 @@
 //! closing ends it, a scene to start on — and whatever runs it (the runtime, or the editor playing a
 //! scene) provides it.
 //!
-//! It loads the scene it starts on into a live world (`engine.World.load`) — every sprite, animator,
+//! It loads the scene it starts on into a live world (`engine.World2D.load`) — every sprite, animator,
 //! light, text, tile and body — drawn by a renderer of its own, and updates and renders it. What is
 //! left is what the game's things mean:
 //! - find an entity by its tag (`asset_names.main_entities`, `world.findByUuid`), read it
@@ -41,13 +41,13 @@ ctx: application.Context(declaration),
 /// while the world is alive.
 renderer: engine.renderer2d.Renderer2D,
 /// The scene, live: its entities, the systems they move in, and its drawables in `renderer`.
-world: engine.World,
+world: engine.World2D,
 
 /// What each callback can fail with — exactly that, as every public function names its set: making
 /// the renderer and loading the scene, then the world's own.
-pub const InitError = engine.renderer2d.Renderer2D.InitError || engine.World.LoadError;
+pub const InitError = engine.renderer2d.Renderer2D.InitError || engine.World2D.LoadError;
 pub const UpdateError = std.mem.Allocator.Error;
-pub const RenderError = engine.World.RenderError;
+pub const RenderError = engine.World2D.RenderError;
 
 /// Load `start_scene`, whichever of the game's scenes it is, into a world: none means anything yet.
 pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) InitError!void {

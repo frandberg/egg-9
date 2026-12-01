@@ -1,6 +1,6 @@
 //! What physics draws its debug view through (`Simulation.debugDraw`): outlines and arrows in the
 //! world, in world units. Physics declares it and names no renderer; whoever owns both fills it — a
-//! world with its renderer's lines (`World.drawDebug`).
+//! world with its renderer's lines (`World2D.drawDebug`).
 
 const math = @import("math");
 

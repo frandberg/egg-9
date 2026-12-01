@@ -19,7 +19,7 @@ components — `BodyDesc`, and under `tilemap/` the `TilemapCollider` and the me
 solid cells make; `scene/`, the authored side — what a scene holds, the engine's components and no
 others, above the systems whose components it names, and under `storage/` how authored entities are
 stored and saved in the scene file format, generic over the set — and a scene asset loaded and
-checked; `world/`, `World`, the engine's live world, opt-in, above the scene and the systems: a
+checked; `world2d/`, `World2D`, the engine's live world, opt-in, above the scene and the systems: a
 scene's entities, the systems they move in, and their drawables in a renderer it borrows, updated
 and rendered as one. What runs an
 app — a game among them — is not the engine's (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary, and
@@ -196,11 +196,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     a HUD reads the same size on a dense display.
     The golden test puts a screen quad on exact pixels with the world camera far off and zoomed,
     encoded once through an sRGB and a unorm output.
-  - **Threading is the renderer's own.** The engine, `World` and the app loop are single-threaded. A
+  - **Threading is the renderer's own.** The engine, `World2D` and the app loop are single-threaded. A
     renderer that wants its CPU work — culling, the sort, packing, recording — to overlap the next
     update owns that thread itself, behind the same calls on its handles: a double-buffered copy of
     its drawables, written by those calls and read by its thread drawing the frame before. Not a
-    render thread in the runtime or `World`: what crosses between the two threads is the shape of the
+    render thread in the runtime or `World2D`: what crosses between the two threads is the shape of the
     renderer's data, which only the renderer lays out (root `CLAUDE.md`, systems own their data). The
     GPU already runs frames behind the CPU (`src/vulkan/CLAUDE.md`), so only CPU-side render work
     would move. Not built: nothing measured needs it yet.
@@ -521,7 +521,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   outlines, which stay one pixel at any zoom, are its UI's, drawn from the same shapes.
 - **A value holding the renderer and a width and depth, the colour per call**, because a colour per
   call is what the physics view's drawer asks for (`physics2d.DebugDrawer`), and `Lines` fills it one
-  call for one: the world adapts one to the other (`World.drawDebug`), with neither system importing
+  call for one: the world adapts one to the other (`World2D.drawDebug`), with neither system importing
   the other.
 - **The renderer's, not a loose helper beside the systems** (root `CLAUDE.md`, Structure: drawing is
   the renderer's, and subsystems do not import sideways). Admitted by the helpers rule: without it an
@@ -683,7 +683,7 @@ game logic, and each of these is code that would otherwise be plumbing there
 (`examples/platformer/CLAUDE.md`). The rule that admits one: **it is the same code in every app, and
 getting it wrong fails silently.** The rule that keeps one out: it decides something only the app
 can — which is why the engine gives an entity no meaning. The common authored → live loop is the
-engine's, opt-in (`engine.World`): what an entity draws and how it collides is the
+engine's, opt-in (`engine.World2D`): what an entity draws and how it collides is the
 same in every app, and an app writing it by hand missed a light or a body on an entity without a
 sprite. What an entity *means* — roles, rules, input — stays the app's, in its own entities.
 
@@ -753,7 +753,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     plain image is a sprite of its own, as a texture is to Godot's `Sprite2D`, not an "atlas of one"
     that an app would have to register it as for the engine's sake. Not a texture field beside the
     reference, which would leave one of the two meaningless on every sprite. A texture sprite is one
-    frame, untrimmed, with no normal map: an animator plays an atlas's frame tags, so `World` logs an
+    frame, untrimmed, with no normal map: an animator plays an atlas's frame tags, so `World2D` logs an
     animated one and leaves it standing, and `setFrame` leaves it as it is. A file whose sprite still names
     a `ref` is refused at `components.sprite.source` (`MissingField`), never read as another sprite. **Tints are `math.Color` throughout**
   — quads, background layers, placements — not `Vec4f`, so a reflected editor knows a colour by its
@@ -776,8 +776,8 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   nests once it is read; the scene made whole by the same `resolveFile` `scene.load` ends with; then
   everything its entities name (`findAssets`), and the atlases its drawn maps name once each map is
   read — starting each through an `AssetSet` as soon as it is known, so loads of one step run
-  together. Once it answers, `World.init` on its scene waits for nothing: loads are counted, so the
-  world's own loads are references to what is ready. `World.load` stays the blocking path.
+  together. Once it answers, `World2D.init` on its scene waits for nothing: loads are counted, so the
+  world's own loads are references to what is ready. `World2D.load` stays the blocking path.
   - **Polled, not a callback**: a callback would run from inside the runtime's loop at a point the
     app does not control, the reason `Assets.revision` is a number (`src/core/CLAUDE.md`); a load the
     app holds is asked when the app decides, and is the app's to drop.
@@ -787,7 +787,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     rather than a second copy of what each component loads kept in the loader. `findAssets` walks
     them, and a compile-time check makes every component of `scene.Components` either list its
     assets or be named in `names_none` (`scene/dependencies.zig`), so a component added later cannot
-    be forgotten. `tests/world/world.zig` checks the lists against what `World.init` loads: no entry
+    be forgotten. `tests/world/world2d.zig` checks the lists against what `World2D.init` loads: no entry
     of the manager is added by a world made from a ready load.
   - **Not listed by the build into the manifest**: the build cannot import the engine, so it would
     hold a second copy of what each component loads, and the editor serves scenes from their sources,
@@ -874,7 +874,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 **Animation is a system of its own**: an entity's atlas sprite animated by an animator — an asset of its
 own (`Animator`: states, parameters, transitions), named by the entity's `Animation` component and
 shared by every entity of a kind — run as a `StateMachine` per sprite and kept by an `AnimatorSet`.
-Its one result is which frame a sprite shows; whoever owns both — `engine.World` — hands it to the
+Its one result is which frame a sprite shows; whoever owns both — `engine.World2D` — hands it to the
 renderer (`setFrame`). It names no renderer: a sprite's handle is a `utils.SlotHandle(.sprite)` it
 carries and never looks inside.
 
@@ -928,7 +928,7 @@ carries and never looks inside.
   `Simulation.debugDraw(contacts, drawer, style)`). What to draw — the shapes the narrow phase tests, the
   contacts the step returned — is physics' knowledge; how to draw a line is a renderer's. So the view
   lives here and draws through `physics2d.DebugDrawer`, a real interface — a context and a table of
-  `drawPolyline` and `drawArrow` — which the world fills from its renderer's `Lines` (`World.drawDebug`):
+  `drawPolyline` and `drawArrow` — which the world fills from its renderer's `Lines` (`World2D.drawDebug`):
   physics names no renderer and the renderer no physics (root `CLAUDE.md`, How subsystems meet);
   Box2D's `b2DebugDraw` is the same shape. Not `anytype`: a type says what a drawer is. The outlines
   are `Placed.outline`, so a debug view and an editor trace what the narrow phase tests, and each
@@ -1277,14 +1277,14 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
 - **Authored** — the components: plain data, what a level file holds and what an editor edits.
 - **Live** — whatever the app works with: a fat struct, pointers, handles into systems, caches, its
   own layout, and what each entity *means* to it. The engine never sees it. Live entities are
-  `engine.World`'s, opt-in (`world/`, below), or the app's own.
+  `engine.World2D`'s, opt-in (`world2d/`, below), or the app's own.
 
 - **Components, because an editor has to know what things *are*.** Gizmos, colour pickers and tile
   brushes each need to recognise a *kind* of data — a transform to put a gizmo on, a colour to pick,
   a tilemap to paint — and a component type is that kind, where a fat struct offers only field names
   to guess from. The editor knows each by type, and since the set is the engine's, by name too.
   - **It is not a runtime ECS**, deliberately: no systems, no archetypes, no iteration order anyone
-    depends on beyond uuid order. `engine.World` builds its live entities from it; an app wanting
+    depends on beyond uuid order. `engine.World2D` builds its live entities from it; an app wanting
     an ECS at run time builds that from the components the same way.
   - **One of each type per entity.** Two sprites on one entity raise "which one does the gizmo move",
     and the answer is two entities. The case that looks like it needs many — a ground of hundreds of
@@ -1398,9 +1398,9 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   types the serializer compares against: a list would let every unlisted handle through and have the
   serializer importing whatever defines them.
 - **Building the live world is the app's choice, and the engine spawns nothing behind its back.**
-  The common case is `engine.World` (`world/`, below), which an app opts into: it spawns a scene's
+  The common case is `engine.World2D` (`world2d/`, below), which an app opts into: it spawns a scene's
   entities into the systems. The one subtle part — reserve a live slot for every entity before
-  building any, so a reference may point at an entity later in the file — is what `World.init` does.
+  building any, so a reference may point at an entity later in the file — is what `World2D.init` does.
   The `src/runtime/` module plays no part either way.
 - **A uuid reference that names nothing is found by whoever resolves it**: the app while building its
   live world, or an editor when an entity is deleted. `save` and `load` do not check, and cannot: a
@@ -1454,12 +1454,12 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
 `scene.Scene` is `storage.Store` of exactly those: a scene asset deserialized, what its file holds,
 and what `scene.load` returns — checked, its prefab instances made whole. **`scene/` is the authored
 side, and only that**: it names the systems' component types, the vocabulary its file is written in,
-and never a running system. What runs is `engine.World` (`world/`, below), or an app's own.
+and never a running system. What runs is `engine.World2D` (`world2d/`, below), or an app's own.
 
 - **The scene is the asset, the world is what runs.** One type holding both the deserialized file and
   the systems it is spawned into would be two roles — the authored side importing every system — and
   the app would reach the systems through the asset. So the word "scene" means the asset, everywhere:
-  a `scene.Scene` is loaded, edited, saved, and spawned into an `engine.World`.
+  a `scene.Scene` is loaded, edited, saved, and spawned into an `engine.World2D`.
 
 - **Settings are what a scene has exactly one of; entities what is placed in the world.** The
   environment, the clear colour, the backdrops (background layers, farthest first), gravity and the
@@ -1529,7 +1529,7 @@ and never a running system. What runs is `engine.World` (`world/`, below), or an
     fails on a bad file rather than placing it wrongly.
   - **Bodies: a body is placed at its entity's world placement when it is added.** A dynamic body is
     physics' from then on; only a kinematic or a static body follows a moving parent, moved by the
-    app. Following is the live world's, as building it is: `World.place` keeps each child's own transform and places it again on its parent's after whatever moves the
+    app. Following is the live world's, as building it is: `World2D.place` keeps each child's own transform and places it again on its parent's after whatever moves the
     parent, and leaves a child with a dynamic body where physics put it.
   - **A prefab's root has no parent**, and `resolve` never takes one: where an instance is placed is
     the instance's own, as its tag is.
@@ -1603,9 +1603,9 @@ and never a running system. What runs is `engine.World` (`world/`, below), or an
     overriding, every file unloaded after; and a nested prefab's entities under its instance, a
     prefab's override and the scene's applied.
 
-## world/
+## world2d/
 
-**`engine.World` is the engine's live world, opt-in: a scene's entities, the systems they move in,
+**`engine.World2D` is the engine's live world, opt-in: a scene's entities, the systems they move in,
 and their drawables in a renderer it borrows.** It loads a scene (`load`, or `init` on a
 `scene.Scene` the app has), applies its settings — gravity, the starting camera, the bounds, and its
 environment, clear colour and backdrops on a renderer group of its own — and spawns every entity into
@@ -1666,7 +1666,7 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
   into the renderer first, and are drawn over the world's at an equal depth.
 - **Not policy**: how the camera moves (`camera.Follow` on `&world.camera`, within `world.bounds`),
   what a contact means, what input does — the app's.
-- **Tested on a real headless device** (`tests/world/world.zig`, `zig build test-gpu`), since a world
+- **Tested on a real headless device** (`tests/world/world2d.zig`, `zig build test-gpu`), since a world
   draws through a renderer: the settings taken, parents as ids — one later in uuid order — bodies
   naming their ids, a step moving a dynamic body and turning a kinematic one with their drawables, a
   turning body turning a child light about it and a bodied grandchild moving once through `update`
@@ -1693,6 +1693,6 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
   back.
 - **It knows nothing about uuids or scene files.** With authored data in its own `Scene`, an app that
   builds its world from one keeps its own uuid → handle map for exactly as long as it needs it —
-  usually the length of the load. `engine.World` is that, ready-made.
+  usually the length of the load. `engine.World2D` is that, ready-made.
 - `create(undefined)` is legitimate, and is how the live-world recipe reserves a slot before filling
   it. `clear` keeps capacity and stales every handle, which is what unloading a level wants.

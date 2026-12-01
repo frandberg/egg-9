@@ -98,11 +98,11 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
 ## The scene and the live world
 
 - **The game is the engine's common case plus what the level means**: it makes a `Renderer2D`,
-  loads the scene it is handed into an `engine.World` drawn by it (`World.load`), and each frame
+  loads the scene it is handed into an `engine.World2D` drawn by it (`World2D.load`), and each frame
   updates and renders the world. The world is the engine's live world (`src/engine/CLAUDE.md`,
-  `world/`): every sprite, animator, light, tile, text, shape and body, the backdrops, the
+  `world2d/`): every sprite, animator, light, tile, text, shape and body, the backdrops, the
   environment and the starting camera. What `Game.zig` adds is the level's meaning, as the game's own
-  data keyed by the world's ids (`World.Id`) — the player's movement and what its animator is told,
+  data keyed by the world's ids (`World2D.Id`) — the player's movement and what its animator is told,
   coins taken with `world.remove` and counted, the saw sending the player back, the camera's
   following and zoom, the debug view — and nothing of it is kept in the world. It moves the player
   only through the world — `world.moveAndSlide`, and `world.place` to respawn or face the other way —
@@ -193,7 +193,7 @@ page, so the whole level is one bound texture and one draw.
   which a distance field is for. Its glyphs are built once when the level loads, as tiles are, and
   the level's `bounds` count it.
 - **The `saw`, turning at 3 rad/s by its kinematic body's `angular_velocity`**: a *rotating* box,
-  whose contacts and their normals turn with it in a physics view (`World.drawDebug`). It also keeps the bytes the
+  whose contacts and their normals turn with it in a physics view (`World2D.drawDebug`). It also keeps the bytes the
   renderer writes changing every frame, so a write race between frame slots shows rather than being
   masked by identical data.
 - **The level is at dusk** — the engine's lighting exercised through data, as its other features are:
@@ -248,7 +248,7 @@ page, so the whole level is one bound texture and one draw.
   texture at the art's own scale and filter) and drawn every frame: a sky that barely moves and stops
   at the horizon, and two hill bands at a quarter and half the camera's speed. Running through the
   level, with the camera following, is the parallax check.
-- **F1 is the physics view, `World.drawDebug` through the renderer's `Lines`**: every collider
+- **F1 is the physics view, `World2D.drawDebug` through the renderer's `Lines`**: every collider
   outlined, those touching in red, and an arrow from the second body along each contact's normal — so
   a normal pointing the wrong way is visible, not just a contact's existence. It also casts a ray down
   from the player (`physics2d.Simulation.castRay`, the player's own body excluded by the filter) and

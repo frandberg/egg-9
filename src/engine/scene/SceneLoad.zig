@@ -1,13 +1,13 @@
 //! A scene asset requested without blocking: its file, the prefabs its instances name and everything
 //! its entities draw, collide and animate with, each started as soon as it is known and polled, until
-//! the scene is whole and every asset spawning it loads is ready — so that `World.init` on it waits
+//! the scene is whole and every asset spawning it loads is ready — so that `World2D.init` on it waits
 //! for nothing. What an app holds while a level loads behind the one it plays.
 //!
 //! ```
 //! var next = try engine.scene.SceneLoad.start(allocator, assets, asset_names.cave);
 //! // each update, until it answers:
 //! if (try next.poll()) |cave| {
-//!     world = try engine.World.init(allocator, assets, &renderer, cave);
+//!     world = try engine.World2D.init(allocator, assets, &renderer, cave);
 //!     next.deinit();
 //! }
 //! ```

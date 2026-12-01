@@ -5,7 +5,7 @@
 //! The scene holds nothing but each child's one `parent` uuid; a `Hierarchy` is computed from it by
 //! whoever needs it — an app when it builds its live world, an editor when it draws — and is good for
 //! as long as the scene it was built from is unchanged. Nothing walks it each frame on the engine's
-//! behalf; a live entity following a moving parent is `engine.World.place`'s.
+//! behalf; a live entity following a moving parent is `engine.World2D.place`'s.
 
 const std = @import("std");
 const asset = @import("asset");

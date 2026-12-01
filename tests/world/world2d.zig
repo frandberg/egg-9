@@ -1,4 +1,4 @@
-//! The engine's live world (`engine.World`) on a real headless device: `zig build test-gpu`. A world
+//! The engine's live world (`engine.World2D`) on a real headless device: `zig build test-gpu`. A world
 //! draws through a `Renderer2D` it borrows, which needs a device, so its tests sit here rather than
 //! beside it; what each checks is the world's own work — entities spawned and found, placements
 //! carried from the physics to the entities and on to their drawables, removals.
@@ -11,7 +11,7 @@ const asset = @import("asset");
 const pipeline_fixtures = @import("fixtures");
 
 const math = engine.math;
-const World = engine.World;
+const World2D = engine.World2D;
 const Scene = engine.scene.Scene;
 const Renderer2D = engine.renderer2d.Renderer2D;
 const EntityUuid = engine.asset.EntityUuid;
@@ -34,7 +34,7 @@ const no_assets: engine.Assets = .{ .ctx = &no_assets_context, .vtab = undefined
 /// A renderer on the shared headless device, and a world spawned from a scene into it.
 const Fixture = struct {
     renderer: Renderer2D,
-    world: World,
+    world: World2D,
 
     /// Made where it lives: the world keeps a pointer to the renderer.
     fn init(self: *Fixture, scene: *const Scene) !void {
@@ -153,7 +153,7 @@ test "an entity removed takes what is under it and its drawables, and a second r
     const crate_glow = world.get(world.findByUuid(testUuid(4)).?).?.instance.light.?;
     try std.testing.expect(world.remove(spinner));
     try std.testing.expect(!world.remove(spinner));
-    try std.testing.expectEqual(@as(?World.Id, null), world.findByUuid(testUuid(4)));
+    try std.testing.expectEqual(@as(?World2D.Id, null), world.findByUuid(testUuid(4)));
     try std.testing.expectEqual(@as(?math.Mat4f, null), fixture.renderer.transform(.{ .light = crate_glow }));
     // The lamp and its wick are left.
     try std.testing.expectEqual(@as(u32, 2), world.entries.count());
@@ -166,7 +166,7 @@ test "a world's drawables go with it, and another world's in the same renderer s
     var fixture: Fixture = undefined;
     try fixture.init(&scene);
     defer fixture.deinit();
-    var other: World = try .init(std.testing.allocator, no_assets, &fixture.renderer, &scene);
+    var other: World2D = try .init(std.testing.allocator, no_assets, &fixture.renderer, &scene);
     const theirs = other.get(other.findByUuid(testUuid(5)).?).?.instance.light.?;
     other.deinit();
     try std.testing.expectEqual(@as(?math.Mat4f, null), fixture.renderer.transform(.{ .light = theirs }));
@@ -487,7 +487,7 @@ test "a world made from a scene requested without blocking loads nothing it did 
     const loaded = manager.loaded.count();
     var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
     defer renderer.deinit();
-    var world: World = try .init(std.testing.allocator, manager.assets(), &renderer, scene);
+    var world: World2D = try .init(std.testing.allocator, manager.assets(), &renderer, scene);
     defer world.deinit();
     try std.testing.expectEqual(loaded, manager.loaded.count());
     try std.testing.expect(world.findByUuid(testUuid(5)) != null);
