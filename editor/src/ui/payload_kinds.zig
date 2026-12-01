@@ -24,7 +24,7 @@ pub const entity = "EGG9_ENTITY";
 
 const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
-const Document = @import("../document/Document.zig");
+const Document = @import("../document/document.zig").Document(.scene);
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 
 /// The asset dropped on the current target this frame, if one was — of any kind an entity is made from.

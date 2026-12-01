@@ -8,7 +8,7 @@
 
 const std = @import("std");
 const imgui = @import("imgui_integration");
-const Document = @import("../document/Document.zig");
+const Document = @import("../document/document.zig").Document(.scene);
 const Commands = @import("Commands.zig");
 const icons = @import("icons.zig");
 

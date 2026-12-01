@@ -26,7 +26,7 @@ the ImGui integration's rules.
   callbacks, holding only what every part shares: its context and the UI, the `RegistryIndex`, the
   scenes, prefabs and animators served from source (`SourceAssets`), the editor's `AssetSet`, the `Status` line
   and the game's library. The parts:
-  - `document/Document` — the scene, the selection, the history, the tilemaps being painted
+  - `document/document` — `Document(format)`, one per kind of scene: the scene, the selection, the history, the tilemaps being painted
     (`TileEdits`), the animators being edited (`AnimatorEdits`) and a brush stroke under way, and what
     changes them as a whole: the clipboard, undo, redo, save, revert, opening another scene, reading
     tile and animator sources;
@@ -309,6 +309,19 @@ stopped: what that means is the host's to decide.
   cursor the game captures is hidden over its viewport, not locked.
 
 ## The document (`document/`)
+
+- **One document type per kind of scene, from one file** (`document.zig`'s `Document(format)`, by
+  `asset.scene.Format`): what every kind has — the scene, its selection, history, collections,
+  clipboard, tags, parents, opening, saving and reverting — is written once, and what only a 2D scene
+  has — prefab instances (`resolved`, `prefabs`, `resolution`) and prefab documents, the tilemaps
+  painted and the stroke, the animators edited, fitted bodies (`authoring`) — is a field of the 2D
+  document alone, `void` in a 3D one (`Only2D`), so a 3D path reaching for one is a compile error, not a
+  branch that does nothing. What the view and the panels read is `drawn()`: `resolved` in 2D, the scene
+  itself in 3D. Not a runtime union inside one document, whose every 2D feature would be an arm a 3D
+  scene must refuse at run time; nor a 3D document of its own, a second undo, selection and clipboard.
+  - **A 3D save refuses what a 3D load would** (`engine.scene3d.check`): beside the tags, transforms and
+    parents every kind checks, a starting camera that is no camera, two suns, a turn that is not unit
+    length.
 
 - **It edits the scene *source* file and saves back to it.** Loading the built artifact through
   `Assets` would edit a copy in the build cache; the next `zig build` turns the saved source into the
