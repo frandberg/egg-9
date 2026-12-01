@@ -1,0 +1,182 @@
+//! The engine's live 3D world (`engine.World3D`) on a real headless device: `zig build test-gpu`. A
+//! world draws through a `Renderer3D` it borrows, which needs a device, so its tests sit here; what each
+//! checks is the world's own work — entities spawned and found, placements carried to their drawables
+//! and down their hierarchy, removals.
+
+const std = @import("std");
+const engine = @import("egg-9");
+const vulkan = @import("vulkan_api");
+const asset_manager = @import("asset_manager");
+const asset = @import("asset");
+const pipeline_fixtures = @import("fixtures");
+
+const math = engine.math;
+const World3D = engine.World3D;
+const Scene3D = engine.scene3d.Scene3D;
+const Renderer3D = engine.renderer3d.Renderer3D;
+const EntityUuid = engine.asset.EntityUuid;
+const GpuManager = asset_manager.Manager(.{ .gpu = .{} });
+
+// The pipeline's fixture models (`tests/assets/registry.json`).
+const quad: asset.MeshHandle = .fromInt(0x1d46a4d2_623e_4ad6_985a_76f811d32b10);
+const cube: asset.MeshHandle = .fromInt(0xa46098c2_97ea_4bf7_8c22_7b47a1802ded);
+
+fn testUuid(n: u8) EntityUuid {
+    return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
+}
+
+fn at(x: f32, y: f32, z: f32) math.Transform3D {
+    return .{ .position = .{ .x = x, .y = y, .z = z } };
+}
+
+/// A crate at (1, 0, 0) with a sign above it, 2 up, which a lamp hangs under; a camera behind them
+/// the scene starts with, and an ambient of its own.
+fn makeYard() !Scene3D {
+    var scene: Scene3D = .init(std.testing.allocator);
+    errdefer scene.deinit();
+    try scene.put(testUuid(1), .{ .tag = try .fromText("crate"), .transform = at(1, 0, 0), .mesh = .{ .mesh = cube } });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("sign"), .transform = at(0, 2, 0), .parent = testUuid(1), .mesh = .{ .mesh = quad } });
+    try scene.put(testUuid(3), .{ .tag = try .fromText("lamp"), .transform = at(0, 0.5, 0), .parent = testUuid(2), .light = .{} });
+    try scene.put(testUuid(4), .{ .tag = try .fromText("eye"), .transform = at(0, 1, -5), .camera = .{ .projection = .{ .perspective = .{ .fov_y = 1 } } } });
+    scene.settings.camera = testUuid(4);
+    scene.settings.environment.ambient = .{ .r = 0.3, .g = 0.3, .b = 0.3, .a = 1 };
+    scene.settings.clear_color = .{ .r = 0, .g = 0, .b = 1, .a = 1 };
+    return scene;
+}
+
+/// A renderer and the device's asset manager over the pipeline's fixtures.
+const Fixture = struct {
+    tmp: std.testing.TmpDir,
+    arena: std.heap.ArenaAllocator,
+    manager: GpuManager,
+    renderer: Renderer3D,
+
+    fn init(self: *Fixture) !void {
+        self.tmp = std.testing.tmpDir(.{});
+        errdefer self.tmp.cleanup();
+        self.arena = .init(std.testing.allocator);
+        errdefer self.arena.deinit();
+        const arena = self.arena.allocator();
+        const io = std.testing.io;
+        const manifest = try std.Io.Dir.cwd().readFileAlloc(io, pipeline_fixtures.manifest, arena, .limited(1 << 20));
+        try self.tmp.dir.writeFile(io, .{ .sub_path = "manifest.json", .data = manifest });
+        const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+        self.manager = try .init(std.testing.allocator, io, backend.gpuContext(), try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &self.tmp.sub_path }));
+        errdefer self.manager.deinit();
+        self.renderer = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    }
+
+    fn deinit(self: *Fixture) void {
+        self.renderer.deinit();
+        self.manager.deinit();
+        self.arena.deinit();
+        self.tmp.cleanup();
+    }
+
+    fn meshAt(self: *const Fixture, world: *const World3D, uuid: EntityUuid) ?math.Mat4f {
+        const entity = world.get(world.findByUuid(uuid) orelse return null) orelse return null;
+        return self.renderer.transform(.{ .mesh = entity.instance.mesh orelse return null });
+    }
+};
+
+fn expectPlacedAt(expected: math.Transform3D, got: ?math.Mat4f) !void {
+    const want = expected.mat4();
+    const have = got orelse return error.TestExpectedDrawable;
+    inline for (0..4) |column| inline for (0..4) |row| try std.testing.expectApproxEqAbs(want[column][row], have[column][row], 1e-5);
+}
+
+test "a world takes its scene's settings and places each drawable where its hierarchy puts it" {
+    var scene = try makeYard();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer world.deinit();
+
+    // The sign is 2 above the crate, which is at (1, 0, 0); the lamp half above the sign.
+    try expectPlacedAt(at(1, 0, 0), fixture.meshAt(&world, testUuid(1)));
+    try expectPlacedAt(at(1, 2, 0), fixture.meshAt(&world, testUuid(2)));
+    const lamp = world.get(world.findByUuid(testUuid(3)).?).?;
+    try expectPlacedAt(at(1, 2.5, 0), fixture.renderer.transform(.{ .light = lamp.instance.light.? }));
+    try std.testing.expectEqual(world.findByUuid(testUuid(2)).?, lamp.parent.?);
+    // Seen through its starting camera, and lit and cleared as it says.
+    try std.testing.expectEqual(@as(f32, -5), world.camera.transform().position.z);
+    try std.testing.expect(world.camera == .perspective);
+    const look = fixture.renderer.groups.get(world.group).?;
+    try std.testing.expectEqual(@as(f32, 0.3), look.environment.ambient.r);
+    try std.testing.expectEqual(@as(f32, 1), look.clear_color.b);
+}
+
+test "moving a parent moves what is under it, their drawables with them" {
+    var scene = try makeYard();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer world.deinit();
+
+    world.place(world.findByUuid(testUuid(1)).?, at(5, 0, 0));
+    try expectPlacedAt(at(5, 0, 0), fixture.meshAt(&world, testUuid(1)));
+    try expectPlacedAt(at(5, 2, 0), fixture.meshAt(&world, testUuid(2)));
+    const lamp = world.get(world.findByUuid(testUuid(3)).?).?;
+    try expectPlacedAt(at(5, 2.5, 0), fixture.renderer.transform(.{ .light = lamp.instance.light.? }));
+    // A child placed in the world keeps its place relative to its parent from then on.
+    world.place(world.findByUuid(testUuid(2)).?, at(5, 4, 0));
+    const local = world.get(world.findByUuid(testUuid(2)).?).?.local.position;
+    try std.testing.expectEqual(math.Vec3f{ .x = 0, .y = 4, .z = 0 }, local);
+}
+
+test "a removal takes what is under it and their drawables, and a second removal is nothing" {
+    var scene = try makeYard();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer world.deinit();
+
+    const sign = world.get(world.findByUuid(testUuid(2)).?).?.instance.mesh.?;
+    const lamp = world.get(world.findByUuid(testUuid(3)).?).?.instance.light.?;
+    const crate = world.findByUuid(testUuid(1)).?;
+    try std.testing.expect(world.remove(crate));
+    try std.testing.expectEqual(null, world.findByUuid(testUuid(2)));
+    try std.testing.expectEqual(null, fixture.renderer.transform(.{ .mesh = sign }));
+    try std.testing.expectEqual(null, fixture.renderer.transform(.{ .light = lamp }));
+    try std.testing.expect(!world.remove(crate));
+    // The camera's entity, not under it, stays.
+    try std.testing.expect(world.findByUuid(testUuid(4)) != null);
+}
+
+test "a world's drawables go with it, and another's in the same renderer stay" {
+    var scene = try makeYard();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var kept: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer kept.deinit();
+    var gone: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    const theirs = gone.get(gone.findByUuid(testUuid(1)).?).?.instance.mesh.?;
+    gone.deinit();
+    try std.testing.expectEqual(null, fixture.renderer.transform(.{ .mesh = theirs }));
+    try expectPlacedAt(at(1, 0, 0), fixture.meshAt(&kept, testUuid(1)));
+}
+
+test "a 2D scene's file is refused by name" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const testing_root = asset_manager.testing;
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    var manager: GpuManager = try .init(std.testing.allocator, std.testing.io, backend.gpuContext(), try testing_root.makeArtifactRoot(arena.allocator(), &tmp));
+    defer manager.deinit();
+    var renderer: Renderer3D = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer renderer.deinit();
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
+    try std.testing.expectError(error.SceneOfAnotherKind, World3D.load(std.testing.allocator, manager.assets(), &renderer, testing_root.demo));
+}

@@ -91,6 +91,8 @@ pub const TestRoots = struct {
         /// `tests/world/world2d.zig`: the engine's live world, which draws through a renderer and so
         /// needs a device.
         world: *std.Build.Module,
+        /// `tests/world/world3d.zig`: the engine's live 3D world, the same way.
+        world3d: *std.Build.Module,
     },
 };
 
@@ -428,6 +430,12 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .optimize = optimize,
             .imports = &.{ engine_import, vulkan_api_import, asset_manager_tests_import, asset_import, .{ .name = "fixtures", .module = fixtures_module } },
         });
+        const world3d_tests = b.createModule(.{
+            .root_source_file = b.path("tests/world/world3d.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ engine_import, vulkan_api_import, asset_manager_tests_import, asset_import, .{ .name = "fixtures", .module = fixtures_module } },
+        });
         const tests: TestRoots = .{
             .runtime = runtime_tests,
             .asset_pipeline = asset_pipeline_tests,
@@ -441,6 +449,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
                 .imgui_golden = imgui_golden_tests,
                 .golden3d = golden3d_tests,
                 .world = world_tests,
+                .world3d = world3d_tests,
             },
         };
         break :repository .{

@@ -9,7 +9,7 @@
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`, `boundary`;
 //! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `renderer3d`, `animation`,
-//!   `scene`, `scene2d` and `scene3d`, `World2D`, `physics2d`.
+//!   `scene`, `scene2d` and `scene3d`, `World2D`, `World3D`, `physics2d`.
 //!
 //! A colour is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
 
@@ -139,6 +139,9 @@ pub const scene3d = @import("scene3d/scene3d.zig");
 /// The engine's live 2D world, opt-in: a scene's entities, the systems they move in, and their drawables
 /// in a renderer it borrows — updated and rendered as one. See `world2d/World2D.zig`.
 pub const World2D = @import("world2d/World2D.zig");
+/// The engine's live 3D world, opt-in: a 3D scene's entities and their drawables in a renderer it
+/// borrows. See `world3d/World3D.zig`.
+pub const World3D = @import("world3d/World3D.zig");
 /// 2D physics: colliders, a `Simulation` of bodies, their contacts, dynamics and casts, and the components
 /// it consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics2d = @import("physics2d/physics2d.zig");
@@ -187,6 +190,7 @@ test {
     _ = @import("camera/Follow2D.zig");
     _ = @import("camera/Fly3D.zig");
     _ = @import("world2d/World2D.zig");
+    _ = @import("world3d/World3D.zig");
     _ = @import("animation/animations.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics2d/physics2d.zig");

@@ -200,7 +200,10 @@ At the root:
   manager, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used and a normal
-  map not its page's size each refused by name, a mesh ready once waited for — its vertices
+  map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
+  drawables placed at their hierarchy's matrices, a parent moved carrying what is under it, a removal
+  taking descendants and their drawables, two worlds in one renderer, its scene's settings taken, a 2D
+  scene refused by name — and a mesh ready once waited for — its vertices
   addressable, a texture per page — and freed by its unload, a mesh whose layout cannot be read or
   used or whose buffer is short, long or indexes past its vertices each refused by name, a wait on an
   asset nothing loaded refused, and a world made from a scene requested without blocking loading
@@ -475,7 +478,8 @@ piece of work is done and where new work goes. Every rule below protects that.
   asset loaded and checked), `scene3d/` (the 3D authored side: what a 3D scene holds — the engine's 3D
   components — its rules, and a 3D scene asset loaded and checked), `world2d/` (the engine's live 2D world, opt-in, above the scene and the
   systems: a scene's entities, the systems they move in — it owns physics and the animators — and
-  their drawables in a renderer it borrows, updated and rendered as one). A system for one kind of
+  their drawables in a renderer it borrows, updated and rendered as one), `world3d/` (the engine's live
+  3D world, opt-in: a 3D scene's entities and their drawables in a `Renderer3D` it borrows). A system for one kind of
   world says so in its name — `renderer2d`, `physics2d`, `scene2d`, `world2d` — so its kind's
   counterpart sits beside it; `render_parts/` holds what more than one renderer is built from — the
   full-screen triangle, the pipeline cache, the per-frame record buffer, clip-space culling, the
@@ -1006,7 +1010,8 @@ live`).
   and the animators it owns, and the entities' drawables in a `Renderer2D` it borrows as a group —
   each entity owning its transform, which every system is placed by, the world carrying each system's
   results to the others, updated and rendered as one; an app with a layout of its own uses the
-  systems itself. Sprites animate by an animator (`animation/`): an asset of its own — states,
+  systems itself. A 3D scene (`scene3d.Scene3D`) is the same store of the engine's 3D components —
+  a transform, a mesh, a light, a camera — run as `engine.World3D`. Sprites animate by an animator (`animation/`): an asset of its own — states,
   parameters and transitions — shared by every entity of a kind, run as a state machine per sprite,
   its clips resolved once, its parameters set by ids the build generates typed by kind; an entity with
   a screen anchor is on the screen layer, a HUD in the scene.

@@ -240,6 +240,9 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     const world_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.world }));
     world_run.has_side_effects = true;
     gpu_step.dependOn(&world_run.step);
+    const world3d_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.world3d }));
+    world3d_run.has_side_effects = true;
+    gpu_step.dependOn(&world3d_run.step);
 
     // Not folded into `test-gpu`: the golden test is a different root (the engine sits above
     // `vulkan`, which cannot import it), and it reads and writes reference images on disk.

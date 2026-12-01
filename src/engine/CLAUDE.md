@@ -1825,6 +1825,19 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
   scene's prefab instances spawned over the real asset manager, the map their colliders came from
   held until the world goes.
 
+## world3d/
+
+**`engine.World3D` is the live 3D world, `World2D`'s shape without what 3D does not have yet**: a 3D
+scene's entities and their drawables — a mesh, a light — in a `Renderer3D` it borrows as a group, the
+scene's starting camera, environment and clear colour applied. `load`, `init`, `deinit`, `get`,
+`findByUuid`, `place` (what is under it follows), `remove` (what is under it goes), `render`, and its
+`camera` for the app to move (`camera.Fly3D`). **No `update`**: nothing in it moves by itself until 3D
+has physics, and an animator is a sprite's. Its rules are `World2D`'s — the world carries every result,
+the entity owns its transform, what an entity means is the app's. Tested on a real device
+(`tests/world/world3d.zig`): drawables placed at their hierarchy's matrices, a parent moved carrying
+what is under it, a removal taking descendants and their drawables, two worlds in one renderer, the
+settings taken, and a 2D scene refused by name.
+
 ## Live entities: `SlotMap`
 
 - **An app's live entities go in a `SlotMap(.entity, Live)` if it likes** — `utils`' generational
