@@ -20,6 +20,33 @@ pub const GraphicsDesc = struct {
     /// Colour blending, applied to every colour attachment. `null` writes fragments through
     /// unblended, which is the right default for opaque geometry.
     blend: ?BlendState = null,
+    /// Which faces are not drawn, by `front_face`. `none` draws both, as a quad seen from either side
+    /// needs.
+    cull_mode: CullMode = .none,
+    /// Which winding makes a triangle front-facing: the order its vertices go round on the target, in
+    /// the target's pixels, x right and y down.
+    front_face: FrontFace = .counter_clockwise,
+    /// A depth offset added to every fragment, in the depth attachment's own terms: what keeps a
+    /// surface from shadowing itself in a shadow map. `null` adds none.
+    depth_bias: ?DepthBias = null,
+};
+
+pub const CullMode = enum {
+    none,
+    front,
+    back,
+};
+
+pub const FrontFace = enum {
+    counter_clockwise,
+    clockwise,
+};
+
+/// `constant` times the smallest step the depth format resolves, plus `slope` times the triangle's
+/// depth slope across a pixel, added to each fragment's depth.
+pub const DepthBias = struct {
+    constant: f32 = 0,
+    slope: f32 = 0,
 };
 
 pub const BlendFactor = enum {

@@ -79,12 +79,20 @@ pub fn createGraphics(
         .depth_clamp_enable = .false,
         .rasterizer_discard_enable = .false,
         .polygon_mode = .fill,
-        .cull_mode = .{},
-        .front_face = .counter_clockwise,
-        .depth_bias_enable = .false,
-        .depth_bias_constant_factor = 0,
+        .cull_mode = switch (desc.cull_mode) {
+            .none => .{},
+            .front => .{ .front = true },
+            .back => .{ .back = true },
+        },
+        .front_face = switch (desc.front_face) {
+            .counter_clockwise => .counter_clockwise,
+            .clockwise => .clockwise,
+        },
+        .depth_bias_enable = if (desc.depth_bias != null) .true else .false,
+        .depth_bias_constant_factor = if (desc.depth_bias) |bias| bias.constant else 0,
+        // A clamp of 0 is no clamp, which needs no device feature.
         .depth_bias_clamp = 0,
-        .depth_bias_slope_factor = 0,
+        .depth_bias_slope_factor = if (desc.depth_bias) |bias| bias.slope else 0,
         .line_width = 1,
     };
 
