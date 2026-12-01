@@ -19,6 +19,8 @@ pub const Dimension = Geometry.Dimension;
 /// A rotation in 3D, as a unit quaternion. See `Quat.zig`.
 pub const Quat = @import("Quat.zig");
 pub const Transform2D = Transform.Transform2D;
+/// A 3D placement: scaled, turned by a `Quat`, moved. See `Transform3D.zig`.
+pub const Transform3D = @import("Transform3D.zig");
 /// A grid of cells placed in the world, rows counting down — where a tilemap's cells are. See `Grid.zig`.
 pub const Grid = @import("Grid.zig");
 /// A 2D vector turned anticlockwise by an angle in radians — the one place a turn is written.
@@ -59,4 +61,5 @@ test {
     _ = @import("Grid.zig");
     _ = @import("color.zig");
     _ = @import("Quat.zig");
+    _ = @import("Transform3D.zig");
 }
