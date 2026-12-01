@@ -2,6 +2,7 @@
 //! whole texture — and its tint. Where it is drawn, turned and scaled comes from the entity's world
 //! placement (`math.Transform2D`); how large the art is, from its asset's `pixels_per_unit`.
 
+const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
 const SpriteRef = @import("SpriteRef.zig");
@@ -24,6 +25,15 @@ pub const Source = union(enum) {
     /// frames, so a texture sprite is not animated.
     texture: asset.TextureHandle,
 };
+
+/// What drawing this sprite loads, appended to `handles`: its atlas or its texture
+/// (`scene.findAssets`).
+pub fn listAssets(self: @This(), allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
+    try handles.append(allocator, switch (self.source) {
+        .atlas_sprite => |ref| .{ .atlas = ref.atlas },
+        .texture => |texture| .{ .texture = texture },
+    });
+}
 
 /// Where `sprite.resolve` should draw this sprite for an entity placed at `world`.
 pub fn placeAt(self: @This(), world: math.Transform2D) Placement {

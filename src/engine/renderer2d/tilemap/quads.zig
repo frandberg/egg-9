@@ -28,6 +28,14 @@ pub const backdrop_sort_order: i16 = -1;
 /// palette sprite the atlas lacks.
 pub const BuildError = core.Assets.Error || asset.AtlasHandle.ParseError || error{UnknownAtlasSprite};
 
+/// What drawing a read map loads beside it, appended to `handles`: the atlas its palette's sprites are
+/// in, as `buildQuads` loads it. A map naming its atlas by no uuid appends nothing, and `buildQuads`
+/// refuses it by name.
+pub fn listMapAssets(map: *const Map, allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
+    const atlas = asset.AtlasHandle.parse(map.atlas) catch return;
+    try handles.append(allocator, .{ .atlas = atlas });
+}
+
 pub fn buildQuads(
     allocator: std.mem.Allocator,
     assets: *AssetSet,

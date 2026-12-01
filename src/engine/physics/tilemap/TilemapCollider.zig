@@ -6,6 +6,7 @@
 //! entity. The two usually name one map; they may differ, as a body's collider and a sprite's art do —
 //! a simplified collision map behind a detailed drawn one.
 
+const std = @import("std");
 const asset = @import("asset");
 const Layers = @import("../Layers.zig");
 
@@ -15,3 +16,8 @@ layer: Layers = .{ .bits = 1 },
 mask: Layers = .all,
 /// Friction of its solid tiles; see `physics.Collider.friction`.
 friction: f32 = 0.6,
+
+/// What colliding as this map loads, appended to `handles`: its map (`scene.findAssets`).
+pub fn listAssets(self: @This(), allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
+    try handles.append(allocator, .{ .tilemap = self.map });
+}

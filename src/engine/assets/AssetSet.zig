@@ -6,7 +6,9 @@
 //! balance for its owner, which can then load whatever a scene names without a load-once check of its
 //! own:
 //! - **A reference is recorded only once its load succeeded**: one whose load fails is given back at
-//!   once, so a later call — once every other owner has given its own back — tries again.
+//!   once, so a later call — once every other owner has given its own back — tries again. A load
+//!   `start`ed without waiting is recorded at once, its failure `status`'s to report, and given back
+//!   in `deinit` with the rest.
 //! - **The getters (`texture`, `atlas`, `font`, `tilemap`) answer for what this set holds, never for
 //!   what is loaded.** What another owner loaded can be unloaded under you; `null` means this set has
 //!   not loaded it.
@@ -21,7 +23,14 @@ const AssetSet = @This();
 
 allocator: std.mem.Allocator,
 assets: core.Assets,
-held: std.ArrayList(asset.Handle) = .empty,
+held: std.ArrayList(Held) = .empty,
+
+/// A reference this set took, and whether its load has been waited for: a blocking load's has, a
+/// started one's not until a blocking load of it waits.
+const Held = struct {
+    handle: asset.Handle,
+    waited: bool,
+};
 
 pub fn init(allocator: std.mem.Allocator, assets: core.Assets) AssetSet {
     return .{ .allocator = allocator, .assets = assets };
@@ -29,14 +38,40 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets) AssetSet {
 
 /// Every reference this set took, given back.
 pub fn deinit(self: *AssetSet) void {
-    for (self.held.items) |handle| self.assets.unload(handle);
+    for (self.held.items) |held| self.assets.unload(held.handle);
     self.held.deinit(self.allocator);
 }
 
 /// Whether this set holds a reference to `handle` — not whether it is loaded.
 pub fn holds(self: *const AssetSet, handle: asset.Handle) bool {
-    for (self.held.items) |held| if (std.meta.eql(held, handle)) return true;
-    return false;
+    return self.find(handle) != null;
+}
+
+fn find(self: *const AssetSet, handle: asset.Handle) ?*Held {
+    for (self.held.items) |*held| if (std.meta.eql(held.handle, handle)) return held;
+    return null;
+}
+
+/// Start loading `handle` unless this set holds it, without waiting: the reference is this set's from
+/// here, given back in `deinit`, and how its load goes is `status`'s to say — for loading while the
+/// app runs, where a blocking `load*` would stall a frame. A later blocking `load*` of it waits for it.
+/// Fails as `Assets`' loads do when the load is refused at once, recording nothing.
+pub fn start(self: *AssetSet, handle: asset.Handle) core.Assets.Error!void {
+    if (self.holds(handle)) return;
+    try self.held.ensureUnusedCapacity(self.allocator, 1);
+    try self.load(handle);
+    self.held.appendAssumeCapacity(.{ .handle = handle, .waited = false });
+}
+
+/// Where this set's loads are, all together: the error of one that failed, else `.loading` while any
+/// is still loading, else `.ready`. Never waits.
+pub fn status(self: *const AssetSet) core.Assets.Error!core.Assets.Status {
+    var loading = false;
+    for (self.held.items) |held| {
+        if (held.waited) continue;
+        if (try self.assets.status(held.handle) == .loading) loading = true;
+    }
+    return if (loading) .loading else .ready;
 }
 
 /// The texture, loading it and waiting until it is resident if this set has not. Blocking, which is
@@ -93,11 +128,26 @@ pub fn tilemap(self: *const AssetSet, handle: asset.TilemapHandle) ?*const asset
 }
 
 /// Load `handle` and wait for it unless this set already holds it, recording the reference only once
-/// the load succeeded, and giving it back when it failed.
+/// the load succeeded, and giving it back when it failed. One started and held is waited for.
 fn take(self: *AssetSet, handle: asset.Handle) !void {
-    if (self.holds(handle)) return;
+    if (self.find(handle)) |held| {
+        if (held.waited) return;
+        try self.assets.wait(handle);
+        held.waited = true;
+        return;
+    }
     // Room first, so that recording the reference cannot fail once it has been taken.
     try self.held.ensureUnusedCapacity(self.allocator, 1);
+    try self.load(handle);
+    // Only from here is there a reference of this set's to give back.
+    errdefer self.assets.unload(handle);
+    try self.assets.wait(handle);
+    // Recorded last, so a failed load is not on the list and a later one retries it.
+    self.held.appendAssumeCapacity(.{ .handle = handle, .waited = true });
+}
+
+/// `handle`'s load, by its kind.
+fn load(self: *AssetSet, handle: asset.Handle) core.Assets.Error!void {
     switch (handle) {
         .texture => |texture_handle| try self.assets.loadTexture(texture_handle),
         .atlas => |atlas_handle| try self.assets.loadAtlas(atlas_handle),
@@ -108,9 +158,4 @@ fn take(self: *AssetSet, handle: asset.Handle) !void {
         .font => |font_handle| try self.assets.loadFont(font_handle),
         .animator => |animator_handle| try self.assets.loadAnimator(animator_handle),
     }
-    // Only from here is there a reference of this set's to give back.
-    errdefer self.assets.unload(handle);
-    try self.assets.wait(handle);
-    // Recorded last, so a failed load is not on the list and a later one retries it.
-    self.held.appendAssumeCapacity(handle);
 }

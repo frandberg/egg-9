@@ -53,7 +53,15 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
     defer assets.unload(.{ .scene = handle });
     try assets.wait(.{ .scene = handle });
     const bytes = assets.sceneBytes(handle) orelse return error.AssetNotLoaded;
+    var prefabs: Prefabs = .init(allocator, assets);
+    defer prefabs.deinit();
+    return resolveFile(allocator, &prefabs, handle, bytes);
+}
 
+/// The scene file `bytes`, `handle`'s, read and checked and its instances made whole from `prefabs`,
+/// as `load` makes it: what a load that has the bytes already — `SceneLoad` — finishes with. Fails as
+/// `load` does, each failure logged.
+pub fn resolveFile(allocator: std.mem.Allocator, prefabs: *Prefabs, handle: asset.SceneHandle, bytes: []const u8) LoadError!Scene {
     var diagnostics: storage.Diagnostics = .{};
     var authored = Scene.parse(allocator, bytes, &diagnostics) catch |err| {
         if (err != error.OutOfMemory) log.warn("scene {f}: {t} {f}", .{ handle, err, diagnostics });
@@ -77,13 +85,11 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
         return err;
     };
     placed.deinit();
-    var prefabs: Prefabs = .init(allocator, assets);
-    defer prefabs.deinit();
     var whole: Scene = .init(allocator);
     errdefer whole.deinit();
     var resolution: prefab.Resolution = .{};
     defer resolution.deinit(allocator);
-    try prefab.resolveInstances(&whole, &authored, &prefabs, .fail, &resolution);
+    try prefab.resolveInstances(&whole, &authored, prefabs, .fail, &resolution);
     whole.settings.check(&whole) catch |err| {
         log.warn("scene {f}: {t}: its settings' starting camera names no entity with a camera", .{ handle, err });
         return err;

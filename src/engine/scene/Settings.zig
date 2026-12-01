@@ -31,6 +31,12 @@ gravity: math.Vec2f = .{ .x = 0, .y = -9.8 },
 /// The entity whose `camera` the scene is first seen through, or `null` for none.
 camera: ?asset.EntityUuid = null,
 
+/// What showing these settings loads, appended to `handles`: each backdrop's texture
+/// (`scene.findAssets`).
+pub fn listAssets(self: Settings, allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
+    for (self.backdrops.constSlice()) |backdrop| try handles.append(allocator, .{ .texture = backdrop.texture });
+}
+
 /// The rules settings keep against their scene: the starting camera names an entity of it with a
 /// `camera` component (`error.UnknownCamera`). What a load checks (`scene.load`), and a tool before
 /// saving.

@@ -704,6 +704,11 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   manager (`tests/assets/asset_set.zig`, which crosses from the engine into the runtime).
   - **One set, not one per kind**: the rules are the count's, and the count knows no kinds, so a set
     per kind — atlases, tilemaps, background textures — is the same list written several times.
+  - **`start` takes a reference without waiting**, for loading while the app runs (`SceneLoad`), and
+    `status` says where the set's loads are together. A started reference is recorded at once — its
+    failure is `status`'s to report, given back in `deinit` — and a blocking `load*` of it later waits
+    for it, once: each entry remembers whether it was waited for, so a getter asked every frame never
+    asks the device.
   - **Ownership only.** Turning a sprite's name into a quad is `renderer2d/sprite/sprites.zig`'s
     (`engine.renderer2d.sprite`), built on a set; a set that resolved sprites would import the
     renderer and do two jobs.
@@ -766,6 +771,27 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   field and the entity (`Diagnostics.format`) or the prefab, which every app would otherwise write.
   The pieces under it — the bytes parsed (`Scene.parse`), the instances resolved
   (`resolveInstances`) — stay public for a tool reading a scene file of its own.
+- **`scene.SceneLoad` loads a scene without blocking**: started, then `poll`ed each update, it moves
+  through what each step reveals — the scene's file; the prefabs its instances name, then those each
+  nests once it is read; the scene made whole by the same `resolveFile` `scene.load` ends with; then
+  everything its entities name (`findAssets`), and the atlases its drawn maps name once each map is
+  read — starting each through an `AssetSet` as soon as it is known, so loads of one step run
+  together. Once it answers, `World.init` on its scene waits for nothing: loads are counted, so the
+  world's own loads are references to what is ready. `World.load` stays the blocking path.
+  - **Polled, not a callback**: a callback would run from inside the runtime's loop at a point the
+    app does not control, the reason `Assets.revision` is a number (`src/core/CLAUDE.md`); a load the
+    app holds is asked when the app decides, and is the app's to drop.
+  - **What a scene needs is listed by the component that names it** — `listAssets` on `Sprite`,
+    `Text`, `Tilemap`, `TilemapCollider`, `Animation` and the scene's `Settings` (its backdrops), and
+    `renderer2d.tilemap.listMapAssets` for what a read map names — beside the code that loads it,
+    rather than a second copy of what each component loads kept in the loader. `findAssets` walks
+    them, and a compile-time check makes every component of `scene.Components` either list its
+    assets or be named in `names_none` (`scene/dependencies.zig`), so a component added later cannot
+    be forgotten. `tests/world/world.zig` checks the lists against what `World.init` loads: no entry
+    of the manager is added by a world made from a ready load.
+  - **Not listed by the build into the manifest**: the build cannot import the engine, so it would
+    hold a second copy of what each component loads, and the editor serves scenes from their sources,
+    which no manifest lists. The steps that run one after another are small JSON reads.
 - **`scene.measureDrawnBounds(scene, *const Hierarchy, *AssetSet)` is the box around what a scene
   draws** — each sprite's quad as the renderer draws it, each tilemap's whole grid, each text's
   glyphs, each shape's rectangle, each where its hierarchy places it — for a camera that frames a level or keeps to it. Built

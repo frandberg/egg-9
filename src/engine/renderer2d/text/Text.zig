@@ -2,6 +2,7 @@
 //! written, turned and scaled comes from the entity's world placement (`scene.Hierarchy.world`),
 //! whose position is the first line's baseline at the alignment's anchor.
 
+const std = @import("std");
 const math = @import("math");
 const asset = @import("asset");
 const utils = @import("utils");
@@ -23,6 +24,11 @@ unlit: bool = false,
 shadow: ?Shadow = null,
 
 pub const Shadow = @import("quads.zig").Shadow;
+
+/// What writing this text loads, appended to `handles`: its font (`scene.findAssets`).
+pub fn listAssets(self: @This(), allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
+    try handles.append(allocator, .{ .font = self.font });
+}
 
 /// Where `text.draw` and `text.buildQuads` should write this text for an entity placed at `world`.
 pub fn placeAt(self: @This(), world: math.Transform2D) Placement {

@@ -277,3 +277,73 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
     try testing.expectApproxEqAbs(@as(f32, -4), bounds.min.y, 1e-6);
     try testing.expectEqual(engine.math.Vec2f{ .x = 7, .y = 1.5 }, bounds.max);
 }
+
+test "a scene requested without blocking is ready once its prefabs and what its entities name are, and holds them until it goes" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    var load = try engine.scene.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
+    const level = while (true) {
+        if (try load.poll()) |level| break level;
+    };
+    // Made whole as `scene.load` makes it.
+    const plain = level.entity(try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000011")).?;
+    try testing.expectEqual(@as(f32, 2), plain.light.?.intensity);
+    // What the coin's collider names is loaded and ready, for a world to take its own reference to.
+    try testing.expectEqual(.ready, try manager.status(.{ .tilemap = ground }));
+    // Asked again, the same scene, with nothing more to do.
+    try testing.expectEqual(level, (try load.poll()).?);
+    load.deinit();
+    try testing.expectError(error.AssetNotLoaded, manager.status(.{ .tilemap = ground }));
+    try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
+}
+
+test "a scene requested without blocking reads a nested prefab once the prefab nesting it is read" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    var load = try engine.scene.SceneLoad.start(testing.allocator, manager.assets(), fixtures.lamps);
+    defer load.deinit();
+    const level = while (true) {
+        if (try load.poll()) |level| break level;
+    };
+    // The lamp, its torch and the torch's flame, the scene's override over both prefabs'.
+    try testing.expectEqual(@as(usize, 3), level.count());
+    var lights = level.constQuery(&.{.light});
+    try testing.expectEqual(@as(f32, 7), lights.next().?.light.intensity);
+}
+
+test "a scene requested without blocking fails its poll with a prefab's or an asset's own error" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const level = testing.log_level;
+    testing.log_level = .err;
+    defer testing.log_level = level;
+    for ([_][]const u8{ "prefabs/coin.json", "tilemaps/ground.json" }) |missing| {
+        var tmp = testing.tmpDir(.{});
+        defer tmp.cleanup();
+        const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+        try tmp.dir.deleteFile(testing.io, missing);
+        var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+        defer manager.deinit();
+
+        var load = try engine.scene.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
+        defer load.deinit();
+        const failed = while (true) {
+            if (load.poll()) |ready| {
+                if (ready != null) return error.TestExpectedError;
+            } else |err| break err;
+        };
+        try testing.expectEqual(error.FileNotFound, failed);
+    }
+}

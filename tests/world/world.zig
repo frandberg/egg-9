@@ -419,3 +419,76 @@ test "a texture sprite spawns drawn, and one an animator names stands still" {
     try std.testing.expect(animated.instance.sprite != null);
     try std.testing.expectEqual(null, animated.instance.animator);
 }
+
+test "a world made from a scene requested without blocking loads nothing it did not list" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const level = std.testing.log_level;
+    // An animator on a texture sprite is logged, and the sprite stands.
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
+
+    // The fixtures' textures, atlas and font, and beside them a scene naming each kind of asset an
+    // entity can — a prefab whose root draws, a drawn and collided map, an animator — and a backdrop.
+    // The atlas only the map names, so its listing (`listMapAssets`) is checked on its own.
+    const scene_handle: asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_000000000a01);
+    const crate: asset.PrefabHandle = .fromInt(0x00000000_0000_4000_8000_000000000a02);
+    const ground: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_000000000a03);
+    const spin: asset.AnimatorHandle = .fromInt(0x00000000_0000_4000_8000_000000000a04);
+    const test_alpha: asset.TextureHandle = .fromInt(0x2368d1dd_526b_4953_9f0a_0bc78472091e);
+    var manifest = try asset.Manifest.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, pipeline_fixtures.manifest, arena, .limited(1 << 20)));
+    try manifest.entries.put(arena, .{ .scene = scene_handle }, .{ .artifact_path = "level.json", .metadata = .{ .scene = .{} } });
+    try manifest.entries.put(arena, .{ .prefab = crate }, .{ .artifact_path = "crate.json", .metadata = .{ .prefab = .{} } });
+    try manifest.entries.put(arena, .{ .tilemap = ground }, .{ .artifact_path = "ground.json", .metadata = .{ .tilemap = .{} } });
+    try manifest.entries.put(arena, .{ .animator = spin }, .{ .artifact_path = "spin.json", .metadata = .{ .animator = .{} } });
+    var manifest_out: std.Io.Writer.Allocating = .init(arena);
+    try manifest.write(&manifest_out.writer);
+    try tmp.dir.writeFile(io, .{ .sub_path = "manifest.json", .data = manifest_out.written() });
+    try tmp.dir.writeFile(io, .{ .sub_path = "ground.json", .data =
+        \\{"format":"egg9.tilemap","version":1,"atlas":"ebd99c00-80c8-4b0c-8f81-0795db67ffff","width":2,"height":1,
+        \\ "palette":[{"sprite":"flat","solid":true}],"cells":[1,1]}
+    });
+    try tmp.dir.writeFile(io, .{ .sub_path = "spin.json", .data =
+        \\{"format":"egg9.animator","version":1,"states":[{"name":"spin","speed":1}],"parameters":[],"transitions":[]}
+    });
+    var prefab: Scene = .init(std.testing.allocator);
+    defer prefab.deinit();
+    try prefab.put(testUuid(0x20), .{ .sprite = .{ .source = .{ .texture = test_texture } } });
+    var authored: Scene = .init(std.testing.allocator);
+    defer authored.deinit();
+    authored.settings.backdrops.append(.{ .texture = test_texture, .placement = .{} }) catch unreachable;
+    try authored.put(testUuid(1), .{ .tag = try .fromText("hero"), .transform = at(0, 0), .sprite = .{ .source = .{ .texture = test_alpha } }, .animation = .{ .animator = spin } });
+    try authored.put(testUuid(2), .{ .tag = try .fromText("photo"), .transform = at(1, 0), .sprite = .{ .source = .{ .texture = test_alpha } } });
+    try authored.put(testUuid(3), .{ .tag = try .fromText("sign"), .transform = at(2, 0), .text = .{ .font = inter, .string = try .fromText("hi") } });
+    try authored.put(testUuid(4), .{ .tag = try .fromText("ground"), .transform = at(0, -2), .tilemap = .{ .map = ground }, .tilemap_collider = .{ .map = ground } });
+    try authored.put(testUuid(5), .{ .tag = try .fromText("crate"), .transform = at(3, 0), .prefab = crate });
+    inline for (.{ .{ "level.json", &authored }, .{ "crate.json", &prefab } }) |file| {
+        var out: std.Io.Writer.Allocating = .init(arena);
+        try file[1].save(&out.writer, null);
+        try tmp.dir.writeFile(io, .{ .sub_path = file[0], .data = out.written() });
+    }
+    var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path }));
+    defer manager.deinit();
+
+    var load = try engine.scene.SceneLoad.start(std.testing.allocator, manager.assets(), scene_handle);
+    defer load.deinit();
+    const scene = while (true) {
+        if (try load.poll()) |scene| break scene;
+        // What the runtime does each frame: staged uploads submitted.
+        try backend.flushUploads();
+    };
+    // A world taking its own reference to what is loaded adds none: anything it loaded that the load
+    // did not list would be a new entry, and a wait.
+    const loaded = manager.loaded.count();
+    var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer renderer.deinit();
+    var world: World = try .init(std.testing.allocator, manager.assets(), &renderer, scene);
+    defer world.deinit();
+    try std.testing.expectEqual(loaded, manager.loaded.count());
+    try std.testing.expect(world.findByUuid(testUuid(5)) != null);
+}

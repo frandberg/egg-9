@@ -3,7 +3,8 @@
 //! has one of — what a scene file holds and an editor edits; how it is stored and saved is `storage`
 //! (`storage.Store(Components, Settings)`). What is here is the component set, the settings, the
 //! rules a scene keeps — every entity tagged and placed, parents that name entities of the scene,
-//! prefab instances made whole, a starting camera that is one — and loading one (`load`).
+//! prefab instances made whole, a starting camera that is one — and loading one (`load`, or without
+//! blocking, `SceneLoad`).
 //!
 //! Nothing here runs: a scene's entities are spawned into the systems by `engine.World`, the engine's
 //! live world, opt-in, or by an app's own.
@@ -29,6 +30,11 @@ pub const Tag = @import("tag.zig").Tag;
 pub const load = @import("load.zig").load;
 /// What `load` fails with.
 pub const LoadError = @import("load.zig").LoadError;
+/// A scene asset requested without blocking, polled until it and what spawning it loads are ready.
+/// See `SceneLoad.zig`.
+pub const SceneLoad = @import("SceneLoad.zig");
+/// What a scene needs loaded to be spawned. See `dependencies.zig`.
+pub const findAssets = @import("dependencies.zig").findAssets;
 /// An animator asset read and written: its file, the scene format's way. See `animator_file.zig`.
 pub const loadAnimator = @import("animator_file.zig").loadAnimator;
 pub const parseAnimator = @import("animator_file.zig").parseAnimator;
@@ -101,4 +107,6 @@ test {
     _ = @import("storage/storage.zig");
     _ = @import("space.zig");
     _ = @import("animator_file.zig");
+    _ = @import("dependencies.zig");
+    _ = @import("SceneLoad.zig");
 }
