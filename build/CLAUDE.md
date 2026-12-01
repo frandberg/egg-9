@@ -365,8 +365,8 @@ compile error: each is an invariant a copied line silently violates.
     that gets all of them, and it needs nothing a consumer lacks. Sharing the imported module
     pointers is correct — none is app-specific, and module-level linkage rides along, which is what
     keeps `glfw_api`'s `linkLibrary(glfw)` attached.
-- **C goes in a library of its own, never into a module with tests** (`createAssetBaker`'s `truetype`,
-  as ImGuizmo and nfd are). `zig build test --fuzz` rebuilds a test's own compilation with coverage,
+- **C goes in a library of its own, never into a module with tests** (`createAssetBaker`'s `truetype` and
+  `gltf`, as ImGuizmo and nfd are). `zig build test --fuzz` rebuilds a test's own compilation with coverage,
   its C sources included, and the fuzzer defines none of the hooks C's coverage calls: the link fails
   with undefined `__sanitizer_cov_*` symbols. A library is built once, uninstrumented, and linked as
   it is. A `root_module.addCSourceFile` beside tests compiles and passes `zig build test`; only the
@@ -378,7 +378,7 @@ compile error: each is an invariant a copied line silently violates.
   platform check and `vulkan/device/Loader.zig`'s compile-time `builtin.os.tag` are the same value by
   construction.
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `asset_registry`, `asset_baker`, `project_init`,
-  `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg` and stb_truetype) and vulkan-zig's
+  `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg`, stb_truetype, cgltf and MikkTSpace) and vulkan-zig's
   generator are built with `b.graph.host`, not the app's `target`. They *run* during the build, so
   targeting the app's platform makes every cross-compile fail with "unable to execute binaries from
   the target" before any of your own code is compiled. This is easy to reintroduce by copying the

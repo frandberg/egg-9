@@ -30,6 +30,12 @@ pub const animator = format.animator;
 pub const font = format.font;
 /// A baked font: glyphs in a distance-field page, with their metrics — format, parser and writer.
 pub const FontLayout = format.FontLayout;
+/// What the registry stores for a mesh.
+pub const mesh = format.mesh;
+/// A baked mesh: its buffer of vertices and indices, its submeshes, materials and pages.
+pub const MeshLayout = format.MeshLayout;
+/// The files a glTF model reaches beside it, and how one is named.
+pub const gltf = format.gltf;
 /// What every packed page shares — an atlas's and a font's.
 pub const pages = format.pages;
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with — this module's, and an

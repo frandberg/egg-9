@@ -29,13 +29,19 @@ pub fn findExternalFiles(arena: std.mem.Allocator, bytes: []const u8) FindError!
             if (uri != .string) return error.NotAGltfFile;
             if (std.mem.startsWith(u8, uri.string, "data:")) continue;
             const path = try decodeUri(arena, uri.string);
-            if (path.len == 0 or !pages.isBeside(path)) return error.GltfFileNotBeside;
+            if (!isFileBeside(path)) return error.GltfFileNotBeside;
             for (found.items) |already| {
                 if (std.mem.eql(u8, already, path)) break;
             } else try found.append(arena, path);
         }
     }
     return found.items;
+}
+
+/// Whether a file a model names, decoded, sits beside it: a name, not absolute, with no `..` and no
+/// scheme (`https://`). What the build reads and the baker opens are joined onto the model's directory.
+pub fn isFileBeside(path: []const u8) bool {
+    return path.len > 0 and pages.isBeside(path) and std.mem.indexOf(u8, path, "://") == null;
 }
 
 /// The JSON of a `.gltf` file — the file — or of a `.glb` file: its first chunk, by the binary
@@ -50,18 +56,20 @@ fn findJson(bytes: []const u8) error{NotAGltfFile}![]const u8 {
     return bytes[20..][0..length];
 }
 
-/// A URI's path with its percent-escapes decoded — `my%20texture.png` is `my texture.png`. A `%` not
-/// followed by two hex digits stays as it is.
-fn decodeUri(arena: std.mem.Allocator, uri: []const u8) std.mem.Allocator.Error![]const u8 {
+/// A URI's path with its percent-escapes decoded — `my%20texture.png` is `my texture.png` — in
+/// `arena`. A `%` not followed by two hex digits stays as it is, as cgltf decodes a buffer's path.
+pub fn decodeUri(arena: std.mem.Allocator, uri: []const u8) std.mem.Allocator.Error![]const u8 {
     var out: std.ArrayList(u8) = .empty;
     var at: usize = 0;
     while (at < uri.len) {
         if (uri[at] == '%' and at + 2 < uri.len) {
-            if (std.fmt.parseInt(u8, uri[at + 1 ..][0..2], 16)) |byte| {
-                try out.append(arena, byte);
+            const high = std.fmt.charToDigit(uri[at + 1], 16) catch null;
+            const low = std.fmt.charToDigit(uri[at + 2], 16) catch null;
+            if (high != null and low != null) {
+                try out.append(arena, high.? * 16 + low.?);
                 at += 3;
                 continue;
-            } else |_| {}
+            }
         }
         try out.append(arena, uri[at]);
         at += 1;
@@ -99,6 +107,13 @@ test "a glb's JSON chunk is read, and its own buffer is no file" {
     try std.testing.expectEqualStrings("t.png", found[0]);
 }
 
+test "a URI decodes only a percent and two hex digits" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqualStrings("a b%+1%4", try decodeUri(arena.allocator(), "a%20b%+1%4"));
+    try std.testing.expectEqualStrings("\xff", try decodeUri(arena.allocator(), "%fF"));
+}
+
 test "a file that is no glTF, or reaches outside its directory, is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
@@ -106,5 +121,6 @@ test "a file that is no glTF, or reaches outside its directory, is refused by na
     try std.testing.expectError(error.NotAGltfFile, findExternalFiles(arena.allocator(), "{\"buffers\":[]}"));
     try std.testing.expectError(error.GltfFileNotBeside, findExternalFiles(arena.allocator(), "{\"asset\":{},\"images\":[{\"uri\":\"../secret.png\"}]}"));
     try std.testing.expectError(error.GltfFileNotBeside, findExternalFiles(arena.allocator(), "{\"asset\":{},\"buffers\":[{\"uri\":\"/etc/passwd\"}]}"));
+    try std.testing.expectError(error.GltfFileNotBeside, findExternalFiles(arena.allocator(), "{\"asset\":{},\"images\":[{\"uri\":\"https://example.com/t.png\"}]}"));
     try std.testing.expectError(error.NotAGltfFile, findExternalFiles(arena.allocator(), "glTF\x01\x00\x00\x00"));
 }

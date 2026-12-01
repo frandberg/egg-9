@@ -41,7 +41,13 @@ At the root:
     the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
     its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
     never a crash, and a coverage index past 65535 refused — and the table directory, any table it
-    gives inside the font where its record says;
+    gives inside the font where its record says; the mesh format round-tripped, each refusal by name,
+    a buffer whose index names no vertex refused, any edited layout parsed or refused, and the files a
+    glTF reaches named as the build reads them; a model baked — z mirrored with winding kept, a mirrored
+    node turned round, normals square to a stretched surface, the normal texture's green up the image
+    for tangents from the file and from MikkTSpace, flat normals, a hierarchy flattened, colour spaces
+    by role, a `.glb` read wherever its bytes sit, the same bytes twice, each refusal by name — and any
+    model the fuzzer chooses and edits refused or baked to what the format accepts;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
     could have it; the fingerprint Zig checks; placeholders filled or refused; egg-9's path from the
     project; a new project's sources parsed, its scene and its registry read back;
@@ -463,7 +469,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   contract), `file_dialog` (the dialogs and the C library's entry points), `asset_registry`,
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
   generated wrapper it reads, its templates and its config) are one concern of a few files — not
-  `asset_baker`, which bakes one kind of asset per directory (`font/`, and sounds to come). A directory per
+  `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, and sounds to come). A directory per
   file there would say nothing its file name does not. The rule above is for modules of several
   concerns — the engine, the backend, the runtime, the editor — whose root is for everything.
 - **Avoid grab-bags.** A file of unrelated helpers is a set of things that each belong somewhere
@@ -573,7 +579,8 @@ and nothing else — **read the ones your change touches before you edit anythin
   and font formats and the page rules atlases and fonts share, and the pure-`std` invariant on
   `format/`. Read it before adding or removing a metadata field.
 - `src/tools/asset_baker/CLAUDE.md` — the baker: fonts into distance-field pages, stb_truetype
-  behind a shim, packing, and the kerning it reads itself.
+  behind a shim, packing, and the kerning it reads itself; glTF models into meshes, cgltf and
+  MikkTSpace behind a shim, the conversion into egg-9's space, and what C would do with bad input.
 - `src/tools/asset_registry/CLAUDE.md` — the registry tool: reflective flags, the one write path, the
   host-targeted module instances.
 - `src/tools/project_init/CLAUDE.md` — the project generator: what a new project is, its templates,

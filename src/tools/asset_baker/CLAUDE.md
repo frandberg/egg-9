@@ -1,23 +1,25 @@
 # src/tools/asset_baker/
 
-The pipeline's baker: a source file into an artifact of another shape, at build time. Fonts are the
-first — a TrueType face into a distance-field page and its `asset.FontLayout`. The root `CLAUDE.md`
-holds the build commands; `src/assets/CLAUDE.md` the formats it writes; `build/CLAUDE.md` the graph
-that runs it.
+The pipeline's baker: a source file into an artifact of another shape, at build time — a TrueType face
+into a distance-field page and its `asset.FontLayout`, a glTF model into an `asset.MeshLayout`, its
+buffer and its pages. The root `CLAUDE.md` holds the build commands; `src/assets/CLAUDE.md` the
+formats it writes; `build/CLAUDE.md` the graph that runs it.
 
 - **Run by the build, one cached `Run` per registry entry, never typed** — as `mr_glsl` is per
   shader (`build/assets/assets.zig`, `addArtifacts`' `.font` arm). Its outputs are both of the entry's
   artifacts, so editing the face or its metadata re-bakes that font alone. Installed beside the
   editor, as the registry tool is, which passes it to a project's build (`build/CLAUDE.md`).
-- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype), which
+- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, cgltf, MikkTSpace), which
   the registry tool has no reason to carry, and turns sources into artifacts; that one edits the
   registry and generates what is read from it. It is also where other build-time processing goes
   when it comes — baked mips, compressed textures.
 - **Files by concern**: `main.zig` parses the command and writes the outputs; `font/` is fonts —
   `font.zig` bakes, `pack.zig` places glyphs on the page, `TrueType.zig` is the face through
-  `truetype_shim.c`, and `sfnt.zig`/`gpos.zig` read what stb reads too little of. **A directory per
-  kind it bakes, not files at its root**: the baker is to take sounds too (root `CLAUDE.md`, audio), so
-  it is a module of several concerns, not one small concern as `asset_registry` is.
+  `truetype_shim.c`, and `sfnt.zig`/`gpos.zig` read what stb reads too little of; `mesh/` is meshes —
+  `mesh.zig` bakes, `convert.zig` is the conversion into egg-9's space, pure, and `Gltf.zig` the model
+  through `gltf_shim.c`. **A directory per kind it bakes, not files at its root**: the baker is to take
+  sounds too (root `CLAUDE.md`, audio), so it is a module of several concerns, not one small concern as
+  `asset_registry` is.
 - **stb_truetype, behind a shim.** A plain source package pinned by commit (`build.zig.zon`'s `stb`,
   public domain), compiled with `truetype_shim.c` into a library of its own (`truetype`) that the
   baker links, so its tests can be fuzzed (root `CLAUDE.md`, Testing). The shim keeps
@@ -54,3 +56,55 @@ that runs it.
   user's, so any table is kerned or refused, never read past or overflowed.
 - **A codepoint of the charset the face lacks is left out**, and whoever lays out text finds it
   missing and falls back.
+
+## Meshes
+
+- **cgltf and MikkTSpace, behind one shim.** Plain source packages pinned by commit (`build.zig.zon`'s
+  `cgltf`, MIT, and `mikktspace`, zlib), compiled with `mesh/gltf_shim.c` into a library of their own
+  (`gltf`), as stb is. The shim keeps `cgltf_data` on its side and fills structs of its own that
+  `Gltf.zig` declares again; no struct of cgltf's crosses. cgltf rather than a reader of our own: glTF's
+  accessors — strides, sparse values, normalized integers, the `.glb` container — are a format's worth
+  of rules, and cgltf is small, fuzzed upstream and checks a model against its buffers (`cgltf_validate`),
+  index bounds included.
+- **What cgltf keeps is copied into memory of its own** — the model and each buffer file. It reads a
+  buffer's values in place, as aligned as `malloc` makes them: a `.glb`'s binary chunk read where the
+  caller's bytes happen to sit traps under C's sanitizer. `"a glb's own buffer is read … wherever its
+  bytes sit in memory"` hands it bytes one past an alignment.
+- **And a model's accessors must be aligned as glTF says before cgltf reads them** — each offset into
+  its buffer and its view's stride a multiple of its component's size, sparse parts too
+  (`egg9_accessors_aligned`). cgltf reads values in place as their type, `cgltf_validate`'s index bound
+  among them, and checks none of it: an index two bytes past a multiple of four is undefined behaviour
+  in C. A misaligned model is refused as invalid, before `cgltf_validate`.
+- **Files a model names are read through Zig** (`Gltf.Files`, which the shim calls back), named as the
+  build names them (`asset.gltf.decodeUri`, `isFileBeside`), so what the build tracks as an input and
+  what the baker opens are the same file. A name reaching out of the model's directory is refused.
+- **The conversion is a relabelling plus the node's placement** (`convert.zig`'s file comment): z
+  negated, so a triangle's winding is kept and a tangent's `w` negated; a mirrored node reverses its
+  winding, as glTF says. Its invariant — written component-wise, `cross(b - a, c - a)` against the
+  normal, and `cross(normal, tangent) * w` along the image's up — is checked on every bake test
+  (`convert.testing`), for a plain quad, a turned and stretched node, a mirrored one, tangents from the
+  file and from MikkTSpace.
+- **Tangents are glTF's: `cross(normal, tangent) * w` where the normal texture's green points**, up the
+  image. MikkTSpace's sign puts it along +v, down the image, so its `w` is negated. A primitive with no
+  normals is flat — a normal per triangle — and its tangents ignored, as glTF says; with no tangents
+  and a normal texture, MikkTSpace makes them on the unwelded triangles, which the weld joins again.
+- **MikkTSpace checks nothing it divides by**: it places corners in a grid by their extent on one axis,
+  converting the quotient to an int, so a value that is not finite, positions further apart than a
+  float holds, or corners all at one point are undefined behaviour in C. The bake refuses the first two
+  for every primitive (`error.ModelValuesInvalid`); `Gltf.generateTangents` gives no tangents for the
+  third. Each has a unit test.
+- **Welded by the bits**: a vertex equal to one already in the mesh, every float to the bit, is that
+  one, in the order first named — so a bake is deterministic, and an unwelded primitive goes back to
+  its shared corners.
+- **Images are copied as they are, PNG or JPEG**, a page per image, read by role in a colour space — the
+  base colour and emissive sRGB, the data maps linear — one image read both ways two textures of one
+  page. The loader decodes them; the baker reads only their signatures.
+- **Refused by name, never baked wrong**: a primitive not of triangles, a blended material, any
+  required extension, an image that is no PNG or JPEG, a textured primitive with no texture coordinates
+  or a texture reading a second set, a value that is not finite, more than a `u32` counts — checked
+  before anything is read, since an accessor with no buffer view costs the file nothing.
+- **Fuzzed from a hand-made model** — textured, normal-mapped, under a mirrored child — whatever it
+  becomes either refused or a mesh the format accepts, buffer included. The fuzzer chooses its values
+  first, as the tilemap's chooses a map's: buffer floats of any bits, factors and scales past what a
+  float holds, which JSON can say; then edits a few bytes, for the structure values cannot reach. Byte
+  edits alone seldom write a number that large over the right four bytes.

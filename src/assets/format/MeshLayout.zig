@@ -4,7 +4,9 @@
 //! through, as `FontLayout.zig` is for fonts.
 //!
 //! **In egg-9's space**: left-handed, +x right, +y up, +z forward, in metres, the model's nodes' placements
-//! already applied. A triangle's front is where its vertices go round anticlockwise seen from in front.
+//! already applied. A triangle's front is where its vertices go round anticlockwise seen from in front —
+//! so, written component-wise as a shader computes it, `cross(b - a, c - a)` points into the surface,
+//! against its normal.
 //!
 //! **A mesh owns its pages and its buffer**, named beside this file as a font's page is (`pages.zig`): one
 //! registry entry is one asset with one lifetime.
@@ -39,8 +41,9 @@ pub const Vertex = extern struct {
     u: f32,
     normal: [3]f32,
     v: f32,
-    /// The direction the texture's +u runs across the surface, and in `w` the side +v runs to: +1
-    /// when `cross(normal, tangent)` points along +v, -1 when against.
+    /// The direction the texture's +u runs across the surface, and in `w` the sign that makes
+    /// `cross(normal, tangent.xyz) * w` the direction its normal map's +y — green — points across it:
+    /// up the image, towards -v, as glTF's normal textures are drawn.
     tangent: [4]f32,
 
     comptime {

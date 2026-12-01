@@ -532,9 +532,10 @@ fn createShaderCompiler(b: *std.Build, target: std.Build.ResolvedTarget) *std.Bu
 }
 
 /// The baker (`src/tools/asset_baker/`): a source into an artifact of another shape — a TrueType
-/// face into a distance-field page and its layout. Built for `tools.target` as the registry tool is,
-/// and apart from it because it links C: stb_truetype, a plain source package pinned by commit
-/// (public domain), compiled with the shim `font/truetype_shim.c` the Zig side declares by hand.
+/// face into a distance-field page and its layout, a glTF model into a mesh. Built for `tools.target`
+/// as the registry tool is, and apart from it because it links C, each a plain source package pinned
+/// by commit and compiled with a shim the Zig side declares by hand: stb_truetype (public domain) with
+/// `font/truetype_shim.c`, and cgltf (MIT) and MikkTSpace (zlib) with `mesh/gltf_shim.c`.
 fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     const stb = b.dependency("stb", .{});
     // A library of its own, as ImGuizmo is: C compiled into the tested module fails `--fuzz`'s link
@@ -545,6 +546,16 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     });
     truetype.root_module.addIncludePath(stb.path(""));
     truetype.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/font/truetype_shim.c") });
+    const cgltf = b.dependency("cgltf", .{});
+    const mikktspace = b.dependency("mikktspace", .{});
+    const gltf = b.addLibrary(.{
+        .name = "gltf",
+        .root_module = b.createModule(.{ .target = tools.target, .optimize = tool_optimize, .link_libc = true }),
+    });
+    gltf.root_module.addIncludePath(cgltf.path(""));
+    gltf.root_module.addIncludePath(mikktspace.path(""));
+    gltf.root_module.addCSourceFile(.{ .file = mikktspace.path("mikktspace.c") });
+    gltf.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/mesh/gltf_shim.c") });
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_baker/main.zig"),
         .target = tools.target,
@@ -557,6 +568,7 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
         },
     });
     root_module.linkLibrary(truetype);
+    root_module.linkLibrary(gltf);
     return b.addExecutable(.{
         .name = asset_pipeline.artifact_names.asset_baker,
         .root_module = root_module,

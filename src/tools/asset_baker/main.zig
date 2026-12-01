@@ -1,5 +1,6 @@
 //! The asset pipeline's baker: turns a source file into an artifact of another shape, at build time.
-//! Fonts are the first — a TrueType face into a distance-field page and its `asset.FontLayout`.
+//! A TrueType face into a distance-field page and its `asset.FontLayout`; a glTF model into an
+//! `asset.MeshLayout`, its buffer and its pages.
 //!
 //! Driven by a cached `Run` per entry in `build/assets/assets.zig`, as `mr_glsl` is per shader, never
 //! typed. A tool apart from `asset_registry`, which edits the registry (`CLAUDE.md`).
@@ -10,8 +11,10 @@ const asset = @import("asset");
 const zigimg = @import("zigimg");
 
 const font = @import("font/font.zig");
+const mesh = @import("mesh/mesh.zig");
+const Gltf = @import("mesh/Gltf.zig");
 
-const Command = enum { font };
+const Command = enum { font, mesh };
 
 pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
@@ -25,6 +28,7 @@ pub fn main(init: std.process.Init) !void {
 
     switch (command) {
         .font => try bakeFont(init, allocator, &iter),
+        .mesh => try bakeMesh(init, allocator, &iter),
     }
 }
 
@@ -90,10 +94,84 @@ fn bakeFont(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
     };
 }
 
+const mesh_usage =
+    \\-h, --help                 Show this help.
+    \\    --source <str>         The glTF model, .gltf or .glb.
+    \\    --name <str>           What the layout, its buffer and its pages are named after.
+    \\    --out-dir <str>        The directory to write them into, which must exist.
+    \\
+;
+
+fn bakeMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.process.Args.Iterator) !void {
+    const params = comptime clap.parseParamsComptime(mesh_usage);
+    var diag: clap.Diagnostic = .{};
+    var res = clap.parseEx(clap.Help, &params, .{ .str = clap.parsers.string }, iter, .{
+        .allocator = allocator,
+        .diagnostic = &diag,
+    }) catch |err| {
+        var buffer: [512]u8 = undefined;
+        var stderr = std.Io.File.stderr().writerStreaming(init.io, &buffer);
+        diag.report(&stderr.interface, err) catch {};
+        stderr.interface.flush() catch {};
+        return fail("see `mesh --help`", .{});
+    };
+    defer res.deinit();
+    if (res.args.help != 0) return fail("usage: asset_baker mesh [options]\n\n{s}", .{mesh_usage});
+
+    const source = res.args.source orelse return fail("mesh needs --source", .{});
+    const name = res.args.name orelse return fail("mesh needs --name", .{});
+    const out_dir_path = res.args.@"out-dir" orelse return fail("mesh needs --out-dir", .{});
+
+    const cwd = std.Io.Dir.cwd();
+    const model = cwd.readFileAlloc(init.io, source, allocator, .limited(1 << 30)) catch |err| {
+        return fail("cannot read '{s}': {t}", .{ source, err });
+    };
+    var beside: Beside = .{ .io = init.io, .allocator = allocator, .dir = std.fs.path.dirname(source) orelse "." };
+    const baked = mesh.bake(allocator, model, beside.files(), name) catch |err| {
+        return fail("cannot bake '{s}': {t}", .{ source, err });
+    };
+
+    var out_dir = cwd.openDir(init.io, out_dir_path, .{}) catch |err| return fail("cannot open '{s}': {t}", .{ out_dir_path, err });
+    defer out_dir.close(init.io);
+    var written: std.Io.Writer.Allocating = .init(allocator);
+    try baked.layout.write(&written.writer);
+    const layout_name = try std.fmt.allocPrint(allocator, "{s}.json", .{name});
+    const outputs = [_]mesh.Page{ .{ .name = layout_name, .bytes = written.written() }, .{ .name = baked.layout.buffer, .bytes = baked.buffer } };
+    for (&outputs) |output| try writeOutput(init.io, out_dir, out_dir_path, output);
+    for (baked.pages) |page| try writeOutput(init.io, out_dir, out_dir_path, page);
+}
+
+fn writeOutput(io: std.Io, dir: std.Io.Dir, dir_path: []const u8, output: mesh.Page) !void {
+    dir.writeFile(io, .{ .sub_path = output.name, .data = output.bytes }) catch |err| {
+        return fail("cannot write '{s}' in '{s}': {t}", .{ output.name, dir_path, err });
+    };
+}
+
+/// The files a model names, read from the directory it is in.
+const Beside = struct {
+    io: std.Io,
+    allocator: std.mem.Allocator,
+    dir: []const u8,
+
+    fn files(self: *Beside) Gltf.Files {
+        return .{ .context = self, .readFn = read };
+    }
+
+    fn read(context: ?*anyopaque, name: []const u8) Gltf.Files.ReadError![]const u8 {
+        const self: *Beside = @ptrCast(@alignCast(context.?));
+        const path = try std.fs.path.join(self.allocator, &.{ self.dir, name });
+        return std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(1 << 30)) catch |err| switch (err) {
+            error.OutOfMemory => |e| e,
+            else => error.ModelFileUnreadable,
+        };
+    }
+};
+
 const usage =
     \\usage: asset_baker <command> [options]
     \\
     \\  font    Bake a TrueType face into a distance-field page and its layout.
+    \\  mesh    Bake a glTF model into a mesh layout, its buffer and its pages.
     \\
     \\Driven by the build, one run per registry entry; not meant to be typed.
     \\
@@ -106,4 +184,5 @@ fn fail(comptime fmt: []const u8, fmt_args: anytype) error{BakeFailed} {
 
 test {
     _ = @import("font/font.zig");
+    _ = @import("mesh/mesh.zig");
 }
