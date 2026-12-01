@@ -81,7 +81,8 @@ fn free(self: *Prefabs, kept: LoadError!*Prefab) void {
 fn load(self: *Prefabs, handle: PrefabHandle, diagnostics: *storage.Diagnostics) !*Prefab {
     try self.assets.loadPrefab(handle);
     defer self.assets.unload(.{ .prefab = handle });
-    const bytes = self.assets.prefabBytes(handle) orelse unreachable;
+    try self.assets.wait(.{ .prefab = handle });
+    const bytes = self.assets.prefabBytes(handle) orelse return error.AssetNotLoaded;
     const prefab = try self.allocator.create(Prefab);
     errdefer self.allocator.destroy(prefab);
     prefab.* = try scene.parsePrefab(self.allocator, bytes, diagnostics);

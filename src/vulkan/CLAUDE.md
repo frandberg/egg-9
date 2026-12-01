@@ -141,7 +141,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     entry, and `Assets.texture()` returns `null` until the transfer queue has passed it. *Resident*
     means "the GPU finished the copy", not "`loadTexture` returned". Callers substitute a
     placeholder of their own — see `src/core/CLAUDE.md`, there is no engine-provided one;
-    `Assets.waitUntilResident` blocks, and is for startup paths only.
+    `Assets.wait` blocks, and is for load-time paths only.
   - The frame submission still carries a timeline wait on the transfer queue's **already
     completed** value. That is for *memory visibility* — a semaphore signal alone does not make
     another queue's writes visible — and it costs nothing, because the residency gate guarantees a

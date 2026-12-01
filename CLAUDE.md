@@ -90,7 +90,8 @@ At the root:
     and the texture word's bits against the shaders' header;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept,
-    nothing changed by a reload that runs out of memory —
+    nothing changed by a reload that runs out of memory — a failed load reported to every owner and
+    held until its last unload, out of memory refused at the load or reported by it, leaving nothing —
     mip levels made on the CPU, and a progressive JPEG with subsampled colour and a part block decoded to
     its pixels;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real

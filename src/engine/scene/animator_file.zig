@@ -52,7 +52,8 @@ pub fn saveAnimator(animator: Animator, writer: *std.Io.Writer, diagnostics: ?*s
 pub fn loadAnimator(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.AnimatorHandle) LoadError!Animator {
     try assets.loadAnimator(handle);
     defer assets.unload(.{ .animator = handle });
-    const bytes = assets.animatorBytes(handle) orelse unreachable;
+    try assets.wait(.{ .animator = handle });
+    const bytes = assets.animatorBytes(handle) orelse return error.AssetNotLoaded;
     var diagnostics: storage.Diagnostics = .{};
     return parseAnimator(allocator, bytes, &diagnostics) catch |err| {
         if (err != error.OutOfMemory) log.warn("animator {f}: {t} {f}", .{ handle, err, diagnostics });

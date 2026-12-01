@@ -296,7 +296,7 @@ test "a body fitted to a texture sprite the editor holds is refitted to the whol
     const OneTexture = struct {
         var texture: engine.Assets.Texture = undefined;
         fn loadTexture(_: *anyopaque, _: engine.asset.TextureHandle) anyerror!void {}
-        fn waitUntilResident(_: *anyopaque, _: engine.asset.Handle) anyerror!void {}
+        fn wait(_: *anyopaque, _: engine.asset.Handle) anyerror!void {}
         fn get(_: *anyopaque, _: engine.asset.TextureHandle) ?engine.Assets.Texture {
             return texture;
         }
@@ -304,7 +304,7 @@ test "a body fitted to a texture sprite the editor holds is refitted to the whol
     };
     const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
         pub const loadTexture = OneTexture.loadTexture;
-        pub const waitUntilResident = OneTexture.waitUntilResident;
+        pub const wait = OneTexture.wait;
         pub const texture = OneTexture.get;
         pub const unload = OneTexture.unload;
     });

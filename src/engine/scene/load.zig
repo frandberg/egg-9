@@ -51,8 +51,8 @@ pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveEr
 pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) LoadError!Scene {
     try assets.loadScene(handle);
     defer assets.unload(.{ .scene = handle });
-    // Loaded just above.
-    const bytes = assets.sceneBytes(handle) orelse unreachable;
+    try assets.wait(.{ .scene = handle });
+    const bytes = assets.sceneBytes(handle) orelse return error.AssetNotLoaded;
 
     var diagnostics: storage.Diagnostics = .{};
     var authored = Scene.parse(allocator, bytes, &diagnostics) catch |err| {

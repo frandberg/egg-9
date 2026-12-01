@@ -137,6 +137,7 @@ const OnePrefab = struct {
         pub fn loadPrefab(_: *anyopaque, wanted: PrefabHandle) anyerror!void {
             if (!wanted.eql(handle)) return error.AssetNotFound;
         }
+        pub fn wait(_: *anyopaque, _: engine.asset.Handle) anyerror!void {}
         pub fn prefabBytes(_: *anyopaque, wanted: PrefabHandle) ?[]const u8 {
             return if (wanted.eql(handle)) file else null;
         }

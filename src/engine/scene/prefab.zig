@@ -542,6 +542,7 @@ const TestLibrary = struct {
     const vtab: core.Assets.VTab = blk: {
         var table: core.Assets.VTab = undefined;
         table.loadPrefab = &loadPrefab;
+        table.wait = &wait;
         table.prefabBytes = &prefabBytes;
         table.unload = &unload;
         break :blk table;
@@ -555,6 +556,8 @@ const TestLibrary = struct {
         if (!from(ctx).files.contains(handle)) return error.AssetNotFound;
         from(ctx).held += 1;
     }
+    /// A file is served whole by its load.
+    fn wait(_: *anyopaque, _: asset.Handle) core.Assets.Error!void {}
     fn prefabBytes(ctx: *anyopaque, handle: asset.PrefabHandle) ?[]const u8 {
         return if (from(ctx).held > 0) from(ctx).files.get(handle) else null;
     }

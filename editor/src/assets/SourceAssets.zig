@@ -115,6 +115,18 @@ const Answers = struct {
         return self.bytesOf(.{ .animator = handle }) orelse self.inner.animatorBytes(handle);
     }
 
+    /// A file served here is read by its load: there is nothing to wait for.
+    pub fn wait(ctx: *anyopaque, handle: engine.asset.Handle) !void {
+        const self: *SourceAssets = @ptrCast(@alignCast(ctx));
+        if (!self.held.contains(handle)) return self.inner.wait(handle);
+    }
+
+    pub fn status(ctx: *anyopaque, handle: engine.asset.Handle) !Assets.Status {
+        const self: *SourceAssets = @ptrCast(@alignCast(ctx));
+        if (!self.held.contains(handle)) return self.inner.status(handle);
+        return .ready;
+    }
+
     pub fn unload(ctx: *anyopaque, handle: engine.asset.Handle) void {
         const self: *SourceAssets = @ptrCast(@alignCast(ctx));
         const held = self.held.getPtr(handle) orelse return self.inner.unload(handle);

@@ -337,9 +337,9 @@ test "waiting on an asset nothing loaded is refused by name" {
     var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
-    try std.testing.expectError(error.AssetNotLoaded, manager.waitUntilResident(.{ .texture = test_texture }));
+    try std.testing.expectError(error.AssetNotLoaded, manager.wait(.{ .texture = test_texture }));
     _ = try manager.loadTexture(test_texture);
-    try manager.waitUntilResident(.{ .texture = test_texture });
+    try manager.wait(.{ .texture = test_texture });
 }
 
 test "an atlas or a font whose layout cannot be read or used is refused by name, and a normal map not its page's size" {
@@ -376,12 +376,14 @@ test "an atlas or a font whose layout cannot be read or used is refused by name,
 
         var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try makeFixtureRoot(arena, &tmp, case.handle, case.artifact));
         defer manager.deinit();
-        const loaded = switch (case.handle) {
-            .atlas => |handle| manager.loadAtlas(handle),
-            .font => |handle| manager.loadFont(handle),
+        // Started, and the failure the load's: reported by the wait, its reference held until unloaded.
+        switch (case.handle) {
+            .atlas => |handle| try manager.loadAtlas(handle),
+            .font => |handle| try manager.loadFont(handle),
             else => unreachable,
-        };
-        try std.testing.expectError(case.expected, loaded);
+        }
+        defer manager.unload(case.handle);
+        try std.testing.expectError(case.expected, manager.wait(case.handle));
     }
 }
 

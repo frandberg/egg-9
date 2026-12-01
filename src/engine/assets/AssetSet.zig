@@ -5,8 +5,8 @@
 //! frees an asset another owner is still using — the count cannot tell owners apart. A set keeps that
 //! balance for its owner, which can then load whatever a scene names without a load-once check of its
 //! own:
-//! - **A reference is recorded only once its load succeeded**, so a failed load leaves nothing to give
-//!   back, and a later call tries again.
+//! - **A reference is recorded only once its load succeeded**: one whose load fails is given back at
+//!   once, so a later call — once every other owner has given its own back — tries again.
 //! - **The getters (`texture`, `atlas`, `font`, `tilemap`) answer for what this set holds, never for
 //!   what is loaded.** What another owner loaded can be unloaded under you; `null` means this set has
 //!   not loaded it.
@@ -93,7 +93,7 @@ pub fn tilemap(self: *const AssetSet, handle: asset.TilemapHandle) ?*const asset
 }
 
 /// Load `handle` and wait for it unless this set already holds it, recording the reference only once
-/// the load succeeded.
+/// the load succeeded, and giving it back when it failed.
 fn take(self: *AssetSet, handle: asset.Handle) !void {
     if (self.holds(handle)) return;
     // Room first, so that recording the reference cannot fail once it has been taken.
@@ -110,7 +110,7 @@ fn take(self: *AssetSet, handle: asset.Handle) !void {
     }
     // Only from here is there a reference of this set's to give back.
     errdefer self.assets.unload(handle);
-    try self.assets.waitUntilResident(handle);
+    try self.assets.wait(handle);
     // Recorded last, so a failed load is not on the list and a later one retries it.
     self.held.appendAssumeCapacity(handle);
 }

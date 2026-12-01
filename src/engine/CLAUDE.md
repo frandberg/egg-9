@@ -694,10 +694,11 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 - **`assets/AssetSet.zig` is asset *ownership*, for every kind, and nothing else.** `Assets` counts
   loads, so every load needs exactly one unload, and an extra one frees an asset another owner is
   using (`src/core/CLAUDE.md`). The set holds one reference per asset however often it is loaded
-  through it, and `deinit` gives back exactly those. A reference is recorded only once its load
-  succeeded, and given back on a later failure only then — unloading after a failed load would
-  release *another owner's* reference, the editor's while it hosts a game, and free an asset still
-  in use. **Its getters (`texture`, `atlas`, `font`, `tilemap`) answer for what the set holds, never
+  through it, and `deinit` gives back exactly those. Each of its loads is start plus `wait`, so it
+  blocks; a reference is recorded only once the load succeeded, and given back at once when the
+  wait reports a failure — but never when `load*` itself refused, which took none: unloading then
+  would release *another owner's* reference, the editor's while it hosts a game, and free an asset
+  still in use. **Its getters (`texture`, `atlas`, `font`, `tilemap`) answer for what the set holds, never
   for what is loaded**: what a hosted game loaded vanishes when the game stops, so "is it loaded?"
   says nothing about whether this owner may rely on it. Each rule has a headless test against a real
   manager (`tests/assets/asset_set.zig`, which crosses from the engine into the runtime).

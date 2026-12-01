@@ -212,7 +212,7 @@ test "a texture sprite is added as the whole texture at its placement, moves wit
     const OneTexture = struct {
         var texture: core.Assets.Texture = undefined;
         fn loadTexture(_: *anyopaque, _: @import("asset").TextureHandle) core.Assets.Error!void {}
-        fn waitUntilResident(_: *anyopaque, _: @import("asset").Handle) core.Assets.Error!void {}
+        fn wait(_: *anyopaque, _: @import("asset").Handle) core.Assets.Error!void {}
         fn get(_: *anyopaque, _: @import("asset").TextureHandle) ?core.Assets.Texture {
             return texture;
         }
@@ -220,7 +220,7 @@ test "a texture sprite is added as the whole texture at its placement, moves wit
         const vtab: core.Assets.VTab = vtab: {
             var table: core.Assets.VTab = undefined;
             table.loadTexture = &loadTexture;
-            table.waitUntilResident = &waitUntilResident;
+            table.wait = &wait;
             table.texture = &get;
             table.unload = &unload;
             break :vtab table;

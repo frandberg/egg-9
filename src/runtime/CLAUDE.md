@@ -107,9 +107,10 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   directory, so an install keeps working after it is copied. Loading is explicit and cached; texture
   format comes from `texture.MetaData.color_space`. The manager is constructed **after**
   `runtime.* = …`, since `gpuContext()` is a fat pointer into `runtime.gpu`.
-- **Each entry is `Counted`: a reference count and the resource.** Every `load*` starts with
-  `addReference`, which turns a repeat load into a lookup, and the first load `insert`s with one
-  reference; `unload` frees at zero. `deinit` frees everything whatever its count — the owners are
+- **Each entry is `Counted`: a reference count and its state — the resource, or the error its load
+  failed with.** Every `load*` starts with `addReference`, which turns a repeat load into a lookup,
+  and the first load records one reference whatever its read did; `unload` frees at zero. A reload
+  reads a failed entry again whatever changed, since the build may have mended it. `deinit` frees everything whatever its count — the owners are
   going away with the manager. Why loads are counted: `src/core/CLAUDE.md`.
 
 ### Colour spaces

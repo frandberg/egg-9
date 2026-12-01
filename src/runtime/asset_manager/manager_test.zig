@@ -127,15 +127,88 @@ test "without a GPU, texture, atlas and font loads fail by name and nothing is r
     try testing.expectError(error.NeedsGpu, assets.loadTexture(texture));
     try testing.expectError(error.NeedsGpu, assets.loadAtlas(atlas));
     try testing.expectError(error.NeedsGpu, assets.loadFont(font));
-    try testing.expectError(error.NeedsGpu, assets.waitUntilResident(.{ .atlas = atlas }));
-    try testing.expectError(error.NeedsGpu, assets.waitUntilResident(.{ .font = font }));
+    // Refused at once, so nothing is loaded to wait for.
+    try testing.expectError(error.AssetNotLoaded, assets.wait(.{ .atlas = atlas }));
+    try testing.expectError(error.AssetNotLoaded, assets.status(.{ .font = font }));
     try testing.expectEqual(null, assets.texture(texture));
     try testing.expect(assets.atlas(atlas) == null);
     try testing.expect(assets.font(font) == null);
-    // A kind with no upload has nothing to wait for, with a GPU or without.
+    // A kind with no upload is waited for as with a GPU.
     try assets.loadTilemap(ground);
     defer assets.unload(.{ .tilemap = ground });
-    try assets.waitUntilResident(.{ .tilemap = ground });
+    try assets.wait(.{ .tilemap = ground });
+    try testing.expectEqual(.ready, try assets.status(.{ .tilemap = ground }));
+}
+
+test "a load that fails is reported to every owner, held until the last unload, and tried again after" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    try tmp.dir.deleteFile(testing.io, "scenes/demo.json");
+
+    {
+        // A file that cannot be read is a warning.
+        const level = testing.log_level;
+        testing.log_level = .err;
+        defer testing.log_level = level;
+        // Started: the reference is taken, and the failure is the load's to report.
+        try manager.loadScene(demo);
+        try manager.loadScene(demo);
+    }
+    try testing.expectError(error.FileNotFound, manager.wait(.{ .scene = demo }));
+    try testing.expectError(error.FileNotFound, manager.status(.{ .scene = demo }));
+    try testing.expectEqual(null, manager.sceneBytes(demo));
+
+    // The first owner gone, the second still sees the failure: not a second read that could succeed
+    // under it.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "scenes/demo.json", .data = scene_bytes });
+    manager.unload(.{ .scene = demo });
+    try testing.expectError(error.FileNotFound, manager.status(.{ .scene = demo }));
+    manager.unload(.{ .scene = demo });
+    try testing.expectError(error.AssetNotLoaded, manager.status(.{ .scene = demo }));
+
+    // With every owner gone, a load reads the file again.
+    try manager.loadScene(demo);
+    defer manager.unload(.{ .scene = demo });
+    try manager.wait(.{ .scene = demo });
+    try testing.expectEqualStrings(scene_bytes, manager.sceneBytes(demo).?);
+}
+
+test "out of memory, a load is refused at once or reports it, and leaves nothing behind" {
+    // Each allocation of a load made to fail in turn: refused, it took no reference; started, its
+    // failure is the load's, and the unload that balances it frees what it made — the testing
+    // allocator reports a leak otherwise.
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+
+    var fail_index: usize = 0;
+    while (true) : (fail_index += 1) {
+        var failing = testing.FailingAllocator.init(testing.allocator, .{});
+        var manager = try Manager(.{}).init(failing.allocator(), testing.io, {}, root);
+        defer manager.deinit();
+        failing.fail_index = failing.alloc_index + fail_index;
+        manager.loadTilemap(ground) catch |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+            try testing.expectError(error.AssetNotLoaded, manager.status(.{ .tilemap = ground }));
+            continue;
+        };
+        defer manager.unload(.{ .tilemap = ground });
+        if (manager.wait(.{ .tilemap = ground })) {
+            try testing.expect(!failing.has_induced_failure);
+            try testing.expectEqual(2, manager.tilemap(ground).?.width);
+            break;
+        } else |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+            try testing.expectEqual(null, manager.tilemap(ground));
+        }
+    }
 }
 
 test "a tilemap asset is parsed on load, resident until its last unload, and missing when unnamed" {
@@ -306,8 +379,12 @@ test "an artifact that is not what its kind needs is refused by name: a shader n
     const level = testing.log_level;
     testing.log_level = .err;
     defer testing.log_level = level;
-    try testing.expectError(error.InvalidShaderArtifact, manager.loadShader(fixtures.tint));
-    try testing.expectError(error.TilemapInvalid, manager.loadTilemap(ground));
+    try manager.loadShader(fixtures.tint);
+    defer manager.unload(.{ .shader = fixtures.tint });
+    try testing.expectError(error.InvalidShaderArtifact, manager.wait(.{ .shader = fixtures.tint }));
+    try manager.loadTilemap(ground);
+    defer manager.unload(.{ .tilemap = ground });
+    try testing.expectError(error.TilemapInvalid, manager.wait(.{ .tilemap = ground }));
     try testing.expectEqual(null, manager.tilemap(ground));
 }
 

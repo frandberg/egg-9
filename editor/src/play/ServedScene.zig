@@ -51,6 +51,14 @@ fn serves(self: *const ServedScene, handle: SceneHandle) bool {
     return own.eql(handle);
 }
 
+/// Whether `handle` is the scene served here, loaded through this.
+fn isServed(self: *const ServedScene, handle: engine.asset.Handle) bool {
+    return switch (handle) {
+        .scene => |scene| self.serves(scene) and self.loads > 0,
+        else => false,
+    };
+}
+
 const served = assets_overlay.vtable(ServedScene, "inner", Answers);
 
 /// The entries answered here (`assets_overlay`); the rest pass to `inner`.
@@ -65,6 +73,18 @@ const Answers = struct {
         const self: *ServedScene = @ptrCast(@alignCast(ctx));
         if (!self.serves(handle)) return self.inner.sceneBytes(handle);
         return if (self.loads > 0) self.bytes else null;
+    }
+
+    /// The scene served here is its save, held already: there is nothing to wait for.
+    pub fn wait(ctx: *anyopaque, handle: engine.asset.Handle) !void {
+        const self: *ServedScene = @ptrCast(@alignCast(ctx));
+        if (!self.isServed(handle)) return self.inner.wait(handle);
+    }
+
+    pub fn status(ctx: *anyopaque, handle: engine.asset.Handle) !Assets.Status {
+        const self: *ServedScene = @ptrCast(@alignCast(ctx));
+        if (!self.isServed(handle)) return self.inner.status(handle);
+        return .ready;
     }
 
     pub fn unload(ctx: *anyopaque, handle: engine.asset.Handle) void {

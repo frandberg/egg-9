@@ -1032,7 +1032,7 @@ test "a texture sprite is drawn as the whole texture at its own size, and an ani
     const OneTexture = struct {
         var texture: engine.Assets.Texture = undefined;
         fn loadTexture(_: *anyopaque, _: engine.asset.TextureHandle) anyerror!void {}
-        fn waitUntilResident(_: *anyopaque, _: engine.asset.Handle) anyerror!void {}
+        fn wait(_: *anyopaque, _: engine.asset.Handle) anyerror!void {}
         fn get(_: *anyopaque, _: engine.asset.TextureHandle) ?engine.Assets.Texture {
             return texture;
         }
@@ -1040,7 +1040,7 @@ test "a texture sprite is drawn as the whole texture at its own size, and an ani
     };
     const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
         pub const loadTexture = OneTexture.loadTexture;
-        pub const waitUntilResident = OneTexture.waitUntilResident;
+        pub const wait = OneTexture.wait;
         pub const texture = OneTexture.get;
         pub const unload = OneTexture.unload;
     });

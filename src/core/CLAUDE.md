@@ -160,9 +160,17 @@ Key pieces:
     app run by a GPU-less host has to know it is headless anyway — it creates renderers and is handed
     a device — and one that forgot would pass a no-op load and fail later in `resolve`, far from the
     cause.
-  - **Loading and access are separate, deliberately.** `loadTexture`/`loadShader` carry the cost
-    and the failure (decode, GPU upload, missing file). `texture`/`shaderCode` never load and never
-    fail — they return `null` when the asset isn't resident. Don't make access lazy: that forces
+  - **A load starts; `wait` and `status` say how it went.** `load*` takes the reference and starts
+    the work; `wait` blocks until it is done and returns its error, `status` answers at once —
+    loading, ready, or the error. A load is refused at once, taking no reference, only for what is
+    known at once: a handle the manifest lacks, no device, out of memory — or, for an
+    implementation that does the work within the call (the editor's overlays reading a source
+    file), that work's failure. **Not a `load*` that blocks beside a `request*` that does not**:
+    two ways to load each kind, with two rules for when the reference is taken. A caller that
+    blocks is start plus `wait` (`engine.AssetSet`).
+  - **Loading and access are separate, deliberately.** `load*` carries the cost and the failure
+    (decode, GPU upload, missing file). `texture`/`shaderCode` never load and never fail — they
+    return `null` until the asset is ready. Don't make access lazy: that forces
     callers to resolve once and hold the *resource* handle, which in turn makes an asset impossible
     to unload or hot-reload without finding every holder. Per-use resolution keeps the manager the
     single point of indirection, and is only safe because resolving can't trigger a mid-frame decode.
@@ -219,14 +227,17 @@ Key pieces:
     has two such owners: both resolve sprites from the same atlas through their own `AssetSet`s, and
     the game, written to run alone, cannot know about its host. So the count lives in the one place
     both go through.
-    - **The rule: balance every load with exactly one unload, and never unload what you did not
-      load.** The count cannot tell owners apart, so an extra unload frees an asset someone else is
-      using, and nothing can detect it. Hold the list of what you loaded — `engine.AssetSet` is that
-      list, for any kind — rather than asking whether an asset is loaded, which says nothing about
-      whose reference it is.
-    - **An `errdefer unload` belongs after the load succeeds, never before.** "Unloading what never
-      loaded is a no-op" is true for your own failed load, but with a second owner present a failed
-      load's unload gives back the *other* owner's reference.
+    - **The rule: balance every load that returned with exactly one unload, whether the asset
+      loaded or failed, and never unload what you did not load.** The count cannot tell owners apart,
+      so an extra unload frees an asset someone else is using, and nothing can detect it. Hold the
+      list of what you loaded — `engine.AssetSet` is that list, for any kind — rather than asking
+      whether an asset is loaded, which says nothing about whose reference it is.
+    - **An `errdefer unload` belongs after `load*` returns, never before.** A load refused at once
+      took no reference, and with a second owner present its unload gives back the *other* owner's.
+      A load that returned and then failed — `wait` returned its error — holds one of yours.
+    - **A failed load keeps its error until its last unload**, so every owner sees the same
+      failure rather than one reading a file another found missing, and a load after that tries
+      again. The error is one load's, not the file's: out of memory is never remembered past it.
     - `unload` of something not loaded is still a no-op, so a count cannot underflow into one that
       swallows a later load.
   - Resource handles are stable from load until the last unload and are **never reused**
