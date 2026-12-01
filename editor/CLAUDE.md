@@ -46,8 +46,10 @@ the ImGui integration's rules.
     the naming and project dialogs. A panel never takes the application: it is handed `*Commands` and
     asks.
 - **Each part takes what it reads of the others on each call** — a panel that edits the scene takes a
-  `*Document` — or, where it keeps one, a pointer set at init (the drawing's `*const TileEdits` and `*const AnimatorEdits`, the
-  `*Status`, the registry index), which in-place init makes safe (`src/application/CLAUDE.md`).
+  `*Document`, the 2D drawing its tile and animator edits in what it draws (`SceneDrawing2D.Drawn`) —
+  or, where it keeps one, a pointer set at init (the `*Status`, the registry index), which in-place
+  init makes safe (`src/application/CLAUDE.md`). Nothing keeps a pointer into a document, which is
+  replaced by one of another kind when a scene of the other kind opens.
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
   `document/` (`Document`, `Selection`, `history` — `History(Scene)`, over either kind's store — `clipboard`, `tags`, `instances`, `parenting`,
   `TileEdits`, `AnimatorEdits`, `Authoring` — what the editor keeps beside a scene or prefab — and

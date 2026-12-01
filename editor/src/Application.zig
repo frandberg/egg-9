@@ -230,9 +230,8 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
         .recent_projects = try .load(ctx.allocator, ctx.io, try settings_file.findPath(ctx, "projects.json")),
     };
     errdefer self.recent_projects.deinit(ctx.allocator);
-    // The view is the editor's, whatever is open: it reads the document's tile edits only while a
-    // project is (`self` is where the document will live, `application`'s in-place init).
-    try self.view.init(ctx.allocator, ctx.gpu(), format, &self.document.tile_edits, &self.document.animator_edits);
+    // The view is the editor's, whatever is open.
+    try self.view.init(ctx.allocator, ctx.gpu(), format);
     errdefer self.view.deinit();
     try self.project.findTools(ctx.allocator, ctx.io);
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);

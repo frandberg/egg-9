@@ -62,11 +62,6 @@ allocator: std.mem.Allocator,
 /// Seconds the edit view has shown: the time its animations play at, so a scene being edited moves as
 /// it will in play. Advanced by the view each frame.
 clock: f32 = 0,
-/// The maps being painted, whose revisions say when a map's cells changed.
-edits: *const TileEdits,
-/// The animators being edited: a sprite is drawn by one as edited, and its revision says when it
-/// changed.
-animator_edits: *const AnimatorEdits,
 /// Each drawn tilemap's quads and bounds, and each colliding one's bodies, rebuilt when its
 /// component or its world placement changes — its own transform's or an ancestor's — or its map's
 /// revision (`TileEdits.revision`). A failure is kept too, with nothing built, so it is reported once
@@ -148,6 +143,11 @@ pub const Refused = struct {
 pub const Drawn = struct {
     scene: *const Scene2D,
     hierarchy: *const Hierarchy,
+    /// The maps being painted, whose revisions say when a map's cells changed.
+    edits: *const TileEdits,
+    /// The animators being edited: a sprite is drawn by one as edited, and its revision says when it
+    /// changed.
+    animator_edits: *const AnimatorEdits,
     shown: ?Shown = null,
 };
 
@@ -215,8 +215,8 @@ pub fn isOnScreen(of: Drawn, uuid: EntityUuid) bool {
 pub const Kind = enum { tilemap, sprite, text, shape, light };
 pub const Item = struct { uuid: EntityUuid, kind: Kind };
 
-pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits, animator_edits: *const AnimatorEdits) SceneDrawing2D {
-    return .{ .allocator = allocator, .edits = edits, .animator_edits = animator_edits };
+pub fn init(allocator: std.mem.Allocator) SceneDrawing2D {
+    return .{ .allocator = allocator };
 }
 
 pub fn deinit(self: *SceneDrawing2D) void {
@@ -402,28 +402,28 @@ fn resolveSpriteAt(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: En
     if (entity.transform == null) return error.NoTransform;
     const authored = entity.sprite orelse return error.NoSprite;
     const placement = authored.placeAt(transform);
-    const animator_revision = if (entity.animation) |animation| self.animator_edits.revision(animation.animator) else 0;
+    const animator_revision = if (entity.animation) |animation| of.animator_edits.revision(animation.animator) else 0;
     const known = if (self.refused.get(uuid)) |refused| (if (refused.isFor(authored, entity.animation, animator_revision)) refused else null) else null;
     if (known) |refused| if (refused.failure) |failure| return failure;
     // An animator plays an atlas's frames: a whole texture stands, as the game's world leaves it.
     const standing = known != null or entity.animation == null or authored.source == .texture;
-    if (standing) return sprites.resolve(assets, authored.source, placement) catch |err| return self.refuse(uuid, entity, err);
+    if (standing) return sprites.resolve(assets, authored.source, placement) catch |err| return self.refuse(of, uuid, entity, err);
     const animation = entity.animation.?;
-    const atlas = assets.loadAtlas(authored.source.atlas_sprite.atlas) catch |err| return self.refuse(uuid, entity, err);
-    const animator = try self.findAnimator(assets, animation.animator);
+    const atlas = assets.loadAtlas(authored.source.atlas_sprite.atlas) catch |err| return self.refuse(of, uuid, entity, err);
+    const animator = try self.findAnimator(of, assets, animation.animator);
     const frame = if (animator) |found| found.findStartFrame(atlas, if (animation.playing) self.clock else 0) else null;
     if (frame == null) {
         if (animator != null) log.warn("animator {f}: its atlas has no frame tag for its first state; the sprite is drawn standing", .{animation.animator});
         try self.refused.put(self.allocator, uuid, .{ .sprite = authored, .animation = entity.animation, .animator_revision = animator_revision, .failure = null });
-        return sprites.resolve(assets, authored.source, placement) catch |failure| return self.refuse(uuid, entity, failure);
+        return sprites.resolve(assets, authored.source, placement) catch |failure| return self.refuse(of, uuid, entity, failure);
     }
     return sprites.resolveFrame(atlas, frame.?, placement) orelse error.UnknownAtlasSprite;
 }
 
 /// The animator `handle`: as edited, while it is, else read from its file through `assets` the first
 /// time it is asked for; `null` for one that cannot be read, logged once.
-fn findAnimator(self: *SceneDrawing2D, assets: *AssetSet, handle: engine.asset.AnimatorHandle) std.mem.Allocator.Error!?*const Animator {
-    if (self.animator_edits.get(handle)) |edited| return &edited.animator;
+fn findAnimator(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, handle: engine.asset.AnimatorHandle) std.mem.Allocator.Error!?*const Animator {
+    if (of.animator_edits.get(handle)) |edited| return &edited.animator;
     const entry = try self.animators.getOrPut(self.allocator, handle);
     if (!entry.found_existing) entry.value_ptr.* = engine.scene2d.loadAnimator(self.allocator, assets.assets, handle) catch |err| switch (err) {
         error.OutOfMemory => {
@@ -436,10 +436,10 @@ fn findAnimator(self: *SceneDrawing2D, assets: *AssetSet, handle: engine.asset.A
 }
 
 /// `failure`, kept as `entity`'s sprite's answer until its components or its animator change.
-fn refuse(self: *SceneDrawing2D, uuid: EntityUuid, entity: Scene2D.Entity, failure: SpriteError) SpriteError {
+fn refuse(self: *SceneDrawing2D, of: Drawn, uuid: EntityUuid, entity: Scene2D.Entity, failure: SpriteError) SpriteError {
     // Out of memory is no answer about the sprite: kept, it would stay refused until its components changed.
     if (failure == error.OutOfMemory) return failure;
-    const animator_revision = if (entity.animation) |animation| self.animator_edits.revision(animation.animator) else 0;
+    const animator_revision = if (entity.animation) |animation| of.animator_edits.revision(animation.animator) else 0;
     self.refused.put(self.allocator, uuid, .{ .sprite = entity.sprite.?, .animation = entity.animation, .animator_revision = animator_revision, .failure = failure }) catch return error.OutOfMemory;
     return failure;
 }
@@ -450,7 +450,7 @@ pub fn resolveTiles(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: E
     if (entity.transform == null) return error.NoTransform;
     const transform = of.hierarchy.world(uuid);
     const component = entity.tilemap orelse return error.NoTilemap;
-    const revision = self.edits.revision(component.map);
+    const revision = of.edits.revision(component.map);
     const slot = try self.tiles.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
         const cached = slot.value_ptr;
@@ -514,7 +514,7 @@ fn resolveTileBodies(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: 
     if (entity.transform == null) return error.NoTransform;
     const transform = of.hierarchy.world(uuid);
     const component = entity.tilemap_collider orelse return error.NoTilemapCollider;
-    const revision = self.edits.revision(component.map);
+    const revision = of.edits.revision(component.map);
     const slot = try self.tile_bodies.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
         const cached = slot.value_ptr;
@@ -747,7 +747,8 @@ test "each kind is walked in uuid order" {
     defer figures.deinit(std.testing.allocator);
     var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
     defer placed.deinit();
-    var walking = SceneDrawing2D.walk(.{ .scene = &authored, .hierarchy = &placed });
+    // A walk reads no edits.
+    var walking = SceneDrawing2D.walk(.{ .scene = &authored, .hierarchy = &placed, .edits = undefined, .animator_edits = undefined });
     while (walking.next()) |item| {
         const list = switch (item.kind) {
             .sprite => &sprites,
@@ -784,9 +785,9 @@ test "a shape is picked and bounded by its rectangle, where its parent puts it, 
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator);
     defer drawing.deinit();
-    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = &edits, .animator_edits = &animator_edits };
 
     const square = drawing.measureBounds(of, &owned, testUuid(2)).?;
     try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 4 }, square.scale);
@@ -815,11 +816,11 @@ test "a screen entity shows at the output's corner whatever the camera, is picke
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator);
     defer drawing.deinit();
     // An 800 by 600 output at two pixels a point, seen at 100 pixels a unit, centred on the origin.
     const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
-    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .shown = .{ .view = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 }, .camera = camera } };
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = &edits, .animator_edits = &animator_edits, .shown = .{ .view = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 }, .camera = camera } };
 
     // 100 pixels in and 100 down from the top: 300 left of the centre and 200 above it, 3 and 2 units.
     const shows = findPlacement(of, testUuid(2)).?;
@@ -849,7 +850,8 @@ test "a light is picked by its handle where it is in the world, over what is dra
     try authored.put(testUuid(3), .{ .parent = testUuid(4), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.25 } }, .light = .{} });
     var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
     defer placed.deinit();
-    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
+    // Picking a light reads no edits.
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = undefined, .animator_edits = undefined };
     // Inside the big light's reach, outside every handle: nothing.
     try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(of, .{ .x = 1.5, .y = 0 }, 0.5));
     try std.testing.expect(pickLight(of, .{ .x = 3.15, .y = 0.15 }, 0.5).?.eql(testUuid(3)));
@@ -868,7 +870,7 @@ test "a text's cache goes when its entity or component does, and only then" {
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator);
     defer drawing.deinit();
     // Pruning reads only which entities have what.
     var unplaced: Hierarchy = .init(std.testing.allocator);
@@ -877,11 +879,11 @@ test "a text's cache goes when its entity or component does, and only then" {
         try drawing.writing.put(std.testing.allocator, testUuid(n), .{ .component = written, .transform = transform, .quads = try std.testing.allocator.alloc(Renderer2D.Quad, 1) });
     }
 
-    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });
+    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced, .edits = &edits, .animator_edits = &animator_edits });
     try std.testing.expectEqual(@as(u32, 3), drawing.writing.count());
     _ = authored.destroy(testUuid(1));
     _ = authored.remove(testUuid(2), .text);
-    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });
+    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced, .edits = &edits, .animator_edits = &animator_edits });
     try std.testing.expect(!drawing.writing.contains(testUuid(1)) and !drawing.writing.contains(testUuid(2)) and drawing.writing.contains(testUuid(3)));
 }
 
@@ -902,10 +904,10 @@ test "an entity is refused by name what it lacks to be drawn, and a screen entit
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator);
     defer drawing.deinit();
     // Shown on no output: the screen layer has nowhere to be.
-    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = &edits, .animator_edits = &animator_edits };
 
     try std.testing.expectError(error.NoSprite, drawing.resolveSprite(of, &owned, testUuid(1)));
     try std.testing.expectError(error.NoTilemap, drawing.resolveTiles(of, &owned, testUuid(1)));
@@ -943,9 +945,9 @@ test "a sprite that cannot be resolved is asked again only once it changes or th
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator);
     defer drawing.deinit();
-    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = &edits, .animator_edits = &animator_edits };
 
     for (0..3) |_| try std.testing.expectError(error.AssetNotFound, drawing.resolveSprite(of, &owned, testUuid(1)));
     try std.testing.expectEqual(@as(u32, 1), missing.loads);
@@ -980,7 +982,7 @@ test "a backdrop whose texture cannot be loaded is asked again only once the ass
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator);
     defer drawing.deinit();
     const backdrop: engine.renderer2d.background.Backdrop = .{ .texture = .fromInt(0x00000000_0000_4000_8000_0000000000a4) };
 
@@ -1006,7 +1008,7 @@ test "a tilemap's cache goes when its entity or component does, and only then" {
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator);
     defer drawing.deinit();
     // Pruning reads only which entities have what.
     var unplaced: Hierarchy = .init(std.testing.allocator);
@@ -1016,11 +1018,11 @@ test "a tilemap's cache goes when its entity or component does, and only then" {
         try drawing.tile_bodies.put(std.testing.allocator, testUuid(n), .{ .component = collider, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .bodies = try std.testing.allocator.alloc(physics2d.Placed, 1), .revision = 0 });
     }
 
-    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });
+    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced, .edits = &edits, .animator_edits = &animator_edits });
     try std.testing.expectEqual(@as(u32, 2), drawing.tiles.count());
     _ = authored.destroy(testUuid(1));
     _ = authored.remove(testUuid(2), .tilemap_collider);
-    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });
+    try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced, .edits = &edits, .animator_edits = &animator_edits });
     // The testing allocator reports the freed slices' owners if they leak.
     try std.testing.expect(!drawing.tiles.contains(testUuid(1)) and drawing.tiles.contains(testUuid(2)));
     try std.testing.expect(!drawing.tile_bodies.contains(testUuid(1)) and !drawing.tile_bodies.contains(testUuid(2)));
@@ -1059,9 +1061,9 @@ test "a texture sprite is drawn as the whole texture at its own size, and an ani
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator);
     defer drawing.deinit();
-    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = &edits, .animator_edits = &animator_edits };
 
     const quad = try drawing.resolveSprite(of, &owned, testUuid(1));
     try std.testing.expectEqual(@as(f32, -4), quad.transform.scale.x);
