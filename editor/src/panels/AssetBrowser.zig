@@ -133,6 +133,7 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         if (listDraggable(RegistryIndex.Prefab, "Prefabs", registry_index.prefabs, payload_kinds.prefab, "Edit prefab", "Drag into the viewport to place an instance of it; double-click to edit it")) |prefab| request = .{ .edit_prefab = prefab };
         _ = listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, null, "Drag into the viewport to write text in it, or onto a text's Font");
         _ = listDraggable(RegistryIndex.Animator, "Animators", registry_index.animators, payload_kinds.animator, null, "Drag onto an Animation's Animator; the inspector of an entity it animates edits it");
+        _ = listDraggable(RegistryIndex.Mesh, "Meshes", registry_index.meshes, payload_kinds.mesh, null, "Drag into a 3D scene's viewport to place it where it lands, or onto a mesh's Mesh");
         self.listUnregistered();
         if (ig.beginPopupContextWindowEx("##make", .{ .mouse_button_right = true, .no_open_over_items = true })) {
             defer ig.endPopup();

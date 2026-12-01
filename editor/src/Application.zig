@@ -986,7 +986,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => switch (self.editing()) {
             .scene => |document| try self.view.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
-            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, self.paths().assets_root, self.dt, self.play.playing()),
+            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.paths().assets_root, self.dt, self.play.playing()),
         },
     }
 }

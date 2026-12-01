@@ -18,6 +18,8 @@ pub const font = "EGG9_FONT";
 /// An `asset.AnimatorHandle`: dropped on an Animation's Animator only, since an animator alone makes no
 /// entity.
 pub const animator = "EGG9_ANIMATOR";
+/// An `asset.MeshHandle`: placed in a 3D scene, or set on a mesh's Mesh.
+pub const mesh = "EGG9_MESH";
 /// The entity a Hierarchy row's drag started on, an `asset.EntityUuid` — and with it the selection, when
 /// the row was selected.
 pub const entity = "EGG9_ENTITY";
@@ -32,7 +34,10 @@ const RegistryIndex = @import("../assets/RegistryIndex.zig");
 /// `format` is made from. Inside `beginDragDropTarget`. The one reading of them, for every target that
 /// makes an entity.
 pub fn acceptAsset(comptime format: Format) ?document_file.Document(format).Asset {
-    if (format == .scene3d) return null;
+    if (format == .scene3d) {
+        if (imgui.payload.accept(engine.asset.MeshHandle, mesh)) |handle| return .{ .mesh = handle };
+        return null;
+    }
     if (imgui.payload.accept(engine.renderer2d.sprite.SpriteRef, sprite)) |ref| return .{ .sprite = ref };
     if (imgui.payload.accept(engine.asset.TextureHandle, texture)) |handle| return .{ .texture = handle };
     if (imgui.payload.accept(engine.asset.TilemapHandle, tilemap)) |map| return .{ .tilemap = map };
@@ -45,7 +50,7 @@ pub fn acceptAsset(comptime format: Format) ?document_file.Document(format).Asse
 /// Points into `asset` or the registry index.
 pub fn findLabel(comptime format: Format, asset: *const document_file.Document(format).Asset, registry_index: *const RegistryIndex) []const u8 {
     if (format == .scene3d) return switch (asset.*) {
-        .mesh => "mesh",
+        .mesh => |handle| if (RegistryIndex.find(RegistryIndex.Mesh, registry_index.meshes, handle)) |found| found.name else "mesh",
     };
     return switch (asset.*) {
         .sprite => |*ref| ref.name.text(),

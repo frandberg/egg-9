@@ -741,6 +741,12 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   editor's pass in the renderer, or a second renderer of the editor's. A drag boxes every entity whose
   box's centre is inside; Shift adds, Ctrl or Cmd toggles, a click on nothing clears. What is picked
   becomes what the view orbits.
+- **A mesh is placed by dragging it from the Assets panel's Meshes** (`payload_kinds.mesh`): dropped in
+  the 3D view it lands where the ray under the cursor does (`picking.findDropPoint`) — on the nearest
+  mesh it meets, so a crate dropped on a table stands on it, else on the ground ahead, else ten units
+  along the view — its x and z on the grid while snapping; dropped on a Hierarchy row, a child of it at
+  its origin; dropped on a mesh's Mesh, that mesh. A mesh's field is a registry picker, and "Add
+  component" names the registry's first mesh. Not a 2D scene's to drop into: it names no mesh.
 - **The gizmo is the 2D view's rules in three dimensions** (`scene_view3d/gizmo.zig`, `imgui.gizmo.compose3D`/
   `apply3D`): W, E and R pick three axes' moves, turns about each axis and the view's ring, or three
   axes' stretches; the primary's drag carries the rest of the selection — moved by as much, turned by

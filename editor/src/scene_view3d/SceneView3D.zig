@@ -12,6 +12,7 @@ const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const panels = @import("../ui/panels.zig");
 const theme = @import("../ui/theme.zig");
 const ViewOptions = @import("../ui/ViewOptions.zig");
+const payload_kinds = @import("../ui/payload_kinds.zig");
 const Document = @import("../document/document.zig").Document(.scene3d);
 const SceneDrawing3D = @import("SceneDrawing3D.zig");
 const overlays = @import("overlays.zig");
@@ -93,7 +94,7 @@ pub fn deinit(self: *SceneView3D) void {
 /// view's navigation and picking, all through the image's rectangle. `assets_root` is where the
 /// project's artifacts are installed, which picking reads meshes' triangles from; `dt` is the last
 /// update's step.
-pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, assets_root: []const u8, dt: f32, playing: bool) std.mem.Allocator.Error!void {
+pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, assets_root: []const u8, dt: f32, playing: bool) engine.scene.storage.PutError!void {
     ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
     ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
     const open = ig.begin(panels.title(.viewport), null, Viewport.window_flags);
@@ -102,6 +103,11 @@ pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owne
     if (!open) return;
     self.viewport.show(gui);
     if (playing) return;
+    // A mesh dragged from the Assets panel becomes an entity where it lands.
+    if (ig.beginDragDropTarget()) {
+        defer ig.endDragDropTarget();
+        if (payload_kinds.acceptAsset(.scene3d)) |dropped| try self.place(document, &dropped, payload_kinds.findLabel(.scene3d, &dropped, registry_index), assets_root);
+    }
 
     // Lit as the game will light it, unless the toolbar says not: then a white ambient, the rest of the
     // environment kept, and no light.
@@ -178,6 +184,21 @@ fn gizmoInput(self: *SceneView3D, draw_list: *ig.DrawList, document: *Document) 
 fn isSnapping(self: *const SceneView3D) bool {
     const io = ig.getIO().?;
     return self.options.snap != (io.key_ctrl or io.key_super);
+}
+
+/// A new entity where the ray under the cursor lands (`picking.findDropPoint`) — on what it meets, else
+/// on the ground — its x and z on the grid while snapping is on, drawing what was dropped, named after
+/// it and selected.
+fn place(self: *SceneView3D, document: *Document, asset: *const Document.Asset, label: []const u8, assets_root: []const u8) engine.scene.storage.PutError!void {
+    const mouse = ig.getIO().?.mouse_pos;
+    const ray = self.camera.pixelToRay(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
+    var at = try picking.findDropPoint(self.drawnOf(document), &self.triangles, assets_root, ray);
+    if (self.isSnapping()) {
+        const step = self.options.grid_step;
+        at.x = @round(at.x / step) * step;
+        at.z = @round(at.z / step) * step;
+    }
+    try document.addAsset(asset.*, label, .{ .position = at }, null);
 }
 
 /// What was built from the assets forgotten — refused meshes, triangles read — when they reload or

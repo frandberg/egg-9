@@ -30,8 +30,16 @@ pub fn pick(of: SceneDrawing3D.Drawn, triangles: *MeshTriangles, root: []const u
     }
     if (handle) |found| return found.uuid;
 
-    const ray = camera.pixelToRay(pixel, size);
-    var nearest: ?struct { uuid: EntityUuid, t: f32 } = null;
+    return if (try findNearestMesh(of, triangles, root, camera.pixelToRay(pixel, size))) |hit| hit.uuid else null;
+}
+
+/// Where a ray first meets a mesh: which, and how far along the ray.
+pub const Hit = struct { uuid: EntityUuid, t: f32 };
+
+/// The mesh of `of` whose triangles `ray` meets nearest its origin, their triangles read from the
+/// artifacts under `root`; `null` when it meets none.
+pub fn findNearestMesh(of: SceneDrawing3D.Drawn, triangles: *MeshTriangles, root: []const u8, ray: math.Ray3f) std.mem.Allocator.Error!?Hit {
+    var nearest: ?Hit = null;
     var meshes = of.scene.constQuery(&.{.mesh});
     while (meshes.next()) |item| {
         const mesh = (try triangles.find(root, item.mesh.mesh)) orelse continue;
@@ -42,7 +50,19 @@ pub fn pick(of: SceneDrawing3D.Drawn, triangles: *MeshTriangles, root: []const u
         const t = mesh.intersect(local) orelse continue;
         if (nearest == null or t < nearest.?.t) nearest = .{ .uuid = item.uuid, .t = t };
     }
-    return if (nearest) |found| found.uuid else null;
+    return nearest;
+}
+
+/// Where something dropped along `ray` lands: on the nearest mesh the ray meets, so a crate dropped on
+/// a table stands on it; else on the ground, y = 0, ahead; else — looking up, or along the ground — ten
+/// units along the view.
+pub fn findDropPoint(of: SceneDrawing3D.Drawn, triangles: *MeshTriangles, root: []const u8, ray: math.Ray3f) std.mem.Allocator.Error!math.Vec3f {
+    if (try findNearestMesh(of, triangles, root, ray)) |hit| return ray.pointAt(hit.t);
+    if (ray.direction.y != 0) {
+        const t = -ray.origin.y / ray.direction.y;
+        if (t > 0) return ray.pointAt(t);
+    }
+    return ray.pointAt(10);
 }
 
 /// `v` carried by `m`: as a point with `w` 1, as a direction with `w` 0.
@@ -166,4 +186,27 @@ test "a light's handle is picked over the mesh behind it, and a mesh not built i
     testing.log_level = .err;
     defer testing.log_level = level;
     try testing.expect((try fixture.pickAt(fixture.pixelOf(.{ .x = 0.2, .y = 0.2, .z = 0 }))).?.eql(uuidOf(3)));
+}
+
+test "a drop lands on the mesh the ray meets, else on the ground ahead, else ten along the view" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const of: SceneDrawing3D.Drawn = .{ .scene = &fixture.scene, .hierarchy = &fixture.hierarchy };
+    // Through the triangle standing at the origin: on its face, at z 0.
+    const on_triangle = try findDropPoint(of, &fixture.triangles, fixture.root.path, fixture.camera.pixelToRay(fixture.pixelOf(.{ .x = 0.2, .y = 0.3, .z = 0 }), Fixture.size));
+    try testing.expectApproxEqAbs(@as(f32, 0), on_triangle.z, 1e-4);
+    try testing.expectApproxEqAbs(@as(f32, 0.3), on_triangle.y, 1e-4);
+    // With nothing to meet but the ground: on it, where the ray reaches y 0.
+    _ = fixture.scene.destroy(uuidOf(1));
+    fixture.hierarchy.deinit();
+    fixture.hierarchy = try .build(testing.allocator, &fixture.scene, .fail);
+    const ray = fixture.camera.pixelToRay(fixture.pixelOf(.{ .x = 6, .y = 0, .z = 4 }), Fixture.size);
+    const on_ground = try findDropPoint(of, &fixture.triangles, fixture.root.path, ray);
+    try testing.expectApproxEqAbs(@as(f32, 0), on_ground.y, 1e-4);
+    try testing.expectApproxEqAbs(@as(f32, 6), on_ground.x, 1e-3);
+    try testing.expectApproxEqAbs(@as(f32, 4), on_ground.z, 1e-3);
+    // Looking up past everything: ten along the view.
+    const up = fixture.camera.pixelToRay(.{ .x = 200, .y = 0 }, Fixture.size);
+    try testing.expectEqual(up.pointAt(10), try findDropPoint(of, &fixture.triangles, fixture.root.path, up));
 }
