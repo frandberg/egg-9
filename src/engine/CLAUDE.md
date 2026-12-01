@@ -4,8 +4,8 @@ Module name `egg-9` — higher-level engine features built purely on `core` inte
 goes here is the root `CLAUDE.md`'s Structure section**: this directory holds systems only, a
 component lives under the system that consumes it, and the root holds `root.zig` alone.
 
-The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom2D` and `Follow2D`
-controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
+The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom2D`, `Follow2D`, `Fly3D` and
+`Orbit3D` controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
 `SpritePass`, `LightPass`, `PostPass`, and bloom through `render_parts/BloomPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
 it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
@@ -939,6 +939,12 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   things wrong — a roll creeping in from composing turns, and a pitch past straight up flipping yaw.
   So each frame it reads yaw and pitch back from where the camera looks and sets the camera from those
   alone, pitch held short of a quarter turn. `"no roll builds up…"` pins it.
+- **`camera/Orbit3D.zig` turns a camera round a point it looks at**, slides both across the view, and
+  dollies along it — a model viewer's, a strategy game's, an editor's. Admitted by the same rule as
+  `Fly3D`, with its traps: kept level the same way, a dolly a power of the notch count that never
+  passes the pivot, and **the pivot moved onto the camera's view at its depth each frame**, so a camera
+  something else turned orbits what is ahead of it rather than snapping back to face the old pivot.
+  It keeps the pivot, so `apply` takes it by pointer; the distance is read back from the camera.
 - **`camera/PanZoom2D.zig` is a controller beside the camera, not a mode of it.** A camera is a view;
   how it moves is a gameplay decision — a platformer follows the player, a strategy game pans at the
   screen edge — and this is the one a debug view, a map or an editor viewport wants. `update` reads

@@ -26,3 +26,6 @@ pub const Follow2D = @import("Follow2D.zig");
 /// A fly controller for a `Camera` over a 3D world: held keys move it in its own frame, the cursor
 /// turns it while a button is held, kept level.
 pub const Fly3D = @import("Fly3D.zig");
+/// An orbit controller for a `Camera` over a 3D world: a drag turns it round the point it looks at,
+/// another slides both, the wheel brings it nearer — kept level.
+pub const Orbit3D = @import("Orbit3D.zig");
