@@ -297,6 +297,16 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.releaseRetired();
         }
 
+        /// Destroy what `handle` names once no submission can name it.
+        fn destroyRetiring(
+            self: *VulkanBackend,
+            handle: anytype,
+            comptime destroy: fn (*ResourceManager(frames), @TypeOf(handle), resource_manager_file.Retire) void,
+        ) void {
+            destroy(&self.resource_manager, handle, self.findRetire());
+            self.releaseRetired();
+        }
+
         /// The submissions a resource destroyed now waits for: the newest on each queue, and the frame
         /// being recorded, if there is one — it may have named the resource, and is submitted later.
         fn findRetire(self: *VulkanBackend) resource_manager_file.Retire {
@@ -489,8 +499,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn destroySampler(ctx: *anyopaque, sampler_handle: Gpu.Sampler.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroySampler(sampler_handle, self.findRetire());
-            self.releaseRetired();
+            self.destroyRetiring(sampler_handle, ResourceManager(frames).destroySampler);
         }
 
         fn createShaderDataLayout(ctx: *anyopaque, desc: Gpu.ShaderData.LayoutDesc) !Gpu.ShaderData.LayoutHandle {
@@ -514,8 +523,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn destroyShaderDataSetPool(ctx: *anyopaque, pool_handle: Gpu.ShaderData.SetPoolHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroyShaderDataSetPool(pool_handle, self.findRetire());
-            self.releaseRetired();
+            self.destroyRetiring(pool_handle, ResourceManager(frames).destroyShaderDataSetPool);
         }
 
         fn allocateShaderDataSet(ctx: *anyopaque, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) !Gpu.ShaderData.SetHandle {
@@ -538,8 +546,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn freeShaderDataSet(ctx: *anyopaque, set_handle: Gpu.ShaderData.SetHandle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.freeShaderDataSet(set_handle, self.findRetire());
-            self.releaseRetired();
+            self.destroyRetiring(set_handle, ResourceManager(frames).freeShaderDataSet);
         }
 
         fn createPipelineLayout(ctx: *anyopaque, desc: Gpu.PipelineLayout.Desc) !Gpu.PipelineLayout.Handle {
@@ -563,8 +570,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn destroyPipeline(ctx: *anyopaque, pipeline_handle: Gpu.Pipeline.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroyPipeline(pipeline_handle, self.findRetire());
-            self.releaseRetired();
+            self.destroyRetiring(pipeline_handle, ResourceManager(frames).destroyPipeline);
         }
 
         fn createOffscreenTarget(ctx: *anyopaque, desc: Gpu.OffscreenTarget.Desc) !Gpu.OffscreenTarget.Handle {
@@ -582,8 +588,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         fn destroyOffscreenTarget(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle) void {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroyOffscreenTarget(target_handle, self.findRetire());
-            self.releaseRetired();
+            self.destroyRetiring(target_handle, ResourceManager(frames).destroyOffscreenTarget);
         }
 
         fn offscreenTargetSize(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle) !math.Size2Du {
