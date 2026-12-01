@@ -826,6 +826,11 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   dependent, and overshooting once it passes 1) instead of `1 − exp(−rate·dt)`, and bounds that
   ignore the view's own extent. `"smoothing is the same at 60 and 120 Hz"` and `"bounds keep the
   view inside the level, and centre a view wider than it"` pin each.
+- **`camera/Fly3D.zig` flies a camera over a 3D world**: keys move it in its own frame, the cursor turns
+  it while a button is held. Admitted by the helpers rule: every 3D app writes it and gets the same
+  things wrong — a roll creeping in from composing turns, and a pitch past straight up flipping yaw.
+  So each frame it reads yaw and pitch back from where the camera looks and sets the camera from those
+  alone, pitch held short of a quarter turn. `"no roll builds up…"` pins it.
 - **`camera/PanZoom2D.zig` is a controller beside the camera, not a mode of it.** A camera is a view;
   how it moves is a gameplay decision — a platformer follows the player, a strategy game pans at the
   screen edge — and this is the one a debug view, a map or an editor viewport wants. `update` reads

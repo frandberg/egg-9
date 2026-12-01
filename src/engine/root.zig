@@ -153,6 +153,7 @@ test {
     _ = @import("camera/NdcToWorld.zig");
     _ = @import("camera/PanZoom2D.zig");
     _ = @import("camera/Follow2D.zig");
+    _ = @import("camera/Fly3D.zig");
     _ = @import("world2d/World2D.zig");
     _ = @import("animation/animations.zig");
     _ = @import("assets/AssetSet.zig");

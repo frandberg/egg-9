@@ -23,3 +23,6 @@ pub const PanZoom2D = @import("PanZoom2D.zig");
 /// A follow controller for a `Camera` over a 2D world: a dead zone, frame-rate-independent smoothing
 /// and level bounds — a side-on game's camera.
 pub const Follow2D = @import("Follow2D.zig");
+/// A fly controller for a `Camera` over a 3D world: held keys move it in its own frame, the cursor
+/// turns it while a button is held, kept level.
+pub const Fly3D = @import("Fly3D.zig");
