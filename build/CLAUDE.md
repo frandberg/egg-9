@@ -78,7 +78,7 @@ by relative path.
   built for the host, the `project_init` generator, the host instance of the registry's operations and `math`, each only for
   a test step of its own, and `tests` — `TestRoots`, every test and benchmark root, which need
   `createModules`' private imports: `runtime`, `asset_pipeline`, `asset_set`, `windows_debug_info`,
-  `committed_shaders`, `bench_physics` and `gpu` (`vulkan`, `golden`, `imgui_golden`). **Roots are built here;
+  `committed_shaders`, `bench_physics` and `gpu` (`vulkan`, `golden`, `imgui_golden`, `golden3d`). **Roots are built here;
   `build.zig` only wires steps to them** — the pipeline's fixture module and the benchmark's root
   included.
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every

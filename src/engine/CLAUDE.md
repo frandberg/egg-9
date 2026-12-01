@@ -536,6 +536,47 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `sprite.glsl`) and `lit.glsl` (the lit formula — the scene times the light image, except under the
   unlit mask — and the two images applied at a point, for the post pass and bloom's first level).
 
+## renderer3d/
+
+- **`Renderer3D` is the 3D renderer, shaped as the 2D one is**: one public type, its private passes —
+  `ForwardPass`, `PostPass` — its `SceneImages` (linear fp16 colour and D32 depth, fitted to the output
+  each frame) and its shaders, and under it the components it draws (`mesh/`, the `Mesh` component and
+  the `MeshSet` that keeps them; `light/`, the `Environment`). Groups, drawables behind handles placed
+  by a `math.Mat4f`, `render(frame, group, camera, output)` with no resize to call: a world uses either
+  renderer the same way. What both draw from is `render_parts/`.
+  - **No screen layer and no one-frame draws yet**: nothing 3D asks for them; a HUD over a 3D scene is
+    a `Renderer2D`'s screen layer drawn onto the same output after it.
+- **A mesh drawn is kept ready to draw** (`MeshSet`): its loaded mesh, borrowed from the asset set it
+  was added through (valid until that set unloads it, or a reload — a world rebuilt on `revision`), each
+  of its materials resolved once into what the shader reads — factors, each texture's global index and
+  its sampler's — and its placement's normal matrix and whether it mirrors, made when it moves.
+- **The forward pass binds nothing but an index buffer** (`ForwardPass`'s file comment): vertices
+  pulled by address, each draw's placement and material a record in a per-frame buffer read by
+  address, named by the draw's first instance. A submesh is one indexed draw, ordered by pipeline then
+  mesh so each is bound once a run.
+  - **Pipelines differ by three things** (`ForwardPass.Variant`): a masked material's fragment shader
+    discards (`mesh_mask.frag`, the same body as `mesh.frag` with `ALPHA_MASK` defined — a shader that
+    can discard gives up early depth for every draw, so opaque draws keep one that cannot); a
+    double-sided one culls nothing; and a mirrored placement winds its fronts the other way — a negative
+    determinant turns a triangle round, so a single-sided mesh mirrored by its entity is drawn, not
+    culled. Not a mirrored mesh's indices reversed per draw, which would be a second index buffer per
+    mirrored drawable.
+  - **A normal is carried by the placement's cofactors**, times its determinant's sign — the inverse
+    transpose, up to a length the shader normalizes — so it stays square to a stretched surface; a
+    tangent by the placement itself, its `w` turned by the same sign.
+  - **The front face is counter-clockwise**: a triangle's front goes round anticlockwise seen from in
+    front (`asset.MeshLayout`), and the projection negates y so the target shows what the camera sees
+    upright. The golden test's single-sided quad pins it.
+- **Each submesh is culled by its own box** (`render_parts/culling.zig`'s `isBoxVisible`): its bounds'
+  centre and three edges carried by the placement, so a stretched or turned mesh is culled as drawn.
+- **Samplers are the textures'** (`Samplers`): one per filter and wrap a texture asks for, made the
+  first time and kept, each with as much anisotropy as the device allows.
+- **The golden test builds its meshes in code** (`tests/rendering/renderer3d.zig`): layouts, buffers
+  and pages written into an artifact root of its own and loaded by the real asset manager, so every
+  texel is known; probes derived by hand pin orientation and texture coordinates, a back culled and a
+  double-sided one drawn, a mirrored instance drawn mirrored, a mask's hole, the nearer of two quads in
+  either order through a perspective camera, and both output encodings.
+
 ## renderer2d/Lines.zig
 
 - **`renderer.lines(style)` draws lines, polylines and arrows as solid quads** stretched and turned

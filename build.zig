@@ -258,6 +258,10 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     imgui_golden_run.setCwd(b.path("."));
     imgui_golden_run.has_side_effects = true;
     golden_step.dependOn(&imgui_golden_run.step);
+    const golden3d_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.golden3d }));
+    golden3d_run.setCwd(b.path("."));
+    golden3d_run.has_side_effects = true;
+    golden_step.dependOn(&golden3d_run.step);
 
     // Benchmarks: run on demand, never part of `test`. Timed code is the engine module as configured,
     // so run with `--release=fast`; the benchmark refuses to run otherwise.

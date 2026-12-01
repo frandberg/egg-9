@@ -80,7 +80,7 @@ pub const Internal = struct {
         // renderer's include (`quad.glsl`, …) beside its shaders. The directories are one namespace, so
         // an include's name is unique across them (`build/CLAUDE.md`).
         const include_dirs: []const std.Build.LazyPath = switch (shader.module) {
-            .engine => &.{ b.path("src/core/gpu"), b.path("src/engine/render_parts/shaders"), b.path("src/engine/renderer2d/shaders") },
+            .engine => &.{ b.path("src/core/gpu"), b.path("src/engine/render_parts/shaders"), b.path("src/engine/renderer2d/shaders"), b.path("src/engine/renderer3d/shaders") },
             .imgui => &.{b.path("src/core/gpu")},
         };
         const output_name = b.fmt("{s}.spv", .{std.fs.path.basename(shader.source)});
@@ -120,6 +120,10 @@ pub const internal = [_]Internal{
     .{ .source = "src/engine/render_parts/shaders/bloom_down.frag", .stage = .fragment, .module = .engine, .import_name = "bloom_down_frag_shader" },
     .{ .source = "src/engine/render_parts/shaders/bloom_up.frag", .stage = .fragment, .module = .engine, .import_name = "bloom_up_frag_shader" },
     .{ .source = "src/engine/renderer2d/shaders/background.frag", .stage = .fragment, .module = .engine, .import_name = "background_frag_shader" },
+    .{ .source = "src/engine/renderer3d/shaders/mesh.vert", .stage = .vertex, .module = .engine, .import_name = "mesh_vert_shader" },
+    .{ .source = "src/engine/renderer3d/shaders/mesh.frag", .stage = .fragment, .module = .engine, .import_name = "mesh_frag_shader" },
+    .{ .source = "src/engine/renderer3d/shaders/mesh_mask.frag", .stage = .fragment, .module = .engine, .import_name = "mesh_mask_frag_shader" },
+    .{ .source = "src/engine/renderer3d/shaders/post.frag", .stage = .fragment, .module = .engine, .import_name = "post_frag_shader" },
     .{ .source = "src/imgui/gui/shaders/imgui.vert", .stage = .vertex, .module = .imgui, .import_name = "imgui_vert_shader" },
     .{ .source = "src/imgui/gui/shaders/imgui.frag", .stage = .fragment, .module = .imgui, .import_name = "imgui_frag_shader" },
 };

@@ -1,0 +1,63 @@
+// What the 3D forward pass's two stages share: a mesh's vertices, the draws, the frame, and the push
+// constants that reach them — each a buffer read by address (`GL_EXT_buffer_reference`), so nothing is
+// bound but the global tables. Must match `ForwardPass.zig`, which asserts the layouts.
+#extension GL_EXT_buffer_reference : require
+
+// A vertex as `asset.MeshLayout.Vertex` lays it out: three 16-byte rows.
+struct Vertex {
+  vec4 position_u;
+  vec4 normal_v;
+  // The direction +u runs, and in w the sign that makes cross(normal, tangent) * w the direction the
+  // normal texture's green points.
+  vec4 tangent;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Vertices {
+  Vertex vertices[];
+};
+
+// One submesh drawn: its placement and its material. `ForwardPass.Draw`.
+struct Draw {
+  mat4 model;
+  // The model's upper 3x3's cofactors, its determinant's sign applied: what a normal is carried by,
+  // square to its surface under any stretch, once normalized.
+  vec4 normal_matrix[3];
+  vec4 base_color;
+  // The emissive colour, and the alpha a masked material is cut below.
+  vec4 emissive_cutoff;
+  // Metallic, roughness, the normal texture's scale and occlusion's strength.
+  vec4 factors;
+  // Global table indices, `no_texture` for none: base colour, metallic-roughness, normal, occlusion.
+  uvec4 textures;
+  // The emissive texture, then `flags`.
+  uvec4 more_textures;
+  // The samplers each texture is read through, in the same order.
+  uvec4 samplers;
+  uvec4 more_samplers;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Draws {
+  Draw draws[];
+};
+
+// What every draw of a frame shares. `ForwardPass.FrameData`.
+struct FrameData {
+  // The light everything gets before any light adds to it, linear.
+  vec4 ambient;
+  vec4 camera_position;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Frames {
+  FrameData frame;
+};
+
+layout(push_constant) uniform PushConstants {
+  mat4 view_projection;
+  Vertices vertices;
+  Draws draws;
+  Frames frames;
+} push_constants;
+
+const uint no_texture = 0xffffffffu;
+// `Draw.more_textures.y`'s bits.
+const uint flag_double_sided = 1u;

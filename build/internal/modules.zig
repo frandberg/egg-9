@@ -85,6 +85,9 @@ pub const TestRoots = struct {
         golden: *std.Build.Module,
         /// `tests/rendering/imgui.zig`: the ImGui renderer the same way.
         imgui_golden: *std.Build.Module,
+        /// `tests/rendering/renderer3d.zig`: the 3D renderer the same way, on meshes loaded by the real
+        /// asset manager.
+        golden3d: *std.Build.Module,
         /// `tests/world/world2d.zig`: the engine's live world, which draws through a renderer and so
         /// needs a device.
         world: *std.Build.Module,
@@ -413,6 +416,12 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         });
         // The world on a device, over the real asset manager for a scene with prefabs, and over the
         // pipeline's fixtures on the device for what only a device loads — an atlas, a texture, a font.
+        const golden3d_tests = b.createModule(.{
+            .root_source_file = b.path("tests/rendering/renderer3d.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ engine_import, vulkan_api_import, asset_manager_tests_import, asset_import, zigimg_import },
+        });
         const world_tests = b.createModule(.{
             .root_source_file = b.path("tests/world/world2d.zig"),
             .target = target,
@@ -430,6 +439,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
                 .vulkan = vulkan_api,
                 .golden = golden_tests,
                 .imgui_golden = imgui_golden_tests,
+                .golden3d = golden3d_tests,
                 .world = world_tests,
             },
         };

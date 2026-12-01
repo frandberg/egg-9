@@ -8,8 +8,8 @@
 //!   forwarded whole, and the part of `asset` an app reads — so an app imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`, `boundary`;
-//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `animation`, `scene` and
-//!   `scene2d`, `World2D`, `physics2d`.
+//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `renderer3d`, `animation`,
+//!   `scene` and `scene2d`, `World2D`, `physics2d`.
 //!
 //! A colour is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
 
@@ -113,6 +113,16 @@ pub const renderer2d = struct {
     /// Light: the `Light` component and the `Environment` (ambient, exposure, tonemap, bloom).
     pub const light = @import("renderer2d/light/lights.zig");
 };
+/// The 3D renderer, and the components it draws — meshes — and how a scene is lit.
+pub const renderer3d = struct {
+    /// The renderer: meshes, depth-tested and shaded, into scene images it owns; exposed and tonemapped
+    /// onto whatever output `render` is handed.
+    pub const Renderer3D = @import("renderer3d/Renderer3D.zig");
+    /// Meshes: the `Mesh` component.
+    pub const mesh = @import("renderer3d/mesh/meshes.zig");
+    /// How a 3D scene is lit: the `Environment`.
+    pub const light = @import("renderer3d/light/lights.zig");
+};
 /// Animation, a system of its own: an entity's sprite animated by an animator asset — its states,
 /// parameters and transitions — run as a state machine per sprite. See `animation/animations.zig`.
 pub const animation = @import("animation/animations.zig");
@@ -154,6 +164,13 @@ test {
     _ = @import("renderer2d/tilemap/tilemaps.zig");
     _ = @import("renderer2d/text/texts.zig");
     _ = @import("renderer2d/shape/shapes.zig");
+    _ = @import("renderer3d/Renderer3D.zig");
+    _ = @import("renderer3d/ForwardPass.zig");
+    _ = @import("renderer3d/PostPass.zig");
+    _ = @import("renderer3d/SceneImages.zig");
+    _ = @import("renderer3d/Samplers.zig");
+    _ = @import("renderer3d/mesh/meshes.zig");
+    _ = @import("renderer3d/light/lights.zig");
     _ = @import("camera/cameras.zig");
     _ = @import("camera/Orthographic.zig");
     _ = @import("camera/Perspective.zig");

@@ -1,0 +1,195 @@
+//! The engine's 3D renderer: a frame drawn as meshes, depth-tested and shaded, into scene images it
+//! owns; exposed and tonemapped onto whatever output it is handed.
+//!
+//! **It keeps what it draws, in groups**, as `Renderer2D` does. A group (`createGroup`) is one world's
+//! drawables and how they look — its environment and clear colour. A drawable — a mesh — is added to a
+//! group, placed by a matrix (`math.Mat4f`, its entity's world placement) and reached by a handle
+//! (`Drawable`): moved (`setTransform`), shown or hidden (`setVisible`), removed. Each is kept ready to
+//! draw, so `render(…, group, …)` draws the group's visible drawables the camera sees, each submesh
+//! culled by its own box, with nothing handed over that frame. The renderer must outlive the handles
+//! into it.
+//!
+//! **Handed its output each frame.** `render` takes any `RenderTarget` and sizes its scene images to it,
+//! recreating them when it changes. The world is placed by the camera passed to `render` — any kind,
+//! perspective or orthographic — left-handed, +y up, +z forward, in metres.
+//!
+//! A plain value (`init`/`deinit`): nothing of it points into itself, so it may be moved until something
+//! keeps a pointer to it — a world borrowing it. Its passes are private.
+
+const std = @import("std");
+const math = @import("math");
+const core = @import("core");
+const utils = @import("utils");
+
+const Gpu = core.Gpu;
+const rendering = core.rendering;
+const Frame = rendering.Frame;
+const Camera = @import("../camera/Camera.zig").Camera;
+const AssetSet = @import("../assets/AssetSet.zig");
+const ForwardPass = @import("ForwardPass.zig");
+const PostPass = @import("PostPass.zig");
+const SceneImages = @import("SceneImages.zig");
+const Samplers = @import("Samplers.zig");
+const Environment = @import("light/Environment.zig");
+const Mesh = @import("mesh/Mesh.zig");
+const MeshSet = @import("mesh/MeshSet.zig");
+
+const Renderer3D = @This();
+
+/// One world's drawables and how they look, reached by a handle: `createGroup`.
+pub const Group = utils.SlotHandle(.render_group_3d);
+/// A mesh drawn in a group — not the asset it draws (`asset.MeshHandle`).
+pub const MeshHandle = MeshSet.Handle;
+
+/// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
+pub const Drawable = union(enum) {
+    mesh: MeshHandle,
+};
+
+/// How a group looks.
+const Look = struct {
+    environment: Environment = .{},
+    clear_color: math.Color = .{ .r = 0.1, .g = 0.1, .b = 0.1, .a = 1 },
+};
+
+allocator: std.mem.Allocator,
+gpu: Gpu.Context,
+/// Created at the first `render`, at the output's size, and recreated when that changes.
+scene: ?SceneImages = null,
+groups: utils.SlotMap(.render_group_3d, Look),
+meshes: MeshSet,
+samplers: Samplers = .{},
+forward_pass: ForwardPass,
+post_pass: PostPass,
+
+/// What `init` fails with: the device's errors.
+pub const InitError = Gpu.Context.Error;
+/// What adding to a group fails with: a removed or never-issued group, and out of memory.
+pub const GroupError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHandle };
+/// What `addMesh` fails with: the group, loading the mesh, and resolving its textures on the device.
+pub const AddMeshError = GroupError || MeshSet.AddError;
+/// What `render` fails with: recording, and an output in a format the post pass cannot write.
+pub const RenderError = rendering.CommandBuffer.Error || error{UnsupportedRenderTargetFormat};
+
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) InitError!Renderer3D {
+    var forward = try ForwardPass.init(allocator, gpu);
+    errdefer forward.deinit();
+    const post = try PostPass.init(allocator, gpu);
+    return .{
+        .allocator = allocator,
+        .gpu = gpu,
+        .groups = .init(allocator),
+        .meshes = .init(allocator),
+        .forward_pass = forward,
+        .post_pass = post,
+    };
+}
+
+/// In reverse: the passes before the images they draw into. Every group and drawable still held goes too.
+pub fn deinit(self: *Renderer3D) void {
+    self.meshes.deinit();
+    self.groups.deinit();
+    self.samplers.deinit(self.allocator, self.gpu);
+    self.post_pass.deinit();
+    self.forward_pass.deinit();
+    if (self.scene) |scene| scene.destroy(self.gpu);
+}
+
+/// A new group, empty, lit by the default environment and cleared to a dark grey until its look is set.
+pub fn createGroup(self: *Renderer3D) std.mem.Allocator.Error!Group {
+    return self.groups.create(.{});
+}
+
+/// `group` gone, with every drawable in it. A stale handle is logged and ignored: this is a cleanup
+/// path.
+pub fn destroyGroup(self: *Renderer3D, group: Group) void {
+    _ = self.groups.take(group) catch |err| {
+        std.log.scoped(.engine).err("destroy of render group {f}: {t}", .{ group, err });
+        return;
+    };
+    self.meshes.removeGroup(group);
+}
+
+/// How `group` is lit and tonemapped from the next `render` — usually its scene's. Nothing for a
+/// removed group.
+pub fn setEnvironment(self: *Renderer3D, group: Group, environment: Environment) void {
+    (self.groups.get(group) orelse return).environment = environment;
+}
+
+/// What shows wherever nothing is drawn in `group`, linear — usually its scene's. Nothing for a removed
+/// group.
+pub fn setClearColor(self: *Renderer3D, group: Group, color: math.Color) void {
+    (self.groups.get(group) orelse return).clear_color = color;
+}
+
+/// `mesh` drawn in `group` at `placement` — its entity's world placement — its asset loaded into
+/// `assets` if it was not, which must hold it while it is drawn.
+pub fn addMesh(self: *Renderer3D, group: Group, assets: *AssetSet, mesh: Mesh, placement: math.Mat4f) AddMeshError!MeshHandle {
+    _ = try self.groups.validate(group);
+    return self.meshes.add(self.gpu, &self.samplers, assets, group, mesh, placement);
+}
+
+/// `drawable` moved, turned or scaled to `placement`, from the next `render`. Nothing for a removed one.
+pub fn setTransform(self: *Renderer3D, drawable: Drawable, placement: math.Mat4f) void {
+    switch (drawable) {
+        .mesh => |handle| self.meshes.setTransform(handle, placement),
+    }
+}
+
+/// Where `drawable` is, as last handed over, or `null` once it is removed.
+pub fn transform(self: *const Renderer3D, drawable: Drawable) ?math.Mat4f {
+    return switch (drawable) {
+        .mesh => |handle| self.meshes.transform(handle),
+    };
+}
+
+/// `drawable` drawn or not, from the next `render`; it keeps its place either way. Nothing for a
+/// removed one.
+pub fn setVisible(self: *Renderer3D, drawable: Drawable, visible: bool) void {
+    switch (drawable) {
+        .mesh => |handle| self.meshes.setVisible(handle, visible),
+    }
+}
+
+/// `drawable` gone. A stale handle is logged and ignored: this is a cleanup path.
+pub fn remove(self: *Renderer3D, drawable: Drawable) void {
+    switch (drawable) {
+        .mesh => |handle| self.meshes.remove(handle),
+    }
+}
+
+/// Draw `group` through `camera` onto `output`, lit and tonemapped as its environment says.
+/// `error.StaleHandle` for a removed group. Anything recorded into `frame` after this lands on top.
+pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, output: rendering.RenderTarget) RenderError!void {
+    defer self.forward_pass.discard();
+    const look = try self.groups.validate(group);
+    const size = try output.getSize(self.gpu);
+    if (size.width == 0 or size.height == 0) return;
+    const scene = try self.fitScene(size);
+    const view_projection = camera.viewProjectionMatrix(size);
+
+    try self.meshes.draw(group, &self.forward_pass, view_projection);
+    const eye = camera.transform().position;
+    const environment = look.environment;
+    try self.forward_pass.render(frame, view_projection, .{
+        .ambient = environment.ambient.toArray(),
+        .camera_position = .{ eye.x, eye.y, eye.z, 1 },
+    }, .{ .scene = scene, .clear_color = look.clear_color });
+    const output_format = switch (try output.getFormat(self.gpu)) {
+        .color => |color| color,
+        else => return error.UnsupportedRenderTargetFormat,
+    };
+    try self.post_pass.render(frame, scene, output, output_format, environment);
+}
+
+/// The scene images at `size`, recreating them if the output has changed size. The replacements are
+/// made before the old ones go, so a failure leaves the renderer drawing at the old size.
+fn fitScene(self: *Renderer3D, size: math.Size2Du) !SceneImages {
+    if (self.scene) |scene| {
+        if (scene.size.eql(size)) return scene;
+    }
+    const replacement = try SceneImages.create(self.gpu, size);
+    if (self.scene) |old| old.destroy(self.gpu);
+    self.scene = replacement;
+    return replacement;
+}

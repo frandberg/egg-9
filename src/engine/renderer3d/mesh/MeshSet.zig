@@ -1,0 +1,222 @@
+//! The renderer's meshes: each a `Mesh` placed by its entity, in a group, reached by a handle
+//! (`Renderer3D.addMesh`). Kept ready to draw: the loaded mesh and each of its materials as the forward
+//! pass reads it, resolved once when added, and its placement's normal matrix made when it moves. Each
+//! submesh is culled by its own box.
+
+const std = @import("std");
+const math = @import("math");
+const core = @import("core");
+const utils = @import("utils");
+
+const Gpu = core.Gpu;
+const Renderer3D = @import("../Renderer3D.zig");
+const ForwardPass = @import("../ForwardPass.zig");
+const Samplers = @import("../Samplers.zig");
+const AssetSet = @import("../../assets/AssetSet.zig");
+const culling = @import("../../render_parts/culling.zig");
+const Mesh = @import("Mesh.zig");
+
+const MeshSet = @This();
+
+/// A drawn mesh's identity in the renderer — not the asset it draws (`asset.MeshHandle`).
+pub const Handle = utils.SlotHandle(.mesh_instance);
+
+const Entry = struct {
+    group: Renderer3D.Group,
+    visible: bool = true,
+    /// Borrowed from the asset set the mesh was added through, which holds it while it is drawn.
+    mesh: core.Assets.Mesh,
+    /// One per material of its layout, in its order.
+    materials: []ForwardPass.Material,
+    /// Where its entity is, as it was handed over.
+    placement: math.Mat4f,
+    placed: Placed,
+};
+
+/// What a placement makes of a mesh's normals and windings.
+const Placed = struct {
+    normal_matrix: [3][4]f32,
+    /// A negative determinant: its triangles are turned round.
+    mirrored: bool,
+
+    fn of(placement: math.Mat4f) Placed {
+        const columns: [3]math.Vec3f = .{ column(placement, 0), column(placement, 1), column(placement, 2) };
+        const Vector = math.Vector;
+        const cofactors: [3]math.Vec3f = .{ Vector.cross3(columns[1], columns[2]), Vector.cross3(columns[2], columns[0]), Vector.cross3(columns[0], columns[1]) };
+        const determinant = Vector.dot(columns[0], cofactors[0]);
+        const sign: f32 = if (determinant < 0) -1 else 1;
+        var normal_matrix: [3][4]f32 = undefined;
+        for (&normal_matrix, cofactors) |*out, cofactor| out.* = .{ cofactor.x * sign, cofactor.y * sign, cofactor.z * sign, 0 };
+        normal_matrix[0][3] = sign;
+        return .{ .normal_matrix = normal_matrix, .mirrored = determinant < 0 };
+    }
+};
+
+fn column(matrix: math.Mat4f, index: usize) math.Vec3f {
+    return .{ .x = matrix[index][0], .y = matrix[index][1], .z = matrix[index][2] };
+}
+
+allocator: std.mem.Allocator,
+entries: utils.SlotMap(.mesh_instance, Entry),
+
+pub fn init(allocator: std.mem.Allocator) MeshSet {
+    return .{ .allocator = allocator, .entries = .init(allocator) };
+}
+
+pub fn deinit(self: *MeshSet) void {
+    var it = self.entries.iterator();
+    while (it.next()) |entry| self.allocator.free(entry.value.materials);
+    self.entries.deinit();
+}
+
+/// What `add` fails with: loading the mesh, and resolving its textures and samplers on the device.
+pub const AddError = core.Assets.Error || Gpu.Context.Error;
+
+/// `mesh` added to `group` at `placement`, its asset loaded into `assets` if it was not, which must
+/// hold it while it is drawn; its materials resolved through `samplers`.
+pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *AssetSet, group: Renderer3D.Group, mesh: Mesh, placement: math.Mat4f) AddError!Handle {
+    const loaded = try assets.loadMesh(mesh.mesh);
+    const materials = try self.allocator.alloc(ForwardPass.Material, loaded.layout.materials.len);
+    errdefer self.allocator.free(materials);
+    for (materials, loaded.layout.materials) |*out, material| {
+        out.* = .{
+            .base_color = material.base_color,
+            .emissive_cutoff = material.emissive ++ [_]f32{material.alpha_cutoff},
+            .factors = .{ material.metallic, material.roughness, material.normal_scale, material.occlusion_strength },
+            .textures = undefined,
+            .more_textures = .{ undefined, if (material.double_sided) ForwardPass.Material.flag_double_sided else 0, 0, 0 },
+            .samplers = .{ 0, 0, 0, 0 },
+            .more_samplers = .{ 0, 0, 0, 0 },
+        };
+        const slots = [_]?u32{ material.base_color_texture, material.metallic_roughness_texture, material.normal_texture, material.occlusion_texture, material.emissive_texture };
+        for (slots, 0..) |slot, at| {
+            const index = slot orelse {
+                setSlot(out, at, ForwardPass.Material.no_texture, 0);
+                continue;
+            };
+            setSlot(out, at, try gpu.textureIndex(loaded.textures[index]), try samplers.findIndex(self.allocator, gpu, loaded.layout.textures[index]));
+        }
+    }
+    return self.entries.create(.{ .group = group, .mesh = loaded, .materials = materials, .placement = placement, .placed = .of(placement) });
+}
+
+/// The texture slot `at` — base colour, metallic-roughness, normal, occlusion, emissive — set.
+fn setSlot(material: *ForwardPass.Material, at: usize, texture: u32, sampler: u32) void {
+    if (at < 4) {
+        material.textures[at] = texture;
+        material.samplers[at] = sampler;
+    } else {
+        material.more_textures[0] = texture;
+        material.more_samplers[0] = sampler;
+    }
+}
+
+/// A stale handle is logged and ignored: this is a cleanup path.
+pub fn remove(self: *MeshSet, handle: Handle) void {
+    const entry = self.entries.take(handle) catch |err| {
+        std.log.scoped(.engine).err("remove of mesh {f}: {t}", .{ handle, err });
+        return;
+    };
+    self.allocator.free(entry.materials);
+}
+
+/// Every mesh of `group` removed.
+pub fn removeGroup(self: *MeshSet, group: Renderer3D.Group) void {
+    var it = self.entries.iterator();
+    while (it.next()) |entry| if (entry.value.group.eql(group)) {
+        self.allocator.free(entry.value.materials);
+        self.entries.destroy(entry.handle);
+    };
+}
+
+/// Where the mesh is, as last handed over; `null` once it is removed.
+pub fn transform(self: *const MeshSet, handle: Handle) ?math.Mat4f {
+    return (self.entries.get(handle) orelse return null).placement;
+}
+
+/// The mesh moved to `placement`. Nothing for a removed one.
+pub fn setTransform(self: *MeshSet, handle: Handle, placement: math.Mat4f) void {
+    const entry = self.entries.get(handle) orelse return;
+    entry.placement = placement;
+    entry.placed = .of(placement);
+}
+
+/// The mesh drawn or not. Nothing for a removed one.
+pub fn setVisible(self: *MeshSet, handle: Handle, visible: bool) void {
+    (self.entries.get(handle) orelse return).visible = visible;
+}
+
+/// `group`'s visible meshes handed to `pass` for its next frame, each submesh `view_projection` sees.
+pub fn draw(self: *const MeshSet, group: Renderer3D.Group, pass: *ForwardPass, view_projection: math.Mat4f) std.mem.Allocator.Error!void {
+    var it = self.entries.constIterator();
+    while (it.next()) |found| {
+        const entry = found.value;
+        if (!entry.visible or !entry.group.eql(group)) continue;
+        const layout = entry.mesh.layout;
+        const model = entry.placement;
+        for (layout.submeshes) |submesh| {
+            if (!isSeen(view_projection, model, submesh.bounds)) continue;
+            const material = layout.materials[submesh.material];
+            try pass.record(.{
+                .variant = .{ .mask = material.alpha == .mask, .double_sided = material.double_sided, .mirrored = entry.placed.mirrored },
+                .vertices = entry.mesh.vertices,
+                .indices = entry.mesh.indices,
+                .first_index = submesh.first_index,
+                .index_count = submesh.index_count,
+            }, .{ .model = @bitCast(model), .normal_matrix = entry.placed.normal_matrix, .material = entry.materials[submesh.material] });
+        }
+    }
+}
+
+/// Whether any of `bounds`, placed by `model`, is in the view: its centre and its three edges carried
+/// into the world (`culling.isBoxVisible`).
+fn isSeen(view_projection: math.Mat4f, model: math.Mat4f, bounds: @FieldType(@import("asset").MeshLayout.Submesh, "bounds")) bool {
+    const min: @Vector(3, f32) = bounds.min;
+    const max: @Vector(3, f32) = bounds.max;
+    const centre = (min + max) * @as(@Vector(3, f32), @splat(0.5));
+    const extent = max - min;
+    const placed = model[0] * @as(@Vector(4, f32), @splat(centre[0])) + model[1] * @as(@Vector(4, f32), @splat(centre[1])) + model[2] * @as(@Vector(4, f32), @splat(centre[2])) + model[3];
+    var axes: [3]math.Vec3f = undefined;
+    inline for (&axes, 0..) |*axis, index| {
+        const edge = model[index] * @as(@Vector(4, f32), @splat(extent[index]));
+        axis.* = .{ .x = edge[0], .y = edge[1], .z = edge[2] };
+    }
+    return culling.isBoxVisible(view_projection, .{ .x = placed[0], .y = placed[1], .z = placed[2] }, axes);
+}
+
+test "a placement's normal matrix keeps a stretched normal square to its surface, and a mirror says so" {
+    // x stretched by 2: a normal along (1, 1, 0) is carried to one along (1, 2, 0), up to its length.
+    var stretched: math.Mat4f = math.Matrix.identity(4, f32);
+    stretched[0][0] = 2;
+    const placed: Placed = .of(stretched);
+    const n = placed.normal_matrix;
+    const carried = [3]f32{ n[0][0] + n[1][0], n[0][1] + n[1][1], n[0][2] + n[1][2] };
+    try std.testing.expectApproxEqAbs(@as(f32, 2), carried[1] / carried[0], 1e-6);
+    try std.testing.expect(!placed.mirrored);
+    try std.testing.expectEqual(@as(f32, 1), n[0][3]);
+
+    // Mirrored in x: the triangles turn round, the normal along +z stays along +z, and the sign says so.
+    var mirrored: math.Mat4f = math.Matrix.identity(4, f32);
+    mirrored[0][0] = -1;
+    const flipped: Placed = .of(mirrored);
+    try std.testing.expect(flipped.mirrored);
+    try std.testing.expectEqual(@as(f32, 1), flipped.normal_matrix[2][2]);
+    try std.testing.expectEqual(@as(f32, -1), flipped.normal_matrix[0][3]);
+}
+
+test "a submesh is kept while any of its box is in view, carried by its placement, and dropped once past an edge" {
+    // A view of x and y from -1 to 1, z from 0 to 10.
+    const view = math.makeOrthographic(-1, 1, -1, 1, 0, 10);
+    const unit: @FieldType(@import("asset").MeshLayout.Submesh, "bounds") = .{ .min = .{ -0.5, -0.5, 1 }, .max = .{ 0.5, 0.5, 1 } };
+    const at = struct {
+        fn at(x: f32, scale_x: f32) math.Mat4f {
+            return (math.Transform3D{ .position = .{ .x = x, .y = 0, .z = 0 }, .scale = .{ .x = scale_x, .y = 1, .z = 1 } }).mat4();
+        }
+    }.at;
+    // Its left edge at 0.9, inside; at 1.1, wholly past the right edge.
+    try std.testing.expect(isSeen(view, at(1.4, 1), unit));
+    try std.testing.expect(!isSeen(view, at(1.6, 1), unit));
+    // Stretched four times about x = 2, it reaches back to 0: its placement's scale counts.
+    try std.testing.expect(isSeen(view, at(2, 4), unit));
+    try std.testing.expect(!isSeen(view, at(3.1, 4), unit));
+}

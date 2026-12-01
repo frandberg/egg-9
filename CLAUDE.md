@@ -95,7 +95,8 @@ At the root:
     in pixels and back, and the matrix that does it; a kinematic body
     turning by its angular velocity, a dynamic one refused, a contact's other side; a text's shadow
     first and offset; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
-    and the texture word's bits against the shaders' header;
+    and the texture word's bits against the shaders' header; the 3D renderer's normal matrix under a
+    stretch and a mirror, and a submesh culled by its box as its placement carries it;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept,
     nothing changed by a reload that runs out of memory — a failed load reported to every owner and
@@ -212,7 +213,11 @@ At the root:
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's filter, nearest and linear, and an output of another format, a
   user callback and an ImGui texture it cannot upload refused by name; and a frame that fails drawing
-  nothing it recorded in the next. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+  nothing it recorded in the next; and the 3D renderer on meshes made in code and loaded by the real
+  asset manager, against `references/scene3d.png` and its own probes — a quad upright, its texels times
+  the ambient, through an sRGB and a unorm output, a back culled and a double-sided quad drawn, a mirrored
+  instance drawn mirrored, a mask's hole, and the nearer of two quads in either order through a
+  perspective camera. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
   one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).
 - `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
@@ -453,7 +458,7 @@ piece of work is done and where new work goes. Every rule below protects that.
     own beside the editor's, and Zig refuses an import outside a module's root directory, so the
     files it shares with the editor (`project/tools.zig`) are reachable only from there.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
-  `renderer2d/`, `physics2d/`, `camera/`, `assets/`, `scene/` (what every kind of scene shares: how
+  `renderer2d/`, `renderer3d/`, `physics2d/`, `camera/`, `assets/`, `scene/` (what every kind of scene shares: how
   authored entities are stored and saved, the tag and its rules, and the hierarchy parents make,
   generic over a kind's components), `scene2d/` (the 2D authored side: what a 2D scene holds — the
   engine's 2D components, named together above the systems that own them — its prefabs, and a scene
@@ -961,7 +966,8 @@ live`).
   images it owns, blitted to whatever output it is handed, then a screen layer over it in the output's
   pixels (a HUD). A sprite is a named sprite of an atlas or a whole texture (`Sprite.Source`);
   atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
-  `Shape` component. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
+  `Shape` component. `Renderer3D` (`renderer3d/`) the same way for 3D — meshes in groups, each submesh
+  culled by its box and drawn by its index buffer alone, its vertices and draws read by address. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
   `Perspective`, placed by a `math.Transform3D` whether the world is 2D or 3D, and the `PanZoom2D` and
   `Follow2D` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
