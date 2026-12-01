@@ -35,6 +35,10 @@ test {
     _ = @import("panels/Hierarchy.zig");
     _ = @import("panels/log_sink.zig");
     _ = @import("scene_view2d/SceneView2D.zig");
+    _ = @import("scene_view3d/SceneView3D.zig");
+    _ = @import("scene_view3d/SceneDrawing3D.zig");
+    _ = @import("scene_view3d/overlays.zig");
+    _ = @import("scene_view3d/framing.zig");
     _ = @import("ui/Status.zig");
     _ = @import("ui/layout.zig");
     _ = @import("ui/menus.zig");

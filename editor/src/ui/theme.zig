@@ -115,6 +115,7 @@ pub const camera_other: u32 = 0x50F0F0F0;
 pub const grid: u32 = 0x1CFFFFFF;
 pub const grid_x_axis: u32 = 0x803333B8;
 pub const grid_y_axis: u32 = 0x80428F42;
+pub const grid_z_axis: u32 = 0x80B85C33;
 
 /// Text saying something is wrong, in the accent red: an error in the Log, what keeps a component from
 /// being drawn or a scene from being saved in the inspector.

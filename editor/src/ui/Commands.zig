@@ -264,10 +264,14 @@ pub fn iconButton(self: *Commands, id: Id) void {
 pub fn readKeys(self: *Commands, app: *Application) void {
     const playing = app.play.playing();
     const typing = ig.getIO().?.want_text_input;
+    // While the 3D view is flown, its keys — W, A, S, D, Q, E — move it: only a chord with Ctrl (Cmd)
+    // reaches a command.
+    const flying = app.editing() == .scene3d and app.view3d.isFlying();
     for (std.enums.values(Id)) |id| {
         const command = spec(id);
         if (!isKeyLive(command, playing, typing)) continue;
         for (command.chords) |chord| {
+            if (flying and !chord.ctrl) continue;
             if (ig.shortcut(chord.imguiChord(), .{ .route_global = true })) self.ask(id);
         }
     }
@@ -380,11 +384,13 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .duplicate => try document.duplicateSelection(),
         .delete => try document.deleteSelection(),
         .select_all => try document.selectAll(),
-        .frame_selection => if (format == .scene) app.view.frameSelection(document, &app.owned),
+        .frame_selection => if (format == .scene) app.view.frameSelection(document, &app.owned) else app.view3d.frameSelection(document, &app.owned),
         // Where the view is looking, so it is seen; a child at its parent's origin.
         .new_entity => {
+            // In 3D, a few units ahead of the view.
             const centre = app.view.camera.transform().position;
-            const at: document_file.Document(format).Transform = if (format == .scene) .{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 } } else .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
+            const eye = app.view3d.camera.transform();
+            const at: document_file.Document(format).Transform = if (format == .scene) .{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 } } else .{ .position = engine.math.Vector.add(eye.position, engine.math.Vector.mulScalar(eye.forward(), 5)) };
             try document.add(.{ .transform = at }, "entity");
         },
         .new_child => try document.add(.{ .parent = document.selection.primary.?, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } }, "entity"),

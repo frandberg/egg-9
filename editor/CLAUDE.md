@@ -647,7 +647,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     back by copying out of ImGui's buffer, not by pointing into it: the buffer has no alignment promise
     and a `SpriteRef` holds a `u128` (`src/imgui/CLAUDE.md`).
 
-## The viewport and the edit view (`scene_view2d/`)
+## The viewport and the 2D edit view (`scene_view2d/`)
 
 - **The scene is in a dockable window, the viewport (`imgui.Viewport`, `src/imgui/`)**: an offscreen
   target the size of the window, which the edit view (and the playing game) renders into and the
@@ -703,6 +703,36 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   hovered, focused — rather than gated on `Gui.wantsMouse`, which is always true over a window.
   Dragging a window's body does not move it (`config_windows_move_from_title_bar_only`): a drag in the
   viewport is the scene's.
+
+### The 3D view (`scene_view3d/`)
+
+- **A 3D scene is drawn as its game draws it, through a `Renderer3D` of the view's own**
+  (`SceneView3D`), into the same viewport: every mesh and light drawn for the frame alone
+  (`SceneDrawing3D`, `Renderer3D.drawMesh`/`drawLight`) from the scene as authored, each where its
+  hierarchy places it, on a renderer group that holds only how it looks — the scene's environment and
+  clear colour. Nothing is kept of what was drawn, as in 2D: an edit shows the frame it is made. A mesh
+  that cannot be drawn is refused once, until its entity names another or the assets reload. **Unlit**
+  (the toolbar's Lighting off) is a white ambient and no light, the rest of the environment kept. A
+  second sun is not drawn; a save refuses the scene and says why.
+- **Overlays are hairlines on the viewport window's draw list** (`overlays.zig`), each world segment
+  projected through the camera and cut where it passes the near plane — a line half behind the eye is
+  drawn from where it comes into view, never thrown across the screen: the ground grid on y = 0 round
+  the point below the eye, its lines the snapping step doubled until about thirty-two span the eye's
+  height (`findGridGap`), the lines through the origin red along x and blue along z; each camera's view
+  as a short frustum — the starting camera's stronger; each light's handle, a disc of its colour, and a
+  sun's way as a short line along it; and each selected entity's box — its mesh's bounds as placed, or a
+  small box round an entity with none — the primary's heavier.
+- **The view is moved as in other 3D tools**: the right button held flies it (`engine.camera.Fly3D`,
+  its intent built from ImGui's keys) — W, A, S, D along the view, Q and E down and up — and, while it
+  does, those keys are the view's: only a chord with Ctrl or Cmd reaches a command (`Commands.readKeys`),
+  so W does not pick the move handles mid-flight. Alt and the left button orbit, the middle button
+  slides, the wheel dollies — `engine.camera.Orbit3D`, about the centre of what was last framed, kept
+  ahead of the view. A gesture is the press that began it over the viewport until its button is up.
+- **Framing backs the view off along its own forward until every corner of the box round what is chosen
+  is in view** (`framing.zig`), its outermost corner 85% of the way to the edge: the view's direction
+  is kept, so F never swings it round. Not the sphere round the box, which for a wide flat level reaches
+  far past what the view shows and leaves the level small in the middle. A scene opens framed on
+  everything it has; F frames the selection.
 
 ### The gizmo and the grid
 

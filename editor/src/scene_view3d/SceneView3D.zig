@@ -1,0 +1,268 @@
+//! The viewport for a 3D scene: the scene drawn through a `Renderer3D` into the editor's one viewport,
+//! lit as its game lights it, with the grid, its lights, its cameras and the selection drawn over it on
+//! the UI's draw list; and the view moved through it — flown while the right button is held (W, A, S, D,
+//! Q, E), orbited with Alt and the left button, slid with the middle one, dollied with the wheel, and
+//! framed on what is chosen (F). While the game plays it shows the game instead.
+
+const std = @import("std");
+const engine = @import("egg-9");
+const imgui = @import("imgui_integration");
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
+const panels = @import("../ui/panels.zig");
+const theme = @import("../ui/theme.zig");
+const ViewOptions = @import("../ui/ViewOptions.zig");
+const Document = @import("../document/document.zig").Document(.scene3d);
+const SceneDrawing3D = @import("SceneDrawing3D.zig");
+const overlays = @import("overlays.zig");
+const framing = @import("framing.zig");
+
+const ig = imgui.ig;
+const math = engine.math;
+const Viewport = imgui.Viewport;
+const Renderer3D = engine.renderer3d.Renderer3D;
+const EntityUuid = engine.asset.EntityUuid;
+
+const SceneView3D = @This();
+
+/// How wide a light's handle is on screen, in pixels.
+const light_handle_pixels: f32 = 14;
+
+allocator: std.mem.Allocator,
+/// Draws the edit view into the viewport's target.
+renderer: Renderer3D,
+/// How the edit view looks — the scene's environment, or a white ambient while lighting is off, and its
+/// clear colour — set every frame. Everything else is drawn for the frame alone.
+look: Renderer3D.Group,
+/// The editor's one viewport, shared with the 2D view and a game playing: the application's.
+viewport: *Viewport,
+/// The toolbar's choices, shared with the 2D view: the application's.
+options: *const ViewOptions,
+/// The editor's own view, perspective.
+camera: engine.camera.Camera,
+fly: engine.camera.Fly3D = .{ .move_speed = 8 },
+/// What the view orbits, slides and dollies about: the centre of what was last framed, kept ahead of
+/// the view.
+orbit: engine.camera.Orbit3D = .{},
+/// The gesture moving the view, from the press that began it over the viewport until it is released.
+navigating: ?Navigation = null,
+/// The scene as it draws: each mesh and light for the frame, a mesh that cannot be drawn refused once.
+drawing: SceneDrawing3D,
+/// Whether the view has been framed on the scene, which waits for the viewport to have a size and the
+/// scene's meshes to have loaded.
+framed: bool = false,
+
+const Navigation = enum { fly, orbit, slide };
+
+/// `viewport` and `options` are the application's, shared with the 2D view, and outlive the view.
+pub fn init(self: *SceneView3D, allocator: std.mem.Allocator, gpu: engine.Gpu.Context, viewport: *Viewport, options: *const ViewOptions) Renderer3D.InitError!void {
+    var renderer = try Renderer3D.init(allocator, gpu, .{});
+    errdefer renderer.deinit();
+    const look = try renderer.createGroup();
+    self.* = .{
+        .allocator = allocator,
+        .renderer = renderer,
+        .look = look,
+        .viewport = viewport,
+        .options = options,
+        // Up and back from the origin, looking down at it, until a scene is framed.
+        .camera = .{ .perspective = .init(.{
+            .projection = .{ .fov_y = std.math.pi / 3.0, .near = 0.05, .far = 2000 },
+            .transform = .{ .position = .{ .x = 0, .y = 4, .z = -8 }, .rotation = math.Quat.fromEuler(.{ .x = 0.45, .y = 0, .z = 0 }) },
+        }) },
+        .drawing = .init(allocator),
+    };
+}
+
+pub fn deinit(self: *SceneView3D) void {
+    self.drawing.deinit();
+    self.renderer.deinit();
+}
+
+/// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays and
+/// the view's navigation, all through the image's rectangle. `dt` is the last update's step.
+pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, dt: f32, playing: bool) std.mem.Allocator.Error!void {
+    ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
+    ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
+    const open = ig.begin(panels.title(.viewport), null, Viewport.window_flags);
+    ig.popStyleVar();
+    defer ig.end();
+    if (!open) return;
+    self.viewport.show(gui);
+    if (playing) return;
+
+    // Lit as the game will light it, unless the toolbar says not: then a white ambient, the rest of the
+    // environment kept, and no light.
+    const settings = &document.scene.settings;
+    var environment = settings.environment;
+    if (!self.options.show_lighting) environment.ambient = .white;
+    self.renderer.setEnvironment(self.look, environment);
+    self.renderer.setClearColor(self.look, settings.clear_color);
+    try self.drawing.draw(self.drawnOf(document), owned, &self.renderer, self.options.show_lighting);
+    // Once, as soon as there is a size to fit to and the meshes have loaded, which the draw did.
+    if (!self.framed and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
+        self.frameScene(document, owned);
+        self.framed = true;
+    }
+    const draw_list = ig.getWindowDrawList().?;
+    self.drawOverlays(draw_list, document, owned);
+    self.viewportInput(dt);
+}
+
+/// The edit view into the viewport's image, if it has one.
+pub fn render(self: *SceneView3D, frame: engine.rendering.Frame) Renderer3D.RenderError!void {
+    const output = self.viewport.renderTarget() orelse return;
+    try self.renderer.render(frame, self.look, self.camera, output);
+}
+
+/// The scene as the view draws it.
+pub fn drawnOf(self: *const SceneView3D, document: *const Document) SceneDrawing3D.Drawn {
+    _ = self;
+    return .{ .scene = &document.scene, .hierarchy = &document.hierarchy };
+}
+
+/// Whether the view is being flown: its keys — W, A, S, D, Q, E — are the view's, not the commands'.
+pub fn isFlying(self: *const SceneView3D) bool {
+    return self.navigating == .fly;
+}
+
+/// The view backed off along its forward until the selection fills it, and orbiting about it.
+pub fn frameSelection(self: *SceneView3D, document: *Document, owned: *const engine.AssetSet) void {
+    var corners: std.ArrayList(math.Vec3f) = .empty;
+    defer corners.deinit(self.allocator);
+    for (document.selection.uuids()) |uuid| {
+        corners.appendSlice(self.allocator, &SceneDrawing3D.measureCorners(self.drawnOf(document), owned, uuid)) catch return;
+    }
+    if (corners.items.len == 0) return;
+    self.orbit.pivot = framing.frame(&self.camera.perspective, self.viewport.size, SceneDrawing3D.boxAround(corners.items));
+}
+
+/// The view backed off until everything the scene has fills it — how a scene opens. An empty scene
+/// keeps the view as it is.
+fn frameScene(self: *SceneView3D, document: *Document, owned: *const engine.AssetSet) void {
+    var corners: std.ArrayList(math.Vec3f) = .empty;
+    defer corners.deinit(self.allocator);
+    for (document.scene.uuids()) |uuid| {
+        corners.appendSlice(self.allocator, &SceneDrawing3D.measureCorners(self.drawnOf(document), owned, uuid)) catch return;
+    }
+    if (corners.items.len == 0) return;
+    self.orbit.pivot = framing.frame(&self.camera.perspective, self.viewport.size, SceneDrawing3D.boxAround(corners.items));
+}
+
+/// The grid on the ground, each camera's view, each light's handle — and a sun's way — and each
+/// selected entity's box, the primary's heavier.
+fn drawOverlays(self: *SceneView3D, draw_list: *ig.DrawList, document: *const Document, owned: *const engine.AssetSet) void {
+    const size = self.viewport.size;
+    if (size.width == 0 or size.height == 0) return;
+    const view_projection = self.camera.viewProjectionMatrix(size);
+    if (self.options.show_grid) self.drawGrid(draw_list, view_projection);
+    const of = self.drawnOf(document);
+
+    var cameras = document.scene.constQuery(&.{.camera});
+    while (cameras.next()) |entry| {
+        const seen = entry.camera.placeAt(of.hierarchy.world(entry.uuid));
+        // What it shows from its eye out to a little way ahead, at the viewport's shape.
+        const corners = seen.frustumCorners(size, 0.05, 1.5);
+        const selected = document.selection.contains(entry.uuid);
+        const active = if (document.scene.settings.camera) |uuid| uuid.eql(entry.uuid) else false;
+        const colour: u32 = if (selected) theme.selection else if (active) theme.camera else theme.camera_other;
+        for (overlays.box_edges) |edge| self.drawLine(draw_list, view_projection, corners[edge[0]], corners[edge[1]], colour, if (selected) 2 else 1);
+    }
+
+    var lights = document.scene.constQuery(&.{.light});
+    while (lights.next()) |entry| {
+        const placed = of.hierarchy.world(entry.uuid);
+        const selected = document.selection.contains(entry.uuid);
+        // A sun's way: a short line along its forward, which is what it lights along.
+        if (entry.light.kind == .directional) {
+            const tip = math.Vector.add(placed.position, math.Vector.mulScalar(placed.forward(), 1.5));
+            self.drawLine(draw_list, view_projection, placed.position, tip, if (selected) theme.selection else theme.light_handle, 2);
+        }
+        const pixel = self.camera.projectToPixel(placed.position, size) orelse continue;
+        const centre = self.viewport.screenAt(pixel);
+        const shown = entry.light.color.encodeSrgb();
+        const fill = ig.colorConvertFloat4ToU32(.{ .x = shown.r, .y = shown.g, .z = shown.b, .w = 1 });
+        draw_list.addCircleFilled(.{ .x = centre.x, .y = centre.y }, light_handle_pixels / 2, fill, 0);
+        draw_list.addCircleEx(.{ .x = centre.x, .y = centre.y }, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
+    }
+
+    for (document.selection.uuids()) |uuid| {
+        if (!document.scene.contains(uuid)) continue;
+        const corners = SceneDrawing3D.measureCorners(of, owned, uuid);
+        const primary = if (document.selection.primary) |p| p.eql(uuid) else false;
+        for (overlays.box_edges) |edge| self.drawLine(draw_list, view_projection, corners[edge[0]], corners[edge[1]], theme.selection, if (primary) 2.5 else 1.5);
+    }
+}
+
+/// The ground grid, on y = 0 round the point below the view, its lines `overlays.findGridGap` apart, the
+/// lines through the origin in the axis colours: x red, z blue.
+fn drawGrid(self: *SceneView3D, draw_list: *ig.DrawList, view_projection: math.Mat4f) void {
+    const eye = self.camera.transform().position;
+    const gap = overlays.findGridGap(self.options.grid_step, eye.y);
+    const lines = 40;
+    const reach = gap * lines;
+    const centre_x = @round(eye.x / gap) * gap;
+    const centre_z = @round(eye.z / gap) * gap;
+    var index: i32 = -lines;
+    while (index <= lines) : (index += 1) {
+        const offset = @as(f32, @floatFromInt(index)) * gap;
+        const x = centre_x + offset;
+        const z = centre_z + offset;
+        // A line along z at this x, and one along x at this z; through the origin, in its axis's colour.
+        const along_z_colour: u32 = if (x == 0) theme.grid_z_axis else theme.grid;
+        const along_x_colour: u32 = if (z == 0) theme.grid_x_axis else theme.grid;
+        self.drawLine(draw_list, view_projection, .{ .x = x, .y = 0, .z = centre_z - reach }, .{ .x = x, .y = 0, .z = centre_z + reach }, along_z_colour, 1);
+        self.drawLine(draw_list, view_projection, .{ .x = centre_x - reach, .y = 0, .z = z }, .{ .x = centre_x + reach, .y = 0, .z = z }, along_x_colour, 1);
+    }
+}
+
+/// A world segment as a hairline over the viewport, cut at the camera's near plane.
+fn drawLine(self: *SceneView3D, draw_list: *ig.DrawList, view_projection: math.Mat4f, a: math.Vec3f, b: math.Vec3f, colour: u32, thickness: f32) void {
+    const ends = overlays.projectSegment(view_projection, self.viewport.size, a, b) orelse return;
+    const from = self.viewport.screenAt(ends[0]);
+    const to = self.viewport.screenAt(ends[1]);
+    draw_list.addLineEx(.{ .x = from.x, .y = from.y }, .{ .x = to.x, .y = to.y }, colour, thickness, .{});
+}
+
+/// The view moved: a press over the viewport begins a gesture — the right button flies, Alt and the
+/// left orbit, the middle slides — which lasts until its button is released; the wheel dollies.
+fn viewportInput(self: *SceneView3D, dt: f32) void {
+    const io = ig.getIO().?;
+    const delta = io.mouse_delta;
+    if (self.viewport.hovered and self.navigating == null) {
+        if (ig.isMouseClicked(.right)) {
+            self.navigating = .fly;
+        } else if (ig.isMouseClicked(.middle)) {
+            self.navigating = .slide;
+        } else if (ig.isMouseClicked(.left) and io.key_alt) {
+            self.navigating = .orbit;
+        }
+        if (io.mouse_wheel != 0) self.orbit.apply(&self.camera, .{ .dolly = io.mouse_wheel });
+    }
+    const navigation = self.navigating orelse return;
+    switch (navigation) {
+        .fly => {
+            if (!ig.isMouseDown(.right)) return self.stopNavigating();
+            var intent: engine.camera.Fly3D.Intent = .{ .look = .{ .x = delta.x * self.fly.look_speed, .y = -delta.y * self.fly.look_speed } };
+            if (ig.isKeyDown(.d)) intent.move.x += 1;
+            if (ig.isKeyDown(.a)) intent.move.x -= 1;
+            if (ig.isKeyDown(.e)) intent.move.y += 1;
+            if (ig.isKeyDown(.q)) intent.move.y -= 1;
+            if (ig.isKeyDown(.w)) intent.move.z += 1;
+            if (ig.isKeyDown(.s)) intent.move.z -= 1;
+            self.fly.apply(&self.camera, intent, dt);
+        },
+        .orbit => {
+            if (!ig.isMouseDown(.left)) return self.stopNavigating();
+            self.orbit.apply(&self.camera, .{ .orbit = .{ .x = delta.x * self.orbit.orbit_speed, .y = -delta.y * self.orbit.orbit_speed } });
+        },
+        .slide => {
+            if (!ig.isMouseDown(.middle)) return self.stopNavigating();
+            // The view follows the cursor: dragging right slides what is seen right.
+            self.orbit.apply(&self.camera, .{ .pan = .{ .x = -delta.x * self.orbit.pan_speed, .y = delta.y * self.orbit.pan_speed } });
+        },
+    }
+}
+
+fn stopNavigating(self: *SceneView3D) void {
+    self.navigating = null;
+}

@@ -106,7 +106,10 @@ pub fn show(self: *Palette, app: *Application) std.mem.Allocator.Error!void {
                     try document.selection.set(app.ctx.allocator, uuid);
                     app.view.frameSelection(document, &app.owned);
                 },
-                .scene3d => |document| try document.selection.set(app.ctx.allocator, uuid),
+                .scene3d => |document| {
+                    try document.selection.set(app.ctx.allocator, uuid);
+                    app.view3d.frameSelection(document, &app.owned);
+                },
             }
         },
     };

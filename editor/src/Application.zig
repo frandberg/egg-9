@@ -33,6 +33,7 @@ const Document3D = document_file.Document(.scene3d);
 const clipboard = @import("document/clipboard.zig");
 const unregistered = @import("assets/unregistered.zig");
 const SceneView2D = @import("scene_view2d/SceneView2D.zig");
+const SceneView3D = @import("scene_view3d/SceneView3D.zig");
 const PlaySession = @import("play/play_session.zig").PlaySession;
 const Status = @import("ui/Status.zig");
 const RegistryIndex = @import("assets/RegistryIndex.zig");
@@ -151,6 +152,8 @@ viewport: imgui.Viewport,
 /// The toolbar's choices, the same whichever kind of scene is open.
 view_options: ViewOptions = .{},
 view: SceneView2D,
+/// The view of a 3D scene, drawing into the same viewport.
+view3d: SceneView3D,
 /// The game playing the scene, while it is. Its input is its own: the runtime's events routed to it
 /// as to a consumer with the keyboard while the viewport window is focused and the pointer while its
 /// image is hovered (`engine.InputState.forwards`), with the cursor mapped into its view, so keys
@@ -193,7 +196,7 @@ pub const Confirm = union(enum) {
 pub const InitError = engine.renderer2d.Renderer2D.InitError || imgui.Gui.CreateError;
 /// What `onRender` fails with: the scene's view rebuilt, the UI and the edit view drawn, the panels'
 /// work — the Assets panel's scan, a copy, a prefab saved — and out of memory.
-pub const RenderError = OpenSceneError || engine.renderer2d.Renderer2D.RenderError || imgui.Renderer.RenderError || engine.WindowSystem.Canvas.Error || unregistered.FindError || clipboard.WriteError || error{EmptyPrefab};
+pub const RenderError = OpenSceneError || engine.renderer2d.Renderer2D.RenderError || engine.renderer3d.Renderer3D.RenderError || imgui.Renderer.RenderError || engine.WindowSystem.Canvas.Error || unregistered.FindError || clipboard.WriteError || error{EmptyPrefab};
 
 pub const PrefabChange = union(enum) {
     open: engine.asset.PrefabHandle,
@@ -239,6 +242,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
         .document = undefined,
         .viewport = .init(ctx.gpu(), format),
         .view = undefined,
+        .view3d = undefined,
         .recent_projects = try .load(ctx.allocator, ctx.io, try settings_file.findPath(ctx, "projects.json")),
     };
     errdefer self.recent_projects.deinit(ctx.allocator);
@@ -246,6 +250,8 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
     // The view is the editor's, whatever is open.
     try self.view.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
     errdefer self.view.deinit();
+    try self.view3d.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
+    errdefer self.view3d.deinit();
     try self.project.findTools(ctx.allocator, ctx.io);
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
 }
@@ -324,6 +330,7 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     errdefer self.owned.deinit();
     self.game_path = try std.fs.path.join(allocator, &.{ opened_paths.install_prefix, opened_paths.game_library });
     self.view.framed = false;
+    self.view3d.framed = false;
     self.project.open = owned_opened;
     self.project.startWatching(self.ctx.io, &self.status);
     GameLibrary.deleteStaleCopies(allocator, self.ctx.io, self.game_path);
@@ -349,6 +356,7 @@ fn closeProject(self: *Application) void {
     self.game_path = &.{};
     self.clearConfirm();
     self.view.drawing.forgetBuilt();
+    self.view3d.drawing.forgetBuilt();
     self.hierarchy_panel.deinit(allocator);
     self.hierarchy_panel = .{};
     self.asset_browser.deinit();
@@ -546,6 +554,7 @@ fn watchAssets(self: *Application) void {
     if (revision == self.assets_revision) return;
     self.assets_revision = revision;
     self.view.drawing.forgetBuilt();
+    self.view3d.drawing.forgetBuilt();
     if (self.scene2d()) |document| document.prefabs.forgetAll();
     if (self.play.playing()) {
         self.stopPlay("the assets changed; playing again", .{});
@@ -674,6 +683,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneErr
         self.status.set("opened {s}", .{self.scenePath()});
     }
     self.view.framed = false;
+    self.view3d.framed = false;
     try self.settings.rememberScene(self.ctx.allocator, self.scenePath());
     self.settings.save(self.ctx.allocator, self.ctx.io);
 }
@@ -682,6 +692,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneErr
 /// drawing's caches and the editor's references, then made again through the new one.
 fn replaceDocument(self: *Application, made: Opened) void {
     self.view.drawing.forgetBuilt();
+    self.view3d.drawing.forgetBuilt();
     // The references before the edits they are served through.
     self.owned.deinit();
     self.destroyDocument(self.document);
@@ -746,6 +757,7 @@ pub fn onDeinit(self: *Application) void {
     self.clearConfirm();
     if (self.built_to_open) |*waiting| waiting.deinit();
     self.recent_projects.deinit(self.ctx.allocator);
+    self.view3d.deinit();
     self.view.deinit();
     self.viewport.deinit();
     // Empty since `closeProject`, which left the panels a project fills empty too.
@@ -939,7 +951,10 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
             self.status.set("stopping: the game's render failed ({s})", .{why});
             self.play.pending = .stop;
         };
-    } else if (self.editing() == .scene) try self.view.render(frame);
+    } else switch (self.editing()) {
+        .scene => try self.view.render(frame),
+        .scene3d => try self.view3d.render(frame),
+    }
     try self.gui.render(frame);
 }
 
@@ -971,10 +986,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => switch (self.editing()) {
             .scene => |document| try self.view.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
-            .scene3d => {
-                defer ig.end();
-                if (ig.begin(panels.title(.viewport), null, .{})) ig.textDisabled("A 3D scene: its Hierarchy and Inspector edit it, and Play plays it.");
-            },
+            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, self.dt, self.play.playing()),
         },
     }
 }
@@ -1083,6 +1095,7 @@ fn openPrefabNow(self: *Application, handle: engine.asset.PrefabHandle) void {
     };
     if (self.scene_camera == null) self.scene_camera = self.view.camera;
     self.view.framed = false;
+    self.view3d.framed = false;
     self.status.set("editing prefab {s}: every instance follows when it is saved", .{entry.name});
 }
 
