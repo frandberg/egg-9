@@ -59,12 +59,33 @@ pub fn setSceneCollections(allocator: std.mem.Allocator, io: std.Io, status: *St
     return true;
 }
 
-/// What `createFile` makes, and what it writes: a scene or a prefab, each a scene file, or an
-/// animator, each under the directory of its kind.
+/// What `createFile` makes, and what it writes: a 2D or a 3D scene or a prefab, each a scene file, or
+/// an animator, each under the directory of its kind (`directoryOf`).
 pub const File = union(enum) {
     scene: *const Scene2D,
+    scene3d: *const engine.scene3d.Scene3D,
     prefab: *const Scene2D,
     animator: *const Animator,
+
+    /// Where a file of `kind` goes, under the registry's directory: a scene of either kind in
+    /// `scenes/`, since both are the `scene` asset kind.
+    fn directoryOf(kind: std.meta.Tag(File)) []const u8 {
+        return switch (kind) {
+            .scene, .scene3d => "scenes",
+            .prefab => "prefabs",
+            .animator => "animators",
+        };
+    }
+
+    /// What a file of `kind` is called in a sentence.
+    fn nounOf(kind: std.meta.Tag(File)) []const u8 {
+        return switch (kind) {
+            .scene => "scene",
+            .scene3d => "3D scene",
+            .prefab => "prefab",
+            .animator => "animator",
+        };
+    }
 };
 
 /// A file of the registry's made new: `file` written as `<kind>s/<stem>.json` beside the registry's
@@ -85,10 +106,10 @@ pub fn createFile(
     var stem_buffer: [64]u8 = undefined;
     const stem = makeFileStem(&stem_buffer, name);
     if (stem.len == 0) {
-        status.set("a {t} needs a name", .{kind});
+        status.set("a {s} needs a name", .{File.nounOf(kind)});
         return null;
     }
-    const source = std.fmt.bufPrint(source_buffer, "{t}s/{s}.json", .{ kind, stem }) catch {
+    const source = std.fmt.bufPrint(source_buffer, "{s}/{s}.json", .{ File.directoryOf(kind), stem }) catch {
         status.set("the name {s} is too long", .{stem});
         return null;
     };
@@ -97,7 +118,7 @@ pub fn createFile(
         return null;
     };
     const metadata: asset.MetaData = switch (kind) {
-        .scene => .{ .scene = .{} },
+        .scene, .scene3d => .{ .scene = .{} },
         .prefab => .{ .prefab = .{} },
         .animator => .{ .animator = .{} },
     };
@@ -120,6 +141,7 @@ pub fn writeNewFile(allocator: std.mem.Allocator, io: std.Io, registry_index: *c
     defer out.deinit();
     const written = switch (file) {
         .scene, .prefab => |scene| scene.save(&out.writer, null),
+        .scene3d => |scene| scene.save(&out.writer, null),
         .animator => |animator| engine.scene2d.saveAnimator(animator.*, &out.writer, null),
     };
     written catch |err| switch (err) {
@@ -165,4 +187,24 @@ test "a new file is refused where one already is, and the one there is left as i
     const there = try tmp.dir.readFileAlloc(io, "taken.json", allocator, .limited(64));
     defer allocator.free(there);
     try std.testing.expectEqualStrings("kept", there);
+}
+
+test "a 3D scene made new is written under scenes/, a scene file of its kind" {
+    const allocator = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+    defer allocator.free(directory);
+    var registry_index: RegistryIndex = try .parse(allocator, directory, "[]");
+    defer registry_index.deinit();
+    var scene: engine.scene3d.Scene3D = .init(allocator);
+    defer scene.deinit();
+    try std.testing.expectEqualStrings("scenes", File.directoryOf(.scene3d));
+    try writeNewFile(allocator, io, &registry_index, "scenes/courtyard.json", .{ .scene3d = &scene });
+    const written = try tmp.dir.readFileAlloc(io, "scenes/courtyard.json", allocator, .limited(1 << 10));
+    defer allocator.free(written);
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    try std.testing.expectEqual(asset.scene.Format.scene3d, try asset.scene.readFormat(arena.allocator(), written));
 }

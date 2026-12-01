@@ -938,7 +938,7 @@ fn startPlay(self: *Application) void {
     const scene = self.findEditedScene() catch |err| {
         return self.status.set("cannot play: finding {s} in the registry: {t}", .{ std.fs.path.basename(self.document.scene_path), err });
     };
-    self.play.start(self.ctx, game.api, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), &self.document.scene, scene, &diagnostics) catch |err| {
+    self.play.start(self.ctx, game.api, self.document.tile_edits.assets(), &self.view.viewport, self.gui.canvasFormat(), engine.scene2d.Scene2D, &self.document.scene, scene, &diagnostics) catch |err| {
         if (err == error.SceneUnregistered) return self.status.set("cannot play: the game starts on the scene it is handed, and {s} is not in the registry; register it from the Assets panel", .{std.fs.path.basename(self.document.scene_path)});
         self.status.set("cannot play: {s} {f}", .{ self.failureOf(err), diagnostics });
         return;

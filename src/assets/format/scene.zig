@@ -74,6 +74,21 @@ pub fn checkEnvelope(root: std.json.Value, format: Format) EnvelopeError![]const
     return entities.array.items;
 }
 
+/// What `readFormat` fails with: bytes that are not JSON (`error.SceneMalformed`), JSON naming no kind
+/// of scene, and out of memory.
+pub const ReadFormatError = std.mem.Allocator.Error || error{ NotASceneFile, SceneMalformed };
+
+/// The kind of scene a scene file's `bytes` say they are — what a reader of either kind asks before
+/// choosing its reader. Only the `"format"` is read; the rest of the envelope is the reader's to check.
+/// Parsed in `arena`.
+pub fn readFormat(arena: std.mem.Allocator, bytes: []const u8) ReadFormatError!Format {
+    const root = std.json.parseFromSliceLeaky(std.json.Value, arena, bytes, .{}) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => return error.SceneMalformed,
+    };
+    return findFormat(root) orelse error.NotASceneFile;
+}
+
 /// The kind of scene `root` says it is, or `null` for a file naming none.
 fn findFormat(root: std.json.Value) ?Format {
     if (root != .object) return null;
@@ -273,4 +288,14 @@ test "tags are read from a scene of either kind" {
     );
     try std.testing.expectEqual(@as(usize, 1), tagged.len);
     try std.testing.expectEqualStrings("crate", tagged[0].tag);
+}
+
+test "a scene file's format is read from its bytes, and a file naming none is no scene file" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqual(Format.scene, try readFormat(arena.allocator(), "{\"format\":\"egg9.scene\",\"version\":2,\"entities\":[]}"));
+    try std.testing.expectEqual(Format.scene3d, try readFormat(arena.allocator(), "{\"format\":\"egg9.scene3d\",\"version\":2,\"entities\":[]}"));
+    try std.testing.expectError(error.NotASceneFile, readFormat(arena.allocator(), "{\"format\":\"egg9.tilemap\"}"));
+    try std.testing.expectError(error.NotASceneFile, readFormat(arena.allocator(), "[1, 2]"));
+    try std.testing.expectError(error.SceneMalformed, readFormat(arena.allocator(), "{ not json"));
 }

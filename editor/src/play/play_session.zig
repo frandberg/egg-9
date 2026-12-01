@@ -99,8 +99,8 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         }
 
         /// Start the game behind `api`, lent the host's own memory, device and clipboard (`ctx`) and
-        /// `assets` — the maps being painted as painted — with the edited scene served as `scene`: its
-        /// save, unsaved edits included. A scene that cannot be saved is refused with the error and
+        /// `assets` — the maps being painted as painted — with the edited scene, `authored`, a store of
+        /// `Scene`'s kind, served as `scene`: its save, unsaved edits included. A scene that cannot be saved is refused with the error and
         /// `diagnostics` saying where; a game that will not start, with `error.GameFailed` and its
         /// error's name in `failure`. `scene` is the edited scene's handle in the registry, or `null` when
         /// it has none, and then every scene the game loads is `assets`'. A game declaring a start scene
@@ -113,7 +113,8 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             assets: engine.Assets,
             primary: ?*imgui.Viewport,
             format: engine.Gpu.Format.Color,
-            authored: *const Scene2D,
+            comptime Scene: type,
+            authored: *const Scene,
             scene: ?engine.asset.SceneHandle,
             diagnostics: *engine.scene.storage.Diagnostics,
         ) StartError!void {
@@ -373,7 +374,7 @@ test "paused, the game does not update; a step updates it exactly once" {
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
 
     _ = try session.tick(step_time);
@@ -397,7 +398,7 @@ test "a scene that cannot be saved does not play, and says where" {
 
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try std.testing.expectError(error.InvalidUtf8, session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
+    try std.testing.expectError(error.InvalidUtf8, session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.playing());
     try std.testing.expectEqualStrings("components.tag", diagnostics.path);
 }
@@ -417,7 +418,7 @@ test "a game stepped at another rate than its host is refused" {
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), application.library.Library(Slow, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
+    try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), application.library.Library(Slow, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
 }
 
 test "a game needing what its host cannot lend, or failing to start, is refused by name" {
@@ -454,9 +455,9 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     // The test host is headless: no device, no canvas.
-    try std.testing.expectError(error.GameNeedsDevice, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
-    try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
-    try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsDevice, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.playing());
     try std.testing.expectEqualStrings("LevelMissing", session.failure.?.text());
 }
@@ -485,12 +486,12 @@ test "a game starting on a scene starts on the one being edited, and is refused 
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     const api = application.library.Library(Starting, test_fingerprint).entry();
     started_on = null;
-    try std.testing.expectError(error.SceneUnregistered, session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics));
+    try std.testing.expectError(error.SceneUnregistered, session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.playing());
     try std.testing.expectEqual(null, started_on);
 
     const edited: engine.asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
-    try session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, &authored, edited, &diagnostics);
+    try session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, edited, &diagnostics);
     defer session.stop(std.testing.allocator);
     try std.testing.expect(started_on.?.eql(edited));
 }
@@ -524,7 +525,7 @@ test "what a game leaves allocated is counted when it stops, and freed with its 
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(Leaky, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), application.library.Library(Leaky, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     {
         // What it left is a warning.
         const log_level = std.testing.log_level;
@@ -604,7 +605,7 @@ test "a rebuilt game of the same layout plays on from where it was, reloaded onc
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
     _ = try session.tick(step_time);
     _ = try session.tick(step_time);
@@ -624,7 +625,7 @@ test "a rebuilt game whose state or declaration changed is refused, and plays on
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
     _ = try session.tick(step_time);
     try std.testing.expectError(error.LayoutChanged, session.swap(application.library.Library(SwapGrown, test_fingerprint).entry()));
@@ -632,4 +633,23 @@ test "a rebuilt game whose state or declaration changed is refused, and plays on
     _ = try session.tick(step_time);
     try std.testing.expectEqual(@as(u32, 2), swap_seen);
     try std.testing.expectEqual(@as(u32, 0), swap_reloads);
+}
+
+test "a game starts on a 3D scene being edited, served its save" {
+    var authored = engine.scene3d.Scene3D.init(std.testing.allocator);
+    defer authored.deinit();
+    try authored.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("orb"), .transform = .identity });
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var session: TestSession = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
+    const api = application.library.Library(Starting, test_fingerprint).entry();
+    started_on = null;
+    const edited: engine.asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b2);
+    try session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, engine.scene3d.Scene3D, &authored, edited, &diagnostics);
+    defer session.stop(std.testing.allocator);
+    try std.testing.expect(started_on.?.eql(edited));
+    const served = session.current.?.served.bytes;
+    try std.testing.expect(std.mem.indexOf(u8, served, "\"egg9.scene3d\"") != null);
+    try std.testing.expect(std.mem.indexOf(u8, served, "\"orb\"") != null);
 }
