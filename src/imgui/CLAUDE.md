@@ -118,7 +118,7 @@ any app may import it.
     already says what the value is: a `math.Color` is a colour, a `Vec4f` four floats whatever it is
     called. `classify` is the one classifier for these.
   - **The engine's components have panels of their own**, recognised by type like the colour:
-    the transform (`math.Transform2D`) and `physics2d.BodyDesc`. Not reflection, because it shows the rotation in
+    the transforms (`math.Transform2D`, `math.Transform3D`) and `physics2d.BodyDesc`. Not reflection, because it shows the rotation in
     radians, the shape as a union with a zero-sized payload on every switch, and a full mask as
     4294967295. Switching a body's shape keeps its size (a circle becomes the box around it).
     The body's panel is public (`editBody`), so an override drawing a body adds rows around it rather
@@ -134,6 +134,12 @@ any app may import it.
     splits with its brightest channel at 1; the intensity being edited is kept in ImGui's state
     storage while the colour is the one it made, or a darker pick reads back as less intensity and
     a drag in the square collapses it.
+  - **A 3D rotation is edited as Euler angles in degrees** (`editTransform3D`), each about its own
+    axis in `math.Quat.fromEuler`'s order, and stored as the quaternion they make. **The angles typed
+    are kept** in ImGui's state storage with the quaternion they made (`KeptAngles`), and shown while
+    the rotation is still that one: read back through `toEuler`, 190° would become −170° under the
+    cursor and a drag past straight up would jump. Any other rotation — an undo, the gizmo — shows its
+    own angles. Not the quaternion's four numbers, which no one can type a turn in.
   - **A list (`BoundedArray`) is its items, each removable, and an Add below its capacity** — the
     element's `makeDefault` — so a list a component gains, an animator's states or transitions, needs
     no UI written for it.

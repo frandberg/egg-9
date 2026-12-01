@@ -110,6 +110,7 @@ pub fn Inspector(comptime Overrides: type) type {
 
             if (comptime isOverridden(T)) return self.overrides.edit(T, label, value);
             if (T == math.Transform2D) return editTransform(label, value);
+            if (T == math.Transform3D) return editTransform3D(label, value);
             if (T == BodyDesc) return editBody(label, value, .{});
             if (comptime isOneWidget(T)) {
                 row(label orelse "Value");
@@ -363,6 +364,77 @@ fn editTransform(label: ?[:0]const u8, transform: *math.Transform2D) bool {
     ig.popID();
     return changed;
 }
+
+/// Position as coloured X/Y/Z, the rotation as Euler angles in degrees — yaw, pitch and roll, the
+/// order `math.Quat.fromEuler` turns in, each about its own axis — and scale as X/Y/Z, where reflection
+/// would show a quaternion's four numbers. Each axis button puts that axis back: 0 for position and
+/// rotation, 1 for scale.
+fn editTransform3D(label: ?[:0]const u8, transform: *math.Transform3D) bool {
+    if (!beginGroup(label)) return false;
+    defer endGroup(label);
+    var changed = false;
+    row("Position");
+    ig.pushID("position");
+    changed = editAxes(3, @ptrCast(&transform.position), 0, 0.01) or changed;
+    ig.popID();
+    row("Rotation");
+    ig.pushID("rotation");
+    const kept: KeptAngles = .init();
+    const storage = ig.getStateStorage().?;
+    var degrees = kept.shown(storage, transform.rotation);
+    if (editAxes(3, &degrees, 0, 0.5)) {
+        transform.rotation = kept.keep(storage, degrees);
+        changed = true;
+    }
+    ig.popID();
+    row("Scale");
+    ig.pushID("scale");
+    changed = editAxes(3, @ptrCast(&transform.scale), 1, 0.01) or changed;
+    ig.popID();
+    return changed;
+}
+
+/// The Euler angles a rotation is being edited in, kept in ImGui's state storage with the rotation they
+/// made, under the widget's id. Shown while the rotation is still that one, so 190° stays 190° rather
+/// than reading back as −170°, and a yaw past straight up keeps its pitch; any other rotation — an
+/// undo, the gizmo, another entity — shows its own angles (`math.Quat.toEuler`).
+const KeptAngles = struct {
+    /// The three angles in degrees, then the rotation's x, y, z and w.
+    ids: [7]ig.ID,
+
+    fn init() KeptAngles {
+        var ids: [7]ig.ID = undefined;
+        for (&ids, 0..) |*id, index| id.* = ig.getIDInt(@intCast(index));
+        return .{ .ids = ids };
+    }
+
+    /// The angles to show for `rotation`, in degrees: the kept ones while it is the one they made.
+    fn shown(self: KeptAngles, storage: *ig.Storage, rotation: math.Quat) [3]f32 {
+        const made = [4]f32{ rotation.x, rotation.y, rotation.z, rotation.w };
+        for (made, self.ids[3..]) |component, id| {
+            // NaN is never equal: an empty storage keeps nothing.
+            if (storage.getFloat(id, std.math.nan(f32)) != component) {
+                const radians = rotation.toEuler();
+                return .{ std.math.radiansToDegrees(radians.x), std.math.radiansToDegrees(radians.y), std.math.radiansToDegrees(radians.z) };
+            }
+        }
+        var degrees: [3]f32 = undefined;
+        for (&degrees, self.ids[0..3]) |*angle, id| angle.* = storage.getFloat(id, 0);
+        return degrees;
+    }
+
+    /// The rotation `degrees` make, kept with them.
+    fn keep(self: KeptAngles, storage: *ig.Storage, degrees: [3]f32) math.Quat {
+        const rotation = math.Quat.fromEuler(.{
+            .x = std.math.degreesToRadians(degrees[0]),
+            .y = std.math.degreesToRadians(degrees[1]),
+            .z = std.math.degreesToRadians(degrees[2]),
+        }).normalize();
+        for (degrees, self.ids[0..3]) |angle, id| storage.setFloat(id, angle);
+        for ([4]f32{ rotation.x, rotation.y, rotation.z, rotation.w }, self.ids[3..]) |component, id| storage.setFloat(id, component);
+        return rotation;
+    }
+};
 
 /// An angle stored in radians, shown and dragged in degrees. Written back only when dragged, so a
 /// value is never rounded by being looked at.
@@ -775,6 +847,8 @@ test "the built-in panels and reflection draw every engine component without an 
     // engine gains is drawn here the day it is added — a type the walk cannot edit is a compile error.
     const Everything = struct {
         components: engine.scene2d.Components,
+        components_3d: engine.scene3d.Components3D,
+        settings_3d: engine.scene3d.Settings3D,
         // Not a component, but authored data an editor edits by this walk: lists nested two deep.
         animator: engine.animation.Animator,
         list: [2]?math.Vec2f,
@@ -793,6 +867,7 @@ test "the built-in panels and reflection draw every engine component without an 
         fn draw(v: *Everything) void {
             _ = editFields(Everything, v);
             _ = editFields(engine.scene.Tag, &v.components.tag);
+            _ = editFields(engine.scene3d.Settings3D, &v.settings_3d);
         }
     }.draw, .{&value});
 }
@@ -809,4 +884,37 @@ test "a body drawn with its collider read-only draws every row and stays balance
             _ = editBody("Second", second, .{ .collider_read_only = true });
         }
     }.draw, .{ &round, &square });
+}
+
+test "a 3D rotation shows the angles it was typed in while it is the one they made, and its own after" {
+    const Seen = struct { typed: [3]f32, after_typing: [3]f32, other: [3]f32, unit: bool, other_rotation: math.Quat };
+    var seen: Seen = undefined;
+    seen.other_rotation = math.Quat.fromEuler(.{ .x = 0.2, .y = -0.5, .z = 0.1 });
+    try testFrame(struct {
+        fn draw(out: *Seen) void {
+            const storage = ig.getStateStorage().?;
+            const kept: KeptAngles = .init();
+            // A yaw of 190° makes the same rotation as −170°, which is what reading it back gives.
+            out.typed = .{ 30, 190, 0 };
+            const rotation = kept.keep(storage, out.typed);
+            out.unit = rotation.isUnit();
+            out.after_typing = kept.shown(storage, rotation);
+            out.other = kept.shown(storage, out.other_rotation);
+        }
+    }.draw, .{&seen});
+    try std.testing.expectEqual(seen.typed, seen.after_typing);
+    try std.testing.expect(seen.unit);
+    // Another rotation shows its own angles: 0.2, −0.5 and 0.1 radians.
+    try std.testing.expectApproxEqAbs(@as(f32, 11.459), seen.other[0], 1e-2);
+    try std.testing.expectApproxEqAbs(@as(f32, -28.648), seen.other[1], 1e-2);
+    try std.testing.expectApproxEqAbs(@as(f32, 5.730), seen.other[2], 1e-2);
+}
+
+test "a 3D transform is drawn as its panel and stays balanced" {
+    var transform: math.Transform3D = .{ .position = .{ .x = 1, .y = 2, .z = 3 }, .rotation = math.Quat.fromEuler(.{ .x = 0.1, .y = 0.2, .z = 0.3 }) };
+    try testFrame(struct {
+        fn draw(value: *math.Transform3D) void {
+            _ = editFields(struct { transform: math.Transform3D }, @ptrCast(value));
+        }
+    }.draw, .{&transform});
 }
