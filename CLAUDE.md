@@ -60,7 +60,7 @@ At the root:
     in the host's memory, on the scene lent or refused without one,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
     anywhere the state reaches;
-  - **`engine`**: the sprite pass's draw order, quad packing and view culling — in clip space,
+  - **`engine`**: what a scene needs loaded, listed by each component that names an asset; the sprite pass's draw order, quad packing and view culling — in clip space,
     through a perspective matrix too — the camera and its controllers, a camera's answers through its
     union, collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
@@ -91,14 +91,18 @@ At the root:
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept,
     nothing changed by a reload that runs out of memory — a failed load reported to every owner and
-    held until its last unload, out of memory refused at the load or reported by it, leaving nothing —
+    held until its last unload, out of memory refused at the load or reported by it, leaving nothing,
+    a load's work run inline on a single-threaded `Io` and on a threaded one's pool, abandoned by its
+    last unload at any stage, finished before a reload compares —
     mip levels made on the CPU, and a progressive JPEG with subsampled colour and a part block decoded to
     its pixels;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with
     its page and its normal map), and the
-    engine's `AssetSet`, scene loading and drawn bounds against the real manager;
+    engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a scene
+    requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
+    poll by name — and drawn bounds against the real manager;
   - **`tests/shaders/`**: the engine's committed shaders, each mode's variant, byte for byte what
     their sources compile to;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
@@ -176,7 +180,8 @@ At the root:
   manager, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used and a normal
-  map not its page's size each refused by name, and a wait on an asset nothing loaded refused. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
+  map not its page's size each refused by name, a wait on an asset nothing loaded refused, and a world
+  made from a scene requested without blocking loading nothing the load did not list. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
   see. Never part of `test`. See
   `### Testing` below.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
@@ -918,7 +923,9 @@ live`).
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
   tagged entity, so a rename breaks the build.
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset
-  manager behind it — counted loads, residency per resource, mip chains made on the CPU at load. A
+  manager behind it — counted loads, started and then waited for or polled, their work run through
+  the program's `std.Io` and finished on the manager's thread, a failed load's error kept until its
+  last unload, residency per resource, mip chains made on the CPU at load. A
   host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
 - **The GPU** (`src/core/CLAUDE.md`, `src/vulkan/CLAUDE.md`): `Gpu.Context` and the frame-scoped
@@ -953,7 +960,7 @@ live`).
   load — found by the prefab's, typed apart (`asset.PrefabEntity`) — and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
   is what components are placed by. `scene.load` hands an app the asset deserialized, a
-  `scene.Scene`; what runs is `engine.World`, opt-in: the scene's entities, the physics simulation
+  `scene.Scene`, and `scene.SceneLoad` without blocking, once everything spawning it loads is ready; what runs is `engine.World`, opt-in: the scene's entities, the physics simulation
   and the animators it owns, and the entities' drawables in a `Renderer2D` it borrows as a group —
   each entity owning its transform, which every system is placed by, the world carrying each system's
   results to the others, updated and rendered as one; an app with a layout of its own uses the

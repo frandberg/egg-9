@@ -37,10 +37,13 @@ there is to learn here.
   ordered lists of a scene's entities, every coin of a level, generated as arrays beside each
   entity's own name and kept in step by the editor. A scene is loaded and
   spawned into the engine's systems in a call each, your game keeping its entities as it likes, and
-  rendered in another — and your game adds what its things mean.
+  rendered in another — and your game adds what its things mean. A level can load behind the one
+  being played: requested, polled each update, and spawned once it and everything it draws is ready.
 - **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs and fonts, built
   into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
-  rename breaks the build instead of the game.
+  rename breaks the build instead of the game. Loaded through Zig's `std.Io` — read and decoded on
+  its threads, or within the call on a single thread — and freed once the last owner lets go, with
+  no stall.
 - **The editor** — a dockable scene view with a gizmo, grid, multi-selection, undo, a hierarchy with
   drag-to-reparent, an inspector, a tile brush, animators edited in the inspector with every entity
   they animate following, prefab placement, and prefabs edited with every instance following; play the scene with your game's own code without saving; build, run and export
@@ -139,9 +142,7 @@ program for every project: it opens, makes and switches projects itself.
 
 In the order the pieces unblock each other:
 
-1. **Streaming and eviction** — deciding when to load and unload, assets read and decoded off the
-   main thread, and scenes requested asynchronously, a callback saying when one has loaded.
-2. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
+1. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
    one-shots, music and positioned sound for games.
 
 Then, per area, as a game needs them:
@@ -151,6 +152,10 @@ Then, per area, as a game needs them:
   placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
   in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from
   are reloaded (`Assets.revision`), which a world does not support yet.
+- **Loading**: streaming a large world's regions around the camera, by the app or the world, on
+  `SceneLoad` and counted loads; assets kept past their last owner, under a memory budget, once a game
+  switching back and forth between levels shows it reloads too much (until then an asset is freed at
+  its last unload).
 - **Cameras**: a perspective camera, the second kind of `camera.Camera` and of a scene camera's
   projection.
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field
@@ -159,7 +164,8 @@ Then, per area, as a game needs them:
   the cases it would change), joints, contact impulses carried across steps, interpolated rendering
   between fixed steps, crush reporting.
 - **The editor**: mixed values in a multi-selection; a brush that grows a
-  map; a free camera during play.
+  map; a free camera during play; Play started through `SceneLoad`, so the editor stays live while a
+  level loads.
 - **Rendering**: a renderer recording on a thread of its own, so its culling, sorting and recording
   overlap the next update — the renderer's choice, not the engine's: `Renderer2D` keeping a
   double-buffered copy of its drawables and its own thread. The backend's part is a transfer command
