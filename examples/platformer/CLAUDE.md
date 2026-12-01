@@ -251,6 +251,6 @@ page, so the whole level is one bound texture and one draw.
 - **F1 is the physics view, `World.drawDebug` through the renderer's `Lines`**: every collider
   outlined, those touching in red, and an arrow from the second body along each contact's normal — so
   a normal pointing the wrong way is visible, not just a contact's existence. It also casts a ray down
-  from the player (`physics.Simulation.castRay`, the player's own body excluded by the filter) and
+  from the player (`physics2d.Simulation.castRay`, the player's own body excluded by the filter) and
   draws it to the ground with the surface's normal, red at full length over a drop. Standing at the
   start, the ray meets the ground's top half a unit below the player's centre, normal straight up.

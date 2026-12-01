@@ -32,7 +32,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const engine = @import("egg-9");
 
-const physics = engine.physics;
+const physics2d = engine.physics2d;
 const math = engine.math;
 
 const counts = [_]usize{ 256, 1024, 4096, 16384 };
@@ -66,9 +66,9 @@ pub fn main(init: std.process.Init) !void {
 
         // Side length grows with sqrt(count), keeping density constant.
         const side: f32 = @sqrt(@as(f32, @floatFromInt(count)) / density);
-        var simulation = physics.Simulation(u32).init(allocator);
+        var simulation = physics2d.Simulation(u32).init(allocator);
         defer simulation.deinit();
-        const handles = try allocator.alloc(physics.BodyHandle, count);
+        const handles = try allocator.alloc(physics2d.BodyHandle, count);
         defer allocator.free(handles);
         const velocities = try allocator.alloc(math.Vec2f, count);
         defer allocator.free(velocities);
@@ -77,7 +77,7 @@ pub fn main(init: std.process.Init) !void {
 
         // Casts from random points in random directions, a quarter of the world long.
         const reach = side / 4;
-        const crate: physics.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 0.6, .y = 0.6 } } } };
+        const crate: physics2d.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 0.6, .y = 0.6 } } } };
         var ray_total: u64 = 0;
         var shape_total: u64 = 0;
         for (0..cast_count) |_| {
@@ -133,9 +133,9 @@ pub fn main(init: std.process.Init) !void {
         const random = prng.random();
         const width: f32 = 4;
         const height = @as(f32, @floatFromInt(count)) / density / width;
-        var simulation = physics.Simulation(u32).init(allocator);
+        var simulation = physics2d.Simulation(u32).init(allocator);
         defer simulation.deinit();
-        const handles = try allocator.alloc(physics.BodyHandle, count);
+        const handles = try allocator.alloc(physics2d.BodyHandle, count);
         defer allocator.free(handles);
         const velocities = try allocator.alloc(math.Vec2f, count);
         defer allocator.free(velocities);
@@ -144,7 +144,7 @@ pub fn main(init: std.process.Init) !void {
 
         // The rays over the main scene's square, as many characters each checking under its feet.
         const side: f32 = @sqrt(@as(f32, @floatFromInt(count)) / density);
-        var square = physics.Simulation(u32).init(allocator);
+        var square = physics2d.Simulation(u32).init(allocator);
         defer square.deinit();
         try fill(&square, random, handles, velocities, side, side);
         const start = std.Io.Timestamp.now(io, .awake);
@@ -160,9 +160,9 @@ pub fn main(init: std.process.Init) !void {
 
 /// `handles.len` bodies in `simulation`, a seeded random mix of circles and rotated boxes spread over
 /// `width` by `height`, each with a drift in `velocities` of up to a twentieth of a unit a frame.
-fn fill(simulation: *physics.Simulation(u32), random: std.Random, handles: []physics.BodyHandle, velocities: []math.Vec2f, width: f32, height: f32) !void {
+fn fill(simulation: *physics2d.Simulation(u32), random: std.Random, handles: []physics2d.BodyHandle, velocities: []math.Vec2f, width: f32, height: f32) !void {
     for (handles, velocities, 0..) |*handle, *velocity, index| {
-        const collider: physics.Collider = if (random.boolean())
+        const collider: physics2d.Collider = if (random.boolean())
             .{ .shape = .{ .circle = .{ .radius = 0.1 + random.float(f32) * 0.4 } } }
         else
             .{ .shape = .{ .box = .{ .size = .{ .x = 0.2 + random.float(f32) * 0.8, .y = 0.2 + random.float(f32) * 0.8 } } } };
@@ -179,7 +179,7 @@ fn fill(simulation: *physics.Simulation(u32), random: std.Random, handles: []phy
 
 /// `Simulation.findContacts` timed on `simulation` as it is — the fastest of several runs — and then
 /// with every body drifting by its velocity between queries — the mean over a sequence of frames.
-fn timeContacts(io: std.Io, simulation: *physics.Simulation(u32), handles: []const physics.BodyHandle, velocities: []const math.Vec2f) !struct { contacts: usize, static_best: f64, moving_mean: f64 } {
+fn timeContacts(io: std.Io, simulation: *physics2d.Simulation(u32), handles: []const physics2d.BodyHandle, velocities: []const math.Vec2f) !struct { contacts: usize, static_best: f64, moving_mean: f64 } {
     var static_best: u64 = std.math.maxInt(u64);
     var contacts: usize = 0;
     for (0..static_runs) |_| {

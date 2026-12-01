@@ -2,12 +2,12 @@
 //! `u32` users, and shapes placed for the narrow phase and the casts.
 
 const shapes = @import("shapes.zig");
-const physics = @import("physics.zig");
+const physics2d = @import("physics2d.zig");
 
-pub const TestSimulation = physics.Simulation(u32);
+pub const TestSimulation = physics2d.Simulation(u32);
 
 /// A box body `width` by `height` at `(x, y)`, unturned, its user 0.
-pub fn box(x: f32, y: f32, width: f32, height: f32, kind: physics.Kind) TestSimulation.Body {
+pub fn box(x: f32, y: f32, width: f32, height: f32, kind: physics2d.Kind) TestSimulation.Body {
     return .{
         .collider = .{ .shape = .{ .box = .{ .size = .{ .x = width, .y = height } } } },
         .position = .{ .x = x, .y = y },
@@ -17,7 +17,7 @@ pub fn box(x: f32, y: f32, width: f32, height: f32, kind: physics.Kind) TestSimu
 }
 
 /// A circle body of `radius` at `(x, y)`, its user 0.
-pub fn circle(x: f32, y: f32, radius: f32, kind: physics.Kind) TestSimulation.Body {
+pub fn circle(x: f32, y: f32, radius: f32, kind: physics2d.Kind) TestSimulation.Body {
     return .{
         .collider = .{ .shape = .{ .circle = .{ .radius = radius } } },
         .position = .{ .x = x, .y = y },

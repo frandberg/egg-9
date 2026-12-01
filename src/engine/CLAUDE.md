@@ -14,7 +14,7 @@ the drawables section below): `sprite/`, the `Sprite` component — an atlas spr
 `Tilemap` component and the quads a map makes; `text/`, the `Text` component, laying a string out
 and its distance-field quads; `shape/`, the `Shape` component and the quads a rectangle or a circle
 makes; `light/`, the `Light` and `Environment` components; and `screen/`, the screen layer's space
-and the `ScreenAnchor` component that puts an entity there; `physics/`, 2D physics, with its
+and the `ScreenAnchor` component that puts an entity there; `physics2d/`, 2D physics, with its
 components — `BodyDesc`, and under `tilemap/` the `TilemapCollider` and the merged bodies a map's
 solid cells make; `scene/`, the authored side — what a scene holds, the engine's components and no
 others, above the systems whose components it names, and under `storage/` how authored entities are
@@ -520,7 +520,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **Widths are world units**, right for what an app shows at its own zoom; an editor's hairline
   outlines, which stay one pixel at any zoom, are its UI's, drawn from the same shapes.
 - **A value holding the renderer and a width and depth, the colour per call**, because a colour per
-  call is what the physics view's drawer asks for (`physics.DebugDrawer`), and `Lines` fills it one
+  call is what the physics view's drawer asks for (`physics2d.DebugDrawer`), and `Lines` fills it one
   call for one: the world adapts one to the other (`World.drawDebug`), with neither system importing
   the other.
 - **The renderer's, not a loose helper beside the systems** (root `CLAUDE.md`, Structure: drawing is
@@ -804,7 +804,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   scene a second time, imitating the game, and its picking, outlining and caching are editor choices,
   so it is the editor's (`editor/src/scene_view/SceneDrawing.zig`), as is drawing an animated sprite
   at a time with no live state (`SceneDrawing.resolveSprite`). The pieces any host shares are here,
-  per component — `sprite` resolution, `tilemap.buildQuads`, `physics.tilemap.describeBodies`,
+  per component — `sprite` resolution, `tilemap.buildQuads`, `physics2d.tilemap.describeBodies`,
   `math.Grid`, `BodyDesc.placeAt`, `Transform2D.contains`.
 - **`camera/Follow.zig` follows a point, with a dead zone, smoothing and level bounds.** Every
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
@@ -865,7 +865,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     texts, then sprites.
 - **Animators and tilemap colliders are systems of their own**, beside the renderer and physics:
   `animation.AnimatorSet` keeps state machines and reports frame changes for the world to carry
-  (`animation/`); `physics.tilemap.TilemapColliderSet` keeps a map's merged solid cells as static bodies in a
+  (`animation/`); `physics2d.tilemap.TilemapColliderSet` keeps a map's merged solid cells as static bodies in a
   `Simulation`, kept together under one handle so they go together — the bodies are the simulation's,
   and the set is handed the simulation on each call.
 
@@ -922,12 +922,12 @@ carries and never looks inside.
 - **The engine never names the app contract**, and does not need to: nothing in the engine runs an
   app. An app imports `egg-9` for what it builds with and `application` for what it is.
 
-## physics/
+## physics2d/
 
 - **The debug view is physics' own, drawn through a drawer it declares** (`debug_draw.zig`,
   `Simulation.debugDraw(contacts, drawer, style)`). What to draw — the shapes the narrow phase tests, the
   contacts the step returned — is physics' knowledge; how to draw a line is a renderer's. So the view
-  lives here and draws through `physics.DebugDrawer`, a real interface — a context and a table of
+  lives here and draws through `physics2d.DebugDrawer`, a real interface — a context and a table of
   `drawPolyline` and `drawArrow` — which the world fills from its renderer's `Lines` (`World.drawDebug`):
   physics names no renderer and the renderer no physics (root `CLAUDE.md`, How subsystems meet);
   Box2D's `b2DebugDraw` is the same shape. Not `anytype`: a type says what a drawer is. The outlines
@@ -1166,7 +1166,7 @@ carries and never looks inside.
   by hand.
 - **Layer masks are symmetric**: a pair collides only when each body's mask has a bit of the other's
   layer, so neither side's settings can force a contact on the other.
-- **Layers and masks are `physics.Layers`, not `u32`**, so a tool knows a bit set by its type — the
+- **Layers and masks are `physics2d.Layers`, not `u32`**, so a tool knows a bit set by its type — the
   inspector shows one in hex, where a mask of everything reads as bits rather than 4294967295 — as it
   knows a colour by `math.Color`, never by what a field is called. Saved as the number it holds (its
   own `jsonStringify`/`jsonParseFromValue`), so a scene file holds plain integers.
@@ -1210,11 +1210,11 @@ carries and never looks inside.
 - `queryPoint` returns every body containing a point, in handle order. Draw order is the caller's — the
   simulation has no notion of it — so an editor picking the topmost sprite sorts the hits itself.
 
-## Tilemaps: `renderer2d/tilemap/` and `physics/tilemap/`
+## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 
 - **A tilemap is two components, one per system that consumes it** (root `CLAUDE.md`, Structure): the
   renderer's `renderer2d.tilemap.Tilemap` (which map an entity draws) and physics'
-  `physics.tilemap.TilemapCollider` (which map's solid cells it collides as, on what layers, with what
+  `physics2d.tilemap.TilemapCollider` (which map's solid cells it collides as, on what layers, with what
   friction). Each lives under its system. What both need comes from below: the map from the `tilemap`
   asset, its cell size from the map's own file (`cell_size`), and where a cell is from `math.Grid`. The
   two name one map as a rule, which an editor sets together; an entity may have either alone — the
@@ -1234,7 +1234,7 @@ carries and never looks inside.
   cells included, as a unit-quad transform), through a moved, turned, scaled or flipped map. Drawing,
   collision, a brush and an app all place cells, so the grid is the maths below them, answered once,
   not the tilemap file's.
-- **`physics.tilemap.mergeSolidCells` merges solid cells into rectangles covering each exactly
+- **`physics2d.tilemap.mergeSolidCells` merges solid cells into rectangles covering each exactly
   once**: the widest run along a row, extended down while the rows below match. Not minimal (that is
   hard in general), but exact, deterministic, and one box for a flat floor however long. Not a body
   per tile, which puts a seam between every pair for a sliding body to catch on; merging removes them
@@ -1249,7 +1249,7 @@ carries and never looks inside.
   through the lower and stand it on the upper. So a plank row is one box and two plank rows two. The
   whole-cell one-way case has a test of its own (`"whole one-way cells merge along a row but never
   down"`), since a plank's inset already stops it merging down.
-- **`physics.tilemap.describeBodies` describes the boxes; `addBodies` adds them.** One static box per
+- **`physics2d.tilemap.describeBodies` describes the boxes; `addBodies` adds them.** One static box per
   rectangle, inset and one-way as its tiles are, every body carrying the app's `user` so a contact
   names the tilemap's entity, its layer, mask and friction the collider component's.
   `describeBodies` is separate so an editor outlines exactly what physics collides with. Its
@@ -1341,8 +1341,8 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   `{1, 1}`), `scene.Tag` (what code finds the entity by — see `scene/`), `renderer2d.sprite.Sprite` (a
   source — an atlas sprite by `SpriteRef`, or a whole texture — and a `Color` tint, placed by the
   transform: the art's size is its asset's `pixels_per_unit`, the entity's `scale` on top of it), `animation.Animation` (its animator asset),
-  `physics.BodyDesc` (physics' section), a tilemap's two — `renderer2d.tilemap.Tilemap` and
-  `physics.tilemap.TilemapCollider` (below) — `renderer2d.text.Text`, `renderer2d.shape.Shape` and the
+  `physics2d.BodyDesc` (physics' section), a tilemap's two — `renderer2d.tilemap.Tilemap` and
+  `physics2d.tilemap.TilemapCollider` (below) — `renderer2d.text.Text`, `renderer2d.shape.Shape` and the
   light's two,
   `renderer2d.light.Light` and `Environment`.
   - **Scale is the entity's own, beside two sizes that are not.** A sprite's size is its art (an

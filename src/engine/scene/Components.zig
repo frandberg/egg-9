@@ -16,7 +16,7 @@ const tilemaps = @import("../renderer2d/tilemap/tilemaps.zig");
 const texts = @import("../renderer2d/text/texts.zig");
 const shapes = @import("../renderer2d/shape/shapes.zig");
 const lights = @import("../renderer2d/light/lights.zig");
-const physics = @import("../physics/physics.zig");
+const physics2d = @import("../physics2d/physics2d.zig");
 const cameras = @import("../camera/cameras.zig");
 const animations = @import("../animation/animations.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
@@ -46,12 +46,12 @@ sprite: sprites.Sprite,
 /// Which animator its sprite is animated by — an asset its kind shares — and whether it plays.
 animation: animations.Animation,
 /// How it moves and collides, placed and turned by the transform.
-body: physics.BodyDesc,
+body: physics2d.BodyDesc,
 /// A grid of tiles drawn as one entity, its cells an asset.
 tilemap: tilemaps.Tilemap,
 /// What a tilemap's solid cells collide as. The renderer's component and physics' are two, so a map
 /// can draw without colliding.
-tilemap_collider: physics.tilemap.TilemapCollider,
+tilemap_collider: physics2d.tilemap.TilemapCollider,
 /// Words it writes, in a font, placed by the transform: its position is the first line's baseline.
 text: texts.Text,
 /// A plain shape — a rectangle or a circle, filled or outlined — centred on the transform.

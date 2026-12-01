@@ -354,7 +354,7 @@ fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, own
 /// drawing, so an outline is where the entity draws and a collider where the game's body would be.
 fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, owned: *engine.AssetSet) !void {
     self.drawCameraOverlays(draw_list, document);
-    var shapes: std.ArrayList(engine.physics.Placed) = .empty;
+    var shapes: std.ArrayList(engine.physics2d.Placed) = .empty;
     defer shapes.deinit(self.allocator);
     var entities = SceneDrawing.walk(self.drawnOf(document));
     while (entities.next()) |item| {

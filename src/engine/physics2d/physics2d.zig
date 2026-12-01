@@ -1,5 +1,5 @@
 //! 2D physics: shapes, a simulation of bodies, the contacts between them, and the step that moves dynamic
-//! bodies and slides kinematic ones. See `Simulation`, and `src/engine/CLAUDE.md`'s `physics/` section for
+//! bodies and slides kinematic ones. See `Simulation`, and `src/engine/CLAUDE.md`'s `physics2d/` section for
 //! the design.
 
 pub const Collider = @import("shapes.zig").Collider;

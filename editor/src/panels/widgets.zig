@@ -63,10 +63,10 @@ pub const Widgets = struct {
 
     pub fn handles(comptime T: type) bool {
         return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
-            T == engine.renderer2d.tilemap.Tilemap or T == engine.physics.tilemap.TilemapCollider or
+            T == engine.renderer2d.tilemap.Tilemap or T == engine.physics2d.tilemap.TilemapCollider or
             T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.TextureHandle or
             T == engine.asset.AnimatorHandle or T == Animator or T == Animator.State or T == Animator.Transition or
-            T == Animator.Condition or T == engine.physics.BodyDesc;
+            T == Animator.Condition or T == engine.physics2d.BodyDesc;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -77,7 +77,7 @@ pub const Widgets = struct {
             engine.asset.TextureHandle => return pickAsset(RegistryIndex.Texture, label orelse "Texture", self.registry_index.textures, payload_kinds.texture, value),
             engine.asset.AnimatorHandle => return pickAsset(RegistryIndex.Animator, label orelse "Animator", self.registry_index.animators, payload_kinds.animator, value),
             // The integration's panel, which opens its own group, with the fit above it.
-            engine.physics.BodyDesc => return self.editBody(label, value),
+            engine.physics2d.BodyDesc => return self.editBody(label, value),
             else => {},
         }
         if (!inspector.beginGroup(label)) return false;
@@ -86,7 +86,7 @@ pub const Widgets = struct {
             engine.renderer2d.sprite.Sprite => self.editSprite(value),
             engine.renderer2d.sprite.SpriteRef => self.editSpriteRef(value),
             engine.renderer2d.tilemap.Tilemap => self.editTilemap(value),
-            engine.physics.tilemap.TilemapCollider => self.editTilemapCollider(value),
+            engine.physics2d.tilemap.TilemapCollider => self.editTilemapCollider(value),
             Animator => self.editAnimator(value),
             Animator.State => self.editAnimationState(value),
             Animator.Transition => self.editAnimationTransition(value),
@@ -98,7 +98,7 @@ pub const Widgets = struct {
     /// A body as the integration draws it, under "Fit to": Shape and Sprite, one ticked at most, each
     /// offered only while every selected entity has one. While one is ticked, the collider is the
     /// shape's or the sprite's, and is shown, not edited.
-    fn editBody(self: *Self, label: ?[:0]const u8, value: *engine.physics.BodyDesc) bool {
+    fn editBody(self: *Self, label: ?[:0]const u8, value: *engine.physics2d.BodyDesc) bool {
         const fitting = if (label == null) if (self.body_fit) |*held| held else null else null;
         if (fitting) |held| {
             inspector.row("Fit to");
@@ -327,11 +327,11 @@ pub const Widgets = struct {
     /// What a map collides as: which map, and its friction drawn here for its range, which reflection
     /// does not have — never negative. The collision layers, and whatever the component gains, are
     /// reflection's.
-    fn editTilemapCollider(self: *Self, value: *engine.physics.tilemap.TilemapCollider) bool {
+    fn editTilemapCollider(self: *Self, value: *engine.physics2d.tilemap.TilemapCollider) bool {
         var changed = pickAsset(RegistryIndex.Tilemap, "Map", self.registry_index.tilemaps, payload_kinds.tilemap, &value.map);
         inspector.row("Friction");
         changed = ig.dragFloatEx("##friction", &value.friction, 0.01, 0, std.math.floatMax(f32), "%.3f", .{ .clamp_on_input = true }) or changed;
-        changed = inspector.editOtherFields(engine.physics.tilemap.TilemapCollider, value, &.{ "map", "friction" }) or changed;
+        changed = inspector.editOtherFields(engine.physics2d.tilemap.TilemapCollider, value, &.{ "map", "friction" }) or changed;
         return changed;
     }
 

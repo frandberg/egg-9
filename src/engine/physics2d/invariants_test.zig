@@ -19,7 +19,7 @@
 
 const std = @import("std");
 const math = @import("math");
-const physics = @import("physics.zig");
+const physics2d = @import("physics2d.zig");
 
 const TestSimulation = @import("fixtures.zig").TestSimulation;
 const Vec2f = math.Vec2f;

@@ -4,7 +4,7 @@
 
 const std = @import("std");
 const math = @import("math");
-const physics = @import("physics.zig");
+const physics2d = @import("physics2d.zig");
 
 const TestSimulation = @import("fixtures.zig").TestSimulation;
 const Vec2f = math.Vec2f;
@@ -19,7 +19,7 @@ fn stepFor(simulation: *TestSimulation, steps: usize) !void {
 }
 
 /// A 20-wide static floor whose top is at y = 0.
-fn addFloor(simulation: *TestSimulation) !physics.BodyHandle {
+fn addFloor(simulation: *TestSimulation) !physics2d.BodyHandle {
     return simulation.add(box(0, -0.5, 20, 1, .static));
 }
 
@@ -77,7 +77,7 @@ test "a stack of three settles without sinking" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
-    var crates: [3]physics.BodyHandle = undefined;
+    var crates: [3]physics2d.BodyHandle = undefined;
     for (&crates, 0..) |*c, i| c.* = try simulation.add(box(0, 0.5 + @as(f32, @floatFromInt(i)) * 1.05, 1, 1, .dynamic));
 
     try stepFor(&simulation, 300);
@@ -347,7 +347,7 @@ test "moveAndSlide pushes a dynamic crate from the side by velocity, and the ste
 
 /// One frame of a platformer as a game runs it: the game's gravity into `moveAndSlide`, then
 /// the simulation's step.
-fn playerFrame(simulation: *TestSimulation, player: physics.BodyHandle, velocity: *Vec2f) !TestSimulation.Slide {
+fn playerFrame(simulation: *TestSimulation, player: physics2d.BodyHandle, velocity: *Vec2f) !TestSimulation.Slide {
     velocity.y -= 9.8 * dt;
     const slide = try simulation.moveAndSlide(player, velocity.*, dt, .{});
     velocity.* = slide.velocity;
@@ -378,7 +378,7 @@ test "a hard landing across several crates does not push them through the floor"
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
-    var crates: [3]physics.BodyHandle = undefined;
+    var crates: [3]physics2d.BodyHandle = undefined;
     for (&crates, 0..) |*c, i| c.* = try simulation.add(box(@as(f32, @floatFromInt(i)) - 1, 0.5, 1, 1, .dynamic));
     // A wide player arriving fast across the seam between the first two.
     const player = try simulation.add(box(-0.5, 4, 1.2, 0.8, .kinematic));
@@ -425,7 +425,7 @@ test "an AABB query finds the bodies whose bounds overlap it" {
     defer simulation.deinit();
     const inside = try simulation.add(circle(0, 0, 0.5, .static));
     _ = try simulation.add(circle(5, 0, 0.5, .static));
-    var hits: std.ArrayList(physics.BodyHandle) = .empty;
+    var hits: std.ArrayList(physics2d.BodyHandle) = .empty;
     defer hits.deinit(std.testing.allocator);
     try simulation.queryAabb(std.testing.allocator, .{ .min = .{ .x = 0.4, .y = -1 }, .max = .{ .x = 2, .y = 1 } }, .{}, &hits);
     try std.testing.expectEqual(@as(usize, 1), hits.items.len);
@@ -481,9 +481,9 @@ test "crates dropped side by side and stacked stay on the floor" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
-    var row: [4]physics.BodyHandle = undefined;
+    var row: [4]physics2d.BodyHandle = undefined;
     for (&row, 0..) |*c, i| c.* = try simulation.add(box(@as(f32, @floatFromInt(i)) - 4, 2, 1, 1, .dynamic));
-    var stack: [3]physics.BodyHandle = undefined;
+    var stack: [3]physics2d.BodyHandle = undefined;
     for (&stack, 0..) |*c, i| c.* = try simulation.add(box(3, 0.5 + @as(f32, @floatFromInt(i)) * 1.05, 1, 1, .dynamic));
 
     try stepFor(&simulation, 600);
@@ -536,7 +536,7 @@ test "a push reaches the end of a touching chain in the same step" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     simulation.gravity = .{ .x = 0, .y = 0 };
-    var crates: [3]physics.BodyHandle = undefined;
+    var crates: [3]physics2d.BodyHandle = undefined;
     for (&crates, 0..) |*c, i| c.* = try simulation.add(box(@floatFromInt(i), 0, 1, 1, .dynamic));
     simulation.get(crates[0]).?.velocity = .{ .x = 3, .y = 0 };
     _ = try simulation.step(dt);
@@ -562,7 +562,7 @@ fn addTiledFloor(simulation: *TestSimulation) !void {
 }
 
 /// A platformer's player, holding right: run speed 6, ground acceleration 60, gravity 30.
-fn runRight(simulation: *TestSimulation, player: physics.BodyHandle, velocity: *Vec2f) !void {
+fn runRight(simulation: *TestSimulation, player: physics2d.BodyHandle, velocity: *Vec2f) !void {
     velocity.x = velocity.x + std.math.clamp(6 - velocity.x, -60 * dt, 60 * dt);
     velocity.y -= 30 * dt;
     const slide = try simulation.moveAndSlide(player, velocity.*, dt, .{});
@@ -579,7 +579,7 @@ test "pushing two and three crates along tiled ground moves them every time" {
         // Each trial starts the row a different distance away, so the player arrives at a different
         // speed and phase against the tile seams.
         const start = 2 + @as(f32, @floatFromInt(trial)) * 0.137;
-        var crates: [3]physics.BodyHandle = undefined;
+        var crates: [3]physics2d.BodyHandle = undefined;
         for (crates[0..count], 0..) |*c, i| c.* = try simulation.add(box(start + @as(f32, @floatFromInt(i)), 0.5, 1, 1, .dynamic));
         const player = try simulation.add(circle(0, 0.375, 0.375, .kinematic));
         var velocity = Vec2f{ .x = 0, .y = 0 };
@@ -617,7 +617,7 @@ fn tallStackPenetration(substeps: u32) !f32 {
     defer simulation.deinit();
     simulation.substeps = substeps;
     _ = try addFloor(&simulation);
-    var crates: [10]physics.BodyHandle = undefined;
+    var crates: [10]physics2d.BodyHandle = undefined;
     for (&crates, 0..) |*c, i| c.* = try simulation.add(box(0, 0.5 + @as(f32, @floatFromInt(i)) * 1.01, 1, 1, .dynamic));
     try stepFor(&simulation, 240);
     var deepest: f32 = 0;

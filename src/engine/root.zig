@@ -89,7 +89,7 @@ pub const renderer2d = struct {
     /// quad. What animates one is `animation`.
     pub const sprite = @import("renderer2d/sprite/sprites.zig");
     /// Tilemaps, drawn: the `Tilemap` component and the quads a map's cells make. What collides is
-    /// physics' (`physics.tilemap`).
+    /// physics' (`physics2d.tilemap`).
     pub const tilemap = @import("renderer2d/tilemap/tilemaps.zig");
     /// Text: the `Text` component, laying a string out in a font, and drawing it as distance-field
     /// quads.
@@ -116,7 +116,7 @@ pub const scene = @import("scene/scenes.zig");
 pub const World = @import("world/World.zig");
 /// 2D physics: colliders, a `Simulation` of bodies, their contacts, dynamics and casts, and the components
 /// it consumes — `BodyDesc`, `tilemap.TilemapCollider`.
-pub const physics = @import("physics/physics.zig");
+pub const physics2d = @import("physics2d/physics2d.zig");
 
 test {
     // Zig collects tests only from files the root pulls in for analysis; without this block the
@@ -151,6 +151,6 @@ test {
     _ = @import("world/World.zig");
     _ = @import("animation/animations.zig");
     _ = @import("assets/AssetSet.zig");
-    _ = @import("physics/physics.zig");
+    _ = @import("physics2d/physics2d.zig");
     _ = @import("scene/scenes.zig");
 }

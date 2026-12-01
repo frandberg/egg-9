@@ -307,7 +307,7 @@ pub fn onRender(self: *Game, frame: engine.rendering.Frame) RenderError!void {
 /// How far below the player the debug view looks for ground.
 const ground_ray_length = 12;
 
-/// A ray straight down from the player's centre (`physics.Simulation.castRay`), past itself, to the
+/// A ray straight down from the player's centre (`physics2d.Simulation.castRay`), past itself, to the
 /// first solid thing under it — yellow to where it lands, with the surface's normal there; red at full
 /// length over a drop.
 fn drawGroundRay(self: *Game) !void {

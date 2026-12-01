@@ -644,7 +644,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     one that fails keeps its failure (`SceneDrawing.refused`) until its sprite or animation changes or
     the assets reload, for the same reason: the engine logs a name its atlas lacks each time it is
     asked. The caches are pruned with their entities.
-  - **Every collider is outlined through its shape's own outline** (`physics.Placed.outline`), as a
+  - **Every collider is outlined through its shape's own outline** (`physics2d.Placed.outline`), as a
     game's debug view draws it, but on the UI's draw list so it stays a hairline at any zoom; a
     `TilemapCollider`'s merged rectangles are outlined like any body.
 - **Picking is against the drawn rectangle, ranked as the renderer stacks** (`SceneDrawing.pick`,

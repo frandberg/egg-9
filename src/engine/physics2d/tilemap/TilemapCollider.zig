@@ -14,7 +14,7 @@ map: asset.TilemapHandle,
 /// The physics layer and mask of the bodies made for its solid tiles.
 layer: Layers = .{ .bits = 1 },
 mask: Layers = .all,
-/// Friction of its solid tiles; see `physics.Collider.friction`.
+/// Friction of its solid tiles; see `physics2d.Collider.friction`.
 friction: f32 = 0.6,
 
 /// What colliding as this map loads, appended to `handles`: its map (`scene.findAssets`).

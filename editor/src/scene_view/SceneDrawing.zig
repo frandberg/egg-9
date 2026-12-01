@@ -6,7 +6,7 @@
 //! time, beside the game's own interpretation, and the picking, outlining and caching on top are
 //! editor choices. It is built on the per-component engine functions every host shares —
 //! `renderer2d.sprite` resolution, `renderer2d.tilemap.buildQuads`, `renderer2d.text.buildQuads`,
-//! `physics.tilemap.describeBodies`, `math.Grid`, `BodyDesc.placeAt`.
+//! `physics2d.tilemap.describeBodies`, `math.Grid`, `BodyDesc.placeAt`.
 //!
 //! **Stacked as a game stacks them.** Which of two things at one depth is on top is the renderer's key
 //! (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below a sprite), then submission
@@ -38,11 +38,11 @@ const tilemaps = engine.renderer2d.tilemap;
 const texts = engine.renderer2d.text;
 const shapes = engine.renderer2d.shape;
 const screen = engine.renderer2d.screen;
-const physics = engine.physics;
+const physics2d = engine.physics2d;
 
 const EntityUuid = engine.asset.EntityUuid;
 const Tilemap = tilemaps.Tilemap;
-const TilemapCollider = physics.tilemap.TilemapCollider;
+const TilemapCollider = physics2d.tilemap.TilemapCollider;
 const Text = texts.Text;
 const PointLight = Renderer2D.PointLight;
 
@@ -113,8 +113,8 @@ pub const Tiles = struct {
 pub const TileBodies = struct {
     component: TilemapCollider,
     transform: math.Transform2D,
-    /// Where the bodies the game would make for it collide (`physics.tilemap.describeBodies`).
-    bodies: []physics.Placed = &.{},
+    /// Where the bodies the game would make for it collide (`physics2d.tilemap.describeBodies`).
+    bodies: []physics2d.Placed = &.{},
     failure: ?engine.Assets.Error = null,
     revision: u32,
 };
@@ -535,9 +535,9 @@ fn resolveTileBodies(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
 
 fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet) !void {
     const map = try assets.loadTilemap(tile_bodies.component.map);
-    const bodies = try physics.tilemap.describeBodies(self.allocator, map, tile_bodies.component, .{ .placement = tile_bodies.transform, .pitch = map.cell_size });
+    const bodies = try physics2d.tilemap.describeBodies(self.allocator, map, tile_bodies.component, .{ .placement = tile_bodies.transform, .pitch = map.cell_size });
     defer self.allocator.free(bodies);
-    tile_bodies.bodies = try self.allocator.alloc(physics.Placed, bodies.len);
+    tile_bodies.bodies = try self.allocator.alloc(physics2d.Placed, bodies.len);
     for (tile_bodies.bodies, bodies) |*placed, body| placed.* = body.desc.placeAt(body.position, tile_bodies.transform.rotation, tile_bodies.transform.scale);
 }
 
@@ -651,7 +651,7 @@ pub fn pickLight(of: Drawn, point: math.Vec2f, handle: f32) ?EntityUuid {
 
 /// Where an entity collides, as the shapes the game's bodies would have: its `body`, and its
 /// tilemap collider's merged boxes. Appended to `out`.
-pub fn appendColliders(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics.Placed)) std.mem.Allocator.Error!void {
+pub fn appendColliders(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics2d.Placed)) std.mem.Allocator.Error!void {
     const entity = of.scene.entity(uuid) orelse return;
     if (entity.transform == null) return;
     if (entity.body) |desc| {
@@ -1013,7 +1013,7 @@ test "a tilemap's cache goes when its entity or component does, and only then" {
     defer unplaced.deinit();
     for ([_]u8{ 1, 2 }) |n| {
         try drawing.tiles.put(std.testing.allocator, testUuid(n), .{ .component = map, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .quads = try std.testing.allocator.alloc(Renderer2D.Quad, 1), .revision = 0 });
-        try drawing.tile_bodies.put(std.testing.allocator, testUuid(n), .{ .component = collider, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .bodies = try std.testing.allocator.alloc(physics.Placed, 1), .revision = 0 });
+        try drawing.tile_bodies.put(std.testing.allocator, testUuid(n), .{ .component = collider, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .bodies = try std.testing.allocator.alloc(physics2d.Placed, 1), .revision = 0 });
     }
 
     try drawing.prune(.{ .scene = &authored, .hierarchy = &unplaced });

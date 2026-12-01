@@ -10,7 +10,7 @@ const engine = @import("egg-9");
 const instances = @import("instances.zig");
 const Authoring = @import("Authoring.zig");
 
-const Collider = engine.physics.Collider;
+const Collider = engine.physics2d.Collider;
 const Shape = engine.renderer2d.shape.Shape;
 const Atlas = engine.Assets.Atlas;
 const Scene = engine.scene.Scene;
@@ -96,7 +96,7 @@ fn findSource(scene: *Scene, resolution: *const Resolution, entity: EntityUuid, 
 }
 
 const History = @import("History.zig");
-const BodyDesc = engine.physics.BodyDesc;
+const BodyDesc = engine.physics2d.BodyDesc;
 const math = engine.math;
 
 const crate: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000001);

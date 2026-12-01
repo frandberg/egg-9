@@ -6,7 +6,7 @@
 //! and blended with the frame's sprites. Lines are unlit: they keep their colour in a lit scene.
 //! **Widths are world units**, so a line thickens as the camera zooms in.
 //!
-//! **The drawer physics declares**: `polyline` and `arrow` are what `physics.Simulation.debugDraw` calls,
+//! **The drawer physics declares**: `polyline` and `arrow` are what `physics2d.Simulation.debugDraw` calls,
 //! so a world's debug view is `world.debugDraw(contacts, renderer.lines(.{}), .{})`.
 
 const std = @import("std");

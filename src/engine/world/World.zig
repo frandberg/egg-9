@@ -26,9 +26,9 @@ const utils = @import("utils");
 const scenes = @import("../scene/scenes.zig");
 const AssetSet = @import("../assets/AssetSet.zig");
 const Renderer2D = @import("../renderer2d/Renderer2D.zig");
-const physics_types = @import("../physics/physics.zig");
-const BodyHandle = physics_types.BodyHandle;
-const TilemapColliderSet = physics_types.tilemap.TilemapColliderSet;
+const physics2d = @import("../physics2d/physics2d.zig");
+const BodyHandle = physics2d.BodyHandle;
+const TilemapColliderSet = physics2d.tilemap.TilemapColliderSet;
 const animations = @import("../animation/animations.zig");
 const Sprite = @import("../renderer2d/sprite/Sprite.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
@@ -48,7 +48,7 @@ const log = std.log.scoped(.engine);
 /// entity took its slot. What the bodies name in a contact.
 pub const Id = utils.SlotHandle(.entity);
 /// The physics simulation the world's bodies are in, each naming its entity.
-pub const Physics = physics_types.Simulation(Id);
+pub const Physics = physics2d.Simulation(Id);
 
 /// What an entity is in the world's systems: a handle into each one it has an instance in, the rest
 /// `null`.
@@ -390,16 +390,16 @@ pub fn drawDebug(self: *World) std.mem.Allocator.Error!void {
 const LinesDrawer = struct {
     lines: Renderer2D.Lines,
 
-    fn drawer(self: *LinesDrawer) physics_types.DebugDrawer {
+    fn drawer(self: *LinesDrawer) physics2d.DebugDrawer {
         return .{ .ctx = self, .vtab = &.{ .drawPolyline = drawPolyline, .drawArrow = drawArrow } };
     }
 
-    fn drawPolyline(ctx: *anyopaque, points: []const math.Vec2f, closed: bool, color: math.Color) physics_types.DebugDrawer.Error!void {
+    fn drawPolyline(ctx: *anyopaque, points: []const math.Vec2f, closed: bool, color: math.Color) physics2d.DebugDrawer.Error!void {
         const self: *LinesDrawer = @ptrCast(@alignCast(ctx));
         try self.lines.drawPolyline(points, closed, color);
     }
 
-    fn drawArrow(ctx: *anyopaque, from: math.Vec2f, to: math.Vec2f, color: math.Color) physics_types.DebugDrawer.Error!void {
+    fn drawArrow(ctx: *anyopaque, from: math.Vec2f, to: math.Vec2f, color: math.Color) physics2d.DebugDrawer.Error!void {
         const self: *LinesDrawer = @ptrCast(@alignCast(ctx));
         try self.lines.drawArrow(from, to, color);
     }

@@ -437,14 +437,14 @@ piece of work is done and where new work goes. Every rule below protects that.
     own beside the editor's, and Zig refuses an import outside a module's root directory, so the
     files it shares with the editor (`project/tools.zig`) are reachable only from there.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
-  `renderer2d/`, `physics/`, `camera/`, `assets/`, `scene/` (the authored side: what a scene holds —
+  `renderer2d/`, `physics2d/`, `camera/`, `assets/`, `scene/` (the authored side: what a scene holds —
   the engine's components, named together above the systems that own them — how authored entities
   are stored and saved, prefabs and the hierarchy, and a scene asset loaded and checked), `world/`
   (the engine's live world, opt-in, above the scene and the systems: a scene's entities, the systems
   they move in — it owns physics and the animators — and their drawables in a renderer it borrows,
   updated and rendered as one). A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
-  has parts (`renderer2d/sprite/`, `physics/BodyDesc.zig`). Nothing moves up a level because it is
+  has parts (`renderer2d/sprite/`, `physics2d/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.
 - **A directory holds one concern, named for it.** A subsystem of more than one file gets a directory;
   a part's helpers live with the part.
@@ -481,7 +481,7 @@ piece of work is done and where new work goes. Every rule below protects that.
 
 - **Subsystems do not import sideways.** The renderer knows nothing of physics, physics nothing of the
   renderer. When work needs both, one side declares an interface the other fills — physics drawing its
-  own debug view through a drawer it declares (`physics.DebugDrawer`), which the world fills from the
+  own debug view through a drawer it declares (`physics2d.DebugDrawer`), which the world fills from the
   renderer's line drawing.
 - **Each system owns its hot data and decides its layout**, behind handles: the renderer its
   drawables, physics its bodies. Never a store outside a system holding what it works on, and never a
@@ -506,7 +506,7 @@ piece of work is done and where new work goes. Every rule below protects that.
 
 - **A namespace mirrors the tree**: one root entry per directory — its namespace, or the one type it
   exists for — plus the lower modules it forwards. A component sits in its system's namespace, as
-  `physics.BodyDesc` does.
+  `physics2d.BodyDesc` does.
 - **One spelling per thing.** Two names for one declaration means nothing has to choose, and callers
   split between them.
 - **A facade re-exports; it does not define.** Types and functions go in files.
@@ -970,7 +970,7 @@ live`).
   a screen anchor is on the screen layer, a HUD in the scene.
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
-- **Physics** (`src/engine/CLAUDE.md`, `physics/`): a `Simulation` of circles and boxes that turn about
+- **Physics** (`src/engine/CLAUDE.md`, `physics2d/`): a `Simulation` of circles and boxes that turn about
   their centre of mass, sort-and-sweep and SAT with contact points, a sequential-impulse solver with
   sub-steps, speculative contacts and a block solver for a face's two points, forces, torques and
   impulses, `fixed_rotation`, sensors, one-way bodies, `moveAndSlide`, rays and shape casts under one query filter, and its own debug view through

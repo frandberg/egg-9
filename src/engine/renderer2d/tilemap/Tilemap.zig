@@ -6,7 +6,7 @@
 //! A ground of many tiles is **one entity** with this component, not an entity per tile; its cells
 //! live in the asset. `renderer2d.tilemap.buildQuads` turns it into quads.
 //!
-//! What its solid cells collide with is physics' own component, `physics.tilemap.TilemapCollider`,
+//! What its solid cells collide with is physics' own component, `physics2d.tilemap.TilemapCollider`,
 //! naming the same map on the same entity. An entity may have either alone — scenery that draws and
 //! nothing collides with, or an invisible wall of tiles.
 

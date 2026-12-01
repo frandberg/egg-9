@@ -4,7 +4,7 @@
 
 const std = @import("std");
 const math = @import("math");
-const physics = @import("physics.zig");
+const physics2d = @import("physics2d.zig");
 const narrow = @import("narrow.zig");
 
 const fixtures = @import("fixtures.zig");
@@ -85,7 +85,7 @@ test "the filter leaves out sensors, bodies off its mask and the one excluded" {
     try std.testing.expect(simulation.castRay(from, down, .{ .exclude = pane }).?.body.eql(floor));
 
     // Point and box queries take the same filter.
-    var found: std.ArrayList(physics.BodyHandle) = .empty;
+    var found: std.ArrayList(physics2d.BodyHandle) = .empty;
     defer found.deinit(std.testing.allocator);
     try simulation.queryPoint(std.testing.allocator, .{ .x = 0, .y = 2 }, .{}, &found);
     try std.testing.expectEqual(@as(usize, 0), found.items.len);
@@ -106,7 +106,7 @@ test "a one-way body is met from above only" {
     // Into its end from the side: passed, as `moveAndSlide` lets a body clip a platform's end.
     try std.testing.expectEqual(@as(?TestSimulation.RayHit, null), simulation.castRay(.{ .x = -5, .y = 0 }, .{ .x = 10, .y = 0 }, .{}));
     // A shape half way up through it, falling again: still inside, so not snapped onto it.
-    const crate: physics.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1 } } } };
+    const crate: physics2d.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1 } } } };
     try std.testing.expectEqual(@as(?TestSimulation.ShapeHit, null), simulation.castShape(crate, .{ .x = 0, .y = 0.3 }, 0, .{ .x = 0, .y = -2 }, .{}));
     // From above, it lands on the top: its bottom at y = 0.1, so its centre at 0.6.
     const landed = simulation.castShape(crate, .{ .x = 0, .y = 3 }, 0, .{ .x = 0, .y = -4 }, .{}) orelse return error.TestExpectedHit;
@@ -149,7 +149,7 @@ const steps = 1500;
 /// where the cast says it meets: float slack, far below anything a game would notice.
 const tolerance: f32 = 1e-3;
 
-fn randomShape(random: std.Random) physics.Collider {
+fn randomShape(random: std.Random) physics2d.Collider {
     return if (random.boolean())
         .{ .shape = .{ .circle = .{ .radius = 0.2 + random.float(f32) * 1.3 } } }
     else
@@ -182,16 +182,16 @@ fn checkCastAgainstStepping(seed: u64) !void {
     var start: Vec2f = undefined;
     for (0..50) |_| {
         start = randomPoint(random, 12);
-        if (findDeepest(&simulation, physics.Placed.place(collider, start, rotation)) == null) break;
+        if (findDeepest(&simulation, physics2d.Placed.place(collider, start, rotation)) == null) break;
     } else return;
     const translation = randomPoint(random, 15);
 
     const hit = simulation.castShape(collider, start, rotation, translation, .{});
     const end: f32 = if (hit) |found| found.fraction else 1;
     if (hit) |found| {
-        const at = physics.Placed.place(collider, found.position, rotation);
+        const at = physics2d.Placed.place(collider, found.position, rotation);
         const met = simulation.get(found.body).?;
-        const theirs = physics.Placed.place(met.collider, met.position, met.rotation);
+        const theirs = physics2d.Placed.place(met.collider, met.position, met.rotation);
         // Touching: within the tolerance of it either way.
         const contact = narrow.measureSeparation(at, theirs, tolerance) orelse return error.TestCastNotTouching;
         try std.testing.expect(contact.depth <= tolerance);
@@ -202,7 +202,7 @@ fn checkCastAgainstStepping(seed: u64) !void {
     for (0..steps + 1) |index| {
         const t = @as(f32, @floatFromInt(index)) / steps * stop;
         if (t < 0) break;
-        const placed = physics.Placed.place(collider, .{ .x = start.x + translation.x * t, .y = start.y + translation.y * t }, rotation);
+        const placed = physics2d.Placed.place(collider, .{ .x = start.x + translation.x * t, .y = start.y + translation.y * t }, rotation);
         if (findDeepest(&simulation, placed)) |depth| {
             std.debug.print("overlap {d} at {d}, cast stopped at {d}\n", .{ depth, t, end });
             return error.TestOverlapBeforeHit;
@@ -211,7 +211,7 @@ fn checkCastAgainstStepping(seed: u64) !void {
 }
 
 /// The deepest overlap `placed` has with any body, if one is deeper than the tolerance.
-fn findDeepest(simulation: *const TestSimulation, placed: physics.Placed) ?f32 {
+fn findDeepest(simulation: *const TestSimulation, placed: physics2d.Placed) ?f32 {
     var deepest: ?f32 = null;
     var it = simulation.iterator();
     while (it.next()) |entry| {

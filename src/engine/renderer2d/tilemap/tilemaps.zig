@@ -1,5 +1,5 @@
 //! Tilemaps, drawn: `Tilemap`, the component, and the quads a map's cells make. What collides is
-//! physics' own component on the same entity (`physics.tilemap.TilemapCollider`); both read the map
+//! physics' own component on the same entity (`physics2d.tilemap.TilemapCollider`); both read the map
 //! from the `tilemap` asset and place it by a `math.Grid`.
 //!
 //! `buildQuads` resolves each palette entry once and places a copy per cell, behind whatever stands

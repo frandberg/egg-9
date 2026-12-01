@@ -24,7 +24,7 @@ fn at(x: f32, y: f32) math.Transform2D {
     return .{ .position = .{ .x = x, .y = y, .z = 0 } };
 }
 
-const unit_box: engine.physics.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1 } } } };
+const unit_box: engine.physics2d.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1 } } } };
 
 /// An `Assets` no test reaches: the scenes here have no sprite, map, text or backdrop, so nothing is
 /// loaded.
@@ -66,7 +66,7 @@ const Fixture = struct {
 fn initTurningScene() !Scene {
     var scene: Scene = .init(std.testing.allocator);
     errdefer scene.deinit();
-    const box: engine.physics.BodyDesc = .{ .collider = unit_box, .kind = .kinematic, .angular_velocity = std.math.pi / 2.0 };
+    const box: engine.physics2d.BodyDesc = .{ .collider = unit_box, .kind = .kinematic, .angular_velocity = std.math.pi / 2.0 };
     try scene.put(testUuid(1), .{ .tag = try .fromText("spinner"), .transform = at(0, 0), .body = box });
     try scene.put(testUuid(2), .{ .tag = try .fromText("glow"), .parent = testUuid(1), .transform = at(1, 0), .light = .{} });
     var crate = box;
