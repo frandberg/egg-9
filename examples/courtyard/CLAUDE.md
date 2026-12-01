@@ -15,5 +15,6 @@ API.
   it, so the build re-bakes it when any of them changes. Any glTF tool edits them.
 - **Its scene is a 3D scene file** (`assets/scenes/courtyard.json`, `"format":"egg9.scene3d"`): the
   pillars, crates and orbs — each orb a point light — a sun casting the one shadow, the starting
-  camera, and an environment of an evening ambient, ACES and some bloom. It is edited as text until the
-  editor has a 3D view: the editor refuses a 3D scene by name.
+  camera, and an environment of an evening ambient, ACES and some bloom. **The editor edits it**
+  (`zig build editor -- examples/courtyard`) in its 3D view (`editor/CLAUDE.md`, the 3D view): flown
+  through, picked, moved by the gizmo, meshes dragged in from the Assets panel, and played.

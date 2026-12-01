@@ -130,7 +130,8 @@ At the root:
   - **the editor** (`editor/src/tests.zig`): selection, history — a settings change undone and
     redone — the clipboard, tags, prefab
     overrides, parents — copied and deleted with their children, reparented in place — the gizmo
-    written back relative to a parent, the commands' three rules and their keys, an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
+    written back relative to a parent, the commands' four rules and their keys — a 2D scene's own not
+    offered on a 3D one — an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
     the panels' titles and the settings kept between runs — never read as none for want of memory — the Hierarchy's natural order and its rows drawn when the top level is scrolled out of view, scenes and
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the animators edited — read, undone, saved to their files and reverted, one left
@@ -142,7 +143,15 @@ At the root:
     its host cannot lend or failing to start, an entity lacking what drawing it needs and a screen
     entity with no screen, an entity with nothing to make a prefab of, a map or an animator the
     registry lacks, a new file where one is, a game library never built, a second program while one
-    runs, a model's buffers and images never offered as unregistered — bodies fitted to a shape or a sprite — its trimmed content, or the whole of a texture sprite, colliding where
+    runs, a model's buffers and images never offered as unregistered — a 3D scene's document opened,
+    edited, undone, duplicated beside itself, saved to the same bytes unchanged, refused a save its
+    load would refuse and failing each allocation cleanly, each kind's document refusing the other's
+    file; the helpers every kind shares on a 3D scene — undo, a reparent kept in place, a copy offset
+    in every axis under a turned parent, a paste, a tag, a collection; a 3D scene's rows; the 3D view's
+    segments cut at the near plane, a box framed tight from any turn, the grid's gap, picking by
+    triangles — handles first, the nearest mesh, a stretched and turned one where it is drawn, one not
+    built passed over — a drop landing where its ray does, the 3D gizmo's snap, carry and write-back,
+    meshes listed by name — bodies fitted to a shape or a sprite — its trimmed content, or the whole of a texture sprite, colliding where
     each draws at any turn, stretch and flip, refitted in the edit's undo step, dropped with what they
     fit and kept in the editor's file beside the scene or prefab, in uuid order — the registry index, text's
     drawing cache, a backdrop refused once until the assets reload, a texture dropped as a sprite of it, drawn whole and left standing by an animator, the Assets panel's texture refused once until a reload, a sprite added naming the registry's first atlas or texture through its source, an image suggested as sRGB, the commands the Game and File menus run on a project and the level of a build's line.
@@ -1032,7 +1041,10 @@ live`).
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
   inspector, ImGuizmo's handles, viewports that are canvases.
-- **The editor** (`editor/CLAUDE.md`): a project's scenes in a dockable viewport, played unsaved;
+- **The editor** (`editor/CLAUDE.md`): a project's scenes, 2D or 3D — one document type per kind, what
+  every kind has written once — in a dockable viewport, played unsaved; a 3D scene drawn as its game
+  draws it, flown, orbited and framed, picked by its triangles, moved by a 3D gizmo, meshes dropped in
+  where they land;
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
   panel — textures among its assets, placed as sprites — a tile brush, prefab placement and overrides, an override applied to its prefab and a prefab
   edited over its scene, text placed in a font, animators edited in the inspector and playing, bodies

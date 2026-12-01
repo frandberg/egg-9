@@ -27,7 +27,7 @@ there is to learn here.
   needs them; a forward renderer with glTF's metallic-roughness materials, normal and occlusion maps,
   a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
   culled by its box; 3D scenes of meshes, lights and cameras, loaded into a live 3D world; a fly
-  camera. No 3D physics or editor view yet.
+  camera; edited in the editor's 3D view. No 3D physics yet.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
   and fading cleanly when zoomed out.
 - **Physics** — circles and boxes that turn, sort-and-sweep and SAT with contact points, a
@@ -49,8 +49,9 @@ there is to learn here.
   rename breaks the build instead of the game. Loaded through Zig's `std.Io` — read and decoded on
   its threads, or within the call on a single thread — and freed once the last owner lets go, with
   no stall.
-- **The editor** — a dockable scene view with a gizmo, grid, multi-selection, undo, a hierarchy with
-  drag-to-reparent, an inspector, a tile brush, animators edited in the inspector with every entity
+- **The editor** — 2D and 3D scenes in a dockable scene view with a gizmo, grid, multi-selection, undo,
+  a hierarchy with drag-to-reparent, an inspector; a 3D scene flown through, orbited, picked by its
+  triangles and its meshes dropped where they land; a tile brush, animators edited in the inspector with every entity
   they animate following, prefab placement, and prefabs edited with every instance following; play the scene with your game's own code without saving; build, run and export
   the project; and keep it open while you change the game's code — it reloads the game when it is
   rebuilt, and a game being played carries on where it was on its new code, unless its state's layout
@@ -122,10 +123,12 @@ zig-out/bin/egg9 build examples/platformer run     # the game
 ```
 
 `examples/courtyard/` is a 3D one: a courtyard of glTF models — pillars, crates and glowing orbs under
-an evening sun — to fly around with W, A, S, D and the right mouse button:
+an evening sun — to fly around with W, A, S, D and the right mouse button, and to edit in the editor's
+3D view:
 
 ```sh
 zig-out/bin/egg9 build examples/courtyard run
+zig build editor -- examples/courtyard
 ```
 
 ## Documentation
@@ -154,9 +157,7 @@ program for every project: it opens, makes and switches projects itself.
 
 In the order the pieces unblock each other:
 
-1. **The editor's 3D view** — a 3D scene opened, drawn through `Renderer3D`, flown through and picked
-   by a ray under the cursor, its entities moved by the gizmo in three dimensions, and played.
-2. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
+1. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
    one-shots, music and positioned sound for games.
 
 Then, per area, as a game needs them:
@@ -174,7 +175,8 @@ Then, per area, as a game needs them:
 - **Physics**: queries through the broad phase for large worlds (a dynamic tree; `bench-physics` times
   the cases it would change), joints, contact impulses carried across steps, interpolated rendering
   between fixed steps, crush reporting.
-- **The editor**: mixed values in a multi-selection; a brush that grows a
+- **The editor**: mixed values in a multi-selection; in 3D, mesh thumbnails, orthographic top, front
+  and side views, snapping to surfaces and a depth-tested grid; a brush that grows a
   map; a free camera during play; Play started through `SceneLoad`, so the editor stays live while a
   level loads.
 - **Rendering**: a renderer recording on a thread of its own, so its culling, sorting and recording

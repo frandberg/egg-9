@@ -1,7 +1,7 @@
 # editor/
 
 The scene editor: an app like any game, built on `imgui_integration` (`src/imgui/`). It edits a
-project's scenes, builds, runs and exports its game, and plays the scene being edited with the game's
+project's scenes — 2D and 3D — builds, runs and exports its game, and plays the scene being edited with the game's
 own code. The root `CLAUDE.md` holds the build and smoke-test commands; `src/imgui/CLAUDE.md` holds
 the ImGui integration's rules.
 
@@ -1122,3 +1122,6 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
 - A brush that grows a map.
 - Detaching the view to the editor's camera during play; a captured cursor locked rather than hidden.
 - A file picker for single files: no input of the editor's takes one yet.
+- In the 3D view: thumbnails of meshes in the Assets panel; top, front and side orthographic views;
+  snapping a drop or a move to a surface's normal; a grid and outlines drawn with the scene's depth; a
+  light's reach and a sun's shadow volume drawn. Prefabs in a 3D scene wait for the engine's.
