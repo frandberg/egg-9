@@ -289,6 +289,62 @@ test "a group's second directional light is refused by name, and one may be adde
     _ = try scene.renderer.addLight(group, first[0], first[1]);
 }
 
+test "a mesh drawn for one frame is drawn as a kept one is, and is gone from the next" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const mesh = try stage.addMesh("quad", .{});
+    var scene = try stage.open();
+    defer scene.deinit();
+    const kept_group = try scene.renderer.createGroup();
+    _ = try scene.renderer.addMesh(kept_group, &scene.assets, .{ .mesh = mesh }, place(0.25, 0, 0, 1, 1));
+    const kept = try std.testing.allocator.dupe(u8, try scene.renderAndRead(kept_group, front_camera, .r8g8b8a8_srgb));
+    defer std.testing.allocator.free(kept);
+
+    // An empty group, with the same quad drawn for the frame: the same picture, byte for byte.
+    const empty = try scene.renderer.createGroup();
+    try scene.renderer.drawMesh(&scene.assets, .{ .mesh = mesh }, place(0.25, 0, 0, 1, 1));
+    try std.testing.expectEqualSlices(u8, kept, try scene.renderAndRead(empty, front_camera, .r8g8b8a8_srgb));
+    // The next frame draws nothing of it: the clear wherever the quad was.
+    try expectPixels(try scene.renderAndRead(empty, front_camera, .r8g8b8a8_srgb), &.{ .{ .x = 40, .y = 24, .rgba = clear }, .{ .x = 40, .y = 40, .rgba = clear } });
+}
+
+test "a frame that fails draws nothing it recorded in the next" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const mesh = try stage.addMesh("quad", .{});
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    const gone = try scene.renderer.createGroup();
+    scene.renderer.destroyGroup(gone);
+    try scene.renderer.drawMesh(&scene.assets, .{ .mesh = mesh }, place(0, 0, 0, 1, 1));
+    try std.testing.expectError(error.StaleHandle, scene.renderAndRead(gone, front_camera, .r8g8b8a8_srgb));
+    try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{.{ .x = 32, .y = 32, .rgba = clear }});
+}
+
+test "a light drawn for one frame lights it, and a sun drawn beside the group's own is refused by name" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const mesh = try stage.addMesh("lit", .{ .material = white_rough, .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0, .g = 0, .b = 0, .a = 1 } });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh }, place(0, 0, 0, 1, 1));
+    // The head-on sun of "a white dielectric square to a sun of π shows 0.97", drawn for the frame.
+    const head_on = sun(.{ .x = 0, .y = 0, .z = 1 });
+    try scene.renderer.drawLight(head_on[0], head_on[1]);
+    try std.testing.expectError(error.SecondDirectionalLight, scene.renderer.drawLight(head_on[0], head_on[1]));
+    try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{.{ .x = 32, .y = 32, .rgba = .{ 252, 252, 252, 255 } }});
+    // Gone the next frame: the ambient's black.
+    try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{.{ .x = 32, .y = 32, .rgba = .{ 0, 0, 0, 255 } }});
+    // Beside a sun of the group's own, refused, and nothing of the frame kept.
+    _ = try scene.renderer.addLight(group, head_on[0], head_on[1]);
+    try scene.renderer.drawLight(head_on[0], head_on[1]);
+    try std.testing.expectError(error.SecondDirectionalLight, scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb));
+    try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{.{ .x = 32, .y = 32, .rgba = .{ 252, 252, 252, 255 } }});
+}
+
 // The shadow scene: a ground 2 a side at z = 0 filling the view, and a 0.4 occluder 1 in front of it at
 // x = −0.5, both facing the camera, under a sun shining along (1, 0, 1)/√2 — so the occluder's shadow
 // falls 1 to its right, x from 0.3 to 0.7. The map is 128 texels over the sphere around the view out to
@@ -304,7 +360,14 @@ test "a group's second directional light is refused by name, and one may be adde
 const lit_ground: [4]u8 = .{ 242, 242, 242, 255 };
 const shadowed_ground: [4]u8 = .{ 124, 124, 124, 255 };
 
+/// How the shadow scene is drawn: kept in its group, or each mesh and the sun drawn for the frame.
+const Drawn = enum { kept, for_the_frame };
+
 fn renderShadowScene(cast_shadows: bool, distance: f32) ![]const u8 {
+    return renderShadowSceneDrawn(cast_shadows, distance, .kept);
+}
+
+fn renderShadowSceneDrawn(cast_shadows: bool, distance: f32, drawn: Drawn) ![]const u8 {
     var stage: Stage = try .init();
     defer stage.deinit();
     stage.options.shadow_map_size = 128;
@@ -313,11 +376,20 @@ fn renderShadowScene(cast_shadows: bool, distance: f32) ![]const u8 {
     defer scene.deinit();
     const group = try scene.renderer.createGroup();
     scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.2, .g = 0.2, .b = 0.2, .a = 1 } });
-    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = plain }, place(0, 0, 0, 2, 2));
-    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = plain, .cast_shadows = cast_shadows }, place(-0.5, 0, -1, 0.4, 0.4));
     var light, const placement = sun(math.Vector.normalize(math.Vec3f{ .x = 1, .y = 0, .z = 1 }));
     light.kind = .{ .directional = .{ .shadow = .{ .distance = distance } } };
-    _ = try scene.renderer.addLight(group, light, placement);
+    switch (drawn) {
+        .kept => {
+            _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = plain }, place(0, 0, 0, 2, 2));
+            _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = plain, .cast_shadows = cast_shadows }, place(-0.5, 0, -1, 0.4, 0.4));
+            _ = try scene.renderer.addLight(group, light, placement);
+        },
+        .for_the_frame => {
+            try scene.renderer.drawMesh(&scene.assets, .{ .mesh = plain }, place(0, 0, 0, 2, 2));
+            try scene.renderer.drawMesh(&scene.assets, .{ .mesh = plain, .cast_shadows = cast_shadows }, place(-0.5, 0, -1, 0.4, 0.4));
+            try scene.renderer.drawLight(light, placement);
+        },
+    }
     const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
     return std.testing.allocator.dupe(u8, pixels);
 }
@@ -339,6 +411,18 @@ test "a sun's shadow: ambient alone in it, lit beside it, between on its edge, a
     }
     // The occluder, at x = −0.48, faces the sun with nothing between: lit, not shadowing itself.
     try expectColor(lit_ground, pixelAt(pixels, 16));
+}
+
+test "a sun and meshes drawn for the frame shadow as kept ones do, a non-caster casting none" {
+    const kept = try renderShadowScene(true, 10);
+    defer std.testing.allocator.free(kept);
+    const drawn = try renderShadowSceneDrawn(true, 10, .for_the_frame);
+    defer std.testing.allocator.free(drawn);
+    try expectColor(shadowed_ground, pixelAt(drawn, 44));
+    try std.testing.expectEqualSlices(u8, kept, drawn);
+    const uncast = try renderShadowSceneDrawn(false, 10, .for_the_frame);
+    defer std.testing.allocator.free(uncast);
+    try expectColor(lit_ground, pixelAt(uncast, 44));
 }
 
 test "a mesh that casts no shadow leaves the ground lit" {

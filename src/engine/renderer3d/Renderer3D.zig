@@ -10,6 +10,10 @@
 //! culled by its own box, with nothing handed over that frame. The renderer must outlive the handles
 //! into it.
 //!
+//! **And it draws what exists for one frame**: `drawMesh` and `drawLight` record a mesh or a light for
+//! the next `render` alone, drawn with whichever group it draws and forgotten after it, on every path —
+//! what an app's preview, a debug view or an editor's view of an authored scene draws.
+//!
 //! **Handed its output each frame.** `render` takes any `RenderTarget` and sizes its scene images to it,
 //! recreating them when it changes. The world is placed by the camera passed to `render` — any kind,
 //! perspective or orthographic — left-handed, +y up, +z forward, in metres.
@@ -61,6 +65,9 @@ const Look = struct {
 
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
+/// What `drawMesh` and `drawLight` record, kept as a group of its own that no handle outside reaches,
+/// so a drawable for one frame is resolved, culled and lit as a kept one is; emptied by every `render`.
+frame_group: Group,
 /// Created at the first `render`, at the output's size, and recreated when that changes.
 scene: ?SceneImages = null,
 groups: utils.SlotMap(.render_group_3d, Look),
@@ -79,7 +86,7 @@ pub const Options = struct {
     shadow_map_size: u32 = 2048,
 };
 
-/// What `init` fails with: the device's errors.
+/// What `init` fails with: the device's errors, out of memory among them.
 pub const InitError = Gpu.Context.Error;
 /// What adding to a group fails with: a removed or never-issued group, and out of memory.
 pub const GroupError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHandle };
@@ -87,8 +94,13 @@ pub const GroupError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHan
 pub const AddMeshError = GroupError || MeshSet.AddError;
 /// What `addLight` fails with: the group, and a second directional light in it.
 pub const AddLightError = GroupError || LightSet.AddError;
-/// What `render` fails with: recording, and an output in a format the post pass cannot write.
-pub const RenderError = rendering.CommandBuffer.Error || error{UnsupportedRenderTargetFormat};
+/// What `drawMesh` fails with: loading the mesh, and resolving its textures on the device.
+pub const DrawMeshError = MeshSet.AddError;
+/// What `drawLight` fails with: out of memory, and a second directional light drawn for the frame.
+pub const DrawLightError = LightSet.AddError;
+/// What `render` fails with: recording, an output in a format the post pass cannot write, and a
+/// directional light drawn for the frame beside the group's own.
+pub const RenderError = rendering.CommandBuffer.Error || error{ UnsupportedRenderTargetFormat, SecondDirectionalLight };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) InitError!Renderer3D {
     var forward = try ForwardPass.init(allocator, gpu);
@@ -98,11 +110,16 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     // Its first level is the scene thresholded: a 3D scene's colour is already lit.
     var bloom = try BloomPass.init(allocator, gpu, SceneImages.color_format, null);
     errdefer bloom.deinit();
-    const post = try PostPass.init(allocator, gpu);
+    var post = try PostPass.init(allocator, gpu);
+    errdefer post.deinit();
+    var groups: utils.SlotMap(.render_group_3d, Look) = .init(allocator);
+    errdefer groups.deinit();
+    const frame_group = try groups.create(.{});
     return .{
         .allocator = allocator,
         .gpu = gpu,
-        .groups = .init(allocator),
+        .frame_group = frame_group,
+        .groups = groups,
         .meshes = .init(allocator),
         .lights = .init(allocator),
         .forward_pass = forward,
@@ -168,6 +185,24 @@ pub fn addLight(self: *Renderer3D, group: Group, light: Light, placement: math.M
     return self.lights.add(group, light, placement);
 }
 
+/// `mesh` drawn at `placement` by the next `render` alone, whichever group it draws, its asset loaded
+/// into `assets` if it was not, which must hold it until then.
+pub fn drawMesh(self: *Renderer3D, assets: *AssetSet, mesh: Mesh, placement: math.Mat4f) DrawMeshError!void {
+    _ = try self.meshes.add(self.gpu, &self.samplers, assets, self.frame_group, mesh, placement);
+}
+
+/// `light` cast from `placement` by the next `render` alone. One directional light a frame:
+/// `error.SecondDirectionalLight` for another, and `render` refuses one beside its group's own.
+pub fn drawLight(self: *Renderer3D, light: Light, placement: math.Mat4f) DrawLightError!void {
+    _ = try self.lights.add(self.frame_group, light, placement);
+}
+
+/// What `drawMesh` and `drawLight` recorded, forgotten.
+fn discardFrame(self: *Renderer3D) void {
+    self.meshes.removeGroup(self.frame_group);
+    self.lights.removeGroup(self.frame_group);
+}
+
 /// `drawable` moved, turned or scaled to `placement`, from the next `render`. Nothing for a removed one.
 pub fn setTransform(self: *Renderer3D, drawable: Drawable, placement: math.Mat4f) void {
     switch (drawable) {
@@ -201,26 +236,34 @@ pub fn remove(self: *Renderer3D, drawable: Drawable) void {
     }
 }
 
-/// Draw `group` through `camera` onto `output`, lit and tonemapped as its environment says.
-/// `error.StaleHandle` for a removed group. Anything recorded into `frame` after this lands on top.
+/// Draw `group` through `camera` onto `output`, lit and tonemapped as its environment says, with what
+/// was drawn for this frame — forgotten after, whether or not it succeeds. `error.StaleHandle` for a
+/// removed group. Anything recorded into `frame` after this lands on top.
 pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, output: rendering.RenderTarget) RenderError!void {
     defer self.forward_pass.discard();
     defer self.shadow_pass.list.discard();
+    // Every path, early returns and errors included: a draw left over is drawn again next frame.
+    defer self.discardFrame();
     const look = try self.groups.validate(group);
     const size = try output.getSize(self.gpu);
     if (size.width == 0 or size.height == 0) return;
     const scene = try self.fitScene(size);
     const view_projection = camera.viewProjectionMatrix(size);
 
-    try self.meshes.draw(group, &self.forward_pass.list, view_projection, .all);
-    try self.lights.draw(group, &self.forward_pass);
+    const kept_sun = self.lights.findSun(group);
+    const frame_sun = self.lights.findSun(self.frame_group);
+    if (kept_sun != null and frame_sun != null) return error.SecondDirectionalLight;
+    for ([_]Group{ group, self.frame_group }) |drawn| {
+        try self.meshes.draw(drawn, &self.forward_pass.list, view_projection, .all);
+        try self.lights.draw(drawn, &self.forward_pass);
+    }
     // The sun's shadow, drawn before the scene that samples it.
-    const shadow: ?ForwardPass.Shadow = if (self.lights.findSun(group)) |sun| shadowed: {
+    const shadow: ?ForwardPass.Shadow = if (kept_sun orelse frame_sun) |sun| shadowed: {
         const settings = sun.shadow orelse break :shadowed null;
         const sphere = ShadowPass.fitSphere(camera.frustumCorners(size, 0, settings.distance));
         // Casters as far again behind the sphere, towards the sun, still shadow into it.
         const light_view = ShadowPass.fitLightView(sphere, sun.forward, self.shadow_pass.size, settings.distance);
-        try self.meshes.draw(group, &self.shadow_pass.list, light_view, .casters);
+        for ([_]Group{ group, self.frame_group }) |drawn| try self.meshes.draw(drawn, &self.shadow_pass.list, light_view, .casters);
         break :shadowed .{
             .map = try self.shadow_pass.render(frame, light_view),
             .view_projection = light_view,

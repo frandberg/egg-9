@@ -548,8 +548,14 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   the `MeshSet` that keeps them; `light/`, the `Environment`). Groups, drawables behind handles placed
   by a `math.Mat4f`, `render(frame, group, camera, output)` with no resize to call: a world uses either
   renderer the same way. What both draw from is `render_parts/`.
-  - **No screen layer and no one-frame draws yet**: nothing 3D asks for them; a HUD over a 3D scene is
-    a `Renderer2D`'s screen layer drawn onto the same output after it.
+  - **What exists for one frame is drawn beside what it keeps** (`drawMesh`, `drawLight`): an app's
+    preview, a debug view, an editor's view of an authored scene. Kept as a group of the renderer's own
+    that no handle outside reaches (`frame_group`), drawn with whichever group `render` draws and
+    emptied by it on every path — so a mesh for one frame is resolved, culled, shadowed and lit by the
+    same code as a kept one, not a second path beside it. One sun a frame: a frame's beside its group's
+    is `error.SecondDirectionalLight` at `render`, since the forward pass shades by one.
+  - **No screen layer yet**: a HUD over a 3D scene is a `Renderer2D`'s screen layer drawn onto the same
+    output after it.
 - **A mesh drawn is kept ready to draw** (`MeshSet`): its loaded mesh, borrowed from the asset set it
   was added through (valid until that set unloads it, or a reload — a world rebuilt on `revision`), each
   of its materials resolved once into what the shader reads — factors, each texture's global index and
@@ -632,7 +638,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   and pages written into an artifact root of its own and loaded by the real asset manager, so every
   texel is known; probes derived by hand pin orientation and texture coordinates, a back culled and a
   double-sided one drawn, a mirrored instance drawn mirrored, a mask's hole, the nearer of two quads in
-  either order through a perspective camera, both output encodings, and the light (above).
+  either order through a perspective camera, both output encodings, and the light (above), and what is
+  drawn for one frame — the same bytes as kept, gone the next frame and after a frame that failed, a
+  frame's sun lighting, shadowing and refused beside the group's.
 
 ## renderer2d/Lines.zig
 
