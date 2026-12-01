@@ -2,7 +2,8 @@
 //! lit as its game lights it, with the grid, its lights, its cameras and the selection drawn over it on
 //! the UI's draw list; and the view moved through it — flown while the right button is held (W, A, S, D,
 //! Q, E), orbited with Alt and the left button, slid with the middle one, dollied with the wheel, and
-//! framed on what is chosen (F). While the game plays it shows the game instead.
+//! framed on what is chosen (F) — and what is in it picked by a click or boxed by a drag (`picking`).
+//! While the game plays it shows the game instead.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -15,6 +16,8 @@ const Document = @import("../document/document.zig").Document(.scene3d);
 const SceneDrawing3D = @import("SceneDrawing3D.zig");
 const overlays = @import("overlays.zig");
 const framing = @import("framing.zig");
+const picking = @import("picking.zig");
+const MeshTriangles = @import("MeshTriangles.zig");
 
 const ig = imgui.ig;
 const math = engine.math;
@@ -47,6 +50,11 @@ orbit: engine.camera.Orbit3D = .{},
 navigating: ?Navigation = null,
 /// The scene as it draws: each mesh and light for the frame, a mesh that cannot be drawn refused once.
 drawing: SceneDrawing3D,
+/// Each mesh's triangles, read the first time a click is tested against it.
+triangles: MeshTriangles,
+/// A left press in the viewport, until it is released: a click picks, a drag past ImGui's threshold
+/// draws a selection box.
+select_drag: ?struct { start: math.Vec2f, boxing: bool = false } = null,
 /// Whether the view has been framed on the scene, which waits for the viewport to have a size and the
 /// scene's meshes to have loaded.
 framed: bool = false,
@@ -54,7 +62,7 @@ framed: bool = false,
 const Navigation = enum { fly, orbit, slide };
 
 /// `viewport` and `options` are the application's, shared with the 2D view, and outlive the view.
-pub fn init(self: *SceneView3D, allocator: std.mem.Allocator, gpu: engine.Gpu.Context, viewport: *Viewport, options: *const ViewOptions) Renderer3D.InitError!void {
+pub fn init(self: *SceneView3D, allocator: std.mem.Allocator, io: std.Io, gpu: engine.Gpu.Context, viewport: *Viewport, options: *const ViewOptions) Renderer3D.InitError!void {
     var renderer = try Renderer3D.init(allocator, gpu, .{});
     errdefer renderer.deinit();
     const look = try renderer.createGroup();
@@ -70,17 +78,21 @@ pub fn init(self: *SceneView3D, allocator: std.mem.Allocator, gpu: engine.Gpu.Co
             .transform = .{ .position = .{ .x = 0, .y = 4, .z = -8 }, .rotation = math.Quat.fromEuler(.{ .x = 0.45, .y = 0, .z = 0 }) },
         }) },
         .drawing = .init(allocator),
+        .triangles = .init(allocator, io),
     };
 }
 
 pub fn deinit(self: *SceneView3D) void {
+    self.triangles.deinit();
     self.drawing.deinit();
     self.renderer.deinit();
 }
 
-/// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays and
-/// the view's navigation, all through the image's rectangle. `dt` is the last update's step.
-pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, dt: f32, playing: bool) std.mem.Allocator.Error!void {
+/// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays, the
+/// view's navigation and picking, all through the image's rectangle. `assets_root` is where the
+/// project's artifacts are installed, which picking reads meshes' triangles from; `dt` is the last
+/// update's step.
+pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, assets_root: []const u8, dt: f32, playing: bool) std.mem.Allocator.Error!void {
     ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
     ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
     const open = ig.begin(panels.title(.viewport), null, Viewport.window_flags);
@@ -105,7 +117,57 @@ pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owne
     }
     const draw_list = ig.getWindowDrawList().?;
     self.drawOverlays(draw_list, document, owned);
+    try self.selectInput(draw_list, document, owned, assets_root);
     self.viewportInput(dt);
+}
+
+/// What was built from the assets forgotten — refused meshes, triangles read — when they reload or
+/// another project opens.
+pub fn forgetBuilt(self: *SceneView3D) void {
+    self.drawing.forgetBuilt();
+    self.triangles.forgetAll();
+}
+
+/// A left press in the viewport — without Alt, which orbits, and not on the gizmo's handles: released
+/// where it started, it picks — plain, Shift to add, Ctrl or Cmd to toggle, empty space to clear —
+/// and dragged past ImGui's threshold, it boxes every entity whose centre is inside.
+fn selectInput(self: *SceneView3D, draw_list: *ig.DrawList, document: *Document, owned: *const engine.AssetSet, assets_root: []const u8) std.mem.Allocator.Error!void {
+    const io = ig.getIO().?;
+    const allocator = self.allocator;
+    const mouse = math.Vec2f{ .x = io.mouse_pos.x, .y = io.mouse_pos.y };
+    if (self.viewport.hovered and ig.isMouseClicked(.left) and !io.key_alt and self.navigating == null and !imgui.gizmo.isOver() and !imgui.gizmo.isUsing()) self.select_drag = .{ .start = mouse };
+    const drag = if (self.select_drag) |*drag| drag else return;
+    if (ig.isMouseDragging(.left, -1)) drag.boxing = true;
+    if (drag.boxing) {
+        const min = ig.Vec2{ .x = @min(drag.start.x, mouse.x), .y = @min(drag.start.y, mouse.y) };
+        const max = ig.Vec2{ .x = @max(drag.start.x, mouse.x), .y = @max(drag.start.y, mouse.y) };
+        draw_list.addRectFilled(min, max, theme.selection & 0x30FFFFFF);
+        draw_list.addRect(min, max, theme.selection);
+    }
+    if (!ig.isMouseReleased(.left)) return;
+    defer self.select_drag = null;
+    const modified = io.key_ctrl or io.key_super or io.key_shift;
+    const size = self.viewport.size;
+    if (drag.boxing) {
+        const boxed = try picking.findInBox(allocator, self.drawnOf(document), owned, self.camera, size, self.viewport.pixelAt(drag.start), self.viewport.pixelAt(mouse));
+        defer allocator.free(boxed);
+        try document.selection.setMany(allocator, boxed, modified);
+        return;
+    }
+    // A handle's radius in the target's pixels, which the image may show at another scale.
+    const pixels_per_point = if (self.viewport.rect.size.x > 0) @as(f32, @floatFromInt(size.width)) / self.viewport.rect.size.x else 1;
+    const picked = try picking.pick(self.drawnOf(document), &self.triangles, assets_root, self.camera, size, self.viewport.pixelAt(drag.start), light_handle_pixels / 2 * pixels_per_point) orelse {
+        if (!modified) document.selection.clear();
+        return;
+    };
+    // What was picked is ahead of the view: an orbit goes round it.
+    self.orbit.pivot = document.hierarchy.world(picked).position;
+    try (if (io.key_ctrl or io.key_super)
+        document.selection.toggle(allocator, picked)
+    else if (io.key_shift)
+        document.selection.add(allocator, picked)
+    else
+        document.selection.set(allocator, picked));
 }
 
 /// The edit view into the viewport's image, if it has one.

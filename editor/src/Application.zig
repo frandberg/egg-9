@@ -250,7 +250,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
     // The view is the editor's, whatever is open.
     try self.view.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
     errdefer self.view.deinit();
-    try self.view3d.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
+    try self.view3d.init(ctx.allocator, ctx.io, ctx.gpu(), &self.viewport, &self.view_options);
     errdefer self.view3d.deinit();
     try self.project.findTools(ctx.allocator, ctx.io);
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
@@ -356,7 +356,7 @@ fn closeProject(self: *Application) void {
     self.game_path = &.{};
     self.clearConfirm();
     self.view.drawing.forgetBuilt();
-    self.view3d.drawing.forgetBuilt();
+    self.view3d.forgetBuilt();
     self.hierarchy_panel.deinit(allocator);
     self.hierarchy_panel = .{};
     self.asset_browser.deinit();
@@ -554,7 +554,7 @@ fn watchAssets(self: *Application) void {
     if (revision == self.assets_revision) return;
     self.assets_revision = revision;
     self.view.drawing.forgetBuilt();
-    self.view3d.drawing.forgetBuilt();
+    self.view3d.forgetBuilt();
     if (self.scene2d()) |document| document.prefabs.forgetAll();
     if (self.play.playing()) {
         self.stopPlay("the assets changed; playing again", .{});
@@ -692,7 +692,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneErr
 /// drawing's caches and the editor's references, then made again through the new one.
 fn replaceDocument(self: *Application, made: Opened) void {
     self.view.drawing.forgetBuilt();
-    self.view3d.drawing.forgetBuilt();
+    self.view3d.forgetBuilt();
     // The references before the edits they are served through.
     self.owned.deinit();
     self.destroyDocument(self.document);
@@ -986,7 +986,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => switch (self.editing()) {
             .scene => |document| try self.view.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
-            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, self.dt, self.play.playing()),
+            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, self.paths().assets_root, self.dt, self.play.playing()),
         },
     }
 }

@@ -728,6 +728,19 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   so W does not pick the move handles mid-flight. Alt and the left button orbit, the middle button
   slides, the wheel dollies — `engine.camera.Orbit3D`, about the centre of what was last framed, kept
   ahead of the view. A gesture is the press that began it over the viewport until its button is up.
+- **A click picks by triangles, not boxes** (`picking.zig`): first a light's or a camera's handle within
+  its radius on screen — the nearest the eye — since each is a point nothing else lets a click reach;
+  else the mesh whose triangles the ray through the cursor meets nearest the eye, the ray carried into
+  each mesh's own space by its inverse placement, direction and all, so a distance there is one along
+  the ray. By boxes, a ground would swallow every click beside what stands on it, and a stretched or
+  turned mesh would be picked where its box is, not where it is drawn. **The triangles are read on the
+  CPU from the mesh's baked buffer** (`MeshTriangles`), found as the asset manager finds them — the
+  installed manifest, the layout, the buffer beside it, checked as a load checks it — the first time a
+  click is tested against them, kept until the assets reload or another project opens; a mesh not
+  built is passed over, said once. Not a GPU pass drawing ids to read one pixel back, which would be an
+  editor's pass in the renderer, or a second renderer of the editor's. A drag boxes every entity whose
+  box's centre is inside; Shift adds, Ctrl or Cmd toggles, a click on nothing clears. What is picked
+  becomes what the view orbits.
 - **Framing backs the view off along its own forward until every corner of the box round what is chosen
   is in view** (`framing.zig`), its outermost corner 85% of the way to the edge: the view's direction
   is kept, so F never swings it round. Not the sphere round the box, which for a wide flat level reaches
