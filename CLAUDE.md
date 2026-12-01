@@ -668,11 +668,16 @@ made, and add a line here with it.
   several independent overlays that nothing controls — a console, a profiler — and then as an opt-in
   engine helper, not in the runtime.
 - Subsystems may keep their own subsystem-local data stores instead of a central ECS.
-- **`anytype` is a code smell.** Its signature says nothing about how to call it: the compiler catches
-  a wrong use, but the type teaches nothing. Variants are a tagged union (`Renderer2D.Drawable`),
-  interfaces a real type; a performance cost is taken over it. The exception is a protocol `std`
-  defines (`jsonStringify(jws: anytype)`). The ones still standing are listed in the README's
-  Roadmap.
+- **`anytype` stays out of a system's interface.** What a caller from outside meets — a module's
+  public API, an interface between systems — has a signature that says how to call it, and an
+  `anytype` says nothing: the compiler catches a wrong use, but the type teaches nothing. Variants
+  there are a tagged union (`Renderer2D.Drawable`), interfaces a real type; a performance cost is taken
+  over it.
+  - **It is fine where its signature has nothing to teach**: code generic over a type (the math
+    vectors, reflection over a value — a settings file written, a drag payload offered), a protocol
+    `std` defines (format arguments, `jsonStringify(jws: anytype)`), and a private helper that
+    keeps a file's own code from repeating itself, every caller in sight (`backend.zig`'s
+    `destroyAfterUploads`). Not discouraged there: spelling the type out would buy nothing.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
 - **A test that passes is not a test that works. Check it fails when inverted** — break the behaviour
