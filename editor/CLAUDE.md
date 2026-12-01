@@ -741,6 +741,16 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   editor's pass in the renderer, or a second renderer of the editor's. A drag boxes every entity whose
   box's centre is inside; Shift adds, Ctrl or Cmd toggles, a click on nothing clears. What is picked
   becomes what the view orbits.
+- **The gizmo is the 2D view's rules in three dimensions** (`scene_view3d/gizmo.zig`, `imgui.gizmo.compose3D`/
+  `apply3D`): W, E and R pick three axes' moves, turns about each axis and the view's ring, or three
+  axes' stretches; the primary's drag carries the rest of the selection — moved by as much, turned by
+  the same quaternion about the primary's position, stretched along the primary's axes — and each is
+  written back relative to its parent, only what the drag changed, so an untouched field keeps its
+  exact value. A move snaps each axis it moved onto the grid; turns and stretches snap through
+  ImGuizmo. Not while the view is being moved: Alt and the left button orbit. A selected entity whose
+  ancestor is selected moves with it, once. **The grid and the outlines are drawn over the scene**, on
+  the UI's draw list with no depth, so a grid line crosses a crate in front of it — what keeps them a
+  hairline at any distance.
 - **Framing backs the view off along its own forward until every corner of the box round what is chosen
   is in view** (`framing.zig`), its outermost corner 85% of the way to the edge: the view's direction
   is kept, so F never swings it round. Not the sphere round the box, which for a wide flat level reaches

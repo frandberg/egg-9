@@ -41,6 +41,7 @@ test {
     _ = @import("scene_view3d/framing.zig");
     _ = @import("scene_view3d/MeshTriangles.zig");
     _ = @import("scene_view3d/picking.zig");
+    _ = @import("scene_view3d/gizmo.zig");
     _ = @import("ui/Status.zig");
     _ = @import("ui/layout.zig");
     _ = @import("ui/menus.zig");

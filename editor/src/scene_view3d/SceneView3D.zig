@@ -17,6 +17,7 @@ const SceneDrawing3D = @import("SceneDrawing3D.zig");
 const overlays = @import("overlays.zig");
 const framing = @import("framing.zig");
 const picking = @import("picking.zig");
+const gizmo = @import("gizmo.zig");
 const MeshTriangles = @import("MeshTriangles.zig");
 
 const ig = imgui.ig;
@@ -117,8 +118,66 @@ pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owne
     }
     const draw_list = ig.getWindowDrawList().?;
     self.drawOverlays(draw_list, document, owned);
+    // After the outlines so the handles are on top, and before picking, which asks whether a click
+    // was the gizmo's.
+    self.gizmoInput(draw_list, document);
     try self.selectInput(draw_list, document, owned, assets_root);
     self.viewportInput(dt);
+}
+
+/// The primary selection's handles — ImGuizmo's, moving, turning or stretching along the world's axes
+/// or, with Local, the entity's own — its drag carrying the rest of the selection and written back
+/// relative to each one's parent. A move snaps to the grid while snapping is on (`gizmo.snap`); a turn
+/// and a stretch through ImGuizmo's own snapping. Not while the view is being moved: Alt and the left
+/// button orbit.
+fn gizmoInput(self: *SceneView3D, draw_list: *ig.DrawList, document: *Document) void {
+    const rect = self.viewport.rect;
+    imgui.gizmo.setDrawList(draw_list);
+    imgui.gizmo.setRect(.{ .x = rect.min.x, .y = rect.min.y }, .{ .x = rect.size.x, .y = rect.size.y });
+    if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
+    if (self.navigating != null or ig.getIO().?.key_alt) return;
+    const primary = document.selection.primary orelse return;
+    if (!document.scene.has(primary, .transform)) return;
+    const world_before = document.hierarchy.world(primary);
+
+    const snapping = self.isSnapping();
+    const tool = self.options.tool;
+    // A move is snapped to the grid by `gizmo.snap`, not by ImGuizmo, which counts steps from where the
+    // drag began.
+    const step: f32 = switch (tool) {
+        .translate => 0,
+        .rotate => ViewOptions.rotate_snap,
+        .scale => ViewOptions.scale_snap,
+    };
+    const snap = [3]f32{ step, step, step };
+    const view = imgui.gizmo.matrices(self.camera, self.viewport.size);
+    const handed = imgui.gizmo.compose3D(world_before);
+    var matrix = handed;
+    const changed = imgui.gizmo.manipulate(
+        &view,
+        gizmo.findHandles(tool),
+        if (self.options.local or tool == .scale) .local else .world,
+        &matrix,
+        if (snapping and tool != .translate) &snap else null,
+    );
+    if (!changed) return;
+    const dragged = imgui.gizmo.apply3D(gizmo.findHandles(tool), world_before, handed, matrix);
+    const world_after = if (snapping and tool == .translate) gizmo.snap(world_before, dragged, self.options.grid_step) else dragged;
+    // Each selected entity moves once: one whose ancestor is selected too moves with that ancestor.
+    for (document.selection.uuids()) |uuid| {
+        if (document.selection.containsAncestorOf(Document.Scene, &document.hierarchy, uuid)) continue;
+        const own = document.scene.get(uuid, .transform) orelse continue;
+        const before = document.hierarchy.world(uuid);
+        const after = if (uuid.eql(primary)) world_after else gizmo.carry(tool, world_before, world_after, before);
+        const parent = if (document.hierarchy.parent(uuid)) |above| document.hierarchy.world(above) else null;
+        own.* = gizmo.localize(own.*, before, after, parent);
+    }
+}
+
+/// Whether a move or a drop snaps: the toolbar's toggle, inverted while Ctrl or Cmd is held.
+fn isSnapping(self: *const SceneView3D) bool {
+    const io = ig.getIO().?;
+    return self.options.snap != (io.key_ctrl or io.key_super);
 }
 
 /// What was built from the assets forgotten — refused meshes, triangles read — when they reload or
