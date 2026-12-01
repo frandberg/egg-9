@@ -415,7 +415,8 @@ const KeptAngles = struct {
             // NaN is never equal: an empty storage keeps nothing.
             if (storage.getFloat(id, std.math.nan(f32)) != component) {
                 const radians = rotation.toEuler();
-                return .{ std.math.radiansToDegrees(radians.x), std.math.radiansToDegrees(radians.y), std.math.radiansToDegrees(radians.z) };
+                // Plus zero turns a negative zero — `asin` of one — into zero, so no turn reads 0, not −0.
+                return .{ std.math.radiansToDegrees(radians.x) + 0, std.math.radiansToDegrees(radians.y) + 0, std.math.radiansToDegrees(radians.z) + 0 };
             }
         }
         var degrees: [3]f32 = undefined;
@@ -908,6 +909,16 @@ test "a 3D rotation shows the angles it was typed in while it is the one they ma
     try std.testing.expectApproxEqAbs(@as(f32, 11.459), seen.other[0], 1e-2);
     try std.testing.expectApproxEqAbs(@as(f32, -28.648), seen.other[1], 1e-2);
     try std.testing.expectApproxEqAbs(@as(f32, 5.730), seen.other[2], 1e-2);
+}
+
+test "no turn reads as zero degrees, never negative zero" {
+    var shown: [3]f32 = undefined;
+    try testFrame(struct {
+        fn draw(out: *[3]f32) void {
+            out.* = (KeptAngles.init()).shown(ig.getStateStorage().?, .identity);
+        }
+    }.draw, .{&shown});
+    for (shown) |angle| try std.testing.expect(!std.math.signbit(angle));
 }
 
 test "a 3D transform is drawn as its panel and stays balanced" {
