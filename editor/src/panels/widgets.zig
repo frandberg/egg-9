@@ -17,7 +17,7 @@ const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const payload_kinds = @import("../ui/payload_kinds.zig");
 const TileEdits = @import("../document/TileEdits.zig");
 const Authoring = @import("../document/Authoring.zig");
-const Brush = @import("../scene_view/Brush.zig");
+const Brush = @import("../scene_view2d/Brush.zig");
 const theme = @import("../ui/theme.zig");
 
 const ig = imgui.ig;

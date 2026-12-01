@@ -933,8 +933,8 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   time, so no app works out linear values by hand.
 - **There is no engine type for drawing an authored scene without its game.** That interprets the
   scene a second time, imitating the game, and its picking, outlining and caching are editor choices,
-  so it is the editor's (`editor/src/scene_view/SceneDrawing.zig`), as is drawing an animated sprite
-  at a time with no live state (`SceneDrawing.resolveSprite`). The pieces any host shares are here,
+  so it is the editor's (`editor/src/scene_view2d/SceneDrawing2D.zig`), as is drawing an animated sprite
+  at a time with no live state (`SceneDrawing2D.resolveSprite`). The pieces any host shares are here,
   per component — `sprite` resolution, `tilemap.buildQuads`, `physics2d.tilemap.describeBodies`,
   `math.Grid`, `BodyDesc.placeAt`, `Transform2D.contains`.
 - **`camera/Follow2D.zig` follows a point, with a dead zone, smoothing and level bounds.** Every

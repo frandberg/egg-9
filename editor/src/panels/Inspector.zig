@@ -8,8 +8,8 @@ const utils = @import("utils");
 const imgui = @import("imgui_integration");
 const instances = @import("../document/instances.zig");
 const Document = @import("../document/Document.zig");
-const SceneView = @import("../scene_view/SceneView.zig");
-const SceneDrawing = @import("../scene_view/SceneDrawing.zig");
+const SceneView2D = @import("../scene_view2d/SceneView2D.zig");
+const SceneDrawing2D = @import("../scene_view2d/SceneDrawing2D.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const Widgets = @import("widgets.zig").Widgets;
 const panels = @import("../ui/panels.zig");
@@ -42,7 +42,7 @@ pub const Request = union(enum) {
 
 /// The selection's components, an edit to the primary carried to the rest. `view` is asked why an
 /// entity draws nothing, `owned` holds what the pickers load.
-pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *SceneView, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
+pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *SceneView2D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
     defer ig.end();
     if (!ig.begin(panels.title(.inspector), open, .{})) return null;
     var request: ?Request = null;
@@ -375,7 +375,7 @@ fn componentIcon(comptime name: []const u8) [:0]const u8 {
 /// The scene's settings (`engine.scene2d.Settings`): what it has one of, each part under a header of its
 /// own, and its collections. Edited in place, inside the frame's history session, so each edit is one
 /// undo step. A backdrop the edit view could not draw says why (`drawing`).
-fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets, drawing: *const SceneDrawing) void {
+fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets, drawing: *const SceneDrawing2D) void {
     const settings = &document.scene.settings;
     const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = widgets };
     ig.text(icons.environment ++ "  Scene %s", document.findName().ptr);

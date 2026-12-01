@@ -3,7 +3,7 @@
 //!
 //! - `Document` — the scene, the selection, the history and the tilemaps being painted, and what
 //!   changes them as a whole: the clipboard, undo and redo, save, revert, a brush stroke;
-//! - `SceneView` — the viewport window and the scene seen through it: drawing, overlays, grid, gizmo,
+//! - `SceneView2D` — the viewport window and the scene seen through it: drawing, overlays, grid, gizmo,
 //!   camera, picking, the brush;
 //! - `PlaySession` — the game playing the scene, paused or stepped;
 //! - `Project` — the project: its game built, run and exported, new projects made;
@@ -28,7 +28,7 @@ const RecentProjects = @import("settings/RecentProjects.zig");
 const Document = @import("document/Document.zig");
 const clipboard = @import("document/clipboard.zig");
 const unregistered = @import("assets/unregistered.zig");
-const SceneView = @import("scene_view/SceneView.zig");
+const SceneView2D = @import("scene_view2d/SceneView2D.zig");
 const PlaySession = @import("play/play_session.zig").PlaySession;
 const Status = @import("ui/Status.zig");
 const RegistryIndex = @import("assets/RegistryIndex.zig");
@@ -139,7 +139,7 @@ scene_camera: ?engine.camera.Camera = null,
 /// A prefab to open over the scene, or leaving the one open: asked for this frame and done at the top of
 /// the next (`applyPrefabChange`), so a frame's history is begun and committed on one document.
 prefab_change: ?PrefabChange = null,
-view: SceneView,
+view: SceneView2D,
 /// The game playing the scene, while it is. Its input is its own: the runtime's events routed to it
 /// as to a consumer with the keyboard while the viewport window is focused and the pointer while its
 /// image is hovered (`engine.InputState.forwards`), with the cursor mapped into its view, so keys

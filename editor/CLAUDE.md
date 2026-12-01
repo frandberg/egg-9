@@ -30,7 +30,7 @@ the ImGui integration's rules.
     (`TileEdits`), the animators being edited (`AnimatorEdits`) and a brush stroke under way, and what
     changes them as a whole: the clipboard, undo, redo, save, revert, opening another scene, reading
     tile and animator sources;
-  - `scene_view/SceneView` — the viewport and the scene seen through it: the edit view's renderer and
+  - `scene_view2d/SceneView2D` — the viewport and the scene seen through it: the edit view's renderer and
     drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings;
   - `play/PlaySession(host)` — the game playing the scene, through its `GameApi`, paused or stepped,
     with what it is lent: its canvases and the scene served to it (`ServedScene`), held together as
@@ -51,7 +51,7 @@ the ImGui integration's rules.
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
   `document/` (`Document`, `Selection`, `History`, `clipboard`, `tags`, `instances`, `parenting`,
   `TileEdits`, `AnimatorEdits`, `Authoring` — what the editor keeps beside a scene or prefab — and
-  `fitting`, bodies fitted to their shape or sprite), `scene_view/` (`SceneView`, `SceneDrawing`, `framing`, `grid`, `Brush` — the tile
+  `fitting`, bodies fitted to their shape or sprite), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
   hand back), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`), `project/` (`Project`,
   `Process`), `panels/` (with `widgets`, the inspector's overrides; `MetaDataForm`, the registration
@@ -147,7 +147,7 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
 - **A build reloads what it changed.** The editor declares `reload_assets`, so its runtime reads the
   game's assets again when a build reinstalls them. `Application.watchAssets` sees the revision move and
   drops what was built from assets — the drawing's map and text quads and map bodies
-  (`SceneDrawing.forgetBuilt`), the parsed prefabs (`Prefabs.forgetAll`) — and, if the game plays,
+  (`SceneDrawing2D.forgetBuilt`), the parsed prefabs (`Prefabs.forgetAll`) — and, if the game plays,
   stops and starts it, since a game builds its quads when it starts.
 - **Every build of a project runs the editor's build tools** (`project/tools.zig`): the four
   installed beside the editor, found from where its executable is at startup (`Project.findTools`)
@@ -616,7 +616,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     back by copying out of ImGui's buffer, not by pointing into it: the buffer has no alignment promise
     and a `SpriteRef` holds a `u128` (`src/imgui/CLAUDE.md`).
 
-## The viewport and the edit view (`scene_view/`)
+## The viewport and the edit view (`scene_view2d/`)
 
 - **The scene is in a dockable window, the viewport (`imgui.Viewport`, `src/imgui/`)**: an offscreen
   target the size of the window, which the edit view (and the playing game) renders into and the
@@ -633,7 +633,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     frames, because a frame takes the target once and draws into it all the way through.
   - **Overlays draw on the viewport window's draw list**, while the window is current, so they are
     clipped to it; the scene's quads are submitted there too.
-- **The scene is drawn, outlined and picked through `scene_view/SceneDrawing.zig`** — the editor's, not
+- **The scene is drawn, outlined and picked through `scene_view2d/SceneDrawing2D.zig`** — the editor's, not
   the engine's: it interprets the scene a second time, beside the game's own, which is a tool's job and
   not a game's. Each kind is walked in uuid order, as the game walks it. Which of two things at one depth
   is on top is the renderer's key (`Quad.sort_order`, a tilemap's tiles the backdrop) and then that
@@ -642,13 +642,13 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     entity** and rebuilt only when that component or its world placement changes, or the map's revision,
     so a bad tileset name is reported once (in the inspector) rather than logged every frame. A string
     being typed rebuilds per keystroke, a few dozen quads. A sprite is resolved afresh each frame, but
-    one that fails keeps its failure (`SceneDrawing.refused`) until its sprite or animation changes or
+    one that fails keeps its failure (`SceneDrawing2D.refused`) until its sprite or animation changes or
     the assets reload, for the same reason: the engine logs a name its atlas lacks each time it is
     asked. The caches are pruned with their entities.
   - **Every collider is outlined through its shape's own outline** (`physics2d.Placed.outline`), as a
     game's debug view draws it, but on the UI's draw list so it stays a hairline at any zoom; a
     `TilemapCollider`'s merged rectangles are outlined like any body.
-- **Picking is against the drawn rectangle, ranked as the renderer stacks** (`SceneDrawing.pick`,
+- **Picking is against the drawn rectangle, ranked as the renderer stacks** (`SceneDrawing2D.pick`,
   `Topmost`): nearest `z`, then the higher `sort_order`, then the later-drawn. Every entity is drawn,
   not every one collides, so colliders are the wrong thing to click. Smallest `z` is what is on top,
   since the renderer draws farthest first; a crate standing on the ground is picked over it at the same
@@ -657,11 +657,11 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   would be a hunt for a tile or a stroke. A click in the viewport goes through the image to a target
   pixel, then `Orthographic.pixelToWorld`; outlines go the other way through `worldToPixel` and the
   image.
-- **The editor opens framed on the scene** (`scene_view/framing.zig`): once the viewport has a size and
+- **The editor opens framed on the scene** (`scene_view2d/framing.zig`): once the viewport has a size and
   the first draw has loaded what the bounds need, the view is centred on everything the scene draws
   (`engine.scene2d.measureDrawnBounds`, over the scene as drawn) and zoomed until it fills the view with a
   quarter's margin. The scene, not a game's starting zoom, which describes the game's camera and leaves
-  an off-centre level half out of view. An empty scene opens at `SceneView.default_scale`, which the
+  an off-centre level half out of view. An empty scene opens at `SceneView2D.default_scale`, which the
   zoom range is relative to. F frames the selection the same way, but only ever zooms out.
 - **The camera is the viewport's**, a `Camera` the editor makes orthographic and uses only through
   the union's methods, so the view, picking, framing, the gizmo and the cameras' frames ask what any
@@ -688,7 +688,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
 - **Only what the drag changes is written, and never z (`imgui.gizmo.apply2D`).** ImGuizmo hands back a
   whole matrix; decomposing it would round every field each frame and lose two things a matrix cannot
   hold — a flip, and turns past a circle. Those are ImGuizmo's conventions, so the write-back lives with
-  `gizmo.matrices` in `src/imgui/`; `scene_view/gizmo.zig` keeps what is the editor's: the grid snap and
+  `gizmo.matrices` in `src/imgui/`; `scene_view2d/gizmo.zig` keeps what is the editor's: the grid snap and
   carrying the selection.
 - **ImGuizmo activates only where no ImGui item is hovered**, so the viewport is a plain `ig.image`,
   which is not an item; an `invisibleButton` there would keep every handle dead. A click on a handle is
@@ -704,7 +704,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   (`grid.findLineGap`: lines at least ten points apart), so every line shown is one a move can land
   on. The lines through the origin are in the axis colours. G toggles it.
 
-### The tile brush (`document/TileEdits.zig`, `scene_view/Brush.zig`)
+### The tile brush (`document/TileEdits.zig`, `scene_view2d/Brush.zig`)
 
 Paint in a tilemap's inspector panel, or B, and the left button paints the tile picked from its
 palette's thumbnails, the right button or Shift erases, the cell under the cursor outlined in the colour
@@ -798,22 +798,22 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
 
 ### What the edit view shows
 
-- **Animated sprites play in the edit view**, on the view's own clock (`SceneDrawing.clock`, advanced
+- **Animated sprites play in the edit view**, on the view's own clock (`SceneDrawing2D.clock`, advanced
   each frame): a sprite with an `animation` is drawn as its animator shows at that time
-  (`SceneDrawing.resolveSprite`: `Animator.findStartFrame` at the clock, each animator as edited —
+  (`SceneDrawing2D.resolveSprite`: `Animator.findStartFrame` at the clock, each animator as edited —
   below — or, one that is not, read once from its file and cached until the assets reload), so a scene
   being edited moves as it will in play — its animator's first state, since nothing sets its
   parameters while editing. No live state is kept: the time is all a frame needs.
 - **The edit view shows the scene's settings as the game does**: its clear colour and backdrops behind
   it (`background.resolve`, as `engine.World2D` resolves them; a texture not built yet, or one that
   cannot be read, draws nothing, the Scene panel saying why under its backdrop — tried once and kept
-  until the assets reload, `SceneDrawing.resolveBackdrop`, as a refused sprite is), and **each camera entity's view as a frame** — what it shows at its depth at the viewport's size, which is
+  until the assets reload, `SceneDrawing2D.resolveBackdrop`, as a refused sprite is), and **each camera entity's view as a frame** — what it shows at its depth at the viewport's size, which is
   what the game shows when played here — the starting camera's stronger. A camera is picked in the
   Hierarchy; it draws nothing to click.
 - **The edit view is lit as the game lights it**: the scene's environment (its settings, as drawn) set
-  each frame on the view's one renderer group (`SceneView.look`), which holds nothing else — the
+  each frame on the view's one renderer group (`SceneView2D.look`), which holds nothing else — the
   view draws everything for the frame alone — and every `light` cast
-  (`SceneDrawing.placeLight`, `Renderer2D.drawLight`) — so a dusk level is edited at dusk. The toolbar's
+  (`SceneDrawing2D.placeLight`, `Renderer2D.drawLight`) — so a dusk level is edited at dusk. The toolbar's
   **Lighting** toggle (and L, and View → Lighting) shows every sprite at its own colour instead, which
   placing things in a dark corner needs; off, the view's environment is the default, and the renderer
   drops the lights an unlit frame is handed.
@@ -825,7 +825,7 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
     shows nothing: a prefab has no settings, and its light shows in whatever scene it is placed in.
   - **A light is outlined by its reach and picked by a handle**: a faint circle of its radius, and at its
     centre a disc of its colour a fixed 14 pixels across, whatever the zoom. Handles are picked ahead of
-    anything drawn (`SceneDrawing.pickLight`): a light inside a sprite is still reachable, and one with
+    anything drawn (`SceneDrawing2D.pickLight`): a light inside a sprite is still reachable, and one with
     nothing else on its entity has only its handle. Picking by its reach instead would make a light the
     topmost thing across most of the screen around it. Its bounds for framing and box selection are the
     square its radius reaches. `light` is inspected through reflection.
@@ -838,7 +838,7 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
 - **What is on the screen layer is shown as the game shows it** — an entity with a `screen_anchor`,
   and what is under it: drawn over the viewport at its corner and the UI's content scale, whatever the
   edit camera does, as the game playing in the viewport draws it. Where it shows is its pixels seen
-  through the camera (`SceneDrawing.findPlacement`), and that is what it is picked, outlined, framed,
+  through the camera (`SceneDrawing2D.findPlacement`), and that is what it is picked, outlined, framed,
   boxed and dragged by, as a world placement is; a drag is written back in points from its anchor
   (`findOwnPlacement`). It is picked over the world, being drawn over it, and the grid does not snap
   it. Not drawn inside the starting camera's frame: that frame shows the world at the viewport's size,

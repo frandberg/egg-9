@@ -54,7 +54,7 @@ const TextQuery = Scene2D.ConstQuery(&.{ .transform, .text });
 const ShapeQuery = Scene2D.ConstQuery(&.{ .transform, .shape });
 const LightQuery = Scene2D.ConstQuery(&.{ .transform, .light });
 
-const SceneDrawing = @This();
+const SceneDrawing2D = @This();
 
 const log = std.log.scoped(.editor);
 
@@ -215,11 +215,11 @@ pub fn isOnScreen(of: Drawn, uuid: EntityUuid) bool {
 pub const Kind = enum { tilemap, sprite, text, shape, light };
 pub const Item = struct { uuid: EntityUuid, kind: Kind };
 
-pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits, animator_edits: *const AnimatorEdits) SceneDrawing {
+pub fn init(allocator: std.mem.Allocator, edits: *const TileEdits, animator_edits: *const AnimatorEdits) SceneDrawing2D {
     return .{ .allocator = allocator, .edits = edits, .animator_edits = animator_edits };
 }
 
-pub fn deinit(self: *SceneDrawing) void {
+pub fn deinit(self: *SceneDrawing2D) void {
     self.forgetBuilt();
     self.tiles.deinit(self.allocator);
     self.tile_bodies.deinit(self.allocator);
@@ -232,7 +232,7 @@ pub fn deinit(self: *SceneDrawing) void {
 /// Drop everything built from assets — maps' and texts' quads, maps' bodies, the sprites and backdrops
 /// refused — so the next `draw` builds them again: the assets were reloaded, a quad names a page that
 /// is gone, and what was refused may be there now.
-pub fn forgetBuilt(self: *SceneDrawing) void {
+pub fn forgetBuilt(self: *SceneDrawing2D) void {
     self.refused.clearRetainingCapacity();
     self.refused_backdrops.clearRetainingCapacity();
     self.animators.clearRetainingCapacity();
@@ -280,7 +280,7 @@ pub const Walk = struct {
 /// Submit everything `of` draws to `renderer`, in `walk`'s order. An entity that cannot be
 /// resolved — a sprite name its atlas lacks — is skipped; `resolveSprite` and `findFailure` say why.
 /// Fails only for memory.
-pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Renderer2D) std.mem.Allocator.Error!void {
+pub fn draw(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, renderer: *Renderer2D) std.mem.Allocator.Error!void {
     try self.prune(of);
     var walking = walk(of);
     while (walking.next()) |item| if (isOnScreen(of, item.uuid)) {
@@ -313,7 +313,7 @@ pub fn draw(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Render
 
 /// An entity of the screen layer drawn there, as the game draws it: its sprite, text and shape — what
 /// else it has, the screen layer has not. Nothing on a scene shown on no screen.
-fn drawOnScreen(self: *SceneDrawing, of: Drawn, assets: *AssetSet, renderer: *Renderer2D, item: Item) std.mem.Allocator.Error!void {
+fn drawOnScreen(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, renderer: *Renderer2D, item: Item) std.mem.Allocator.Error!void {
     const pixels = findPixels(of, item.uuid) orelse return;
     const entity = of.scene.entity(item.uuid) orelse return;
     switch (item.kind) {
@@ -366,7 +366,7 @@ pub fn placeShape(of: Drawn, uuid: EntityUuid) ?shapes.Placement {
 
 /// Drop every cached tilemap, collider and text whose entity no longer has it — deleted, undone, its
 /// component removed — freeing what was built for it.
-fn prune(self: *SceneDrawing, of: Drawn) !void {
+fn prune(self: *SceneDrawing2D, of: Drawn) !void {
     var gone: std.ArrayList(EntityUuid) = .empty;
     defer gone.deinit(self.allocator);
     var drawn = self.tiles.iterator();
@@ -391,12 +391,12 @@ fn prune(self: *SceneDrawing, of: Drawn) !void {
 /// logged, and the sprite drawn standing. A sprite that cannot be resolved fails as it did the first
 /// time, logged once, until its components change or `forgetBuilt`. It must have a transform and a
 /// sprite.
-pub fn resolveSprite(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) SpriteError!Renderer2D.Quad {
+pub fn resolveSprite(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) SpriteError!Renderer2D.Quad {
     return self.resolveSpriteAt(of, assets, uuid, findPlacement(of, uuid) orelse return error.NotShown);
 }
 
 /// `resolveSprite`, the sprite drawn at `transform`: where it shows, or its pixels on the screen layer.
-fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, transform: math.Transform2D) SpriteError!Renderer2D.Quad {
+fn resolveSpriteAt(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid, transform: math.Transform2D) SpriteError!Renderer2D.Quad {
     const sprites = engine.renderer2d.sprite;
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
@@ -422,7 +422,7 @@ fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Enti
 
 /// The animator `handle`: as edited, while it is, else read from its file through `assets` the first
 /// time it is asked for; `null` for one that cannot be read, logged once.
-fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.AnimatorHandle) std.mem.Allocator.Error!?*const Animator {
+fn findAnimator(self: *SceneDrawing2D, assets: *AssetSet, handle: engine.asset.AnimatorHandle) std.mem.Allocator.Error!?*const Animator {
     if (self.animator_edits.get(handle)) |edited| return &edited.animator;
     const entry = try self.animators.getOrPut(self.allocator, handle);
     if (!entry.found_existing) entry.value_ptr.* = engine.scene2d.loadAnimator(self.allocator, assets.assets, handle) catch |err| switch (err) {
@@ -436,7 +436,7 @@ fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.Ani
 }
 
 /// `failure`, kept as `entity`'s sprite's answer until its components or its animator change.
-fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene2D.Entity, failure: SpriteError) SpriteError {
+fn refuse(self: *SceneDrawing2D, uuid: EntityUuid, entity: Scene2D.Entity, failure: SpriteError) SpriteError {
     // Out of memory is no answer about the sprite: kept, it would stay refused until its components changed.
     if (failure == error.OutOfMemory) return failure;
     const animator_revision = if (entity.animation) |animation| self.animator_edits.revision(animation.animator) else 0;
@@ -445,7 +445,7 @@ fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene2D.Entity, failure
 }
 
 /// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
-pub fn resolveTiles(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NoTilemap })!*const Tiles {
+pub fn resolveTiles(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NoTilemap })!*const Tiles {
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
     const transform = of.hierarchy.world(uuid);
@@ -469,7 +469,7 @@ pub fn resolveTiles(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Ent
     return slot.value_ptr;
 }
 
-fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) TilesError!void {
+fn build(self: *SceneDrawing2D, tiles: *Tiles, assets: *AssetSet) TilesError!void {
     const map = try assets.loadTilemap(tiles.component.map);
     const cells: math.Grid = .{ .placement = tiles.transform, .pitch = map.cell_size };
     tiles.quads = try tilemaps.buildQuads(self.allocator, assets, map, cells);
@@ -478,7 +478,7 @@ fn build(self: *SceneDrawing, tiles: *Tiles, assets: *AssetSet) TilesError!void 
 
 /// A text's quads and the rectangle it covers, cached as `resolveTiles` caches a map's. Its font is
 /// loaded into `assets` the first time.
-pub fn resolveWriting(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NotShown, NoText })!*const Writing {
+pub fn resolveWriting(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NotShown, NoText })!*const Writing {
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
     const transform = findPlacement(of, uuid) orelse return error.NotShown;
@@ -501,7 +501,7 @@ pub fn resolveWriting(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: E
     return slot.value_ptr;
 }
 
-fn buildWriting(self: *SceneDrawing, writing: *Writing, assets: *AssetSet) WritingError!void {
+fn buildWriting(self: *SceneDrawing2D, writing: *Writing, assets: *AssetSet) WritingError!void {
     const font = try assets.loadFont(writing.component.font);
     const placement = writing.component.placeAt(writing.transform);
     writing.bounds = try texts.measureBounds(font, writing.component.string.text(), placement);
@@ -509,7 +509,7 @@ fn buildWriting(self: *SceneDrawing, writing: *Writing, assets: *AssetSet) Writi
 }
 
 /// A colliding tilemap's bodies, placed, cached as `resolveTiles` caches what one draws.
-fn resolveTileBodies(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
+fn resolveTileBodies(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
     const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
     if (entity.transform == null) return error.NoTransform;
     const transform = of.hierarchy.world(uuid);
@@ -533,7 +533,7 @@ fn resolveTileBodies(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
     return slot.value_ptr;
 }
 
-fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet) !void {
+fn buildBodies(self: *SceneDrawing2D, tile_bodies: *TileBodies, assets: *AssetSet) !void {
     const map = try assets.loadTilemap(tile_bodies.component.map);
     const bodies = try physics2d.tilemap.describeBodies(self.allocator, map, tile_bodies.component, .{ .placement = tile_bodies.transform, .pitch = map.cell_size });
     defer self.allocator.free(bodies);
@@ -543,7 +543,7 @@ fn buildBodies(self: *SceneDrawing, tile_bodies: *TileBodies, assets: *AssetSet)
 
 /// The layer `backdrop` draws, its texture loaded through `assets` — or the error its texture was
 /// refused with, kept until the assets reload (`forgetBuilt`) rather than loaded again each frame.
-pub fn resolveBackdrop(self: *SceneDrawing, assets: *AssetSet, backdrop: engine.renderer2d.background.Backdrop) engine.Assets.Error!Renderer2D.BackgroundLayer {
+pub fn resolveBackdrop(self: *SceneDrawing2D, assets: *AssetSet, backdrop: engine.renderer2d.background.Backdrop) engine.Assets.Error!Renderer2D.BackgroundLayer {
     if (self.refused_backdrops.get(backdrop.texture)) |failure| return failure;
     return engine.renderer2d.background.resolve(assets, backdrop.texture, backdrop.placement) catch |failure| {
         if (failure != error.OutOfMemory) try self.refused_backdrops.put(self.allocator, backdrop.texture, failure);
@@ -552,13 +552,13 @@ pub fn resolveBackdrop(self: *SceneDrawing, assets: *AssetSet, backdrop: engine.
 }
 
 /// Why a backdrop of `texture` is not drawn, or `null` if it is or has not been tried.
-pub fn findBackdropFailure(self: *const SceneDrawing, texture: engine.asset.TextureHandle) ?engine.Assets.Error {
+pub fn findBackdropFailure(self: *const SceneDrawing2D, texture: engine.asset.TextureHandle) ?engine.Assets.Error {
     return self.refused_backdrops.get(texture);
 }
 
 /// Why an entity's tilemap or text drew nothing, if it did not. A sprite is resolved each frame
 /// (`resolveSprite`), so its failure is that call's.
-pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?Failure {
+pub fn findFailure(self: *const SceneDrawing2D, uuid: EntityUuid, kind: Kind) ?Failure {
     return switch (kind) {
         .tilemap => (self.tiles.get(uuid) orelse return null).failure,
         .text => (self.writing.get(uuid) orelse return null).failure,
@@ -570,7 +570,7 @@ pub fn findFailure(self: *const SceneDrawing, uuid: EntityUuid, kind: Kind) ?Fai
 /// of its tilemap, empty cells included, what its text covers, its shape's rectangle — a circle's
 /// square — or the square its light reaches. `null`
 /// if it draws nothing that resolves.
-pub fn measureBounds(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
+pub fn measureBounds(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
     if (of.scene.has(uuid, .sprite)) {
         if (self.resolveSprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
     }
@@ -597,7 +597,7 @@ pub fn measureBounds(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: En
 /// The entity drawn on top at `point`, or `null` over empty space — by drawn rectangle, since
 /// every entity is drawn and not every one collides. A light's handle, `handle` world units across,
 /// is picked first (`pickLight`).
-pub fn pick(self: *SceneDrawing, of: Drawn, assets: *AssetSet, point: math.Vec2f, handle: f32) ?EntityUuid {
+pub fn pick(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, point: math.Vec2f, handle: f32) ?EntityUuid {
     if (pickLight(of, point, handle)) |uuid| return uuid;
     // The screen layer is over everything the world draws, so what is on it is picked first.
     var on_screen: Topmost = .{};
@@ -651,7 +651,7 @@ pub fn pickLight(of: Drawn, point: math.Vec2f, handle: f32) ?EntityUuid {
 
 /// Where an entity collides, as the shapes the game's bodies would have: its `body`, and its
 /// tilemap collider's merged boxes. Appended to `out`.
-pub fn appendColliders(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics2d.Placed)) std.mem.Allocator.Error!void {
+pub fn appendColliders(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid, out: *std.ArrayList(physics2d.Placed)) std.mem.Allocator.Error!void {
     const entity = of.scene.entity(uuid) orelse return;
     if (entity.transform == null) return;
     if (entity.body) |desc| {
@@ -747,7 +747,7 @@ test "each kind is walked in uuid order" {
     defer figures.deinit(std.testing.allocator);
     var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
     defer placed.deinit();
-    var walking = SceneDrawing.walk(.{ .scene = &authored, .hierarchy = &placed });
+    var walking = SceneDrawing2D.walk(.{ .scene = &authored, .hierarchy = &placed });
     while (walking.next()) |item| {
         const list = switch (item.kind) {
             .sprite => &sprites,
@@ -784,7 +784,7 @@ test "a shape is picked and bounded by its rectangle, where its parent puts it, 
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
 
@@ -815,7 +815,7 @@ test "a screen entity shows at the output's corner whatever the camera, is picke
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     // An 800 by 600 output at two pixels a point, seen at 100 pixels a unit, centred on the origin.
     const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
@@ -868,7 +868,7 @@ test "a text's cache goes when its entity or component does, and only then" {
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     // Pruning reads only which entities have what.
     var unplaced: Hierarchy = .init(std.testing.allocator);
@@ -902,7 +902,7 @@ test "an entity is refused by name what it lacks to be drawn, and a screen entit
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     // Shown on no output: the screen layer has nowhere to be.
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
@@ -943,7 +943,7 @@ test "a sprite that cannot be resolved is asked again only once it changes or th
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
 
@@ -980,7 +980,7 @@ test "a backdrop whose texture cannot be loaded is asked again only once the ass
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     const backdrop: engine.renderer2d.background.Backdrop = .{ .texture = .fromInt(0x00000000_0000_4000_8000_0000000000a4) };
 
@@ -1006,7 +1006,7 @@ test "a tilemap's cache goes when its entity or component does, and only then" {
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     // Pruning reads only which entities have what.
     var unplaced: Hierarchy = .init(std.testing.allocator);
@@ -1059,7 +1059,7 @@ test "a texture sprite is drawn as the whole texture at its own size, and an ani
     defer edits.deinit();
     var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
     defer animator_edits.deinit();
-    var drawing: SceneDrawing = .init(std.testing.allocator, &edits, &animator_edits);
+    var drawing: SceneDrawing2D = .init(std.testing.allocator, &edits, &animator_edits);
     defer drawing.deinit();
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed };
 

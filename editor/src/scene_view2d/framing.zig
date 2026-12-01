@@ -1,5 +1,5 @@
 //! Fitting the view to what is in it: how the editor opens (the whole scene) and what F does (the
-//! selection). The camera maths alone, apart from `SceneView`, so it is tested without a device.
+//! selection). The camera maths alone, apart from `SceneView2D`, so it is tested without a device.
 
 const std = @import("std");
 const engine = @import("egg-9");

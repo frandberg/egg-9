@@ -27,9 +27,9 @@ const Viewport = imgui.Viewport;
 const math = engine.math;
 
 const EntityUuid = engine.asset.EntityUuid;
-const SceneDrawing = @import("SceneDrawing.zig");
+const SceneDrawing2D = @import("SceneDrawing2D.zig");
 
-const SceneView = @This();
+const SceneView2D = @This();
 
 /// Screen pixels per world unit before anything is framed — what an empty scene opens at — and what
 /// the zoom range is relative to. A scene with something in it opens framed on it instead
@@ -76,8 +76,8 @@ grid_step: f32 = 0.5,
 /// The tile brush's settings; a stroke under way is the document's.
 brush: Brush = .{},
 /// The scene as it draws — quads in the game's order, drawn rectangles, colliders, picking — with
-/// each tilemap's quads cached (`SceneDrawing.zig`).
-drawing: SceneDrawing,
+/// each tilemap's quads cached (`SceneDrawing2D.zig`).
+drawing: SceneDrawing2D,
 /// Whether the view has been framed on the scene, which waits for the viewport to have a size.
 framed: bool = false,
 
@@ -85,7 +85,7 @@ framed: bool = false,
 /// animators it draws sprites by as edited; `format` is the UI's output format, which the viewport's
 /// image is drawn into.
 pub fn init(
-    self: *SceneView,
+    self: *SceneView2D,
     allocator: std.mem.Allocator,
     gpu: engine.Gpu.Context,
     format: engine.Gpu.Format.Color,
@@ -109,7 +109,7 @@ pub fn init(
     };
 }
 
-pub fn deinit(self: *SceneView) void {
+pub fn deinit(self: *SceneView2D) void {
     self.viewport.deinit();
     self.drawing.deinit();
     self.renderer.deinit();
@@ -118,7 +118,7 @@ pub fn deinit(self: *SceneView) void {
 /// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays, and
 /// the camera and picking, all through the image's rectangle. `dt` is the last update's step, for the
 /// camera's controls.
-pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, dt: f32, playing: bool) engine.scene.storage.PutError!void {
+pub fn showWindow(self: *SceneView2D, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, dt: f32, playing: bool) engine.scene.storage.PutError!void {
     ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
     ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
     const open = ig.begin(panels.title(.viewport), null, Viewport.window_flags);
@@ -169,7 +169,7 @@ pub fn showWindow(self: *SceneView, gui: *imgui.Gui, document: *Document, owned:
 }
 
 /// The edit view into the viewport's image, if it has one.
-pub fn render(self: *SceneView, frame: engine.rendering.Frame) engine.renderer2d.Renderer2D.RenderError!void {
+pub fn render(self: *SceneView2D, frame: engine.rendering.Frame) engine.renderer2d.Renderer2D.RenderError!void {
     const output = self.viewport.renderTarget() orelse return;
     // Everything is drawn for the frame alone, the screen layer already in pixels: no content scale.
     try self.renderer.render(frame, self.look, self.camera, output, 1);
@@ -178,7 +178,7 @@ pub fn render(self: *SceneView, frame: engine.rendering.Frame) engine.renderer2d
 /// A new entity under the cursor — snapped to the grid while snapping is on — drawing what was dropped,
 /// named after it (`Document.add` numbers the name if it is taken), and selected. Depth 0, the nearest
 /// a camera sees, so whatever is dropped is in front of what is there and seen.
-fn place(self: *SceneView, document: *Document, asset: *const Document.Asset, label: []const u8) !void {
+fn place(self: *SceneView2D, document: *Document, asset: *const Document.Asset, label: []const u8) !void {
     const mouse = ig.getIO().?.mouse_pos;
     var at = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
     if (self.isSnapping()) at = .{ .x = grid.snap(at.x, self.grid_step), .y = grid.snap(at.y, self.grid_step) };
@@ -186,14 +186,14 @@ fn place(self: *SceneView, document: *Document, asset: *const Document.Asset, la
 }
 
 /// Whether a move or a drop snaps: the toolbar's toggle, inverted while Ctrl or Cmd is held.
-fn isSnapping(self: *const SceneView) bool {
+fn isSnapping(self: *const SceneView2D) bool {
     const io = ig.getIO().?;
     return self.snap != (io.key_ctrl or io.key_super);
 }
 
 /// The handles on the primary selection. A drag moves, turns or stretches it, and the rest of the
 /// selection with it about its position (`gizmo.carry`).
-fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !void {
+fn gizmoInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) !void {
     const rect = self.viewport.rect;
     imgui.gizmo.setDrawList(draw_list);
     imgui.gizmo.setRect(.{ .x = rect.min.x, .y = rect.min.y }, .{ .x = rect.size.x, .y = rect.size.y });
@@ -204,10 +204,10 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !v
     // The handles are where the entity shows: in the world, its parent's placement and its own; on
     // the screen layer, its pixels as the camera shows them, written back in points.
     const drawn = self.drawnOf(document);
-    const world_before = SceneDrawing.findPlacement(drawn, primary) orelse return;
+    const world_before = SceneDrawing2D.findPlacement(drawn, primary) orelse return;
 
     // The grid is the world's: what is on the screen moves freely.
-    const snap_on = self.isSnapping() and !SceneDrawing.isOnScreen(drawn, primary);
+    const snap_on = self.isSnapping() and !SceneDrawing2D.isOnScreen(drawn, primary);
     const operation = self.gizmo_operation;
     // A move is snapped to the grid by `gizmo.snap`, not by ImGuizmo, which counts steps from where
     // the drag began.
@@ -243,16 +243,16 @@ fn gizmoInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !v
     for (document.selection.uuids()) |uuid| {
         if (document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
         const own = (document.ensureOwnTransform(uuid) catch continue) orelse continue;
-        const before = SceneDrawing.findPlacement(drawn, uuid) orelse continue;
+        const before = SceneDrawing2D.findPlacement(drawn, uuid) orelse continue;
         const after = if (uuid.eql(primary)) world_after else gizmo.carry(operation, world_before, world_after, before);
         const parent = if (document.hierarchy.parent(uuid)) |above| document.hierarchy.world(above) else null;
-        own.* = gizmo.localize(own.*, document.hierarchy.world(uuid), SceneDrawing.findOwnPlacement(drawn, uuid, after), parent);
+        own.* = gizmo.localize(own.*, document.hierarchy.world(uuid), SceneDrawing2D.findOwnPlacement(drawn, uuid, after), parent);
     }
 }
 
 /// World-aligned lines on the grid's step, thinned as the view zooms out (`grid.findLineGap`), with the
 /// lines through the origin in the axis colours.
-fn drawGrid(self: *SceneView, draw_list: *ig.DrawList) void {
+fn drawGrid(self: *SceneView2D, draw_list: *ig.DrawList) void {
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const bounds = self.camera.worldBounds(self.viewport.size);
     const gap = grid.findLineGap(self.grid_step, self.measurePixelsPerUnit());
@@ -276,7 +276,7 @@ fn drawGrid(self: *SceneView, draw_list: *ig.DrawList) void {
 
 /// How far apart one world unit is on screen, in ImGui's pixels — measured rather than derived, so the
 /// camera's zoom, scale and the image's stretch while a resize settles all count.
-fn measurePixelsPerUnit(self: *SceneView) f32 {
+fn measurePixelsPerUnit(self: *SceneView2D) f32 {
     const origin = self.toScreen(.{ .x = 0, .y = 0 });
     const unit = self.toScreen(.{ .x = 1, .y = 0 });
     return std.math.hypot(unit.x - origin.x, unit.y - origin.y);
@@ -285,7 +285,7 @@ fn measurePixelsPerUnit(self: *SceneView) f32 {
 /// The edit view's controls, over the viewport: the wheel zooms about the cursor, a middle- or
 /// right-button drag carries the view with the cursor, the arrow keys pan while the window has the
 /// keyboard, and a left click picks.
-fn viewportInput(self: *SceneView, document: *Document, owned: *engine.AssetSet, dt: f32, painting: bool) void {
+fn viewportInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, dt: f32, painting: bool) void {
     const io = ig.getIO().?;
     const mouse = math.Vec2f{ .x = io.mouse_pos.x, .y = io.mouse_pos.y };
     // While painting the left button and the right are the brush's: no picking, and only the middle
@@ -320,7 +320,7 @@ fn viewportInput(self: *SceneView, document: *Document, owned: *engine.AssetSet,
 /// The scene as the view draws it: every instance made whole, each entity where its hierarchy places
 /// it in the world, and its screen layer on the viewport, as the game playing here would draw it, seen
 /// through the view's camera.
-pub fn drawnOf(self: *const SceneView, document: *const Document) SceneDrawing.Drawn {
+pub fn drawnOf(self: *const SceneView2D, document: *const Document) SceneDrawing2D.Drawn {
     return .{
         .scene = &document.resolved,
         .hierarchy = &document.hierarchy,
@@ -330,7 +330,7 @@ pub fn drawnOf(self: *const SceneView, document: *const Document) SceneDrawing.D
 
 /// Centre the view on the selection, and zoom out — within the zoom range — if it does not fit; never
 /// in, which would lose the context around a single small sprite.
-pub fn frameSelection(self: *SceneView, document: *Document, owned: *engine.AssetSet) void {
+pub fn frameSelection(self: *SceneView2D, document: *Document, owned: *engine.AssetSet) void {
     var bounds = math.AABB2f.empty;
     for (document.selection.uuids()) |uuid| bounds = self.extendByDrawn(bounds, document, owned, uuid);
     framing.frame(&self.camera, self.viewport.size, bounds, .out_only, self.camera_control.zoom_range);
@@ -338,12 +338,12 @@ pub fn frameSelection(self: *SceneView, document: *Document, owned: *engine.Asse
 
 /// Centre the view on everything the scene draws (`engine.scene2d.measureDrawnBounds`, over the scene as
 /// drawn), zoomed to fit it — how the editor opens. An empty scene stays at `default_scale`.
-fn frameScene(self: *SceneView, document: *Document, owned: *engine.AssetSet) !void {
+fn frameScene(self: *SceneView2D, document: *Document, owned: *engine.AssetSet) !void {
     const bounds = try engine.scene2d.measureDrawnBounds(&document.resolved, &document.hierarchy, owned);
     framing.frame(&self.camera, self.viewport.size, bounds, .fit, self.camera_control.zoom_range);
 }
 
-fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, owned: *engine.AssetSet, uuid: EntityUuid) math.AABB2f {
+fn extendByDrawn(self: *SceneView2D, bounds: math.AABB2f, document: *Document, owned: *engine.AssetSet, uuid: EntityUuid) math.AABB2f {
     const drawn = self.drawing.measureBounds(self.drawnOf(document), owned, uuid) orelse return bounds;
     var extended = bounds;
     for (drawn.corners()) |corner| extended = extended.extend(corner);
@@ -352,11 +352,11 @@ fn extendByDrawn(self: *SceneView, bounds: math.AABB2f, document: *Document, own
 
 /// The selection's outlines and every collider, drawn by ImGui over the viewport's image — from the
 /// drawing, so an outline is where the entity draws and a collider where the game's body would be.
-fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, owned: *engine.AssetSet) !void {
+fn drawOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document, owned: *engine.AssetSet) !void {
     self.drawCameraOverlays(draw_list, document);
     var shapes: std.ArrayList(engine.physics2d.Placed) = .empty;
     defer shapes.deinit(self.allocator);
-    var entities = SceneDrawing.walk(self.drawnOf(document));
+    var entities = SceneDrawing2D.walk(self.drawnOf(document));
     while (entities.next()) |item| {
         const selected = document.selection.contains(item.uuid);
         if (item.kind == .light) {
@@ -378,9 +378,9 @@ fn drawOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *Document, 
 }
 
 /// A light's reach as a circle — in the selection's colour while selected — and its handle, a disc of
-/// its own colour at its centre, which is what picks it (`SceneDrawing.pickLight`).
-fn drawLightOverlay(self: *SceneView, draw_list: *ig.DrawList, document: *const Document, uuid: EntityUuid, selected: bool) void {
-    const light = SceneDrawing.placeLight(self.drawnOf(document), uuid) orelse return;
+/// its own colour at its centre, which is what picks it (`SceneDrawing2D.pickLight`).
+fn drawLightOverlay(self: *SceneView2D, draw_list: *ig.DrawList, document: *const Document, uuid: EntityUuid, selected: bool) void {
+    const light = SceneDrawing2D.placeLight(self.drawnOf(document), uuid) orelse return;
     var points: [max_outline_points]math.Vec2f = undefined;
     self.outline(draw_list, math.outlineCircle(light.position, light.radius, &points), if (selected) theme.selection else theme.light, if (selected) outlineWidth(document, uuid) else 1);
     const centre = self.toScreen(light.position);
@@ -392,7 +392,7 @@ fn drawLightOverlay(self: *SceneView, draw_list: *ig.DrawList, document: *const 
 
 /// Each camera's view as a frame: what it shows at the viewport's size, which is what the game shows
 /// when played here — the scene's starting camera stronger, a selected one in the selection's colour.
-fn drawCameraOverlays(self: *SceneView, draw_list: *ig.DrawList, document: *const Document) void {
+fn drawCameraOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *const Document) void {
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     var cameras = document.resolved.constQuery(&.{.camera});
     while (cameras.next()) |entry| {
@@ -420,7 +420,7 @@ fn outlineWidth(document: *const Document, uuid: EntityUuid) f32 {
 const max_outline_points = 32;
 
 /// A closed outline through world-space points.
-fn outline(self: *SceneView, draw_list: *ig.DrawList, points: []const math.Vec2f, colour: u32, thickness: f32) void {
+fn outline(self: *SceneView2D, draw_list: *ig.DrawList, points: []const math.Vec2f, colour: u32, thickness: f32) void {
     var screen: [max_outline_points]ig.Vec2 = undefined;
     const count = @min(points.len, screen.len);
     for (points[0..count], screen[0..count]) |point, *on_screen| on_screen.* = self.toScreen(point);
@@ -428,7 +428,7 @@ fn outline(self: *SceneView, draw_list: *ig.DrawList, points: []const math.Vec2f
 }
 
 /// World to ImGui's coordinates: through the camera to the target's pixels, then through the image.
-fn toScreen(self: *SceneView, world: math.Vec2f) ig.Vec2 {
+fn toScreen(self: *SceneView2D, world: math.Vec2f) ig.Vec2 {
     const point = self.viewport.screenAt(self.camera.worldToPixel(world, self.viewport.size));
     return .{ .x = point.x, .y = point.y };
 }
@@ -436,7 +436,7 @@ fn toScreen(self: *SceneView, world: math.Vec2f) ig.Vec2 {
 /// A left press in the viewport: released where it started, it picks — plain, Shift to add, Ctrl or
 /// Cmd to toggle; dragged, it draws a box that selects everything whose centre it holds — Shift, Ctrl
 /// or Cmd to add to what was selected.
-fn selectInput(self: *SceneView, document: *Document, owned: *engine.AssetSet, mouse: math.Vec2f) void {
+fn selectInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, mouse: math.Vec2f) void {
     const io = ig.getIO().?;
     const allocator = self.allocator;
     // A click on a handle is the gizmo's.
@@ -474,11 +474,11 @@ fn selectInput(self: *SceneView, document: *Document, owned: *engine.AssetSet, m
 
 /// Every entity whose centre — on screen, as drawn — lies in the box between two points of ImGui's
 /// coordinates. Caller owns the slice.
-fn findInBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: math.Vec2f, b: math.Vec2f) ![]EntityUuid {
+fn findInBox(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, a: math.Vec2f, b: math.Vec2f) ![]EntityUuid {
     const box = math.AABB2f.empty.extend(a).extend(b);
     var found: std.ArrayList(EntityUuid) = .empty;
     errdefer found.deinit(self.allocator);
-    var entities = SceneDrawing.walk(self.drawnOf(document));
+    var entities = SceneDrawing2D.walk(self.drawnOf(document));
     while (entities.next()) |item| {
         const drawn = self.drawing.measureBounds(self.drawnOf(document), owned, item.uuid) orelse continue;
         const centre = self.toScreen(.{ .x = drawn.position.x, .y = drawn.position.y });
@@ -493,10 +493,10 @@ fn findInBox(self: *SceneView, document: *Document, owned: *engine.AssetSet, a: 
 }
 
 /// The entity drawn on top under a point in ImGui's coordinates, or `null` over empty space
-/// (`SceneDrawing.pick`: by drawn rectangle, nearest depth, and the later-drawn of two at one depth).
+/// (`SceneDrawing2D.pick`: by drawn rectangle, nearest depth, and the later-drawn of two at one depth).
 /// A tilemap is picked anywhere in the rectangle it covers, empty cells included: it is one entity,
 /// and selecting it by its gaps would be a game of finding a tile.
-fn pick(self: *SceneView, document: *Document, owned: *engine.AssetSet, cursor: math.Vec2f) ?EntityUuid {
+fn pick(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, cursor: math.Vec2f) ?EntityUuid {
     const world = self.camera.pixelToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
     return self.drawing.pick(self.drawnOf(document), owned, world, light_handle_pixels / self.measurePixelsPerUnit());
 }
@@ -504,7 +504,7 @@ fn pick(self: *SceneView, document: *Document, owned: *engine.AssetSet, cursor: 
 /// The tile brush, on the primary selection's tilemap: the cell under the cursor outlined, a left drag
 /// painting the brush's tile, a right drag or Shift erasing. A stroke — press to release — is one undo
 /// step. Returns whether the brush has the mouse this frame.
-fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !bool {
+fn paintInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) !bool {
     const target = self.findPaintTarget(document) orelse {
         try document.endStroke();
         return false;
@@ -536,7 +536,7 @@ fn paintInput(self: *SceneView, draw_list: *ig.DrawList, document: *Document) !b
 }
 
 /// The tilemap the brush paints: the primary selection's, while painting is on and it can be painted.
-fn findPaintTarget(self: *const SceneView, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, world: math.Transform2D } {
+fn findPaintTarget(self: *const SceneView2D, document: *Document) ?struct { tilemap: engine.renderer2d.tilemap.Tilemap, world: math.Transform2D } {
     if (!self.brush.painting) return null;
     const primary = document.selection.primary orelse return null;
     // The map as drawn — an instance's may be its prefab's — where it is drawn in the world.

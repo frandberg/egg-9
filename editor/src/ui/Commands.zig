@@ -24,7 +24,7 @@ const Application = @import("../Application.zig");
 const Document = @import("../document/Document.zig");
 const clipboard = @import("../document/clipboard.zig");
 const icons = @import("icons.zig");
-const SceneView = @import("../scene_view/SceneView.zig");
+const SceneView2D = @import("../scene_view2d/SceneView2D.zig");
 
 const ig = imgui.ig;
 
@@ -150,7 +150,7 @@ pub fn spec(id: Id) Spec {
         .scale_tool => .{ .label = "Scale", .icon = icons.scale, .chords = &.{.{ .key = .r }} },
         .local_axes => .{ .label = "Local", .icon = icons.local, .chords = &.{.{ .key = .x }}, .tooltip = "Move and turn along the entity's own axes rather than the world's" },
         .grid => .{ .label = "Grid", .icon = icons.grid, .chords = &.{.{ .key = .g }} },
-        .snap => .{ .label = "Snap", .icon = icons.snap, .chords = &.{.{ .key = .g, .shift = true }}, .tooltip = std.fmt.comptimePrint("Moves land on the grid, turns on {d} degrees, stretches on {d}. Hold Ctrl or Cmd to do the opposite.", .{ SceneView.rotate_snap, SceneView.scale_snap }) },
+        .snap => .{ .label = "Snap", .icon = icons.snap, .chords = &.{.{ .key = .g, .shift = true }}, .tooltip = std.fmt.comptimePrint("Moves land on the grid, turns on {d} degrees, stretches on {d}. Hold Ctrl or Cmd to do the opposite.", .{ SceneView2D.rotate_snap, SceneView2D.scale_snap }) },
         .colliders => .{ .label = "Colliders", .icon = icons.colliders, .chords = &.{.{ .key = .c }} },
         .lighting => .{ .label = "Lighting", .icon = icons.lighting, .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
         .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .scene_only = true, .tooltip = "Paint the selected tilemap" },

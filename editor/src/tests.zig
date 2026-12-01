@@ -9,13 +9,13 @@ test {
     _ = @import("document/clipboard.zig");
     _ = @import("assets/RegistryIndex.zig");
     _ = @import("panels/widgets.zig");
-    _ = @import("scene_view/gizmo.zig");
-    _ = @import("scene_view/grid.zig");
-    _ = @import("scene_view/framing.zig");
-    _ = @import("scene_view/Brush.zig");
+    _ = @import("scene_view2d/gizmo.zig");
+    _ = @import("scene_view2d/grid.zig");
+    _ = @import("scene_view2d/framing.zig");
+    _ = @import("scene_view2d/Brush.zig");
     _ = @import("document/TileEdits.zig");
     _ = @import("document/AnimatorEdits.zig");
-    _ = @import("scene_view/SceneDrawing.zig");
+    _ = @import("scene_view2d/SceneDrawing2D.zig");
     _ = @import("document/tags.zig");
     _ = @import("document/instances.zig");
     _ = @import("document/Authoring.zig");
@@ -34,7 +34,7 @@ test {
     _ = @import("panels/Log.zig");
     _ = @import("panels/Hierarchy.zig");
     _ = @import("panels/log_sink.zig");
-    _ = @import("scene_view/SceneView.zig");
+    _ = @import("scene_view2d/SceneView2D.zig");
     _ = @import("ui/Status.zig");
     _ = @import("ui/layout.zig");
     _ = @import("ui/menus.zig");
