@@ -197,6 +197,29 @@ test cross {
     try expectEql(@as(f32, 0), cross(Vec2(f32){ .x = 1, .y = 2 }, Vec2(f32){ .x = 2, .y = 4 }));
 }
 
+/// The 3D cross product of three-element vectors: perpendicular to both, as long as the area of the
+/// parallelogram they span, turning from `a` toward `b` about it by the right-hand rule's arithmetic —
+/// in egg-9's left-handed space, +x crossed with +y is +z, forward.
+pub fn cross3(a: anytype, b: @TypeOf(a)) @TypeOf(a) {
+    const T = @TypeOf(a);
+    validateVector(T);
+    if (comptime elementCount(T) != 3) @compileError("Vector.cross3 is the 3D cross product, of three-element vectors");
+    return .{ .x = a.y * b.z - a.z * b.y, .y = a.z * b.x - a.x * b.z, .z = a.x * b.y - a.y * b.x };
+}
+
+test cross3 {
+    const x = Vec3(f32){ .x = 1, .y = 0, .z = 0 };
+    const y = Vec3(f32){ .x = 0, .y = 1, .z = 0 };
+    const z = Vec3(f32){ .x = 0, .y = 0, .z = 1 };
+    try expectEql(z, cross3(x, y));
+    try expectEql(x, cross3(y, z));
+    try expectEql(y, cross3(z, x));
+    // Anticommutative, as long as the parallelogram's area, and zero for parallel vectors.
+    try expectEql(Vec3(f32){ .x = 0, .y = 0, .z = -1 }, cross3(y, x));
+    try expectEql(Vec3(f32){ .x = 0, .y = 0, .z = 6 }, cross3(Vec3(f32){ .x = 2, .y = 0, .z = 0 }, Vec3(f32){ .x = 1, .y = 3, .z = 0 }));
+    try expectEql(Vec3(f32){ .x = 0, .y = 0, .z = 0 }, cross3(Vec3(f32){ .x = 1, .y = 2, .z = 3 }, Vec3(f32){ .x = 2, .y = 4, .z = 6 }));
+}
+
 pub fn length(v: anytype) ElemT(@TypeOf(v)) {
     const T = @TypeOf(v);
     validateVector(T);

@@ -16,6 +16,8 @@ pub const Mat3f = Matrix.Mat(3, 3, f32);
 pub const Mat4f = Matrix.Mat(4, 4, f32);
 
 pub const Dimension = Geometry.Dimension;
+/// A rotation in 3D, as a unit quaternion. See `Quat.zig`.
+pub const Quat = @import("Quat.zig");
 pub const Transform2D = Transform.Transform2D;
 /// A grid of cells placed in the world, rows counting down — where a tilemap's cells are. See `Grid.zig`.
 pub const Grid = @import("Grid.zig");
@@ -56,4 +58,5 @@ test {
     _ = @import("transform.zig");
     _ = @import("Grid.zig");
     _ = @import("color.zig");
+    _ = @import("Quat.zig");
 }

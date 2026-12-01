@@ -1,0 +1,183 @@
+//! A rotation in 3D, as a unit quaternion: `(x, y, z)` the axis scaled by the sine of half the turn,
+//! `w` its cosine. What a 3D transform turns by (`Transform3D`); composed by `mul`, applied by
+//! `rotate`, and made into a matrix by `mat4`. A turn about +z by an angle is exactly the 2D turn
+//! (`math.rotate`): +x toward +y.
+
+const std = @import("std");
+const Vector = @import("vector.zig");
+const Matrix = @import("matrix.zig");
+
+const Vec3f = Vector.Vec3(f32);
+const Mat4f = Matrix.Mat(4, 4, f32);
+
+const Quat = @This();
+
+x: f32,
+y: f32,
+z: f32,
+w: f32,
+
+/// No turn.
+pub const identity: Quat = .{ .x = 0, .y = 0, .z = 0, .w = 1 };
+
+/// A turn of `angle` radians about `axis`, which need not be unit length; a zero axis is no turn.
+pub fn fromAxisAngle(axis: Vec3f, angle: f32) Quat {
+    const unit = Vector.normalize(axis);
+    const half = angle / 2;
+    const s = @sin(half);
+    return .{ .x = unit.x * s, .y = unit.y * s, .z = unit.z * s, .w = @cos(half) };
+}
+
+/// `other` and then this: a point turned by the result is turned by `other` first. For unit
+/// quaternions, a unit quaternion.
+pub fn mul(self: Quat, other: Quat) Quat {
+    return .{
+        .x = self.w * other.x + self.x * other.w + self.y * other.z - self.z * other.y,
+        .y = self.w * other.y - self.x * other.z + self.y * other.w + self.z * other.x,
+        .z = self.w * other.z + self.x * other.y - self.y * other.x + self.z * other.w,
+        .w = self.w * other.w - self.x * other.x - self.y * other.y - self.z * other.z,
+    };
+}
+
+/// The opposite turn, for a unit quaternion.
+pub fn conjugate(self: Quat) Quat {
+    return .{ .x = -self.x, .y = -self.y, .z = -self.z, .w = self.w };
+}
+
+/// This scaled to length 1, which rounding drifts a composed rotation away from. A zero quaternion is
+/// no turn.
+pub fn normalize(self: Quat) Quat {
+    const len = @sqrt(self.x * self.x + self.y * self.y + self.z * self.z + self.w * self.w);
+    if (len == 0) return identity;
+    return .{ .x = self.x / len, .y = self.y / len, .z = self.z / len, .w = self.w / len };
+}
+
+/// Whether this is unit length, within what rounding drifts a composed rotation by.
+pub fn isUnit(self: Quat) bool {
+    const squared = self.x * self.x + self.y * self.y + self.z * self.z + self.w * self.w;
+    return @abs(squared - 1) < 1e-3;
+}
+
+/// `v` turned by this unit quaternion.
+pub fn rotate(self: Quat, v: Vec3f) Vec3f {
+    // v + 2w(q × v) + 2 q × (q × v), with q the vector part.
+    const q: Vec3f = .{ .x = self.x, .y = self.y, .z = self.z };
+    const t = Vector.mulScalar(Vector.cross3(q, v), 2);
+    return Vector.add(Vector.add(v, Vector.mulScalar(t, self.w)), Vector.cross3(q, t));
+}
+
+/// This unit quaternion's turn as a column-major 4×4 matrix: its columns where it sends +x, +y and +z.
+pub fn mat4(self: Quat) Mat4f {
+    const x = self.x;
+    const y = self.y;
+    const z = self.z;
+    const w = self.w;
+    return .{
+        .{ 1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0 },
+        .{ 2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0 },
+        .{ 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0 },
+        .{ 0, 0, 0, 1 },
+    };
+}
+
+/// The turn that sends +z to `forward` with +y as near to `up` as it can be — what faces a camera or a
+/// light along a direction. Neither need be unit length. An `up` along `forward` says nothing of the
+/// roll, so +z stands in for it, or +x when `forward` is along +z.
+pub fn fromLookDirection(forward: Vec3f, up: Vec3f) Quat {
+    const f = Vector.normalize(forward);
+    var side = Vector.cross3(up, f);
+    if (Vector.length(side) < 1e-6) {
+        const fallback: Vec3f = if (@abs(f.z) < 0.999) .{ .x = 0, .y = 0, .z = 1 } else .{ .x = 1, .y = 0, .z = 0 };
+        side = Vector.cross3(fallback, f);
+    }
+    const r = Vector.normalize(side);
+    const u = Vector.cross3(f, r);
+    return fromBasis(r, u, f);
+}
+
+/// The turn whose matrix's columns are `r`, `u` and `f`, an orthonormal basis of the same handedness as
+/// +x, +y, +z.
+fn fromBasis(r: Vec3f, u: Vec3f, f: Vec3f) Quat {
+    // The largest of w, x, y and z is found first, so no division is by a value near zero.
+    const trace = r.x + u.y + f.z;
+    if (trace > 0) {
+        const s = @sqrt(trace + 1) * 2;
+        return (Quat{ .w = 0.25 * s, .x = (u.z - f.y) / s, .y = (f.x - r.z) / s, .z = (r.y - u.x) / s }).normalize();
+    } else if (r.x > u.y and r.x > f.z) {
+        const s = @sqrt(1 + r.x - u.y - f.z) * 2;
+        return (Quat{ .w = (u.z - f.y) / s, .x = 0.25 * s, .y = (u.x + r.y) / s, .z = (f.x + r.z) / s }).normalize();
+    } else if (u.y > f.z) {
+        const s = @sqrt(1 + u.y - r.x - f.z) * 2;
+        return (Quat{ .w = (f.x - r.z) / s, .x = (u.x + r.y) / s, .y = 0.25 * s, .z = (f.y + u.z) / s }).normalize();
+    } else {
+        const s = @sqrt(1 + f.z - r.x - u.y) * 2;
+        return (Quat{ .w = (r.y - u.x) / s, .x = (f.x + r.z) / s, .y = (f.y + u.z) / s, .z = 0.25 * s }).normalize();
+    }
+}
+
+const tolerance = 1e-5;
+
+fn expectVec(expected: Vec3f, actual: Vec3f) !void {
+    try std.testing.expectApproxEqAbs(expected.x, actual.x, tolerance);
+    try std.testing.expectApproxEqAbs(expected.y, actual.y, tolerance);
+    try std.testing.expectApproxEqAbs(expected.z, actual.z, tolerance);
+}
+
+test "a turn about z is the 2D turn: +x toward +y" {
+    const angle: f32 = 0.7;
+    const turned = fromAxisAngle(.{ .x = 0, .y = 0, .z = 1 }, angle).rotate(.{ .x = 2, .y = -1, .z = 3 });
+    const flat = @import("transform.zig").rotate(.{ .x = 2, .y = -1 }, angle);
+    try expectVec(.{ .x = flat.x, .y = flat.y, .z = 3 }, turned);
+    // A quarter turn about +y sends +z to +x, and about +x sends +y to +z.
+    try expectVec(.{ .x = 1, .y = 0, .z = 0 }, fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 2.0).rotate(.{ .x = 0, .y = 0, .z = 1 }));
+    try expectVec(.{ .x = 0, .y = 0, .z = 1 }, fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, std.math.pi / 2.0).rotate(.{ .x = 0, .y = 1, .z = 0 }));
+}
+
+test "mul turns by the right-hand one first, and its matrix is the product of theirs" {
+    const a = fromAxisAngle(.{ .x = 1, .y = 2, .z = -0.5 }, 1.1);
+    const b = fromAxisAngle(.{ .x = -0.3, .y = 0.4, .z = 1 }, -2.3);
+    const v: Vec3f = .{ .x = 0.25, .y = -1.5, .z = 2 };
+    try expectVec(a.rotate(b.rotate(v)), a.mul(b).rotate(v));
+    const product = Matrix.mulMat(a.mat4(), b.mat4());
+    const composed = a.mul(b).mat4();
+    inline for (0..4) |column| inline for (0..4) |row| try std.testing.expectApproxEqAbs(product[column][row], composed[column][row], tolerance);
+    // The matrix applies the same turn as `rotate`, and the conjugate undoes it.
+    const through = Matrix.mulVec(a.mat4(), Vector.Vec4(f32){ .x = v.x, .y = v.y, .z = v.z, .w = 1 });
+    try expectVec(a.rotate(v), .{ .x = through.x, .y = through.y, .z = through.z });
+    try expectVec(v, a.conjugate().rotate(a.rotate(v)));
+}
+
+test "a turn keeps lengths" {
+    const q = fromAxisAngle(.{ .x = 3, .y = -1, .z = 2 }, 2.9);
+    const v: Vec3f = .{ .x = -4, .y = 0.5, .z = 1.25 };
+    try std.testing.expectApproxEqAbs(Vector.length(v), Vector.length(q.rotate(v)), tolerance);
+    try std.testing.expect(q.isUnit());
+    try std.testing.expect(!(Quat{ .x = 1, .y = 1, .z = 0, .w = 0 }).isUnit());
+}
+
+test "a look direction sends +z to it, with +y as near its up as it can be" {
+    const forward: Vec3f = .{ .x = 1, .y = -0.5, .z = 2 };
+    const up: Vec3f = .{ .x = 0, .y = 1, .z = 0 };
+    const q = fromLookDirection(forward, up);
+    try expectVec(Vector.normalize(forward), q.rotate(.{ .x = 0, .y = 0, .z = 1 }));
+    const turned_up = q.rotate(.{ .x = 0, .y = 1, .z = 0 });
+    // Up stays in the plane of `up` and `forward`, on `up`'s side, square to forward.
+    try std.testing.expectApproxEqAbs(@as(f32, 0), Vector.dot(turned_up, Vector.cross3(up, forward)), tolerance);
+    try std.testing.expect(Vector.dot(turned_up, up) > 0);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), Vector.dot(turned_up, Vector.normalize(forward)), tolerance);
+    // Right is +x's image, square to both: the space keeps its handedness.
+    try expectVec(Vector.cross3(turned_up, Vector.normalize(forward)), q.rotate(.{ .x = 1, .y = 0, .z = 0 }));
+    // Looking along +z with +y up is no turn.
+    const none = fromLookDirection(.{ .x = 0, .y = 0, .z = 1 }, up);
+    try expectVec(.{ .x = 1, .y = 0, .z = 0 }, none.rotate(.{ .x = 1, .y = 0, .z = 0 }));
+    try expectVec(.{ .x = 0, .y = 1, .z = 0 }, none.rotate(.{ .x = 0, .y = 1, .z = 0 }));
+}
+
+test "a look direction along its up still turns +z to it, the same way every time" {
+    for ([_]Vec3f{ .{ .x = 0, .y = 1, .z = 0 }, .{ .x = 0, .y = -1, .z = 0 }, .{ .x = 0, .y = 0, .z = 1 } }) |forward| {
+        const q = fromLookDirection(forward, forward);
+        try expectVec(forward, q.rotate(.{ .x = 0, .y = 0, .z = 1 }));
+        try std.testing.expect(q.isUnit());
+        try std.testing.expectEqual(q, fromLookDirection(forward, forward));
+    }
+}
