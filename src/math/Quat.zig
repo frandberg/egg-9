@@ -80,6 +80,39 @@ pub fn mat4(self: Quat) Mat4f {
     };
 }
 
+/// The turn of Euler angles, in radians: `angles.y` about +y, then `angles.x` about the turned +x, then
+/// `angles.z` about the turned +z — yaw, pitch and roll, the order a camera flies in, so a turn about
+/// +x alone is a pitch and its sign the axis's (positive turns +y toward +z, down for a camera).
+pub fn fromEuler(angles: Vec3f) Quat {
+    return fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, angles.y)
+        .mul(fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, angles.x))
+        .mul(fromAxisAngle(.{ .x = 0, .y = 0, .z = 1 }, angles.z));
+}
+
+/// This unit quaternion's Euler angles in `fromEuler`'s order, in radians: `x` in [−π/2, π/2], `y` and
+/// `z` in [−π, π]. Straight up or down (`x` at ±π/2) a roll and a yaw turn alike, so the roll is 0
+/// there and the yaw carries the whole turn.
+pub fn toEuler(self: Quat) Vec3f {
+    const x = self.x;
+    const y = self.y;
+    const z = self.z;
+    const w = self.w;
+    // The matrix of yaw · pitch · roll, by row and column: m12 is −sin(pitch), m02 and m22 the yaw's
+    // sine and cosine times the pitch's cosine, m10 and m11 the roll's.
+    const m12 = 2 * (y * z - x * w);
+    const pitch = std.math.asin(std.math.clamp(-m12, -1, 1));
+    if (@abs(m12) > 1 - 1e-6) {
+        const m00 = 1 - 2 * (y * y + z * z);
+        const m20 = 2 * (x * z - y * w);
+        return .{ .x = pitch, .y = std.math.atan2(-m20, m00), .z = 0 };
+    }
+    const m02 = 2 * (x * z + y * w);
+    const m22 = 1 - 2 * (x * x + y * y);
+    const m10 = 2 * (x * y + z * w);
+    const m11 = 1 - 2 * (x * x + z * z);
+    return .{ .x = pitch, .y = std.math.atan2(m02, m22), .z = std.math.atan2(m10, m11) };
+}
+
 /// The turn that sends +z to `forward` with +y as near to `up` as it can be — what faces a camera or a
 /// light along a direction. Neither need be unit length. An `up` along `forward` says nothing of the
 /// roll, so +z stands in for it, or +x when `forward` is along +z.
@@ -179,5 +212,63 @@ test "a look direction along its up still turns +z to it, the same way every tim
         try expectVec(forward, q.rotate(.{ .x = 0, .y = 0, .z = 1 }));
         try std.testing.expect(q.isUnit());
         try std.testing.expectEqual(q, fromLookDirection(forward, forward));
+    }
+}
+
+test "Euler angles: each alone turns about its own axis" {
+    try expectQuatTurn(fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, 0.4), fromEuler(.{ .x = 0.4, .y = 0, .z = 0 }));
+    try expectQuatTurn(fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, -1.2), fromEuler(.{ .x = 0, .y = -1.2, .z = 0 }));
+    try expectQuatTurn(fromAxisAngle(.{ .x = 0, .y = 0, .z = 1 }, 2.5), fromEuler(.{ .x = 0, .y = 0, .z = 2.5 }));
+}
+
+test "Euler angles are yaw, pitch and roll: +z faces the yaw and pitch, and the roll turns about it" {
+    // Where +z goes is read back the way a flying camera reads its view: yaw as atan2(x, z), and the
+    // pitch upward as asin(y), which is a negative turn about +x.
+    const yaw: f32 = 2.2;
+    const up: f32 = 0.6;
+    for ([_]f32{ 0, 1.3, -2.9 }) |roll| {
+        const q = fromEuler(.{ .x = -up, .y = yaw, .z = roll });
+        const forward = q.rotate(.{ .x = 0, .y = 0, .z = 1 });
+        try std.testing.expectApproxEqAbs(yaw, std.math.atan2(forward.x, forward.z), tolerance);
+        try std.testing.expectApproxEqAbs(up, std.math.asin(forward.y), tolerance);
+    }
+    // With no roll the right stays level, as a flying camera's does.
+    try std.testing.expectApproxEqAbs(@as(f32, 0), fromEuler(.{ .x = -up, .y = yaw, .z = 0 }).rotate(.{ .x = 1, .y = 0, .z = 0 }).y, tolerance);
+}
+
+test "Euler angles read back as they were made, short of straight up or down" {
+    var prng: std.Random.DefaultPrng = .init(9);
+    const random = prng.random();
+    for (0..500) |_| {
+        const angles: Vec3f = .{
+            .x = (random.float(f32) * 2 - 1) * 1.5,
+            .y = (random.float(f32) * 2 - 1) * std.math.pi * 0.999,
+            .z = (random.float(f32) * 2 - 1) * std.math.pi * 0.999,
+        };
+        try expectVecWithin(angles, fromEuler(angles).toEuler(), 1e-3);
+    }
+}
+
+test "straight up or down, the angles read back turn the same, the roll 0" {
+    for ([_]f32{ std.math.pi / 2.0, -std.math.pi / 2.0 }) |pitch| {
+        const q = fromEuler(.{ .x = pitch, .y = 0.7, .z = -0.4 });
+        const angles = q.toEuler();
+        try std.testing.expectEqual(@as(f32, 0), angles.z);
+        try std.testing.expectApproxEqAbs(pitch, angles.x, 1e-3);
+        try expectQuatTurn(q, fromEuler(angles));
+        try std.testing.expectEqual(angles, q.toEuler());
+    }
+}
+
+fn expectVecWithin(expected: Vec3f, actual: Vec3f, within: f32) !void {
+    try std.testing.expectApproxEqAbs(expected.x, actual.x, within);
+    try std.testing.expectApproxEqAbs(expected.y, actual.y, within);
+    try std.testing.expectApproxEqAbs(expected.z, actual.z, within);
+}
+
+/// Two quaternions turn every point alike: each axis goes where the other sends it.
+fn expectQuatTurn(expected: Quat, actual: Quat) !void {
+    inline for (.{ Vec3f{ .x = 1, .y = 0, .z = 0 }, Vec3f{ .x = 0, .y = 1, .z = 0 }, Vec3f{ .x = 0, .y = 0, .z = 1 } }) |axis| {
+        try expectVecWithin(expected.rotate(axis), actual.rotate(axis), 1e-3);
     }
 }
