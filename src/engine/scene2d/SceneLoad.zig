@@ -16,13 +16,13 @@ const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
 const AssetSet = @import("../assets/AssetSet.zig");
-const scenes = @import("scenes.zig");
+const scenes = @import("scene2d.zig");
 const Prefabs = @import("Prefabs.zig");
 const load_file = @import("load.zig");
 const dependencies = @import("dependencies.zig");
 const tile_quads = @import("../renderer2d/tilemap/quads.zig");
 
-const Scene = scenes.Scene;
+const Scene2D = scenes.Scene2D;
 const SceneLoad = @This();
 
 allocator: std.mem.Allocator,
@@ -35,7 +35,7 @@ prefabs: Prefabs,
 started_prefabs: std.ArrayList(asset.PrefabHandle) = .empty,
 stage: Stage = .file,
 /// The scene, once its file and its prefabs were read.
-scene: ?Scene = null,
+scene: ?Scene2D = null,
 
 const Stage = enum {
     /// The scene's file is loading.
@@ -49,7 +49,7 @@ const Stage = enum {
 
 /// What `start` fails with: the scene's load, refused at once (`Assets`).
 pub const StartError = core.Assets.Error;
-/// What `poll` fails with: a load's error, and the scene's rules, as `scene.load` fails.
+/// What `poll` fails with: a load's error, and the scene's rules, as `scene2d.load` fails.
 pub const PollError = load_file.LoadError;
 
 /// Start loading the scene `handle`, through `assets`. Nothing waits; `poll` moves it on.
@@ -71,9 +71,9 @@ pub fn deinit(self: *SceneLoad) void {
 
 /// The load moved on as far as it goes without waiting: `null` while anything is still loading; the
 /// scene once it is whole and everything spawning it loads is ready — this load's, valid until
-/// `deinit`; or what failed — a load's error, or a rule of the scene's (`scene.load`), logged where it
+/// `deinit`; or what failed — a load's error, or a rule of the scene's (`scene2d.load`), logged where it
 /// was found. Call it each update.
-pub fn poll(self: *SceneLoad) PollError!?*const Scene {
+pub fn poll(self: *SceneLoad) PollError!?*const Scene2D {
     while (true) {
         if (try self.assets.status() == .loading) return null;
         switch (self.stage) {
@@ -105,7 +105,7 @@ fn bytes(self: *const SceneLoad) []const u8 {
 /// The prefabs the scene's file names, started. A file that cannot be parsed starts none: making the
 /// scene whole reports why.
 fn startPrefabs(self: *SceneLoad) !void {
-    var file = Scene.parse(self.allocator, self.bytes(), null) catch |err| switch (err) {
+    var file = Scene2D.parse(self.allocator, self.bytes(), null) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         else => return,
     };

@@ -6,13 +6,14 @@
 //! whoever needs it — an app when it builds its live world, an editor when it draws — and is good for
 //! as long as the scene it was built from is unchanged. Nothing walks it each frame on the engine's
 //! behalf; a live entity following a moving parent is `engine.World2D.place`'s.
+//!
+//! Generic over the authored set — any `storage.Store` whose components hold a `parent` uuid and a
+//! `transform` that composes (`compose`, `identity`): a 2D scene's `math.Transform2D` or a 3D one's.
 
 const std = @import("std");
 const asset = @import("asset");
 const math = @import("math");
-const scene = @import("scenes.zig");
 
-const Scene = scene.Scene;
 const EntityUuid = asset.EntityUuid;
 
 /// What building a hierarchy does with a parent that names no entity of the scene, or a chain of
@@ -27,211 +28,224 @@ pub const BrokenParent = enum {
 };
 
 /// The first entity of `authored`, in uuid order, with no transform: every entity of a scene is
-/// somewhere, so each has one, as each has a tag. `null` when none lacks one. An override entry is
-/// not an entity of its own and needs none (`OverrideEntry`); a prefab's root has none — an instance
-/// is where its own transform says — and is never asked about. A load refuses a scene holding one
-/// (`scene.load`); a tool checks before saving.
-pub fn findUntransformed(authored: *const Scene) ?EntityUuid {
-    for (authored.uuids()) |uuid| if (!authored.has(uuid, .transform) and !scene.isOverrideEntry(authored, uuid)) return uuid;
+/// somewhere, so each has one, as each has a tag. `null` when none lacks one. An override entry, in a
+/// set that has them, is not an entity of its own and needs none (`scene2d.OverrideEntry`); a prefab's
+/// root has none — an instance is where its own transform says — and is never asked about. A load
+/// refuses a scene holding one; a tool checks before saving.
+pub fn findUntransformed(comptime Authored: type, authored: *const Authored) ?EntityUuid {
+    for (authored.uuids()) |uuid| if (!authored.has(uuid, .transform) and !authored.isOverrideEntry(uuid)) return uuid;
     return null;
 }
 
-/// A scene's parents made into children, a parent-first order and each entity's world placement.
-/// Owns its memory and borrows nothing from the scene.
-pub const Hierarchy = struct {
-    allocator: std.mem.Allocator,
-    /// Every entity, each after its parent and its parent's earlier children with all theirs: roots in
-    /// uuid order, each followed by its descendants, children in uuid order. An entity's descendants
-    /// are the run straight after it (`descendants`).
-    order: []EntityUuid,
-    nodes: std.AutoArrayHashMapUnmanaged(EntityUuid, Node),
-    /// The entities whose parent was treated as absent (`BrokenParent.as_root`), in uuid order.
-    broken: []EntityUuid,
-    /// Every node's `children`, each a run of this.
-    children_buffer: []EntityUuid,
+/// A scene's parents made into children, a parent-first order and each entity's world placement,
+/// for the authored set `Authored`. Owns its memory and borrows nothing from the scene.
+pub fn Hierarchy(comptime Authored: type) type {
+    return struct {
+        const Transform = Authored.Type(.transform);
+        const Self = @This();
 
-    const Node = struct {
-        parent: ?EntityUuid,
-        world: math.Transform2D,
-        /// Where it is in `order`; its descendants are the `descendant_count` after it.
-        index: usize,
-        descendant_count: usize,
-        /// Its children: `order`'s entries are not contiguous by parent, so they are listed apart.
-        children: []EntityUuid,
-    };
+        allocator: std.mem.Allocator,
+        /// Every entity, each after its parent and its parent's earlier children with all theirs: roots in
+        /// uuid order, each followed by its descendants, children in uuid order. An entity's descendants
+        /// are the run straight after it (`descendants`).
+        order: []EntityUuid,
+        nodes: std.AutoArrayHashMapUnmanaged(EntityUuid, Node),
+        /// The entities whose parent was treated as absent (`BrokenParent.as_root`), in uuid order.
+        broken: []EntityUuid,
+        /// Every node's `children`, each a run of this.
+        children_buffer: []EntityUuid,
 
-    pub const BuildError = std.mem.Allocator.Error || error{ UnknownParent, ParentCycle };
+        const Node = struct {
+            parent: ?EntityUuid,
+            world: Transform,
+            /// Where it is in `order`; its descendants are the `descendant_count` after it.
+            index: usize,
+            descendant_count: usize,
+            /// Its children: `order`'s entries are not contiguous by parent, so they are listed apart.
+            children: []EntityUuid,
+        };
 
-    /// The hierarchy of an empty scene: what a holder starts with before it first builds one.
-    pub fn init(allocator: std.mem.Allocator) Hierarchy {
-        return .{ .allocator = allocator, .order = &.{}, .nodes = .empty, .broken = &.{}, .children_buffer = &.{} };
-    }
+        pub const BuildError = std.mem.Allocator.Error || error{ UnknownParent, ParentCycle };
 
-    /// The hierarchy of `authored`. Every entity of a scene has a transform (`findUntransformed`); one
-    /// that does not — a scene not yet checked, an editor's mid-edit — is placed at its parent's origin,
-    /// or the world's, rather than failing what is drawn. A parent that names nothing, or a cycle of
-    /// parents, is `broken`'s to decide.
-    pub fn build(allocator: std.mem.Allocator, authored: *const Scene, broken: BrokenParent) BuildError!Hierarchy {
-        const uuids = authored.uuids();
-        var self: Hierarchy = .init(allocator);
-        errdefer self.deinit();
-        try self.nodes.ensureTotalCapacity(allocator, uuids.len);
-        for (uuids) |uuid| self.nodes.putAssumeCapacity(uuid, .{
-            .parent = null,
-            .world = undefined,
-            .index = undefined,
-            .descendant_count = 0,
-            .children = &.{},
-        });
-
-        var broken_list: std.ArrayList(EntityUuid) = .empty;
-        defer broken_list.deinit(allocator);
-
-        // Each entity's parent, as written, unless it names nothing.
-        var parented = authored.constQuery(&.{.parent});
-        while (parented.next()) |entity| {
-            if (self.nodes.contains(entity.parent.*) and !entity.parent.eql(entity.uuid)) {
-                self.nodes.getPtr(entity.uuid).?.parent = entity.parent.*;
-            } else switch (broken) {
-                .fail => return if (entity.parent.eql(entity.uuid)) error.ParentCycle else error.UnknownParent,
-                .as_root => try broken_list.append(allocator, entity.uuid),
-            }
+        /// The hierarchy of an empty scene: what a holder starts with before it first builds one.
+        pub fn init(allocator: std.mem.Allocator) Self {
+            return .{ .allocator = allocator, .order = &.{}, .nodes = .empty, .broken = &.{}, .children_buffer = &.{} };
         }
 
-        // A cycle has no root to be reached from: each chain of parents is walked up until it reaches
-        // a root or a chain already walked, and one that comes back onto itself is a cycle, broken
-        // where it closes.
-        const State = enum { unwalked, walking, walked };
-        const states = try allocator.alloc(State, uuids.len);
-        defer allocator.free(states);
-        @memset(states, .unwalked);
-        for (0..uuids.len) |start| {
-            var at = start;
-            while (states[at] == .unwalked) {
-                states[at] = .walking;
-                const above = self.nodes.values()[at].parent orelse break;
-                const above_index = self.nodes.getIndex(above).?;
-                if (states[above_index] == .walking) {
-                    switch (broken) {
-                        .fail => return error.ParentCycle,
-                        .as_root => {
-                            self.nodes.values()[at].parent = null;
-                            try broken_list.append(allocator, uuids[at]);
-                        },
-                    }
-                    break;
+        /// The hierarchy of `authored`. Every entity of a scene has a transform (`findUntransformed`); one
+        /// that does not — a scene not yet checked, an editor's mid-edit — is placed at its parent's origin,
+        /// or the world's, rather than failing what is drawn. A parent that names nothing, or a cycle of
+        /// parents, is `broken`'s to decide.
+        pub fn build(allocator: std.mem.Allocator, authored: *const Authored, broken: BrokenParent) BuildError!Self {
+            const uuids = authored.uuids();
+            var self: Self = .init(allocator);
+            errdefer self.deinit();
+            try self.nodes.ensureTotalCapacity(allocator, uuids.len);
+            for (uuids) |uuid| self.nodes.putAssumeCapacity(uuid, .{
+                .parent = null,
+                .world = undefined,
+                .index = undefined,
+                .descendant_count = 0,
+                .children = &.{},
+            });
+
+            var broken_list: std.ArrayList(EntityUuid) = .empty;
+            defer broken_list.deinit(allocator);
+
+            // Each entity's parent, as written, unless it names nothing.
+            var parented = authored.constQuery(&.{.parent});
+            while (parented.next()) |entity| {
+                if (self.nodes.contains(entity.parent.*) and !entity.parent.eql(entity.uuid)) {
+                    self.nodes.getPtr(entity.uuid).?.parent = entity.parent.*;
+                } else switch (broken) {
+                    .fail => return if (entity.parent.eql(entity.uuid)) error.ParentCycle else error.UnknownParent,
+                    .as_root => try broken_list.append(allocator, entity.uuid),
                 }
-                at = above_index;
             }
-            // Everything walked from `start` is walked now: up to a root, a walked chain or the break.
-            at = start;
-            while (states[at] == .walking) {
-                states[at] = .walked;
-                const above = self.nodes.values()[at].parent orelse break;
-                at = self.nodes.getIndex(above).?;
+
+            // A cycle has no root to be reached from: each chain of parents is walked up until it reaches
+            // a root or a chain already walked, and one that comes back onto itself is a cycle, broken
+            // where it closes.
+            const State = enum { unwalked, walking, walked };
+            const states = try allocator.alloc(State, uuids.len);
+            defer allocator.free(states);
+            @memset(states, .unwalked);
+            for (0..uuids.len) |start| {
+                var at = start;
+                while (states[at] == .unwalked) {
+                    states[at] = .walking;
+                    const above = self.nodes.values()[at].parent orelse break;
+                    const above_index = self.nodes.getIndex(above).?;
+                    if (states[above_index] == .walking) {
+                        switch (broken) {
+                            .fail => return error.ParentCycle,
+                            .as_root => {
+                                self.nodes.values()[at].parent = null;
+                                try broken_list.append(allocator, uuids[at]);
+                            },
+                        }
+                        break;
+                    }
+                    at = above_index;
+                }
+                // Everything walked from `start` is walked now: up to a root, a walked chain or the break.
+                at = start;
+                while (states[at] == .walking) {
+                    states[at] = .walked;
+                    const above = self.nodes.values()[at].parent orelse break;
+                    at = self.nodes.getIndex(above).?;
+                }
             }
-        }
-        std.mem.sort(EntityUuid, broken_list.items, {}, lessThan);
-        self.broken = try broken_list.toOwnedSlice(allocator);
+            std.mem.sort(EntityUuid, broken_list.items, {}, lessThan);
+            self.broken = try broken_list.toOwnedSlice(allocator);
 
-        // Children, in uuid order, each list a run of one buffer handed out per parent.
-        const counts = try allocator.alloc(usize, uuids.len);
-        defer allocator.free(counts);
-        @memset(counts, 0);
-        for (self.nodes.values()) |node| if (node.parent) |above| {
-            counts[self.nodes.getIndex(above).?] += 1;
-        };
-        self.children_buffer = try allocator.alloc(EntityUuid, uuids.len);
-        self.order = try allocator.alloc(EntityUuid, uuids.len);
-        var next: usize = 0;
-        for (self.nodes.values(), counts) |*node, count| {
-            node.children = self.children_buffer[next..][0..0];
-            next += count;
-        }
-        for (uuids, self.nodes.values()) |uuid, node| if (node.parent) |above| {
-            const list = &self.nodes.getPtr(above).?.children;
-            list.* = list.ptr[0 .. list.len + 1];
-            list.*[list.len - 1] = uuid;
-        };
+            // Children, in uuid order, each list a run of one buffer handed out per parent.
+            const counts = try allocator.alloc(usize, uuids.len);
+            defer allocator.free(counts);
+            @memset(counts, 0);
+            for (self.nodes.values()) |node| if (node.parent) |above| {
+                counts[self.nodes.getIndex(above).?] += 1;
+            };
+            self.children_buffer = try allocator.alloc(EntityUuid, uuids.len);
+            self.order = try allocator.alloc(EntityUuid, uuids.len);
+            var next: usize = 0;
+            for (self.nodes.values(), counts) |*node, count| {
+                node.children = self.children_buffer[next..][0..0];
+                next += count;
+            }
+            for (uuids, self.nodes.values()) |uuid, node| if (node.parent) |above| {
+                const list = &self.nodes.getPtr(above).?.children;
+                list.* = list.ptr[0 .. list.len + 1];
+                list.*[list.len - 1] = uuid;
+            };
 
-        // Parent first, depth first: each root, then each of its children with all of theirs.
-        var stack: std.ArrayList(EntityUuid) = .empty;
-        defer stack.deinit(allocator);
-        var placed: usize = 0;
-        var roots = std.mem.reverseIterator(uuids);
-        while (roots.next()) |uuid| if (self.nodes.get(uuid).?.parent == null) try stack.append(allocator, uuid);
-        while (stack.pop()) |uuid| {
-            const node = self.nodes.getPtr(uuid).?;
-            node.index = placed;
-            self.order[placed] = uuid;
-            placed += 1;
-            const local = if (authored.constGet(uuid, .transform)) |transform| transform.* else math.Transform2D.identity;
-            node.world = if (node.parent) |above|
-                self.nodes.get(above).?.world.compose(local)
-            else
-                local;
-            var i = node.children.len;
+            // Parent first, depth first: each root, then each of its children with all of theirs.
+            var stack: std.ArrayList(EntityUuid) = .empty;
+            defer stack.deinit(allocator);
+            var placed: usize = 0;
+            var roots = std.mem.reverseIterator(uuids);
+            while (roots.next()) |uuid| if (self.nodes.get(uuid).?.parent == null) try stack.append(allocator, uuid);
+            while (stack.pop()) |uuid| {
+                const node = self.nodes.getPtr(uuid).?;
+                node.index = placed;
+                self.order[placed] = uuid;
+                placed += 1;
+                const local = if (authored.constGet(uuid, .transform)) |transform| transform.* else Transform.identity;
+                node.world = if (node.parent) |above|
+                    self.nodes.get(above).?.world.compose(local)
+                else
+                    local;
+                var i = node.children.len;
+                while (i > 0) {
+                    i -= 1;
+                    try stack.append(allocator, node.children[i]);
+                }
+            }
+            std.debug.assert(placed == uuids.len);
+            // Each entity's descendants are the run after it, up to the next entity that is not one.
+            var i = self.order.len;
             while (i > 0) {
                 i -= 1;
-                try stack.append(allocator, node.children[i]);
+                const node = self.nodes.getPtr(self.order[i]).?;
+                for (node.children) |child| node.descendant_count += 1 + self.nodes.get(child).?.descendant_count;
             }
+            return self;
         }
-        std.debug.assert(placed == uuids.len);
-        // Each entity's descendants are the run after it, up to the next entity that is not one.
-        var i = self.order.len;
-        while (i > 0) {
-            i -= 1;
-            const node = self.nodes.getPtr(self.order[i]).?;
-            for (node.children) |child| node.descendant_count += 1 + self.nodes.get(child).?.descendant_count;
+
+        pub fn deinit(self: *Self) void {
+            self.allocator.free(self.order);
+            self.allocator.free(self.children_buffer);
+            self.allocator.free(self.broken);
+            self.nodes.deinit(self.allocator);
+            self.* = undefined;
         }
-        return self;
-    }
 
-    pub fn deinit(self: *Hierarchy) void {
-        self.allocator.free(self.order);
-        self.allocator.free(self.children_buffer);
-        self.allocator.free(self.broken);
-        self.nodes.deinit(self.allocator);
-        self.* = undefined;
-    }
+        /// Where `uuid` is in the world: its transform placed in its parent's world placement, all the way
+        /// up — position, turn, scale and depth. The world's origin for an entity the hierarchy was not
+        /// built with. Composed by the transform's own `compose`, which drops the skew a non-uniformly
+        /// scaled parent would give a turned child (`math.Transform2D.compose`).
+        pub fn world(self: *const Self, uuid: EntityUuid) Transform {
+            const node = self.nodes.get(uuid) orelse return Transform.identity;
+            return node.world;
+        }
 
-    /// Where `uuid` is in the world: its transform placed in its parent's world placement, all the way
-    /// up — position, turn, scale and depth. The world's origin for an entity the hierarchy was not
-    /// built with. Composed by `math.Transform2D.compose`, which is exact unless a non-uniformly
-    /// scaled parent has a child turned by other than a quarter; then the skew is dropped.
-    pub fn world(self: *const Hierarchy, uuid: EntityUuid) math.Transform2D {
-        const node = self.nodes.get(uuid) orelse return math.Transform2D.identity;
-        return node.world;
-    }
+        /// Its parent, as placed: `null` for a root, an entity the hierarchy does not hold, and one whose
+        /// parent was broken (`BrokenParent.as_root`).
+        pub fn parent(self: *const Self, uuid: EntityUuid) ?EntityUuid {
+            return (self.nodes.get(uuid) orelse return null).parent;
+        }
 
-    /// Its parent, as placed: `null` for a root, an entity the hierarchy does not hold, and one whose
-    /// parent was broken (`BrokenParent.as_root`).
-    pub fn parent(self: *const Hierarchy, uuid: EntityUuid) ?EntityUuid {
-        return (self.nodes.get(uuid) orelse return null).parent;
-    }
+        /// Its children, in uuid order.
+        pub fn children(self: *const Self, uuid: EntityUuid) []const EntityUuid {
+            return (self.nodes.get(uuid) orelse return &.{}).children;
+        }
 
-    /// Its children, in uuid order.
-    pub fn children(self: *const Hierarchy, uuid: EntityUuid) []const EntityUuid {
-        return (self.nodes.get(uuid) orelse return &.{}).children;
-    }
+        /// Its children, their children and so on, parent first.
+        pub fn descendants(self: *const Self, uuid: EntityUuid) []const EntityUuid {
+            const node = self.nodes.get(uuid) orelse return &.{};
+            return self.order[node.index + 1 ..][0..node.descendant_count];
+        }
 
-    /// Its children, their children and so on, parent first.
-    pub fn descendants(self: *const Hierarchy, uuid: EntityUuid) []const EntityUuid {
-        const node = self.nodes.get(uuid) orelse return &.{};
-        return self.order[node.index + 1 ..][0..node.descendant_count];
-    }
-
-    /// Whether `ancestor` is `of`'s parent, its parent's parent, and so on. An entity is not its own.
-    pub fn isAncestor(self: *const Hierarchy, ancestor: EntityUuid, of: EntityUuid) bool {
-        const node = self.nodes.get(ancestor) orelse return false;
-        const other = self.nodes.get(of) orelse return false;
-        return other.index > node.index and other.index <= node.index + node.descendant_count;
-    }
-};
+        /// Whether `ancestor` is `of`'s parent, its parent's parent, and so on. An entity is not its own.
+        pub fn isAncestor(self: *const Self, ancestor: EntityUuid, of: EntityUuid) bool {
+            const node = self.nodes.get(ancestor) orelse return false;
+            const other = self.nodes.get(of) orelse return false;
+            return other.index > node.index and other.index <= node.index + node.descendant_count;
+        }
+    };
+}
 
 fn lessThan(_: void, a: EntityUuid, b: EntityUuid) bool {
     return a.value < b.value;
 }
+
+/// A set of a tag, a parent and a place, standing for any kind of scene's.
+const TestScene = @import("storage/storage.zig").Store(struct {
+    tag: @import("tag.zig").Tag,
+    parent: EntityUuid,
+    transform: math.Transform2D,
+}, void);
+const TestHierarchy = Hierarchy(TestScene);
 
 fn testUuid(n: u8) EntityUuid {
     return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
@@ -243,14 +257,14 @@ fn expectUuids(expected: []const u8, actual: []const EntityUuid) !void {
 }
 
 test "a child is placed in its parent's world placement, all the way up, and listed after it" {
-    var authored: Scene = .init(std.testing.allocator);
+    var authored: TestScene = .init(std.testing.allocator);
     defer authored.deinit();
     // Uuid order is not parent-first here: the grandchild (2) sorts before its parent's parent (3).
     try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = 10, .y = 0, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 } } });
     try authored.put(testUuid(1), .{ .parent = testUuid(3), .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0.25 }, .rotation = std.math.pi / 2.0 } });
     try authored.put(testUuid(2), .{ .parent = testUuid(1), .transform = .{ .position = .{ .x = 0, .y = 1, .z = 0.1 } } });
     try authored.put(testUuid(4), .{ .transform = .{ .position = .{ .x = -5, .y = 0, .z = 0 } } });
-    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    var placed = try TestHierarchy.build(std.testing.allocator, &authored, .fail);
     defer placed.deinit();
 
     // 1 is 1 unit right of 3 at twice the size: (12, 0), depth 0.75, turned a quarter.
@@ -280,13 +294,13 @@ test "a child is placed in its parent's world placement, all the way up, and lis
 }
 
 test "children are listed in uuid order, each followed by its own" {
-    var authored: Scene = .init(std.testing.allocator);
+    var authored: TestScene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{});
     try authored.put(testUuid(9), .{ .parent = testUuid(1) });
     try authored.put(testUuid(5), .{ .parent = testUuid(1) });
     try authored.put(testUuid(7), .{ .parent = testUuid(5) });
-    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    var placed = try TestHierarchy.build(std.testing.allocator, &authored, .fail);
     defer placed.deinit();
     try expectUuids(&.{ 5, 9 }, placed.children(testUuid(1)));
     try expectUuids(&.{ 1, 5, 7, 9 }, placed.order);
@@ -294,22 +308,22 @@ test "children are listed in uuid order, each followed by its own" {
 }
 
 test "an entity with no transform is found, the first in uuid order" {
-    var authored: Scene = .init(std.testing.allocator);
+    var authored: TestScene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
-    try std.testing.expectEqual(@as(?EntityUuid, null), findUntransformed(&authored));
+    try std.testing.expectEqual(@as(?EntityUuid, null), findUntransformed(TestScene, &authored));
     try authored.put(testUuid(5), .{});
     try authored.put(testUuid(3), .{ .tag = try .fromText("sky") });
-    try std.testing.expect(findUntransformed(&authored).?.eql(testUuid(3)));
+    try std.testing.expect(findUntransformed(TestScene, &authored).?.eql(testUuid(3)));
 }
 
 test "an entity with no transform is placed where its parent is, or at the origin" {
-    var authored: Scene = .init(std.testing.allocator);
+    var authored: TestScene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{});
     try authored.put(testUuid(2), .{ .parent = testUuid(1), .transform = .{ .position = .{ .x = 3, .y = 4, .z = 0 } } });
     try authored.put(testUuid(3), .{ .parent = testUuid(2) });
-    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    var placed = try TestHierarchy.build(std.testing.allocator, &authored, .fail);
     defer placed.deinit();
     try std.testing.expectEqual(@as(f32, 0), placed.world(testUuid(1)).position.x);
     try std.testing.expectEqual(@as(f32, 3), placed.world(testUuid(3)).position.x);
@@ -317,28 +331,28 @@ test "an entity with no transform is placed where its parent is, or at the origi
 }
 
 test "a parent naming nothing, or parents in a cycle, fail the build or are broken where they close" {
-    var unknown: Scene = .init(std.testing.allocator);
+    var unknown: TestScene = .init(std.testing.allocator);
     defer unknown.deinit();
     try unknown.put(testUuid(1), .{ .parent = testUuid(8) });
-    try std.testing.expectError(error.UnknownParent, Hierarchy.build(std.testing.allocator, &unknown, .fail));
+    try std.testing.expectError(error.UnknownParent, TestHierarchy.build(std.testing.allocator, &unknown, .fail));
 
-    var own: Scene = .init(std.testing.allocator);
+    var own: TestScene = .init(std.testing.allocator);
     defer own.deinit();
     try own.put(testUuid(1), .{ .parent = testUuid(1) });
-    try std.testing.expectError(error.ParentCycle, Hierarchy.build(std.testing.allocator, &own, .fail));
+    try std.testing.expectError(error.ParentCycle, TestHierarchy.build(std.testing.allocator, &own, .fail));
 
     // 1 → 2 → 3 → 1, and 4 under 3: nothing here is a root.
-    var cycle: Scene = .init(std.testing.allocator);
+    var cycle: TestScene = .init(std.testing.allocator);
     defer cycle.deinit();
     try cycle.put(testUuid(1), .{ .parent = testUuid(2) });
     try cycle.put(testUuid(2), .{ .parent = testUuid(3) });
     try cycle.put(testUuid(3), .{ .parent = testUuid(1) });
     try cycle.put(testUuid(4), .{ .parent = testUuid(3), .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0 } } });
-    try std.testing.expectError(error.ParentCycle, Hierarchy.build(std.testing.allocator, &cycle, .fail));
+    try std.testing.expectError(error.ParentCycle, TestHierarchy.build(std.testing.allocator, &cycle, .fail));
 
     // As roots: each broken entity is listed, and every entity is placed exactly once.
     inline for (.{ &unknown, &own, &cycle }) |broken_scene| {
-        var placed = try Hierarchy.build(std.testing.allocator, broken_scene, .as_root);
+        var placed = try TestHierarchy.build(std.testing.allocator, broken_scene, .as_root);
         defer placed.deinit();
         try std.testing.expectEqual(@as(usize, 1), placed.broken.len);
         try std.testing.expectEqual(broken_scene.count(), placed.order.len);
@@ -348,7 +362,7 @@ test "a parent naming nothing, or parents in a cycle, fail the build or are brok
             try std.testing.expectEqual(@as(usize, 1), found);
         }
     }
-    var placed = try Hierarchy.build(std.testing.allocator, &cycle, .as_root);
+    var placed = try TestHierarchy.build(std.testing.allocator, &cycle, .as_root);
     defer placed.deinit();
     // Walked from 1, the cycle closes at 3, whose parent (1) was already being walked; 3 is then the
     // root, its children 2 and 4, and 2's child 1.

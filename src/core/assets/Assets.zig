@@ -29,7 +29,7 @@
 //! **Every kind is found and kept here, and decoded here when its types are below the engine.** A
 //! texture, an atlas, a font and a tilemap come back decoded; a scene, a prefab and an animator come
 //! back as their file's bytes, because what their fields are — the engine's components, its animators'
-//! states — is the engine's, which this service cannot name. The engine parses them (`engine.scene.load`), as a shader's code is the
+//! states — is the engine's, which this service cannot name. The engine parses them (`engine.scene2d.load`), as a shader's code is the
 //! device's to compile.
 //!
 //! **What is loaded is replaced only by a reload**, which an app asks for by declaring
@@ -175,8 +175,8 @@ pub fn shaderCode(self: Assets, handle: ShaderHandle) ?Gpu.Pipeline.ShaderCode {
 
 /// Starts reading a scene file. Counted, like `loadTexture`, and works without a GPU — it touches none.
 ///
-/// Bytes only, because the components a scene holds are the engine's: `engine.scene.load` loads,
-/// parses and runs a scene, and `engine.scene.Scene.parse` reads the bytes into its data alone.
+/// Bytes only, because the components a scene holds are the engine's: `engine.scene2d.load` loads,
+/// parses and runs a scene, and `engine.scene2d.Scene2D.parse` reads the bytes into its data alone.
 pub fn loadScene(self: Assets, handle: SceneHandle) Error!void {
     return self.vtab.loadScene(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }

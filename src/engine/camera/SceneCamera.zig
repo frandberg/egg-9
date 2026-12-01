@@ -1,7 +1,7 @@
 //! The camera component: an entity of a scene that is a view of it, placed by its entity's transform
 //! as any component is — under a parent, it moves with it. How a camera moves beyond that is the app's
 //! (`Follow`, `PanZoom`, moving its entity); which camera a scene starts with is the scene's settings'
-//! (`scene.Settings.camera`).
+//! (`scene2d.Settings.camera`).
 
 const std = @import("std");
 const math = @import("math");

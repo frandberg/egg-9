@@ -30,9 +30,9 @@ const Status = @import("../ui/Status.zig");
 const math = engine.math;
 const log = std.log.scoped(.editor);
 
-const Scene = engine.scene.Scene;
-const Entity = engine.scene.Scene.Entity;
-const Hierarchy = engine.scene.Hierarchy;
+const Scene2D = engine.scene2d.Scene2D;
+const Entity = engine.scene2d.Scene2D.Entity;
+const Hierarchy = engine.scene.Hierarchy(engine.scene2d.Scene2D);
 const EntityUuid = engine.asset.EntityUuid;
 const PrefabEntityUuid = engine.asset.PrefabEntityUuid;
 const TilemapHandle = engine.asset.TilemapHandle;
@@ -58,20 +58,20 @@ scene_path: [:0]u8,
 /// The scene being edited — the single source of truth, each prefab instance as authored: its prefab,
 /// its place, its overrides. What is saved, diffed for undo and copied. Every frame redraws from it, so
 /// an edit in the inspector is on screen the same frame with nothing to keep in step.
-scene: Scene,
-/// `scene` as drawn: every instance made whole from its prefab (`engine.scene.resolveInstances`),
+scene: Scene2D,
+/// `scene` as drawn: every instance made whole from its prefab (`engine.scene2d.resolveInstances`),
 /// rebuilt by `refreshView` once a frame, before any panel reads it. Never edited — an edit to it would
 /// be lost at the next rebuild — and never saved.
-resolved: Scene,
+resolved: Scene2D,
 /// Where each entity of `resolved` is in the world, and which are whose — rebuilt with it by
 /// `refreshView`. A parent naming nothing, or a cycle, is drawn as a root and listed in `broken`.
 hierarchy: Hierarchy,
 /// The prefabs the scene's instances name, parsed once each; one that cannot be had is logged once.
-prefabs: engine.scene.Prefabs,
+prefabs: engine.scene2d.Prefabs,
 /// Where each entity of `resolved` a prefab gave values to came from — its instance, its path, what
 /// its prefabs give it, its override entry — rebuilt with it: what `instances` overrides, reverts and
 /// applies by.
-resolution: engine.scene.Resolution = .{},
+resolution: engine.scene2d.Resolution = .{},
 /// The override entries that name no entity, each warned of once.
 warned_stale: std.AutoHashMapUnmanaged(EntityUuid, void) = .empty,
 selection: Selection = .{},
@@ -110,7 +110,7 @@ pub const copy_offset = math.Vec2f{ .x = 0.5, .y = -0.5 };
 
 /// What rebuilding the view fails with: resolving the scene's instances — their prefabs loaded and
 /// checked — and their placements, and out of memory.
-pub const ViewError = engine.scene.ResolveError || engine.scene.storage.ReplaceError;
+pub const ViewError = engine.scene2d.ResolveError || engine.scene.storage.ReplaceError;
 /// What making a prefab's file of an entity fails with: its tree, an entity with nothing to make a
 /// prefab of, and out of memory.
 pub const PrefabFileError = Hierarchy.BuildError || engine.scene.storage.PutError || engine.scene.storage.ReplaceError || error{EmptyPrefab};
@@ -182,7 +182,7 @@ pub fn init(
 /// before any panel, so what is drawn, picked and outlined is never older than the frame. An edit later
 /// in the frame shows in the next.
 pub fn refreshView(self: *Document) ViewError!void {
-    try engine.scene.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own, &self.resolution);
+    try engine.scene2d.resolveInstances(&self.resolved, &self.scene, &self.prefabs, .keep_own, &self.resolution);
     for (self.resolution.stale.items) |stale| {
         if ((try self.warned_stale.fetchPut(self.allocator, stale.entry, {})) != null) continue;
         log.warn("override entry {f} names no entity of its instance — its prefab changed since; it is kept, and does nothing", .{stale.entry});
@@ -238,11 +238,11 @@ pub fn findName(self: *const Document) []const u8 {
     };
 }
 
-/// A prefab's root (`engine.scene.findPrefabRoot`). `null` in a scene, or in a prefab being edited
+/// A prefab's root (`engine.scene2d.findPrefabRoot`). `null` in a scene, or in a prefab being edited
 /// into another shape.
 pub fn findPrefabRoot(self: *const Document) ?EntityUuid {
     if (self.kind == .scene) return null;
-    return engine.scene.findPrefabRoot(&self.scene) catch null;
+    return engine.scene2d.findPrefabRoot(&self.scene) catch null;
 }
 
 /// Whether the selection holds a prefab's root, which is the prefab: not copied, deleted or renamed.
@@ -258,7 +258,7 @@ fn refuseIncluding(self: *Document, prefab: engine.asset.PrefabHandle) !bool {
         .scene => return false,
         .prefab => |handle| handle,
     };
-    if (!try engine.scene.includesPrefab(&self.prefabs, prefab, editing)) return false;
+    if (!try engine.scene2d.includesPrefab(&self.prefabs, prefab, editing)) return false;
     self.status.set("cannot place it here: it would make a prefab that includes itself", .{});
     return true;
 }
@@ -302,10 +302,10 @@ fn collectSelectedWithDescendants(self: *Document) ![]EntityUuid {
 /// under it become the prefab's (`countEntitiesUnder`). `error.EmptyPrefab` for an entity with nothing
 /// under it and nothing but a tag, a place and a parent, which would make a prefab of nothing. Caller
 /// owns the file.
-pub fn makePrefabFile(self: *Document, uuid: EntityUuid) PrefabFileError!struct { file: Scene, under: usize } {
+pub fn makePrefabFile(self: *Document, uuid: EntityUuid) PrefabFileError!struct { file: Scene2D, under: usize } {
     const taken = try parenting.collectWithDescendants(self.allocator, &self.scene, &.{uuid});
     defer self.allocator.free(taken);
-    var fragment: Scene = .init(self.allocator);
+    var fragment: Scene2D = .init(self.allocator);
     defer fragment.deinit();
     for (taken) |each| {
         var entity = self.scene.entity(each) orelse return error.UnknownEntity;
@@ -321,7 +321,7 @@ pub fn makePrefabFile(self: *Document, uuid: EntityUuid) PrefabFileError!struct 
     defer entries.deinit(self.allocator);
     try instances.appendEntriesOf(self.allocator, &self.scene, taken, &entries);
     for (entries.items) |entry| try fragment.put(entry, self.scene.entity(entry).?);
-    var file: Scene = .init(self.allocator);
+    var file: Scene2D = .init(self.allocator);
     errdefer file.deinit();
     self.allocator.free(try file.insertCopies(self.prng.random(), &fragment));
     return .{ .file = file, .under = taken.len - 1 };
@@ -492,12 +492,12 @@ fn insertFragment(self: *Document, text: []const u8, comptime verb: []const u8, 
     try parenting.settleCopies(self.allocator, &self.scene, copies, copy_offset);
     // In a prefab, a copy with no parent goes under the root, which a prefab has one of.
     if (self.findPrefabRoot()) |root| for (copies) |uuid| {
-        if (!self.scene.has(uuid, .parent) and !engine.scene.isOverrideEntry(&self.scene, uuid) and !uuid.eql(root)) try self.scene.set(uuid, .parent, root);
+        if (!self.scene.has(uuid, .parent) and !self.scene.isOverrideEntry(uuid) and !uuid.eql(root)) try self.scene.set(uuid, .parent, root);
     };
     // The copies' override entries came with their instances, and are not entities to select.
     var entities: std.ArrayList(EntityUuid) = .empty;
     defer entities.deinit(self.allocator);
-    for (copies) |uuid| if (!engine.scene.isOverrideEntry(&self.scene, uuid)) try entities.append(self.allocator, uuid);
+    for (copies) |uuid| if (!self.scene.isOverrideEntry(uuid)) try entities.append(self.allocator, uuid);
     try self.selection.setMany(self.allocator, entities.items, false);
     self.status.set(verb ++ " {d} entities", .{entities.items.len});
 }
@@ -529,7 +529,7 @@ pub fn reparent(self: *Document, uuids: []const EntityUuid, parent: ?EntityUuid)
 pub fn selectAll(self: *Document) std.mem.Allocator.Error!void {
     var entities: std.ArrayList(EntityUuid) = .empty;
     defer entities.deinit(self.allocator);
-    for (self.scene.uuids()) |uuid| if (!engine.scene.isOverrideEntry(&self.scene, uuid)) try entities.append(self.allocator, uuid);
+    for (self.scene.uuids()) |uuid| if (!self.scene.isOverrideEntry(uuid)) try entities.append(self.allocator, uuid);
     try self.selection.setMany(self.allocator, entities.items, false);
 }
 
@@ -617,11 +617,11 @@ pub fn save(self: *Document) std.mem.Allocator.Error!void {
     // nothing or a cycle one a game's load does, so none is written. An empty tag is refused by the
     // save itself, below.
     if (try self.refuseTagConflicts()) return;
-    if (engine.scene.findUntagged(&self.scene)) |uuid| {
+    if (engine.scene.findUntagged(engine.scene2d.Scene2D, &self.scene)) |uuid| {
         self.status.set("save refused: entity {f} has no tag", .{uuid});
         return;
     }
-    if (engine.scene.findUntransformed(&self.scene)) |uuid| {
+    if (engine.scene.findUntransformed(engine.scene2d.Scene2D, &self.scene)) |uuid| {
         self.status.set("save refused: entity {f} has no transform", .{uuid});
         return;
     }
@@ -675,7 +675,7 @@ pub fn save(self: *Document) std.mem.Allocator.Error!void {
         var animator_out: std.Io.Writer.Allocating = .init(self.allocator);
         defer animator_out.deinit();
         var animator_diagnostics: engine.scene.storage.Diagnostics = .{};
-        engine.scene.saveAnimator(edited_animator.animator, &animator_out.writer, &animator_diagnostics) catch |err| switch (err) {
+        engine.scene2d.saveAnimator(edited_animator.animator, &animator_out.writer, &animator_diagnostics) catch |err| switch (err) {
             error.WriteFailed => return error.OutOfMemory,
             else => {
                 self.status.set("save failed: {s}: {t} {f}", .{ edited_animator.source_path, err, animator_diagnostics });
@@ -711,11 +711,11 @@ pub const ApplyTarget = struct {
         /// An entity of the prefab: what makes the entity.
         entity: PrefabEntityUuid,
         /// An override entry of the prefab, over an entity of one of its nested instances.
-        entry: engine.scene.OverrideEntry,
+        entry: engine.scene2d.OverrideEntry,
     },
 };
 
-pub const ApplyTargets = engine.utils.BoundedArray(ApplyTarget, engine.scene.OverrideEntry.max_depth + 1);
+pub const ApplyTargets = engine.utils.BoundedArray(ApplyTarget, engine.scene2d.OverrideEntry.max_depth + 1);
 
 /// Every prefab `uuid`'s values come from, outermost first, with where in each an override of it would
 /// go: an instance's own prefab's root; for an entity under an instance, an override entry in each
@@ -739,7 +739,7 @@ pub fn findApplyTargets(self: *Document, uuid: EntityUuid) ApplyTargets {
             if (prefab.file.constGet(key, .prefab)) |inner| targets.append(.{ .prefab = inner.*, .place = .root }) catch {};
             return targets;
         }
-        const below = engine.scene.OverrideEntry.Path.fromSlice(path[depth + 1 ..]) catch return targets;
+        const below = engine.scene2d.OverrideEntry.Path.fromSlice(path[depth + 1 ..]) catch return targets;
         targets.append(.{ .prefab = handle, .place = .{ .entry = .{ .instance = key, .path = below } } }) catch return targets;
         handle = (prefab.file.constGet(key, .prefab) orelse return targets).*;
     }
@@ -753,7 +753,7 @@ pub fn findApplyTargets(self: *Document, uuid: EntityUuid) ApplyTargets {
 /// one undo step; the file is not the history's, so an undo brings the override back and the prefab
 /// keeps what was applied. A prefab that cannot be read or written is a sentence in the status line,
 /// and nothing changes.
-pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scene.Component, target: ApplyTarget) (engine.scene.storage.PutError || engine.scene.storage.ReplaceError)!void {
+pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scene2D.Component, target: ApplyTarget) (engine.scene.storage.PutError || engine.scene.storage.ReplaceError)!void {
     const own = instances.findOwn(&self.scene, &self.resolution, uuid) orelse return;
     const value = (self.scene.get(own, component) orelse return).*;
     const entry = RegistryIndex.find(RegistryIndex.Prefab, self.registry_index.prefabs, target.prefab) orelse {
@@ -770,7 +770,7 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
         },
     };
     defer file.deinit();
-    const root = engine.scene.checkPrefab(self.allocator, &file) catch |err| switch (err) {
+    const root = engine.scene2d.checkPrefab(self.allocator, &file) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         else => {
             self.status.set("cannot apply to {s}: {t}", .{ entry.name, err });
@@ -803,7 +803,7 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
     if (target.place != .root) return self.status.set("applied {t} to {s}", .{ component, entry.name });
     var following: usize = 0;
     var keeping: usize = 0;
-    var others = engine.scene.findInstances(&self.scene, target.prefab);
+    var others = engine.scene2d.findInstances(&self.scene, target.prefab);
     while (others.next()) |other| {
         if (other.eql(uuid)) continue;
         if (self.scene.has(other, component)) keeping += 1 else following += 1;
@@ -812,7 +812,7 @@ pub fn applyToPrefab(self: *Document, uuid: EntityUuid, comptime component: Scen
 }
 
 /// `file`'s override entry over the same entity as `overridden`, if it has one.
-fn findEntry(file: *const Scene, overridden: engine.scene.OverrideEntry) ?EntityUuid {
+fn findEntry(file: *const Scene2D, overridden: engine.scene2d.OverrideEntry) ?EntityUuid {
     var entries = file.constQuery(&.{.override_entry});
     while (entries.next()) |entry| {
         const named = entry.override_entry.*;
@@ -828,9 +828,9 @@ fn isSamePath(a: []const PrefabEntityUuid, b: []const PrefabEntityUuid) bool {
 }
 
 /// `file`, a prefab's entities, written to `path` — checked first by the rules a prefab's load
-/// applies (`engine.scene.parsePrefab`), so nothing a load would refuse is written. Whether it was; the
+/// applies (`engine.scene2d.parsePrefab`), so nothing a load would refuse is written. Whether it was; the
 /// reason it was not is in the status line.
-fn writePrefab(self: *Document, path: []const u8, file: *const Scene) !bool {
+fn writePrefab(self: *Document, path: []const u8, file: *const Scene2D) !bool {
     var out: std.Io.Writer.Allocating = .init(self.allocator);
     defer out.deinit();
     var diagnostics: engine.scene.storage.Diagnostics = .{};
@@ -842,7 +842,7 @@ fn writePrefab(self: *Document, path: []const u8, file: *const Scene) !bool {
             return false;
         },
     };
-    var checked = engine.scene.parsePrefab(self.allocator, out.written(), null) catch |err| switch (err) {
+    var checked = engine.scene2d.parsePrefab(self.allocator, out.written(), null) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         else => {
             self.status.set("cannot write {s}: {t}", .{ std.fs.path.basename(path), err });
@@ -861,7 +861,7 @@ fn writePrefab(self: *Document, path: []const u8, file: *const Scene) !bool {
 fn refuseTagConflicts(self: *Document) !bool {
     var arena: std.heap.ArenaAllocator = .init(self.allocator);
     defer arena.deinit();
-    const conflicts = try engine.scene.findTagConflicts(arena.allocator(), &self.scene);
+    const conflicts = try engine.scene.findTagConflicts(engine.scene2d.Scene2D, arena.allocator(), &self.scene);
     if (conflicts.len == 0) return false;
     for (conflicts) |conflict| {
         var entities: std.Io.Writer.Allocating = .init(arena.allocator());
@@ -957,7 +957,7 @@ pub fn seedTilemaps(self: *Document) std.mem.Allocator.Error!void {
 
 /// The maps named by every `component` in the scene as drawn — a drawn tilemap's, or a colliding one's,
 /// an instance's from its prefab included.
-fn seedMapsOf(self: *Document, comptime component: Scene.Component) !void {
+fn seedMapsOf(self: *Document, comptime component: Scene2D.Component) !void {
     var maps = self.resolved.constQuery(&.{component});
     while (maps.next()) |item| {
         const map = @field(item, @tagName(component)).map;
@@ -1009,7 +1009,7 @@ fn seedAnimator(self: *Document, handle: engine.asset.AnimatorHandle) !void {
     };
 }
 
-fn readAnimator(self: *Document, handle: engine.asset.AnimatorHandle) (std.Io.Dir.ReadFileAllocError || engine.scene.AnimatorParseError || error{NotInRegistry})!void {
+fn readAnimator(self: *Document, handle: engine.asset.AnimatorHandle) (std.Io.Dir.ReadFileAllocError || engine.scene2d.AnimatorParseError || error{NotInRegistry})!void {
     const entry = RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, handle) orelse return error.NotInRegistry;
     const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
     defer self.allocator.free(path);
@@ -1045,7 +1045,7 @@ pub fn endStroke(self: *Document) std.mem.Allocator.Error!void {
 /// a scene with no such file or not registered, and none, with a warning, for a file that cannot be
 /// read. What the file holds that the scene lacks is dropped, with a warning, so the next save writes
 /// lists the build accepts.
-fn readCollections(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, scene_path: []const u8, scene: *const Scene) !Collections {
+fn readCollections(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, scene_path: []const u8, scene: *const Scene2D) !Collections {
     const entry = (try registry_index.findBySource(RegistryIndex.Scene, allocator, registry_index.scenes, scene_path)) orelse return .init(allocator);
     const relative = entry.collections orelse return .init(allocator);
     const path = try registry_index.sourcePath(allocator, relative);
@@ -1161,11 +1161,11 @@ fn findAuthoringPath(allocator: std.mem.Allocator, scene_path: []const u8) ![]u8
 
 /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
 /// `zig build` turns it into the artifact the game loads.
-fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Scene {
+fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Scene2D {
     const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
     defer allocator.free(bytes);
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    return Scene.parse(allocator, bytes, &diagnostics) catch |err| {
+    return Scene2D.parse(allocator, bytes, &diagnostics) catch |err| {
         if (err != error.OutOfMemory) log.warn("{s}: {t} {f}", .{ path, err, diagnostics });
         return err;
     };
@@ -1195,7 +1195,7 @@ test "a document that cannot be opened, or open another scene, frees what it hol
     // twice, or leaking the path read while a stroke cannot be ended, fails here.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    var scene = Scene.init(std.testing.allocator);
+    var scene = Scene2D.init(std.testing.allocator);
     defer scene.deinit();
     try scene.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("crate"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
@@ -1240,7 +1240,7 @@ const PrefabFixture = struct {
     const root_key: EntityUuid = .fromInt(0x00000000_0000_4000_8000_0000000000d1);
     const inner = @import("../assets/assets_overlay.zig").fake(struct {});
 
-    fn init(self: *PrefabFixture, prefab_file: *const Scene) !void {
+    fn init(self: *PrefabFixture, prefab_file: *const Scene2D) !void {
         const allocator = std.testing.allocator;
         const io = std.testing.io;
         self.tmp = std.testing.tmpDir(.{});
@@ -1250,7 +1250,7 @@ const PrefabFixture = struct {
         self.prefab_path = try std.fs.path.join(allocator, &.{ self.directory, "lamp.json" });
         errdefer allocator.free(self.prefab_path);
         try writeTestScene(self.tmp.dir, "lamp.json", prefab_file);
-        var scene: Scene = .init(allocator);
+        var scene: Scene2D = .init(allocator);
         defer scene.deinit();
         for ([_]u8{ 1, 2, 3 }, [_]?f32{ 3, null, 5 }) |n, intensity| {
             var tag: [8]u8 = undefined;
@@ -1294,20 +1294,20 @@ const PrefabFixture = struct {
     }
 
     /// The prefab file as it is on disk now.
-    fn readPrefab(self: *const PrefabFixture) !Scene {
+    fn readPrefab(self: *const PrefabFixture) !Scene2D {
         return readScene(std.testing.allocator, std.testing.io, self.prefab_path);
     }
 
     /// The lamp: a light of intensity 1 and a shape.
-    fn lamp() !Scene {
-        var file: Scene = .init(std.testing.allocator);
+    fn lamp() !Scene2D {
+        var file: Scene2D = .init(std.testing.allocator);
         errdefer file.deinit();
         try file.put(root_key, .{ .light = .{ .intensity = 1 }, .shape = .{} });
         return file;
     }
 };
 
-fn writeTestScene(dir: std.Io.Dir, name: []const u8, scene: *const Scene) !void {
+fn writeTestScene(dir: std.Io.Dir, name: []const u8, scene: *const Scene2D) !void {
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
     try scene.save(&out.writer, null);
@@ -1499,7 +1499,7 @@ const TreeFixture = struct {
         self.directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &self.tmp.sub_path });
         errdefer allocator.free(self.directory);
         {
-            var file: Scene = .init(allocator);
+            var file: Scene2D = .init(allocator);
             defer file.deinit();
             try file.put(testUuid(0xd1), .{});
             try file.put(light_key, .{ .tag = try .fromText("light"), .parent = testUuid(0xd1), .transform = .{ .position = .{ .x = 0, .y = 1, .z = 0 } }, .light = .{ .intensity = 1 } });
@@ -1507,14 +1507,14 @@ const TreeFixture = struct {
             try writeTestScene(self.tmp.dir, "lamp.json", &file);
         }
         {
-            var file: Scene = .init(allocator);
+            var file: Scene2D = .init(allocator);
             defer file.deinit();
             try file.put(testUuid(0xe1), .{ .shape = .{} });
             try file.put(flame_key, .{ .tag = try .fromText("flame"), .parent = testUuid(0xe1), .transform = .{ .position = .{ .x = 0, .y = 0.5, .z = 0 } }, .light = .{ .intensity = 2 } });
             try writeTestScene(self.tmp.dir, "torch.json", &file);
         }
         {
-            var file: Scene = .init(allocator);
+            var file: Scene2D = .init(allocator);
             defer file.deinit();
             try file.put(instance, .{ .tag = try .fromText("lamp_1"), .transform = .{ .position = .{ .x = 10, .y = 0, .z = 0 } }, .prefab = lamp });
             try writeTestScene(self.tmp.dir, "level.json", &file);
@@ -1540,7 +1540,7 @@ const TreeFixture = struct {
         self.tmp.cleanup();
     }
 
-    fn readFile(self: *const TreeFixture, name: []const u8) !Scene {
+    fn readFile(self: *const TreeFixture, name: []const u8) !Scene2D {
         const path = try std.fs.path.join(std.testing.allocator, &.{ self.directory, name });
         defer std.testing.allocator.free(path);
         return readScene(std.testing.allocator, std.testing.io, path);
@@ -1559,7 +1559,7 @@ test "an instance's entity is moved through an override entry, made once, carrie
     try fixture.init();
     defer fixture.deinit();
     const document = &fixture.document;
-    const light = engine.scene.deriveInstanceEntity(TreeFixture.instance, TreeFixture.light);
+    const light = engine.scene2d.deriveInstanceEntity(TreeFixture.instance, TreeFixture.light);
     try std.testing.expectEqualStrings("light", document.findInstanceEntityName(light).?);
 
     (try document.ensureOwnTransform(light)).?.position.x = 5;
@@ -1576,9 +1576,9 @@ test "an instance's entity is moved through an override entry, made once, carrie
     try document.duplicateSelection();
     try std.testing.expectEqual(2, fixture.countEntries());
     try document.refreshView();
-    var lamps = engine.scene.findInstances(&document.scene, TreeFixture.lamp);
+    var lamps = engine.scene2d.findInstances(&document.scene, TreeFixture.lamp);
     while (lamps.next()) |lamp| {
-        try std.testing.expectEqual(@as(f32, 5), document.resolved.get(engine.scene.deriveInstanceEntity(lamp, TreeFixture.light), .transform).?.position.x);
+        try std.testing.expectEqual(@as(f32, 5), document.resolved.get(engine.scene2d.deriveInstanceEntity(lamp, TreeFixture.light), .transform).?.position.x);
     }
     // The selection is the copy, not its entry.
     try std.testing.expectEqual(1, document.selection.count());
@@ -1594,12 +1594,12 @@ test "select all takes the scene's entities and never an override entry" {
     try fixture.init();
     defer fixture.deinit();
     const document = &fixture.document;
-    const light = engine.scene.deriveInstanceEntity(TreeFixture.instance, TreeFixture.light);
+    const light = engine.scene2d.deriveInstanceEntity(TreeFixture.instance, TreeFixture.light);
     _ = try document.ensureOwnTransform(light);
     try std.testing.expectEqual(1, fixture.countEntries());
     try document.selectAll();
     try std.testing.expectEqual(document.scene.count() - 1, document.selection.count());
-    for (document.selection.uuids()) |uuid| try std.testing.expect(!engine.scene.isOverrideEntry(&document.scene, uuid));
+    for (document.selection.uuids()) |uuid| try std.testing.expect(!document.scene.isOverrideEntry(uuid));
 }
 
 test "a click takes an instance first and its entity second, and nothing is moved or added under an instance's entity" {
@@ -1607,7 +1607,7 @@ test "a click takes an instance first and its entity second, and nothing is move
     try fixture.init();
     defer fixture.deinit();
     const document = &fixture.document;
-    const light = engine.scene.deriveInstanceEntity(TreeFixture.instance, TreeFixture.light);
+    const light = engine.scene2d.deriveInstanceEntity(TreeFixture.instance, TreeFixture.light);
     try std.testing.expect(document.findPicked(light).eql(TreeFixture.instance));
     try document.selection.set(document.allocator, TreeFixture.instance);
     try std.testing.expect(document.findPicked(light).eql(light));
@@ -1625,8 +1625,8 @@ test "Apply offers every prefab on an entity's way down, and writes each where i
     try fixture.init();
     defer fixture.deinit();
     const document = &fixture.document;
-    const torch = engine.scene.deriveInstanceEntity(TreeFixture.instance, TreeFixture.torch_in_lamp);
-    const flame = engine.scene.deriveInstanceEntity(torch, TreeFixture.flame);
+    const torch = engine.scene2d.deriveInstanceEntity(TreeFixture.instance, TreeFixture.torch_in_lamp);
+    const flame = engine.scene2d.deriveInstanceEntity(torch, TreeFixture.flame);
 
     // The flame: an entry in the lamp, over its torch's flame, or the flame itself in the torch.
     const targets = document.findApplyTargets(flame);
@@ -1679,7 +1679,7 @@ test "an entity saved as a prefab takes what is under it as its entities, a nest
     try std.testing.expectEqual(2, made.under);
     // What the naming dialog says before it: the scene's own under it, not the torch's flame.
     try std.testing.expectEqual(made.under, document.countEntitiesUnder(post));
-    const root = try engine.scene.checkPrefab(std.testing.allocator, &made.file);
+    const root = try engine.scene2d.checkPrefab(std.testing.allocator, &made.file);
     const root_entity = made.file.entity(root).?;
     try std.testing.expect(root_entity.shape != null and root_entity.tag == null and root_entity.transform == null);
     // Under fresh uuids, linked as before; the torch's override goes with it.
@@ -1739,7 +1739,7 @@ const CollectionsFixture = struct {
         self.directory = try std.fs.path.join(allocator, &.{ ".zig-cache", "tmp", &self.tmp.sub_path });
         errdefer allocator.free(self.directory);
         try self.tmp.dir.createDirPath(io, "scenes");
-        var scene = Scene.init(allocator);
+        var scene = Scene2D.init(allocator);
         defer scene.deinit();
         for ([_]EntityUuid{ coin_1, coin_2, saw }, [_][]const u8{ "coin_1", "coin_2", "saw" }) |uuid, tag| {
             try scene.put(uuid, .{ .tag = try .fromText(tag), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
@@ -1884,7 +1884,7 @@ test "an animator a scene's sprite is drawn by is read, edited, undone, saved to
     try tmp.dir.createDirPath(io, "scenes");
     try tmp.dir.createDirPath(io, "animators");
     const handle: engine.asset.AnimatorHandle = .fromInt(0x4b2e9d10_6c3a_4f7e_9b85_1a2d3c4e5f60);
-    var scene = Scene.init(allocator);
+    var scene = Scene2D.init(allocator);
     defer scene.deinit();
     try scene.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("coin"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .animation = .{ .animator = handle } });
     var out: std.Io.Writer.Allocating = .init(allocator);
@@ -1926,7 +1926,7 @@ test "an animator a scene's sprite is drawn by is read, edited, undone, saved to
     try std.testing.expect(!edited.isModified());
     const written = try tmp.dir.readFileAlloc(io, "animators/spin.json", allocator, .limited(1 << 16));
     defer allocator.free(written);
-    try std.testing.expectEqual(@as(f32, 2), (try engine.scene.parseAnimator(allocator, written, null)).states.constSlice()[0].speed);
+    try std.testing.expectEqual(@as(f32, 2), (try engine.scene2d.parseAnimator(allocator, written, null)).states.constSlice()[0].speed);
 
     // Edited again and reverted: the file's, as saved.
     try document.beginEdit();
@@ -1945,7 +1945,7 @@ test "a scene saved with its animator unchanged leaves the animator's file as it
     defer allocator.free(directory);
     try tmp.dir.createDirPath(io, "scenes");
     try tmp.dir.createDirPath(io, "animators");
-    var scene = Scene.init(allocator);
+    var scene = Scene2D.init(allocator);
     defer scene.deinit();
     try scene.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .tag = try .fromText("coin"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .animation = .{ .animator = .fromInt(0x4b2e9d10_6c3a_4f7e_9b85_1a2d3c4e5f60) } });
     var out: std.Io.Writer.Allocating = .init(allocator);

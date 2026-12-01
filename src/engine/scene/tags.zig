@@ -1,26 +1,18 @@
 //! The rule that a tag is one entity's, applied to a scene in memory — `asset.scene`'s statement of
-//! it, which the build applies to a scene file.
+//! it, which the build applies to a scene file. Generic over the authored set: any `storage.Store`
+//! whose components hold a `Tag` under `asset.scene.tag_component` (`checkTagComponent`).
 
 const std = @import("std");
 const asset = @import("asset");
 const Tag = @import("tag.zig").Tag;
-const scene = @import("scenes.zig");
 
-const Scene = scene.Scene;
-const Components = scene.Components;
-const OverrideEntry = @import("OverrideEntry.zig");
-
-comptime {
-    // The build reads entities' tags from scene files under `asset.scene.tag_component`, without
-    // the engine; this is the component it must be.
+/// A compile error unless `Components` holds the `Tag` component under `asset.scene.tag_component`,
+/// the key the build reads every entity's tag from without the engine. Each kind of scene states it
+/// for its set.
+pub fn checkTagComponent(comptime Components: type) void {
     const key = asset.scene.tag_component;
     if (!@hasField(Components, key) or @FieldType(Components, key) != Tag) {
         @compileError("the build reads an entity's tag under \"" ++ key ++ "\" (`asset.scene.tag_component`), so that must be the `Tag` component");
-    }
-    // And skips override entries by the key of their component.
-    const entry = asset.scene.override_component;
-    if (!@hasField(Components, entry) or @FieldType(Components, entry) != OverrideEntry) {
-        @compileError("the build skips override entries by \"" ++ entry ++ "\" (`asset.scene.override_component`), so that must be the `OverrideEntry` component");
     }
 }
 
@@ -33,7 +25,7 @@ pub const TagConflict = struct {
 /// Every tag more than one entity of `authored` has — `asset.scene.findTagConflicts`'s rule, applied to
 /// a scene in memory: what a tool checks before writing a scene the build would refuse. Everything
 /// returned is in `arena`; a conflict's `tag` points into the scene, valid while it is unchanged.
-pub fn findTagConflicts(arena: std.mem.Allocator, authored: *const Scene) std.mem.Allocator.Error![]const TagConflict {
+pub fn findTagConflicts(comptime Authored: type, arena: std.mem.Allocator, authored: *const Authored) std.mem.Allocator.Error![]const TagConflict {
     var tags: std.ArrayList([]const u8) = .empty;
     var uuids: std.ArrayList(asset.EntityUuid) = .empty;
     var tagged = authored.constQuery(&.{.tag});
@@ -54,7 +46,7 @@ pub fn findTagConflicts(arena: std.mem.Allocator, authored: *const Scene) std.me
 /// The entity of `authored` tagged `tag`, other than `except`: whose the tag already is, for a tool
 /// about to give it to `except` — `null` when it is free. The first in uuid order, if the scene already
 /// holds a conflict.
-pub fn findTagOwner(authored: *const Scene, tag: []const u8, except: ?asset.EntityUuid) ?asset.EntityUuid {
+pub fn findTagOwner(comptime Authored: type, authored: *const Authored, tag: []const u8, except: ?asset.EntityUuid) ?asset.EntityUuid {
     var tagged = authored.constQuery(&.{.tag});
     while (tagged.next()) |entity| {
         if (except) |own| if (entity.uuid.eql(own)) continue;
@@ -65,45 +57,51 @@ pub fn findTagOwner(authored: *const Scene, tag: []const u8, except: ?asset.Enti
 
 /// The first entity of `authored`, in uuid order, with no tag: every entity of a scene has one, since
 /// a tag is what code and an editor know it by. `null` when none lacks one. An override entry is not an
-/// entity of its own and has none (`OverrideEntry`). A scene file holding one fails the build
-/// (`asset.scene.readEntityTags`) and a load (`scene.load`); a tool checks before saving.
-pub fn findUntagged(authored: *const Scene) ?asset.EntityUuid {
-    for (authored.uuids()) |uuid| if (!authored.has(uuid, .tag) and !OverrideEntry.isOverrideEntry(authored, uuid)) return uuid;
+/// entity of its own and has none (`scene2d.OverrideEntry`). A scene file holding one fails the build
+/// (`asset.scene.readEntityTags`) and a load; a tool checks before saving.
+pub fn findUntagged(comptime Authored: type, authored: *const Authored) ?asset.EntityUuid {
+    for (authored.uuids()) |uuid| if (!authored.has(uuid, .tag) and !authored.isOverrideEntry(uuid)) return uuid;
     return null;
 }
+
+/// A set of a tag and a place, standing for any kind of scene's.
+const TestScene = @import("storage/storage.zig").Store(struct {
+    tag: Tag,
+    transform: @import("math").Transform2D,
+}, void);
 
 fn testUuid(n: u8) asset.EntityUuid {
     return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
 }
 
 test "an entity with no tag is found, the first in uuid order" {
-    var authored: Scene = .init(std.testing.allocator);
+    var authored: TestScene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{ .tag = try .fromText("player") });
-    try std.testing.expectEqual(@as(?asset.EntityUuid, null), findUntagged(&authored));
+    try std.testing.expectEqual(@as(?asset.EntityUuid, null), findUntagged(TestScene, &authored));
     try authored.put(testUuid(5), .{});
     try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } });
-    try std.testing.expect(findUntagged(&authored).?.eql(testUuid(3)));
+    try std.testing.expect(findUntagged(TestScene, &authored).?.eql(testUuid(3)));
 }
 
 test "every tag two entities share is found with every entity using it, and a tag's owner is found" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    var authored: Scene = .init(std.testing.allocator);
+    var authored: TestScene = .init(std.testing.allocator);
     defer authored.deinit();
     try authored.put(testUuid(1), .{ .tag = try .fromText("coin") });
     try authored.put(testUuid(2), .{ .tag = try .fromText("saw") });
     try authored.put(testUuid(3), .{});
-    try std.testing.expectEqual(@as(usize, 0), (try findTagConflicts(arena.allocator(), &authored)).len);
-    try std.testing.expect(findTagOwner(&authored, "saw", null).?.eql(testUuid(2)));
+    try std.testing.expectEqual(@as(usize, 0), (try findTagConflicts(TestScene, arena.allocator(), &authored)).len);
+    try std.testing.expect(findTagOwner(TestScene, &authored, "saw", null).?.eql(testUuid(2)));
     // An entity's own tag is not taken from it.
-    try std.testing.expectEqual(@as(?asset.EntityUuid, null), findTagOwner(&authored, "saw", testUuid(2)));
-    try std.testing.expectEqual(@as(?asset.EntityUuid, null), findTagOwner(&authored, "crate", null));
+    try std.testing.expectEqual(@as(?asset.EntityUuid, null), findTagOwner(TestScene, &authored, "saw", testUuid(2)));
+    try std.testing.expectEqual(@as(?asset.EntityUuid, null), findTagOwner(TestScene, &authored, "crate", null));
 
     try authored.put(testUuid(4), .{ .tag = try .fromText("coin") });
     try authored.put(testUuid(5), .{ .tag = try .fromText("saw") });
     try authored.put(testUuid(6), .{ .tag = try .fromText("coin") });
-    const conflicts = try findTagConflicts(arena.allocator(), &authored);
+    const conflicts = try findTagConflicts(TestScene, arena.allocator(), &authored);
     try std.testing.expectEqual(@as(usize, 2), conflicts.len);
     try std.testing.expectEqualStrings("coin", conflicts[0].tag);
     try std.testing.expectEqual(@as(usize, 3), conflicts[0].entities.len);
@@ -111,5 +109,5 @@ test "every tag two entities share is found with every entity using it, and a ta
     try std.testing.expectEqualStrings("saw", conflicts[1].tag);
     try std.testing.expect(conflicts[1].entities[1].eql(testUuid(5)));
     // With a conflict, the owner of a shared tag is another entity whichever one asks.
-    try std.testing.expect(findTagOwner(&authored, "coin", testUuid(1)).?.eql(testUuid(4)));
+    try std.testing.expect(findTagOwner(TestScene, &authored, "coin", testUuid(1)).?.eql(testUuid(4)));
 }

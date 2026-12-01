@@ -24,7 +24,7 @@ pub fn contains(self: *const Selection, uuid: EntityUuid) bool {
 
 /// Whether an ancestor of `uuid` in `hierarchy` — its parent, its parent's parent, and so on — is
 /// selected: what carries it along when the selection moves.
-pub fn containsAncestorOf(self: *const Selection, hierarchy: *const engine.scene.Hierarchy, uuid: EntityUuid) bool {
+pub fn containsAncestorOf(self: *const Selection, hierarchy: *const engine.scene.Hierarchy(engine.scene2d.Scene2D), uuid: EntityUuid) bool {
     var at = hierarchy.parent(uuid);
     while (at) |ancestor| : (at = hierarchy.parent(ancestor)) {
         if (self.contains(ancestor)) return true;
@@ -87,7 +87,7 @@ pub fn selectRange(self: *Selection, allocator: std.mem.Allocator, order: []cons
 }
 
 /// Drop what `scene` no longer has — after a delete, an undo, a revert.
-pub fn prune(self: *Selection, scene: *const engine.scene.Scene) void {
+pub fn prune(self: *Selection, scene: *const engine.scene2d.Scene2D) void {
     var index: usize = 0;
     while (index < self.items.count()) {
         if (scene.contains(self.items.keys()[index])) {
@@ -113,13 +113,13 @@ fn testUuid(n: u8) EntityUuid {
 
 test "an entity whose parent, or its parent's parent, is selected has a selected ancestor" {
     const allocator = std.testing.allocator;
-    var scene: engine.scene.Scene = .init(allocator);
+    var scene: engine.scene2d.Scene2D = .init(allocator);
     defer scene.deinit();
     try scene.put(testUuid(1), .{});
     try scene.put(testUuid(2), .{ .parent = testUuid(1) });
     try scene.put(testUuid(3), .{ .parent = testUuid(2) });
     try scene.put(testUuid(4), .{});
-    var placed = try engine.scene.Hierarchy.build(allocator, &scene, .fail);
+    var placed = try engine.scene.Hierarchy(engine.scene2d.Scene2D).build(allocator, &scene, .fail);
     defer placed.deinit();
     var selection: Selection = .{};
     defer selection.deinit(allocator);
@@ -185,7 +185,7 @@ test "pruning drops what the scene lost and repicks the primary" {
     var selection: Selection = .{};
     defer selection.deinit(gpa);
     try selection.setMany(gpa, &.{ testUuid(1), testUuid(2), testUuid(3) }, false);
-    var scene: engine.scene.Scene = .init(gpa);
+    var scene: engine.scene2d.Scene2D = .init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(2), .{});
     selection.prune(&scene);

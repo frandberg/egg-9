@@ -774,7 +774,7 @@ test "the built-in panels and reflection draw every engine component without an 
     // (an unbalanced ID or tree push asserts in `end`). Every component a scene may hold, so one the
     // engine gains is drawn here the day it is added — a type the walk cannot edit is a compile error.
     const Everything = struct {
-        components: engine.scene.Components,
+        components: engine.scene2d.Components,
         // Not a component, but authored data an editor edits by this walk: lists nested two deep.
         animator: engine.animation.Animator,
         list: [2]?math.Vec2f,

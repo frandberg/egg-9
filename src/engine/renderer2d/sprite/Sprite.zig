@@ -27,7 +27,7 @@ pub const Source = union(enum) {
 };
 
 /// What drawing this sprite loads, appended to `handles`: its atlas or its texture
-/// (`scene.findAssets`).
+/// (`scene2d.findAssets`).
 pub fn listAssets(self: @This(), allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
     try handles.append(allocator, switch (self.source) {
         .atlas_sprite => |ref| .{ .atlas = ref.atlas },

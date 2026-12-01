@@ -334,7 +334,7 @@ stopped: what that means is the host's to decide.
 - **An unchanged save is byte-identical to the file**: the scene writer is deterministic and the
   committed scenes are in its output form, so changing one tint and saving diffs exactly that line.
 - **The scene is the single source of truth, redrawn every frame.** The inspector writes straight into
-  the `scene.Scene`'s entities and the viewport resolves each one afresh, so an edit is on screen the
+  the `scene2d.Scene2D`'s entities and the viewport resolves each one afresh, so an edit is on screen the
   frame it is made and there is no second copy to keep in step. Resolution failures (a sprite name the
   atlas lacks) skip that entity and show the error under the inspector rather than failing the frame.
 
@@ -463,10 +463,10 @@ the scene file holds none of it, and keeping the lists in step with the scene is
 **Prefab instances are edited as authored and drawn whole.** The document keeps two scenes: `scene`,
 as authored — an instance is its prefab, its place and its overrides — which is what is edited, saved,
 diffed for undo and copied; and `resolved`, every instance made whole by the engine's own resolution
-(`engine.scene.resolveInstances`, the same call a game's load makes), rebuilt each frame before any
+(`engine.scene2d.resolveInstances`, the same call a game's load makes), rebuilt each frame before any
 panel reads it, never edited, never saved. One rule and one resolution, so the editor shows what the
 game will load. Prefabs are loaded once through the editor's assets — from their source files
-(`SourceAssets`, below) — and kept parsed in the engine's cache (`engine.scene.Prefabs`); one that fails
+(`SourceAssets`, below) — and kept parsed in the engine's cache (`engine.scene2d.Prefabs`); one that fails
 to load is logged once, and its instances drawn as their own components (`.keep_own`, where a game's
 load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and reverting a component.
 
@@ -498,7 +498,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
 - **Placed from the Assets panel's Prefabs**, dropped as `{ transform, prefab }`, tagged after the
   prefab (`tags.free`). A duplicate or a paste keeps its prefab.
 - **The inspector shows what the prefabs give under "From <prefab>"**, read-only, each with
-  "Override", which copies it into the entity's own (whole: `scene.resolve`'s rule); an own component
+  "Override", which copies it into the entity's own (whole: `scene2d.resolve`'s rule); an own component
   the prefabs also give carries "Revert to prefab" and an Apply per prefab. Only while every selected
   entity has prefabs giving it values; "Edit prefab" there opens the one defining the primary. "Add
   component" offers neither `prefab` — an instance is made by placing — nor what the prefab gives,
@@ -506,7 +506,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
 - **An override is applied to its prefab** ("Apply to <prefab>", beside "Revert to prefab", with one
   entity selected; `Document.applyToPrefab`), so every instance without an override of its own
   follows at once and in play, prefabs being served from source. What is written is checked by the
-  rules a prefab's load applies (`engine.scene.parsePrefab`). **The file is not the history's**, which
+  rules a prefab's load applies (`engine.scene2d.parsePrefab`). **The file is not the history's**, which
   diffs the scene alone: an undo is the scene's, as for Save as prefab below.
 - **A selection is saved as a prefab** (Edit → Save as prefab, or the Hierarchy's menu;
   `Application.saveAsPrefab`): one entity, not already an instance — that would be a variant — and
@@ -535,7 +535,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   - **A prefab is entities under one root with no place, so its document keeps that**: an entity
     added, pasted or dropped is one of the prefab's, under the root when it names no parent
     (`Document.add`, `findPrefabRoot`); a prefab dropped in is a nested instance, refused when it
-    would include the prefab itself (`engine.scene.includesPrefab`); the root is the prefab — never
+    would include the prefab itself (`engine.scene2d.includesPrefab`); the root is the prefab — never
     copied, deleted, renamed or moved — and nothing moves beside it, so Move to the top, Save as
     prefab, New scene, Play, the brush and the project commands are a scene's alone
     (`Spec.scene_only`, below) and the Parent picker offers no "None". Opening another scene or
@@ -567,7 +567,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   source gives the same bytes without a build: a scene or an animator made new, or a prefab just saved,
   is drawn, resolved and played at once. Textures, atlases and fonts are built — a page uploaded, a font baked — and still come from the
   runtime's manager, so a new one is drawn after the next build. Loads are counted here as the manager
-  counts them. `engine.scene.Prefabs.forget` drops a prefab the editor has just written.
+  counts them. `engine.scene2d.Prefabs.forget` drops a prefab the editor has just written.
 - **What the editor registers goes through the registry tool's one write path** (`registry_ops`,
   `src/tools/asset_registry/CLAUDE.md`) — the same calls `asset-reg -- add` makes, built for the app's
   target — so a name is checked and a uuid minted exactly as the command line does. A failure is a
@@ -658,7 +658,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   image.
 - **The editor opens framed on the scene** (`scene_view/framing.zig`): once the viewport has a size and
   the first draw has loaded what the bounds need, the view is centred on everything the scene draws
-  (`engine.scene.measureDrawnBounds`, over the scene as drawn) and zoomed until it fills the view with a
+  (`engine.scene2d.measureDrawnBounds`, over the scene as drawn) and zoomed until it fills the view with a
   quarter's margin. The scene, not a game's starting zoom, which describes the game's camera and leaves
   an off-centre level half out of view. An empty scene opens at `SceneView.default_scale`, which the
   zoom range is relative to. F frames the selection the same way, but only ever zooms out.
@@ -749,7 +749,7 @@ following at once, and saved to its own file.
   an unsaved edit plays. Beneath it `SourceAssets` reads every registered animator from its file, so a
   new one plays with no build.
 - **Undone by diffing and written by Save** (undo by diffing, above): Save writes each changed animator
-  (`engine.scene.saveAnimator`) after the maps, and Revert reads them back. One left unchanged is not
+  (`engine.scene2d.saveAnimator`) after the maps, and Revert reads them back. One left unchanged is not
   written, so a file in another form stays as it is.
 - **A scene's alone.** A prefab's document is drawn through the scene's edits, and its inspector says
   the animator is edited from a scene it animates — selecting a coin edits the coin's. Not a store per
@@ -851,7 +851,7 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
 ## The inspector (`panels/Inspector.zig`)
 
 - **With nothing selected in a scene, it is the Scene panel**: the scene's settings
-  (`engine.scene.Settings`), a header each — the starting camera, picked among the entities with a
+  (`engine.scene2d.Settings`), a header each — the starting camera, picked among the entities with a
   `camera`; the environment, the clear colour and gravity by reflection; the backdrops, farthest first,
   each a texture picker (`RegistryIndex.textures`) and its placement, with Add and Remove of its own:
   a backdrop added takes the registry's first texture, where reflection's Add would name none. Edits go to the authored settings inside

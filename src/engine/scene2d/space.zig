@@ -3,15 +3,15 @@
 
 const std = @import("std");
 const asset = @import("asset");
-const scene = @import("scenes.zig");
+const scene = @import("scene2d.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
-const Hierarchy = @import("hierarchy.zig").Hierarchy;
+const Hierarchy = @import("../scene/hierarchy.zig").Hierarchy(Scene2D);
 
-const Scene = scene.Scene;
+const Scene2D = scene.Scene2D;
 
 /// Where `uuid` is drawn: on the screen layer from its own anchor or its nearest ancestor's, else in
 /// the world. Its transform, and its children's, are then in points from that anchor.
-pub fn findSpace(authored: *const Scene, placed: *const Hierarchy, uuid: asset.EntityUuid) screen.Space {
+pub fn findSpace(authored: *const Scene2D, placed: *const Hierarchy, uuid: asset.EntityUuid) screen.Space {
     var at: ?asset.EntityUuid = uuid;
     while (at) |entity| : (at = placed.parent(entity)) {
         if (authored.constGet(entity, .screen_anchor)) |anchor| return .{ .screen = anchor.anchor };
@@ -22,7 +22,7 @@ pub fn findSpace(authored: *const Scene, placed: *const Hierarchy, uuid: asset.E
 /// The first entity on the screen layer that has what only the world has — a body, a light, a
 /// tilemap, a tilemap collider or a camera — or whose anchor is under a parent, which would place its
 /// points from somewhere in the world; `null` for none: what a scene's load refuses.
-pub fn findScreenConflict(authored: *const Scene, placed: *const Hierarchy) ?asset.EntityUuid {
+pub fn findScreenConflict(authored: *const Scene2D, placed: *const Hierarchy) ?asset.EntityUuid {
     for (authored.uuids()) |uuid| {
         if (findSpace(authored, placed, uuid) == .world) continue;
         const entity = authored.entity(uuid).?;
@@ -37,7 +37,7 @@ fn testUuid(n: u8) asset.EntityUuid {
 }
 
 test "an entity is on the screen by its own anchor or an ancestor's, else in the world" {
-    var authored: Scene = .init(std.testing.allocator);
+    var authored: Scene2D = .init(std.testing.allocator);
     defer authored.deinit();
     const at: @import("math").Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
     try authored.put(testUuid(1), .{ .tag = try .fromText("hud"), .transform = at, .screen_anchor = .{ .anchor = .bottom_right } });

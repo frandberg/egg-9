@@ -1,18 +1,18 @@
-//! Loading a scene asset: its file's bytes read into a `Scene`, checked, and every prefab instance made
+//! Loading a scene asset: its file's bytes read into a `Scene2D`, checked, and every prefab instance made
 //! whole.
 
 const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
-const storage = @import("storage/storage.zig");
-const scene = @import("scenes.zig");
+const storage = @import("../scene/storage/storage.zig");
+const scene = @import("scene2d.zig");
 
-const Scene = scene.Scene;
+const Scene2D = scene.Scene2D;
 const Prefabs = @import("Prefabs.zig");
 const prefab = @import("prefab.zig");
-const tags = @import("tags.zig");
-const hierarchy = @import("hierarchy.zig");
-const Hierarchy = hierarchy.Hierarchy;
+const tags = @import("../scene/tags.zig");
+const hierarchy = @import("../scene/hierarchy.zig");
+const Hierarchy = hierarchy.Hierarchy(Scene2D);
 const findScreenConflict = @import("space.zig").findScreenConflict;
 
 const log = std.log.scoped(.engine);
@@ -33,13 +33,13 @@ const log = std.log.scoped(.engine);
 /// parent or prefab of its own (`checkOverrides`), a starting camera that is no camera
 /// (`error.UnknownCamera`), a prefab that cannot be loaded or parsed, includes itself
 /// (`error.PrefabCycle`) or nests too deep (`error.PrefabTooDeep`), and the loader's and
-/// `Scene.parse`'s own errors. Each is logged with what it is about — the field and entity, or the
+/// `Scene2D.parse`'s own errors. Each is logged with what it is about — the field and entity, or the
 /// prefab and where in it. An override entry that names no entity of its instance is skipped with a
 /// warning.
 /// What `load` fails with: loading the file, reading it, the scene's rules — an entity untagged or
 /// placed nowhere, an override entry, a parent or a starting camera naming nothing, a screen entity
 /// with what only the world has — and resolving its prefab instances.
-pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveError || hierarchy.Hierarchy.BuildError || error{
+pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveError || Hierarchy.BuildError || error{
     UntaggedEntity,
     UntransformedEntity,
     EmptyOverridePath,
@@ -48,7 +48,7 @@ pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveEr
     ScreenEntityNotDrawable,
 };
 
-pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) LoadError!Scene {
+pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) LoadError!Scene2D {
     try assets.loadScene(handle);
     defer assets.unload(.{ .scene = handle });
     try assets.wait(.{ .scene = handle });
@@ -61,18 +61,18 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
 /// The scene file `bytes`, `handle`'s, read and checked and its instances made whole from `prefabs`,
 /// as `load` makes it: what a load that has the bytes already — `SceneLoad` — finishes with. Fails as
 /// `load` does, each failure logged.
-pub fn resolveFile(allocator: std.mem.Allocator, prefabs: *Prefabs, handle: asset.SceneHandle, bytes: []const u8) LoadError!Scene {
+pub fn resolveFile(allocator: std.mem.Allocator, prefabs: *Prefabs, handle: asset.SceneHandle, bytes: []const u8) LoadError!Scene2D {
     var diagnostics: storage.Diagnostics = .{};
-    var authored = Scene.parse(allocator, bytes, &diagnostics) catch |err| {
+    var authored = Scene2D.parse(allocator, bytes, &diagnostics) catch |err| {
         if (err != error.OutOfMemory) log.warn("scene {f}: {t} {f}", .{ handle, err, diagnostics });
         return err;
     };
     defer authored.deinit();
-    if (tags.findUntagged(&authored)) |uuid| {
+    if (tags.findUntagged(Scene2D, &authored)) |uuid| {
         log.warn("scene {f}: entity {f} has no tag; every entity of a scene has one", .{ handle, uuid });
         return error.UntaggedEntity;
     }
-    if (hierarchy.findUntransformed(&authored)) |uuid| {
+    if (hierarchy.findUntransformed(Scene2D, &authored)) |uuid| {
         log.warn("scene {f}: entity {f} has no transform; every entity of a scene has one", .{ handle, uuid });
         return error.UntransformedEntity;
     }
@@ -85,7 +85,7 @@ pub fn resolveFile(allocator: std.mem.Allocator, prefabs: *Prefabs, handle: asse
         return err;
     };
     placed.deinit();
-    var whole: Scene = .init(allocator);
+    var whole: Scene2D = .init(allocator);
     errdefer whole.deinit();
     var resolution: prefab.Resolution = .{};
     defer resolution.deinit(allocator);

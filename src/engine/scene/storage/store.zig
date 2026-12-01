@@ -17,6 +17,7 @@ const format_name = asset.scene.format_name;
 const format_version = asset.scene.format_version;
 /// The key a tag is stored under, which the build reads from the file.
 const tag_component = asset.scene.tag_component;
+const override_component = asset.scene.override_component;
 
 pub const SaveError = serialize.WriteError || error{EmptyTag};
 
@@ -239,6 +240,14 @@ pub fn Store(comptime Components: type, comptime Settings: type) type {
 
         pub fn has(self: *const Self, uuid: EntityUuid, comptime component: Component) bool {
             return @field(self.maps, @tagName(component)).contains(uuid);
+        }
+
+        /// Whether `uuid` is an override entry — an entity holding the component stored under
+        /// `asset.scene.override_component` — rather than an entity of its own. Never, in a set
+        /// without that component.
+        pub fn isOverrideEntry(self: *const Self, uuid: EntityUuid) bool {
+            if (comptime !@hasField(Components, override_component)) return false;
+            return self.has(uuid, @field(Component, override_component));
         }
 
         pub fn remove(self: *Self, uuid: EntityUuid, comptime component: Component) bool {

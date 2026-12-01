@@ -18,8 +18,8 @@ const theme = @import("../ui/theme.zig");
 
 const ig = imgui.ig;
 
-const Components = engine.scene.Components;
-const Scene = engine.scene.Scene;
+const Components = engine.scene2d.Components;
+const Scene2D = engine.scene2d.Scene2D;
 
 const Inspector = @This();
 
@@ -28,8 +28,8 @@ sprite_filter: [32:0]u8 = @splat(0),
 /// "Add component"'s filter.
 add_filter: [32:0]u8 = @splat(0),
 /// Components copied from a header's menu, one of each type at most, to paste onto another entity's.
-copied: Scene.Entity = .{},
-/// The collection being renamed in the Scene panel, and the name being typed for it.
+copied: Scene2D.Entity = .{},
+/// The collection being renamed in the Scene2D panel, and the name being typed for it.
 renaming_collection: ?usize = null,
 collection_text: [64:0]u8 = @splat(0),
 /// The rename field takes the keyboard the frame after it opens.
@@ -116,7 +116,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
     // along X and leaves its own Y. Closing a header removes the component from all of them.
     const info = @typeInfo(Components).@"struct";
     inline for (info.field_names, info.field_types) |name, T| {
-        const component = @field(Scene.Component, name);
+        const component = @field(Scene2D.Component, name);
         // The parent is the picker above: setting it keeps the entity where it is, which editing the
         // uuid would not.
         // Nor what makes an override entry one: which entity it overrides is not a value to edit.
@@ -199,8 +199,8 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         if (ig.smallButton(icons.prefab ++ "  Edit prefab")) request = .{ .edit_prefab = prefab_handle };
         ig.setItemTooltip("Open the prefab that defines it, over the scene: everything made from it follows when it is saved");
         inline for (info.field_names, info.field_types) |name, T| {
-            const component = @field(Scene.Component, name);
-            if (comptime engine.scene.isOverridable(component)) {
+            const component = @field(Scene2D.Component, name);
+            if (comptime engine.scene2d.isOverridable(component)) {
                 if (isAllFromPrefab(document, component)) {
                     ig.pushID("from_prefab_" ++ name);
                     defer ig.popID();
@@ -235,7 +235,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         _ = ig.inputTextWithHint("##add_filter", icons.search ++ "  Filter", &self.add_filter[0], self.add_filter.len + 1, .{});
         const filter = std.mem.sliceTo(&self.add_filter, 0);
         inline for (info.field_names, info.field_types) |name, T| {
-            const component = @field(Scene.Component, name);
+            const component = @field(Scene2D.Component, name);
             // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
             // placing a prefab; nor `parent`, which is the picker's; nor a tag or a transform, which
             // every entity has.
@@ -265,7 +265,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
         // missing.
         var partial: usize = 0;
         inline for (info.field_names) |name| {
-            if (findSelectionCoverage(document, @field(Scene.Component, name)) == .some) partial += 1;
+            if (findSelectionCoverage(document, @field(Scene2D.Component, name)) == .some) partial += 1;
         }
         if (partial > 0) ig.textDisabled("%d component(s) on only some of the selection are not shown.", @as(c_int, @intCast(partial)));
     }
@@ -304,7 +304,7 @@ pub fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *Scene
 
 /// `settings` lit by a white ambient: what is drawn looks as it did unlit — multiplied by one — with
 /// its lights added on top. Everything else about the environment is kept.
-fn lightScene(settings: *engine.scene.Settings) void {
+fn lightScene(settings: *engine.scene2d.Settings) void {
     settings.environment.ambient = .white;
 }
 
@@ -330,7 +330,7 @@ fn showAnimator(document: *Document, inspector: imgui.inspector.Inspector(Widget
 /// A component header's right-click menu: back to its defaults, removed (`keep`, as its close button
 /// does), its values copied, or the copied ones pasted over it — each for every selected entity, as
 /// an edit is carried.
-fn showHeaderMenu(self: *Inspector, comptime T: type, comptime component: Scene.Component, document: *Document, keep: *bool) void {
+fn showHeaderMenu(self: *Inspector, comptime T: type, comptime component: Scene2D.Component, document: *Document, keep: *bool) void {
     if (!ig.beginPopupContextItem()) return;
     defer ig.endPopup();
     const name = @tagName(component);
@@ -372,7 +372,7 @@ fn componentIcon(comptime name: []const u8) [:0]const u8 {
     return icons.entity;
 }
 
-/// The scene's settings (`engine.scene.Settings`): what it has one of, each part under a header of its
+/// The scene's settings (`engine.scene2d.Settings`): what it has one of, each part under a header of its
 /// own, and its collections. Edited in place, inside the frame's history session, so each edit is one
 /// undo step. A backdrop the edit view could not draw says why (`drawing`).
 fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets, drawing: *const SceneDrawing) void {
@@ -403,7 +403,7 @@ fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets, drawin
             }
             index += 1;
         }
-        const room = settings.backdrops.len < engine.scene.Settings.max_backdrops;
+        const room = settings.backdrops.len < engine.scene2d.Settings.max_backdrops;
         const texture = document.registry_index.findFirst(engine.asset.TextureHandle);
         ig.beginDisabled(!room or texture == null);
         if (ig.button(icons.add ++ "  Add backdrop")) settings.backdrops.append(.{ .texture = texture.? }) catch {};
@@ -541,7 +541,7 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
     for (document.scene.uuids()) |uuid| {
         if (document.selection.contains(uuid) or document.selection.containsAncestorOf(&document.hierarchy, uuid)) continue;
         // Override entries are not entities.
-        if (engine.scene.isOverrideEntry(&document.scene, uuid)) continue;
+        if (document.scene.isOverrideEntry(uuid)) continue;
         var label: [64]u8 = undefined;
         const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ document.findLabel(uuid) orelse "(untagged)", uuid }, 0) catch continue;
         const chosen = if (current) |above| above.eql(uuid) else false;
@@ -556,7 +556,7 @@ fn pickParent(document: *Document, primary: engine.asset.EntityUuid) !void {
 fn warnOfTag(document: *Document, primary: engine.asset.EntityUuid, tag: []const u8) void {
     const why: [:0]const u8 = if (tag.len == 0)
         "An empty tag; remove the component instead. The scene will not save."
-    else if (engine.scene.findTagOwner(&document.scene, tag, primary) != null)
+    else if (engine.scene.findTagOwner(engine.scene2d.Scene2D, &document.scene, tag, primary) != null)
         "Another entity has this tag, and a tag is one entity's. The scene will not save."
     else
         return;
@@ -579,12 +579,12 @@ fn findDefiningPrefab(document: *Document) ?engine.asset.PrefabHandle {
     return defining;
 }
 
-fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: Scene.Component) ?*Scene.Type(component) {
+fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: Scene2D.Component) ?*Scene2D.Type(component) {
     return document.scene.get(instances.findOwn(&document.scene, &document.resolution, uuid) orelse return null, component);
 }
 
 /// Whether every selected entity draws `component`: its own, or its prefabs'.
-fn isAllDrawn(document: *Document, comptime component: Scene.Component) bool {
+fn isAllDrawn(document: *Document, comptime component: Scene2D.Component) bool {
     if (document.selection.count() == 0) return false;
     for (document.selection.uuids()) |uuid| {
         if (!document.resolved.has(uuid, component)) return false;
@@ -593,7 +593,7 @@ fn isAllDrawn(document: *Document, comptime component: Scene.Component) bool {
 }
 
 /// Whether `component` comes from the prefab on every selected entity.
-fn isAllFromPrefab(document: *Document, comptime component: Scene.Component) bool {
+fn isAllFromPrefab(document: *Document, comptime component: Scene2D.Component) bool {
     if (document.selection.count() == 0) return false;
     for (document.selection.uuids()) |uuid| {
         if (!instances.isFromPrefab(&document.scene, &document.resolution, uuid, component)) return false;
@@ -602,7 +602,7 @@ fn isAllFromPrefab(document: *Document, comptime component: Scene.Component) boo
 }
 
 /// Whether `component` is an override of the prefab's on every selected entity.
-fn isAllOverride(document: *Document, comptime component: Scene.Component) bool {
+fn isAllOverride(document: *Document, comptime component: Scene2D.Component) bool {
     if (document.selection.count() == 0) return false;
     for (document.selection.uuids()) |uuid| {
         if (!instances.isOverride(&document.scene, &document.resolution, uuid, component)) return false;
@@ -636,7 +636,7 @@ fn fillUnsetAssets(comptime T: type, value: *T, registry_index: *const RegistryI
 const Coverage = enum { all, some, none };
 
 /// Whether every selected entity has `component` of its own, some do, or none.
-fn findSelectionCoverage(document: *Document, comptime component: Scene.Component) Coverage {
+fn findSelectionCoverage(document: *Document, comptime component: Scene2D.Component) Coverage {
     var with: usize = 0;
     for (document.selection.uuids()) |uuid| {
         if (findOwnValue(document, uuid, component) != null) with += 1;
@@ -778,7 +778,7 @@ test "a sprite added names the registry's first atlas through its source, and a 
 }
 
 test "lighting a scene gives it a white ambient and keeps the rest of its environment" {
-    var settings: engine.scene.Settings = .{};
+    var settings: engine.scene2d.Settings = .{};
     settings.environment.exposure = 2;
     settings.environment.tonemap = .aces;
     lightScene(&settings);

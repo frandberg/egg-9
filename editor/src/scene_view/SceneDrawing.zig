@@ -10,10 +10,10 @@
 //!
 //! **Stacked as a game stacks them.** Which of two things at one depth is on top is the renderer's key
 //! (`Renderer2D.Quad.sort_order`: a tilemap's tiles are the backdrop, below a sprite), then submission
-//! order, and each kind is walked in scene order — uuid order, which every `Scene` is kept in, as a
+//! order, and each kind is walked in scene order — uuid order, which every `Scene2D` is kept in, as a
 //! game walking its scene does.
 //!
-//! Over the engine's scene (`engine.scene.Scene`): `Sprite`, `Tilemap`, `Text` and `Shape` are drawn,
+//! Over the engine's scene (`engine.scene2d.Scene2D`): `Sprite`, `Tilemap`, `Text` and `Shape` are drawn,
 //! `Light`s cast, `BodyDesc` and `TilemapCollider` outlined and collided, each placed where its hierarchy puts
 //! it in the world (`Drawn`). Assets come from an `AssetSet` the caller passes in on each call.
 //!
@@ -46,13 +46,13 @@ const TilemapCollider = physics2d.tilemap.TilemapCollider;
 const Text = texts.Text;
 const PointLight = Renderer2D.PointLight;
 
-const Scene = engine.scene.Scene;
-const Hierarchy = engine.scene.Hierarchy;
-const TileQuery = Scene.ConstQuery(&.{ .transform, .tilemap });
-const SpriteQuery = Scene.ConstQuery(&.{ .transform, .sprite });
-const TextQuery = Scene.ConstQuery(&.{ .transform, .text });
-const ShapeQuery = Scene.ConstQuery(&.{ .transform, .shape });
-const LightQuery = Scene.ConstQuery(&.{ .transform, .light });
+const Scene2D = engine.scene2d.Scene2D;
+const Hierarchy = engine.scene.Hierarchy(engine.scene2d.Scene2D);
+const TileQuery = Scene2D.ConstQuery(&.{ .transform, .tilemap });
+const SpriteQuery = Scene2D.ConstQuery(&.{ .transform, .sprite });
+const TextQuery = Scene2D.ConstQuery(&.{ .transform, .text });
+const ShapeQuery = Scene2D.ConstQuery(&.{ .transform, .shape });
+const LightQuery = Scene2D.ConstQuery(&.{ .transform, .light });
 
 const SceneDrawing = @This();
 
@@ -146,7 +146,7 @@ pub const Refused = struct {
 /// the game will load it (`Document.resolved`) and that scene's `Document.hierarchy` — and the screen
 /// its screen layer is on, if it is shown on one.
 pub const Drawn = struct {
-    scene: *const Scene,
+    scene: *const Scene2D,
     hierarchy: *const Hierarchy,
     shown: ?Shown = null,
 };
@@ -186,7 +186,7 @@ pub fn findPlacement(of: Drawn, uuid: EntityUuid) ?math.Transform2D {
 /// An entity's placement in the output's pixels, as the screen layer draws it; `null` for one in the
 /// world, and for a screen entity with no screen to be on.
 pub fn findPixels(of: Drawn, uuid: EntityUuid) ?math.Transform2D {
-    const anchor = switch (engine.scene.findSpace(of.scene, of.hierarchy, uuid)) {
+    const anchor = switch (engine.scene2d.findSpace(of.scene, of.hierarchy, uuid)) {
         .world => return null,
         .screen => |anchor| anchor,
     };
@@ -198,7 +198,7 @@ pub fn findPixels(of: Drawn, uuid: EntityUuid) ?math.Transform2D {
 /// Where `seen` — a placement where an entity shows, as `findPlacement` gives one — is in that entity's
 /// own space: the world, or points from its anchor on the screen. What a drag writes back.
 pub fn findOwnPlacement(of: Drawn, uuid: EntityUuid, seen: math.Transform2D) math.Transform2D {
-    const anchor = switch (engine.scene.findSpace(of.scene, of.hierarchy, uuid)) {
+    const anchor = switch (engine.scene2d.findSpace(of.scene, of.hierarchy, uuid)) {
         .world => return seen,
         .screen => |anchor| anchor,
     };
@@ -209,7 +209,7 @@ pub fn findOwnPlacement(of: Drawn, uuid: EntityUuid, seen: math.Transform2D) mat
 
 /// Whether an entity is on the screen layer: its own anchor's, or an ancestor's.
 pub fn isOnScreen(of: Drawn, uuid: EntityUuid) bool {
-    return engine.scene.findSpace(of.scene, of.hierarchy, uuid) != .world;
+    return engine.scene2d.findSpace(of.scene, of.hierarchy, uuid) != .world;
 }
 
 pub const Kind = enum { tilemap, sprite, text, shape, light };
@@ -425,7 +425,7 @@ fn resolveSpriteAt(self: *SceneDrawing, of: Drawn, assets: *AssetSet, uuid: Enti
 fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.AnimatorHandle) std.mem.Allocator.Error!?*const Animator {
     if (self.animator_edits.get(handle)) |edited| return &edited.animator;
     const entry = try self.animators.getOrPut(self.allocator, handle);
-    if (!entry.found_existing) entry.value_ptr.* = engine.scene.loadAnimator(self.allocator, assets.assets, handle) catch |err| switch (err) {
+    if (!entry.found_existing) entry.value_ptr.* = engine.scene2d.loadAnimator(self.allocator, assets.assets, handle) catch |err| switch (err) {
         error.OutOfMemory => {
             _ = self.animators.remove(handle);
             return error.OutOfMemory;
@@ -436,7 +436,7 @@ fn findAnimator(self: *SceneDrawing, assets: *AssetSet, handle: engine.asset.Ani
 }
 
 /// `failure`, kept as `entity`'s sprite's answer until its components or its animator change.
-fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene.Entity, failure: SpriteError) SpriteError {
+fn refuse(self: *SceneDrawing, uuid: EntityUuid, entity: Scene2D.Entity, failure: SpriteError) SpriteError {
     // Out of memory is no answer about the sprite: kept, it would stay refused until its components changed.
     if (failure == error.OutOfMemory) return failure;
     const animator_revision = if (entity.animation) |animation| self.animator_edits.revision(animation.animator) else 0;
@@ -715,7 +715,7 @@ test "a sprite is picked over a tilemap at its depth, whichever is walked later"
 }
 
 test "each kind is walked in uuid order" {
-    var authored = Scene.init(std.testing.allocator);
+    var authored = Scene2D.init(std.testing.allocator);
     defer authored.deinit();
     const transform: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } };
     const drawn: Sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = .{} } } };
@@ -770,7 +770,7 @@ test "a shape is picked and bounded by its rectangle, where its parent puts it, 
     const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {});
     var owned = AssetSet.init(std.testing.allocator, .{ .ctx = undefined, .vtab = &vtab });
     defer owned.deinit();
-    var authored = Scene.init(std.testing.allocator);
+    var authored = Scene2D.init(std.testing.allocator);
     defer authored.deinit();
     // A circle of radius 1 at (3, 0), by a parent scaled 2 there: radius 2, its square 4 across.
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0.5 }, .scale = .{ .x = 2, .y = 2 } } });
@@ -803,7 +803,7 @@ test "a screen entity shows at the output's corner whatever the camera, is picke
     const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {});
     var owned = AssetSet.init(std.testing.allocator, .{ .ctx = undefined, .vtab = &vtab });
     defer owned.deinit();
-    var authored = Scene.init(std.testing.allocator);
+    var authored = Scene2D.init(std.testing.allocator);
     defer authored.deinit();
     // A wide floor through the world's origin, and a 40-point square 50 points in from the top-left.
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.5 } }, .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 20, .y = 20 } } } } });
@@ -839,7 +839,7 @@ test "a screen entity shows at the output's corner whatever the camera, is picke
 }
 
 test "a light is picked by its handle where it is in the world, over what is drawn, and the nearest of two" {
-    var authored = Scene.init(std.testing.allocator);
+    var authored = Scene2D.init(std.testing.allocator);
     defer authored.deinit();
     // The nearer first in walk order, so the later one would win a tie.
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0.1, .y = 0, .z = 0.2 } }, .light = .{} });
@@ -859,7 +859,7 @@ test "a light is picked by its handle where it is in the world, over what is dra
 }
 
 test "a text's cache goes when its entity or component does, and only then" {
-    var authored = Scene.init(std.testing.allocator);
+    var authored = Scene2D.init(std.testing.allocator);
     defer authored.deinit();
     const written: Text = .{ .font = .fromInt(0x00000000_0000_4000_8000_0000000000a3), .string = try .fromText("sign") };
     const transform: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
@@ -889,7 +889,7 @@ test "an entity is refused by name what it lacks to be drawn, and a screen entit
     const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {});
     var owned = AssetSet.init(std.testing.allocator, .{ .ctx = undefined, .vtab = &vtab });
     defer owned.deinit();
-    var authored = Scene.init(std.testing.allocator);
+    var authored = Scene2D.init(std.testing.allocator);
     defer authored.deinit();
     const sprite: Sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("crate") } } };
     // Placed and nothing else; a sprite and a map with no transform; a sprite on the screen layer.
@@ -933,7 +933,7 @@ test "a sprite that cannot be resolved is asked again only once it changes or th
     var missing: Missing = .{};
     var owned = AssetSet.init(std.testing.allocator, .{ .ctx = &missing, .vtab = &vtab });
     defer owned.deinit();
-    var authored = Scene.init(std.testing.allocator);
+    var authored = Scene2D.init(std.testing.allocator);
     defer authored.deinit();
     const sprite: Sprite = .{ .source = .{ .atlas_sprite = .{ .atlas = .fromInt(0x00000000_0000_4000_8000_0000000000a1), .name = try .fromText("crate") } } };
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .sprite = sprite });
@@ -996,7 +996,7 @@ test "a backdrop whose texture cannot be loaded is asked again only once the ass
 }
 
 test "a tilemap's cache goes when its entity or component does, and only then" {
-    var authored = Scene.init(std.testing.allocator);
+    var authored = Scene2D.init(std.testing.allocator);
     defer authored.deinit();
     const map: Tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000a2) };
     const collider: TilemapCollider = .{ .map = map.map };
@@ -1048,7 +1048,7 @@ test "a texture sprite is drawn as the whole texture at its own size, and an ani
     var context: u8 = 0;
     var owned = AssetSet.init(std.testing.allocator, .{ .ctx = &context, .vtab = &vtab });
     defer owned.deinit();
-    var authored = Scene.init(std.testing.allocator);
+    var authored = Scene2D.init(std.testing.allocator);
     defer authored.deinit();
     const photo: Sprite = .{ .source = .{ .texture = .fromInt(0x00000000_0000_4000_8000_0000000000b1) } };
     try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0 }, .scale = .{ .x = -1, .y = 1 } }, .sprite = photo });

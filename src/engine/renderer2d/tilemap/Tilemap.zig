@@ -16,7 +16,7 @@ const asset = @import("asset");
 map: asset.TilemapHandle,
 
 /// What drawing this map loads first, appended to `handles`: its map. The atlas the map names is
-/// known once the map is read (`tilemap.listMapAssets`); `scene.findAssets`.
+/// known once the map is read (`tilemap.listMapAssets`); `scene2d.findAssets`.
 pub fn listAssets(self: @This(), allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
     try handles.append(allocator, .{ .tilemap = self.map });
 }

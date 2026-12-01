@@ -14,7 +14,7 @@ const utils = @import("utils");
 const RegistryIndex = @import("RegistryIndex.zig");
 const Status = @import("../ui/Status.zig");
 
-const Scene = engine.scene.Scene;
+const Scene2D = engine.scene2d.Scene2D;
 const Animator = engine.animation.Animator;
 
 /// Register the file at `source_path` — relative to the registry's directory — in the registry at
@@ -62,8 +62,8 @@ pub fn setSceneCollections(allocator: std.mem.Allocator, io: std.Io, status: *St
 /// What `createFile` makes, and what it writes: a scene or a prefab, each a scene file, or an
 /// animator, each under the directory of its kind.
 pub const File = union(enum) {
-    scene: *const Scene,
-    prefab: *const Scene,
+    scene: *const Scene2D,
+    prefab: *const Scene2D,
     animator: *const Animator,
 };
 
@@ -120,7 +120,7 @@ pub fn writeNewFile(allocator: std.mem.Allocator, io: std.Io, registry_index: *c
     defer out.deinit();
     const written = switch (file) {
         .scene, .prefab => |scene| scene.save(&out.writer, null),
-        .animator => |animator| engine.scene.saveAnimator(animator.*, &out.writer, null),
+        .animator => |animator| engine.scene2d.saveAnimator(animator.*, &out.writer, null),
     };
     written catch |err| switch (err) {
         // Written into memory: a write that fails is out of memory.
@@ -159,7 +159,7 @@ test "a new file is refused where one already is, and the one there is left as i
     defer registry_index.deinit();
     try tmp.dir.writeFile(io, .{ .sub_path = "taken.json", .data = "kept" });
 
-    var scene: Scene = .init(allocator);
+    var scene: Scene2D = .init(allocator);
     defer scene.deinit();
     try std.testing.expectError(error.PathAlreadyExists, writeNewFile(allocator, io, &registry_index, "taken.json", .{ .scene = &scene }));
     const there = try tmp.dir.readFileAlloc(io, "taken.json", allocator, .limited(64));

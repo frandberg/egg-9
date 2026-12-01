@@ -18,9 +18,9 @@ const Collections = @import("Collections.zig");
 const Authoring = @import("Authoring.zig");
 
 const EntityUuid = engine.asset.EntityUuid;
-const Scene = engine.scene.Scene;
-const Entity = Scene.Entity;
-const Settings = engine.scene.Settings;
+const Scene2D = engine.scene2d.Scene2D;
+const Entity = Scene2D.Entity;
+const Settings = engine.scene2d.Settings;
 const Animator = engine.animation.Animator;
 
 const History = @This();
@@ -51,7 +51,7 @@ pub const Command = struct {
 /// the tilemaps a stroke paints, its authoring, and a scene's collections and the animators being
 /// edited, `null` for a prefab, which has neither.
 pub const Subject = struct {
-    scene: *Scene,
+    scene: *Scene2D,
     tiles: ?*TileEdits = null,
     collections: ?*Collections = null,
     authoring: ?*Authoring = null,
@@ -327,7 +327,7 @@ pub fn isDirty(self: *const History) bool {
 }
 
 /// Make the scene hold `value` for `uuid`: gone if `null`, else exactly it, under the same uuid.
-fn restore(scene: *Scene, uuid: EntityUuid, value: ?Entity) !void {
+fn restore(scene: *Scene2D, uuid: EntityUuid, value: ?Entity) !void {
     const entity = value orelse {
         _ = scene.destroy(uuid);
         return;
@@ -345,7 +345,7 @@ fn testUuid(n: u8) EntityUuid {
 
 test "a deletion undone brings back the same entity, under the same uuid" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(7), .tag = try .fromText("crate") });
     var history = History.init(gpa);
@@ -366,7 +366,7 @@ test "a deletion undone brings back the same entity, under the same uuid" {
 
 test "every change in one session is one step back" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(0) });
     var history = History.init(gpa);
@@ -386,7 +386,7 @@ test "every change in one session is one step back" {
 
 test "a session that changed nothing records nothing" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .tag = try .fromText("same") });
     var history = History.init(gpa);
@@ -408,7 +408,7 @@ test "a session that changed nothing records nothing" {
 
 test "a settings change is one step back, and forward again, beside the entities' own" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     var tiles = TileEdits.init(gpa, undefined);
     defer tiles.deinit();
@@ -429,7 +429,7 @@ test "a settings change is one step back, and forward again, beside the entities
 
 test "a new edit after an undo ends the redo" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(0) });
     var history = History.init(gpa);
@@ -452,7 +452,7 @@ test "a new edit after an undo ends the redo" {
 
 test "undoing back to the save point makes the scene clean, and past it dirty again" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(0) });
     var history = History.init(gpa);
@@ -479,7 +479,7 @@ test "undoing back to the save point makes the scene clean, and past it dirty ag
 
 test "a stroke is one step back, and forward again" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     var history = History.init(gpa);
     defer history.deinit();
@@ -511,7 +511,7 @@ test "a stroke is one step back, and forward again" {
 
 /// Two gestures, one with a stroke, recorded, undone and redone, all through `allocator`.
 fn recordUndoRedo(allocator: std.mem.Allocator) !void {
-    var scene = Scene.init(allocator);
+    var scene = Scene2D.init(allocator);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = at(0) });
     var history = History.init(allocator);
@@ -543,7 +543,7 @@ test "a command that cannot be recorded frees what it holds, once, wherever memo
 
 test "an animator's edit is one step back and forward again, and one seeded during a session is none" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     var animators = try AnimatorEdits.testing.edits(gpa);
     defer animators.deinit();

@@ -29,7 +29,7 @@ pub const Placement = struct {
     tint: math.Color = .white,
 };
 
-/// A background layer as a scene holds it (`scene.Settings.backdrops`): which texture, and where.
+/// A background layer as a scene holds it (`scene2d.Settings.backdrops`): which texture, and where.
 /// `resolve` makes the layer drawn.
 pub const Backdrop = struct {
     texture: asset.TextureHandle,

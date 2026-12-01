@@ -1,20 +1,20 @@
 //! Copying entities out of a scene and pasting them into one, as text: the clipboard holds a scene
 //! file of the copied entities (`editor/CLAUDE.md`, the clipboard). Pasted entities are copies under
-//! fresh uuids (`Scene.insertCopies`).
+//! fresh uuids (`Scene2D.insertCopies`).
 
 const std = @import("std");
 const engine = @import("egg-9");
 
 const EntityUuid = engine.asset.EntityUuid;
-const Scene = engine.scene.Scene;
+const Scene2D = engine.scene2d.Scene2D;
 
 /// What `writeFragment` fails with: an entity listed twice, and what a scene's save refuses.
 pub const WriteError = engine.scene.storage.PutError || error{ NonFiniteFloat, InvalidUtf8, EmptyTag };
 
 /// The entities `uuids` of `scene` as a scene file, zero-terminated for the system clipboard. Caller
 /// owns it.
-pub fn writeFragment(allocator: std.mem.Allocator, scene: *const Scene, uuids: []const EntityUuid) WriteError![:0]u8 {
-    var copied = Scene.init(allocator);
+pub fn writeFragment(allocator: std.mem.Allocator, scene: *const Scene2D, uuids: []const EntityUuid) WriteError![:0]u8 {
+    var copied = Scene2D.init(allocator);
     defer copied.deinit();
     for (uuids) |uuid| try copied.put(uuid, scene.entity(uuid) orelse continue);
     var out: std.Io.Writer.Allocating = .init(allocator);
@@ -41,8 +41,8 @@ pub const Pasted = struct {
 
 /// Add the entities a fragment holds to `scene` under fresh uuids, and return those uuids with the
 /// originals they copy. Caller owns both, in `scene`'s allocator.
-pub fn paste(scene: *Scene, random: std.Random, text: []const u8, diagnostics: ?*engine.scene.storage.Diagnostics) (engine.scene.storage.LoadError || engine.scene.storage.PutError)!Pasted {
-    var pasted = try Scene.parse(scene.allocator, text, diagnostics);
+pub fn paste(scene: *Scene2D, random: std.Random, text: []const u8, diagnostics: ?*engine.scene.storage.Diagnostics) (engine.scene.storage.LoadError || engine.scene.storage.PutError)!Pasted {
+    var pasted = try Scene2D.parse(scene.allocator, text, diagnostics);
     defer pasted.deinit();
     // `insertCopies` makes its copies in the fragment's order, so the two line up.
     const originals = try scene.allocator.dupe(EntityUuid, pasted.uuids());
@@ -56,7 +56,7 @@ fn testUuid(n: u8) EntityUuid {
 
 test "copied entities paste back as copies: the same values under fresh uuids" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 } }, .tag = try .fromText("crate") });
     try scene.put(testUuid(2), .{ .tag = try .fromText("bush") });
@@ -74,13 +74,13 @@ test "copied entities paste back as copies: the same values under fresh uuids" {
     for (pasted.copies, pasted.originals, [_]u8{ 1, 2 }) |copy, original, expected| {
         try std.testing.expect(original.eql(testUuid(expected)));
         try std.testing.expect(!copy.eql(original));
-        try std.testing.expect(engine.scene.storage.eql(Scene.Entity, scene.entity(original).?, scene.entity(copy).?));
+        try std.testing.expect(engine.scene.storage.eql(Scene2D.Entity, scene.entity(original).?, scene.entity(copy).?));
     }
 }
 
 test "text that is not a scene is refused, and changes nothing" {
     const gpa = std.testing.allocator;
-    var scene = Scene.init(gpa);
+    var scene = Scene2D.init(gpa);
     defer scene.deinit();
     var prng = std.Random.DefaultPrng.init(9);
     try std.testing.expectError(error.NotASceneFile, paste(&scene, prng.random(), "{\"hello\":1}", null));

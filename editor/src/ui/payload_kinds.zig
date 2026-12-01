@@ -54,7 +54,7 @@ test "a texture dropped is an entity drawing the whole texture, tagged after its
     const std = @import("std");
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    var empty = engine.scene.Scene.init(std.testing.allocator);
+    var empty = engine.scene2d.Scene2D.init(std.testing.allocator);
     defer empty.deinit();
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();

@@ -11,7 +11,7 @@ animator: asset.AnimatorHandle,
 playing: bool = true,
 
 /// What animating by this loads, appended to `handles`: its animator; the frames it plays are the
-/// sprite's atlas, which the sprite lists (`scene.findAssets`).
+/// sprite's atlas, which the sprite lists (`scene2d.findAssets`).
 pub fn listAssets(self: @This(), allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
     try handles.append(allocator, .{ .animator = self.animator });
 }

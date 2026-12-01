@@ -9,13 +9,13 @@ const std = @import("std");
 const engine = @import("egg-9");
 
 const math = engine.math;
-const Scene = engine.scene.Scene;
-const Hierarchy = engine.scene.Hierarchy;
+const Scene2D = engine.scene2d.Scene2D;
+const Hierarchy = engine.scene.Hierarchy(engine.scene2d.Scene2D);
 const EntityUuid = engine.asset.EntityUuid;
 
 /// `uuids` with every descendant of each: what a copy carries and a delete takes. Each once, in the
 /// order met. Caller owns it.
-pub fn collectWithDescendants(allocator: std.mem.Allocator, scene: *const Scene, uuids: []const EntityUuid) Hierarchy.BuildError![]EntityUuid {
+pub fn collectWithDescendants(allocator: std.mem.Allocator, scene: *const Scene2D, uuids: []const EntityUuid) Hierarchy.BuildError![]EntityUuid {
     var placed = try Hierarchy.build(allocator, scene, .as_root);
     defer placed.deinit();
     var all: std.AutoArrayHashMapUnmanaged(EntityUuid, void) = .empty;
@@ -34,7 +34,7 @@ pub fn collectWithDescendants(allocator: std.mem.Allocator, scene: *const Scene,
 ///
 /// A parent that is one of `uuids`, or below one, would close a cycle: `error.ParentCycle`, and
 /// nothing changes.
-pub fn reparent(allocator: std.mem.Allocator, scene: *Scene, uuids: []const EntityUuid, parent: ?EntityUuid) (Hierarchy.BuildError || engine.scene.storage.ReplaceError)!usize {
+pub fn reparent(allocator: std.mem.Allocator, scene: *Scene2D, uuids: []const EntityUuid, parent: ?EntityUuid) (Hierarchy.BuildError || engine.scene.storage.ReplaceError)!usize {
     var placed = try Hierarchy.build(allocator, scene, .as_root);
     defer placed.deinit();
     if (parent) |above| for (uuids) |uuid| {
@@ -61,7 +61,7 @@ pub fn reparent(allocator: std.mem.Allocator, scene: *Scene, uuids: []const Enti
 /// came from another scene — becomes a root; then each copy whose parent was not copied with it is
 /// moved `offset` in the world, its children following it, so a paste is seen beside its original
 /// rather than hidden on top.
-pub fn settleCopies(allocator: std.mem.Allocator, scene: *Scene, copies: []const EntityUuid, offset: math.Vec2f) Hierarchy.BuildError!void {
+pub fn settleCopies(allocator: std.mem.Allocator, scene: *Scene2D, copies: []const EntityUuid, offset: math.Vec2f) Hierarchy.BuildError!void {
     for (copies) |uuid| if (scene.get(uuid, .parent)) |parent| {
         if (!scene.contains(parent.*)) _ = scene.remove(uuid, .parent);
     };
@@ -70,7 +70,7 @@ pub fn settleCopies(allocator: std.mem.Allocator, scene: *Scene, copies: []const
     for (copies) |uuid| {
         // An override entry's transform is its entity's, relative to where its prefab hangs it: no
         // place of its own to move.
-        if (engine.scene.isOverrideEntry(scene, uuid)) continue;
+        if (scene.isOverrideEntry(uuid)) continue;
         const parent = placed.parent(uuid);
         if (parent) |above| if (isAmong(copies, above)) continue;
         const transform = scene.get(uuid, .transform) orelse continue;
@@ -93,14 +93,14 @@ fn testUuid(n: u8) EntityUuid {
 
 /// A parent at (10, 0) turned a quarter and twice the size, a child 1 along its x — at (10, 2) — and
 /// that child's own child; and a root at (-5, 0).
-fn testFamily(scene: *Scene) !void {
+fn testFamily(scene: *Scene2D) !void {
     try scene.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 10, .y = 0, .z = 0.5 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 2, .y = 2 } } });
     try scene.put(testUuid(2), .{ .parent = testUuid(1), .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0 } } });
     try scene.put(testUuid(3), .{ .parent = testUuid(2), .transform = .{ .position = .{ .x = 0, .y = 1, .z = 0 } } });
     try scene.put(testUuid(4), .{ .transform = .{ .position = .{ .x = -5, .y = 0, .z = 0 } } });
 }
 
-fn expectWorld(scene: *const Scene, uuid: EntityUuid, x: f32, y: f32) !void {
+fn expectWorld(scene: *const Scene2D, uuid: EntityUuid, x: f32, y: f32) !void {
     var placed = try Hierarchy.build(std.testing.allocator, scene, .fail);
     defer placed.deinit();
     const world = placed.world(uuid);
@@ -109,7 +109,7 @@ fn expectWorld(scene: *const Scene, uuid: EntityUuid, x: f32, y: f32) !void {
 }
 
 test "a child is collected with its parent, and its own children with it" {
-    var scene: Scene = .init(std.testing.allocator);
+    var scene: Scene2D = .init(std.testing.allocator);
     defer scene.deinit();
     try testFamily(&scene);
     const all = try collectWithDescendants(std.testing.allocator, &scene, &.{ testUuid(4), testUuid(1) });
@@ -122,7 +122,7 @@ test "a child is collected with its parent, and its own children with it" {
 }
 
 test "a reparented entity stays where it is in the world, and its children with it" {
-    var scene: Scene = .init(std.testing.allocator);
+    var scene: Scene2D = .init(std.testing.allocator);
     defer scene.deinit();
     try testFamily(&scene);
     try expectWorld(&scene, testUuid(2), 10, 2);
@@ -139,7 +139,7 @@ test "a reparented entity stays where it is in the world, and its children with 
 }
 
 test "a parent under its own child is refused, and an entity moves with a selected ancestor" {
-    var scene: Scene = .init(std.testing.allocator);
+    var scene: Scene2D = .init(std.testing.allocator);
     defer scene.deinit();
     try testFamily(&scene);
     try std.testing.expectError(error.ParentCycle, reparent(std.testing.allocator, &scene, &.{testUuid(1)}, testUuid(3)));
@@ -151,7 +151,7 @@ test "a parent under its own child is refused, and an entity moves with a select
 }
 
 test "a copy is offset in the world unless its parent was copied too, and a parent the scene lacks is dropped" {
-    var scene: Scene = .init(std.testing.allocator);
+    var scene: Scene2D = .init(std.testing.allocator);
     defer scene.deinit();
     try testFamily(&scene);
     // Copies of 2 and 3 as `insertCopies` leaves them: 12's parent the original 1, 13's the copy 12.

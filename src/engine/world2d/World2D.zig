@@ -23,7 +23,8 @@ const math = @import("math");
 const core = @import("core");
 const asset = @import("asset");
 const utils = @import("utils");
-const scenes = @import("../scene/scenes.zig");
+const scenes = @import("../scene2d/scene2d.zig");
+const Tag = @import("../scene/tag.zig").Tag;
 const AssetSet = @import("../assets/AssetSet.zig");
 const Renderer2D = @import("../renderer2d/Renderer2D.zig");
 const physics2d = @import("../physics2d/physics2d.zig");
@@ -36,8 +37,8 @@ const background = @import("../renderer2d/background.zig");
 const cameras = @import("../camera/cameras.zig");
 
 const EntityUuid = asset.EntityUuid;
-const Scene = scenes.Scene;
-const Hierarchy = scenes.Hierarchy;
+const Scene2D = scenes.Scene2D;
+const Hierarchy = @import("../scene/hierarchy.zig").Hierarchy(Scene2D);
 const rendering = core.rendering;
 
 const World2D = @This();
@@ -66,7 +67,7 @@ pub const Instance = struct {
 pub const Entity = struct {
     /// The authored entity it was spawned from; `null` for one the app made itself.
     uuid: ?EntityUuid,
-    tag: ?scenes.Tag,
+    tag: ?Tag,
     /// Where it is — in the world, or in points from its anchor on the screen layer: what every
     /// instance is placed by. Changed through `place` or `moveAndSlide`; written here by `update` for
     /// a body the step moved.
@@ -101,13 +102,13 @@ entries: utils.SlotMap(.entity, Entity),
 /// generated constants.
 uuids: std.AutoHashMapUnmanaged(EntityUuid, Id) = .empty,
 
-/// The scene asset `handle` loaded (`scene.load`) and spawned (`init`), drawn by `renderer`. Errors:
+/// The scene asset `handle` loaded (`scene2d.load`) and spawned (`init`), drawn by `renderer`. Errors:
 /// the load's, and `init`'s.
 /// What `init` fails with: placing the scene's entities, loading what they draw, are animated by and
 /// collide as, and each system's refusal of what it is given.
-pub const InitError = scenes.Hierarchy.BuildError || Renderer2D.GroupError || Renderer2D.AddSpriteError || Renderer2D.AddTextError || Renderer2D.AddTilemapError || Physics.AddError || scenes.AnimatorLoadError;
+pub const InitError = Hierarchy.BuildError || Renderer2D.GroupError || Renderer2D.AddSpriteError || Renderer2D.AddTextError || Renderer2D.AddTilemapError || Physics.AddError || scenes.AnimatorLoadError;
 
-/// What `load` fails with: loading the scene (`scene.LoadError`), and `InitError`.
+/// What `load` fails with: loading the scene (`scene2d.LoadError`), and `InitError`.
 pub const LoadError = scenes.LoadError || InitError;
 
 /// What `moveAndSlide` refuses: an entity removed, one with no body, and the slide's own.
@@ -128,7 +129,7 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
 /// parent as an `Id`. `scene` is read, not kept; `renderer` is borrowed (the file's header). Errors:
 /// a backdrop or an instance that cannot be made — a sprite, map or font that cannot be loaded
 /// through `assets`, a body the simulation refuses — and a parent naming nothing or a cycle.
-pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, scene: *const Scene) InitError!World2D {
+pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, scene: *const Scene2D) InitError!World2D {
     const settings = &scene.settings;
     const group = try renderer.createGroup();
     var self: World2D = .{
@@ -202,7 +203,7 @@ pub fn deinit(self: *World2D) void {
 /// the sprite stands still. On an error,
 /// what was made is removed again: a sprite, map or font that cannot be loaded, or a body
 /// `addFromDesc` refuses.
-fn instantiate(self: *World2D, components: Scene.Entity, transform: math.Transform2D, space: screen.Space, id: Id) !Instance {
+fn instantiate(self: *World2D, components: Scene2D.Entity, transform: math.Transform2D, space: screen.Space, id: Id) !Instance {
     var instance: Instance = .{};
     errdefer self.removeInstance(instance);
     const placement = transform.mat4();

@@ -6,7 +6,7 @@
 const std = @import("std");
 const core = @import("core");
 const asset = @import("asset");
-const storage = @import("storage/storage.zig");
+const storage = @import("../scene/storage/storage.zig");
 const Animator = @import("../animation/Animator.zig");
 
 const log = std.log.scoped(.engine);

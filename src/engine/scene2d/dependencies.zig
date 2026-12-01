@@ -5,21 +5,21 @@
 
 const std = @import("std");
 const asset = @import("asset");
-const scene = @import("scenes.zig");
+const scene = @import("scene2d.zig");
 
-const Scene = scene.Scene;
+const Scene2D = scene.Scene2D;
 const Components = scene.Components;
 
 /// The components no spawned entity loads anything for: placed, tagged, simulated or lit as they are,
 /// or — a prefab, an override entry — made whole when the scene is loaded, before anything spawns.
 /// Every other component lists what it names (`listAssets`), which a check below holds to: a component
 /// added to the scene's set is a compile error here until it says which it is.
-const names_none = [_]Scene.Component{ .tag, .parent, .prefab, .override_entry, .transform, .body, .shape, .light, .camera, .screen_anchor };
+const names_none = [_]Scene2D.Component{ .tag, .parent, .prefab, .override_entry, .transform, .body, .shape, .light, .camera, .screen_anchor };
 
 comptime {
     for (@typeInfo(Components).@"struct".field_names) |name| {
         const Type = @FieldType(Components, name);
-        const listed = std.mem.indexOfScalar(Scene.Component, &names_none, @field(Scene.Component, name)) != null;
+        const listed = std.mem.indexOfScalar(Scene2D.Component, &names_none, @field(Scene2D.Component, name)) != null;
         const lists = @typeInfo(Type) == .@"struct" and @hasDecl(Type, "listAssets");
         if (listed == lists) @compileError("scene component '" ++ name ++ "': give it a `listAssets` naming what spawning it loads, or add it to `names_none` in dependencies.zig");
     }
@@ -28,18 +28,18 @@ comptime {
 /// Every asset `of` names that spawning it loads, appended to `handles` — its backdrops' textures, each
 /// sprite's atlas or texture, each text's font, each map, each animator — perhaps more than once.
 /// A drawn map's atlas is known only once the map is read (`renderer2d.tilemap.listMapAssets`).
-pub fn findAssets(allocator: std.mem.Allocator, of: *const Scene, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
+pub fn findAssets(allocator: std.mem.Allocator, of: *const Scene2D, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
     try of.settings.listAssets(allocator, handles);
     inline for (@typeInfo(Components).@"struct".field_names) |name| {
-        if (comptime std.mem.indexOfScalar(Scene.Component, &names_none, @field(Scene.Component, name)) != null) continue;
-        var entities = of.constQuery(&.{@field(Scene.Component, name)});
+        if (comptime std.mem.indexOfScalar(Scene2D.Component, &names_none, @field(Scene2D.Component, name)) != null) continue;
+        var entities = of.constQuery(&.{@field(Scene2D.Component, name)});
         while (entities.next()) |entity| try @field(entity, name).listAssets(allocator, handles);
     }
 }
 
 test "a scene's assets are its backdrops' and each component's, and nothing of what names none" {
     const allocator = std.testing.allocator;
-    var level: Scene = .init(allocator);
+    var level: Scene2D = .init(allocator);
     defer level.deinit();
     const backdrop: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
     const atlas: asset.AtlasHandle = .fromInt(0x00000000_0000_4000_8000_0000000000a1);

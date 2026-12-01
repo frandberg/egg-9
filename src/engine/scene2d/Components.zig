@@ -9,8 +9,8 @@
 
 const asset = @import("asset");
 const math = @import("math");
-const storage = @import("storage/storage.zig");
-const Tag = @import("tag.zig").Tag;
+const storage = @import("../scene/storage/storage.zig");
+const Tag = @import("../scene/tag.zig").Tag;
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const tilemaps = @import("../renderer2d/tilemap/tilemaps.zig");
 const texts = @import("../renderer2d/text/texts.zig");
@@ -21,6 +21,16 @@ const cameras = @import("../camera/cameras.zig");
 const animations = @import("../animation/animations.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const OverrideEntry = @import("OverrideEntry.zig");
+
+comptime {
+    // The build reads a 2D scene file's tags, and skips its override entries, by these keys without the
+    // engine.
+    @import("../scene/tags.zig").checkTagComponent(@This());
+    const entry = asset.scene.override_component;
+    if (!@hasField(@This(), entry) or @FieldType(@This(), entry) != OverrideEntry) {
+        @compileError("the build skips override entries by \"" ++ entry ++ "\" (`asset.scene.override_component`), so that must be the `OverrideEntry` component");
+    }
+}
 
 /// The entity's tag: what code finds it by, as a constant the build generates
 /// (`asset_names.level_entities.player`), and what an editor lists it by. Every entity of a scene
@@ -33,7 +43,7 @@ tag: Tag,
 /// `Hierarchy`'s to compute; nothing is stored but this uuid.
 parent: asset.EntityUuid,
 /// The prefab this entity is an instance of: every component it does not have itself is the prefab's
-/// root's (`scene.resolve`), and the prefab's other entities have entities of the scene under it, made
+/// root's (`scene2d.resolve`), and the prefab's other entities have entities of the scene under it, made
 /// when the scene is loaded. Its own components are its overrides.
 prefab: asset.PrefabHandle,
 /// Makes this an override entry: not an entity of its own, but the overrides of an entity an instance
@@ -67,8 +77,8 @@ screen_anchor: screen.ScreenAnchor,
 
 test "a shape of either kind, filled or outlined, is saved and read back as it was" {
     const std = @import("std");
-    const Scene = @import("scenes.zig").Scene;
-    var authored: Scene = .init(std.testing.allocator);
+    const Scene2D = @import("scene2d.zig").Scene2D;
+    var authored: Scene2D = .init(std.testing.allocator);
     defer authored.deinit();
     const box = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000001");
     const ring = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000002");
@@ -86,17 +96,17 @@ test "a shape of either kind, filled or outlined, is saved and read back as it w
     var written: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer written.deinit();
     try authored.save(&written.writer, null);
-    var loaded = try Scene.parse(std.testing.allocator, written.written(), null);
+    var loaded = try Scene2D.parse(std.testing.allocator, written.written(), null);
     defer loaded.deinit();
     for ([_]asset.EntityUuid{ box, ring }) |uuid| {
-        try std.testing.expect(storage.eql(Scene.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
+        try std.testing.expect(storage.eql(Scene2D.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
     }
 }
 
 test "a sprite of either source is saved and read back as it was, and the old reference is refused" {
     const std = @import("std");
-    const Scene = @import("scenes.zig").Scene;
-    var authored: Scene = .init(std.testing.allocator);
+    const Scene2D = @import("scene2d.zig").Scene2D;
+    var authored: Scene2D = .init(std.testing.allocator);
     defer authored.deinit();
     const flower = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000001");
     const photo = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000002");
@@ -114,10 +124,10 @@ test "a sprite of either source is saved and read back as it was, and the old re
     var written: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer written.deinit();
     try authored.save(&written.writer, null);
-    var loaded = try Scene.parse(std.testing.allocator, written.written(), null);
+    var loaded = try Scene2D.parse(std.testing.allocator, written.written(), null);
     defer loaded.deinit();
     for ([_]asset.EntityUuid{ flower, photo }) |uuid| {
-        try std.testing.expect(storage.eql(Scene.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
+        try std.testing.expect(storage.eql(Scene2D.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
     }
 
     // A sprite saved as an atlas and a name with no source: a file from before a sprite had a source
@@ -128,6 +138,6 @@ test "a sprite of either source is saved and read back as it was, and the old re
         \\    "sprite": { "ref": { "atlas": "00000000-0000-4000-8000-0000000000a1", "name": "flower" } } } } ] }
     ;
     var diagnostics: storage.Diagnostics = .{};
-    try std.testing.expectError(error.MissingField, Scene.parse(std.testing.allocator, old, &diagnostics));
+    try std.testing.expectError(error.MissingField, Scene2D.parse(std.testing.allocator, old, &diagnostics));
     try std.testing.expectEqualStrings("components.sprite.source", diagnostics.path);
 }

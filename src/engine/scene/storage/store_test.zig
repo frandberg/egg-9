@@ -419,7 +419,7 @@ test "a missing field with no default fails, and says which component and field"
     try testing.expectEqualStrings("components.stats.kept", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(3)));
 
-    // What `scene.load` logs, so a failure in a real file reads as a location rather than a bare
+    // What `scene2d.load` logs, so a failure in a real file reads as a location rather than a bare
     // error name.
     var line: [128]u8 = undefined;
     try testing.expectEqualStrings(

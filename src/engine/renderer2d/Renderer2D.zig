@@ -21,7 +21,7 @@
 //! the screen layer by the output's pixels.
 //!
 //! **How a group is lit is its environment** (`setEnvironment`), usually its scene's
-//! (`scene.Settings.environment`); at its defaults the frame is drawn unlit and untonemapped.
+//! (`scene2d.Settings.environment`); at its defaults the frame is drawn unlit and untonemapped.
 //!
 //! A plain value (`init`/`deinit`); nothing of it points into itself, so it may be moved until
 //! something keeps a pointer to it — a world borrowing it. Its passes are private: an app wanting a
@@ -231,13 +231,13 @@ pub fn destroyGroup(self: *Renderer2D, group: Group) void {
 }
 
 /// How `group` is lit and tonemapped from the next `render` — usually its scene's
-/// (`scene.Settings.environment`). The defaults draw it unlit, exactly. Nothing for a removed group.
+/// (`scene2d.Settings.environment`). The defaults draw it unlit, exactly. Nothing for a removed group.
 pub fn setEnvironment(self: *Renderer2D, group: Group, environment: Environment) void {
     (self.groups.get(group) orelse return).environment = environment;
 }
 
 /// What shows wherever no backdrop covers `group`, linear — usually its scene's
-/// (`scene.Settings.clear_color`). Nothing for a removed group.
+/// (`scene2d.Settings.clear_color`). Nothing for a removed group.
 pub fn setClearColor(self: *Renderer2D, group: Group, color: math.Color) void {
     (self.groups.get(group) orelse return).clear_color = color;
 }

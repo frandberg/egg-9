@@ -25,7 +25,7 @@ shadow: ?Shadow = null,
 
 pub const Shadow = @import("quads.zig").Shadow;
 
-/// What writing this text loads, appended to `handles`: its font (`scene.findAssets`).
+/// What writing this text loads, appended to `handles`: its font (`scene2d.findAssets`).
 pub fn listAssets(self: @This(), allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
     try handles.append(allocator, .{ .font = self.font });
 }

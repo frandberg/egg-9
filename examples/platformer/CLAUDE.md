@@ -109,7 +109,7 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
   so the player's transform is current all frame; the step's contacts (`world.contacts`) name the ids
   it holds.
 - **The level holds the engine's components only; what an entity means is a game's.** A scene holds
-  `engine.scene.Components` and nothing a game defines (`src/engine/CLAUDE.md`, `scene/`).
+  `engine.scene2d.Components` and nothing a game defines (`src/engine/CLAUDE.md`, `scene/`).
   - **One-offs by tag:** every entity's tag is a constant the build generates
     (`asset_names.level_entities.player`, `saw`, `coin_1`, …), which the game finds an entity by
     (`world.findByUuid`): the player, the saw and the coin counter (`tagged`). The saw turns by its
@@ -177,7 +177,7 @@ page, so the whole level is one bound texture and one draw.
 - **A `glow` behind every coin**, the coin prefab's entity under its root, at its centre and `0.05`
   farther (`z = 0.45` in the world against the coin's `0.4`, tint alpha 0.75): blending, and a prefab
   of several entities — each coin's glow an entity its instance makes, with no tag of its own
-  (`asset_names.coin_entities.glow` names the prefab's glow, `engine.scene.findInstanceEntity` a coin's). The glow is a
+  (`asset_names.coin_entities.glow` names the prefab's glow, `engine.scene2d.findInstanceEntity` a coin's). The glow is a
   soft alpha falloff, so the background shows through it and the coin composites over it; a
   hard-edged square there would mean blending never reached the pipeline, and a glow *over* the coin
   would mean the depth sort did not.

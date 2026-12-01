@@ -129,7 +129,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   ordered lists of the scene's entities — every coin of a level — so code treats them as one (the
   generated `<scene>_collections`, an array per collection) and still names each by its tag.
   - **Authoring data only, so not in the scene file**: the runtime never asks what collection an
-    entity is in, so the scene file stays exactly `engine.scene.Scene` deserialized, and nothing
+    entity is in, so the scene file stays exactly `engine.scene2d.Scene2D` deserialized, and nothing
     loads this one. The build generates names from it and an editor keeps it in step with its scene.
   - **Paired through the registry, not by a naming rule**: the scene's metadata names it
     (`scene.MetaData.collections`, relative to the registry as every source path is), so a scene

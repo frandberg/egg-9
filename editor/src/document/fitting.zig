@@ -13,8 +13,8 @@ const Authoring = @import("Authoring.zig");
 const Collider = engine.physics2d.Collider;
 const Shape = engine.renderer2d.shape.Shape;
 const Atlas = engine.Assets.Atlas;
-const Scene = engine.scene.Scene;
-const Resolution = engine.scene.Resolution;
+const Scene2D = engine.scene2d.Scene2D;
+const Resolution = engine.scene2d.Resolution;
 const EntityUuid = engine.asset.EntityUuid;
 
 /// `collider` the shape `shape` draws: a rectangle's box of its size, a circle of its radius, centred
@@ -60,7 +60,7 @@ pub fn fitToTexture(collider: Collider, texture: engine.Assets.Texture) Collider
 /// only if `owned` already holds it, so nothing is loaded or logged here; one not loaded yet is fitted once it
 /// is. A fit whose entity has no body of its own, or nothing to fit to, is dropped: the entity was
 /// deleted, or what it was fitted to removed.
-pub fn refitBodies(scene: *Scene, resolution: *const Resolution, authoring: *Authoring, owned: *const engine.AssetSet) void {
+pub fn refitBodies(scene: *Scene2D, resolution: *const Resolution, authoring: *Authoring, owned: *const engine.AssetSet) void {
     var index: usize = 0;
     while (index < authoring.fitted.items.len) {
         const fitted = authoring.fitted.items[index];
@@ -89,7 +89,7 @@ pub fn refitBodies(scene: *Scene, resolution: *const Resolution, authoring: *Aut
 
 /// `entity`'s `component`: its own (`own`), or what its prefabs give it, which cannot change while its
 /// scene is edited.
-fn findSource(scene: *Scene, resolution: *const Resolution, entity: EntityUuid, own: EntityUuid, comptime component: Scene.Component) ?Scene.Type(component) {
+fn findSource(scene: *Scene2D, resolution: *const Resolution, entity: EntityUuid, own: EntityUuid, comptime component: Scene2D.Component) ?Scene2D.Type(component) {
     if (scene.get(own, component)) |value| return value.*;
     const origin = resolution.origins.get(entity) orelse return null;
     return @field(origin.inherited, @tagName(component));
@@ -196,7 +196,7 @@ fn expectSameCorners(expected: [4]math.Vec2f, actual: [4]math.Vec2f) !void {
 }
 
 /// A scene of one entity, a crate with a rectangle and a round body fitted to the rectangle.
-fn fittedCrate(scene: *Scene, authoring: *Authoring) !void {
+fn fittedCrate(scene: *Scene2D, authoring: *Authoring) !void {
     try scene.put(crate, .{
         .tag = try .fromText("crate"),
         .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } },
@@ -208,7 +208,7 @@ fn fittedCrate(scene: *Scene, authoring: *Authoring) !void {
 
 test "a fitted body follows its shape in the edit's own undo step, and a refit with nothing to do records nothing" {
     const allocator = std.testing.allocator;
-    var scene: Scene = .init(allocator);
+    var scene: Scene2D = .init(allocator);
     defer scene.deinit();
     var authoring: Authoring = .init(allocator);
     defer authoring.deinit();
@@ -244,7 +244,7 @@ test "a fitted body follows its shape in the edit's own undo step, and a refit w
 
 test "a fit is dropped with what it fits to, or with its entity, and undo brings it back" {
     const allocator = std.testing.allocator;
-    var scene: Scene = .init(allocator);
+    var scene: Scene2D = .init(allocator);
     defer scene.deinit();
     var authoring: Authoring = .init(allocator);
     defer authoring.deinit();
@@ -271,7 +271,7 @@ test "a fit is dropped with what it fits to, or with its entity, and undo brings
 
 test "a body fitted to a sprite whose atlas is not loaded yet is left as it is, and its fit kept" {
     const allocator = std.testing.allocator;
-    var scene: Scene = .init(allocator);
+    var scene: Scene2D = .init(allocator);
     defer scene.deinit();
     var authoring: Authoring = .init(allocator);
     defer authoring.deinit();
@@ -316,7 +316,7 @@ test "a body fitted to a texture sprite the editor holds is refitted to the whol
     // As the edit view holds what it draws.
     _ = try owned.loadTexture(photo);
 
-    var scene: Scene = .init(allocator);
+    var scene: Scene2D = .init(allocator);
     defer scene.deinit();
     var authoring: Authoring = .init(allocator);
     defer authoring.deinit();

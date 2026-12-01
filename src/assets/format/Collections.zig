@@ -4,7 +4,7 @@
 //! "entities":[<uuid>…]}]}`, named in the scene's registry entry (`scene.MetaData.collections`).
 //!
 //! **Authoring data only**: the build generates names from it and an editor keeps it in step with
-//! its scene; nothing loads it at run time, and the scene file and `engine.scene.Scene` know nothing
+//! its scene; nothing loads it at run time, and the scene file and `engine.scene2d.Scene2D` know nothing
 //! of it. The order of collections and of each one's entities is the authored order, and an entity may
 //! be in any number of them.
 

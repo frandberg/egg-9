@@ -12,7 +12,7 @@ const pipeline_fixtures = @import("fixtures");
 
 const math = engine.math;
 const World2D = engine.World2D;
-const Scene = engine.scene.Scene;
+const Scene2D = engine.scene2d.Scene2D;
 const Renderer2D = engine.renderer2d.Renderer2D;
 const EntityUuid = engine.asset.EntityUuid;
 
@@ -37,11 +37,11 @@ const Fixture = struct {
     world: World2D,
 
     /// Made where it lives: the world keeps a pointer to the renderer.
-    fn init(self: *Fixture, scene: *const Scene) !void {
+    fn init(self: *Fixture, scene: *const Scene2D) !void {
         try self.initWith(no_assets, scene);
     }
 
-    fn initWith(self: *Fixture, assets: engine.Assets, scene: *const Scene) !void {
+    fn initWith(self: *Fixture, assets: engine.Assets, scene: *const Scene2D) !void {
         const backend = try vulkan.testing.device(vulkan.testing.headless(1));
         self.renderer = try .init(std.testing.allocator, backend.gpuContext(), .{});
         errdefer self.renderer.deinit();
@@ -63,8 +63,8 @@ const Fixture = struct {
 
 /// A kinematic box turning by itself with a light under it, a crate under that, and a light under the
 /// crate; and a lamp on its own with a wick under it.
-fn initTurningScene() !Scene {
-    var scene: Scene = .init(std.testing.allocator);
+fn initTurningScene() !Scene2D {
+    var scene: Scene2D = .init(std.testing.allocator);
     errdefer scene.deinit();
     const box: engine.physics2d.BodyDesc = .{ .collider = unit_box, .kind = .kinematic, .angular_velocity = std.math.pi / 2.0 };
     try scene.put(testUuid(1), .{ .tag = try .fromText("spinner"), .transform = at(0, 0), .body = box });
@@ -117,7 +117,7 @@ test "a turning body turns what is under it about it, and a child with a body of
 }
 
 test "a dynamic body under a moved parent stays where physics put it, and what is under it with it" {
-    var scene: Scene = .init(std.testing.allocator);
+    var scene: Scene2D = .init(std.testing.allocator);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .tag = try .fromText("platform"), .transform = at(0, 0), .body = .{ .collider = unit_box, .kind = .kinematic } });
     try scene.put(testUuid(2), .{ .tag = try .fromText("crate"), .parent = testUuid(1), .transform = at(0, 2), .body = .{ .collider = unit_box, .kind = .dynamic } });
@@ -175,8 +175,8 @@ test "a world's drawables go with it, and another world's in the same renderer s
 
 /// A crate that falls, a light under it, a lamp, a turning saw and two cameras, with a starting camera
 /// and a gravity of its own.
-fn initSettledScene() !Scene {
-    var scene: Scene = .init(std.testing.allocator);
+fn initSettledScene() !Scene2D {
+    var scene: Scene2D = .init(std.testing.allocator);
     errdefer scene.deinit();
     try scene.put(testUuid(1), .{ .tag = try .fromText("crate"), .transform = at(0, 5), .body = .{ .collider = unit_box, .kind = .dynamic } });
     try scene.put(testUuid(2), .{ .tag = try .fromText("glow"), .parent = testUuid(1), .transform = at(0, 1), .light = .{} });
@@ -220,7 +220,7 @@ test "a step moves the bodies and turns the turning ones, their entities and the
 }
 
 test "an entity slid is placed where its body went, with what is under it, before any step" {
-    var scene: Scene = .init(std.testing.allocator);
+    var scene: Scene2D = .init(std.testing.allocator);
     defer scene.deinit();
     try scene.put(testUuid(1), .{ .tag = try .fromText("runner"), .transform = at(0, 0), .body = .{ .collider = unit_box, .kind = .kinematic } });
     try scene.put(testUuid(2), .{ .tag = try .fromText("lamp"), .parent = testUuid(1), .transform = at(1, 0), .light = .{} });
@@ -255,7 +255,7 @@ test "a scene's prefab instances spawn as authored, and the map their colliders 
     const root = try fixtures.makeArtifactRoot(arena_state.allocator(), &tmp);
     var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
     defer manager.deinit();
-    var level = try engine.scene.load(std.testing.allocator, manager.assets(), fixtures.placed);
+    var level = try engine.scene2d.load(std.testing.allocator, manager.assets(), fixtures.placed);
     defer level.deinit();
 
     var fixture: Fixture = undefined;
@@ -396,7 +396,7 @@ test "a texture sprite spawns drawn, and one an animator names stands still" {
     var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
-    var scene: Scene = .init(std.testing.allocator);
+    var scene: Scene2D = .init(std.testing.allocator);
     defer scene.deinit();
     const photo: engine.renderer2d.sprite.Sprite = .{ .source = .{ .texture = test_texture } };
     try scene.put(testUuid(1), .{ .tag = try .fromText("photo"), .transform = at(0, 0), .sprite = photo });
@@ -456,10 +456,10 @@ test "a world made from a scene requested without blocking loads nothing it did 
     try tmp.dir.writeFile(io, .{ .sub_path = "spin.json", .data =
         \\{"format":"egg9.animator","version":1,"states":[{"name":"spin","speed":1}],"parameters":[],"transitions":[]}
     });
-    var prefab: Scene = .init(std.testing.allocator);
+    var prefab: Scene2D = .init(std.testing.allocator);
     defer prefab.deinit();
     try prefab.put(testUuid(0x20), .{ .sprite = .{ .source = .{ .texture = test_texture } } });
-    var authored: Scene = .init(std.testing.allocator);
+    var authored: Scene2D = .init(std.testing.allocator);
     defer authored.deinit();
     authored.settings.backdrops.append(.{ .texture = test_texture, .placement = .{} }) catch unreachable;
     try authored.put(testUuid(1), .{ .tag = try .fromText("hero"), .transform = at(0, 0), .sprite = .{ .source = .{ .texture = test_alpha } }, .animation = .{ .animator = spin } });
@@ -475,7 +475,7 @@ test "a world made from a scene requested without blocking loads nothing it did 
     var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path }));
     defer manager.deinit();
 
-    var load = try engine.scene.SceneLoad.start(std.testing.allocator, manager.assets(), scene_handle);
+    var load = try engine.scene2d.SceneLoad.start(std.testing.allocator, manager.assets(), scene_handle);
     defer load.deinit();
     const scene = while (true) {
         if (try load.poll()) |scene| break scene;

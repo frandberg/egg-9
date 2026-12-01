@@ -183,7 +183,7 @@ Key pieces:
     shader's code is the device's to compile. Not a parsed scene here, which would move every
     component, and the store under them, below the systems that own them; nor scenes outside the asset
     service, which would give them a second way to be found, counted, reloaded and served. An app
-    calls `engine.scene.load`, or `engine.scene.Scene.parse` on the bytes. Bytes, not a
+    calls `engine.scene2d.load`, or `engine.scene2d.Scene2D.parse` on the bytes. Bytes, not a
     `*std.Io.Reader`, because an accessor that may be called any number of times must not hand out a
     shared, stateful cursor. `parse`
     copies everything it needs, so an app can `unload` the bytes straight after; they stay resident

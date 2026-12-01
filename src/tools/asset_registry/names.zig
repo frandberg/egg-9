@@ -144,7 +144,7 @@ pub const Sources = struct {
 ///     pub const level_entities = struct { pub const player: asset.EntityUuid = .fromInt(0x…); };
 ///
 /// A prefab's are `asset.PrefabEntity`s — the prefab and the entity's uuid in it — which no scene
-/// holds, and which an app finds an instance's entity by (`engine.scene.findInstanceEntity`):
+/// holds, and which an app finds an instance's entity by (`engine.scene2d.findInstanceEntity`):
 ///
 ///     pub const coin_entities = struct { pub const glow: asset.PrefabEntity = .{ .prefab = .fromInt(0x…), .uuid = .fromInt(0x…) }; };
 ///

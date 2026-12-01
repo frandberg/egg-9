@@ -374,7 +374,7 @@ pub fn paths(self: *const Application) Project.Paths {
 /// A new, empty scene named `name`, registered and opened — asking first over unsaved edits
 /// (`registering.createFile`).
 pub fn createScene(self: *Application, name: []const u8) Document.ViewError!void {
-    var empty: engine.scene.Scene = .init(self.ctx.allocator);
+    var empty: engine.scene2d.Scene2D = .init(self.ctx.allocator);
     defer empty.deinit();
     var source_buffer: [96]u8 = undefined;
     const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .scene = &empty }, name) orelse return;
@@ -387,7 +387,7 @@ pub fn createScene(self: *Application, name: []const u8) Document.ViewError!void
 /// A new prefab named `name`, holding a root alone, registered (`registering.createFile`) and opened
 /// to edit over the scene, as Edit prefab opens one.
 pub fn createPrefab(self: *Application, name: []const u8) engine.scene.storage.PutError!void {
-    var file: engine.scene.Scene = .init(self.ctx.allocator);
+    var file: engine.scene2d.Scene2D = .init(self.ctx.allocator);
     defer file.deinit();
     _ = try file.create(self.document.prng.random(), .{});
     var source_buffer: [96]u8 = undefined;
@@ -419,7 +419,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) Document.PrefabFileErr
         else => return err,
     };
     defer made.file.deinit();
-    _ = engine.scene.checkPrefab(self.ctx.allocator, &made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
+    _ = engine.scene2d.checkPrefab(self.ctx.allocator, &made.file) catch |err| return self.status.set("cannot make a prefab of it: {t}", .{err});
     var source_buffer: [96]u8 = undefined;
     const created = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .prefab = &made.file }, name) orelse return;
     try self.reloadRegistry();

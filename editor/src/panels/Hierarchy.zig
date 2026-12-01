@@ -19,7 +19,7 @@ const collection_menus = @import("../ui/collection_menus.zig");
 
 const ig = imgui.ig;
 const EntityUuid = engine.asset.EntityUuid;
-const Scene = engine.scene.Scene;
+const Scene2D = engine.scene2d.Scene2D;
 
 const Hierarchy = @This();
 
@@ -295,7 +295,7 @@ fn sortedChildren(allocator: std.mem.Allocator, document: *const Document, paren
         if (document.hierarchy.parent(uuid) == null) try list.append(allocator, uuid);
     }
     std.mem.sort(EntityUuid, list.items, &document.scene, struct {
-        fn lessThan(scene: *const Scene, a: EntityUuid, b: EntityUuid) bool {
+        fn lessThan(scene: *const Scene2D, a: EntityUuid, b: EntityUuid) bool {
             const a_tag = if (scene.constGet(a, .tag)) |t| t.text() else "";
             const b_tag = if (scene.constGet(b, .tag)) |t| t.text() else "";
             return isNaturallyBefore(a_tag, b_tag, a.value < b.value);
@@ -372,7 +372,7 @@ test "rows scrolled out of view at the top level draw without a trap" {
     // on — where ImGui before 1.93 shifts by a depth of -1 and the sanitizer traps the editor.
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    var scene = Scene.init(std.testing.allocator);
+    var scene = Scene2D.init(std.testing.allocator);
     defer scene.deinit();
     for (1..41) |n| {
         var tag: [16]u8 = undefined;

@@ -1,5 +1,5 @@
 //! A scene's environment: how it is lit and how its light reaches the screen — the ambient level,
-//! exposure, the tonemap and bloom. One per scene, in its settings (`scene.Settings.environment`), so
+//! exposure, the tonemap and bloom. One per scene, in its settings (`scene2d.Settings.environment`), so
 //! whatever shows the scene lights it alike; it is set on a renderer group
 //! (`Renderer2D.setEnvironment`), as a world does from its scene.
 //!

@@ -336,10 +336,10 @@ pub fn frameSelection(self: *SceneView, document: *Document, owned: *engine.Asse
     framing.frame(&self.camera, self.viewport.size, bounds, .out_only, self.camera_control.zoom_range);
 }
 
-/// Centre the view on everything the scene draws (`engine.scene.measureDrawnBounds`, over the scene as
+/// Centre the view on everything the scene draws (`engine.scene2d.measureDrawnBounds`, over the scene as
 /// drawn), zoomed to fit it — how the editor opens. An empty scene stays at `default_scale`.
 fn frameScene(self: *SceneView, document: *Document, owned: *engine.AssetSet) !void {
-    const bounds = try engine.scene.measureDrawnBounds(&document.resolved, &document.hierarchy, owned);
+    const bounds = try engine.scene2d.measureDrawnBounds(&document.resolved, &document.hierarchy, owned);
     framing.frame(&self.camera, self.viewport.size, bounds, .fit, self.camera_control.zoom_range);
 }
 

@@ -53,7 +53,7 @@ pub const Edited = struct {
         if (self.bytes_revision == self.revision) return self.bytes;
         var out: std.Io.Writer.Allocating = .init(allocator);
         errdefer out.deinit();
-        engine.scene.saveAnimator(self.animator, &out.writer, null) catch |err| switch (err) {
+        engine.scene2d.saveAnimator(self.animator, &out.writer, null) catch |err| switch (err) {
             // Written into memory: a write that fails is out of memory.
             error.WriteFailed => return error.OutOfMemory,
             else => |e| return e,
@@ -85,9 +85,9 @@ pub fn deinit(self: *AnimatorEdits) void {
 /// Start editing `handle` from its source's `bytes`, replacing any edits held for it — in the same
 /// `Edited`, so a pointer to its animator stays valid. A failure changes nothing; the parser's
 /// complaint is logged.
-pub fn seed(self: *AnimatorEdits, handle: Handle, source_path: []const u8, bytes: []const u8) engine.scene.AnimatorParseError!void {
+pub fn seed(self: *AnimatorEdits, handle: Handle, source_path: []const u8, bytes: []const u8) engine.scene2d.AnimatorParseError!void {
     var diagnostics: storage.Diagnostics = .{};
-    const parsed = engine.scene.parseAnimator(self.allocator, bytes, &diagnostics) catch |err| {
+    const parsed = engine.scene2d.parseAnimator(self.allocator, bytes, &diagnostics) catch |err| {
         if (err != error.OutOfMemory) log.warn("{s}: {t} {f}", .{ source_path, err, diagnostics });
         return err;
     };
@@ -219,7 +219,7 @@ test "an edit makes it modified, until saved, and is what is served" {
     edited.animator.states.slice()[0].speed = 2;
     edited.touch();
     try std.testing.expect(edited.isModified());
-    const read = try engine.scene.parseAnimator(std.testing.allocator, try edited.serve(std.testing.allocator), null);
+    const read = try engine.scene2d.parseAnimator(std.testing.allocator, try edited.serve(std.testing.allocator), null);
     try std.testing.expectEqual(@as(f32, 2), read.states.constSlice()[0].speed);
     edited.markSaved();
     try std.testing.expect(!edited.isModified());
@@ -309,7 +309,7 @@ test "the served assets answer an edited animator from the edits, and pass every
 
     edits.set(test_handle, .{});
     const bytes = passed.animatorBytes(test_handle).?;
-    try std.testing.expectEqual(@as(usize, 0), (try engine.scene.parseAnimator(std.testing.allocator, bytes, null)).states.len);
+    try std.testing.expectEqual(@as(usize, 0), (try engine.scene2d.parseAnimator(std.testing.allocator, bytes, null)).states.len);
     try std.testing.expectEqualStrings(FakeAssets.file, passed.animatorBytes(other).?);
     // Not loaded is not loaded, edits or no.
     inner.is_loaded = false;

@@ -437,12 +437,15 @@ piece of work is done and where new work goes. Every rule below protects that.
     own beside the editor's, and Zig refuses an import outside a module's root directory, so the
     files it shares with the editor (`project/tools.zig`) are reachable only from there.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
-  `renderer2d/`, `physics2d/`, `camera/`, `assets/`, `scene/` (the authored side: what a scene holds —
-  the engine's components, named together above the systems that own them — how authored entities
-  are stored and saved, prefabs and the hierarchy, and a scene asset loaded and checked), `world2d/`
-  (the engine's live world, opt-in, above the scene and the systems: a scene's entities, the systems
-  they move in — it owns physics and the animators — and their drawables in a renderer it borrows,
-  updated and rendered as one). A system's directory holds its
+  `renderer2d/`, `physics2d/`, `camera/`, `assets/`, `scene/` (what every kind of scene shares: how
+  authored entities are stored and saved, the tag and its rules, and the hierarchy parents make,
+  generic over a kind's components), `scene2d/` (the 2D authored side: what a 2D scene holds — the
+  engine's 2D components, named together above the systems that own them — its prefabs, and a scene
+  asset loaded and checked), `world2d/` (the engine's live 2D world, opt-in, above the scene and the
+  systems: a scene's entities, the systems they move in — it owns physics and the animators — and
+  their drawables in a renderer it borrows, updated and rendered as one). A system for one kind of
+  world says so in its name — `renderer2d`, `physics2d`, `scene2d`, `world2d` — so its kind's
+  counterpart sits beside it. A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics2d/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.
@@ -959,8 +962,8 @@ live`).
   prefabs are trees of entities, nested in each other, an instance's entities made under it at
   load — found by the prefab's, typed apart (`asset.PrefabEntity`) — and overridden, whole component by component, by override entries. An entity may have a parent, its
   transform then relative to the parent's; `scene.Hierarchy` computes each world placement, which
-  is what components are placed by. `scene.load` hands an app the asset deserialized, a
-  `scene.Scene`, and `scene.SceneLoad` without blocking, once everything spawning it loads is ready; what runs is `engine.World2D`, opt-in: the scene's entities, the physics simulation
+  is what components are placed by. `scene2d.load` hands an app the asset deserialized, a
+  `scene2d.Scene2D`, and `scene2d.SceneLoad` without blocking, once everything spawning it loads is ready; what runs is `engine.World2D`, opt-in: the scene's entities, the physics simulation
   and the animators it owns, and the entities' drawables in a `Renderer2D` it borrows as a group —
   each entity owning its transform, which every system is placed by, the world carrying each system's
   results to the others, updated and rendered as one; an app with a layout of its own uses the

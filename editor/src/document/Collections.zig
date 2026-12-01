@@ -2,7 +2,7 @@
 //! written to the scene's collections file (`asset.Collections`) beside it, and kept in step with the
 //! scene — an entity deleted leaves every list, a duplicate joins its original's (`editor/CLAUDE.md`,
 //! collections). Not the scene's: the runtime never asks what collection an entity is in, so neither
-//! the scene file nor `engine.scene.Scene` holds them.
+//! the scene file nor `engine.scene2d.Scene2D` holds them.
 //!
 //! A value the history snapshots and diffs as it does the scene's settings (`History`): `clone` and
 //! `eql`.
@@ -13,7 +13,7 @@ const asset = @import("asset");
 const utils = @import("utils");
 
 const EntityUuid = engine.asset.EntityUuid;
-const Scene = engine.scene.Scene;
+const Scene2D = engine.scene2d.Scene2D;
 
 const log = std.log.scoped(.editor);
 
@@ -115,7 +115,7 @@ pub fn write(self: *const Collections, writer: *std.Io.Writer) (std.mem.Allocato
 
 /// Every member `scene` does not have taken out of its lists — a scene changed outside the editor.
 /// How many were.
-pub fn dropMissing(self: *Collections, scene: *const Scene) usize {
+pub fn dropMissing(self: *Collections, scene: *const Scene2D) usize {
     var dropped: usize = 0;
     for (self.list.items) |*collection| {
         var index: usize = 0;

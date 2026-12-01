@@ -17,7 +17,7 @@ mask: Layers = .all,
 /// Friction of its solid tiles; see `physics2d.Collider.friction`.
 friction: f32 = 0.6,
 
-/// What colliding as this map loads, appended to `handles`: its map (`scene.findAssets`).
+/// What colliding as this map loads, appended to `handles`: its map (`scene2d.findAssets`).
 pub fn listAssets(self: @This(), allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
     try handles.append(allocator, .{ .tilemap = self.map });
 }

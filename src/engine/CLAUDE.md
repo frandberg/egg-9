@@ -16,12 +16,13 @@ and its distance-field quads; `shape/`, the `Shape` component and the quads a re
 makes; `light/`, the `Light` and `Environment` components; and `screen/`, the screen layer's space
 and the `ScreenAnchor` component that puts an entity there; `physics2d/`, 2D physics, with its
 components — `BodyDesc`, and under `tilemap/` the `TilemapCollider` and the merged bodies a map's
-solid cells make; `scene/`, the authored side — what a scene holds, the engine's components and no
-others, above the systems whose components it names, and under `storage/` how authored entities are
-stored and saved in the scene file format, generic over the set — and a scene asset loaded and
-checked; `world2d/`, `World2D`, the engine's live world, opt-in, above the scene and the systems: a
-scene's entities, the systems they move in, and their drawables in a renderer it borrows, updated
-and rendered as one. What runs an
+solid cells make; `scene/`, what every kind of scene shares — under `storage/` how authored entities
+are stored and saved in the scene file format, generic over the set, the tag and its rules, and the
+hierarchy, each generic over a kind's components; `scene2d/`, the 2D authored side — what a 2D scene
+holds, the engine's 2D components and no others, above the systems whose components it names, its
+prefabs, and a scene asset loaded and checked; `world2d/`, `World2D`, the engine's live 2D world,
+opt-in, above the scene and the systems: a scene's entities, the systems they move in, and their
+drawables in a renderer it borrows, updated and rendered as one. What runs an
 app — a game among them — is not the engine's (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary, and
 `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
@@ -548,7 +549,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `buildQuads` makes a `Text` component's quads to keep, as a tilemap's are, logging a missing
   codepoint once rather than every frame; `measureBounds` is the rectangle a text covers, turned and
   scaled with it as a tilemap's grid `bounds` is — what an editor picks and outlines by, and whose box
-  `scene.measureDrawnBounds` counts.
+  `scene2d.measureDrawnBounds` counts.
 - **`Text` is the component**: a font, a `BoundedString(128)` — inline, as every authored string is;
   long text belongs in an asset — a `size` (the em's height in world units), a `color` and an
   `alignment`. Placed by the transform, its position the first baseline.
@@ -594,7 +595,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 - **The `Environment` says how a scene is lit and how its light reaches the screen**: an ambient level
   (`null` is unlit), exposure, a tonemap (`none`, `reinhard`, `aces` — Narkowicz's fit) and bloom. One
-  per scene, in its settings (`scene.Settings.environment`), so an editor shows a scene as its game
+  per scene, in its settings (`scene2d.Settings.environment`), so an editor shows a scene as its game
   does; a world sets it on its renderer group (`Renderer2D.setEnvironment`). **Not a component**: a second one on another
   entity would compete, and one of them would silently lose.
 - **Off is exact.** Every default draws as an unlit renderer does — the post pass's exposure is a
@@ -764,16 +765,16 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus
   `BoundedString(32)` name, which serializes by reflection as a nested object with no code of its
   own. Named, not indexed, for the reason in `examples/platformer/CLAUDE.md`.
-- **`scene.load` is the one call from a scene handle to a `Scene`**: load, parse, the scene's rules
+- **`scene2d.load` is the one call from a scene handle to a `Scene`**: load, parse, the scene's rules
   (every entity tagged and placed, parents that name entities of the scene, the screen layer's),
   prefab instances resolved, every file unloaded on every path (`scene/`, below). What earns it its
   coupling of `engine.scene` to the asset service is turning a failure into a log line naming the
   field and the entity (`Diagnostics.format`) or the prefab, which every app would otherwise write.
   The pieces under it — the bytes parsed (`Scene.parse`), the instances resolved
   (`resolveInstances`) — stay public for a tool reading a scene file of its own.
-- **`scene.SceneLoad` loads a scene without blocking**: started, then `poll`ed each update, it moves
+- **`scene2d.SceneLoad` loads a scene without blocking**: started, then `poll`ed each update, it moves
   through what each step reveals — the scene's file; the prefabs its instances name, then those each
-  nests once it is read; the scene made whole by the same `resolveFile` `scene.load` ends with; then
+  nests once it is read; the scene made whole by the same `resolveFile` `scene2d.load` ends with; then
   everything its entities name (`findAssets`), and the atlases its drawn maps name once each map is
   read — starting each through an `AssetSet` as soon as it is known, so loads of one step run
   together. Once it answers, `World2D.init` on its scene waits for nothing: loads are counted, so the
@@ -785,14 +786,14 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     `Text`, `Tilemap`, `TilemapCollider`, `Animation` and the scene's `Settings` (its backdrops), and
     `renderer2d.tilemap.listMapAssets` for what a read map names — beside the code that loads it,
     rather than a second copy of what each component loads kept in the loader. `findAssets` walks
-    them, and a compile-time check makes every component of `scene.Components` either list its
-    assets or be named in `names_none` (`scene/dependencies.zig`), so a component added later cannot
+    them, and a compile-time check makes every component of `scene2d.Components` either list its
+    assets or be named in `names_none` (`scene2d/dependencies.zig`), so a component added later cannot
     be forgotten. `tests/world/world2d.zig` checks the lists against what `World2D.init` loads: no entry
     of the manager is added by a world made from a ready load.
   - **Not listed by the build into the manifest**: the build cannot import the engine, so it would
     hold a second copy of what each component loads, and the editor serves scenes from their sources,
     which no manifest lists. The steps that run one after another are small JSON reads.
-- **`scene.measureDrawnBounds(scene, *const Hierarchy, *AssetSet)` is the box around what a scene
+- **`scene2d.measureDrawnBounds(scene, *const Hierarchy, *AssetSet)` is the box around what a scene
   draws** — each sprite's quad as the renderer draws it, each tilemap's whole grid, each text's
   glyphs, each shape's rectangle, each where its hierarchy places it — for a camera that frames a level or keeps to it. Built
   by hand, it is a guess (a sprite as a unit square around its position); asking each system how its
@@ -1269,7 +1270,7 @@ carries and never looks inside.
 **An authored entity is a uuid plus components, at most one of each type.**
 `storage.Store(Components, Settings)` holds them for a component set given as a struct type — field name for the key on disk and in every
 call (`get(id, .transform)`), field type for the component. **The set a scene asset holds is the
-engine's, `scene.Components`** (`scene/`, below); `scene/storage/` is the storage and the format,
+engine's, `scene2d.Components`** (`scene/`, below); `scene/storage/` is the storage and the format,
 generic so its rules are tested on sets of their own (`store_test.zig`), and below the systems, none
 of which imports it — `scene/` names the systems' components. "Entities" here are always
 **authored** ones; there are two kinds, and `engine.scene.storage` knows only the first:
@@ -1367,10 +1368,10 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
     placement.
 - **A scene reaches the app as an asset, as bytes.** Registered with
   `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
-  turned into components with `scene.Scene.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
+  turned into components with `scene2d.Scene2D.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
   `parse` is `load` over a fixed reader, and the result borrows nothing from the bytes. As bytes
   because `core.Assets` sits below the engine and cannot name its types (`src/core/CLAUDE.md`,
-  `assets/`). `engine.scene.load` is the one call on top (the helpers section above, and `scene/`
+  `assets/`). `engine.scene2d.load` is the one call on top (the helpers section above, and `scene/`
   below).
 - **Format version 2**: `{"uuid": …, "components": {"transform": {…}, "sprite": {…}}}`. A version-1
   file — a fat struct under `"data"` — is rejected with `UnsupportedSceneVersion`; it is not read as
@@ -1446,20 +1447,32 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   - **Long text — dialogue, anything translated — belongs in assets**, referenced by handle, not in
     components; so does bulk data, which is why a tilemap's cells are an asset.
 
-## scene/
+## scene/ and scene2d/
 
-**A scene holds the engine's components and nothing else** (`scene/Components.zig`: `tag`, `parent`,
+**`scene/` is what every kind of scene shares, generic over a kind's components**: the storage
+(above), the `Tag`, the tag rules (`findTagConflicts`, `findTagOwner`, `findUntagged`, and
+`checkTagComponent`, which each kind states for its set, since the build reads every scene file's
+tags under one key) and the hierarchy (`Hierarchy(Authored)`, over the set's transform, by its
+`compose`). Each takes its set's type: `scene.Hierarchy(scene2d.Scene2D)`. **`scene2d/` is everything
+only a 2D scene has**: its components and settings, its loading, prefabs and overrides — prefabs are
+2D-only until another kind needs them — the screen layer's rules, its drawn bounds and the animator
+file.
+- **Not a 2D type every kind reuses**, because the transform differs by kind, and a component set
+  naming the 2D systems would put them under a 3D scene; nor each kind's own copy of the hierarchy and
+  the tag rules, which would drift.
+
+**A scene holds the engine's components and nothing else** (`scene2d/Components.zig`: `tag`, `parent`,
 `prefab`, `override_entry`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`,
-`text`, `shape`, `light`, `camera`, `screen_anchor`), **and its settings** (`scene/Settings.zig`), and
-`scene.Scene` is `storage.Store` of exactly those: a scene asset deserialized, what its file holds,
-and what `scene.load` returns — checked, its prefab instances made whole. **`scene/` is the authored
-side, and only that**: it names the systems' component types, the vocabulary its file is written in,
+`text`, `shape`, `light`, `camera`, `screen_anchor`), **and its settings** (`scene2d/Settings.zig`), and
+`scene2d.Scene2D` is `storage.Store` of exactly those: a scene asset deserialized, what its file holds,
+and what `scene2d.load` returns — checked, its prefab instances made whole. **`scene2d/` is the
+authored side, and only that**: it names the systems' component types, the vocabulary its file is written in,
 and never a running system. What runs is `engine.World2D` (`world2d/`, below), or an app's own.
 
 - **The scene is the asset, the world is what runs.** One type holding both the deserialized file and
   the systems it is spawned into would be two roles — the authored side importing every system — and
   the app would reach the systems through the asset. So the word "scene" means the asset, everywhere:
-  a `scene.Scene` is loaded, edited, saved, and spawned into an `engine.World2D`.
+  a `scene2d.Scene2D` is loaded, edited, saved, and spawned into an `engine.World2D`.
 
 - **Settings are what a scene has exactly one of; entities what is placed in the world.** The
   environment, the clear colour, the backdrops (background layers, farthest first), gravity and the
@@ -1497,12 +1510,12 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
     build reads tags under the right key.
   - **Every entity has one, and the tag is its name.** Not a separate display name beside it: that is
     two names for one entity, one of which code cannot find it by. A scene with an untagged entity
-    fails the build (`asset.scene.readEntityTags`, `error.UntaggedEntity`) and `scene.load`, and
+    fails the build (`asset.scene.readEntityTags`, `error.UntaggedEntity`) and `scene2d.load`, and
     `findUntagged` is what a tool checks before saving. A prefab's root has none — its instances have
     their own — and an override entry, being no entity of its own, none either.
 - **Every entity of a scene has a transform**, as it has a tag: every entity is somewhere, and an
   entity without one draws nothing while a sprite or a light on it can say only that it has no
-  transform. `findUntransformed` is the rule; `scene.load` refuses a scene breaking it
+  transform. `findUntransformed` is the rule; `scene2d.load` refuses a scene breaking it
   (`error.UntransformedEntity`) and a tool checks before saving. A prefab's root has none — each
   instance supplies its place — and `Hierarchy` still places a transformless entity at its parent's
   origin rather than failing, for a scene not yet checked.
@@ -1525,7 +1538,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
     limit a quad's `Transform2D` has. Turns add, so a child turned past a circle stays so.
   - **A parent naming nothing, or a cycle, is `BrokenParent`'s to decide**: `.fail` for a load
     (`error.UnknownParent`, `error.ParentCycle`), `.as_root` for an editor drawing a scene whatever
-    else is wrong, with each such entity listed in `broken`. `scene.load` checks it, so a game's load
+    else is wrong, with each such entity listed in `broken`. `scene2d.load` checks it, so a game's load
     fails on a bad file rather than placing it wrongly.
   - **Bodies: a body is placed at its entity's world placement when it is added.** A dynamic body is
     physics' from then on; only a kinematic or a static body follows a moving parent, moved by the
@@ -1561,7 +1574,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
     A prefab that includes itself is `error.PrefabCycle`, deeper than `OverrideEntry.max_depth` is
     `error.PrefabTooDeep`, and a root naming a prefab would be a variant, not built
     (`error.PrefabVariant`).
-  - **Overrides of an instance's entities are override entries** (`scene/OverrideEntry.zig`): an
+  - **Overrides of an instance's entities are override entries** (`scene2d/OverrideEntry.zig`): an
     authored entity of the file holding the instance — a scene, or a prefab nesting one — naming the
     instance and the prefab entities down to the entity, with the components it overrides, whole. They
     refer only to authored uuids, so `insertCopies` copies them with their instance and nothing
@@ -1580,7 +1593,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
     prefab), which is what Unity does at the cost of diffing against the prefab on save and field
     paths in the file. Whole components are simple to save and to explain; a changed sprite field
     freezes the sprite, which the editor's "Revert to prefab" undoes.
-  - **The engine resolves at load** (`scene.load`): each instance handed over whole, still naming its
+  - **The engine resolves at load** (`scene2d.load`): each instance handed over whole, still naming its
     prefab, so the game finds every coin by `entity.prefab`/`findInstances` without naming one.
     Nothing is spawned: `resolve` completes authored data, and what an entity becomes is the app's
     world-building. Named `resolve`, not `instantiate`, because nothing live is made. The alternative
@@ -1607,7 +1620,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
 
 **`engine.World2D` is the engine's live world, opt-in: a scene's entities, the systems they move in,
 and their drawables in a renderer it borrows.** It loads a scene (`load`, or `init` on a
-`scene.Scene` the app has), applies its settings — gravity, the starting camera, the bounds, and its
+`scene2d.Scene2D` the app has), applies its settings — gravity, the starting camera, the bounds, and its
 environment, clear colour and backdrops on a renderer group of its own — and spawns every entity into
 the systems. It owns physics (`Simulation`), the animators (`AnimatorSet`) and physics'
 `TilemapColliderSet`, and borrows a `Renderer2D`. An entity is its tag, transform, local transform

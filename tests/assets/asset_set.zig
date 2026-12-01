@@ -55,9 +55,9 @@ test "a scene breaking a scene's rules is refused by name: an entity untagged, o
     const level = testing.log_level;
     testing.log_level = .err;
     defer testing.log_level = level;
-    try testing.expectError(error.UntaggedEntity, engine.scene.load(testing.allocator, manager.assets(), fixtures.demo));
-    try testing.expectError(error.UntransformedEntity, engine.scene.load(testing.allocator, manager.assets(), fixtures.nowhere));
-    try testing.expectError(error.ScreenEntityNotDrawable, engine.scene.load(testing.allocator, manager.assets(), fixtures.lit_hud));
+    try testing.expectError(error.UntaggedEntity, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.demo));
+    try testing.expectError(error.UntransformedEntity, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.nowhere));
+    try testing.expectError(error.ScreenEntityNotDrawable, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.lit_hud));
 }
 
 test "a scene loads with each prefab instance made whole, its own components kept, and every file but what it uses unloaded" {
@@ -70,7 +70,7 @@ test "a scene loads with each prefab instance made whole, its own components kep
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var level = try engine.scene.load(testing.allocator, manager.assets(), fixtures.placed);
+    var level = try engine.scene2d.load(testing.allocator, manager.assets(), fixtures.placed);
     defer level.deinit();
 
     const first = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000011");
@@ -100,14 +100,14 @@ test "a scene loads with a nested prefab's entities under its instance, each fil
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var level = try engine.scene.load(testing.allocator, manager.assets(), fixtures.lamps);
+    var level = try engine.scene2d.load(testing.allocator, manager.assets(), fixtures.lamps);
     defer level.deinit();
     // The lamp, its torch and the torch's flame; the scene's override entry is not an entity.
     try testing.expectEqual(@as(usize, 3), level.count());
     const lamp = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000021");
     // Found as a game finds them, through each instance and the prefab entity, checked.
-    const torch = try engine.scene.findInstanceEntity(&level, lamp, .{ .prefab = fixtures.lamp, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000e1") });
-    const flame = try engine.scene.findInstanceEntity(&level, torch, .{ .prefab = fixtures.torch, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000f1") });
+    const torch = try engine.scene2d.findInstanceEntity(&level, lamp, .{ .prefab = fixtures.lamp, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000e1") });
+    const flame = try engine.scene2d.findInstanceEntity(&level, torch, .{ .prefab = fixtures.torch, .uuid = try asset.PrefabEntityUuid.parse("00000000-0000-4000-8000-0000000000f1") });
     try testing.expect(level.get(torch, .parent).?.eql(lamp));
     try testing.expect(level.get(torch, .prefab).?.eql(fixtures.torch));
     try testing.expect(level.has(torch, .shape));
@@ -230,12 +230,12 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
     var set: engine.AssetSet = .init(testing.allocator, manager.assets());
     defer set.deinit();
 
-    var level: engine.scene.Scene = .init(testing.allocator);
+    var level: engine.scene2d.Scene2D = .init(testing.allocator);
     defer level.deinit();
     {
-        var placed = try engine.scene.Hierarchy.build(testing.allocator, &level, .fail);
+        var placed = try engine.scene.Hierarchy(engine.scene2d.Scene2D).build(testing.allocator, &level, .fail);
         defer placed.deinit();
-        try testing.expect((try engine.scene.measureDrawnBounds(&level, &placed, &set)).isEmpty());
+        try testing.expect((try engine.scene2d.measureDrawnBounds(&level, &placed, &set)).isEmpty());
     }
     // The two-cell ground, its first cell's centre at (3, 1): cells 1 wide, from x = 2.5 to 4.5.
     try level.put(try .parse("00000000-0000-4000-8000-000000000021"), .{
@@ -270,9 +270,9 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
         .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 2, .y = 1 } } }, .outline = .{} },
     });
 
-    var placed = try engine.scene.Hierarchy.build(testing.allocator, &level, .fail);
+    var placed = try engine.scene.Hierarchy(engine.scene2d.Scene2D).build(testing.allocator, &level, .fail);
     defer placed.deinit();
-    const bounds = try engine.scene.measureDrawnBounds(&level, &placed, &set);
+    const bounds = try engine.scene2d.measureDrawnBounds(&level, &placed, &set);
     try testing.expectEqual(@as(f32, -11), bounds.min.x);
     try testing.expectApproxEqAbs(@as(f32, -4), bounds.min.y, 1e-6);
     try testing.expectEqual(engine.math.Vec2f{ .x = 7, .y = 1.5 }, bounds.max);
@@ -287,11 +287,11 @@ test "a scene requested without blocking is ready once its prefabs and what its 
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var load = try engine.scene.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
+    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
     const level = while (true) {
         if (try load.poll()) |level| break level;
     };
-    // Made whole as `scene.load` makes it.
+    // Made whole as `scene2d.load` makes it.
     const plain = level.entity(try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000011")).?;
     try testing.expectEqual(@as(f32, 2), plain.light.?.intensity);
     // What the coin's collider names is loaded and ready, for a world to take its own reference to.
@@ -312,7 +312,7 @@ test "a scene requested without blocking reads a nested prefab once the prefab n
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
     defer manager.deinit();
 
-    var load = try engine.scene.SceneLoad.start(testing.allocator, manager.assets(), fixtures.lamps);
+    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), fixtures.lamps);
     defer load.deinit();
     const level = while (true) {
         if (try load.poll()) |level| break level;
@@ -337,7 +337,7 @@ test "a scene requested without blocking fails its poll with a prefab's or an as
         var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
         defer manager.deinit();
 
-        var load = try engine.scene.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
+        var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
         defer load.deinit();
         const failed = while (true) {
             if (load.poll()) |ready| {

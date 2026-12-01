@@ -8,8 +8,8 @@
 //!   forwarded whole, and the part of `asset` an app reads — so an app imports `egg-9` alone;
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`, `boundary`;
-//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `animation`, `scene`,
-//!   `World2D`, `physics`.
+//! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `animation`, `scene` and
+//!   `scene2d`, `World2D`, `physics2d`.
 //!
 //! A colour is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
 
@@ -45,7 +45,7 @@ pub const asset = struct {
     /// An entity's identity within its prefab's file, which no scene holds.
     pub const PrefabEntityUuid = asset_module.PrefabEntityUuid;
     /// A prefab's entity, named with its prefab: what finds an instance's entity
-    /// (`scene.findInstanceEntity`).
+    /// (`scene2d.findInstanceEntity`).
     pub const PrefabEntity = asset_module.PrefabEntity;
     /// The sprite-atlas layout format — Aseprite/TexturePacker JSON, adopted rather than invented.
     pub const AtlasLayout = asset_module.AtlasLayout;
@@ -107,10 +107,13 @@ pub const renderer2d = struct {
 /// Animation, a system of its own: an entity's sprite animated by an animator asset — its states,
 /// parameters and transitions — run as a state machine per sprite. See `animation/animations.zig`.
 pub const animation = @import("animation/animations.zig");
-/// Scenes, the authored side: `scene.Scene`, a scene asset deserialized — the engine's components and
-/// nothing else, each entity found by its tag, and its settings — how it is stored and saved
-/// (`scene.storage`), prefab instances resolved, the hierarchy, and `scene.load`.
+/// What every kind of scene shares: how authored entities are stored and saved (`scene.storage`), the
+/// tag and its rules, and the hierarchy parents make, generic over a kind's components.
 pub const scene = @import("scene/scenes.zig");
+/// 2D scenes, the authored side: `scene2d.Scene2D`, a 2D scene asset deserialized — the engine's 2D
+/// components and nothing else, each entity found by its tag, and its settings — prefab instances
+/// resolved, and `scene2d.load`.
+pub const scene2d = @import("scene2d/scene2d.zig");
 /// The engine's live 2D world, opt-in: a scene's entities, the systems they move in, and their drawables
 /// in a renderer it borrows — updated and rendered as one. See `world2d/World2D.zig`.
 pub const World2D = @import("world2d/World2D.zig");
@@ -153,4 +156,5 @@ test {
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics2d/physics2d.zig");
     _ = @import("scene/scenes.zig");
+    _ = @import("scene2d/scene2d.zig");
 }
