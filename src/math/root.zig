@@ -25,6 +25,9 @@ pub const Transform3D = @import("Transform3D.zig");
 pub const Grid = @import("Grid.zig");
 /// A 2D vector turned anticlockwise by an angle in radians — the one place a turn is written.
 pub const rotate = Transform.rotate;
+/// View space onto clip space, orthographic or perspective. See `projection.zig`.
+pub const makeOrthographic = @import("projection.zig").makeOrthographic;
+pub const makePerspective = @import("projection.zig").makePerspective;
 
 pub const Recti = Geometry.Recti;
 pub const Rectf = Geometry.Rectf;
@@ -62,4 +65,5 @@ test {
     _ = @import("color.zig");
     _ = @import("Quat.zig");
     _ = @import("Transform3D.zig");
+    _ = @import("projection.zig");
 }

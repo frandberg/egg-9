@@ -146,7 +146,7 @@ pub fn projectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4
     const half_width = extent.width * 0.5;
     const half_height = extent.height * 0.5;
 
-    return makeOrthographic(
+    return math.makeOrthographic(
         -half_width,
         half_width,
         -half_height,
@@ -226,21 +226,6 @@ pub fn worldToPixel(self: Orthographic, world: math.Vec2f, target_size: math.Siz
 /// World to clip space on a target of this size — what the renderer's shaders project with.
 pub fn viewProjectionMatrix(self: Orthographic, target_size: math.Size2Du) math.Mat4f {
     return math.Matrix.mulMat(self.projectionMatrix(target_size), self.view_matrix);
-}
-
-fn makeOrthographic(left: f32, right: f32, bottom: f32, top: f32, near: f32, far: f32) math.Mat4f {
-    const width = right - left;
-    const height = top - bottom;
-    const depth = far - near;
-
-    // Y is negated so world +y is *up* on screen, which is what `bottom`/`top` imply. Vulkan's NDC
-    // has +y pointing down, so passing y through unchanged would render the axis inverted.
-    return .{
-        .{ 2.0 / width, 0.0, 0.0, 0.0 },
-        .{ 0.0, -2.0 / height, 0.0, 0.0 },
-        .{ 0.0, 0.0, 1.0 / depth, 0.0 },
-        .{ -(right + left) / width, (top + bottom) / height, -near / depth, 1.0 },
-    };
 }
 
 const std = @import("std");
