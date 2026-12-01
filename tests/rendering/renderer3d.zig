@@ -115,7 +115,7 @@ test "a masked material shows the clear where its alpha is below the cutoff" {
     const holed = try stage.addMesh("holed", .{
         .material = .{ .base_color_texture = 0, .alpha = .mask, .alpha_cutoff = 0.5 },
         // The red texel transparent, the rest as they were.
-        .texels = .{ .{ 255, 0, 0, 0 }, .{ 0, 255, 0, 255 }, .{ 0, 0, 255, 255 }, .{ 255, 255, 255, 255 } },
+        .textures = &.{.{ .texels = .{ .{ 255, 0, 0, 0 }, .{ 0, 255, 0, 255 }, .{ 0, 0, 255, 255 }, .{ 255, 255, 255, 255 } } }},
     });
     var scene = try stage.open();
     defer scene.deinit();
@@ -134,8 +134,8 @@ test "through a perspective camera the nearer of two quads covers the farther, w
     for ([_]bool{ false, true }) |near_first| {
         var stage: Stage = try .init();
         defer stage.deinit();
-        const red = try stage.addMesh("red", .{ .material = .{ .base_color = .{ 1, 0, 0, 1 } } });
-        const blue = try stage.addMesh("blue", .{ .material = .{ .base_color = .{ 0, 0, 1, 1 } } });
+        const red = try stage.addMesh("red", .{ .material = .{ .base_color = .{ 1, 0, 0, 1 } }, .textures = &.{} });
+        const blue = try stage.addMesh("blue", .{ .material = .{ .base_color = .{ 0, 0, 1, 1 } }, .textures = &.{} });
         var scene = try stage.open();
         defer scene.deinit();
         const group = try scene.renderer.createGroup();
@@ -160,6 +160,139 @@ test "through a perspective camera the nearer of two quads covers the farther, w
             .{ .x = 44, .y = 32, .rgba = .{ 255, 0, 0, 255 } },
             .{ .x = 4, .y = 4, .rgba = clear },
         });
+    }
+}
+
+// Lit scenes. Every one is dark but for its light — ambient 0 — and seen square on by the orthographic
+// camera, so the view direction v is (0, 0, -1) everywhere, the quad's normal. The material is a
+// dielectric (f0 0.04) unless it says, of roughness 1, so a = roughness² = 1: GGX's distribution is then
+// 1/π whatever n·h, and the masking term 0.5 / (n·l + n·v). A light of intensity π cancels the 1/π of
+// Lambert's diffuse. What a pixel shows is (diffuse + specular) · π · n·l, diffuse (1 − F) · base / π and
+// specular F · masking / π.
+
+/// A white dielectric, rough: what lit scenes draw on.
+const white_rough: MeshLayout.Material = .{ .metallic = 0, .roughness = 1 };
+
+/// A directional light of intensity π shining along `forward`.
+fn sun(forward: math.Vec3f) struct { engine.renderer3d.light.Light, math.Mat4f } {
+    return .{
+        .{ .intensity = std.math.pi, .kind = .{ .directional = .{} } },
+        (math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = math.Quat.fromLookDirection(forward, .{ .x = 0, .y = 1, .z = 0 }) }).mat4(),
+    };
+}
+
+fn renderLit(stage: *Stage, model: Model, light: struct { engine.renderer3d.light.Light, math.Mat4f }) ![4]u8 {
+    const mesh = try stage.addMesh("lit", model);
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0, .g = 0, .b = 0, .a = 1 } });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh }, place(0, 0, 0, 1, 1));
+    _ = try scene.renderer.addLight(group, light[0], light[1]);
+    const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+    // The quad's centre.
+    return pixels[(32 * size.width + 32) * 4 ..][0..4].*;
+}
+
+test "a white dielectric square to a sun of π shows 0.97" {
+    // l = v = n, so h = n and v·h = 1: F = f0 = 0.04; masking 0.5 / (1 + 1) = 0.25. Diffuse 0.96 / π,
+    // specular 0.04 · 0.25 / π = 0.01 / π; times π · 1: 0.97, sRGB 0.9867, 252.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    try expectColor(.{ 252, 252, 252, 255 }, try renderLit(&stage, .{ .material = white_rough, .textures = &.{} }, sun(.{ .x = 0, .y = 0, .z = 1 })));
+}
+
+test "a sun at 60° lights by the cosine of its angle" {
+    // Shining along (sin 60°, 0, cos 60°), so l = (−0.866, 0, −0.5) and n·l = 0.5. h, halfway between l
+    // and v, is 30° from v: v·h = 0.866, F = 0.04 + 0.96 · 0.134⁵ = 0.04004. Masking 0.5 / (0.5 + 1) = 1/3.
+    // ((1 − F) + F / 3) · 0.5 = (0.95996 + 0.01335) · 0.5 = 0.48665, sRGB 0.7266, 185.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    try expectColor(.{ 185, 185, 185, 255 }, try renderLit(&stage, .{ .material = white_rough, .textures = &.{} }, sun(.{ .x = 0.8660254, .y = 0, .z = 0.5 })));
+}
+
+test "a metal reflects in its base colour and diffuses nothing" {
+    // Metallic 1: diffuse is 0 and f0 is the base colour, (1, 0.5, 0). Square on, F = f0, masking 0.25:
+    // specular f0 · 0.25 / π, times π — red 0.25, sRGB 0.5371, 137; green 0.125, sRGB 0.3886, 99. A
+    // diffuse term would add (1 − 0.5) · 0.5 = 0.25 to green, 164.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    try expectColor(.{ 137, 99, 0, 255 }, try renderLit(&stage, .{ .material = .{ .base_color = .{ 1, 0.5, 0, 1 }, .metallic = 1, .roughness = 1 }, .textures = &.{} }, sun(.{ .x = 0, .y = 0, .z = 1 })));
+}
+
+test "a point light falls off with the square of its distance, to nothing at its range" {
+    // Of intensity 4π, 2 in front of the quad: 4π / 2² = π on it, square on — 0.97 as the sun gives, 252,
+    // its window (1 − (d² / r²)²)² at a range of 100 being 1 to six places.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const near = (math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = -2 } }).mat4();
+    try expectColor(.{ 252, 252, 252, 255 }, try renderLit(&stage, .{ .material = white_rough, .textures = &.{} }, .{ .{ .intensity = 4 * std.math.pi, .kind = .{ .point = .{ .range = 100 } } }, near }));
+    // Its range 1.9: the quad, 2 away, is past it, and black.
+    var past: Stage = try .init();
+    defer past.deinit();
+    try expectColor(.{ 0, 0, 0, 255 }, try renderLit(&past, .{ .material = white_rough, .textures = &.{} }, .{ .{ .intensity = 4 * std.math.pi, .kind = .{ .point = .{ .range = 1.9 } } }, near }));
+}
+
+/// A normal texture whose every texel leans (0.6, 0, 0.8): towards +u, which is +x on the quad.
+/// Encoded (n + 1) / 2: (204, 128, 230), linear.
+const leaning_normals: Model.Texture = .{ .texels = @splat(.{ 204, 128, 230, 255 }), .color_space = .linear };
+
+test "a normal-mapped quad is lit by the normal its texture gives, from either side" {
+    // The texture's normal is (0.6, 0, 0.8) in the quad's frame: tangent +x, green up the image +y, the
+    // normal −z — so (0.6, 0, −0.8) in the world.
+    //
+    // Lit from the right, l = (0.6, 0, −0.8), the normal itself: n·l = 1, n·v = 0.8. h is
+    // (0.316, 0, −0.949), v·h = 0.949, F = 0.04 to six places. Masking 0.5 / (1 + 0.8) = 0.2778.
+    // (0.96 + 0.04 · 0.2778) · 1 = 0.9711, sRGB 0.9872, 252. Flat, the same light gives n·l = 0.8: masking
+    // 0.5 / 1.8, (0.96 + 0.0111) · 0.8 = 0.7769, sRGB 0.8947, 228 — so 252 says the texture bent it.
+    var right: Stage = try .init();
+    defer right.deinit();
+    const mapped: Model = .{ .material = .{ .metallic = 0, .roughness = 1, .normal_texture = 0 }, .textures = &.{leaning_normals} };
+    try expectColor(.{ 252, 252, 252, 255 }, try renderLit(&right, mapped, sun(.{ .x = -0.6, .y = 0, .z = 0.8 })));
+    var flat: Stage = try .init();
+    defer flat.deinit();
+    try expectColor(.{ 228, 228, 228, 255 }, try renderLit(&flat, .{ .material = white_rough, .textures = &.{} }, sun(.{ .x = -0.6, .y = 0, .z = 0.8 })));
+    // From the left, l = (−0.6, 0, −0.8): n·l = −0.36 + 0.64 = 0.28 (0.282 through the texel's bytes),
+    // masking 0.5 / (0.28 + 0.8) = 0.463, (0.96 + 0.0185) · 0.282 = 0.276, sRGB 0.562, 143.
+    var left: Stage = try .init();
+    defer left.deinit();
+    try expectColor(.{ 143, 143, 143, 255 }, try renderLit(&left, mapped, sun(.{ .x = 0.6, .y = 0, .z = 0.8 })));
+}
+
+test "occlusion darkens the ambient" {
+    // No light but an ambient of 1, and an occlusion texture of 128 (0.502, linear) at full strength:
+    // white times 0.502, sRGB 0.7365, 188.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const mesh = try stage.addMesh("occluded", .{ .material = .{ .occlusion_texture = 0 }, .textures = &.{.{ .texels = @splat(.{ 128, 128, 128, 255 }), .color_space = .linear }} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 1, .g = 1, .b = 1, .a = 1 } });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh }, place(0, 0, 0, 1, 1));
+    const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+    try expectColor(.{ 188, 188, 188, 255 }, pixels[(32 * size.width + 32) * 4 ..][0..4].*);
+}
+
+test "a group's second directional light is refused by name, and one may be added once the first is gone" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    const first = sun(.{ .x = 0, .y = 0, .z = 1 });
+    const handle = try scene.renderer.addLight(group, first[0], first[1]);
+    try std.testing.expectError(error.SecondDirectionalLight, scene.renderer.addLight(group, first[0], first[1]));
+    // Another group has its own.
+    _ = try scene.renderer.addLight(try scene.renderer.createGroup(), first[0], first[1]);
+    scene.renderer.remove(.{ .light = handle });
+    _ = try scene.renderer.addLight(group, first[0], first[1]);
+}
+
+fn expectColor(want: [4]u8, got: [4]u8) !void {
+    if (!reference.withinTolerance(&got, &want)) {
+        std.debug.print("the quad's centre is {any}, expected {any}\n", .{ got, want });
+        return error.TestUnexpectedPixel;
     }
 }
 
@@ -188,10 +321,16 @@ fn expectPixels(pixels: []const u8, probes: []const Probe) !void {
     if (failed) return error.TestUnexpectedPixel;
 }
 
-/// A mesh made in code: the quad, its material, and its 2x2 texture's texels.
+/// A mesh made in code: the quad, its material, and the 2x2 textures its material names.
 const Model = struct {
     material: MeshLayout.Material = .{},
-    texels: [4][4]u8 = .{ .{ 255, 0, 0, 255 }, .{ 0, 255, 0, 255 }, .{ 0, 0, 255, 255 }, .{ 255, 255, 255, 255 } },
+    textures: []const Texture = &.{.{}},
+
+    const Texture = struct {
+        /// Red, green over blue, white, unless a test says otherwise.
+        texels: [4][4]u8 = .{ .{ 255, 0, 0, 255 }, .{ 0, 255, 0, 255 }, .{ 0, 0, 255, 255 }, .{ 255, 255, 255, 255 } },
+        color_space: asset.texture.ColorSpace = .srgb,
+    };
 };
 
 /// An artifact root of the test's own, written as meshes are added, and its manifest.
@@ -231,7 +370,12 @@ const Stage = struct {
         const indices = [_]u32{ 0, 1, 2, 2, 3, 0 };
         const buffer = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(&vertices), std.mem.sliceAsBytes(&indices) });
         const bounds: MeshLayout.Bounds = .{ .min = .{ -0.5, -0.5, 0 }, .max = .{ 0.5, 0.5, 0 } };
-        const textured = model.material.base_color_texture != null;
+        const textures = try arena.alloc(MeshLayout.Texture, model.textures.len);
+        for (textures, model.textures, 0..) |*texture, made, index| {
+            texture.* = .{ .page = try std.fmt.allocPrint(arena, "{s}_{d}.png", .{ name, index }), .color_space = made.color_space, .filter = .nearest, .wrap_u = .clamp_to_edge, .wrap_v = .clamp_to_edge, .mipmaps = false };
+            const page_path = try std.fs.path.join(arena, &.{ try self.root(), texture.page });
+            try reference.writePng(arena, .{ .width = 2, .height = 2 }, page_path, std.mem.sliceAsBytes(&made.texels));
+        }
         const layout: MeshLayout = .{
             .buffer = try std.fmt.allocPrint(arena, "{s}.bin", .{name}),
             .vertex_count = vertices.len,
@@ -239,16 +383,12 @@ const Stage = struct {
             .bounds = bounds,
             .submeshes = &.{.{ .first_index = 0, .index_count = indices.len, .material = 0, .bounds = bounds }},
             .materials = &.{model.material},
-            .textures = if (textured) &.{.{ .page = try std.fmt.allocPrint(arena, "{s}.png", .{name}), .color_space = .srgb, .filter = .nearest, .wrap_u = .clamp_to_edge, .wrap_v = .clamp_to_edge, .mipmaps = false }} else &.{},
+            .textures = textures,
         };
         var written: std.Io.Writer.Allocating = .init(arena);
         try layout.write(&written.writer);
         try self.tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}.json", .{name}), .data = written.written() });
         try self.tmp.dir.writeFile(io, .{ .sub_path = layout.buffer, .data = buffer });
-        if (textured) {
-            const page_path = try std.fs.path.join(arena, &.{ try self.root(), layout.textures[0].page });
-            try reference.writePng(arena, .{ .width = 2, .height = 2 }, page_path, std.mem.sliceAsBytes(&model.texels));
-        }
 
         self.count += 1;
         const handle: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, self.count));

@@ -216,8 +216,10 @@ At the root:
   nothing it recorded in the next; and the 3D renderer on meshes made in code and loaded by the real
   asset manager, against `references/scene3d.png` and its own probes — a quad upright, its texels times
   the ambient, through an sRGB and a unorm output, a back culled and a double-sided quad drawn, a mirrored
-  instance drawn mirrored, a mask's hole, and the nearer of two quads in either order through a
-  perspective camera. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+  instance drawn mirrored, a mask's hole, the nearer of two quads in either order through a perspective
+  camera, and its light — a sun square on and at 60°, a metal, a point light at a distance and past its
+  range, a normal texture's normal from either side, occlusion — each derived by hand, and a group's
+  second sun refused by name. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
   one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).
 - `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
@@ -967,7 +969,8 @@ live`).
   pixels (a HUD). A sprite is a named sprite of an atlas or a whole texture (`Sprite.Source`);
   atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
   `Shape` component. `Renderer3D` (`renderer3d/`) the same way for 3D — meshes in groups, each submesh
-  culled by its box and drawn by its index buffer alone, its vertices and draws read by address. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
+  culled by its box and drawn by its index buffer alone, its vertices and draws read by address, lit
+  physically — a sun and point lights, glTF's metallic-roughness, normal and occlusion maps. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
   `Perspective`, placed by a `math.Transform3D` whether the world is 2D or 3D, and the `PanZoom2D` and
   `Follow2D` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,

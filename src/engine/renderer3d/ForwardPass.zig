@@ -56,9 +56,42 @@ pub const Draw = extern struct {
 };
 
 /// What every draw of a frame shares: `mesh.glsl`'s `FrameData`.
-pub const FrameData = extern struct {
+const FrameData = extern struct {
     ambient: [4]f32,
     camera_position: [4]f32,
+    /// Towards the sun, `w` 1 when there is one.
+    sun_direction: [4]f32,
+    sun_radiance: [4]f32,
+    lights: u64,
+    light_count: u32,
+    _pad: u32 = 0,
+
+    comptime {
+        std.debug.assert(@offsetOf(FrameData, "lights") == 64);
+        std.debug.assert(@sizeOf(FrameData) == 80);
+    }
+};
+
+/// A point light as the shader reads it: `mesh.glsl`'s `PointLight`.
+pub const PointLight = extern struct {
+    /// Its position, and how far it reaches.
+    position_range: [4]f32,
+    /// Its colour times its intensity.
+    radiance: [4]f32,
+};
+
+/// The frame's directional light.
+pub const Sun = struct {
+    /// Towards it, unit length.
+    toward: [3]f32,
+    radiance: [3]f32,
+};
+
+/// What lights a frame beside its lights: the camera, and the ambient.
+pub const View = struct {
+    view_projection: math.Mat4f,
+    camera_position: math.Vec3f,
+    ambient: math.Color,
 };
 
 /// `mesh.glsl`'s push constants: the view and the three buffers, by address.
@@ -108,6 +141,10 @@ pipeline_layout: Gpu.PipelineLayout.Handle,
 pipelines: PipelineCache(Variant) = .{},
 draws: RecordBuffer(Draw),
 frames: RecordBuffer(FrameData),
+lights: RecordBuffer(PointLight),
+/// This frame's lights: its sun, if its group has one, and its point lights.
+sun: ?Sun = null,
+point_lights: std.ArrayList(PointLight) = .empty,
 /// This frame's draws, and their records, in the order recorded.
 calls: std.ArrayList(Call) = .empty,
 records: std.ArrayList(Draw) = .empty,
@@ -121,14 +158,18 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!Fo
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
     var draws: RecordBuffer(Draw) = try .init(gpu, 256);
     errdefer draws.deinit(gpu);
-    const frames: RecordBuffer(FrameData) = try .init(gpu, 1);
-    return .{ .allocator = allocator, .gpu = gpu, .pipeline_layout = pipeline_layout, .draws = draws, .frames = frames };
+    var frames: RecordBuffer(FrameData) = try .init(gpu, 1);
+    errdefer frames.deinit(gpu);
+    const lights: RecordBuffer(PointLight) = try .init(gpu, 16);
+    return .{ .allocator = allocator, .gpu = gpu, .pipeline_layout = pipeline_layout, .draws = draws, .frames = frames, .lights = lights };
 }
 
 pub fn deinit(self: *ForwardPass) void {
+    self.point_lights.deinit(self.allocator);
     self.order.deinit(self.allocator);
     self.records.deinit(self.allocator);
     self.calls.deinit(self.allocator);
+    self.lights.deinit(self.gpu);
     self.frames.deinit(self.gpu);
     self.draws.deinit(self.gpu);
     self.pipelines.deinit(self.allocator, self.gpu);
@@ -142,22 +183,42 @@ pub fn record(self: *ForwardPass, call: Call, draw: Draw) std.mem.Allocator.Erro
     self.calls.appendAssumeCapacity(call);
 }
 
-/// Every recorded draw forgotten.
+/// `light` lighting the next `render`.
+pub fn addLight(self: *ForwardPass, light: PointLight) std.mem.Allocator.Error!void {
+    try self.point_lights.append(self.allocator, light);
+}
+
+/// Every recorded draw and light forgotten.
 pub fn discard(self: *ForwardPass) void {
     self.calls.clearRetainingCapacity();
     self.records.clearRetainingCapacity();
+    self.point_lights.clearRetainingCapacity();
+    self.sun = null;
 }
 
-/// The recorded draws, through `view_projection`, into `target`'s scene images, cleared first — and
-/// forgotten, on every path.
-pub fn render(self: *ForwardPass, frame: rendering.Frame, view_projection: math.Mat4f, frame_data: FrameData, target: Target) CommandBuffer.Error!void {
+/// The recorded draws, through `view`, lit by the recorded lights, into `target`'s scene images,
+/// cleared first — and forgotten, on every path.
+pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, target: Target) CommandBuffer.Error!void {
     defer self.discard();
+    const view_projection = view.view_projection;
     const count: u32 = @intCast(self.calls.items.len);
+    const light_count: u32 = @intCast(self.point_lights.items.len);
     try self.draws.reserve(self.gpu, @max(count, 1));
+    try self.lights.reserve(self.gpu, @max(light_count, 1));
 
     const cmd_buffer = try frame.commandBuffer();
     // Through the recorder: the buffers are one allocation per frame slot, and only it knows which.
     if (count > 0) try writeRecords(cmd_buffer, self.draws.handle, std.mem.sliceAsBytes(self.records.items));
+    if (light_count > 0) try writeRecords(cmd_buffer, self.lights.handle, std.mem.sliceAsBytes(self.point_lights.items));
+    const eye = view.camera_position;
+    const frame_data: FrameData = .{
+        .ambient = view.ambient.toArray(),
+        .camera_position = .{ eye.x, eye.y, eye.z, 1 },
+        .sun_direction = if (self.sun) |sun| sun.toward ++ [_]f32{1} else .{ 0, 0, 0, 0 },
+        .sun_radiance = if (self.sun) |sun| sun.radiance ++ [_]f32{0} else .{ 0, 0, 0, 0 },
+        .lights = try cmd_buffer.gpuAddress(self.lights.handle),
+        .light_count = light_count,
+    };
     try writeRecords(cmd_buffer, self.frames.handle, std.mem.asBytes(&frame_data));
 
     try cmd_buffer.beginRenderPass(.{

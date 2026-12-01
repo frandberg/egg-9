@@ -40,11 +40,28 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Dr
   Draw draws[];
 };
 
+// A point light. `ForwardPass.PointLight`.
+struct PointLight {
+  // Its position, and how far it reaches.
+  vec4 position_range;
+  // Its colour times its intensity.
+  vec4 radiance;
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer PointLights {
+  PointLight lights[];
+};
+
 // What every draw of a frame shares. `ForwardPass.FrameData`.
 struct FrameData {
   // The light everything gets before any light adds to it, linear.
   vec4 ambient;
   vec4 camera_position;
+  // Towards the sun, w 1 when there is one; its colour times its intensity.
+  vec4 sun_direction;
+  vec4 sun_radiance;
+  PointLights lights;
+  uint light_count;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Frames {

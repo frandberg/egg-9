@@ -18,6 +18,57 @@ vec4 sampleOr(uint texture_index, uint sampler_index, vec4 fallback) {
   return texture(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), in_texcoord);
 }
 
+const float pi = 3.14159265358979;
+
+// Trowbridge-Reitz (GGX): how much of the surface's microfacets face `n·h`, at roughness² `a`.
+float distributeMicrofacets(float n_dot_h, float a) {
+  float a2 = a * a;
+  float d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
+  return a2 / (pi * d * d);
+}
+
+// Smith's height-correlated masking and shadowing, folded with the 1 / (4 n·l n·v) of the specular term.
+float maskMicrofacets(float n_dot_v, float n_dot_l, float a) {
+  float a2 = a * a;
+  float from_view = n_dot_l * sqrt(n_dot_v * n_dot_v * (1.0 - a2) + a2);
+  float from_light = n_dot_v * sqrt(n_dot_l * n_dot_l * (1.0 - a2) + a2);
+  return 0.5 / (from_view + from_light);
+}
+
+// Schlick's Fresnel: how much is reflected at `v·h`, from `f0` square on.
+vec3 reflectFresnel(float v_dot_h, vec3 f0) {
+  return f0 + (1.0 - f0) * pow(1.0 - v_dot_h, 5.0);
+}
+
+// What a surface sends towards the viewer from light of `radiance` arriving from `l`: Lambert's diffuse,
+// for what is not reflected and not a metal's, beside the microfacet specular.
+vec3 shade(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 base, float metallic, float a) {
+  float n_dot_l = dot(n, l);
+  if (n_dot_l <= 0.0) return vec3(0.0);
+  float n_dot_v = max(dot(n, v), 1e-4);
+  vec3 h = normalize(l + v);
+  vec3 f0 = mix(vec3(0.04), base, metallic);
+  vec3 fresnel = reflectFresnel(max(dot(v, h), 0.0), f0);
+  vec3 specular = distributeMicrofacets(max(dot(n, h), 0.0), a) * maskMicrofacets(n_dot_v, n_dot_l, a) * fresnel;
+  vec3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * base / pi;
+  return (diffuse + specular) * radiance * n_dot_l;
+}
+
+// The surface's normal: its vertex normal, bent by its normal texture where it has one, turned to face
+// the viewer on a double-sided material's back.
+vec3 findNormal(Draw draw) {
+  vec3 n = normalize(in_normal);
+  if (draw.textures.z != no_texture) {
+    // Made square to the normal, which interpolation leaves it not quite.
+    vec3 t = normalize(in_tangent.xyz - n * dot(n, in_tangent.xyz));
+    vec3 b = cross(n, t) * in_tangent.w;
+    vec3 texel = sampleOr(draw.textures.z, draw.samplers.z, vec4(0.5, 0.5, 1.0, 1.0)).xyz * 2.0 - 1.0;
+    texel.xy *= draw.factors.z;
+    n = normalize(t * texel.x + b * texel.y + n * texel.z);
+  }
+  return gl_FrontFacing ? n : -n;
+}
+
 void main() {
   Draw draw = push_constants.draws.draws[in_draw];
   FrameData frame = push_constants.frames.frame;
@@ -25,9 +76,32 @@ void main() {
 #ifdef ALPHA_MASK
   if (base.a < draw.emissive_cutoff.w) discard;
 #endif
+  // Roughness in green, metallic in blue, as glTF packs them.
+  vec4 packed = sampleOr(draw.textures.y, draw.samplers.y, vec4(1.0));
+  float metallic = clamp(draw.factors.x * packed.b, 0.0, 1.0);
+  float roughness = clamp(draw.factors.y * packed.g, 0.045, 1.0);
+  float a = roughness * roughness;
+  vec3 n = findNormal(draw);
+  vec3 v = normalize(frame.camera_position.xyz - in_world);
+
   // Occlusion darkens the ambient alone: it says how much of the sky a point sees.
   float occlusion = 1.0 + draw.factors.w * (sampleOr(draw.textures.w, draw.samplers.w, vec4(1.0)).r - 1.0);
-  vec3 emissive = draw.emissive_cutoff.rgb * sampleOr(draw.more_textures.x, draw.more_samplers.x, vec4(1.0)).rgb;
-  vec3 color = base.rgb * frame.ambient.rgb * occlusion + emissive;
+  vec3 color = base.rgb * frame.ambient.rgb * occlusion;
+  if (frame.sun_direction.w != 0.0) {
+    color += shade(n, v, frame.sun_direction.xyz, frame.sun_radiance.rgb, base.rgb, metallic, a);
+  }
+  for (uint index = 0u; index < frame.light_count; index++) {
+    // Through the push constants, not the copy above: a buffer address copied out of a buffer within a
+    // struct reads nothing on MoltenVK, though the struct's other members arrive.
+    PointLight light = push_constants.frames.frame.lights.lights[index];
+    vec3 to_light = light.position_range.xyz - in_world;
+    float distance_squared = max(dot(to_light, to_light), 1e-4);
+    // The inverse square, windowed to nothing at its range so it ends where its bound says.
+    float reach = distance_squared / (light.position_range.w * light.position_range.w);
+    float window = clamp(1.0 - reach * reach, 0.0, 1.0);
+    vec3 radiance = light.radiance.rgb * (window * window / distance_squared);
+    color += shade(n, v, to_light * inversesqrt(distance_squared), radiance, base.rgb, metallic, a);
+  }
+  color += draw.emissive_cutoff.rgb * sampleOr(draw.more_textures.x, draw.more_samplers.x, vec4(1.0)).rgb;
   frag_color = vec4(color, 1.0);
 }

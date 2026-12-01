@@ -569,13 +569,39 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     upright. The golden test's single-sided quad pins it.
 - **Each submesh is culled by its own box** (`render_parts/culling.zig`'s `isBoxVisible`): its bounds'
   centre and three edges carried by the placement, so a stretched or turned mesh is culled as drawn.
+- **Light is physically based** (`shaders/shading.glsl`): glTF's metallic-roughness model — Lambert's
+  diffuse for what is not reflected and not a metal's, GGX's microfacets with Smith's height-correlated
+  masking and Schlick's Fresnel, f0 0.04 for a dielectric and the base colour for a metal, roughness
+  squared — so a material looks as the tool that made it showed it. The ambient lights the base colour,
+  darkened by occlusion and nothing else; emissive is added. Not image-based light, which waits for a
+  scene to need its reflections (README).
+  - **The units are the ones the maths takes**: a directional light's intensity is the light on a
+    surface square to it, a point light's `intensity / d²` at `d`, windowed to nothing at its range —
+    `(1 − (d²/r²)²)²` — so a range is a bound to cull by. A white surface square to a sun of π is drawn
+    at 0.97: Lambert spreads what it reflects over half a sphere. Not photometric units (lux, candela)
+    with an exposure to match, which a scene would set by a camera's numbers no game has.
+  - **The `Light` component is one with a kind**, as the 2D one is: `directional` — along its
+    entity's +z, the sun — or `point`, its range scaled by its entity's larger axis. **One directional
+    light to a group** (`error.SecondDirectionalLight`): the forward pass shades by one sun, which the
+    shadow pass maps, and a second would be ignored without saying so.
+  - **Lights reach the shader through the frame record**: the sun in it, the point lights in a buffer
+    of their own it holds the address of, every point light shaded at every fragment. Not clustered or
+    tiled: a scene of a few lights needs neither.
+  - **MoltenVK reads nothing through a buffer address copied out of a buffer within a struct** — the
+    frame record copied into a local, its light list's address read from the copy — though the copy's
+    other members arrive. The lights are read through the push constants' chain, which the shader's
+    comment protects; the point light's golden probe is what catches it.
+  - **Each probe's value is derived by hand beside it**: at roughness 1 GGX's distribution is 1/π and
+    the masking term 0.5 / (n·l + n·v), and a light of π cancels Lambert's 1/π, so a sun square on, at
+    60°, on a metal of (1, 0.5, 0), a point light 2 away, a normal texture's normal from either side
+    against a flat quad, and occlusion each have a number that a wrong term misses.
 - **Samplers are the textures'** (`Samplers`): one per filter and wrap a texture asks for, made the
   first time and kept, each with as much anisotropy as the device allows.
 - **The golden test builds its meshes in code** (`tests/rendering/renderer3d.zig`): layouts, buffers
   and pages written into an artifact root of its own and loaded by the real asset manager, so every
   texel is known; probes derived by hand pin orientation and texture coordinates, a back culled and a
   double-sided one drawn, a mirrored instance drawn mirrored, a mask's hole, the nearer of two quads in
-  either order through a perspective camera, and both output encodings.
+  either order through a perspective camera, both output encodings, and the light (above).
 
 ## renderer2d/Lines.zig
 
