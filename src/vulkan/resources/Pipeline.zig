@@ -12,8 +12,8 @@ layout: Gpu.PipelineLayout.Handle,
 const Pipeline = @This();
 
 /// What `createGraphics` fails with: Vulkan's pipeline and shader module creation, out of memory, and a
-/// description missing a shader, a colour format or a vertex stride.
-pub const CreateGraphicsError = std.mem.Allocator.Error || vk.DeviceWrapper.CreateGraphicsPipelinesError || vk.DeviceWrapper.CreateShaderModuleError || error{ MissingVertexShaderCode, MissingFragmentShaderCode, MissingColorFormat, InvalidVertexStride };
+/// description missing a shader, every attachment format or a vertex stride.
+pub const CreateGraphicsError = std.mem.Allocator.Error || vk.DeviceWrapper.CreateGraphicsPipelinesError || vk.DeviceWrapper.CreateShaderModuleError || error{ MissingVertexShaderCode, MissingFragmentShaderCode, NoAttachmentFormat, InvalidVertexStride };
 
 pub fn createGraphics(
     allocator: std.mem.Allocator,
@@ -23,15 +23,18 @@ pub fn createGraphics(
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) CreateGraphicsError!Pipeline {
     if (desc.vertex_shader.code.len == 0) return error.MissingVertexShaderCode;
-    if (desc.fragment_shader.code.len == 0) return error.MissingFragmentShaderCode;
-    if (desc.color_formats.len == 0) return error.MissingColorFormat;
+    if (desc.color_formats.len == 0 and desc.depth_format == null) return error.NoAttachmentFormat;
+    // A pipeline writing colour needs a fragment shader to write it; one writing depth alone may have one, to discard.
+    if (desc.fragment_shader) |fragment| {
+        if (fragment.code.len == 0) return error.MissingFragmentShaderCode;
+    } else if (desc.color_formats.len > 0) return error.MissingFragmentShaderCode;
     if (desc.vertex_layout.attributes.len > 0 and desc.vertex_layout.stride == 0) return error.InvalidVertexStride;
 
     const vertex_shader = try createShaderModule(device, desc.vertex_shader, vk_allocator);
     defer device.destroyShaderModule(vertex_shader, vk_allocator);
 
-    const fragment_shader = try createShaderModule(device, desc.fragment_shader, vk_allocator);
-    defer device.destroyShaderModule(fragment_shader, vk_allocator);
+    const fragment_shader: ?vk.ShaderModule = if (desc.fragment_shader) |fragment| try createShaderModule(device, fragment, vk_allocator) else null;
+    defer if (fragment_shader) |module| device.destroyShaderModule(module, vk_allocator);
 
     const color_formats = try allocator.alloc(vk.Format, desc.color_formats.len);
     defer allocator.free(color_formats);
@@ -173,14 +176,14 @@ pub fn createGraphics(
         },
         .{
             .stage = .{ .fragment = true },
-            .module = fragment_shader,
-            .p_name = desc.fragment_shader.entry_point.ptr,
+            .module = fragment_shader orelse .null_handle,
+            .p_name = if (desc.fragment_shader) |fragment| fragment.entry_point.ptr else "main",
         },
     };
 
     const pipeline_create_info = vk.GraphicsPipelineCreateInfo{
         .p_next = &rendering_info,
-        .stage_count = shader_stages.len,
+        .stage_count = if (fragment_shader != null) 2 else 1,
         .p_stages = &shader_stages,
         .p_vertex_input_state = &vertex_input_state,
         .p_input_assembly_state = &input_assembly_state,

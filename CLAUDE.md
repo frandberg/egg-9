@@ -170,7 +170,8 @@ At the root:
   limit query, texture uploads (a mip chain in one write, staging offsets aligned, a chain the texture
   cannot hold refused, a second write refused), the frame-scoped-write rejections, validation-clean
   offscreen frames, a cancelled frame and a refused render pass leaving their targets' layouts as
-  they were, stencil targets refused at creation, and the driver asked for the messages the log
+  they were, a depth target written by a pass with no colour and sampled by the next at frame depths 1
+  and 3, a static index buffer written and bound with 32-bit indices, stencil targets refused at creation, and the driver asked for the messages the log
   shows; each error the backend returns itself, by name — a handle it never issued, a description it
   refuses, a second frame or pass, a full table or pool, a staging budget exceeded, a device that
   cannot start as configured; and the engine's live world on that device (`tests/world/`), since it draws through a

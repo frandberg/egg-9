@@ -56,3 +56,49 @@ test "a pass refuses a target in the wrong slot, or of another size than the pas
         .size = .{ .width = 8, .height = 16 },
     }));
 }
+
+/// A depth target written by a pass with no colour attachment, then sampled by a later pass in the same
+/// frame — a shadow map's life — over enough frames to come round every slot twice. The transitions
+/// between writing and sampling it, and its run in the global table, are what is checked: the
+/// validation layer fails the test on a wrong one, and each slot names its own image.
+fn expectDepthWrittenThenSampled(comptime frames: u32) !void {
+    const backend = try harness.device(harness.headless(frames));
+    const gpu = backend.gpuContext();
+    const size: @import("math").Size2Du = .{ .width = 16, .height = 16 };
+
+    const shadow = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .depth = .d32_sfloat }, .sampled = true });
+    defer gpu.destroyOffscreenTarget(shadow);
+    const color = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_unorm } });
+    defer gpu.destroyOffscreenTarget(color);
+
+    var seen: std.StaticBitSet(64) = .empty;
+    for (0..2 * frames + 1) |_| {
+        const frame = try backend.beginRendering();
+        errdefer harness.abandonFrame(backend);
+        const depth_pass = try frame.commandBuffer();
+        try depth_pass.beginRenderPass(.{
+            .color_attachments = &.{},
+            .depth_stencil_attachment = .{ .target = .{ .offscreen = shadow } },
+            .size = size,
+        });
+        depth_pass.endRenderPass();
+        const lit_pass = try frame.commandBuffer();
+        try lit_pass.beginRenderPass(.{
+            .color_attachments = &.{.{ .target = .{ .offscreen = color }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
+            .depth_stencil_attachment = null,
+            .sampled_targets = &.{shadow},
+            .size = size,
+        });
+        seen.set(try lit_pass.offscreenTextureIndex(shadow));
+        lit_pass.endRenderPass();
+        try backend.endRendering();
+        try backend.submit();
+    }
+    try backend.waitIdle();
+    try std.testing.expectEqual(frames, seen.count());
+}
+
+test "a depth target written by a pass with no colour, then sampled by the next, at each frame depth" {
+    try expectDepthWrittenThenSampled(1);
+    try expectDepthWrittenThenSampled(3);
+}

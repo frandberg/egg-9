@@ -13,7 +13,7 @@ test "a shader constants range of no bytes, or seen by no stage, is refused" {
     try std.testing.expectError(error.EmptyShaderConstantsVisibility, gpu.createPipelineLayout(.{ .shader_constants = &.{.{ .size = 16, .visibility = .{} }} }));
 }
 
-test "a pipeline missing a shader or a colour format, or with attributes and no stride, is refused" {
+test "a pipeline missing a shader or every attachment format, or with attributes and no stride, is refused" {
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();
 
@@ -36,8 +36,13 @@ test "a pipeline missing a shader or a colour format, or with attributes and no 
     desc.fragment_shader = .{ .code = &.{} };
     try std.testing.expectError(error.MissingFragmentShaderCode, gpu.createGraphicsPipeline(desc));
     desc = complete;
+    desc.fragment_shader = null;
+    try std.testing.expectError(error.MissingFragmentShaderCode, gpu.createGraphicsPipeline(desc));
+    desc = complete;
     desc.color_formats = &.{};
-    try std.testing.expectError(error.MissingColorFormat, gpu.createGraphicsPipeline(desc));
+    try std.testing.expectError(error.NoAttachmentFormat, gpu.createGraphicsPipeline(desc));
+    desc.fragment_shader = null;
+    try std.testing.expectError(error.NoAttachmentFormat, gpu.createGraphicsPipeline(desc));
     desc = complete;
     desc.vertex_layout = .{ .stride = 0, .attributes = &.{.{ .location = 0, .offset = 0, .data_type = .float2 }} };
     try std.testing.expectError(error.InvalidVertexStride, gpu.createGraphicsPipeline(desc));

@@ -93,7 +93,7 @@ pub const Error = error{
     EmptyShaderConstantsRange,
     EmptyShaderConstantsVisibility,
     PipelineLayoutNotFound,
-    MissingColorFormat,
+    NoAttachmentFormat,
     MissingFragmentShaderCode,
     MissingVertexShaderCode,
     InvalidVertexStride,

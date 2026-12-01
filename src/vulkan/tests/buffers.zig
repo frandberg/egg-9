@@ -44,3 +44,32 @@ test "a frame writes only a buffer it can map, and ends only a write it began" {
     try std.testing.expectError(error.BufferNotHostVisible, cmd.beginBufferWrite(static, 0, 16));
     try std.testing.expectError(error.InvalidWriteKind, cmd.endBufferWrite(staged));
 }
+
+test "a static index buffer is written on the transfer queue, then bound with 32-bit indices" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+    const size: @import("math").Size2Du = .{ .width = 8, .height = 8 };
+
+    const indices = try gpu.createStaticBuffer(.index, 6 * @sizeOf(u32));
+    defer gpu.destroyBuffer(indices);
+    try gpu.uploadBufferSlice(u32, indices, 0, &.{ 0, 1, 2, 2, 3, 0 });
+    const ticket = gpu.pendingUploadTicket();
+    try gpu.flushUploads();
+    try gpu.waitForUploads(ticket);
+
+    const color = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .color = .r8g8b8a8_unorm } });
+    defer gpu.destroyOffscreenTarget(color);
+    const frame = try backend.beginRendering();
+    errdefer harness.abandonFrame(backend);
+    const cmd = try frame.commandBuffer();
+    try cmd.beginRenderPass(.{
+        .color_attachments = &.{.{ .target = .{ .offscreen = color }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
+        .depth_stencil_attachment = null,
+        .size = size,
+    });
+    try cmd.bindIndexBuffer(indices, 0, .u32);
+    cmd.endRenderPass();
+    try backend.endRendering();
+    try backend.submit();
+    try backend.waitIdle();
+}
