@@ -19,10 +19,9 @@ pub const BodyHandle = @import("simulation.zig").BodyHandle;
 pub const Kind = @import("simulation.zig").Kind;
 /// The authored part of a body — an entity's `body` component. `Simulation.addFromDesc` makes it a body.
 pub const BodyDesc = @import("BodyDesc.zig");
-/// Collision layers as bits: a body's `layer` and `mask`. See `Layers.zig`.
-pub const Layers = @import("Layers.zig");
-/// Which bodies a simulation's queries and casts may find. See `QueryFilter.zig`.
-pub const QueryFilter = @import("QueryFilter.zig");
+/// Which bodies a simulation's queries and casts may find (`engine.physics_parts.QueryFilter`). A body's
+/// `layer` and `mask` are `engine.physics_parts.Layers`.
+pub const QueryFilter = @import("../physics_parts/query_filter.zig").QueryFilter(BodyHandle);
 /// Tilemaps, collided: the `TilemapCollider` component and the merged static bodies a map's solid
 /// cells make. See `tilemap/tilemap.zig`.
 pub const tilemap = @import("tilemap/tilemap.zig");
@@ -42,8 +41,6 @@ test {
     _ = @import("tilemap/tilemap.zig");
     _ = @import("debug_draw.zig");
     _ = @import("DebugDrawer.zig");
-    _ = @import("Layers.zig");
-    _ = @import("QueryFilter.zig");
     _ = @import("dynamics_test.zig");
     _ = @import("invariants_test.zig");
     _ = @import("casts_test.zig");

@@ -9,7 +9,7 @@
 //!
 //! **A type's widget comes from its type alone** — a `math.Color` gets an RGBA picker because it is a
 //! `Color`, a `math.Transform2D` its position, angle in degrees and scale because it is a
-//! `Transform2D`, a `physics2d.Layers` hex because it is `Layers` — never from what a field is called.
+//! `Transform2D`, a `physics_parts.Layers` hex because it is `Layers` — never from what a field is called.
 //! `math.Vec2f`/`Vec3f`/`Vec4f` are drag fields, one per axis, each behind an X/Y/Z/W button that
 //! puts it back to zero. A field has no range, tooltip or visibility of its own; an app that wants one
 //! draws that field itself (`Inspector`, `editOtherFields`).
@@ -540,8 +540,8 @@ pub fn editBody(label: ?[:0]const u8, body: *BodyDesc, options: BodyOptions) boo
 }
 
 /// Collision layers as hex, where their bits can be read off; as a decimal a mask of everything is
-/// 4294967295. Chosen by type (`physics2d.Layers`), as a colour's picker is.
-fn editLayers(id: [:0]const u8, value: *engine.physics2d.Layers) bool {
+/// 4294967295. Chosen by type (`physics_parts.Layers`), as a colour's picker is.
+fn editLayers(id: [:0]const u8, value: *engine.physics_parts.Layers) bool {
     return ig.inputScalarEx(id, .u32, &value.bits, null, null, "%08X", .{ .chars_hexadecimal = true });
 }
 
@@ -692,7 +692,7 @@ fn classify(comptime T: type) Special {
     if (utils.isBoundedString(T)) return .text;
     if (utils.isUuid(T)) return .uuid;
     if (T == math.Color) return .color;
-    if (T == engine.physics2d.Layers) return .layers;
+    if (T == engine.physics_parts.Layers) return .layers;
     if (vectorLength(T) != null) return .vector;
     return .none;
 }

@@ -1,11 +1,11 @@
 const std = @import("std");
 const math = @import("math");
 const shapes = @import("shapes.zig");
-const Layers = @import("Layers.zig");
+const Layers = @import("../physics_parts/Layers.zig");
 const narrow = @import("narrow.zig");
 const broad = @import("broad.zig");
 const casts = @import("casts.zig");
-const QueryFilter = @import("QueryFilter.zig");
+const QueryFilter = @import("physics2d.zig").QueryFilter;
 const utils = @import("utils");
 
 const Vec2f = math.Vec2f;

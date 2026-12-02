@@ -1064,6 +1064,14 @@ carries and never looks inside.
 - **The engine never names the app contract**, and does not need to: nothing in the engine runs an
   app. An app imports `egg-9` for what it builds with and `application` for what it is.
 
+## physics_parts/: what every physics system shares
+
+- **What more than one physics system means alike sits in `physics_parts/`**, as `render_parts/` does
+  for the renderers — never one system's file another imports sideways: `Layers`, the collision layers a
+  body is on and collides with, and `QueryFilter(Handle)`, what a simulation's queries find bodies by,
+  made for each simulation's own body handle (`physics2d.QueryFilter`). A body, a shape or a contact is
+  each system's own: a 2D and a 3D one share a word, not what it holds.
+
 ## physics2d/
 
 - **The debug view is physics' own, drawn through a drawer it declares** (`debug_draw.zig`,
@@ -1308,7 +1316,7 @@ carries and never looks inside.
   by hand.
 - **Layer masks are symmetric**: a pair collides only when each body's mask has a bit of the other's
   layer, so neither side's settings can force a contact on the other.
-- **Layers and masks are `physics2d.Layers`, not `u32`**, so a tool knows a bit set by its type — the
+- **Layers and masks are `physics_parts.Layers`, not `u32`**, so a tool knows a bit set by its type — the
   inspector shows one in hex, where a mask of everything reads as bits rather than 4294967295 — as it
   knows a colour by `math.Color`, never by what a field is called. Saved as the number it holds (its
   own `jsonStringify`/`jsonParseFromValue`), so a scene file holds plain integers.

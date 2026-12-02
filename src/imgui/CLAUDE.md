@@ -143,7 +143,7 @@ any app may import it.
   - **A list (`BoundedArray`) is its items, each removable, and an Add below its capacity** — the
     element's `makeDefault` — so a list a component gains, an animator's states or transitions, needs
     no UI written for it.
-  - **Collision layers are hex, by their type, `physics2d.Layers`** — wherever one is, in the body
+  - **Collision layers are hex, by their type, `physics_parts.Layers`** — wherever one is, in the body
     panel or by reflection in any component.
   - **An override can draw some of a value's fields and hand the rest back** (`editOtherFields`,
     rows of the table already open, the named fields skipped). The editor's tilemap collider widget

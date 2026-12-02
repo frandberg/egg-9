@@ -8,7 +8,7 @@
 
 const std = @import("std");
 const asset = @import("asset");
-const Layers = @import("../Layers.zig");
+const Layers = @import("../../physics_parts/Layers.zig");
 
 map: asset.TilemapHandle,
 /// The physics layer and mask of the bodies made for its solid tiles.
