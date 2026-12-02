@@ -8,6 +8,7 @@ const Vector = @import("vector.zig");
 const Matrix = @import("matrix.zig");
 
 const Vec3f = Vector.Vec3(f32);
+const Mat3f = Matrix.Mat(3, 3, f32);
 const Mat4f = Matrix.Mat(4, 4, f32);
 
 const Quat = @This();
@@ -78,6 +79,22 @@ pub fn mat4(self: Quat) Mat4f {
         .{ 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0 },
         .{ 0, 0, 0, 1 },
     };
+}
+
+/// This unit quaternion's turn as a column-major 3×3 matrix: its columns where it sends +x, +y and +z.
+/// What turns many vectors at once, or a tensor (`R·M·Rᵀ`), more cheaply than `rotate` each time.
+pub fn mat3(self: Quat) Mat3f {
+    const m = self.mat4();
+    return .{ .{ m[0][0], m[0][1], m[0][2] }, .{ m[1][0], m[1][1], m[1][2] }, .{ m[2][0], m[2][1], m[2][2] } };
+}
+
+/// This turn carried on by a spin of `angular_velocity` — its axis the direction, its length radians per
+/// second, in world space — for `dt` seconds: the spin's own turn applied after this one, exactly as a
+/// constant spin turns, and renormalised.
+pub fn integrate(self: Quat, angular_velocity: Vec3f, dt: f32) Quat {
+    const speed = Vector.length(angular_velocity);
+    if (speed == 0) return self;
+    return fromAxisAngle(angular_velocity, speed * dt).mul(self).normalize();
 }
 
 /// The turn of Euler angles, in radians: `angles.y` about +y, then `angles.x` about the turned +x, then
@@ -259,6 +276,35 @@ test "straight up or down, the angles read back turn the same, the roll 0" {
         try expectQuatTurn(q, fromEuler(angles));
         try std.testing.expectEqual(angles, q.toEuler());
     }
+}
+
+test "the 3x3 matrix turns as rotate does" {
+    const q = fromAxisAngle(.{ .x = 0.3, .y = -1, .z = 2 }, 1.7);
+    const m = q.mat3();
+    const v: Vec3f = .{ .x = 1.5, .y = -0.25, .z = 3 };
+    const turned = Matrix.mulVec(m, v);
+    try expectVec(q.rotate(v), turned);
+    // Its transpose turns back.
+    try expectVec(v, Matrix.mulVec(Matrix.transpose(m), turned));
+}
+
+test "integrating a spin turns about its axis by its speed times the time, in any number of steps" {
+    const spin: Vec3f = .{ .x = 0, .y = 2, .z = 0 };
+    const start = fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, 0.3);
+    // Two radians a second about +y for half a second is one radian about +y, after the start.
+    try expectQuatTurn(fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, 1).mul(start), start.integrate(spin, 0.5));
+    // Ten steps of a twentieth of a second come to the same, since a constant spin composes exactly.
+    var stepped = start;
+    for (0..10) |_| stepped = stepped.integrate(spin, 0.05);
+    try expectQuatTurn(start.integrate(spin, 0.5), stepped);
+    try std.testing.expect(stepped.isUnit());
+    // A slanted spin: the axis stays put, everything else turns about it.
+    const slanted: Vec3f = .{ .x = 1, .y = -2, .z = 0.5 };
+    const turned = identity.integrate(slanted, 0.25);
+    try expectVec(slanted, turned.rotate(slanted));
+    try expectQuatTurn(fromAxisAngle(slanted, Vector.length(slanted) * 0.25), turned);
+    // No spin is no change at all.
+    try std.testing.expectEqual(start, start.integrate(.{ .x = 0, .y = 0, .z = 0 }, 1));
 }
 
 fn expectVecWithin(expected: Vec3f, actual: Vec3f, within: f32) !void {

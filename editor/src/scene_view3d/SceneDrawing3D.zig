@@ -96,11 +96,8 @@ pub fn measureCorners(of: Drawn, assets: *const engine.AssetSet, uuid: EntityUui
 
 /// The box in the world round `corners`.
 pub fn boxAround(corners: []const math.Vec3f) math.AABB3f {
-    var box: math.AABB3f = .{ .min = corners[0], .max = corners[0] };
-    for (corners[1..]) |corner| {
-        box.min = .{ .x = @min(box.min.x, corner.x), .y = @min(box.min.y, corner.y), .z = @min(box.min.z, corner.z) };
-        box.max = .{ .x = @max(box.max.x, corner.x), .y = @max(box.max.y, corner.y), .z = @max(box.max.z, corner.z) };
-    }
+    var box = math.AABB3f.empty;
+    for (corners) |corner| box = box.extend(corner);
     return box;
 }
 

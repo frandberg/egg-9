@@ -27,6 +27,23 @@ test identity {
     try expectEql(I3f[2], @Vector(3, f32){ 0, 0, 1 });
 }
 
+/// `m` with its rows and columns swapped. For a rotation, its inverse.
+pub fn transpose(m: anytype) Mat(columnCount(@TypeOf(m)), rowCount(@TypeOf(m)), ElemT(@TypeOf(m))) {
+    validateMatrix(@TypeOf(m));
+    var result: Mat(columnCount(@TypeOf(m)), rowCount(@TypeOf(m)), ElemT(@TypeOf(m))) = undefined;
+    inline for (0..columnCount(@TypeOf(m))) |column| inline for (0..rowCount(@TypeOf(m))) |row| {
+        result[row][column] = m[column][row];
+    };
+    return result;
+}
+
+test transpose {
+    // A 2-row, 3-column matrix [1 3 5; 2 4 6] becomes the 3-row, 2-column [1 2; 3 4; 5 6].
+    const m = Mat(2, 3, f32){ .{ 1, 2 }, .{ 3, 4 }, .{ 5, 6 } };
+    try expectEql(Mat(3, 2, f32){ .{ 1, 3, 5 }, .{ 2, 4, 6 } }, transpose(m));
+    try expectEql(m, transpose(transpose(m)));
+}
+
 pub fn mulMat(a: anytype, b: anytype) MulMatRetType(@TypeOf(a), @TypeOf(b)) {
     const A = @TypeOf(a);
     const B = @TypeOf(b);

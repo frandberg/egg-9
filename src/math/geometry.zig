@@ -1,5 +1,6 @@
 const std = @import("std");
 const Vector = @import("vector.zig");
+const Matrix = @import("matrix.zig");
 const Vec2 = Vector.Vec2;
 const rotate = @import("transform.zig").rotate;
 const Vec3 = Vector.Vec3;
@@ -84,8 +85,88 @@ pub fn AABB3(comptime T: type) type {
         @compileError("AABB3 can only be instantiated with numeric types");
     }
     return struct {
-        min: Vector.Vec3(T),
-        max: Vector.Vec3(T),
+        const Self = @This();
+        const V = Vector.Vec3(T);
+
+        min: V,
+        max: V,
+
+        /// Whether the two boxes share any volume. Inclusive on the touching face, as `AABB2.overlaps`.
+        pub fn overlaps(self: Self, other: Self) bool {
+            return self.min.x <= other.max.x and self.max.x >= other.min.x and
+                self.min.y <= other.max.y and self.max.y >= other.min.y and
+                self.min.z <= other.max.z and self.max.z >= other.min.z;
+        }
+
+        /// Nothing yet: `extend` by any point makes it that point. Floats only, since only they have an
+        /// infinity to start from.
+        pub const empty: Self = blk: {
+            if (@typeInfo(T) != .float) @compileError("AABB3.empty needs a float type");
+            const inf = std.math.inf(T);
+            break :blk .{ .min = .{ .x = inf, .y = inf, .z = inf }, .max = .{ .x = -inf, .y = -inf, .z = -inf } };
+        };
+
+        /// Whether nothing was ever added — still `empty`.
+        pub fn isEmpty(self: Self) bool {
+            return self.min.x > self.max.x or self.min.y > self.max.y or self.min.z > self.max.z;
+        }
+
+        /// Whether `point` is in the box, faces included.
+        pub fn contains(self: Self, point: V) bool {
+            return point.x >= self.min.x and point.x <= self.max.x and
+                point.y >= self.min.y and point.y <= self.max.y and
+                point.z >= self.min.z and point.z <= self.max.z;
+        }
+
+        /// Whether all of `other` is in the box, faces included. An empty `other` is in any box.
+        pub fn containsBox(self: Self, other: Self) bool {
+            return other.isEmpty() or (self.contains(other.min) and self.contains(other.max));
+        }
+
+        /// The box grown to hold `point` too: bounds gathered point by point, from `empty`.
+        pub fn extend(self: Self, point: V) Self {
+            return .{
+                .min = .{ .x = @min(self.min.x, point.x), .y = @min(self.min.y, point.y), .z = @min(self.min.z, point.z) },
+                .max = .{ .x = @max(self.max.x, point.x), .y = @max(self.max.y, point.y), .z = @max(self.max.z, point.z) },
+            };
+        }
+
+        /// The box grown to hold all of `other` too. Merging `empty` changes nothing.
+        pub fn merge(self: Self, other: Self) Self {
+            return .{
+                .min = .{ .x = @min(self.min.x, other.min.x), .y = @min(self.min.y, other.min.y), .z = @min(self.min.z, other.min.z) },
+                .max = .{ .x = @max(self.max.x, other.max.x), .y = @max(self.max.y, other.max.y), .z = @max(self.max.z, other.max.z) },
+            };
+        }
+
+        /// The box grown by `margin` on every side — a negative one shrinks it.
+        pub fn expand(self: Self, margin: T) Self {
+            return .{ .min = Vector.subScalar(self.min, margin), .max = Vector.addScalar(self.max, margin) };
+        }
+
+        /// The area of the box's six faces.
+        pub fn surfaceArea(self: Self) T {
+            const size = Vector.sub(self.max, self.min);
+            return 2 * (size.x * size.y + size.y * size.z + size.z * size.x);
+        }
+
+        /// The box round this one placed by the affine `placement` — tight round the placed box, which
+        /// a turn makes no longer square to the axes. Each axis of the result reaches as far as the
+        /// placed box's half extents do along it, summed over its three edges.
+        pub fn placed(self: Self, placement: Matrix.Mat(4, 4, T)) Self {
+            const center: @Vector(4, T) = .{ (self.min.x + self.max.x) / 2, (self.min.y + self.max.y) / 2, (self.min.z + self.max.z) / 2, 1 };
+            const half: [3]T = .{ (self.max.x - self.min.x) / 2, (self.max.y - self.min.y) / 2, (self.max.z - self.min.z) / 2 };
+            var moved: @Vector(4, T) = placement[3];
+            var reach: @Vector(4, T) = @splat(0);
+            inline for (0..3) |axis| {
+                moved += placement[axis] * @as(@Vector(4, T), @splat(center[axis]));
+                reach += @abs(placement[axis]) * @as(@Vector(4, T), @splat(half[axis]));
+            }
+            return .{
+                .min = .{ .x = moved[0] - reach[0], .y = moved[1] - reach[1], .z = moved[2] - reach[2] },
+                .max = .{ .x = moved[0] + reach[0], .y = moved[1] + reach[1], .z = moved[2] + reach[2] },
+            };
+        }
     };
 }
 
@@ -265,4 +346,77 @@ test "a ray meets a triangle inside it from either side, and misses past an edge
     // The point it names is on the triangle.
     const hit = down.pointAt(down.intersectTriangle(a, b, c).?);
     try std.testing.expectApproxEqAbs(@as(f32, 5), hit.z, 1e-6);
+}
+
+test "a 3D box gathered point by point holds every point and nothing more, and merges as 2D's does" {
+    const B = AABB3(f32);
+    var box = B.empty;
+    try std.testing.expect(box.isEmpty());
+    const points = [_]Vec3(f32){ .{ .x = 1, .y = -2, .z = 0.5 }, .{ .x = -3, .y = 4, .z = 2 }, .{ .x = 0, .y = 0, .z = -1 } };
+    for (points) |point| box = box.extend(point);
+    try std.testing.expect(!box.isEmpty());
+    try std.testing.expectEqual(Vec3(f32){ .x = -3, .y = -2, .z = -1 }, box.min);
+    try std.testing.expectEqual(Vec3(f32){ .x = 1, .y = 4, .z = 2 }, box.max);
+    for (points) |point| try std.testing.expect(box.contains(point));
+    try std.testing.expect(!box.contains(.{ .x = 0, .y = 0, .z = 2.01 }));
+    try std.testing.expect(!box.contains(.{ .x = 0, .y = -2.01, .z = 0 }));
+    try std.testing.expectEqual(box, box.merge(B.empty));
+    try std.testing.expectEqual(box, B.empty.merge(box));
+    const other: B = .{ .min = .{ .x = 5, .y = -6, .z = 0 }, .max = .{ .x = 6, .y = -5, .z = 9 } };
+    const both = box.merge(other);
+    try std.testing.expectEqual(Vec3(f32){ .x = -3, .y = -6, .z = -1 }, both.min);
+    try std.testing.expectEqual(Vec3(f32){ .x = 6, .y = 4, .z = 9 }, both.max);
+    try std.testing.expect(both.containsBox(box) and both.containsBox(other) and !box.containsBox(both));
+    try std.testing.expect(box.containsBox(B.empty));
+}
+
+test "3D boxes overlap when they share a face or more, along each axis alone" {
+    const B = AABB3(f32);
+    const box: B = .{ .min = .{ .x = 0, .y = 0, .z = 0 }, .max = .{ .x = 1, .y = 1, .z = 1 } };
+    try std.testing.expect(box.overlaps(.{ .min = .{ .x = 1, .y = 0.5, .z = 0.5 }, .max = .{ .x = 2, .y = 2, .z = 2 } }));
+    // Apart along exactly one axis at a time: x, then y, then z.
+    try std.testing.expect(!box.overlaps(.{ .min = .{ .x = 1.01, .y = 0, .z = 0 }, .max = .{ .x = 2, .y = 1, .z = 1 } }));
+    try std.testing.expect(!box.overlaps(.{ .min = .{ .x = 0, .y = -2, .z = 0 }, .max = .{ .x = 1, .y = -0.01, .z = 1 } }));
+    try std.testing.expect(!box.overlaps(.{ .min = .{ .x = 0, .y = 0, .z = 1.01 }, .max = .{ .x = 1, .y = 1, .z = 2 } }));
+}
+
+test "a box expanded grows every side by the margin, and its surface area counts six faces" {
+    const box: AABB3(f32) = .{ .min = .{ .x = 0, .y = 0, .z = 0 }, .max = .{ .x = 1, .y = 2, .z = 3 } };
+    // 2·(1·2 + 2·3 + 3·1) = 22.
+    try std.testing.expectEqual(@as(f32, 22), box.surfaceArea());
+    const grown = box.expand(0.5);
+    try std.testing.expectEqual(Vec3(f32){ .x = -0.5, .y = -0.5, .z = -0.5 }, grown.min);
+    try std.testing.expectEqual(Vec3(f32){ .x = 1.5, .y = 2.5, .z = 3.5 }, grown.max);
+}
+
+test "a placed box holds every placed corner and touches the farthest along each axis" {
+    const Transform3D = @import("Transform3D.zig");
+    const Quat = @import("Quat.zig");
+    var prng: std.Random.DefaultPrng = .init(3);
+    const random = prng.random();
+    for (0..200) |_| {
+        const low: Vec3(f32) = .{ .x = random.float(f32) * 4 - 2, .y = random.float(f32) * 4 - 2, .z = random.float(f32) * 4 - 2 };
+        const box: AABB3(f32) = .{ .min = low, .max = .{ .x = low.x + random.float(f32) * 3, .y = low.y + random.float(f32) * 3, .z = low.z + random.float(f32) * 3 } };
+        const placement: Transform3D = .{
+            .position = .{ .x = random.float(f32) * 10 - 5, .y = random.float(f32) * 10 - 5, .z = random.float(f32) * 10 - 5 },
+            .rotation = Quat.fromAxisAngle(.{ .x = random.float(f32) - 0.5, .y = random.float(f32) - 0.5, .z = random.float(f32) - 0.5 }, random.float(f32) * 6),
+            // Mirrored on some axes, as an entity's scale may be.
+            .scale = .{ .x = random.float(f32) * 4 - 2, .y = random.float(f32) * 4 - 2, .z = random.float(f32) * 4 - 2 },
+        };
+        const around = box.placed(placement.mat4());
+        var corners = AABB3(f32).empty;
+        for (0..8) |corner| {
+            const local: Vec3(f32) = .{
+                .x = if (corner & 1 != 0) box.max.x else box.min.x,
+                .y = if (corner & 2 != 0) box.max.y else box.min.y,
+                .z = if (corner & 4 != 0) box.max.z else box.min.z,
+            };
+            corners = corners.extend(placement.apply(local));
+        }
+        // Tight: the box round the placed corners, within rounding.
+        inline for (.{ "x", "y", "z" }) |axis| {
+            try std.testing.expectApproxEqAbs(@field(corners.min, axis), @field(around.min, axis), 1e-4);
+            try std.testing.expectApproxEqAbs(@field(corners.max, axis), @field(around.max, axis), 1e-4);
+        }
+    }
 }
