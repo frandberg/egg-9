@@ -34,6 +34,8 @@ pub const FontLayout = format.FontLayout;
 pub const mesh = format.mesh;
 /// A baked mesh: its buffer of vertices and indices, its submeshes, materials and pages.
 pub const MeshLayout = format.MeshLayout;
+/// A baked collision mesh: its triangles, their real edges and a tree of boxes over them.
+pub const CollisionMeshLayout = format.CollisionMeshLayout;
 /// The files a glTF model reaches beside it, and how one is named.
 pub const gltf = format.gltf;
 /// What every packed page shares — an atlas's and a font's.

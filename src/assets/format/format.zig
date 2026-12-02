@@ -33,6 +33,9 @@ pub const FontLayout = @import("FontLayout.zig");
 pub const mesh = @import("mesh.zig");
 /// A mesh baked from a model: its buffer, submeshes, materials and pages. See `MeshLayout.zig`.
 pub const MeshLayout = @import("MeshLayout.zig");
+/// A collision mesh baked from a model: the triangles a static body collides as, which edges are real
+/// and a tree of boxes over them. See `CollisionMeshLayout.zig`.
+pub const CollisionMeshLayout = @import("CollisionMeshLayout.zig");
 /// The files a glTF model reaches beside it. See `gltf.zig`.
 pub const gltf = @import("gltf.zig");
 /// What every packed page shares — an atlas's and a font's.
@@ -75,6 +78,7 @@ test {
     _ = @import("FontLayout.zig");
     _ = @import("mesh.zig");
     _ = @import("MeshLayout.zig");
+    _ = @import("CollisionMeshLayout.zig");
     _ = @import("gltf.zig");
     _ = @import("pages.zig");
     _ = @import("Project.zig");

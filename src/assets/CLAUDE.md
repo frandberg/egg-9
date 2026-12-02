@@ -256,6 +256,26 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     (`artifact_path.zig`, `meshName`), which the build hands the baker. So two meshes of one stem are
     one artifact, refused like any other pair (`isSameArtifact`).
 
+## Collision meshes
+
+- **A collision mesh is a model baked at build time into the triangles a static body collides as**
+  (`format/CollisionMeshLayout.zig`): `{"format":"egg9.collision_mesh","version":1,"buffer",
+  "vertex_count","triangle_count","node_count","bounds"}` and a binary buffer beside it. Its own format
+  rather than a drawn mesh's buffer read again: physics needs corners welded across what a drawn mesh
+  splits (a seam, a hard edge), which of its edges are real, and a tree to find triangles near a body —
+  each worked out once by the baker, so a load reads the file and does nothing more.
+  - **The buffer is read in place**: corners, triangles, tree nodes (`Node`, 32 bytes), then an edge
+    byte per triangle, little-endian, in that order so every part is aligned for what it holds.
+    `split` hands back the four parts as slices of the bytes.
+  - **`validateBuffer` checks everything a search through it relies on**, without allocating: the
+    size, every index, every corner finite, the edge bytes, and the tree walked depth first — each node
+    the next one, each leaf's triangles the next run, every triangle in exactly one leaf, every box
+    holding what is under it, no deeper than `max_depth`. So a search stays inside the buffer and on a
+    stack of `max_depth`, whatever file it was handed.
+  - **An edge is active or not, by a bit per edge**: a real edge — convex past a small angle, or
+    bounding one triangle — or not. What reads a contact on an inactive edge as its triangle's face is
+    physics'; the format only says which.
+
 ## Atlases
 
 - `AtlasLayout.zig` — the sprite-atlas layout format, which is **Aseprite/TexturePacker JSON, adopted
