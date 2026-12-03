@@ -8,9 +8,15 @@ pub const Shape = @import("shapes.zig").Shape;
 pub const Placed = @import("shapes.zig").Placed;
 /// What a mesh shape is placed from beside its collider.
 pub const MeshSource = @import("shapes.zig").MeshSource;
+/// How two shapes touch: a normal and up to four points.
+pub const Manifold = @import("narrow/manifold.zig").Manifold;
+/// The narrow phase on its own, for two convex shapes without a simulation.
+pub const collide = @import("narrow/manifold.zig").collide;
 
 test {
     _ = @import("shapes.zig");
     _ = @import("narrow/closest.zig");
     _ = @import("narrow/gjk.zig");
+    _ = @import("narrow/manifold.zig");
+    _ = @import("narrow/clip.zig");
 }

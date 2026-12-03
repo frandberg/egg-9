@@ -205,6 +205,20 @@ pub const Placed = union(enum) {
             return point;
         }
 
+        /// The edge along the box's own axis `axis` farthest along `direction`, from its end at the
+        /// axis's negative to the one at its positive.
+        pub fn supportEdge(self: Box, axis: usize, direction: Vec3f) [2]Vec3f {
+            const halves = [3]f32{ self.half_extents.x, self.half_extents.y, self.half_extents.z };
+            var middle = self.center;
+            for (0..3) |other| {
+                if (other == axis) continue;
+                const side: f32 = if (Vector.dot(self.axes[other], direction) < 0) -halves[other] else halves[other];
+                middle = Vector.add(middle, Vector.mulScalar(self.axes[other], side));
+            }
+            const reach = Vector.mulScalar(self.axes[axis], halves[axis]);
+            return .{ Vector.sub(middle, reach), Vector.add(middle, reach) };
+        }
+
         /// The eight corners, by their bits: bit 0 along +x, bit 1 along +y, bit 2 along +z.
         pub fn corners(self: Box) [8]Vec3f {
             var all: [8]Vec3f = undefined;

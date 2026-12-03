@@ -1396,6 +1396,27 @@ declares — and its own answers where 3D asks different questions.
   nearest whichever face is, never an overlap — the case two segments' difference, a parallelogram,
   makes. It stops when a step gains no ground, after 32 at most.
 
+- **A manifold is one normal and up to four points** (`narrow/manifold.zig`), each midway between the
+  two surfaces, its depth along the normal — negative for a speculative gap within the margin — and an
+  id naming the features that made it, the same while they keep touching the same way. Four, because a
+  face resting on a face touches at its corners; more are cut to the four that keep the deepest and
+  cover the most area (`reduce`).
+- **Rounded shapes meet by their cores** (`narrow/rounded.zig`): a sphere's point and a capsule's
+  segment, their nearest points grown by the radii. Against a box, GJK's nearest points while the
+  cores are apart; once a core is inside, the separating axes — the box's faces and, for a segment, its
+  crossings with them. **Lying along something, a capsule touches at two points**: another capsule
+  within 3°, at the ends of where they overlap; a box's face, at the ends of what of it is over the
+  face, with the face's own normal — not GJK's, which a hair of rounding would tilt — so a capsule lying
+  still stays still.
+- **Boxes meet by separating axes** (`narrow/box_box.zig`): of the fifteen — each box's three face
+  normals and the nine crossings of an edge of each — the one they overlap least along. **A face is
+  preferred to a crossing** unless the crossing is shallower by 5 mm or a twentieth of the face's
+  depth: a face's points hold a box still where an edge's one lets it rock, and two faces nearly flat
+  on each other have crossings nearly along their normal. Along a face, the other box's face turned
+  most against it is clipped to its four sides (`narrow/clip.zig`, Sutherland and Hodgman's), each
+  vertex keeping the corner, or the edge and the side, it was made of — its id; along a crossing, the
+  two edges' nearest points.
+
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 
 - **A tilemap is two components, one per system that consumes it** (root `CLAUDE.md`, Structure): the
