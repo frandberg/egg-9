@@ -19,4 +19,8 @@ test {
     _ = @import("narrow/gjk.zig");
     _ = @import("narrow/manifold.zig");
     _ = @import("narrow/clip.zig");
+    _ = @import("narrow/triangle.zig");
+    _ = @import("mesh/tree.zig");
+    _ = @import("mesh/contacts.zig");
+    _ = @import("fixtures.zig");
 }

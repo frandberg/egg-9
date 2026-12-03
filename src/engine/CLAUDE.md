@@ -1417,6 +1417,22 @@ declares — and its own answers where 3D asks different questions.
   vertex keeping the corner, or the edge and the side, it was made of — its id; along a crossing, the
   two edges' nearest points.
 
+- **A mesh is met triangle by triangle** (`narrow/triangle.zig`, `mesh/contacts.zig`): the triangles
+  whose leaves' boxes overlap the shape's, found through the baked tree on a stack of the format's
+  `max_depth` (`mesh/tree.zig`, which casts rays through it too), each placed in the world by the
+  mesh's affine placement — a mirror putting its corners and edges back round — and met from whichever
+  side the shape's centre is on: rounded shapes by their cores' nearest points, a capsule along the face
+  at its two ends; a box by the thirteen separating axes, the face preferred as between two boxes.
+- **An edge that is not real is read as the face**: a contact a triangle makes at such an edge, or at a
+  corner between two, takes the triangle's normal, and a box's crossing with one is no axis — so a box
+  slid over a floor's diagonal, or a capsule across a seam, meets a flat floor all the way. A real edge
+  is met as itself: a sphere off a cube's edge is pushed along the line to its centre.
+- **One manifold per way a mesh pushes**, not one per mesh: triangles whose normals are within 2.6° of
+  each other gather their points into one, cut to four, so a box over a seam keeps corners from both
+  sides, and a box in the corner of a floor and a wall is pushed both ways — which one manifold of one
+  normal could not say. At most six ways (`max_manifolds`), a room's corner being three. A point's id is
+  its triangle's, mixed with what touched in it.
+
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 
 - **A tilemap is two components, one per system that consumes it** (root `CLAUDE.md`, Structure): the
