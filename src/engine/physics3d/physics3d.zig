@@ -23,4 +23,6 @@ test {
     _ = @import("mesh/tree.zig");
     _ = @import("mesh/contacts.zig");
     _ = @import("fixtures.zig");
+    _ = @import("broad/DynamicTree.zig");
+    _ = @import("broad/BroadPhase.zig");
 }

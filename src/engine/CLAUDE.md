@@ -1433,6 +1433,15 @@ declares — and its own answers where 3D asks different questions.
   normal could not say. At most six ways (`max_manifolds`), a room's corner being three. A point's id is
   its triangle's, mixed with what touched in it.
 
+- **The broad phase is a dynamic tree, not 2D's sort and sweep** (`broad/DynamicTree.zig`,
+  `broad/BroadPhase.zig`): a 3D level spreads over two axes, where sorting along one finds far too many
+  candidates, and every query — a ray, a shape cast, a character's slide — wants a tree anyway. Box2D's:
+  each leaf a body's box fattened by a margin, so a body moving within it costs nothing and one leaving it
+  is re-placed where it adds least area; rotations keep it balanced. **Two trees**, the static bodies in
+  one and the rest in the other, so a level's static bodies are never paired with each other and each
+  moving body asks both once. Pairs come out sorted by their bodies, the same whatever order the bodies
+  were added in.
+
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 
 - **A tilemap is two components, one per system that consumes it** (root `CLAUDE.md`, Structure): the
