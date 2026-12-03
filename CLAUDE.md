@@ -88,7 +88,8 @@ At the root:
     a trigger spent once, a parameter of the wrong kind or another animator refused, a first state the atlas lacks refused by name, a frame reported
     only when it changes, the animator file round-tripped with its parameters read by the build;
     a 3D scene's rules — an entity untagged or placed nowhere, a parent naming nothing or a cycle, a
-    starting camera that is none, two suns, a rotation not unit length — each refused by name, every 3D
+    starting camera that is none, two suns, a rotation not unit length, a mesh body that moves, a static
+    one that turns, a dynamic one with no mass — each refused by name, every 3D
     component written and read back to the byte, a 2D file refused, and its assets its meshes;
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
     for a new frame or place, a texture sprite the whole texture at its own size and filter, with no
@@ -101,7 +102,16 @@ At the root:
     first and offset; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header; the 3D renderer's normal matrix under a
     stretch and a mirror, a submesh culled by its box as its placement carries it, and the shadow's
-    sphere tight around the view and its view moved by whole texels;
+    sphere tight around the view and its view moved by whole texels; 3D physics — each shape's mass and
+    inertia against its closed form and every outline on its shape, closest points and GJK against a
+    search, manifolds' properties at random, boxes against boxes and triangles by hand, a mesh met
+    triangle by triangle with its flat edges read as the face, the tree's pairs and queries against
+    brute force through churn, casts against the narrow phase stepped along the path, `moveAndSlide`'s
+    walls, slopes, steps, ramps and thin walls, the solver's cases derived by hand — free fall, a stack
+    of five standing on the pushes kept across steps, a bounce to e² leaving without a spin, friction's
+    stopping distance, an off-centre impulse's spin through the inertia in the world, a ball rolling at
+    five sevenths of g sin θ — islands sleeping and each thing that wakes them, and seeded scenes
+    keeping every invariant, the seed fuzzed;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
     from a real artifact root, counted, reloaded after a build — what changed, in place, counts kept,
     nothing changed by a reload that runs out of memory — a failed load reported to every owner and
@@ -154,7 +164,9 @@ At the root:
     built passed over — a drop landing where its ray does, the 3D gizmo's snap, carry and write-back,
     meshes listed by name — bodies fitted to a shape or a sprite — its trimmed content, or the whole of a texture sprite, colliding where
     each draws at any turn, stretch and flip, refitted in the edit's undo step, dropped with what they
-    fit and kept in the editor's file beside the scene or prefab, in uuid order — the registry index, text's
+    fit and kept in the editor's file beside the scene or prefab, in uuid order — or a mesh, a box
+    holding its corners at any turn and stretch, a sphere and a capsule kept, undone, saved and copied
+    in a 3D document, colliders offered on a 3D scene, a turn carried whole across a selection — the registry index, text's
     drawing cache, a backdrop refused once until the assets reload, a texture dropped as a sprite of it, drawn whole and left standing by an animator, the Assets panel's texture refused once until a reload, a sprite added naming the registry's first atlas or texture through its source, an image suggested as sRGB, the commands the Game and File menus run on a project and the level of a build's line.
 
   What it leaves out needs a device or a window: the next two steps and the smoke tests. Add
@@ -213,7 +225,9 @@ At the root:
   map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
   drawables placed at their hierarchy's matrices, a parent moved carrying what is under it, a removal
   taking descendants and their drawables, two worlds in one renderer, its scene's settings taken, a 2D
-  scene refused by name — and a mesh ready once waited for — its vertices
+  scene refused by name, its bodies — a kinematic platform carrying its child, a walker slid onto a
+  collision mesh, a dynamic crate landing on one and left where it landed when its parent moves, the
+  physics drawn into its renderer's lines — and a mesh ready once waited for — its vertices
   addressable, a texture per page — and freed by its unload, a mesh whose layout cannot be read or
   used or whose buffer is short, long or indexes past its vertices each refused by name, a wait on an
   asset nothing loaded refused, and a world made from a scene requested without blocking loading
@@ -242,7 +256,9 @@ At the root:
   range, a normal texture's normal from either side, occlusion — each derived by hand, a group's
   second sun refused by name, and the sun's shadow — the ambient alone in it, lit beside it, between
   on its edge, the occluder lit, a mesh casting none and a ground past the shadow distance lit — and
-  bloom spreading a bright quad's light, less with distance, and none without it. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
+  bloom spreading a bright quad's light, less with distance, and none without it; and lines for one
+  frame — as wide as asked and their colour exact through either output, hidden behind a quad and shown
+  before it, drawn from where they come into view from behind the eye. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
   one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).
 - `zig build new-project -- <dir> --name=<Name>` — make a project in a new or empty directory
@@ -1005,7 +1021,8 @@ live`).
   `Shape` component. `Renderer3D` (`renderer3d/`) the same way for 3D — meshes in groups, each submesh
   culled by its box and drawn by its index buffer alone, its vertices and draws read by address, lit
   physically — a sun with one shadow map and point lights, glTF's metallic-roughness, normal and
-  occlusion maps. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
+  occlusion maps — and lines for one frame over it, a constant number of pixels wide and hidden behind
+  what is nearer. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
   `Perspective`, placed by a `math.Transform3D` whether the world is 2D or 3D, and the `PanZoom2D` and
   `Follow2D` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
@@ -1032,17 +1049,22 @@ live`).
   each entity owning its transform, which every system is placed by, the world carrying each system's
   results to the others, updated and rendered as one; an app with a layout of its own uses the
   systems itself. A 3D scene (`scene3d.Scene3D`) is the same store of the engine's 3D components —
-  a transform, a mesh, a light, a camera — run as `engine.World3D`. Sprites animate by an animator (`animation/`): an asset of its own — states,
+  a transform, a mesh, a light, a camera, a body — run as `engine.World3D`, which owns its physics. Sprites animate by an animator (`animation/`): an asset of its own — states,
   parameters and transitions — shared by every entity of a kind, run as a state machine per sprite,
   its clips resolved once, its parameters set by ids the build generates typed by kind; an entity with
   a screen anchor is on the screen layer, a HUD in the scene.
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
-- **Physics** (`src/engine/CLAUDE.md`, `physics2d/`): a `Simulation` of circles and boxes that turn about
+- **Physics** (`src/engine/CLAUDE.md`, `physics2d/`, `physics3d/`, `physics_parts/`): in 2D a `Simulation` of circles and boxes that turn about
   their centre of mass, sort-and-sweep and SAT with contact points, a sequential-impulse solver with
   sub-steps, speculative contacts and a block solver for a face's two points, forces, torques and
   impulses, `fixed_rotation`, sensors, one-way bodies, `moveAndSlide`, rays and shape casts under one query filter, and its own debug view through
-  a drawer it declares.
+  a drawer it declares. In 3D the same shape: spheres, capsules, boxes and a level's baked collision
+  meshes, a dynamic tree walked against itself for pairs, GJK and separating axes into manifolds of
+  four points with feature ids, the 2D solver's scheme with the inertia turned into the world, friction
+  at each contact's patch and the pushes kept across steps, islands that sleep, a `moveAndSlide` that
+  steps up and snaps down, rays and shape casts, and its debug view through the 3D renderer's lines.
+  The collision layers and the query filter are both systems' (`physics_parts/`).
 - **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
   step, what closing means and whether it starts on a scene its host names; any host provides them
   through `Context` and `onInit` and runs it as a `Hosted`. The
@@ -1056,7 +1078,7 @@ live`).
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
   panel — textures among its assets, placed as sprites — a tile brush, prefab placement and overrides, an override applied to its prefab and a prefab
   edited over its scene, text placed in a font, animators edited in the inspector and playing, bodies
-  fitted to their shape or sprite, the scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
+  fitted to their shape, sprite or mesh, colliders outlined in either view, the scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
   the world and reparented in place, copied and deleted with their parents. Every action a command,
   defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a
   filter, drag-to-reparent and retagging in place; a scene's settings edited with nothing selected,

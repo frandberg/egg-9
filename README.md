@@ -26,14 +26,18 @@ there is to learn here.
 - **3D** — meshes baked at build time from glTF, their tangents made by MikkTSpace where a normal map
   needs them; a forward renderer with glTF's metallic-roughness materials, normal and occlusion maps,
   a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
-  culled by its box; 3D scenes of meshes, lights and cameras, loaded into a live 3D world; a fly
-  camera; edited in the editor's 3D view. No 3D physics yet.
+  culled by its box; 3D scenes of meshes, lights, cameras and bodies, loaded into a live 3D world; a
+  fly camera; edited in the editor's 3D view.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
   and fading cleanly when zoomed out.
-- **Physics** — circles and boxes that turn, sort-and-sweep and SAT with contact points, a
-  sequential-impulse solver with sub-steps, speculative contacts and a face's two points solved
-  together, forces, torques and impulses, sensors, one-way platforms, a `moveAndSlide` character
-  controller, rays and shape casts, and a debug view.
+- **Physics** — our own, in 2D and 3D. In 2D, circles and boxes that turn, sort-and-sweep and SAT
+  with contact points, a sequential-impulse solver with sub-steps, speculative contacts and a face's
+  two points solved together, forces, torques and impulses, sensors, one-way platforms, a
+  `moveAndSlide` character controller, rays and shape casts, and a debug view. In 3D, spheres,
+  capsules, boxes and a level's triangles baked from glTF as a collision mesh, a dynamic tree, GJK and
+  separating axes, the same solver with friction at each contact's patch and its pushes kept across
+  steps so stacks stand, islands that sleep, a character controller that climbs steps and keeps to
+  ramps, rays and shape casts, and a debug view drawn as lines.
 - **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light, camera…)
   saved as readable JSON, beside settings a scene has one of — its environment, clear colour,
   backdrops, gravity and starting camera; tags that name entities for your code, checked at build
@@ -172,9 +176,12 @@ Then, per area, as a game needs them:
   its last unload).
 - **Scenes**: prefab variants; adding, removing or moving an entity in one instance; per-field
   overrides; collections of an instance's inner entities, and membership given by a prefab.
-- **Physics**: queries through the broad phase for large worlds (a dynamic tree; `bench-physics` times
-  the cases it would change), joints, contact impulses carried across steps, interpolated rendering
-  between fixed steps, crush reporting.
+- **Physics**: in 2D, queries through the broad phase for large worlds (a dynamic tree; `bench-physics`
+  times the cases it would change) and contact impulses carried across steps; in 3D, convex hulls and
+  compound bodies, a face's points solved together for stiller tall stacks, and for scenes of tens of
+  thousands of moving bodies a moving tree rebuilt each step and pairs kept across steps (`bench-physics`
+  times them); in both, joints, interpolated rendering between fixed steps, crush reporting, and
+  stepping on threads once a measured scene needs it.
 - **The editor**: mixed values in a multi-selection; in 3D, mesh thumbnails, orthographic top, front
   and side views, snapping to surfaces and a depth-tested grid; a brush that grows a
   map; a free camera during play; Play started through `SceneLoad`, so the editor stays live while a
@@ -186,7 +193,7 @@ Then, per area, as a game needs them:
 - **Light in 2D**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
-- **3D**: physics; prefabs in 3D scenes; skeletal animation; translucent materials, which the baker
+- **3D**: prefabs in 3D scenes; skeletal animation; translucent materials, which the baker
   refuses by name today; cascaded shadows, for a shadow distance too long for one map; image-based
   light and reflections; spot lights; point lights culled to clusters once a scene has many; a screen
   layer and one-frame draws in the 3D renderer; instancing a mesh drawn many times.
