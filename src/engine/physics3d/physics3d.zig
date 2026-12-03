@@ -8,6 +8,17 @@ pub const Shape = @import("shapes.zig").Shape;
 pub const Placed = @import("shapes.zig").Placed;
 /// What a mesh shape is placed from beside its collider.
 pub const MeshSource = @import("shapes.zig").MeshSource;
+pub const Simulation = @import("simulation.zig").Simulation;
+pub const BodyHandle = @import("simulation.zig").BodyHandle;
+pub const Kind = @import("simulation.zig").Kind;
+/// Which bodies a simulation's queries and casts may find (`engine.physics_parts.QueryFilter`).
+pub const QueryFilter = @import("simulation.zig").QueryFilter;
+/// The authored part of a body — an entity's `body` component. `Simulation.addFromDesc` makes it a body.
+pub const BodyDesc = @import("BodyDesc.zig");
+/// Casts on their own: how far a point (`castPoint`) or a shape (`cast`) moves before meeting another.
+pub const Cast = @import("casts.zig").Cast;
+pub const cast = @import("casts.zig").cast;
+pub const castPoint = @import("casts.zig").castPoint;
 /// How two shapes touch: a normal and up to four points.
 pub const Manifold = @import("narrow/manifold.zig").Manifold;
 /// The narrow phase on its own, for two convex shapes without a simulation.
@@ -25,4 +36,8 @@ test {
     _ = @import("fixtures.zig");
     _ = @import("broad/DynamicTree.zig");
     _ = @import("broad/BroadPhase.zig");
+    _ = @import("casts.zig");
+    _ = @import("simulation.zig");
+    _ = @import("BodyDesc.zig");
+    _ = @import("simulation_test.zig");
 }

@@ -1,0 +1,37 @@
+//! The authored part of a body in 3D: everything a level file says about it, and nothing that only
+//! exists in play — where it is and how fast it moves come from the entity or the step, `user` from the
+//! app. An authored entity's `body` component; `Simulation.addFromDesc` makes it a body. The fields mean
+//! what `Simulation(User).Body`'s of the same names do.
+
+// Every field here is also a `Body` field of the same name and type: `addFromDesc` copies them by name,
+// and its test fails on one it drops.
+
+const math = @import("math");
+const shapes = @import("shapes.zig");
+const Layers = @import("../physics_parts/Layers.zig");
+const Kind = @import("simulation.zig").Kind;
+
+const BodyDesc = @This();
+
+collider: shapes.Collider,
+/// Who moves it: the level is static, crates dynamic, players and moving platforms kinematic.
+kind: Kind = .static,
+/// Reported, never pushed: pickups, triggers, hazards.
+sensor: bool = false,
+layer: Layers = .{ .bits = 1 },
+mask: Layers = .all,
+gravity_scale: f32 = 1,
+linear_damping: f32 = 0,
+/// Radians per second about each world axis, its length the speed: what `step` turns a kinematic body
+/// by — a turning platform — and the spin a dynamic body starts with. Refused on a static body.
+angular_velocity: math.Vec3f = .{ .x = 0, .y = 0, .z = 0 },
+angular_damping: f32 = 0,
+/// Never turned by contacts, forces or its spin: a character, a crate that must stay upright.
+fixed_rotation: bool = false,
+
+/// Where this body's collider is for an entity placed by `placement`: the collider `addFromDesc` makes,
+/// placed, without a simulation — for an outline or a check that must agree with where the body will
+/// collide. A mesh shape needs its loaded triangles.
+pub fn placeAt(self: BodyDesc, placement: math.Transform3D, mesh: ?@import("core").Assets.CollisionMesh) shapes.Placed {
+    return shapes.Placed.place(self.collider.scaled(placement.scale), placement.position, placement.rotation, if (mesh) |loaded| .{ .mesh = loaded, .scale = placement.scale } else null);
+}

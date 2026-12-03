@@ -1442,6 +1442,21 @@ declares — and its own answers where 3D asks different questions.
   moving body asks both once. Pairs come out sorted by their bodies, the same whatever order the bodies
   were added in.
 
+- **`Simulation(User)` is `physics2d`'s shape** (`simulation.zig`): bodies of a kind behind generational
+  handles, each carrying the app's `User`; `addFromDesc` making an entity's `BodyDesc` a body under its
+  world placement, the scale applied once, a mesh shape given its loaded triangles; `findContacts` and
+  `predictContacts` — overlaps, and gaps the step's motion and the speculative margin reach — sorted by
+  handle, sensors overlap only, layers both ways; `step`. A static body that turns, a mesh on a body that
+  moves or with no triangles, are refused by name. **A dynamic body is refused** too
+  (`error.DynamicBodiesUnsupported`): the solver that would move it is not built.
+- **Every query goes through the broad phase's trees**: a ray down both, a nearer hit cutting the rest;
+  a shape cast, a point and a box by what the trees find near them, then each body exactly. Results in
+  handle order, a tie at one fraction to the lower handle, as in 2D.
+- **A ray meets each shape exactly; a shape cast advances conservatively** (`casts.zig`): GJK's distance
+  between the cores less their radii, divided by how fast the motion closes it, until within a tenth of
+  a millimetre — one method for every pair of convex shapes, a mesh's triangles among them, never past
+  the hit. Starting inside is a hit at 0, the narrow phase's way out its normal.
+
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 
 - **A tilemap is two components, one per system that consumes it** (root `CLAUDE.md`, Structure): the
