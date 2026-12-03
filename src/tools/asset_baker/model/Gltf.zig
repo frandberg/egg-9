@@ -125,6 +125,36 @@ pub fn listChildren(self: Gltf, allocator: std.mem.Allocator, node: usize) std.m
     return children;
 }
 
+/// A primitive of the scene's, and where its node puts it: glTF's column-major matrix.
+pub const PlacedPrimitive = struct { mesh: usize, index: usize, world: [16]f32 };
+
+/// Every primitive `scene` shows, in the order a bake meets them: depth first, each node before its
+/// children and each list in its order. In `allocator`.
+pub fn listScenePrimitives(self: Gltf, allocator: std.mem.Allocator, scene: usize) std.mem.Allocator.Error![]PlacedPrimitive {
+    var found: std.ArrayList(PlacedPrimitive) = .empty;
+    errdefer found.deinit(allocator);
+    var stack: std.ArrayList(usize) = .empty;
+    defer stack.deinit(allocator);
+    try pushReversed(allocator, &stack, try self.listSceneNodes(allocator, scene));
+    while (stack.pop()) |node| {
+        try pushReversed(allocator, &stack, try self.listChildren(allocator, node));
+        const mesh = self.nodeMesh(node) orelse continue;
+        const world = self.computeNodeWorld(node);
+        for (0..self.countPrimitives(mesh)) |index| try found.append(allocator, .{ .mesh = mesh, .index = index, .world = world });
+    }
+    return found.toOwnedSlice(allocator);
+}
+
+/// `nodes` onto `stack` last first, so they pop in their order. Frees `nodes`.
+fn pushReversed(allocator: std.mem.Allocator, stack: *std.ArrayList(usize), nodes: []const usize) std.mem.Allocator.Error!void {
+    defer allocator.free(nodes);
+    var at = nodes.len;
+    while (at > 0) {
+        at -= 1;
+        try stack.append(allocator, nodes[at]);
+    }
+}
+
 pub fn nodeMesh(self: Gltf, node: usize) ?usize {
     const mesh = egg9_gltf_node_mesh(self.handle, node);
     return if (mesh < 0) null else @intCast(mesh);

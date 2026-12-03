@@ -2,8 +2,9 @@
 
 The pipeline's baker: a source file into an artifact of another shape, at build time — a TrueType face
 into a distance-field page and its `asset.FontLayout`, a glTF model into an `asset.MeshLayout`, its
-buffer and its pages. The root `CLAUDE.md` holds the build commands; `src/assets/CLAUDE.md` the
-formats it writes; `build/CLAUDE.md` the graph that runs it.
+buffer and its pages, or into an `asset.CollisionMeshLayout` and its buffer. The root `CLAUDE.md` holds
+the build commands; `src/assets/CLAUDE.md` the formats it writes; `build/CLAUDE.md` the graph that runs
+it.
 
 - **Run by the build, one cached `Run` per registry entry, never typed** — as `mr_glsl` is per
   shader (`build/assets/assets.zig`, `addArtifacts`' `.font` arm). Its outputs are both of the entry's
@@ -15,11 +16,14 @@ formats it writes; `build/CLAUDE.md` the graph that runs it.
   when it comes — baked mips, compressed textures.
 - **Files by concern**: `main.zig` parses the command and writes the outputs; `font/` is fonts —
   `font.zig` bakes, `pack.zig` places glyphs on the page, `TrueType.zig` is the face through
-  `truetype_shim.c`, and `sfnt.zig`/`gpos.zig` read what stb reads too little of; `mesh/` is meshes —
-  `mesh.zig` bakes, `convert.zig` is the conversion into egg-9's space, pure, and `Gltf.zig` the model
-  through `gltf_shim.c`. **A directory per kind it bakes, not files at its root**: the baker is to take
-  sounds too (root `CLAUDE.md`, audio), so it is a module of several concerns, not one small concern as
-  `asset_registry` is.
+  `truetype_shim.c`, and `sfnt.zig`/`gpos.zig` read what stb reads too little of; `model/` is a glTF
+  model read and placed, which every bake from a model starts from — `Gltf.zig` the model through
+  `gltf_shim.c`, `convert.zig` the conversion into egg-9's space, pure, and `test_model.zig` the
+  hand-made models the bakes' tests build; `mesh/` bakes a mesh drawn (`mesh.zig`), and `collision/` a
+  collision mesh (`collision.zig`, its tree in `tree.zig`). Not `collision/` reaching into `mesh/`:
+  reading a model is neither bake's. **A directory per kind it bakes, not files at its root**: the
+  baker is to take sounds too (root `CLAUDE.md`, audio), so it is a module of several concerns, not one
+  small concern as `asset_registry` is.
 - **stb_truetype, behind a shim.** A plain source package pinned by commit (`build.zig.zon`'s `stb`,
   public domain), compiled with `truetype_shim.c` into a library of its own (`truetype`) that the
   baker links, so its tests can be fuzzed (root `CLAUDE.md`, Testing). The shim keeps
@@ -60,7 +64,7 @@ formats it writes; `build/CLAUDE.md` the graph that runs it.
 ## Meshes
 
 - **cgltf and MikkTSpace, behind one shim.** Plain source packages pinned by commit (`build.zig.zon`'s
-  `cgltf`, MIT, and `mikktspace`, zlib), compiled with `mesh/gltf_shim.c` into a library of their own
+  `cgltf`, MIT, and `mikktspace`, zlib), compiled with `model/gltf_shim.c` into a library of their own
   (`gltf`), as stb is. The shim keeps `cgltf_data` on its side and fills structs of its own that
   `Gltf.zig` declares again; no struct of cgltf's crosses. cgltf rather than a reader of our own: glTF's
   accessors — strides, sparse values, normalized integers, the `.glb` container — are a format's worth
@@ -116,3 +120,29 @@ formats it writes; `build/CLAUDE.md` the graph that runs it.
   first, as the tilemap's chooses a map's: buffer floats of any bits, factors and scales past what a
   float holds, which JSON can say; then edits a few bytes, for the structure values cannot reach. Byte
   edits alone seldom write a number that large over the right four bytes.
+
+## Collision meshes
+
+- **The model's shape alone, from the same reading as a drawn mesh's** (`collision/collision.zig`): every
+  triangle the default scene shows, placed by its node through `convert.Placement` — the same z mirror,
+  a mirrored node's winding reversed — so a collision mesh baked from a model lies exactly under the mesh
+  drawn from it. Materials, normals and texture coordinates are not read. Refused by name as the drawn
+  mesh's bake refuses: not triangles, a required extension, a value not finite or spanning more than a
+  float holds, more than a `u32` counts, nothing with an area.
+- **Welded by position**, `-0` as `0`: corners a drawn mesh keeps apart for a seam or a hard edge are one
+  here, so two triangles meeting along an edge share its indices and the edge can be judged. A triangle
+  of no area — its area against its longest edge's square below a millionth, measured in `f64` — and one
+  named twice, either way round, are left out: a face drawn on both sides collides as one.
+- **An edge is real when its fold is** (`markEdges`): it bounds one triangle, more than two meet along
+  it, its two triangles are wound against each other so neither says which side is out, or they fold
+  away from each other — convex — by more than 5° (`edge_cos`). A flat floor's diagonal, a concave
+  corner and a gentle rise are not. Jolt's rule, with its angle: below it a floor modelled with small
+  rises slides as a floor, above it a step's lip is a lip.
+- **The tree is binned by the surface area heuristic** (`collision/tree.zig`): sixteen planes on each
+  axis across the triangles' centres, the one whose sides' areas weighted by their counts are least;
+  leaves of at most four. Areas are compared in `f64`, which holds the product of any two `f32`
+  extents. **A node is halved by its centres once the levels left are only what halving needs** to
+  reach leaves of four (`countLevels`), so however the triangles lie the tree is no deeper than the
+  format's `max_depth`. Ties go by order, so the same model bakes to the same bytes.
+- **Fuzzed from the test model** as the mesh bake is: any model either refused or baked to a layout and a
+  buffer the format accepts.

@@ -1,6 +1,6 @@
 //! The asset pipeline's baker: turns a source file into an artifact of another shape, at build time.
 //! A TrueType face into a distance-field page and its `asset.FontLayout`; a glTF model into an
-//! `asset.MeshLayout`, its buffer and its pages.
+//! `asset.MeshLayout`, its buffer and its pages, or into an `asset.CollisionMeshLayout` and its buffer.
 //!
 //! Driven by a cached `Run` per entry in `build/assets/assets.zig`, as `mr_glsl` is per shader, never
 //! typed. A tool apart from `asset_registry`, which edits the registry (`CLAUDE.md`).
@@ -12,9 +12,10 @@ const zigimg = @import("zigimg");
 
 const font = @import("font/font.zig");
 const mesh = @import("mesh/mesh.zig");
-const Gltf = @import("mesh/Gltf.zig");
+const collision = @import("collision/collision.zig");
+const Gltf = @import("model/Gltf.zig");
 
-const Command = enum { font, mesh };
+const Command = enum { font, mesh, @"collision-mesh" };
 
 pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
@@ -29,6 +30,7 @@ pub fn main(init: std.process.Init) !void {
     switch (command) {
         .font => try bakeFont(init, allocator, &iter),
         .mesh => try bakeMesh(init, allocator, &iter),
+        .@"collision-mesh" => try bakeCollisionMesh(init, allocator, &iter),
     }
 }
 
@@ -141,6 +143,52 @@ fn bakeMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
     for (baked.pages) |page| try writeOutput(init.io, out_dir, out_dir_path, page);
 }
 
+const collision_usage =
+    \\-h, --help                 Show this help.
+    \\    --source <str>         The glTF model, .gltf or .glb.
+    \\    --name <str>           What the layout and its buffer are named after.
+    \\    --out-dir <str>        The directory to write them into, which must exist.
+    \\
+;
+
+fn bakeCollisionMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.process.Args.Iterator) !void {
+    const params = comptime clap.parseParamsComptime(collision_usage);
+    var diag: clap.Diagnostic = .{};
+    var res = clap.parseEx(clap.Help, &params, .{ .str = clap.parsers.string }, iter, .{
+        .allocator = allocator,
+        .diagnostic = &diag,
+    }) catch |err| {
+        var buffer: [512]u8 = undefined;
+        var stderr = std.Io.File.stderr().writerStreaming(init.io, &buffer);
+        diag.report(&stderr.interface, err) catch {};
+        stderr.interface.flush() catch {};
+        return fail("see `collision-mesh --help`", .{});
+    };
+    defer res.deinit();
+    if (res.args.help != 0) return fail("usage: asset_baker collision-mesh [options]\n\n{s}", .{collision_usage});
+
+    const source = res.args.source orelse return fail("collision-mesh needs --source", .{});
+    const name = res.args.name orelse return fail("collision-mesh needs --name", .{});
+    const out_dir_path = res.args.@"out-dir" orelse return fail("collision-mesh needs --out-dir", .{});
+
+    const cwd = std.Io.Dir.cwd();
+    const model = cwd.readFileAlloc(init.io, source, allocator, .limited(asset.gltf.max_model_bytes)) catch |err| {
+        return fail("cannot read '{s}': {t}", .{ source, err });
+    };
+    var beside: Beside = .{ .io = init.io, .allocator = allocator, .dir = std.fs.path.dirname(source) orelse "." };
+    const baked = collision.bake(allocator, model, beside.files(), name) catch |err| {
+        return fail("cannot bake '{s}': {t}", .{ source, err });
+    };
+
+    var out_dir = cwd.openDir(init.io, out_dir_path, .{}) catch |err| return fail("cannot open '{s}': {t}", .{ out_dir_path, err });
+    defer out_dir.close(init.io);
+    var written: std.Io.Writer.Allocating = .init(allocator);
+    try baked.layout.write(&written.writer);
+    const layout_name = try std.fmt.allocPrint(allocator, "{s}.json", .{name});
+    try writeOutput(init.io, out_dir, out_dir_path, .{ .name = layout_name, .bytes = written.written() });
+    try writeOutput(init.io, out_dir, out_dir_path, .{ .name = baked.layout.buffer, .bytes = baked.buffer });
+}
+
 fn writeOutput(io: std.Io, dir: std.Io.Dir, dir_path: []const u8, output: mesh.Page) !void {
     dir.writeFile(io, .{ .sub_path = output.name, .data = output.bytes }) catch |err| {
         return fail("cannot write '{s}' in '{s}': {t}", .{ output.name, dir_path, err });
@@ -172,6 +220,8 @@ const usage =
     \\
     \\  font    Bake a TrueType face into a distance-field page and its layout.
     \\  mesh    Bake a glTF model into a mesh layout, its buffer and its pages.
+    \\  collision-mesh
+    \\          Bake a glTF model into a collision mesh: its triangles, their real edges and a tree.
     \\
     \\Driven by the build, one run per registry entry; not meant to be typed.
     \\
@@ -185,4 +235,6 @@ fn fail(comptime fmt: []const u8, fmt_args: anytype) error{BakeFailed} {
 test {
     _ = @import("font/font.zig");
     _ = @import("mesh/mesh.zig");
+    _ = @import("collision/collision.zig");
+    _ = @import("model/model.zig");
 }

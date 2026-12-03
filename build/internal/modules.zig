@@ -551,10 +551,10 @@ fn createShaderCompiler(b: *std.Build, target: std.Build.ResolvedTarget) *std.Bu
 }
 
 /// The baker (`src/tools/asset_baker/`): a source into an artifact of another shape — a TrueType
-/// face into a distance-field page and its layout, a glTF model into a mesh. Built for `tools.target`
+/// face into a distance-field page and its layout, a glTF model into a mesh or a collision mesh. Built for `tools.target`
 /// as the registry tool is, and apart from it because it links C, each a plain source package pinned
 /// by commit and compiled with a shim the Zig side declares by hand: stb_truetype (public domain) with
-/// `font/truetype_shim.c`, and cgltf (MIT) and MikkTSpace (zlib) with `mesh/gltf_shim.c`.
+/// `font/truetype_shim.c`, and cgltf (MIT) and MikkTSpace (zlib) with `model/gltf_shim.c`.
 fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     const stb = b.dependency("stb", .{});
     // A library of its own, as ImGuizmo is: C compiled into the tested module fails `--fuzz`'s link
@@ -574,7 +574,7 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     gltf.root_module.addIncludePath(cgltf.path(""));
     gltf.root_module.addIncludePath(mikktspace.path(""));
     gltf.root_module.addCSourceFile(.{ .file = patchMikkTSpace(b, mikktspace) });
-    gltf.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/mesh/gltf_shim.c") });
+    gltf.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/model/gltf_shim.c") });
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_baker/main.zig"),
         .target = tools.target,

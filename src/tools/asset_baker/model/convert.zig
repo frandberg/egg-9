@@ -91,8 +91,8 @@ pub const Mesh = struct {
     /// In `arena`.
     pub fn place(self: *Mesh, arena: std.mem.Allocator, world: [16]f32, primitive: Primitive) PlaceError!void {
         const placement: Placement = .init(world);
-        if (placement.determinant == 0) return;
-        const mirrored = placement.determinant < 0;
+        if (placement.isFlat()) return;
+        const mirrored = placement.isMirrored();
         var corner: [3]u32 = undefined;
         for (primitive.indices, 0..) |index, at| {
             const vertex = placement.placeVertex(
@@ -121,21 +121,36 @@ pub const Mesh = struct {
 };
 
 /// A node's placement, and what its normals and tangents are carried by.
-const Placement = struct {
+pub const Placement = struct {
     world: [16]f32,
     /// The upper 3x3's columns crossed in pairs: the cofactor matrix's columns, which carry a normal.
     cofactors: [3][3]f32,
     determinant: f32,
 
-    fn init(world: [16]f32) Placement {
+    /// `world`, glTF's column-major node matrix.
+    pub fn init(world: [16]f32) Placement {
         const columns: [3][3]f32 = .{ world[0..3].*, world[4..7].*, world[8..11].* };
         const cofactors: [3][3]f32 = .{ cross(columns[1], columns[2]), cross(columns[2], columns[0]), cross(columns[0], columns[1]) };
         return .{ .world = world, .cofactors = cofactors, .determinant = dot(columns[0], cofactors[0]) };
     }
 
-    fn placeVertex(self: Placement, position: [3]f32, normal: [3]f32, tangent: [4]f32, texcoord: [2]f32) Vertex {
+    /// Whether it turns what it holds inside out, so a triangle's corners go round the other way.
+    pub fn isMirrored(self: Placement) bool {
+        return self.determinant < 0;
+    }
+
+    /// Whether it flattens space, so what it holds has no area.
+    pub fn isFlat(self: Placement) bool {
+        return self.determinant == 0;
+    }
+
+    /// `position`, in glTF's space under the node, placed and in egg-9's.
+    pub fn placePoint(self: Placement, position: [3]f32) [3]f32 {
         const w = self.world;
-        const placed = add(self.carry(position), .{ w[12], w[13], w[14] });
+        return relabel(add(self.carry(position), .{ w[12], w[13], w[14] }));
+    }
+
+    fn placeVertex(self: Placement, position: [3]f32, normal: [3]f32, tangent: [4]f32, texcoord: [2]f32) Vertex {
         // The inverse transpose, which keeps a normal square to its surface under any stretch, is the
         // cofactors over the determinant: normalized, only its sign is left.
         const sign: f32 = if (self.determinant < 0) -1 else 1;
@@ -144,7 +159,7 @@ const Placement = struct {
         const carried_tangent = normalize(self.carry(tangent[0..3].*), .{ 1, 0, 0 });
         const handedness: f32 = if (tangent[3] < 0) -1 else 1;
         return .{
-            .position = relabel(placed),
+            .position = self.placePoint(position),
             .u = texcoord[0],
             .normal = relabel(carried_normal),
             .v = texcoord[1],

@@ -9,8 +9,9 @@
 const std = @import("std");
 const asset = @import("asset");
 
-const Gltf = @import("Gltf.zig");
-const convert = @import("convert.zig");
+const Gltf = @import("../model/Gltf.zig");
+const convert = @import("../model/convert.zig");
+const test_model = @import("../model/test_model.zig");
 
 const MeshLayout = asset.MeshLayout;
 
@@ -62,15 +63,7 @@ pub fn bake(arena: std.mem.Allocator, source: []const u8, files: Gltf.Files, nam
     const scene = model.findScene() orelse return error.ModelHasNoScene;
 
     var baking: Baking = .{ .arena = arena, .model = model, .files = files, .name = name };
-    // Depth first, each node before its children and each list in its order: a stack, pushed reversed.
-    var stack: std.ArrayList(usize) = .empty;
-    try pushReversed(arena, &stack, try model.listSceneNodes(arena, scene));
-    while (stack.pop()) |node| {
-        try pushReversed(arena, &stack, try model.listChildren(arena, node));
-        const mesh = model.nodeMesh(node) orelse continue;
-        const world = model.computeNodeWorld(node);
-        for (0..model.countPrimitives(mesh)) |index| try baking.addPrimitive(mesh, index, world);
-    }
+    for (try model.listScenePrimitives(arena, scene)) |placed| try baking.addPrimitive(placed.mesh, placed.index, placed.world);
     if (baking.submeshes.items.len == 0) return error.ModelHasNoTriangles;
 
     var bounds = baking.submeshes.items[0].bounds;
@@ -97,14 +90,6 @@ pub fn bake(arena: std.mem.Allocator, source: []const u8, files: Gltf.Files, nam
         .buffer = buffer,
         .pages = baking.pages.items,
     };
-}
-
-fn pushReversed(arena: std.mem.Allocator, stack: *std.ArrayList(usize), nodes: []const usize) std.mem.Allocator.Error!void {
-    var at = nodes.len;
-    while (at > 0) {
-        at -= 1;
-        try stack.append(arena, nodes[at]);
-    }
 }
 
 /// A bake in progress: the mesh so far, and the materials, textures and pages its primitives named, each
@@ -302,118 +287,14 @@ fn merge(a: MeshLayout.Bounds, b: MeshLayout.Bounds) MeshLayout.Bounds {
     return merged;
 }
 
-/// A hand-made model of one primitive — by default `convert.zig`'s upright quad, with normals and texture
-/// coordinates and no tangents — its buffer embedded unless `buffer_file` names one beside it.
-const TestModel = struct {
-    positions: []const [3]f32 = &.{ .{ 0, 1, 0 }, .{ 1, 1, 0 }, .{ 1, 0, 0 }, .{ 0, 0, 0 } },
-    normals: ?[]const [3]f32 = &.{ .{ 0, 0, 1 }, .{ 0, 0, 1 }, .{ 0, 0, 1 }, .{ 0, 0, 1 } },
-    tangents: ?[]const [4]f32 = null,
-    texcoords: ?[]const [2]f32 = &.{ .{ 0, 0 }, .{ 1, 0 }, .{ 1, 1 }, .{ 0, 1 } },
-    indices: ?[]const u32 = &.{ 3, 2, 1, 1, 0, 3 },
-    mode: u32 = 4,
-    nodes: []const u8 = "[{\"mesh\":0}]",
-    scene: []const u8 = "{\"nodes\":[0]}",
-    /// Material 0's JSON, which the primitive draws in; none draws in glTF's default.
-    material: ?[]const u8 = null,
-    /// More of the file's members, each with its leading comma: textures, images, samplers.
-    extra: []const u8 = "",
-    buffer_file: ?[]const u8 = null,
-    /// A `.glb` file, its buffer the binary chunk.
-    glb: bool = false,
-    /// Bytes before the indices in the buffer, which their view starts after.
-    index_padding: usize = 0,
+const TestModel = test_model.TestModel;
+const TestFiles = test_model.TestFiles;
+const test_images = test_model.test_images;
 
-    /// The `.gltf` or `.glb` file, and its buffer's bytes.
-    fn build(self: TestModel, arena: std.mem.Allocator) !struct { file: []const u8, buffer: []const u8 } {
-        var buffer: std.Io.Writer.Allocating = .init(arena);
-        var views: std.Io.Writer.Allocating = .init(arena);
-        var accessors: std.Io.Writer.Allocating = .init(arena);
-        var attributes: std.Io.Writer.Allocating = .init(arena);
-        var count: usize = 0;
-        const Add = struct {
-            fn add(b: *std.Io.Writer.Allocating, v: *std.Io.Writer.Allocating, a: *std.Io.Writer.Allocating, n: *usize, floats: []const f32, items: usize, kind: []const u8, component: u32) !void {
-                const offset = b.written().len;
-                for (floats) |value| try b.writer.writeInt(u32, @bitCast(value), .little);
-                try v.writer.print("{s}{{\"buffer\":0,\"byteOffset\":{d},\"byteLength\":{d}}}", .{ if (n.* > 0) "," else "", offset, b.written().len - offset });
-                try a.writer.print("{s}{{\"bufferView\":{d},\"componentType\":{d},\"count\":{d},\"type\":\"{s}\"}}", .{ if (n.* > 0) "," else "", n.*, component, items, kind });
-                n.* += 1;
-            }
-        };
-        const attribute_names = .{ "POSITION", "NORMAL", "TANGENT", "TEXCOORD_0" };
-        const values = .{ @as(?[]const [3]f32, self.positions), self.normals, self.tangents, self.texcoords };
-        const kinds = .{ "VEC3", "VEC3", "VEC4", "VEC2" };
-        inline for (attribute_names, values, kinds) |attribute, maybe, kind| if (maybe) |items| {
-            try attributes.writer.print("{s}\"{s}\":{d}", .{ if (attributes.written().len > 0) "," else "", attribute, count });
-            try Add.add(&buffer, &views, &accessors, &count, @ptrCast(items), items.len, kind, 5126);
-        };
-        var primitive: std.Io.Writer.Allocating = .init(arena);
-        try primitive.writer.print("{{\"attributes\":{{{s}}},\"mode\":{d}", .{ attributes.written(), self.mode });
-        if (self.indices) |indices| {
-            try primitive.writer.print(",\"indices\":{d}", .{count});
-            try buffer.writer.splatByteAll(0, self.index_padding);
-            try Add.add(&buffer, &views, &accessors, &count, @ptrCast(indices), indices.len, "SCALAR", 5125);
-        }
-        if (self.material != null) try primitive.writer.writeAll(",\"material\":0");
-        try primitive.writer.writeAll("}");
-
-        const uri = if (self.glb)
-            ""
-        else if (self.buffer_file) |name|
-            try std.fmt.allocPrint(arena, "\"uri\":\"{s}\",", .{name})
-        else
-            try std.fmt.allocPrint(arena, "\"uri\":\"data:application/octet-stream;base64,{b64}\",", .{buffer.written()});
-        const json = try std.fmt.allocPrint(arena,
-            \\{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{s}],"nodes":{s},
-            \\"meshes":[{{"primitives":[{s}]}}],"accessors":[{s}],"bufferViews":[{s}],
-            \\"buffers":[{{{s}"byteLength":{d}}}],"materials":[{s}]{s}}}
-        , .{ self.scene, self.nodes, primitive.written(), accessors.written(), views.written(), uri, buffer.written().len, self.material orelse "", self.extra });
-        if (!self.glb) return .{ .file = json, .buffer = buffer.written() };
-
-        // The container: a header, then the JSON chunk and the binary chunk, each padded to four bytes.
-        const json_length = std.mem.alignForward(usize, json.len, 4);
-        const bin_length = std.mem.alignForward(usize, buffer.written().len, 4);
-        var glb: std.Io.Writer.Allocating = .init(arena);
-        try glb.writer.writeAll("glTF");
-        try glb.writer.writeInt(u32, 2, .little);
-        try glb.writer.writeInt(u32, @intCast(12 + 8 + json_length + 8 + bin_length), .little);
-        try glb.writer.writeInt(u32, @intCast(json_length), .little);
-        try glb.writer.writeAll("JSON");
-        try glb.writer.writeAll(json);
-        try glb.writer.splatByteAll(' ', json_length - json.len);
-        try glb.writer.writeInt(u32, @intCast(bin_length), .little);
-        try glb.writer.writeAll("BIN\x00");
-        try glb.writer.writeAll(buffer.written());
-        try glb.writer.splatByteAll(0, bin_length - buffer.written().len);
-        return .{ .file = glb.written(), .buffer = buffer.written() };
-    }
-
-    fn bake(self: TestModel, arena: std.mem.Allocator) !Baked {
-        return mesh_bake(arena, (try self.build(arena)).file, .none, "model");
-    }
-};
-
-const mesh_bake = bake;
-
-/// Two images as data URIs — a PNG's and a JPEG's signatures, which is all the baker reads of one.
-const test_images =
-    \\,"images":[{"uri":"data:image/png;base64,iVBORw0KGgpwbmc="},{"uri":"data:image/jpeg;base64,/9j/anBn"}]
-;
-
-/// The files of a test, by name.
-const TestFiles = struct {
-    names: []const []const u8,
-    contents: []const []const u8,
-
-    fn files(self: *const TestFiles) Gltf.Files {
-        return .{ .context = @constCast(self), .readFn = read };
-    }
-
-    fn read(context: ?*anyopaque, name: []const u8) Gltf.Files.ReadError![]const u8 {
-        const self: *const TestFiles = @ptrCast(@alignCast(context.?));
-        for (self.names, self.contents) |known, bytes| if (std.mem.eql(u8, known, name)) return bytes;
-        return error.ModelFileUnreadable;
-    }
-};
+/// `model` built and baked, named `model`.
+fn bakeModel(model: TestModel, arena: std.mem.Allocator) !Baked {
+    return bake(arena, (try model.build(arena)).file, .none, "model");
+}
 
 /// The vertices and indices a baked buffer holds, read back as the loader reads them.
 fn readBuffer(arena: std.mem.Allocator, baked: Baked) !struct { vertices: []MeshLayout.Vertex, indices: []u32 } {
@@ -432,7 +313,7 @@ fn readBuffer(arena: std.mem.Allocator, baked: Baked) !struct { vertices: []Mesh
 test "a quad is baked facing -z, its uv as it was, in glTF's default material" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const baked = try (TestModel{}).bake(arena.allocator());
+    const baked = try bakeModel(TestModel{}, arena.allocator());
     const read = try readBuffer(arena.allocator(), baked);
     try std.testing.expectEqual(@as(usize, 4), read.vertices.len);
     try std.testing.expectEqualStrings("model.bin", baked.layout.buffer);
@@ -445,10 +326,10 @@ test "a quad is baked facing -z, its uv as it was, in glTF's default material" {
 test "a normal texture with no tangents gets MikkTSpace's, green up the image, welded back to four corners" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const baked = try (TestModel{
+    const baked = try bakeModel(TestModel{
         .material = "{\"normalTexture\":{\"index\":0}}",
         .extra = ",\"textures\":[{\"source\":0}]" ++ test_images,
-    }).bake(arena.allocator());
+    }, arena.allocator());
     const read = try readBuffer(arena.allocator(), baked);
     try std.testing.expectEqual(@as(usize, 4), read.vertices.len);
     try convert.testing.expectFormatInvariants(read.vertices, read.indices, .{ 0, 1, 0 });
@@ -457,11 +338,11 @@ test "a normal texture with no tangents gets MikkTSpace's, green up the image, w
 test "tangents in the file are kept, and their green points up the image too" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const baked = try (TestModel{
+    const baked = try bakeModel(TestModel{
         .tangents = &.{ .{ 1, 0, 0, 1 }, .{ 1, 0, 0, 1 }, .{ 1, 0, 0, 1 }, .{ 1, 0, 0, 1 } },
         .material = "{\"normalTexture\":{\"index\":0,\"scale\":0.5}}",
         .extra = ",\"textures\":[{\"source\":0}]" ++ test_images,
-    }).bake(arena.allocator());
+    }, arena.allocator());
     const read = try readBuffer(arena.allocator(), baked);
     try std.testing.expectEqual(@as(f32, 0.5), baked.layout.materials[0].normal_scale);
     try convert.testing.expectFormatInvariants(read.vertices, read.indices, .{ 0, 1, 0 });
@@ -470,13 +351,13 @@ test "tangents in the file are kept, and their green points up the image too" {
 test "a primitive with no normals is flat, a corner per triangle, and its tangents ignored" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const baked = try (TestModel{
+    const baked = try bakeModel(TestModel{
         .normals = null,
         // Tangents pointing nowhere useful, which glTF says are ignored without normals.
         .tangents = &.{ .{ 0, 1, 0, 1 }, .{ 0, 1, 0, 1 }, .{ 0, 1, 0, 1 }, .{ 0, 1, 0, 1 } },
         .material = "{\"normalTexture\":{\"index\":0}}",
         .extra = ",\"textures\":[{\"source\":0}]" ++ test_images,
-    }).bake(arena.allocator());
+    }, arena.allocator());
     const read = try readBuffer(arena.allocator(), baked);
     for (read.vertices) |vertex| try std.testing.expectEqual([3]f32{ 0, 0, -1 }, vertex.normal);
     try convert.testing.expectFormatInvariants(read.vertices, read.indices, .{ 0, 1, 0 });
@@ -485,10 +366,10 @@ test "a primitive with no normals is flat, a corner per triangle, and its tangen
 test "a hierarchy is flattened depth first, each node placed by its parents, a mirrored one turned round" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const baked = try (TestModel{
+    const baked = try bakeModel(TestModel{
         .nodes = "[{\"children\":[1],\"translation\":[10,0,0]},{\"mesh\":0,\"translation\":[0,5,0]},{\"mesh\":0,\"scale\":[-1,1,1]}]",
         .scene = "{\"nodes\":[0,2]}",
-    }).bake(arena.allocator());
+    }, arena.allocator());
     const read = try readBuffer(arena.allocator(), baked);
     try std.testing.expectEqual(@as(usize, 2), baked.layout.submeshes.len);
     // The child under its parent: the quad moved by (10, 5, 0).
@@ -502,14 +383,14 @@ test "a hierarchy is flattened depth first, each node placed by its parents, a m
 test "each texture is read in its role's colour space, one image read both ways two textures of one page" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const baked = try (TestModel{
+    const baked = try bakeModel(TestModel{
         .material =
         \\{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}},"normalTexture":{"index":0},
         \\ "occlusionTexture":{"index":0,"strength":0.25},"emissiveTexture":{"index":1},"alphaMode":"MASK","doubleSided":true}
         ,
         .extra = ",\"textures\":[{\"source\":0},{\"source\":1,\"sampler\":0}]" ++
             ",\"samplers\":[{\"magFilter\":9728,\"minFilter\":9729,\"wrapS\":33071,\"wrapT\":33648}]" ++ test_images,
-    }).bake(arena.allocator());
+    }, arena.allocator());
     const textures = baked.layout.textures;
     try std.testing.expectEqual(@as(usize, 3), textures.len);
     try std.testing.expectEqualStrings("model_0.png", textures[0].page);
@@ -552,11 +433,11 @@ test "a buffer and an image beside the model are read through its files, their n
 test "corners all at one point under a normal texture keep the placeholder tangent, where MikkTSpace has no extent to divide by" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    const baked = try (TestModel{
+    const baked = try bakeModel(TestModel{
         .positions = &.{ .{ 2, 3, 4 }, .{ 2, 3, 4 }, .{ 2, 3, 4 }, .{ 2, 3, 4 } },
         .material = "{\"normalTexture\":{\"index\":0}}",
         .extra = ",\"textures\":[{\"source\":0}]" ++ test_images,
-    }).bake(arena.allocator());
+    }, arena.allocator());
     const read = try readBuffer(arena.allocator(), baked);
     // +x and +1 in glTF's space, relabelled: +x and -1.
     for (read.vertices) |vertex| try std.testing.expectEqual([4]f32{ 1, 0, 0, -1 }, vertex.tangent);
@@ -591,14 +472,14 @@ test "a normal-mapped cube with no tangents gets MikkTSpace's, whatever its sort
         for (order, 0..) |corner, at| indices[face * 6 + at] = @intCast(face * 4 + corner);
         face += 1;
     };
-    const baked = try (TestModel{
+    const baked = try bakeModel(TestModel{
         .positions = &positions,
         .normals = &normals,
         .texcoords = &texcoords,
         .indices = &indices,
         .material = "{\"normalTexture\":{\"index\":0}}",
         .extra = ",\"textures\":[{\"source\":0}]" ++ test_images,
-    }).bake(arena.allocator());
+    }, arena.allocator());
     _ = try readBuffer(arena.allocator(), baked);
 }
 
@@ -628,7 +509,7 @@ test "the same model bakes to the same bytes" {
     var written: [2][]const u8 = undefined;
     var buffers: [2][]const u8 = undefined;
     for (&written, &buffers) |*layout, *buffer| {
-        const baked = try model.bake(arena.allocator());
+        const baked = try bakeModel(model, arena.allocator());
         var out: std.Io.Writer.Allocating = .init(arena.allocator());
         try baked.layout.write(&out.writer);
         layout.* = out.written();
@@ -643,30 +524,30 @@ test "what the baker cannot show as the model means is refused by name" {
     defer arena.deinit();
     const a = arena.allocator();
     try std.testing.expectError(error.NotAGltfModel, bake(a, "not a model", .none, "model"));
-    try std.testing.expectError(error.ModelInvalid, (TestModel{ .indices = &.{ 0, 1, 4 } }).bake(a));
-    try std.testing.expectError(error.ModelInvalid, (TestModel{ .indices = &.{ 0, 1, 2, 3 } }).bake(a));
+    try std.testing.expectError(error.ModelInvalid, bakeModel(TestModel{ .indices = &.{ 0, 1, 4 } }, a));
+    try std.testing.expectError(error.ModelInvalid, bakeModel(TestModel{ .indices = &.{ 0, 1, 2, 3 } }, a));
     // 32-bit indices two bytes past a multiple of four, which cgltf would read in place.
-    try std.testing.expectError(error.ModelInvalid, (TestModel{ .index_padding = 2 }).bake(a));
-    _ = try (TestModel{ .index_padding = 4 }).bake(a);
-    try std.testing.expectError(error.ModelExtensionUnsupported, (TestModel{ .extra = ",\"extensionsRequired\":[\"KHR_draco_mesh_compression\"],\"extensionsUsed\":[\"KHR_draco_mesh_compression\"]" }).bake(a));
+    try std.testing.expectError(error.ModelInvalid, bakeModel(TestModel{ .index_padding = 2 }, a));
+    _ = try bakeModel(TestModel{ .index_padding = 4 }, a);
+    try std.testing.expectError(error.ModelExtensionUnsupported, bakeModel(TestModel{ .extra = ",\"extensionsRequired\":[\"KHR_draco_mesh_compression\"],\"extensionsUsed\":[\"KHR_draco_mesh_compression\"]" }, a));
     try std.testing.expectError(error.ModelHasNoScene, bake(a, "{\"asset\":{\"version\":\"2.0\"}}", .none, "model"));
-    try std.testing.expectError(error.ModelHasNoTriangles, (TestModel{ .nodes = "[{}]" }).bake(a));
-    try std.testing.expectError(error.ModelPrimitiveNotTriangles, (TestModel{ .mode = 1 }).bake(a));
-    try std.testing.expectError(error.ModelMaterialBlended, (TestModel{ .material = "{\"alphaMode\":\"BLEND\"}" }).bake(a));
-    try std.testing.expectError(error.ModelValuesInvalid, (TestModel{ .material = "{\"pbrMetallicRoughness\":{\"roughnessFactor\":1e39}}" }).bake(a));
-    try std.testing.expectError(error.ModelValuesInvalid, (TestModel{ .positions = &.{ .{ 0, 1, 0 }, .{ 1, 1, 0 }, .{ 1, 0, 0 }, .{ 0, std.math.inf(f32), 0 } } }).bake(a));
-    try std.testing.expectError(error.ModelValuesInvalid, (TestModel{ .texcoords = &.{ .{ 0, 0 }, .{ 1, 0 }, .{ 1, std.math.nan(f32) }, .{ 0, 1 } } }).bake(a));
+    try std.testing.expectError(error.ModelHasNoTriangles, bakeModel(TestModel{ .nodes = "[{}]" }, a));
+    try std.testing.expectError(error.ModelPrimitiveNotTriangles, bakeModel(TestModel{ .mode = 1 }, a));
+    try std.testing.expectError(error.ModelMaterialBlended, bakeModel(TestModel{ .material = "{\"alphaMode\":\"BLEND\"}" }, a));
+    try std.testing.expectError(error.ModelValuesInvalid, bakeModel(TestModel{ .material = "{\"pbrMetallicRoughness\":{\"roughnessFactor\":1e39}}" }, a));
+    try std.testing.expectError(error.ModelValuesInvalid, bakeModel(TestModel{ .positions = &.{ .{ 0, 1, 0 }, .{ 1, 1, 0 }, .{ 1, 0, 0 }, .{ 0, std.math.inf(f32), 0 } } }, a));
+    try std.testing.expectError(error.ModelValuesInvalid, bakeModel(TestModel{ .texcoords = &.{ .{ 0, 0 }, .{ 1, 0 }, .{ 1, std.math.nan(f32) }, .{ 0, 1 } } }, a));
     // Each finite, but further apart than a float holds.
     const max = std.math.floatMax(f32);
-    try std.testing.expectError(error.ModelValuesInvalid, (TestModel{ .positions = &.{ .{ -max, 1, 0 }, .{ max, 1, 0 }, .{ 1, 0, 0 }, .{ 0, 0, 0 } } }).bake(a));
+    try std.testing.expectError(error.ModelValuesInvalid, bakeModel(TestModel{ .positions = &.{ .{ -max, 1, 0 }, .{ max, 1, 0 }, .{ 1, 0, 0 }, .{ 0, 0, 0 } } }, a));
     const textured = "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}";
-    try std.testing.expectError(error.ModelTexturedWithoutTexcoords, (TestModel{ .texcoords = null, .material = textured, .extra = ",\"textures\":[{\"source\":0}]" ++ test_images }).bake(a));
-    try std.testing.expectError(error.ModelTexcoordSetUnsupported, (TestModel{
+    try std.testing.expectError(error.ModelTexturedWithoutTexcoords, bakeModel(TestModel{ .texcoords = null, .material = textured, .extra = ",\"textures\":[{\"source\":0}]" ++ test_images }, a));
+    try std.testing.expectError(error.ModelTexcoordSetUnsupported, bakeModel(TestModel{
         .material = "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0,\"texCoord\":1}}}",
         .extra = ",\"textures\":[{\"source\":0}]" ++ test_images,
-    }).bake(a));
-    try std.testing.expectError(error.ModelImageFormatUnsupported, (TestModel{ .material = textured, .extra = ",\"textures\":[{\"source\":0}],\"images\":[{\"uri\":\"data:image/gif;base64,R0lGODlh\"}]" }).bake(a));
-    try std.testing.expectError(error.ModelImageFormatUnsupported, (TestModel{ .material = textured, .extra = ",\"textures\":[{}]" }).bake(a));
+    }, a));
+    try std.testing.expectError(error.ModelImageFormatUnsupported, bakeModel(TestModel{ .material = textured, .extra = ",\"textures\":[{\"source\":0}],\"images\":[{\"uri\":\"data:image/gif;base64,R0lGODlh\"}]" }, a));
+    try std.testing.expectError(error.ModelImageFormatUnsupported, bakeModel(TestModel{ .material = textured, .extra = ",\"textures\":[{}]" }, a));
 }
 
 test "a primitive counting more vertices than a u32 is refused before anything is read" {
@@ -699,10 +580,10 @@ fn bakeChosenModel(_: void, smith: *std.testing.Smith) anyerror!void {
     var texcoords = quad.texcoords.?[0..4].*;
     var tangents: [4][4]f32 = @splat(.{ 1, 0, 0, 1 });
     for (&positions, &normals, &texcoords, &tangents) |*position, *normal, *texcoord, *tangent| {
-        for (position) |*value| value.* = chooseFloat(smith, value.*);
-        for (normal) |*value| value.* = chooseFloat(smith, value.*);
-        for (texcoord) |*value| value.* = chooseFloat(smith, value.*);
-        for (tangent) |*value| value.* = chooseFloat(smith, value.*);
+        for (position) |*value| value.* = test_model.chooseFloat(smith, value.*);
+        for (normal) |*value| value.* = test_model.chooseFloat(smith, value.*);
+        for (texcoord) |*value| value.* = test_model.chooseFloat(smith, value.*);
+        for (tangent) |*value| value.* = test_model.chooseFloat(smith, value.*);
     }
     var indices = quad.indices.?[0..6].*;
     // Now and then past the last vertex.
@@ -712,9 +593,9 @@ fn bakeChosenModel(_: void, smith: *std.testing.Smith) anyerror!void {
     const material = try std.fmt.allocPrint(arena,
         \\{{"pbrMetallicRoughness":{{"baseColorTexture":{{"index":0}},"metallicFactor":{s},"roughnessFactor":{s}}},
         \\ "normalTexture":{{"index":1,"scale":{s}}},"alphaMode":"MASK","alphaCutoff":{s},"emissiveFactor":[{s},0,0]}}
-    , .{ try chooseNumber(arena, smith, "0"), try chooseNumber(arena, smith, "1"), try chooseNumber(arena, smith, "1"), try chooseNumber(arena, smith, "0.5"), try chooseNumber(arena, smith, "0") });
+    , .{ try test_model.chooseNumber(arena, smith, "0"), try test_model.chooseNumber(arena, smith, "1"), try test_model.chooseNumber(arena, smith, "1"), try test_model.chooseNumber(arena, smith, "0.5"), try test_model.chooseNumber(arena, smith, "0") });
     const nodes = try std.fmt.allocPrint(arena, "[{{\"children\":[1],\"scale\":[{s},{s},{s}]}},{{\"mesh\":0,\"scale\":[-1,1,1]}}]", .{
-        try chooseNumber(arena, smith, "2"), try chooseNumber(arena, smith, "2"), try chooseNumber(arena, smith, "2"),
+        try test_model.chooseNumber(arena, smith, "2"), try test_model.chooseNumber(arena, smith, "2"), try test_model.chooseNumber(arena, smith, "2"),
     });
     const built = try (TestModel{
         .positions = &positions,
@@ -743,30 +624,6 @@ fn bakeChosenModel(_: void, smith: *std.testing.Smith) anyerror!void {
     try baked.layout.validateBuffer(baked.buffer);
 }
 
-/// `typical` unless the fuzzer chooses a fraction, or any bits at all — infinities and NaNs among them.
-fn chooseFloat(smith: *std.testing.Smith, typical: f32) f32 {
-    return switch (smith.index(3)) {
-        0 => typical,
-        1 => @as(f32, @floatFromInt(smith.value(u16))) / 256 - 128,
-        else => smith.value(f32),
-    };
-}
-
-/// A JSON number: `typical` unless the fuzzer chooses a fraction, any finite float's bits, or one past
-/// what a float holds — which JSON can say and a float cannot.
-fn chooseNumber(arena: std.mem.Allocator, smith: *std.testing.Smith, typical: []const u8) std.mem.Allocator.Error![]const u8 {
-    return switch (smith.index(4)) {
-        0 => typical,
-        1 => std.fmt.allocPrint(arena, "{d}", .{@as(f32, @floatFromInt(smith.value(u16))) / 256 - 128}),
-        2 => blk: {
-            const value = smith.value(f32);
-            break :blk if (std.math.isFinite(value)) std.fmt.allocPrint(arena, "{e}", .{value}) else "0";
-        },
-        else => "1e39",
-    };
-}
-
 test {
-    _ = @import("Gltf.zig");
-    _ = @import("convert.zig");
+    _ = @import("../model/model.zig");
 }
