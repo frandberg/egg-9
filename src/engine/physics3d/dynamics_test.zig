@@ -101,8 +101,8 @@ test "a stack of three settles without sinking" {
     for (crates, 0..) |crate, index| {
         const at = simulation.get(crate).?.position;
         try testing.expectApproxEqAbs(0.5 + @as(f32, @floatFromInt(index)), at.y, @as(f32, @floatFromInt(index + 1)) * 2 * simulation.slop);
-        try testing.expectApproxEqAbs(@as(f32, 0), at.x, 0.02);
-        try testing.expectApproxEqAbs(@as(f32, 0), at.z, 0.02);
+        try testing.expectApproxEqAbs(@as(f32, 0), at.x, 0.005);
+        try testing.expectApproxEqAbs(@as(f32, 0), at.z, 0.005);
     }
 }
 
@@ -122,10 +122,9 @@ test "a box and a ball bounce to restitution squared of their drop, the box with
             _ = try simulation.step(dt);
             const body = simulation.get(handle).?;
             if (body.velocity.y > 0) bounced = true;
-            if (bounced) {
-                peak = @max(peak, body.position.y);
-                spin = @max(spin, Vector.length(body.angular_velocity));
-            }
+            if (bounced) peak = @max(peak, body.position.y);
+            // On its way up from the first bounce: what it left the floor with.
+            if (bounced and peak == body.position.y) spin = @max(spin, Vector.length(body.angular_velocity));
         }
         try testing.expect(bounced);
         // Discrete steps lose a little to the depth the contact starts at.
@@ -471,4 +470,39 @@ test "a bar spinning just above the floor meets it within the step" {
     const bar = try simulation.add(spun);
     _ = try simulation.step(dt);
     try testing.expect(simulation.get(bar).?.placed().bounds().min.y > -2 * simulation.slop);
+}
+
+test "a stack of five stands for ten seconds, its top within a centimetre of where it began, settled no lower" {
+    var simulation: TestSimulation = .init(testing.allocator);
+    defer simulation.deinit();
+    _ = try addFloor(&simulation);
+    var crates: [5]BodyHandle = undefined;
+    for (&crates, 0..) |*crate, index| crate.* = try simulation.add(box(.{ .x = 0, .y = 0.5 + @as(f32, @floatFromInt(index)) * 1.01, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .dynamic));
+    try stepFor(&simulation, 600);
+    // Each step starts from the pushes the last ended with (`Simulation.kept`), so the stack holds; each
+    // starting from nothing, the first point solved has its way, the stack leans, and its top drifts
+    // about two centimetres in these ten seconds and settles twice as deep.
+    const top = simulation.get(crates[4]).?.position;
+    try testing.expect(Vector.length(Vec3f{ .x = top.x, .y = 0, .z = top.z }) < 0.01);
+    try testing.expectApproxEqAbs(@as(f32, 4.5), top.y, 0.01);
+}
+
+test "what a contact pushed with is kept for the next step by its bodies, and a removed body keeps nothing" {
+    var simulation: TestSimulation = .init(testing.allocator);
+    defer simulation.deinit();
+    const floor = try addFloor(&simulation);
+    const crate = try simulation.add(box(.{ .x = 0, .y = 0.5, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .dynamic));
+    try stepFor(&simulation, 30);
+    // Resting on four corners, which hold its weight together: 9.8 N between them.
+    try testing.expectEqual(@as(u32, 4), simulation.kept.count());
+    var total: f32 = 0;
+    var keys = simulation.kept.iterator();
+    while (keys.next()) |entry| {
+        try testing.expect(entry.key_ptr.a.eql(floor) and entry.key_ptr.b.eql(crate));
+        total += entry.value_ptr.normal;
+    }
+    try testing.expectApproxEqAbs(@as(f32, 9.8), total, 0.1);
+    simulation.remove(crate);
+    _ = try simulation.step(dt);
+    try testing.expectEqual(@as(u32, 0), simulation.kept.count());
 }

@@ -179,10 +179,32 @@ pub fn Simulation(comptime User: type) type {
         slide_hits: std.ArrayList(SlideHit) = .empty,
         /// `solve`'s per-contact working state.
         solver: std.ArrayList(SolverContact) = .empty,
+        /// What each point of the last step's contacts pushed with, by its bodies and its features' id,
+        /// which the next step starts from (`Kept`); and the map the step being solved fills, swapped
+        /// in after it.
+        kept: std.AutoHashMapUnmanaged(KeptKey, Kept) = .empty,
+        keeping: std.AutoHashMapUnmanaged(KeptKey, Kept) = .empty,
+
+        /// A point of a contact across steps: its two bodies and the features that made it
+        /// (`Manifold.Point.id`), the same while they keep touching the same way.
+        const KeptKey = struct { a: BodyHandle, b: BodyHandle, id: u32 };
+
+        /// What a point pushed with at the end of a step's sub-steps — the push holding the contact, before
+        /// restitution's bounce — as a rate, newtons rather than newton-seconds, so a step of another
+        /// length or another count of sub-steps starts from the same push. Its contact's friction rides with
+        /// each of its points: along the surface as a vector in the world, which a turned normal's
+        /// tangents take their share of, and its twist about the normal.
+        const Kept = struct {
+            normal: f32,
+            friction: Vec3f,
+            twist: f32,
+        };
 
         const SolverContact = struct {
             a: *Body,
             b: *Body,
+            /// The bodies' handles, which with each point's id name what is kept across steps.
+            handles: [2]BodyHandle,
             normal: Vec3f,
             /// Two directions along the surface, square to each other and to the normal.
             tangents: [2]Vec3f,
@@ -279,6 +301,8 @@ pub fn Simulation(comptime User: type) type {
 
         /// One point of a contact, as the solver works it.
         const SolverPoint = struct {
+            /// The features that made it (`Manifold.Point.id`).
+            id: u32,
             /// From each body's centre of mass to the point at detection, in the world.
             anchor_a: Vec3f,
             anchor_b: Vec3f,
@@ -307,6 +331,8 @@ pub fn Simulation(comptime User: type) type {
             self.near.deinit(self.allocator);
             self.slide_hits.deinit(self.allocator);
             self.solver.deinit(self.allocator);
+            self.kept.deinit(self.allocator);
+            self.keeping.deinit(self.allocator);
         }
 
         pub fn add(self: *Self, body: Body) AddError!BodyHandle {
@@ -463,6 +489,8 @@ pub fn Simulation(comptime User: type) type {
         /// Skips sensors, disabled contacts and pairs with nothing dynamic. Within each group contacts
         /// keep the order given, so the same simulation gives bit-identical results.
         pub fn solve(self: *Self, contacts: []Contact, dt: f32) std.mem.Allocator.Error!void {
+            const substeps = @max(self.substeps, 1);
+            const h = dt / @as(f32, @floatFromInt(substeps));
             self.solver.clearRetainingCapacity();
             try self.solver.ensureTotalCapacity(self.allocator, contacts.len);
             for ([_]bool{ false, true }) |static_group| for (contacts) |*contact| {
@@ -477,6 +505,7 @@ pub fn Simulation(comptime User: type) type {
                 var c: SolverContact = .{
                     .a = a,
                     .b = b,
+                    .handles = .{ contact.a, contact.b },
                     .normal = contact.normal,
                     .tangents = findTangents(contact.normal),
                     .friction = @sqrt(a.collider.friction * b.collider.friction),
@@ -501,6 +530,7 @@ pub fn Simulation(comptime User: type) type {
                     const anchor_a = Vector.sub(point.position, c.a_center);
                     const anchor_b = Vector.sub(point.position, c.b_center);
                     var solver_point: SolverPoint = .{
+                        .id = point.id,
                         .anchor_a = anchor_a,
                         .anchor_b = anchor_b,
                         .separation = -point.depth,
@@ -519,11 +549,20 @@ pub fn Simulation(comptime User: type) type {
                 c.tangent_mass = .{ c.massAlong(c.patch_a, c.patch_b, c.tangents[0]), c.massAlong(c.patch_a, c.patch_b, c.tangents[1]) };
                 const twist_inverse = Vector.dot(c.normal, math.Matrix.mulVec(c.inverse_inertia_a, c.normal)) + Vector.dot(c.normal, math.Matrix.mulVec(c.inverse_inertia_b, c.normal));
                 c.twist_mass = if (twist_inverse > 0) 1 / twist_inverse else 0;
+                // Each point starts from what it pushed with last step, its contact's friction from the
+                // first point found, turned onto this step's tangents.
+                var friction_found = false;
+                for (c.points.slice()) |*point| {
+                    const kept = self.kept.get(.{ .a = contact.a, .b = contact.b, .id = point.id }) orelse continue;
+                    point.normal_impulse = kept.normal * h;
+                    if (friction_found) continue;
+                    friction_found = true;
+                    c.tangent_impulse = .{ Vector.dot(kept.friction, c.tangents[0]) * h, Vector.dot(kept.friction, c.tangents[1]) * h };
+                    c.twist_impulse = kept.twist * h;
+                }
                 self.solver.appendAssumeCapacity(c);
             };
 
-            const substeps = @max(self.substeps, 1);
-            const h = dt / @as(f32, @floatFromInt(substeps));
             for (0..substeps) |_| {
                 // How fast each point approaches as the sub-step starts, before its gravity: a body at
                 // rest, stopped by the last sub-step, reads nothing.
@@ -562,6 +601,18 @@ pub fn Simulation(comptime User: type) type {
 
                 self.solveContacts(h, false);
             }
+
+            // What each point pushed with, kept for the next step: this step's contacts alone, so a
+            // contact that ended — or a body removed — keeps nothing.
+            self.keeping.clearRetainingCapacity();
+            try self.keeping.ensureTotalCapacity(self.allocator, @intCast(self.solver.items.len * 4));
+            for (self.solver.items) |*c| {
+                const friction = Vector.add(Vector.mulScalar(c.tangents[0], c.tangent_impulse[0] / h), Vector.mulScalar(c.tangents[1], c.tangent_impulse[1] / h));
+                for (c.points.constSlice()) |point| {
+                    self.keeping.putAssumeCapacity(.{ .a = c.handles[0], .b = c.handles[1], .id = point.id }, .{ .normal = point.normal_impulse / h, .friction = friction, .twist = c.twist_impulse / h });
+                }
+            }
+            std.mem.swap(std.AutoHashMapUnmanaged(KeptKey, Kept), &self.kept, &self.keeping);
 
             var entries = self.bodies.iterator();
             while (entries.next()) |entry| {

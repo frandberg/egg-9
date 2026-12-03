@@ -1477,9 +1477,19 @@ declares — and its own answers where 3D asks different questions.
     corners then share the friction unevenly however many passes run, and a box dropped flat leaves the
     floor spinning about the vertical. A one-point contact — a ball — is friction at its point, and no
     twist.
-  - **A face's normal impulses are still solved point by point**, unlike 2D's block solver for its two:
-    four points make a problem of four, and a stack leans slightly the way the first point favours until
-    contacts are kept across steps.
+  - **A face's normal impulses are solved point by point**, unlike 2D's block solver for its two — four
+    points make a problem of four — and **each step starts from what the last ended with**
+    (`Simulation.kept`): every point's push, keyed by its two bodies and the features that made it
+    (`Manifold.Point.id`), its contact's friction as a vector in the world and its twist. Starting from
+    nothing, the first point solved has its way each step and a stack leans that way: five boxes high,
+    its top drifts two centimetres in ten seconds and settles twice as deep; started from the last
+    step's answer, it holds within a few millimetres. Kept as a rate — newtons, not newton-seconds — so
+    a step of another length or another count of sub-steps starts from the same push, and before
+    restitution, the push that holds the contact rather than its bounce. Rebuilt from each step's
+    contacts, so a contact that ended, or a body removed, keeps nothing. Unlike 2D, which keeps
+    impulses within a step only: there two points solved together hold a stack, here they do not.
+    A tall stack still wanders a centimetre or so over half a minute; solving a face's points together
+    is the change if a game's stack needs it stiller.
 - **Every query goes through the broad phase's trees**: a ray down both, a nearer hit cutting the rest;
   a shape cast, a point and a box by what the trees find near them, then each body exactly. Results in
   handle order, a tie at one fraction to the lower handle, as in 2D.
