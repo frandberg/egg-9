@@ -122,6 +122,9 @@ pub fn Simulation(comptime User: type) type {
         contacts: std.ArrayList(Contact) = .empty,
         /// Each pair's bodies, by the broad phase's numbering: the slot index.
         handles: std.ArrayList(?BodyHandle) = .empty,
+        /// What a slide found near the mover, and what it met.
+        near: std.ArrayList(BodyHandle) = .empty,
+        slide_hits: std.ArrayList(SlideHit) = .empty,
 
         pub fn init(allocator: std.mem.Allocator) Self {
             return .{ .allocator = allocator, .bodies = .init(allocator) };
@@ -133,6 +136,8 @@ pub fn Simulation(comptime User: type) type {
             self.pairs.deinit(self.allocator);
             self.contacts.deinit(self.allocator);
             self.handles.deinit(self.allocator);
+            self.near.deinit(self.allocator);
+            self.slide_hits.deinit(self.allocator);
         }
 
         pub fn add(self: *Self, body: Body) AddError!BodyHandle {
@@ -277,6 +282,167 @@ pub fn Simulation(comptime User: type) type {
                 if (!body.fixed_rotation) body.rotation = body.rotation.integrate(body.angular_velocity, dt);
             }
             return contacts;
+        }
+
+        pub const SlideOptions = struct {
+            /// Which way is up, unit length: what a floor faces and a step rises along.
+            up: Vec3f = .{ .x = 0, .y = 1, .z = 0 },
+            /// The steepest surface still a floor, in radians from `up`.
+            floor_max_angle: f32 = std.math.pi / 4.0,
+            /// The highest ledge stepped up onto while walking, in metres: a stair. 0 steps onto
+            /// nothing.
+            step_height: f32 = 0,
+            /// How far below the mover a floor may be and still be stood on while not moving up: what
+            /// keeps a walker on a ramp or stairs going down. 0 snaps to nothing.
+            snap_distance: f32 = 0,
+            /// The layers it collides with, beside its own mask.
+            mask: Layers = .all,
+        };
+
+        pub const SlideHit = struct {
+            body: BodyHandle,
+            user: User,
+            /// Out of the surface, toward the mover.
+            normal: Vec3f,
+        };
+
+        pub const Slide = struct {
+            /// What is left of the velocity given: what every surface it pressed into took away.
+            velocity: Vec3f,
+            /// How far it moved.
+            moved: Vec3f,
+            on_floor: bool = false,
+            on_wall: bool = false,
+            on_ceiling: bool = false,
+            /// The floor's own velocity, to ride a moving platform by.
+            floor_velocity: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
+            /// Every surface it met, in the order met; valid until the next call.
+            hits: []const SlideHit,
+        };
+
+        /// What `moveAndSlide` refuses: a handle to no body, and a body that is not kinematic.
+        pub const SlideError = std.mem.Allocator.Error || error{ StaleBodyHandle, NotKinematic };
+
+        /// Moves the kinematic body `handle` by `velocity` for `dt` seconds, sliding along what it meets
+        /// rather than stopping — the character controller. The motion is cut into steps no longer than
+        /// half the body's thinnest, so nothing thin is passed through; after each the body is pushed out
+        /// of whatever it overlaps, along the narrow phase's normal, and the part of the motion and of the
+        /// velocity going into the surface is taken away. A wall met while walking is stepped up onto
+        /// when no higher than `step_height`; walking down, the body stays on a floor within
+        /// `snap_distance`. The body's own velocity is left at zero, so `step` does not move it again.
+        pub fn moveAndSlide(self: *Self, handle: BodyHandle, velocity: Vec3f, dt: f32, options: SlideOptions) SlideError!Slide {
+            const entry = self.bodies.get(handle) orelse return error.StaleBodyHandle;
+            const body = &entry.body;
+            if (body.kind != .kinematic) return error.NotKinematic;
+            self.slide_hits.clearRetainingCapacity();
+            const start = body.position;
+            const floor_cos = @cos(options.floor_max_angle);
+            var slide: Slide = .{ .velocity = velocity, .moved = .{ .x = 0, .y = 0, .z = 0 }, .hits = &.{} };
+            var remaining = Vector.mulScalar(velocity, dt);
+            const longest = @max(body.collider.minExtent() * 0.5, 1e-4);
+            const steps: u32 = @max(1, @as(u32, @intFromFloat(@ceil(Vector.length(remaining) / longest))));
+            for (0..steps) |index| {
+                // What is left, spread over the steps left, so motion a slide took away is not given back.
+                var motion = Vector.mulScalar(remaining, 1 / @as(f32, @floatFromInt(steps - index)));
+                remaining = Vector.sub(remaining, motion);
+                if (options.step_height > 0) if (self.stepUp(handle, body, motion, options, floor_cos)) |climbed| {
+                    body.position = climbed;
+                    // The walk is made; what was left of the step was the climb.
+                    motion = Vector.mulScalar(options.up, @min(Vector.dot(motion, options.up), 0));
+                };
+                body.position = Vector.add(body.position, motion);
+                try self.pushOut(handle, body, &remaining, &slide, options, floor_cos);
+            }
+            if (options.snap_distance > 0 and !slide.on_floor and Vector.dot(velocity, options.up) <= 0) {
+                const down = Vector.mulScalar(options.up, -options.snap_distance);
+                if (self.sweepBody(handle, body, body.position, down, options)) |hit| {
+                    if (Vector.dot(hit.normal, options.up) >= floor_cos) {
+                        body.position = Vector.add(body.position, Vector.mulScalar(down, hit.fraction));
+                        slide.on_floor = true;
+                        slide.floor_velocity = self.bodies.get(hit.body).?.body.velocity;
+                    }
+                }
+            }
+            self.refreshProxy(entry, 0);
+            slide.moved = Vector.sub(body.position, start);
+            slide.hits = self.slide_hits.items;
+            body.velocity = .{ .x = 0, .y = 0, .z = 0 };
+            return slide;
+        }
+
+        /// The body pushed out of everything it overlaps that it collides with, each surface's share of
+        /// the motion left and of the velocity taken away, and each recorded.
+        fn pushOut(self: *Self, handle: BodyHandle, body: *Body, remaining: *Vec3f, slide: *Slide, options: SlideOptions, floor_cos: f32) !void {
+            self.near.clearRetainingCapacity();
+            try self.gatherNear(self.allocator, body.placed().bounds(), .{ .mask = options.mask, .exclude = handle }, &self.near);
+            for (self.near.items) |other_handle| {
+                const other = &self.bodies.get(other_handle).?.body;
+                if (!body.collidesWith(other)) continue;
+                var found: mesh_contacts.Manifolds = .{};
+                const mine = body.placed();
+                switch (other.placed()) {
+                    .mesh => |mesh| found = mesh_contacts.collideMesh(mine, mesh, 0),
+                    else => |theirs| if (manifold_file.collide(mine, theirs, 0)) |met| found.append(met) catch unreachable,
+                }
+                for (found.constSlice()) |met| {
+                    const depth = met.deepest();
+                    if (!(depth > 0)) continue;
+                    // The normal runs from the mover toward the other: back along it, out.
+                    const surface = Vector.mulScalar(met.normal, -1);
+                    body.position = Vector.add(body.position, Vector.mulScalar(surface, depth));
+                    const into_motion = Vector.dot(remaining.*, surface);
+                    if (into_motion < 0) remaining.* = Vector.sub(remaining.*, Vector.mulScalar(surface, into_motion));
+                    const into_velocity = Vector.dot(slide.velocity, surface);
+                    if (into_velocity < 0) slide.velocity = Vector.sub(slide.velocity, Vector.mulScalar(surface, into_velocity));
+                    const facing = Vector.dot(surface, options.up);
+                    if (facing >= floor_cos) {
+                        slide.on_floor = true;
+                        slide.floor_velocity = other.velocity;
+                    } else if (facing <= -floor_cos) {
+                        slide.on_ceiling = true;
+                    } else {
+                        slide.on_wall = true;
+                    }
+                    try self.slide_hits.append(self.allocator, .{ .body = other_handle, .user = other.user, .normal = surface });
+                }
+            }
+        }
+
+        /// Where the body, at `from`, first meets something it collides with moving by `motion`.
+        fn sweepBody(self: *const Self, handle: BodyHandle, body: *const Body, from: Vec3f, motion: Vec3f, options: SlideOptions) ?ShapeHit {
+            const mover = shapes.Placed.place(body.collider, from, body.rotation, null);
+            return self.castPlaced(mover, from, motion, .{ .mask = options.mask, .exclude = handle }, body);
+        }
+
+        /// Where the body ends up if the wall `motion`'s level part runs into is a ledge no higher than
+        /// the step height: up, across as far as it would have gone, and down onto a floor. `null` when
+        /// nothing blocks, what blocks is no wall, or the step goes no further.
+        fn stepUp(self: *const Self, handle: BodyHandle, body: *const Body, motion: Vec3f, options: SlideOptions, floor_cos: f32) ?Vec3f {
+            const level = Vector.sub(motion, Vector.mulScalar(options.up, Vector.dot(motion, options.up)));
+            if (Vector.length(level) < 1e-6) return null;
+            // From a centimetre up, so the floor stood on is not what blocks.
+            const skin = Vector.mulScalar(options.up, 0.01);
+            const blocked = self.sweepBody(handle, body, Vector.add(body.position, skin), level, options) orelse return null;
+            if (@abs(Vector.dot(blocked.normal, options.up)) >= floor_cos) return null;
+            const rise = Vector.mulScalar(options.up, options.step_height);
+            const lifted = if (self.sweepBody(handle, body, body.position, rise, options)) |ceiling| Vector.mulScalar(rise, ceiling.fraction) else rise;
+            const raised = Vector.add(body.position, lifted);
+            // Forward until its middle is past the wall's face — a quarter of its thinnest beyond it — or a
+            // round bottom only reaches the ledge's lip: a stair is stepped onto, not crept over.
+            const distance = Vector.length(level);
+            const thinnest = body.collider.minExtent();
+            const forward = Vector.mulScalar(level, @max(distance, blocked.fraction * distance + 1.25 * thinnest) / distance);
+            const across = if (self.sweepBody(handle, body, raised, forward, options)) |hit| hit.fraction else 1;
+            if (across * Vector.length(forward) <= blocked.fraction * distance + 1e-4) return null;
+            const over = Vector.add(raised, Vector.mulScalar(forward, across));
+            const fall = Vector.mulScalar(options.up, -(Vector.length(lifted) + 1e-3));
+            const landed = self.sweepBody(handle, body, over, fall, options) orelse return null;
+            const standing = Vector.add(over, Vector.mulScalar(fall, landed.fraction));
+            // A floor under its middle, not a lip its edge rests on: a ray straight down finds it.
+            const below = Vector.mulScalar(options.up, -(body.collider.maxExtent() + 0.01));
+            const under = self.castRay(standing, below, .{ .mask = options.mask, .exclude = handle }) orelse return null;
+            if (Vector.dot(under.normal, options.up) < floor_cos) return null;
+            return standing;
         }
 
         pub const RayHit = struct {

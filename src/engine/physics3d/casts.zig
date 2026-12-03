@@ -4,7 +4,8 @@
 //! motion closes it, until nothing is left — never past the hit, and exact to a tenth of a millimetre,
 //! for any pair of convex shapes, a mesh's triangles among them.
 //!
-//! **Starting inside is a hit at 0**, the normal the way out. Exact for motion without turning.
+//! **Starting inside is a hit at 0**, the normal the way out; starting touching is a hit at 0 only when
+//! moving into what it touches. Exact for motion without turning.
 
 const std = @import("std");
 const math = @import("math");
@@ -208,10 +209,11 @@ fn castCores(moving: Rounded, motion: Vec3f, still: Rounded) ?Cast {
         const gap = measured.distance - reach;
         // The way from the mover to the target, which a hit's normal is the reverse of.
         const toward = if (measured.overlap or measured.distance < 1e-9) Vector.normalize(motion) else scale(sub(measured.on_second, measured.on_first), 1 / measured.distance);
-        if (measured.overlap or gap <= tolerance) {
-            return .{ .fraction = t, .normal = scale(toward, -1) };
-        }
         const closing = dot(motion, toward);
+        if (measured.overlap or gap <= -tolerance) return .{ .fraction = t, .normal = scale(toward, -1) };
+        // Touching, within the tolerance either way: met only when moving toward it, so a shape
+        // resting on a floor casts up off it freely.
+        if (gap <= tolerance) return if (closing > 0) .{ .fraction = t, .normal = scale(toward, -1) } else null;
         if (closing <= 1e-9) return null;
         t += gap / closing;
         if (t > 1) return null;
@@ -343,4 +345,14 @@ test "a shape cast through a mesh meets its nearest triangle" {
     const ray = castPoint(.{ .x = 1, .y = -1, .z = 1.5 }, .{ .x = 0, .y = 2, .z = 0 }, floor).?;
     try testing.expectApproxEqAbs(@as(f32, 0.5), ray.fraction, 1e-5);
     try testing.expectApproxEqAbs(@as(f32, -1), ray.normal.y, 1e-5);
+}
+
+test "a shape resting on a floor casts up off it freely, and down into it is met at once" {
+    const floor = Placed.place(.{ .shape = .{ .box = .{ .size = .{ .x = 10, .y = 1, .z = 10 } } } }, .{ .x = 0, .y = -0.5, .z = 0 }, .identity, null);
+    const resting = Placed.place(.{ .shape = .{ .sphere = .{ .radius = 0.5 } } }, .{ .x = 0, .y = 0.5, .z = 0 }, .identity, null);
+    try testing.expect(cast(resting, .{ .x = 0, .y = 1, .z = 0 }, floor) == null);
+    try testing.expect(cast(resting, .{ .x = 1, .y = 0, .z = 0 }, floor) == null);
+    const down = cast(resting, .{ .x = 0, .y = -1, .z = 0 }, floor).?;
+    try testing.expectEqual(@as(f32, 0), down.fraction);
+    try testing.expectApproxEqAbs(@as(f32, 1), down.normal.y, 1e-4);
 }

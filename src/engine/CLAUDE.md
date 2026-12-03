@@ -1457,6 +1457,24 @@ declares — and its own answers where 3D asks different questions.
   a millimetre — one method for every pair of convex shapes, a mesh's triangles among them, never past
   the hit. Starting inside is a hit at 0, the narrow phase's way out its normal.
 
+- **`moveAndSlide` is the character controller, push-out as 2D's is**: the motion cut into steps no
+  longer than half the body's thinnest, the body pushed out of whatever it overlaps along the narrow
+  phase's normal after each, and each surface's share of the motion left and of the velocity taken away
+  — floor, wall or ceiling by its normal against `up`. Not built on casts, which would make the slide
+  stop short of a surface by the casts' tolerance and catch on every seam the narrow phase's edge rule
+  smooths. Its own velocity is left at zero, as in 2D.
+- **Two things 3D walkers need that 2D's do not, both by casts**: **a step up** (`step_height`) — a
+  wall met while walking is climbed when, lifted by the step height, the body can go forward until its
+  middle is a quarter of its thinnest past the wall's face, then down onto something a ray straight
+  down from its middle finds a floor; not the landing's normal, which a round bottom resting on a
+  ledge's lip tilts enough to pass. A ledge lower than a capsule's radius it rides over by its own
+  roundness. And **a snap down** (`snap_distance`) — not moving up and on no floor after the slide, it
+  is put on a floor within the distance below, so it walks down a ramp or stairs rather than skipping
+  off them. Both off at 0.
+- **A cast touching something is met only moving into it** (`casts.zig`): so a body resting on a floor
+  casts up and across off it freely, which the step up relies on; overlapping by more than the
+  tolerance is a hit at 0 whatever the direction.
+
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 
 - **A tilemap is two components, one per system that consumes it** (root `CLAUDE.md`, Structure): the

@@ -40,4 +40,5 @@ test {
     _ = @import("simulation.zig");
     _ = @import("BodyDesc.zig");
     _ = @import("simulation_test.zig");
+    _ = @import("slide_test.zig");
 }
