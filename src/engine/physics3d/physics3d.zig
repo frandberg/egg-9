@@ -47,6 +47,7 @@ test {
     _ = @import("simulation_test.zig");
     _ = @import("slide_test.zig");
     _ = @import("dynamics_test.zig");
+    _ = @import("invariants_test.zig");
     _ = @import("DebugDrawer.zig");
     _ = @import("debug_draw.zig");
 }

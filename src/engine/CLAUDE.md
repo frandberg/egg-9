@@ -1490,6 +1490,16 @@ declares — and its own answers where 3D asks different questions.
     impulses within a step only: there two points solved together hold a stack, here they do not.
     A tall stack still wanders a centimetre or so over half a minute; solving a face's points together
     is the change if a game's stack needs it stiller.
+- **Two kinds of test, as in 2D.** `dynamics_test.zig` derives its expectations by hand — Euler's
+  free fall, friction's stopping distance, elastic exchange, an off-centre impulse's spin through the
+  inertia turned into the world, a ball rolling at five sevenths of g sin θ, a box tipped onto its
+  corner coming to rest flat, a stack of five standing. `invariants_test.zig` covers what nobody thought
+  of: seeded scenes — a floor of a collision mesh tiled into cells, four walls, a pile of boxes, balls
+  and capsules at random turns, one to eight sub-steps, a kinematic player under random input — checked
+  every frame for non-finite values, a body through the floor or a wall, an overlap deeper than a
+  quarter metre, resting depth once settled, and a bit-identical replay. `zig build test` runs eight
+  fixed seeds, since each is a few hundred frames of a pile in a debug build; the seed is the scene's
+  only input, and its fuzz test lets `--fuzz` search the rest.
 - **Every query goes through the broad phase's trees**: a ray down both, a nearer hit cutting the rest;
   a shape cast, a point and a box by what the trees find near them, then each body exactly. Results in
   handle order, a tie at one fraction to the lower handle, as in 2D.
