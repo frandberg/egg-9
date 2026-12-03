@@ -16,6 +16,8 @@ const mesh_contacts = @import("mesh/contacts.zig");
 const BroadPhase = @import("broad/BroadPhase.zig");
 const BodyDesc = @import("BodyDesc.zig");
 const Layers = @import("../physics_parts/Layers.zig");
+const DebugDrawer = @import("DebugDrawer.zig");
+const debug_draw = @import("debug_draw.zig");
 const query_filter = @import("../physics_parts/query_filter.zig");
 
 const Vec3f = math.Vec3f;
@@ -282,6 +284,33 @@ pub fn Simulation(comptime User: type) type {
                 if (!body.fixed_rotation) body.rotation = body.rotation.integrate(body.angular_velocity, dt);
             }
             return contacts;
+        }
+
+        /// The simulation drawn for seeing what it does, through `drawer` (`debug_draw.zig`): every collider's
+        /// outline, those in one of `contacts` that touches outlined again, and each touching point's
+        /// normal. Speculative contacts are left out.
+        pub fn debugDraw(self: *const Self, contacts: []const Contact, drawer: DebugDrawer, style: debug_draw.DebugStyle) DebugDrawer.Error!void {
+            var batch: debug_draw.Batch = .empty;
+            defer batch.deinit(self.allocator);
+            var entries = self.bodies.constIterator();
+            while (entries.next()) |entry| try debug_draw.appendOutline(self.allocator, &batch, entry.value.body.placed(), style.circle_sides);
+            try drawer.drawSegments(batch.items, style.collider);
+            batch.clearRetainingCapacity();
+            var normals: debug_draw.Batch = .empty;
+            defer normals.deinit(self.allocator);
+            for (contacts) |contact| {
+                if (!contact.isTouching()) continue;
+                // A body removed since the step has nothing left to outline.
+                for ([2]BodyHandle{ contact.a, contact.b }) |handle| if (self.bodies.get(handle)) |entry| {
+                    try debug_draw.appendOutline(self.allocator, &batch, entry.body.placed(), style.circle_sides);
+                };
+                for (contact.points.constSlice()) |point| {
+                    if (point.depth <= 0) continue;
+                    try normals.append(self.allocator, .{ point.position, Vector.add(point.position, Vector.mulScalar(contact.normal, style.normal_length)) });
+                }
+            }
+            try drawer.drawSegments(batch.items, style.touching);
+            try drawer.drawSegments(normals.items, style.normal);
         }
 
         pub const SlideOptions = struct {

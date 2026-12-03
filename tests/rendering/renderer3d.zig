@@ -308,6 +308,85 @@ test "a mesh drawn for one frame is drawn as a kept one is, and is gone from the
     try expectPixels(try scene.renderAndRead(empty, front_camera, .r8g8b8a8_srgb), &.{ .{ .x = 40, .y = 24, .rgba = clear }, .{ .x = 40, .y = 40, .rgba = clear } });
 }
 
+test "a line is as wide as asked in pixels and its colour as given, through either output" {
+    for ([_]Gpu.Format.Color{ .r8g8b8a8_srgb, .r8g8b8a8_unorm }) |format| {
+        var stage: Stage = try .init();
+        defer stage.deinit();
+        var scene = try stage.open();
+        defer scene.deinit();
+        const group = try scene.renderer.createGroup();
+        // From x = -0.5 to 0.5 at y = 0: pixels 16 to 48 across, half its width past each end, on the
+        // row boundary at 32 — 4 pixels wide, rows 30 to 33. A grey of 0.5 linear is 188 encoded,
+        // whichever does the encoding, and no tonemap touches it.
+        try scene.renderer.drawLines(&.{.{ .from = .{ .x = -0.5, .y = 0, .z = 0 }, .to = .{ .x = 0.5, .y = 0, .z = 0 }, .color = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } }}, 4);
+        const pixels = try scene.renderAndRead(group, front_camera, format);
+        try expectPixels(pixels, &.{
+            .{ .x = 32, .y = 30, .rgba = .{ half, half, half, 255 } },
+            .{ .x = 32, .y = 33, .rgba = .{ half, half, half, 255 } },
+            .{ .x = 15, .y = 31, .rgba = .{ half, half, half, 255 } },
+            .{ .x = 49, .y = 32, .rgba = .{ half, half, half, 255 } },
+            .{ .x = 32, .y = 28, .rgba = clear },
+            .{ .x = 32, .y = 35, .rgba = clear },
+            .{ .x = 12, .y = 31, .rgba = clear },
+            .{ .x = 52, .y = 31, .rgba = clear },
+        });
+        // Drawn for the frame alone.
+        try expectPixels(try scene.renderAndRead(group, front_camera, format), &.{.{ .x = 32, .y = 31, .rgba = clear }});
+    }
+}
+
+test "a line behind a quad is hidden where the quad is, and one in front of it shows" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const blue = try stage.addMesh("blue", .{ .material = .{ .base_color = .{ 0, 0, 1, 1 } }, .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 1, .g = 1, .b = 1, .a = 1 } });
+    // The quad at z = 0 over pixels 16 to 48; a green line behind it at z = 1, a quarter up — row 24 —
+    // and a red one in front at z = -1, a quarter down — row 40 — both across the whole view.
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = blue }, place(0, 0, 0, 1, 1));
+    try scene.renderer.drawLines(&.{
+        .{ .from = .{ .x = -0.9, .y = 0.25, .z = 1 }, .to = .{ .x = 0.9, .y = 0.25, .z = 1 }, .color = .{ .r = 0, .g = 1, .b = 0, .a = 1 } },
+        .{ .from = .{ .x = -0.9, .y = -0.25, .z = -1 }, .to = .{ .x = 0.9, .y = -0.25, .z = -1 }, .color = .{ .r = 1, .g = 0, .b = 0, .a = 1 } },
+    }, 2);
+    try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{
+        .{ .x = 32, .y = 24, .rgba = .{ 0, 0, 255, 255 } },
+        .{ .x = 8, .y = 24, .rgba = .{ 0, 255, 0, 255 } },
+        .{ .x = 32, .y = 40, .rgba = .{ 255, 0, 0, 255 } },
+        .{ .x = 8, .y = 40, .rgba = .{ 255, 0, 0, 255 } },
+    });
+}
+
+test "a line from behind the eye is drawn from where it comes into view, not thrown across the screen" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    // From a metre behind a 90° view at the origin to 3 ahead, 0.2 below it: in view it runs from the
+    // bottom edge up to y / z = -0.2 / 3, about 2 pixels below the middle.
+    try scene.renderer.drawLines(&.{.{ .from = .{ .x = 0, .y = -0.2, .z = -1 }, .to = .{ .x = 0, .y = -0.2, .z = 3 }, .color = .{ .r = 1, .g = 0, .b = 0, .a = 1 } }}, 2);
+    const camera: engine.camera.Camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = std.math.pi / 2.0 } }) };
+    try expectPixels(try scene.renderAndRead(group, camera, .r8g8b8a8_srgb), &.{
+        .{ .x = 32, .y = 40, .rgba = .{ 255, 0, 0, 255 } },
+        .{ .x = 32, .y = 60, .rgba = .{ 255, 0, 0, 255 } },
+        .{ .x = 32, .y = 28, .rgba = clear },
+        .{ .x = 32, .y = 8, .rgba = clear },
+    });
+    // Slanting across from behind on the left to ahead on the right, at the eye's height: in view it is
+    // the middle row from where it comes in, on the left edge, to x / z = 1 / 3 — about pixel 43 — two
+    // pixels thick, and nothing above or below it.
+    try scene.renderer.drawLines(&.{.{ .from = .{ .x = -1, .y = 0, .z = -1 }, .to = .{ .x = 1, .y = 0, .z = 3 }, .color = .{ .r = 1, .g = 0, .b = 0, .a = 1 } }}, 2);
+    try expectPixels(try scene.renderAndRead(group, camera, .r8g8b8a8_srgb), &.{
+        .{ .x = 4, .y = 31, .rgba = .{ 255, 0, 0, 255 } },
+        .{ .x = 36, .y = 32, .rgba = .{ 255, 0, 0, 255 } },
+        .{ .x = 4, .y = 26, .rgba = clear },
+        .{ .x = 4, .y = 37, .rgba = clear },
+        .{ .x = 50, .y = 32, .rgba = clear },
+    });
+}
+
 test "a frame that fails draws nothing it recorded in the next" {
     var stage: Stage = try .init();
     defer stage.deinit();

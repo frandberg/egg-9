@@ -12,7 +12,9 @@
 //!
 //! **And it draws what exists for one frame**: `drawMesh` and `drawLight` record a mesh or a light for
 //! the next `render` alone, drawn with whichever group it draws and forgotten after it, on every path —
-//! what an app's preview, a debug view or an editor's view of an authored scene draws.
+//! what an app's preview, a debug view or an editor's view of an authored scene draws; `drawLines`
+//! records lines, drawn over the finished frame a constant number of pixels wide, hidden behind what is
+//! nearer.
 //!
 //! **Handed its output each frame.** `render` takes any `RenderTarget` and sizes its scene images to it,
 //! recreating them when it changes. The world is placed by the camera passed to `render` — any kind,
@@ -35,6 +37,7 @@ const ForwardPass = @import("ForwardPass.zig");
 const ShadowPass = @import("ShadowPass.zig");
 const BloomPass = @import("../render_parts/BloomPass.zig");
 const PostPass = @import("PostPass.zig");
+const LinesPass = @import("LinesPass.zig");
 const SceneImages = @import("SceneImages.zig");
 const Samplers = @import("Samplers.zig");
 const Environment = @import("light/Environment.zig");
@@ -50,6 +53,8 @@ pub const Group = utils.SlotHandle(.render_group_3d);
 /// A mesh drawn in a group — not the asset it draws (`asset.MeshHandle`).
 pub const MeshHandle = MeshSet.Handle;
 pub const LightHandle = LightSet.Handle;
+/// A line `drawLines` draws: its two ends in the world, and its colour.
+pub const Line = LinesPass.Line;
 
 /// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
 pub const Drawable = union(enum) {
@@ -79,6 +84,7 @@ shadow_pass: ShadowPass,
 /// The environment's bloom, its chain made the first time a frame blooms.
 bloom_pass: BloomPass,
 post_pass: PostPass,
+lines_pass: LinesPass,
 
 pub const Options = struct {
     /// The sun's shadow map's side, in texels: the shadow distance's view spread over it, so more is
@@ -112,6 +118,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     errdefer bloom.deinit();
     var post = try PostPass.init(allocator, gpu);
     errdefer post.deinit();
+    var lines = try LinesPass.init(allocator, gpu);
+    errdefer lines.deinit();
     var groups: utils.SlotMap(.render_group_3d, Look) = .init(allocator);
     errdefer groups.deinit();
     const frame_group = try groups.create(.{});
@@ -126,6 +134,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
         .shadow_pass = shadow,
         .bloom_pass = bloom,
         .post_pass = post,
+        .lines_pass = lines,
     };
 }
 
@@ -135,6 +144,7 @@ pub fn deinit(self: *Renderer3D) void {
     self.meshes.deinit();
     self.groups.deinit();
     self.samplers.deinit(self.allocator, self.gpu);
+    self.lines_pass.deinit();
     self.post_pass.deinit();
     self.bloom_pass.deinit();
     self.shadow_pass.deinit();
@@ -197,10 +207,18 @@ pub fn drawLight(self: *Renderer3D, light: Light, placement: math.Mat4f) DrawLig
     _ = try self.lights.add(self.frame_group, light, placement);
 }
 
-/// What `drawMesh` and `drawLight` recorded, forgotten.
+/// `lines` drawn by the next `render` alone, each `width` pixels wide whatever its distance, over the
+/// finished frame — its colour as given, whatever the exposure and tonemap — and hidden behind what the
+/// scene drew nearer.
+pub fn drawLines(self: *Renderer3D, lines: []const Line, width: f32) std.mem.Allocator.Error!void {
+    try self.lines_pass.add(lines, width);
+}
+
+/// What `drawMesh`, `drawLight` and `drawLines` recorded, forgotten.
 fn discardFrame(self: *Renderer3D) void {
     self.meshes.removeGroup(self.frame_group);
     self.lights.removeGroup(self.frame_group);
+    self.lines_pass.discard();
 }
 
 /// `drawable` moved, turned or scaled to `placement`, from the next `render`. Nothing for a removed one.
@@ -288,6 +306,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         else => return error.UnsupportedRenderTargetFormat,
     };
     try self.post_pass.render(frame, scene, output, output_format, environment, bloom);
+    try self.lines_pass.render(frame, scene, output, output_format, view_projection);
 }
 
 /// The scene images at `size`, recreating them if the output has changed size. The replacements are

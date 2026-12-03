@@ -19,6 +19,11 @@ pub const BodyDesc = @import("BodyDesc.zig");
 pub const Cast = @import("casts.zig").Cast;
 pub const cast = @import("casts.zig").cast;
 pub const castPoint = @import("casts.zig").castPoint;
+/// What `Simulation.debugDraw` draws with: its colours, a normal's length, a circle's sides.
+pub const DebugStyle = @import("debug_draw.zig").DebugStyle;
+/// What the debug view draws through, which physics declares and whoever owns a renderer fills. See
+/// `DebugDrawer.zig`.
+pub const DebugDrawer = @import("DebugDrawer.zig");
 /// How two shapes touch: a normal and up to four points.
 pub const Manifold = @import("narrow/manifold.zig").Manifold;
 /// The narrow phase on its own, for two convex shapes without a simulation.
@@ -41,4 +46,6 @@ test {
     _ = @import("BodyDesc.zig");
     _ = @import("simulation_test.zig");
     _ = @import("slide_test.zig");
+    _ = @import("DebugDrawer.zig");
+    _ = @import("debug_draw.zig");
 }

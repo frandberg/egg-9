@@ -283,6 +283,37 @@ pub fn moveAndSlide(self: *World3D, id: Id, velocity: math.Vec3f, dt: f32, optio
     return slide;
 }
 
+/// The world's physics drawn for this frame through its renderer's lines, `width` pixels wide
+/// (`physics3d.Simulation.debugDraw`): every collider outlined, those touching in the last step again,
+/// and each touching point's normal.
+pub fn drawDebug(self: *World3D, style: physics3d.DebugStyle, width: f32) std.mem.Allocator.Error!void {
+    var lines: LinesDrawer = .{ .renderer = self.renderer, .width = width };
+    try self.physics.debugDraw(self.contacts, lines.drawer(), style);
+}
+
+/// The renderer's lines as physics' `DebugDrawer`: the world, which knows both, fills the interface
+/// physics declares.
+const LinesDrawer = struct {
+    renderer: *Renderer3D,
+    width: f32,
+
+    fn drawer(self: *LinesDrawer) physics3d.DebugDrawer {
+        return .{ .ctx = self, .vtab = &.{ .drawSegments = drawSegments } };
+    }
+
+    fn drawSegments(ctx: *anyopaque, segments: []const physics3d.DebugDrawer.Segment, color: math.Color) physics3d.DebugDrawer.Error!void {
+        const self: *LinesDrawer = @ptrCast(@alignCast(ctx));
+        var chunk: [64]Renderer3D.Line = undefined;
+        var at: usize = 0;
+        while (at < segments.len) {
+            const count = @min(chunk.len, segments.len - at);
+            for (chunk[0..count], segments[at..][0..count]) |*line, segment| line.* = .{ .from = segment[0], .to = segment[1], .color = color };
+            try self.renderer.drawLines(chunk[0..count], self.width);
+            at += count;
+        }
+    }
+};
+
 /// The world rendered onto `canvas` through `camera`: the last world call of the frame.
 pub fn render(self: *const World3D, frame: rendering.Frame, canvas: core.WindowSystem.Canvas) RenderError!void {
     try self.renderer.render(frame, self.group, self.camera, try canvas.target());

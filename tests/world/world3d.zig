@@ -224,6 +224,11 @@ test "a world's bodies move in its simulation: a platform carries its child, a w
     try std.testing.expectApproxEqAbs(@as(f32, 2.3), stood.y, 1e-3);
     try std.testing.expectApproxEqAbs(@as(f32, 2 + 0.5 * 10.0 / 60.0), stood.x, 1e-4);
 
+    // The physics drawn for the frame: lines in the renderer, from every collider — the block's twelve
+    // triangles alone are 36.
+    try world.drawDebug(.{}, 1.5);
+    try std.testing.expect(fixture.renderer.lines_pass.lines.items.len > 36);
+
     // An entity with no body cannot be slid; a removed one is gone.
     try std.testing.expectError(error.EntityWithoutBody, world.moveAndSlide(world.findByUuid(testUuid(3)).?, .{ .x = 1, .y = 0, .z = 0 }, 1.0 / 60.0, .{}));
     _ = world.remove(walker);

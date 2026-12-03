@@ -554,6 +554,13 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     emptied by it on every path — so a mesh for one frame is resolved, culled, shadowed and lit by the
     same code as a kept one, not a second path beside it. One sun a frame: a frame's beside its group's
     is `error.SecondDirectionalLight` at `render`, since the forward pass shades by one.
+  - **Lines for one frame are drawn over the finished frame** (`drawLines`, `LinesPass`): after the post
+    pass, onto the output, tested against the scene's depth and never writing it — hidden behind what is
+    nearer, their colour as given whatever the exposure and tonemap, a constant number of pixels wide
+    whatever their distance (widened square to themselves on the target in `lines.vert`), pulled a hair
+    nearer so an outline on its own surface wins the test. Cut where they pass the near plane before
+    they are widened, so their width runs across what is seen. What a debug view draws through
+    (`World3D.drawDebug`). Not quads in the scene image, which bloom and the tonemap would change.
   - **No screen layer yet**: a HUD over a 3D scene is a `Renderer2D`'s screen layer drawn onto the same
     output after it.
 - **A mesh drawn is kept ready to draw** (`MeshSet`): its loaded mesh, borrowed from the asset set it
@@ -1474,6 +1481,11 @@ declares — and its own answers where 3D asks different questions.
 - **A cast touching something is met only moving into it** (`casts.zig`): so a body resting on a floor
   casts up and across off it freely, which the step up relies on; overlapping by more than the
   tolerance is a hit at 0 whatever the direction.
+
+- **The debug view is physics' own, drawn through a drawer it declares** (`DebugDrawer`, `debug_draw.zig`),
+  as 2D's is: batches of segments, a colour each, so the indirect call is paid once an outline — every
+  collider's wire outline, those touching outlined again, each touching point's normal. `World3D.drawDebug`
+  fills it with its renderer's `drawLines`.
 
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 

@@ -286,3 +286,36 @@ test "a body put somewhere else is found there, and no longer where it was" {
     try testing.expect(simulation.castRay(.{ .x = 0, .y = 5, .z = 0 }, .{ .x = 0, .y = -10, .z = 0 }, .{}) == null);
     try testing.expect(simulation.castRay(.{ .x = 20, .y = 5, .z = 0 }, .{ .x = 0, .y = -10, .z = 0 }, .{}).?.body.eql(handle));
 }
+
+test "the debug view outlines every collider, those touching again, and each touching point's normal" {
+    var simulation: TestSimulation = .init(testing.allocator);
+    defer simulation.deinit();
+    _ = try simulation.add(box(.{ .x = 0, .y = -0.5, .z = 0 }, .{ .x = 10, .y = 1, .z = 10 }, 0));
+    var crate = box(.{ .x = 0, .y = 0.45, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 1);
+    crate.kind = .kinematic;
+    _ = try simulation.add(crate);
+    _ = try simulation.add(box(.{ .x = 5, .y = 3, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 2));
+    const Recorder = struct {
+        batches: std.ArrayList(struct { count: usize, color: math.Color }) = .empty,
+        ends: std.ArrayList([2]Vec3f) = .empty,
+        fn drawSegments(ctx: *anyopaque, segments: []const @import("DebugDrawer.zig").Segment, color: math.Color) @import("DebugDrawer.zig").Error!void {
+            const self: *@This() = @ptrCast(@alignCast(ctx));
+            try self.batches.append(testing.allocator, .{ .count = segments.len, .color = color });
+            try self.ends.appendSlice(testing.allocator, segments);
+        }
+    };
+    var recorder: Recorder = .{};
+    defer recorder.batches.deinit(testing.allocator);
+    defer recorder.ends.deinit(testing.allocator);
+    const style: @import("debug_draw.zig").DebugStyle = .{};
+    try simulation.debugDraw(try simulation.findContacts(), .{ .ctx = &recorder, .vtab = &.{ .drawSegments = Recorder.drawSegments } }, style);
+    const batches = recorder.batches.items;
+    try testing.expectEqual(@as(usize, 3), batches.len);
+    // Three boxes of twelve edges; the two touching again; the crate's four corners' normals.
+    try testing.expectEqual(@as(usize, 36), batches[0].count);
+    try testing.expectEqual(style.collider, batches[0].color);
+    try testing.expectEqual(@as(usize, 24), batches[1].count);
+    try testing.expectEqual(style.touching, batches[1].color);
+    try testing.expectEqual(@as(usize, 4), batches[2].count);
+    for (recorder.ends.items[60..]) |normal| try testing.expectApproxEqAbs(style.normal_length, normal[1].y - normal[0].y, 1e-5);
+}

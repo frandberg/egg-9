@@ -183,6 +183,7 @@ test {
     _ = @import("renderer3d/ShadowPass.zig");
     _ = @import("renderer3d/DrawList.zig");
     _ = @import("renderer3d/PostPass.zig");
+    _ = @import("renderer3d/LinesPass.zig");
     _ = @import("renderer3d/SceneImages.zig");
     _ = @import("renderer3d/Samplers.zig");
     _ = @import("renderer3d/mesh/meshes.zig");
