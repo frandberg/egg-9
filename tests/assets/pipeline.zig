@@ -28,15 +28,16 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
 
     const manifest_bytes = try std.Io.Dir.cwd().readFileAlloc(io, fixtures.manifest, arena, .limited(1 << 20));
     const manifest = try asset.Manifest.parse(arena, manifest_bytes);
-    // The fixtures' two textures, two shaders, a font, an atlas and two meshes: an entry dropped on
-    // the way is a miss too.
-    try std.testing.expectEqual(@as(usize, 8), manifest.entries.count());
+    // The fixtures' two textures, two shaders, a font, an atlas, two meshes and a collision mesh: an
+    // entry dropped on the way is a miss too.
+    try std.testing.expectEqual(@as(usize, 9), manifest.entries.count());
 
     var shaders: usize = 0;
     var textures: usize = 0;
     var fonts: usize = 0;
     var atlases: usize = 0;
     var meshes: usize = 0;
+    var collision_meshes: usize = 0;
     for (manifest.entries.values()) |entry| {
         // A default build's manifest names artifacts absolutely, inside the artifact directory — which
         // the build hands this test relative to the build root, where the test runs.
@@ -72,6 +73,10 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
                 try expectBakedMesh(arena, entry.artifact_path, bytes);
                 meshes += 1;
             },
+            .collision_mesh => {
+                try expectBakedCollisionMesh(arena, entry.artifact_path, bytes);
+                collision_meshes += 1;
+            },
             else => return error.UnexpectedFixtureKind,
         }
     }
@@ -80,6 +85,33 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
     try std.testing.expectEqual(@as(usize, 1), fonts);
     try std.testing.expectEqual(@as(usize, 1), atlases);
     try std.testing.expectEqual(@as(usize, 2), meshes);
+    try std.testing.expectEqual(@as(usize, 1), collision_meshes);
+}
+
+/// The cube (`cube.glb`) baked as a collision mesh: its 24 drawn corners welded to the cube's 8, its
+/// twelve triangles, each edge of the cube real and no face's diagonal, the buffer what a load accepts,
+/// and placed by its two nodes as the drawn mesh is.
+fn expectBakedCollisionMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8) !void {
+    const layout = try asset.CollisionMeshLayout.parse(arena, bytes);
+    const read = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, try asset.pagePath(arena, layout_path, layout.buffer), arena, .limited(1 << 20));
+    const buffer = try arena.alignedAlloc(u8, .@"4", read.len);
+    @memcpy(buffer, read);
+    try layout.validateBuffer(buffer);
+    try std.testing.expectEqual(@as(u32, 8), layout.vertex_count);
+    try std.testing.expectEqual(@as(u32, 12), layout.triangle_count);
+    try std.testing.expectEqual(asset.CollisionMeshLayout.Bounds{ .min = .{ 1.5, 0.5, -0.5 }, .max = .{ 2.5, 1.5, 0.5 } }, layout.bounds);
+    const parts = layout.split(buffer);
+    var real: u32 = 0;
+    for (parts.triangles, parts.edges) |triangle, edges| for (0..3) |slot| {
+        const a = parts.positions[triangle[slot]];
+        const b = parts.positions[triangle[(slot + 1) % 3]];
+        var differ: u32 = 0;
+        for (a, b) |p, q| differ += @intFromBool(p != q);
+        const is_real = edges & (@as(u8, 1) << @intCast(slot)) != 0;
+        try std.testing.expectEqual(differ == 1, is_real);
+        real += @intFromBool(is_real);
+    };
+    try std.testing.expectEqual(@as(u32, 24), real);
 }
 
 /// One of the two hand-made models, baked: its layout, the buffer beside it holding what the layout

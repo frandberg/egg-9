@@ -134,6 +134,7 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         _ = listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, null, "Drag into the viewport to write text in it, or onto a text's Font");
         _ = listDraggable(RegistryIndex.Animator, "Animators", registry_index.animators, payload_kinds.animator, null, "Drag onto an Animation's Animator; the inspector of an entity it animates edits it");
         _ = listDraggable(RegistryIndex.Mesh, "Meshes", registry_index.meshes, payload_kinds.mesh, null, "Drag into a 3D scene's viewport to place it where it lands, or onto a mesh's Mesh");
+        _ = listDraggable(RegistryIndex.CollisionMesh, "Collision meshes", registry_index.collision_meshes, payload_kinds.collision_mesh, null, "Drag onto a static body's mesh shape: the triangles it collides as");
         self.listUnregistered();
         if (ig.beginPopupContextWindowEx("##make", .{ .mouse_button_right = true, .no_open_over_items = true })) {
             defer ig.endPopup();
@@ -249,7 +250,7 @@ fn showRegistrationForm(self: *AssetBrowser, index: usize) ?Request {
     _ = self.form.show();
     switch (kind) {
         .scene, .prefab, .tilemap, .animator => ig.textDisabled("Used at once: the editor reads it from its file."),
-        .texture, .atlas, .font, .shader, .mesh => ig.textWrapped("Built by the next `zig build`: drawn after it, and a restart of the editor."),
+        .texture, .atlas, .font, .shader, .mesh, .collision_mesh => ig.textWrapped("Built by the next `zig build`: drawn after it, and a restart of the editor."),
     }
     if (!ig.button(icons.add ++ "  Register")) return null;
     return .{ .register = .{ .source_path = candidate.source_path, .name = self.form.chosenName(), .metadata = self.form.value } };

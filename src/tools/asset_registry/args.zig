@@ -55,7 +55,7 @@ pub const add_params = blk: {
     var out: []const u8 = "    --name <str>           Asset name. Defaults to the source filename.\n";
 
     for (std.meta.fieldNames(Kind)) |kind_name| {
-        out = out ++ "    --" ++ kind_name ++ " <str>" ++
+        out = out ++ "    --" ++ flagName(kind_name) ++ " <str>" ++
             pad(kind_name.len) ++
             "Source path for a new " ++ kind_name ++ ".\n";
     }
@@ -98,11 +98,11 @@ pub fn chooseKind(parsed: anytype) Chosen {
     var chosen: ?Chosen = null;
 
     inline for (comptime std.meta.tags(Kind)) |kind| {
-        if (@field(parsed, @tagName(kind))) |path| {
+        if (@field(parsed, flagName(@tagName(kind)))) |path| {
             if (chosen) |already| {
                 fail("--{s} and --{s} are both given; an asset has one kind", .{
-                    @tagName(already.kind),
-                    @tagName(kind),
+                    kindFlag(already.kind),
+                    comptime flagName(@tagName(kind)),
                 });
             }
             chosen = .{ .kind = kind, .path = path };
@@ -112,12 +112,19 @@ pub fn chooseKind(parsed: anytype) Chosen {
     return chosen orelse fail("add needs one of {s}", .{comptime kindList()});
 }
 
+/// `kind`'s flag, as `add` takes it: `collision_mesh` is `--collision-mesh`.
+fn kindFlag(kind: Kind) []const u8 {
+    return switch (kind) {
+        inline else => |tag| comptime flagName(@tagName(tag)),
+    };
+}
+
 fn kindList() []const u8 {
     comptime {
         var out: []const u8 = "";
         for (std.meta.fieldNames(Kind), 0..) |name, index| {
             if (index != 0) out = out ++ ", ";
-            out = out ++ "--" ++ name;
+            out = out ++ "--" ++ flagName(name);
         }
         return out;
     }
@@ -290,7 +297,7 @@ test "flag names kebab-case the field name" {
 test "the generated flags cover every kind and every metadata field" {
     // One flag per kind, so a new kind needs no edit in the tool.
     inline for (comptime std.meta.fieldNames(Kind)) |kind_name| {
-        try std.testing.expect(std.mem.indexOf(u8, add_params, "--" ++ kind_name ++ " ") != null);
+        try std.testing.expect(std.mem.indexOf(u8, add_params, "--" ++ comptime flagName(kind_name) ++ " ") != null);
     }
 
     // And one per metadata field, named after the field.

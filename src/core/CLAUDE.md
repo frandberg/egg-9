@@ -385,6 +385,11 @@ Key pieces:
   `asset.MeshLayout`. Its buffer is checked before it reaches the device, each failure an error of its
   own (`src/runtime/CLAUDE.md`). `mesh` is `null` until every upload is done, and a GPU-less manager
   fails the load with `error.NeedsGpu`.
+- `assets/CollisionMesh.zig` — a loaded collision mesh: its corners, triangles, tree and edge bytes
+  read in place from the buffer the baker wrote (`asset.CollisionMeshLayout.split`), and its layout.
+  **In memory, not on the device**: physics reads it on the CPU, so it loads without a GPU, as a
+  tilemap does. Checked whole when it is read, each failure the format's own error, so a search
+  through its tree never leaves the buffer.
 - `assets/Atlas.zig` — a loaded atlas: the page texture, its normal page if it has one, plus its
   layout resolved into normalised rects. **This is where the format's pixels become texture
   coordinates**, because `src/assets/` is pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:

@@ -33,6 +33,8 @@ pub const FontLayout = @import("FontLayout.zig");
 pub const mesh = @import("mesh.zig");
 /// A mesh baked from a model: its buffer, submeshes, materials and pages. See `MeshLayout.zig`.
 pub const MeshLayout = @import("MeshLayout.zig");
+/// What the registry stores for a collision mesh. See `collision_mesh.zig`.
+pub const collision_mesh = @import("collision_mesh.zig");
 /// A collision mesh baked from a model: the triangles a static body collides as, which edges are real
 /// and a tree of boxes over them. See `CollisionMeshLayout.zig`.
 pub const CollisionMeshLayout = @import("CollisionMeshLayout.zig");
@@ -79,6 +81,7 @@ test {
     _ = @import("mesh.zig");
     _ = @import("MeshLayout.zig");
     _ = @import("CollisionMeshLayout.zig");
+    _ = @import("collision_mesh.zig");
     _ = @import("gltf.zig");
     _ = @import("pages.zig");
     _ = @import("Project.zig");

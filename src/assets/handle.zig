@@ -31,6 +31,7 @@ pub const PrefabHandle = utils.Uuid(.prefab_asset);
 pub const FontHandle = utils.Uuid(.font_asset);
 pub const AnimatorHandle = utils.Uuid(.animator_asset);
 pub const MeshHandle = utils.Uuid(.mesh_asset);
+pub const CollisionMeshHandle = utils.Uuid(.collision_mesh_asset);
 
 /// An authored entity's identity in a scene file, and how authored data refers to an entity — in
 /// memory and on disk. Not an asset, but the scene format's own vocabulary, as `Uuid` is the
@@ -84,6 +85,7 @@ pub const Handle = union(Kind) {
     font: FontHandle,
     animator: AnimatorHandle,
     mesh: MeshHandle,
+    collision_mesh: CollisionMeshHandle,
 
     pub fn fromUuid(asset_kind: Kind, asset_uuid: Uuid) Handle {
         return switch (asset_kind) {
@@ -96,6 +98,7 @@ pub const Handle = union(Kind) {
             .font => .{ .font = .{ .value = asset_uuid.value } },
             .animator => .{ .animator = .{ .value = asset_uuid.value } },
             .mesh => .{ .mesh = .{ .value = asset_uuid.value } },
+            .collision_mesh => .{ .collision_mesh = .{ .value = asset_uuid.value } },
         };
     }
 

@@ -90,8 +90,8 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
     metadata field of a new type would mean editing two reflective surfaces — and `add` is only two
     flags anyway.
 - **`add`'s flags are generated from the formats, not written out** (`args.zig`): one per `Kind`
-  tag naming a source path, and one per metadata field across every kind. A field with a default
-  is optional; one without is **required**, which is what makes `--stage` required for a shader
+  tag naming a source path, spelt as a field's flag is (`collision_mesh` is `--collision-mesh`), and
+  one per metadata field across every kind. A field with a default is optional; one without is **required**, which is what makes `--stage` required for a shader
   with no per-kind code anywhere. This keeps "adding a metadata field needs no code" true of the
   CLI as well as of the file format, and an unsupported field *type* is a `@compileError` rather
   than a silent omission.

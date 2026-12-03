@@ -33,7 +33,7 @@ At the root:
 - `zig build test` — every test that needs no device, by module, and `zig fmt --check` over every
   source egg-9 owns (each example's fetched and built directories left out):
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, font-layout, mesh-layout and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, font-layout, mesh-layout, collision-mesh-layout and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
@@ -108,7 +108,7 @@ At the root:
     held until its last unload, out of memory refused at the load or reported by it, leaving nothing,
     a load's work run inline on a single-threaded `Io` and on a threaded one's pool, abandoned by its
     last unload at any stage, finished before a reload compares, and without a GPU a texture, atlas,
-    font or mesh load refused by name —
+    font or mesh load refused by name and a collision mesh read in place, a broken one refused by name —
     mip levels made on the CPU, and a progressive JPEG with subsampled colour and a part block decoded to
     its pixels;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
@@ -116,7 +116,8 @@ At the root:
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with
     its page and its normal map; two hand-made models baked — a `.gltf` quad whose buffer and images
     sit beside it, its pages copied in their roles' colour spaces and its tangents MikkTSpace's, and a
-    `.glb` cube placed by its nodes — each triangle facing its normal), and the
+    `.glb` cube placed by its nodes — each triangle facing its normal — and the cube baked as a
+    collision mesh, its corners welded to eight, its twelve edges real and no diagonal), and the
     engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a 3D scene's
     file refused by it by name, a scene
     requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
@@ -505,7 +506,8 @@ piece of work is done and where new work goes. Every rule below protects that.
   contract), `file_dialog` (the dialogs and the C library's entry points), `asset_registry`,
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
   generated wrapper it reads, its templates and its config) are one concern of a few files — not
-  `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, and sounds to come). A directory per
+  `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, `collision/`, and sounds
+  to come). A directory per
   file there would say nothing its file name does not. The rule above is for modules of several
   concerns — the engine, the backend, the runtime, the editor — whose root is for everything.
 - **Avoid grab-bags.** A file of unrelated helpers is a set of things that each belong somewhere
@@ -617,8 +619,9 @@ and nothing else — **read the ones your change touches before you edit anythin
   and font formats and the page rules atlases and fonts share, and the pure-`std` invariant on
   `format/`. Read it before adding or removing a metadata field.
 - `src/tools/asset_baker/CLAUDE.md` — the baker: fonts into distance-field pages, stb_truetype
-  behind a shim, packing, and the kerning it reads itself; glTF models into meshes, cgltf and
-  MikkTSpace behind a shim, the conversion into egg-9's space, and what C would do with bad input.
+  behind a shim, packing, and the kerning it reads itself; glTF models into meshes and collision
+  meshes, cgltf and MikkTSpace behind a shim, the conversion into egg-9's space, a collision mesh's
+  welding, real edges and tree, and what C would do with bad input.
 - `src/tools/asset_registry/CLAUDE.md` — the registry tool: reflective flags, the one write path, the
   host-targeted module instances.
 - `src/tools/project_init/CLAUDE.md` — the project generator: what a new project is, its templates,
@@ -975,7 +978,9 @@ live`).
 
 - **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_registry/CLAUDE.md`, `build/CLAUDE.md`): a
   committed `registry.json` edited through `asset-reg` (`egg9 build . asset-reg -- …`), a generated manifest, artifacts
-  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, fonts and meshes (both baked by `asset_baker`, a mesh from glTF). The formats are
+  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, fonts, meshes and
+  collision meshes (each of the last three baked by `asset_baker`, a mesh and a collision mesh from
+  glTF). The formats are
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
   tagged entity, so a rename breaks the build.
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset

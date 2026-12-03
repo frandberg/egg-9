@@ -24,10 +24,11 @@
 //! again.
 //!
 //! **Textures, atlases, fonts and meshes need a GPU.** Without one their loads fail with
-//! `error.NeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, prefabs and animators load without one.
+//! `error.NeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, prefabs, animators
+//! and collision meshes load without one.
 //!
 //! **Every kind is found and kept here, and decoded here when its types are below the engine.** A
-//! texture, an atlas, a font, a mesh and a tilemap come back decoded; a scene, a prefab and an animator come
+//! texture, an atlas, a font, a mesh, a collision mesh and a tilemap come back decoded; a scene, a prefab and an animator come
 //! back as their file's bytes, because what their fields are — the engine's components, its animators'
 //! states — is the engine's, which this service cannot name. The engine parses them (`engine.scene2d.load`), as a shader's code is the
 //! device's to compile.
@@ -48,6 +49,7 @@ const TilemapHandle = asset.TilemapHandle;
 pub const Atlas = @import("Atlas.zig");
 pub const Font = @import("Font.zig");
 pub const Mesh = @import("Mesh.zig");
+pub const CollisionMesh = @import("CollisionMesh.zig");
 pub const Texture = @import("Texture.zig");
 
 const boundary = @import("../boundary/boundary.zig");
@@ -78,6 +80,13 @@ pub const Error = Gpu.Context.Error || error{
     MeshLayoutUnreadable,
     MeshBufferSizeMismatch,
     MeshIndexOutOfRange,
+    CollisionMeshLayoutInvalid,
+    CollisionMeshLayoutUnreadable,
+    CollisionMeshBufferSizeMismatch,
+    CollisionMeshIndexOutOfRange,
+    CollisionMeshValuesInvalid,
+    CollisionMeshTreeMalformed,
+    CollisionMeshBoundsInvalid,
     TilemapInvalid,
     NormalPageSizeMismatch,
     FileNotFound,
@@ -287,6 +296,21 @@ pub fn mesh(self: Assets, handle: asset.MeshHandle) ?Mesh {
     return self.vtab.mesh(self.ctx, handle);
 }
 
+/// Starts reading a collision mesh's layout and buffer into memory. Counted, like `loadTexture`;
+/// `collisionMesh` returns `null` until it is read. Needs no GPU. Its buffer is checked whole before it
+/// is handed out — its size, every index, every corner, the tree — and refused by the format's name
+/// (`error.CollisionMeshBufferSizeMismatch`, `CollisionMeshIndexOutOfRange`, `CollisionMeshValuesInvalid`,
+/// `CollisionMeshTreeMalformed`, `CollisionMeshBoundsInvalid`), so a search through it never leaves it.
+pub fn loadCollisionMesh(self: Assets, handle: asset.CollisionMeshHandle) Error!void {
+    return self.vtab.loadCollisionMesh(self.ctx, handle) catch |err| return boundary.receive(Error, err);
+}
+
+/// The loaded collision mesh, or `null` until it is read. Never loads, never fails. Borrows the
+/// manager's memory, valid until the collision mesh is unloaded or reloaded (`revision`).
+pub fn collisionMesh(self: Assets, handle: asset.CollisionMeshHandle) ?CollisionMesh {
+    return self.vtab.collisionMesh(self.ctx, handle);
+}
+
 pub const VTab = struct {
     /// Without a GPU the implementation fills these with functions failing `error.NeedsGpu`
     /// (the loads) or returning `null` (the accessors).
@@ -300,6 +324,8 @@ pub const VTab = struct {
     font: *const fn (*anyopaque, asset.FontHandle) ?Font,
     loadMesh: *const fn (*anyopaque, asset.MeshHandle) Error!void,
     mesh: *const fn (*anyopaque, asset.MeshHandle) ?Mesh,
+    loadCollisionMesh: *const fn (*anyopaque, asset.CollisionMeshHandle) Error!void,
+    collisionMesh: *const fn (*anyopaque, asset.CollisionMeshHandle) ?CollisionMesh,
     loadShader: *const fn (*anyopaque, ShaderHandle) Error!void,
     shaderCode: *const fn (*anyopaque, ShaderHandle) ?Gpu.Pipeline.ShaderCode,
     loadScene: *const fn (*anyopaque, SceneHandle) Error!void,

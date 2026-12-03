@@ -77,6 +77,16 @@ const LoadedMesh = struct {
     upload_ticket: u64,
 };
 
+/// A collision mesh: its layout and its buffer, in memory, one lifetime.
+const LoadedCollisionMesh = struct {
+    /// Its layout's backing store.
+    arena: std.heap.ArenaAllocator,
+    /// Heap-allocated so the pointer `CollisionMesh` borrows stays valid when the map rehashes.
+    layout: *asset.CollisionMeshLayout,
+    /// Aligned for the `u32`s and `f32`s it is read as in place, in the manager's allocator.
+    buffer: []align(4) u8,
+};
+
 const Loaded = union(asset.Kind) {
     texture: LoadedTexture,
     /// Kept resident so a pipeline can be rebuilt without re-reading the file. `entry_point` is the
@@ -94,6 +104,7 @@ const Loaded = union(asset.Kind) {
     /// An animator file as authored, kept as a scene's bytes are: the engine's to parse.
     animator: []const u8,
     mesh: LoadedMesh,
+    collision_mesh: LoadedCollisionMesh,
 };
 
 /// A parsed tilemap and the arena its strings and cells live in — per tilemap, like an atlas layout,
@@ -138,7 +149,7 @@ pub fn Manager(comptime config: Config) type {
         pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, InvalidShaderArtifact, TilemapInvalid } || (if (config.hasGpu())
             Gpu.Context.Error || image_loader.LoadError || asset.MeshLayout.BufferError || error{ AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, MeshLayoutInvalid, MeshLayoutUnreadable, NormalPageSizeMismatch }
         else
-            error{NeedsGpu});
+            error{NeedsGpu}) || asset.CollisionMeshLayout.BufferError || error{ CollisionMeshLayoutInvalid, CollisionMeshLayoutUnreadable };
         /// What `wait` and `status` fail with: the load's own error, the device's while it waits for
         /// an upload, and an asset not loaded.
         pub const WaitError = LoadError || error{AssetNotLoaded};
@@ -343,6 +354,11 @@ pub fn Manager(comptime config: Config) type {
                     var arena = loaded_mesh.arena;
                     arena.deinit();
                 },
+                .collision_mesh => |loaded| {
+                    self.allocator.free(loaded.buffer);
+                    var arena = loaded.arena;
+                    arena.deinit();
+                },
                 .scene, .prefab, .animator => |bytes| self.allocator.free(bytes),
                 .tilemap => |loaded_tilemap| {
                     var arena = loaded_tilemap.arena;
@@ -464,7 +480,7 @@ pub fn Manager(comptime config: Config) type {
                     .normal_map = if (metadata.normal_map) |normal_map| try self.allocator.dupe(u8, normal_map) else null,
                 } },
                 .shader => |metadata| .{ .shader = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0) },
-                .scene, .tilemap, .prefab, .font, .animator, .mesh => .none,
+                .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh => .none,
             } };
         }
 
@@ -490,6 +506,7 @@ pub fn Manager(comptime config: Config) type {
                 .prefab => .{ .ready = .{ .prefab = try readSceneFile(allocator, io, job) } },
                 .animator => .{ .ready = .{ .animator = try readSceneFile(allocator, io, job) } },
                 .tilemap => .{ .ready = .{ .tilemap = try readTilemap(allocator, io, job.path) } },
+                .collision_mesh => .{ .ready = .{ .collision_mesh = try readCollisionMesh(allocator, io, job.path) } },
             };
         }
 
@@ -905,7 +922,7 @@ pub fn Manager(comptime config: Config) type {
                 .atlas => |loaded_atlas| @max(loaded_atlas.page.upload_ticket, if (loaded_atlas.normal_page) |normal_page| normal_page.upload_ticket else 0),
                 .font => |loaded_font| loaded_font.page.upload_ticket,
                 .mesh => |loaded_mesh| loaded_mesh.upload_ticket,
-                .shader, .scene, .tilemap, .prefab, .animator => null,
+                .shader, .scene, .tilemap, .prefab, .animator, .collision_mesh => null,
             };
         }
 
@@ -1012,6 +1029,64 @@ pub fn Manager(comptime config: Config) type {
                 if (err != error.OutOfMemory and err != error.Canceled) log.warn("{t} '{s}': {t}", .{ std.meta.activeTag(job.handle), job.path, err });
                 return err;
             };
+        }
+
+        /// Reads a collision mesh's layout and buffer into memory, checked whole. Counted, like
+        /// `loadTexture`, and works without a GPU.
+        pub fn loadCollisionMesh(self: *Self, handle: asset.CollisionMeshHandle) StartError!void {
+            try self.loadCounted(.{ .collision_mesh = handle });
+        }
+
+        fn readCollisionMesh(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !LoadedCollisionMesh {
+            var arena: std.heap.ArenaAllocator = .init(allocator);
+            errdefer arena.deinit();
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
+                // Abandoned by its last unload: no fault of the file's.
+                error.OutOfMemory, error.Canceled => |e| return e,
+                else => {
+                    log.warn("collision mesh layout '{s}': {t}", .{ path, err });
+                    return error.CollisionMeshLayoutUnreadable;
+                },
+            };
+            const layout = try arena.allocator().create(asset.CollisionMeshLayout);
+            // The baker wrote it through the same format; this catches an artifact edited behind its back.
+            layout.* = asset.CollisionMeshLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                else => {
+                    log.warn("collision mesh layout '{s}' is malformed: {t}", .{ path, err });
+                    return error.CollisionMeshLayoutInvalid;
+                },
+            };
+            // Beside the layout, as the build put it; read one byte past the size its counts make, so a
+            // longer file is told apart from one of the right size.
+            const buffer_path = try asset.pagePath(allocator, path, layout.buffer);
+            defer allocator.free(buffer_path);
+            const expected = @as(usize, layout.vertex_count) * 12 + @as(usize, layout.triangle_count) * 13 + @as(usize, layout.node_count) * @sizeOf(asset.CollisionMeshLayout.Node);
+            const buffer = std.Io.Dir.cwd().readFileAllocOptions(io, buffer_path, allocator, .limited(expected + 1), .@"4", null) catch |err| switch (err) {
+                error.OutOfMemory, error.Canceled => |e| return e,
+                error.StreamTooLong => {
+                    log.warn("collision mesh '{s}': its buffer is longer than its counts make", .{path});
+                    return error.CollisionMeshBufferSizeMismatch;
+                },
+                else => {
+                    log.warn("collision mesh '{s}': {t}", .{ buffer_path, err });
+                    return err;
+                },
+            };
+            errdefer allocator.free(buffer);
+            // A search through the tree reads where it says, which nothing would catch past the end.
+            layout.validateBuffer(buffer) catch |err| {
+                log.warn("collision mesh '{s}': {t}", .{ path, err });
+                return err;
+            };
+            return .{ .arena = arena, .layout = layout, .buffer = buffer };
+        }
+
+        /// The loaded collision mesh, or `null` until it is read. Never loads and never fails.
+        pub fn collisionMesh(self: *const Self, handle: asset.CollisionMeshHandle) ?core.Assets.CollisionMesh {
+            const loaded = self.findResource(.{ .collision_mesh = handle }) orelse return null;
+            const made = loaded.collision_mesh;
+            return .{ .parts = made.layout.split(made.buffer), .layout = made.layout };
         }
 
         /// Reads and parses a tilemap. Counted, like `loadTexture`, and works without a GPU. The tileset atlas it names
@@ -1224,6 +1299,7 @@ pub fn Manager(comptime config: Config) type {
                     if (!try self.isSamePage(old, new, loaded_mesh.layout.buffer)) return false;
                     for (loaded_mesh.layout.textures) |page| if (!try self.isSamePage(old, new, page.page)) return false;
                 },
+                .collision_mesh => |loaded| if (!try self.isSamePage(old, new, loaded.layout.buffer)) return false,
                 .texture, .shader, .scene, .prefab, .tilemap, .animator => {},
             }
             return true;
@@ -1302,6 +1378,8 @@ pub fn Manager(comptime config: Config) type {
                 .font = if (config.hasGpu()) &Adapter.font else &NoGpu.font,
                 .loadMesh = if (config.hasGpu()) &Adapter.loadMesh else &NoGpu.loadMesh,
                 .mesh = if (config.hasGpu()) &Adapter.mesh else &NoGpu.mesh,
+                .loadCollisionMesh = &Adapter.loadCollisionMesh,
+                .collisionMesh = &Adapter.collisionMesh,
                 .loadShader = &Adapter.loadShader,
                 .shaderCode = &Adapter.shaderCode,
                 .loadScene = &Adapter.loadScene,
@@ -1349,6 +1427,12 @@ pub fn Manager(comptime config: Config) type {
             }
             fn mesh(ctx: *anyopaque, handle: asset.MeshHandle) ?core.Assets.Mesh {
                 return from(ctx).mesh(handle);
+            }
+            fn loadCollisionMesh(ctx: *anyopaque, handle: asset.CollisionMeshHandle) !void {
+                return from(ctx).loadCollisionMesh(handle);
+            }
+            fn collisionMesh(ctx: *anyopaque, handle: asset.CollisionMeshHandle) ?core.Assets.CollisionMesh {
+                return from(ctx).collisionMesh(handle);
             }
             fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) !void {
                 return from(ctx).loadShader(handle);
@@ -1446,6 +1530,8 @@ comptime {
     _ = &Headless.loadScene;
     _ = &Headless.sceneBytes;
     _ = &Headless.loadPrefab;
+    _ = &Headless.loadCollisionMesh;
+    _ = &Headless.collisionMesh;
     _ = &Headless.prefabBytes;
     _ = &Headless.loadAnimator;
     _ = &Headless.animatorBytes;

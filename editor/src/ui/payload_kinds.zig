@@ -20,6 +20,8 @@ pub const font = "EGG9_FONT";
 pub const animator = "EGG9_ANIMATOR";
 /// An `asset.MeshHandle`: placed in a 3D scene, or set on a mesh's Mesh.
 pub const mesh = "EGG9_MESH";
+/// An `asset.CollisionMeshHandle`: set on a body's mesh shape.
+pub const collision_mesh = "EGG9_COLLISION_MESH";
 /// The entity a Hierarchy row's drag started on, an `asset.EntityUuid` — and with it the selection, when
 /// the row was selected.
 pub const entity = "EGG9_ENTITY";

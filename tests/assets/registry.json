@@ -88,5 +88,13 @@
     "metadata": {
       "mesh": {}
     }
+  },
+  {
+    "name": "cube_shape",
+    "uuid": "6f2b7c1d-58e4-4a9b-9c3d-2e7f1a0b4c85",
+    "source_path": "meshes/cube.glb",
+    "metadata": {
+      "collision_mesh": {}
+    }
   }
 ]

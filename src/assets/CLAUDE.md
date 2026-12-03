@@ -31,13 +31,15 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 
 ## Kinds, handles and metadata
 
-- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font/animator/mesh); `Uuid` (a kind-less asset id, what the
+- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font/animator/mesh/collision_mesh); `Uuid` (a kind-less asset id, what the
   file format stores) and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/
-  `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle`/`AnimatorHandle`/`MeshHandle` built from it (`Handle.fromUuid`), which
+  `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle`/`AnimatorHandle`/`MeshHandle`/
+  `CollisionMeshHandle` built from it (`Handle.fromUuid`), which
   exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
   (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: colour space, pixels per
   unit, filter and mipmaps; `font.zig`: bake size, distance range and charset; `scene.zig`: its
-  collections file, if it has one; `Tilemap.zig`, `prefab.zig` and `mesh.zig`: nothing) — plain data only; the compiler and the baker are external,
+  collections file, if it has one; `Tilemap.zig`, `prefab.zig`, `mesh.zig` and `collision_mesh.zig`:
+  nothing) — plain data only; the compiler and the baker are external,
   invoked by the build.
 - **Compiler inputs that aren't authored in the registry** (the target environment, the optimize
   mode) are decided by `build/internal/shaders.zig`, deliberately *not* `MetaData` fields, so they
@@ -275,6 +277,13 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **An edge is active or not, by a bit per edge**: a real edge — convex past a small angle, or
     bounding one triangle — or not. What reads a contact on an inactive edge as its triangle's face is
     physics'; the format only says which.
+  - **A kind of its own, registered from the same model as a mesh** (`asset-reg -- add
+    --collision-mesh=models/ground.glb`): a model drawn and collided is two entries, one per kind, each
+    baked from it — or the collision mesh from a simpler model of its own. The registry's metadata is
+    empty (`collision_mesh.zig`).
+  - **The artifact is named as a mesh's** — `collision/<stem>.json`, its buffer `<stem>.bin` beside it
+    (`meshName`) — in a directory of its own, so one model's mesh and collision mesh never share a
+    file.
 
 ## Atlases
 

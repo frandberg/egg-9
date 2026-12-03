@@ -44,6 +44,7 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
             .font => "FontHandle",
             .animator => "AnimatorHandle",
             .mesh => "MeshHandle",
+            .collision_mesh => "CollisionMeshHandle",
         };
         try writer.writeAll("pub const ");
         try writer.print("{f}", .{std.zig.fmtId(entry.name)});

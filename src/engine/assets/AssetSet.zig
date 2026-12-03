@@ -9,7 +9,7 @@
 //!   once, so a later call — once every other owner has given its own back — tries again. A load
 //!   `start`ed without waiting is recorded at once, its failure `status`'s to report, and given back
 //!   in `deinit` with the rest.
-//! - **The getters (`texture`, `atlas`, `font`, `mesh`, `tilemap`) answer for what this set holds, never for
+//! - **The getters (`texture`, `atlas`, `font`, `mesh`, `collisionMesh`, `tilemap`) answer for what this set holds, never for
 //!   what is loaded.** What another owner loaded can be unloaded under you; `null` means this set has
 //!   not loaded it.
 //!
@@ -109,6 +109,12 @@ pub fn loadMesh(self: *AssetSet, handle: asset.MeshHandle) core.Assets.Error!cor
     return self.assets.mesh(handle) orelse error.AssetNotLoaded;
 }
 
+/// The collision mesh, loading it if this set has not. Headless: a collision mesh is data.
+pub fn loadCollisionMesh(self: *AssetSet, handle: asset.CollisionMeshHandle) core.Assets.Error!core.Assets.CollisionMesh {
+    try self.take(.{ .collision_mesh = handle });
+    return self.assets.collisionMesh(handle) orelse error.AssetNotLoaded;
+}
+
 /// The texture if this set holds it, else `null` — whoever else may have it loaded.
 pub fn texture(self: *const AssetSet, handle: asset.TextureHandle) ?core.Assets.Texture {
     if (!self.holds(.{ .texture = handle })) return null;
@@ -131,6 +137,12 @@ pub fn font(self: *const AssetSet, handle: asset.FontHandle) ?core.Assets.Font {
 pub fn mesh(self: *const AssetSet, handle: asset.MeshHandle) ?core.Assets.Mesh {
     if (!self.holds(.{ .mesh = handle })) return null;
     return self.assets.mesh(handle);
+}
+
+/// The collision mesh if this set holds it, else `null`.
+pub fn collisionMesh(self: *const AssetSet, handle: asset.CollisionMeshHandle) ?core.Assets.CollisionMesh {
+    if (!self.holds(.{ .collision_mesh = handle })) return null;
+    return self.assets.collisionMesh(handle);
 }
 
 /// The tilemap if this set holds it, else `null`.
@@ -170,5 +182,6 @@ fn load(self: *AssetSet, handle: asset.Handle) core.Assets.Error!void {
         .font => |font_handle| try self.assets.loadFont(font_handle),
         .animator => |animator_handle| try self.assets.loadAnimator(animator_handle),
         .mesh => |mesh_handle| try self.assets.loadMesh(mesh_handle),
+        .collision_mesh => |collision_mesh_handle| try self.assets.loadCollisionMesh(collision_mesh_handle),
     }
 }

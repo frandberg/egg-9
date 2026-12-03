@@ -173,6 +173,10 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   index as `error.MeshIndexOutOfRange`, logged with the file. Its vertices go into a static storage
   buffer and its indices into a static index buffer, staged with its pages; the ticket read after the
   last write covers every one, so one ticket says the whole mesh is resident.
+- **A collision mesh is read into memory and checked whole** (`CollisionMeshLayout.validateBuffer`),
+  read one byte past the size its counts make as a mesh's buffer is, into an allocation aligned for the
+  numbers it is read as in place (`readFileAllocOptions`), and handed out as its parts. No device: it
+  loads headless, and a reload compares its buffer as a mesh's.
 
 ### Mip levels
 

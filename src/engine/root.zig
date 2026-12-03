@@ -22,7 +22,7 @@ pub const math = @import("math");
 /// `time.seconds` for per-second rates. See `src/utils/`.
 pub const utils = @import("utils");
 /// The asset vocabulary an app uses: handles, kinds and the formats it reads — atlas layouts,
-/// tilemaps, font and mesh layouts, the shader and texture metadata. Assets are loaded through the `Assets`
+/// tilemaps, font, mesh and collision mesh layouts, the shader and texture metadata. Assets are loaded through the `Assets`
 /// service an app is handed (`Context.assets`); an app never constructs a loader.
 pub const asset = struct {
     pub const Kind = asset_module.Kind;
@@ -41,6 +41,7 @@ pub const asset = struct {
     pub const Trigger = asset_module.Trigger;
     pub const FontHandle = asset_module.FontHandle;
     pub const MeshHandle = asset_module.MeshHandle;
+    pub const CollisionMeshHandle = asset_module.CollisionMeshHandle;
     /// An authored entity's identity, in a scene and in what refers to one.
     pub const EntityUuid = asset_module.EntityUuid;
     /// An entity's identity within its prefab's file, which no scene holds.
@@ -57,6 +58,8 @@ pub const asset = struct {
     pub const FontLayout = asset_module.FontLayout;
     /// A baked mesh: its buffer of vertices and indices, its submeshes, materials and pages.
     pub const MeshLayout = asset_module.MeshLayout;
+    /// A baked collision mesh: its triangles, which of their edges are real, and a tree of boxes.
+    pub const CollisionMeshLayout = asset_module.CollisionMeshLayout;
 };
 
 pub const WindowSystem = Core.WindowSystem;

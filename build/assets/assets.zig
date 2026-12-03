@@ -41,7 +41,8 @@ pub const Tools = struct {
     /// `manifest.json`, generating the asset-name constants.
     asset_registry: std.Build.LazyPath,
     /// Turning a source into an artifact of another shape: a TrueType face into a font's page and
-    /// layout, a glTF model into a mesh's layout, buffer and pages.
+    /// layout, a glTF model into a mesh's layout, buffer and pages, or a collision mesh's layout and
+    /// buffer.
     asset_baker: std.Build.LazyPath,
 };
 
@@ -156,8 +157,8 @@ fn checkTilemap(b: *std.Build, registry_path: []const u8, source_path: []const u
 
 /// Adds every registry entry's artifact to `merged`, at the path `manifest.json` will name it.
 ///
-/// Plain build primitives, one per entry: a shader is a `Run` of the compiler, a font and a mesh one of
-/// the baker, anything else an `addCopyFile` of the source. Each is cached per artifact by the
+/// Plain build primitives, one per entry: a shader is a `Run` of the compiler, a font, a mesh and a
+/// collision mesh one of the baker, anything else an `addCopyFile` of the source. Each is cached per artifact by the
 /// build system itself, so editing one shader recompiles that shader alone, and `registry.json` is an
 /// input to none of them (`build/CLAUDE.md`).
 fn addArtifacts(
@@ -253,13 +254,26 @@ fn addArtifacts(
                 const baked = bake.addOutputDirectoryArg2("mesh", .{ .prefix = "--out-dir=" });
                 _ = merged.addCopyDirectory(baked, std.fs.path.dirname(artifact_path).?, .{});
             },
+            // The same model's triangles alone, as a mesh is baked: a layout and its buffer, named after
+            // the stem, the files the model names inputs too.
+            .collision_mesh => {
+                const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker ({s}, collision)", .{spec.source_path}));
+                bake.addFileArg(asset_baker);
+                bake.addArg("collision-mesh");
+                bake.addPrefixedFileArg("--source=", source);
+                bake.addArg(b.fmt("--name={s}", .{format.meshName(spec.source_path)}));
+                for (readModelFiles(b, registry_path, spec.source_path)) |file| bake.addFileInput(b.path(file));
+                const baked = bake.addOutputDirectoryArg2("collision", .{ .prefix = "--out-dir=" });
+                _ = merged.addCopyDirectory(baked, std.fs.path.dirname(artifact_path).?, .{});
+            },
         }
     }
 }
 
 /// A single directory holding every artifact (`shaders/<name>.spv`, `textures/<name>`,
-/// `atlases/<name>`, `scenes/<name>`, `tilemaps/<name>`, `prefabs/<name>`, `fonts/<stem>.json` and
-/// `meshes/<stem>.json`, and their pages and buffers), for `install.zig` to install or to point a manifest at.
+/// `atlases/<name>`, `scenes/<name>`, `tilemaps/<name>`, `prefabs/<name>`, `fonts/<stem>.json`,
+/// `meshes/<stem>.json` and `collision/<stem>.json`, and their pages and buffers), for `install.zig` to
+/// install or to point a manifest at.
 ///
 /// **`manifest.json` is not in here.** A default build names these artifacts by this
 /// directory's absolute path, and a `WriteFile` directory's path *is* a digest of its contents — a

@@ -9,6 +9,7 @@ const prefab = @import("prefab.zig");
 const font = @import("font.zig");
 const animator = @import("animator.zig");
 const mesh = @import("mesh.zig");
+const collision_mesh = @import("collision_mesh.zig");
 
 pub const Kind = enum {
     texture,
@@ -34,6 +35,10 @@ pub const Kind = enum {
     /// texture pages its materials name, in `MeshLayout.zig`'s format. One asset that owns its buffer
     /// and pages; see `mesh.zig`.
     mesh,
+    /// A model baked at build time from glTF into the triangles a static body collides as — welded,
+    /// their real edges marked, a tree of boxes over them — in `CollisionMeshLayout.zig`'s format. One
+    /// asset that owns its buffer; see `collision_mesh.zig`.
+    collision_mesh,
 
     pub fn toString(self: Kind) []const u8 {
         return switch (self) {
@@ -54,4 +59,5 @@ pub const MetaData = union(Kind) {
     font: font.MetaData,
     animator: animator.MetaData,
     mesh: mesh.MetaData,
+    collision_mesh: collision_mesh.MetaData,
 };

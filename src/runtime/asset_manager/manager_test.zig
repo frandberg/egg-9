@@ -155,6 +155,40 @@ test "without a GPU, texture, atlas, font and mesh loads fail by name and nothin
     try testing.expectEqual(.ready, try assets.status(.{ .tilemap = ground }));
 }
 
+test "a collision mesh is read without a GPU and handed out in place, refused by name when broken, freed at its last unload" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    const assets = manager.assets();
+    const slab: asset.CollisionMeshHandle = try .parse("c3d4e5f6-a7b8-4c9d-8e0f-2a3b4c5d6e7f");
+    const warped: asset.CollisionMeshHandle = try .parse("d4e5f6a7-b8c9-4d0e-9f1a-3b4c5d6e7f80");
+
+    try testing.expect(assets.collisionMesh(slab) == null);
+    try assets.loadCollisionMesh(slab);
+    try assets.wait(.{ .collision_mesh = slab });
+    const loaded = assets.collisionMesh(slab).?;
+    try testing.expectEqualSlices([3]f32, fixtures.slab_parts.positions, loaded.parts.positions);
+    try testing.expectEqualSlices([3]u32, fixtures.slab_parts.triangles, loaded.parts.triangles);
+    try testing.expectEqualSlices(asset.CollisionMeshLayout.Node, fixtures.slab_parts.nodes, loaded.parts.nodes);
+    try testing.expectEqualSlices(u8, fixtures.slab_parts.edges, loaded.parts.edges);
+    try testing.expectEqual(@as(u32, 2), loaded.layout.triangle_count);
+    assets.unload(.{ .collision_mesh = slab });
+    try testing.expect(assets.collisionMesh(slab) == null);
+
+    // Checked before it is handed out: the format's own error, and nothing to hand.
+    try assets.loadCollisionMesh(warped);
+    defer assets.unload(.{ .collision_mesh = warped });
+    const level = testing.log_level;
+    testing.log_level = .err;
+    defer testing.log_level = level;
+    try testing.expectError(error.CollisionMeshIndexOutOfRange, assets.wait(.{ .collision_mesh = warped }));
+    try testing.expect(assets.collisionMesh(warped) == null);
+}
+
 test "a load that fails is reported to every owner, held until the last unload, and tried again after" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

@@ -623,7 +623,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   tilemaps and animators are used at once, and textures, atlases, fonts, shaders and meshes after the next build, which the
   form says. Scanned when the panel opens, on request and after a registration, never each frame.
 - **The Assets panel (`panels/AssetBrowser.zig`) lists the game's scenes, atlases, textures, tilemaps,
-  prefabs, fonts and animators** from the registry, and an atlas's sprites as thumbnails, filtered by
+  prefabs, fonts, animators, meshes and collision meshes** from the registry, and an atlas's sprites as thumbnails, filtered by
   name, at a size the slider sets, or a texture chosen, as large as the panel allows with its size. A
   scene double-clicked opens. The panel loads an atlas or a texture the first time it is shown, through
   the editor's `AssetSet`, so the editor holds one reference per atlas and texture it has shown. A
@@ -1122,6 +1122,9 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
 - A brush that grows a map.
 - Detaching the view to the editor's camera during play; a captured cursor locked rather than hidden.
 - A file picker for single files: no input of the editor's takes one yet.
+- Registering a collision mesh of a model already registered as a mesh: the model is named, so the
+  Unregistered list does not offer it again; the command line does (`asset-reg -- add
+  --collision-mesh=`).
 - In the 3D view: thumbnails of meshes in the Assets panel; top, front and side orthographic views;
   snapping a drop or a move to a surface's normal; a grid and outlines drawn with the scene's depth; a
   light's reach and a sun's shadow volume drawn. Prefabs in a 3D scene wait for the engine's.

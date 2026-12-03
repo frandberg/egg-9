@@ -21,6 +21,8 @@ test {
     _ = @import("assets/Atlas.zig");
     _ = @import("assets/Texture.zig");
     _ = @import("assets/Font.zig");
+    _ = @import("assets/Mesh.zig");
+    _ = @import("assets/CollisionMesh.zig");
     _ = @import("gpu/format.zig");
     _ = @import("gpu/texture.zig");
     _ = @import("input/InputState.zig");

@@ -80,7 +80,8 @@ pub fn find(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8)
 
 /// The files `entry` names, as source paths — `/` between directories: its source, for an atlas its
 /// page and its normal map, which its layout and its metadata name relative to the layout, and for a
-/// mesh the buffers and images its model names beside it (`asset.gltf.findExternalFiles`).
+/// mesh or a collision mesh the buffers and images its model names beside it
+/// (`asset.gltf.findExternalFiles`).
 fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8, entry: asset.Registry.Entry, named: *std.StringHashMapUnmanaged(void)) !void {
     try named.put(arena, entry.source_path, {});
     switch (entry.metadata) {
@@ -100,7 +101,7 @@ fn nameWhatItReaches(arena: std.mem.Allocator, io: std.Io, directory: []const u8
             };
             try named.put(arena, try joinSource(arena, beside, layout.meta.image), {});
         },
-        .mesh => {
+        .mesh, .collision_mesh => {
             const beside = std.fs.path.dirnamePosix(entry.source_path) orelse "";
             const model_path = try std.fs.path.join(arena, &.{ directory, entry.source_path });
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, model_path, arena, .limited(asset.gltf.max_model_bytes)) catch |err| switch (err) {

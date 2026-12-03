@@ -62,6 +62,9 @@ fn artifactName(asset_kind: kind.Kind, source_path: []const u8) ArtifactName {
         .font => .{ .base = std.fs.path.stem(basename), .suffix = ".json" },
         // The layout the baker writes, under the name its buffer and pages are named after too.
         .mesh => .{ .base = meshName(source_path), .suffix = ".json" },
+        // A collision mesh's the same way, its buffer beside it, in a directory of its own: one model
+        // may be a mesh and a collision mesh both.
+        .collision_mesh => .{ .base = meshName(source_path), .suffix = ".json" },
         // A texture, a scene, a prefab and a tilemap are copied as authored (a tilemap once the build
         // has parsed it). An atlas's is its *layout*: its page is named by `meta.image` inside the
         // layout rather than derived here, and sits beside it, where the loader looks for it.
@@ -80,12 +83,14 @@ fn kindDirectory(asset_kind: kind.Kind) []const u8 {
         .font => "fonts",
         .animator => "animators",
         .mesh => "meshes",
+        .collision_mesh => "collision",
     };
 }
 
-/// The name a mesh's source bakes under — its stem — which its layout, `<name>.json`, its buffer,
-/// `<name>.bin`, and its pages, `<name>_<image>.png` or `.jpg`, are named after (`asset_baker mesh
-/// --name`). Two sources of one stem would share a buffer, which `isSameArtifact` refuses.
+/// The name a mesh's or a collision mesh's source bakes under — its stem — which its layout,
+/// `<name>.json`, its buffer, `<name>.bin`, and a mesh's pages, `<name>_<image>.png` or `.jpg`, are
+/// named after (`asset_baker mesh --name`, `collision-mesh --name`). Two sources of one kind and one
+/// stem would share a buffer, which `isSameArtifact` refuses.
 pub fn meshName(source_path: []const u8) []const u8 {
     return std.fs.path.stem(std.fs.path.basename(source_path));
 }
@@ -145,6 +150,10 @@ test "artifact paths follow the per-kind scheme" {
     defer allocator.free(mesh);
     try std.testing.expectEqualStrings("meshes/crate.json", mesh);
     try std.testing.expectEqualStrings("crate", meshName("models/crate.glb"));
+    // A collision mesh's too, apart from the mesh of the same model.
+    const collision = try artifactPath(allocator, .collision_mesh, "models/crate.glb");
+    defer allocator.free(collision);
+    try std.testing.expectEqualStrings("collision/crate.json", collision);
 
     const font_page = try fontPageName(allocator, "fonts/Inter-Regular.ttf");
     defer allocator.free(font_page);
@@ -171,6 +180,7 @@ test "two sources build to one artifact exactly when their artifact paths are eq
         // A mesh is its stem: a .gltf and a .glb of one name would share a buffer and pages.
         .{ .mesh, "models/crate.gltf", "props/crate.glb", true },
         .{ .mesh, "models/crate.gltf", "models/barrel.gltf", false },
+        .{ .collision_mesh, "models/crate.gltf", "props/crate.glb", true },
     };
     for (cases) |case| {
         const a = try artifactPath(allocator, case[0], case[1]);

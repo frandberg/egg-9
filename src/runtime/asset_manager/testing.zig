@@ -62,6 +62,19 @@ pub const deep_bytes =
     \\]}
 ;
 
+/// A collision mesh: a unit quad on y = 0 facing up, two triangles under a root with a leaf each, its
+/// diagonal not a real edge.
+pub const slab_parts: asset.CollisionMeshLayout.Parts = .{
+    .positions = &.{ .{ 0, 0, 0 }, .{ 0, 0, 1 }, .{ 1, 0, 1 }, .{ 1, 0, 0 } },
+    .triangles = &.{ .{ 0, 2, 1 }, .{ 0, 3, 2 } },
+    .nodes = &.{
+        .{ .min = .{ 0, 0, 0 }, .max = .{ 1, 0, 1 }, .first = 2, .count = 0 },
+        .{ .min = .{ 0, 0, 0 }, .max = .{ 1, 0, 1 }, .first = 0, .count = 1 },
+        .{ .min = .{ 0, 0, 0 }, .max = .{ 1, 0, 1 }, .first = 1, .count = 1 },
+    },
+    .edges = &.{ 0b110, 0b011 },
+};
+
 pub const tilemap_bytes =
     \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":2,"height":1,
     \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0]}
@@ -76,7 +89,9 @@ const registry_json =
     \\ {"name":"nowhere","uuid":"9b0c1d2e-3f4a-4b5c-8d6e-7f8091a2b3c4","source_path":"scenes/nowhere.json","metadata":{"scene":{}}},
     \\ {"name":"lit_hud","uuid":"a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d","source_path":"scenes/lit_hud.json","metadata":{"scene":{}}},
     \\ {"name":"deep","uuid":"125634c3-1ad7-4c28-815f-b35cf71f011f","source_path":"scenes/deep.json","metadata":{"scene":{}}},
-    \\ {"name":"tint","uuid":"b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e","source_path":"shaders/tint.spv","metadata":{"shader":{"stage":"fragment"}}}]
+    \\ {"name":"tint","uuid":"b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e","source_path":"shaders/tint.spv","metadata":{"shader":{"stage":"fragment"}}},
+    \\ {"name":"slab","uuid":"c3d4e5f6-a7b8-4c9d-8e0f-2a3b4c5d6e7f","source_path":"models/slab.glb","metadata":{"collision_mesh":{}}},
+    \\ {"name":"warped","uuid":"d4e5f6a7-b8c9-4d0e-9f1a-3b4c5d6e7f80","source_path":"models/warped.glb","metadata":{"collision_mesh":{}}}]
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
@@ -102,8 +117,31 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "prefabs/coin.json", .data = prefab_bytes });
     try tmp.dir.createDirPath(std.testing.io, "animators");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "animators/spinner.json", .data = animator_bytes });
+    try tmp.dir.createDirPath(std.testing.io, "collision");
+    try writeCollisionMesh(arena, tmp, "slab", slab_parts);
+    // The same quad with a triangle naming a corner it lacks: refused by the format's name.
+    var warped = slab_parts;
+    warped.triangles = &.{ .{ 0, 2, 1 }, .{ 0, 3, 4 } };
+    try writeCollisionMesh(arena, tmp, "warped", warped);
 
     return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+}
+
+/// `collision/<name>.json` and its buffer `<name>.bin`, as the baker writes them.
+fn writeCollisionMesh(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, name: []const u8, parts: asset.CollisionMeshLayout.Parts) !void {
+    var buffer: std.Io.Writer.Allocating = .init(arena);
+    try asset.CollisionMeshLayout.writeBuffer(parts, &buffer.writer);
+    const layout: asset.CollisionMeshLayout = .{
+        .buffer = try std.fmt.allocPrint(arena, "{s}.bin", .{name}),
+        .vertex_count = @intCast(parts.positions.len),
+        .triangle_count = @intCast(parts.triangles.len),
+        .node_count = @intCast(parts.nodes.len),
+        .bounds = .{ .min = parts.nodes[0].min, .max = parts.nodes[0].max },
+    };
+    var written: std.Io.Writer.Allocating = .init(arena);
+    try layout.write(&written.writer);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "collision/{s}.json", .{name}), .data = written.written() });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "collision/{s}.bin", .{name}), .data = buffer.written() });
 }
 
 /// A build after the first: every artifact written again into `next/`, as a default build's land in a

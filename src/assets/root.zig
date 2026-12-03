@@ -1,6 +1,6 @@
 //! The asset vocabulary and file formats: the kinds of asset and their registry metadata, the
 //! registry of source assets and the manifest of built artifacts, the kind-typed handles a game
-//! loads assets by, and the formats of atlases, tilemaps, scenes, fonts and meshes.
+//! loads assets by, and the formats of atlases, tilemaps, scenes, fonts, meshes and collision meshes.
 //!
 //! Two layers, split by whether a thing needs an asset's *identity*: `format/` is pure `std`, so the
 //! build graph can import it too; the handles, `Registry` and `Manifest` need `utils` for the uuid
@@ -34,6 +34,8 @@ pub const FontLayout = format.FontLayout;
 pub const mesh = format.mesh;
 /// A baked mesh: its buffer of vertices and indices, its submeshes, materials and pages.
 pub const MeshLayout = format.MeshLayout;
+/// What the registry stores for a collision mesh.
+pub const collision_mesh = format.collision_mesh;
 /// A baked collision mesh: its triangles, their real edges and a tree of boxes over them.
 pub const CollisionMeshLayout = format.CollisionMeshLayout;
 /// The files a glTF model reaches beside it, and how one is named.
@@ -67,6 +69,7 @@ pub const PrefabHandle = handle.PrefabHandle;
 pub const FontHandle = handle.FontHandle;
 pub const AnimatorHandle = handle.AnimatorHandle;
 pub const MeshHandle = handle.MeshHandle;
+pub const CollisionMeshHandle = handle.CollisionMeshHandle;
 /// An authored entity's identity in a scene file. See `handle.zig`.
 pub const EntityUuid = handle.EntityUuid;
 /// An entity of a prefab, apart from a scene's: its uuid in the prefab file, and with its prefab. See
