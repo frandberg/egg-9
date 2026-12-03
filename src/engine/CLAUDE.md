@@ -1490,6 +1490,23 @@ declares — and its own answers where 3D asks different questions.
     impulses within a step only: there two points solved together hold a stack, here they do not.
     A tall stack still wanders a centimetre or so over half a minute; solving a face's points together
     is the change if a game's stack needs it stiller.
+- **Islands sleep** (`Simulation.fallAsleep`, `sleep_test.zig`): each step, the dynamic bodies the
+  solved contacts join are an island, found by union and find, and one whose every body has moved slower
+  than `sleep_linear_speed` and `sleep_angular_speed` for `sleep_after` — and that touches no moving
+  kinematic body — falls asleep together: stopped, and moved into the broad phase's static tree, so a
+  sleeping body pairs with nothing but what moves, and costs no detection, solving or integration; a
+  settled pile's step finds no contact at all. Box2D's rule, its numbers too.
+  - **What wakes an island**: a force, an impulse, `setTransform` putting a body somewhere else — the
+    world writes each body's own place back every step, so a move to where it is wakes nothing — a
+    velocity or push given a sleeping body by hand, `moveAndSlide`'s push, `wake`, a body removed from
+    under it or beside it, and contact with something moving of itself: an awake dynamic body, or a
+    kinematic one with a speed. Not a kinematic body standing still — a character on a crate — which
+    `moveAndSlide` leaves at no velocity, and which with a sleeping body is no contact for the solver.
+  - **Detection runs again the step something wakes**, so the woken island's own contacts, which no
+    tree held while it slept, are met the same step: a stack woken by a ball does not drop a step's fall
+    into the floor first — nearly 2 mm for a crate, against a few hundredths of one.
+  - **Contacts kept across steps are not kept asleep**: a woken island starts its pushes from nothing,
+    and its first step back settles a few hundredths of a millimetre.
 - **Two kinds of test, as in 2D.** `dynamics_test.zig` derives its expectations by hand — Euler's
   free fall, friction's stopping distance, elastic exchange, an off-centre impulse's spin through the
   inertia turned into the world, a ball rolling at five sevenths of g sin θ, a box tipped onto its

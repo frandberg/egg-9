@@ -68,6 +68,10 @@ pub fn Simulation(comptime User: type) type {
             /// newtons, and newton-metres about each world axis.
             force: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
             torque: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
+            /// Asleep: a dynamic body at rest with everything it touches, which the step neither moves
+            /// nor tests until something wakes it (`wake`). Set by the step; true when added starts it
+            /// asleep, alone.
+            asleep: bool = false,
             user: User,
 
             /// Where the body's collider is now.
@@ -114,6 +118,11 @@ pub fn Simulation(comptime User: type) type {
         const Entry = struct {
             body: Body,
             proxy: BroadPhase.Proxy,
+            /// How long it has moved slower than the sleep speeds, in seconds.
+            still_for: f32 = 0,
+            /// Asleep, the island it fell asleep with: the slot index its island was found under, which
+            /// waking one of them wakes all of.
+            island: u32 = 0,
         };
 
         const Bodies = utils.SlotMap(.body_3d, Entry);
@@ -169,6 +178,12 @@ pub fn Simulation(comptime User: type) type {
         /// The slowest approach that bounces, in metres a second: anything slower lands dead whatever its
         /// restitution, so a body settling does not hop for ever.
         restitution_threshold: f32 = 0.5,
+        /// How long every body of an island must move slower than the sleep speeds before it sleeps, in
+        /// seconds; infinite never sleeps.
+        sleep_after: f32 = 0.5,
+        /// The speeds below which a body counts as still: metres and radians a second.
+        sleep_linear_speed: f32 = 0.05,
+        sleep_angular_speed: f32 = 0.05,
         // Kept for their capacity between steps.
         pairs: std.ArrayList(BroadPhase.Pair) = .empty,
         contacts: std.ArrayList(Contact) = .empty,
@@ -184,6 +199,10 @@ pub fn Simulation(comptime User: type) type {
         /// in after it.
         kept: std.AutoHashMapUnmanaged(KeptKey, Kept) = .empty,
         keeping: std.AutoHashMapUnmanaged(KeptKey, Kept) = .empty,
+        /// The islands of a step, by slot index (`fellAsleep`): each slot's parent, and what each
+        /// island's root has found of it.
+        island_parents: std.ArrayList(u32) = .empty,
+        island_still: std.ArrayList(f32) = .empty,
 
         /// A point of a contact across steps: its two bodies and the features that made it
         /// (`Manifold.Point.id`), the same while they keep touching the same way.
@@ -333,6 +352,8 @@ pub fn Simulation(comptime User: type) type {
             self.solver.deinit(self.allocator);
             self.kept.deinit(self.allocator);
             self.keeping.deinit(self.allocator);
+            self.island_parents.deinit(self.allocator);
+            self.island_still.deinit(self.allocator);
         }
 
         pub fn add(self: *Self, body: Body) AddError!BodyHandle {
@@ -348,8 +369,10 @@ pub fn Simulation(comptime User: type) type {
             const handle = try self.bodies.create(.{ .body = body, .proxy = undefined });
             errdefer self.bodies.destroy(handle);
             const entry = self.bodies.get(handle).?;
+            if (entry.body.kind != .dynamic) entry.body.asleep = false;
+            entry.island = handle.index;
             const box = self.fatBox(&entry.body, 0);
-            entry.proxy = try self.broad.add(self.allocator, handle.index, box, if (body.kind == .static) .static else .moving);
+            entry.proxy = try self.broad.add(self.allocator, handle.index, box, if (body.kind == .static or entry.body.asleep) .static else .moving);
             try self.handles.ensureTotalCapacity(self.allocator, handle.index + 1);
             while (self.handles.items.len <= handle.index) self.handles.appendAssumeCapacity(null);
             self.handles.items[handle.index] = handle;
@@ -374,8 +397,11 @@ pub fn Simulation(comptime User: type) type {
             return self.add(body);
         }
 
+        /// The body gone, and whatever slept on it, or with it, woken: what it held up may fall.
         pub fn remove(self: *Self, handle: BodyHandle) void {
             const entry = self.bodies.get(handle) orelse return;
+            // Its own island among them: its box meets itself.
+            self.wakeTouching(entry.body.placed().bounds().expand(self.speculative_margin));
             self.broad.remove(entry.proxy);
             self.handles.items[handle.index] = null;
             self.bodies.destroy(handle);
@@ -391,12 +417,47 @@ pub fn Simulation(comptime User: type) type {
         }
 
         /// Puts the body at `transform`'s position and turn, never its scale, which was applied when it
-        /// was made.
+        /// was made. A body put somewhere else is woken, with its island; put where it is, nothing.
         pub fn setTransform(self: *Self, handle: BodyHandle, transform: math.Transform3D) void {
             const entry = self.bodies.get(handle) orelse return;
+            if (Vector.eql(entry.body.position, transform.position) and std.meta.eql(entry.body.rotation, transform.rotation)) return;
             entry.body.position = transform.position;
             entry.body.rotation = transform.rotation;
+            self.wake(handle);
             self.refreshProxy(entry, 0);
+        }
+
+        /// The body woken, with every body it slept with, and its stillness forgotten: what a push the
+        /// step cannot see — a velocity set by hand on an awake body about to sleep — calls for. A
+        /// force, an impulse, `setTransform`, `moveAndSlide`'s push and a velocity given a sleeping
+        /// body wake it already. Nothing for a removed body.
+        pub fn wake(self: *Self, handle: BodyHandle) void {
+            const entry = self.bodies.get(handle) orelse return;
+            if (entry.body.asleep) self.wakeIsland(entry.island);
+            entry.still_for = 0;
+        }
+
+        /// Every body asleep with the island `island` woken, back among the moving.
+        fn wakeIsland(self: *Self, island: u32) void {
+            var entries = self.bodies.iterator();
+            while (entries.next()) |found| {
+                const entry = found.value;
+                if (!entry.body.asleep or entry.island != island) continue;
+                entry.body.asleep = false;
+                entry.still_for = 0;
+                self.broad.remove(entry.proxy);
+                // The leaf just freed is the one taken back, so the tree has room.
+                entry.proxy = self.broad.add(self.allocator, found.handle.index, self.fatBox(&entry.body, 0), .moving) catch unreachable;
+            }
+        }
+
+        /// Every sleeping body whose box meets `box` woken.
+        fn wakeTouching(self: *Self, box: math.AABB3f) void {
+            var entries = self.bodies.iterator();
+            while (entries.next()) |found| {
+                const entry = found.value;
+                if (entry.body.asleep and entry.body.placed().bounds().overlaps(box)) self.wakeIsland(entry.island);
+            }
         }
 
         /// The box the broad phase holds a body by: its own, swept as far as it moves within `horizon`
@@ -409,7 +470,7 @@ pub fn Simulation(comptime User: type) type {
         }
 
         fn refreshProxy(self: *Self, entry: *Entry, horizon: f32) void {
-            if (entry.body.kind == .static) return;
+            if (entry.body.kind == .static or entry.body.asleep) return;
             const tight = self.fatBox(&entry.body, horizon);
             self.broad.move(entry.proxy, tight, tight.expand(self.fat_margin));
         }
@@ -417,34 +478,71 @@ pub fn Simulation(comptime User: type) type {
         /// Every pair of bodies that overlap now, sensors included; touching is not overlapping. Sorted
         /// by the bodies' handles; valid until the next call.
         pub fn findContacts(self: *Self) std.mem.Allocator.Error![]Contact {
-            return self.detect(0, 0);
+            return self.detect(0, 0, false);
         }
 
         /// Every pair that overlaps or will come within reach in `dt`: speculative contacts, of negative
-        /// depth, beside the touching ones. Sensors report overlaps only. Valid until the next call.
+        /// depth, beside the touching ones. Sensors report overlaps only. A sleeping body something
+        /// moving now meets is woken, with its island, and its contacts are among these. Valid until
+        /// the next call.
         pub fn predictContacts(self: *Self, dt: f32) std.mem.Allocator.Error![]Contact {
-            return self.detect(dt, self.speculative_margin);
+            // A sleeping body given a velocity or a push by hand since the last step wakes.
+            var entries = self.bodies.iterator();
+            while (entries.next()) |found| {
+                const body = &found.value.body;
+                if (!body.asleep) continue;
+                const zero: Vec3f = .{ .x = 0, .y = 0, .z = 0 };
+                if (!Vector.eql(body.velocity, zero) or !Vector.eql(body.angular_velocity, zero) or !Vector.eql(body.force, zero) or !Vector.eql(body.torque, zero)) self.wakeIsland(found.value.island);
+            }
+            return self.detect(dt, self.speculative_margin, true);
         }
 
-        fn detect(self: *Self, dt: f32, margin: f32) std.mem.Allocator.Error![]Contact {
+        fn detect(self: *Self, dt: f32, margin: f32, waking: bool) std.mem.Allocator.Error![]Contact {
             var entries = self.bodies.iterator();
             while (entries.next()) |entry| self.refreshProxy(entry.value, dt);
-            try self.broad.findPairs(self.allocator, &self.pairs);
-            self.contacts.clearRetainingCapacity();
-            for (self.pairs.items) |pair| {
-                const a_handle = self.handles.items[pair.a].?;
-                const b_handle = self.handles.items[pair.b].?;
-                const a = &self.bodies.get(a_handle).?.body;
-                const b = &self.bodies.get(b_handle).?.body;
-                if (!a.collidesWith(b)) continue;
-                const sensing = a.sensor or b.sensor;
-                // How far apart two bodies may be and still be reported: what each moves in the step, its
-                // farthest point carried round by its spin too.
-                const turning = Vector.length(a.angular_velocity) * a.collider.maxExtent() + Vector.length(b.angular_velocity) * b.collider.maxExtent();
-                const reach = if (sensing) 0 else margin + (Vector.length(Vector.sub(a.velocity, b.velocity)) + turning) * dt;
-                try self.collidePair(a_handle, a, b_handle, b, reach);
+            // Again once anything woke: its island's own pairs, which no tree held while it slept, are found
+            // in the same step, so it does not sink a step's fall into what it rested on.
+            detection: while (true) {
+                try self.broad.findPairs(self.allocator, &self.pairs);
+                self.contacts.clearRetainingCapacity();
+                var woke = false;
+                for (self.pairs.items) |pair| {
+                    const a_handle = self.handles.items[pair.a].?;
+                    const b_handle = self.handles.items[pair.b].?;
+                    const a = &self.bodies.get(a_handle).?.body;
+                    const b = &self.bodies.get(b_handle).?.body;
+                    if (!a.collidesWith(b)) continue;
+                    const sensing = a.sensor or b.sensor;
+                    // How far apart two bodies may be and still be reported: what each moves in the step,
+                    // its farthest point carried round by its spin too.
+                    const turning = Vector.length(a.angular_velocity) * a.collider.maxExtent() + Vector.length(b.angular_velocity) * b.collider.maxExtent();
+                    const reach = if (sensing) 0 else margin + (Vector.length(Vector.sub(a.velocity, b.velocity)) + turning) * dt;
+                    const before = self.contacts.items.len;
+                    try self.collidePair(a_handle, a, b_handle, b, reach);
+                    // A sleeping body met by one that moves: a dynamic body awake, or a kinematic one
+                    // with a speed. Not by a still one — a character standing on a crate leaves it be.
+                    if (!waking or sensing or self.contacts.items.len == before) continue;
+                    for ([2]*Body{ a, b }, [2]*Body{ b, a }, [2]BodyHandle{ a_handle, b_handle }) |sleeper, other, handle| {
+                        if (!sleeper.asleep or !isMoving(other.*)) continue;
+                        self.wakeIsland(self.bodies.get(handle).?.island);
+                        woke = true;
+                    }
+                }
+                if (!woke) break :detection;
+                entries = self.bodies.iterator();
+                while (entries.next()) |entry| self.refreshProxy(entry.value, dt);
             }
             return self.contacts.items;
+        }
+
+        /// Whether `body` moves of itself and so wakes what it meets: awake and dynamic, or kinematic
+        /// with a speed.
+        fn isMoving(body: Body) bool {
+            return switch (body.kind) {
+                .static => false,
+                .dynamic => !body.asleep,
+                .kinematic => Vector.length(body.velocity) > 0 or Vector.length(body.angular_velocity) > 0,
+            };
         }
 
         fn collidePair(self: *Self, a_handle: BodyHandle, a: *const Body, b_handle: BodyHandle, b: *const Body, reach: f32) !void {
@@ -499,6 +597,9 @@ pub fn Simulation(comptime User: type) type {
                 const b = self.get(contact.b) orelse continue;
                 if ((a.kind == .static or b.kind == .static) != static_group) continue;
                 if (a.sensor or b.sensor) continue;
+                // A sleeping body is still this step — whatever moves that meets it woke it — and the one
+                // touching it, a kinematic body standing still, is too.
+                if (a.asleep or b.asleep) continue;
                 const inverse_a = a.inverseMass();
                 const inverse_b = b.inverseMass();
                 if (inverse_a + inverse_b == 0) continue;
@@ -573,7 +674,7 @@ pub fn Simulation(comptime User: type) type {
                 var entries = self.bodies.iterator();
                 while (entries.next()) |entry| {
                     const body = &entry.value.body;
-                    if (body.kind != .dynamic) continue;
+                    if (body.kind != .dynamic or body.asleep) continue;
                     const pushed = Vector.mulScalar(body.force, body.inverseMass());
                     const accelerated = Vector.add(Vector.mulScalar(self.gravity, body.gravity_scale), pushed);
                     body.velocity = Vector.mulScalar(Vector.add(body.velocity, Vector.mulScalar(accelerated, h)), 1 / (1 + body.linear_damping * h));
@@ -593,7 +694,7 @@ pub fn Simulation(comptime User: type) type {
                 entries = self.bodies.iterator();
                 while (entries.next()) |entry| {
                     const body = &entry.value.body;
-                    if (body.kind == .static) continue;
+                    if (body.kind == .static or body.asleep) continue;
                     const center = Vector.add(body.centerOfMass(), Vector.mulScalar(body.velocity, h));
                     if (!body.fixed_rotation) body.rotation = body.rotation.integrate(body.angular_velocity, h);
                     body.position = Vector.sub(center, body.rotation.rotate(body.collider.offset));
@@ -648,6 +749,76 @@ pub fn Simulation(comptime User: type) type {
                 c.a.position = Vector.sub(c.a.position, Vector.mulScalar(c.normal, push * c.inverse_mass_a));
                 c.b.position = Vector.add(c.b.position, Vector.mulScalar(c.normal, push * c.inverse_mass_b));
             }
+
+            try self.fallAsleep(dt);
+        }
+
+        /// The islands of this step — dynamic bodies joined by the contacts just solved — and each one
+        /// whose every body has been still for `sleep_after` put to sleep: its bodies stopped, and moved
+        /// to the broad phase's static tree, where they pair with nothing but what moves.
+        fn fallAsleep(self: *Self, dt: f32) std.mem.Allocator.Error!void {
+            if (!(self.sleep_after < std.math.inf(f32))) return;
+            const slots = self.handles.items.len;
+            try self.island_parents.resize(self.allocator, slots);
+            try self.island_still.resize(self.allocator, slots);
+            for (self.island_parents.items, 0..) |*parent, index| parent.* = @intCast(index);
+            var entries = self.bodies.iterator();
+            while (entries.next()) |found| {
+                const entry = found.value;
+                const body = &entry.body;
+                if (body.kind != .dynamic or body.asleep) continue;
+                const still = Vector.length(body.velocity) < self.sleep_linear_speed and Vector.length(body.angular_velocity) < self.sleep_angular_speed;
+                entry.still_for = if (still) entry.still_for + dt else 0;
+            }
+            for (self.solver.items) |c| {
+                if (c.a.kind == .dynamic and c.b.kind == .dynamic) self.joinIslands(c.handles[0].index, c.handles[1].index);
+            }
+            // Each island's least stillness, at its root; one touching a moving kinematic body none.
+            @memset(self.island_still.items, std.math.inf(f32));
+            entries = self.bodies.iterator();
+            while (entries.next()) |found| {
+                if (found.value.body.kind != .dynamic or found.value.body.asleep) continue;
+                const root = self.findIsland(found.handle.index);
+                self.island_still.items[root] = @min(self.island_still.items[root], found.value.still_for);
+            }
+            for (self.solver.items) |c| {
+                for ([2]*Body{ c.a, c.b }, [2]*Body{ c.b, c.a }, c.handles) |body, other, handle| {
+                    if (body.kind == .dynamic and other.kind == .kinematic and isMoving(other.*)) self.island_still.items[self.findIsland(handle.index)] = 0;
+                }
+            }
+            entries = self.bodies.iterator();
+            while (entries.next()) |found| {
+                const entry = found.value;
+                if (entry.body.kind != .dynamic or entry.body.asleep) continue;
+                const root = self.findIsland(found.handle.index);
+                if (self.island_still.items[root] < self.sleep_after) continue;
+                entry.body.asleep = true;
+                entry.body.velocity = .{ .x = 0, .y = 0, .z = 0 };
+                entry.body.angular_velocity = .{ .x = 0, .y = 0, .z = 0 };
+                entry.island = root;
+                self.broad.remove(entry.proxy);
+                // The leaf just freed is the one taken back, so the tree has room.
+                entry.proxy = self.broad.add(self.allocator, found.handle.index, self.fatBox(&entry.body, 0), .static) catch unreachable;
+            }
+        }
+
+        fn findIsland(self: *Self, index: u32) u32 {
+            var at = index;
+            while (self.island_parents.items[at] != at) {
+                // Halving the path as it is walked keeps the next search short.
+                self.island_parents.items[at] = self.island_parents.items[self.island_parents.items[at]];
+                at = self.island_parents.items[at];
+            }
+            return at;
+        }
+
+        /// The islands of `a` and `b` one, under the lower root — so an island's root is the same
+        /// whichever order its contacts came in.
+        fn joinIslands(self: *Self, a: u32, b: u32) void {
+            const root_a = self.findIsland(a);
+            const root_b = self.findIsland(b);
+            if (root_a == root_b) return;
+            self.island_parents.items[@max(root_a, root_b)] = @min(root_a, root_b);
         }
 
         /// One pass of sequential impulses over every contact for a sub-step of `h`: each point's
@@ -721,6 +892,7 @@ pub fn Simulation(comptime User: type) type {
         pub fn applyForce(self: *Self, handle: BodyHandle, force: Vec3f, at: ?Vec3f) void {
             const body = self.get(handle) orelse return;
             if (body.kind != .dynamic) return;
+            self.wake(handle);
             body.force = Vector.add(body.force, force);
             if (at) |point| body.torque = Vector.add(body.torque, Vector.cross3(Vector.sub(point, body.centerOfMass()), force));
         }
@@ -729,6 +901,7 @@ pub fn Simulation(comptime User: type) type {
         pub fn applyTorque(self: *Self, handle: BodyHandle, torque: Vec3f) void {
             const body = self.get(handle) orelse return;
             if (body.kind != .dynamic) return;
+            self.wake(handle);
             body.torque = Vector.add(body.torque, torque);
         }
 
@@ -737,6 +910,7 @@ pub fn Simulation(comptime User: type) type {
         /// and the lever: a hit, a kick. Nothing for another kind, or a removed body.
         pub fn applyLinearImpulse(self: *Self, handle: BodyHandle, impulse: Vec3f, at: ?Vec3f) void {
             const body = self.get(handle) orelse return;
+            if (body.kind == .dynamic) self.wake(handle);
             body.velocity = Vector.add(body.velocity, Vector.mulScalar(impulse, body.inverseMass()));
             if (at) |point| body.angular_velocity = Vector.add(body.angular_velocity, math.Matrix.mulVec(body.inverseInertia(), Vector.cross3(Vector.sub(point, body.centerOfMass()), impulse)));
         }
@@ -744,6 +918,7 @@ pub fn Simulation(comptime User: type) type {
         /// Change a dynamic body's spin at once by `impulse` over its inertia.
         pub fn applyAngularImpulse(self: *Self, handle: BodyHandle, impulse: Vec3f) void {
             const body = self.get(handle) orelse return;
+            if (body.kind == .dynamic) self.wake(handle);
             body.angular_velocity = Vector.add(body.angular_velocity, math.Matrix.mulVec(body.inverseInertia(), impulse));
         }
 
@@ -889,7 +1064,10 @@ pub fn Simulation(comptime User: type) type {
                     if (pushing) {
                         const along = Vector.dot(velocity, met.normal);
                         const theirs = Vector.dot(other.velocity, met.normal);
-                        if (along > theirs) other.velocity = Vector.add(other.velocity, Vector.mulScalar(met.normal, along - theirs));
+                        if (along > theirs) {
+                            self.wake(other_handle);
+                            other.velocity = Vector.add(other.velocity, Vector.mulScalar(met.normal, along - theirs));
+                        }
                     } else {
                         const into_motion = Vector.dot(remaining.*, surface);
                         if (into_motion < 0) remaining.* = Vector.sub(remaining.*, Vector.mulScalar(surface, into_motion));
