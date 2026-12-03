@@ -58,9 +58,15 @@ test "what a simulation cannot hold is refused by name, and leaves nothing behin
     try testing.expectError(error.CollisionMeshMissing, simulation.add(mesh));
     mesh.kind = .kinematic;
     try testing.expectError(error.MovingMeshBody, simulation.add(mesh));
-    var falling = box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 0);
-    falling.kind = .dynamic;
-    try testing.expectError(error.DynamicBodiesUnsupported, simulation.add(falling));
+    // A dynamic body with nothing to weigh: no density, or less.
+    var weightless = box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 0);
+    weightless.kind = .dynamic;
+    weightless.collider.density = 0;
+    try testing.expectError(error.MasslessDynamicBody, simulation.add(weightless));
+    weightless.collider.density = -1;
+    try testing.expectError(error.MasslessDynamicBody, simulation.add(weightless));
+    mesh.kind = .dynamic;
+    try testing.expectError(error.MovingMeshBody, simulation.add(mesh));
     try testing.expectEqual(@as(u32, 0), simulation.count());
 }
 

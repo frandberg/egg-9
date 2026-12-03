@@ -1453,9 +1453,33 @@ declares — and its own answers where 3D asks different questions.
   handles, each carrying the app's `User`; `addFromDesc` making an entity's `BodyDesc` a body under its
   world placement, the scale applied once, a mesh shape given its loaded triangles; `findContacts` and
   `predictContacts` — overlaps, and gaps the step's motion and the speculative margin reach — sorted by
-  handle, sensors overlap only, layers both ways; `step`. A static body that turns, a mesh on a body that
-  moves or with no triangles, are refused by name. **A dynamic body is refused** too
-  (`error.DynamicBodiesUnsupported`): the solver that would move it is not built.
+  handle, sensors overlap only, layers both ways, a spinning body reaching as far as its farthest point
+  turns; `step`, detection then `solve`. A static body that turns, a mesh on a body that moves or with
+  no triangles, and a dynamic body with no mass are refused by name.
+- **The solver is 2D's scheme in three dimensions** (`Simulation.solve`): sub-steps (4) of gravity,
+  forces and damping, the last sub-step's impulses applied again, passes (2) of sequential impulses — a
+  speculative point closing its gap and no more, a penetrating one pushed out softly at `push_rate`
+  beyond `slop` — positions and turns integrated, kinematic bodies by their velocities too, and a relax
+  pass without the push-out; then restitution against the speed each point hit at, in four passes, and
+  static wins — contacts with a static body solved last in every pass, and what penetration is left in
+  them removed at the end. Each point carried by its anchors as the bodies move and turn within the step,
+  so contacts are detected once a step. 2D's `physics2d/` section has why each part is there.
+  - **A body turns against its inertia in the world** (`Body.inverseInertia`): the collider's three
+    principal moments turned by the body's and the collider's turn, `R·I⁻¹·Rᵀ`, worked out for each
+    contact once a step. A turn is integrated as the quaternion of the spin (`Quat.integrate`). **No
+    gyroscopic term**: a body spinning about anything but a principal axis keeps that spin rather than
+    precessing — a thrown box tumbles a little too evenly — and the term, explicit, is a source of
+    energy at large spins; a game that needs a spinning top waits for an implicit one.
+  - **Friction is a contact's, at its patch, not its points'**: along two directions square to the
+    normal at the middle of its points, their total held inside the circle the contact's whole normal
+    impulse allows, and a twist about the normal held within it at the points' mean distance from the
+    middle (PhysX's patch friction). Not each point's own friction, solved one after another: a face's
+    corners then share the friction unevenly however many passes run, and a box dropped flat leaves the
+    floor spinning about the vertical. A one-point contact — a ball — is friction at its point, and no
+    twist.
+  - **A face's normal impulses are still solved point by point**, unlike 2D's block solver for its two:
+    four points make a problem of four, and a stack leans slightly the way the first point favours until
+    contacts are kept across steps.
 - **Every query goes through the broad phase's trees**: a ray down both, a nearer hit cutting the rest;
   a shape cast, a point and a box by what the trees find near them, then each body exactly. Results in
   handle order, a tie at one fraction to the lower handle, as in 2D.
@@ -1469,7 +1493,9 @@ declares — and its own answers where 3D asks different questions.
   phase's normal after each, and each surface's share of the motion left and of the velocity taken away
   — floor, wall or ceiling by its normal against `up`. Not built on casts, which would make the slide
   stop short of a surface by the casts' tolerance and catch on every seam the narrow phase's edge rule
-  smooths. Its own velocity is left at zero, as in 2D.
+  smooths. Its own velocity is left at zero, as in 2D. **A dynamic body blocks it and is pushed only by
+  velocity**, as in 2D: walked or jumped into from the side or below, it is handed the mover's speed
+  along the normal for the next step to move it by, and takes none of the mover's away; stood on, never.
 - **Two things 3D walkers need that 2D's do not, both by casts**: **a step up** (`step_height`) — a
   wall met while walking is climbed when, lifted by the step height, the body can go forward until its
   middle is a quarter of its thinnest past the wall's face, then down onto something a ray straight
@@ -1996,7 +2022,8 @@ and never its body, a dynamic child stays where physics put it when its parent m
 means is the app's. An animator is a sprite's. Tested on a real device (`tests/world/world3d.zig`):
 drawables placed at their hierarchy's matrices, a parent moved carrying what is under it, a removal
 taking descendants and their drawables, two worlds in one renderer, the settings taken, a 2D scene
-refused by name, a kinematic platform carrying its child, and a walker slid onto a collision mesh.
+refused by name, a kinematic platform carrying its child, a walker slid onto a collision mesh, and a
+dynamic crate landing on one, staying where it landed when its parent moves.
 
 ## Live entities: `SlotMap`
 

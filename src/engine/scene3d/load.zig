@@ -19,7 +19,7 @@ const log = std.log.scoped(.engine);
 pub const LoadError = core.Assets.Error || storage.LoadError || Hierarchy.BuildError || CheckError;
 
 /// What `check` fails with.
-pub const CheckError = error{ UntaggedEntity, UntransformedEntity, UnknownCamera, SeveralDirectionalLights, RotationNotUnit, MovingMeshBody, TurningStaticBody };
+pub const CheckError = error{ UntaggedEntity, UntransformedEntity, UnknownCamera, SeveralDirectionalLights, RotationNotUnit, MovingMeshBody, TurningStaticBody, MasslessDynamicBody };
 
 /// The 3D scene asset `handle`, deserialized and checked. Nothing is spawned: what its entities become
 /// is the app's, or `engine.World3D`'s. The caller owns the result; the file is unloaded on every path.
@@ -30,7 +30,8 @@ pub const CheckError = error{ UntaggedEntity, UntransformedEntity, UnknownCamera
 /// camera (`error.UnknownCamera`), more than one directional light (`error.SeveralDirectionalLights` —
 /// a scene has one sun), a rotation that is not unit length (`error.RotationNotUnit`, which would
 /// stretch what it turns), a body whose mesh shape moves (`error.MovingMeshBody` — a surface has no
-/// inside to push) or a static body that turns (`error.TurningStaticBody`), a 2D scene's file
+/// inside to push), a static body that turns (`error.TurningStaticBody`) or a dynamic one with no mass
+/// (`error.MasslessDynamicBody`, a density of zero or less), a 2D scene's file
 /// (`error.SceneOfAnotherKind`), and the loader's and
 /// `Scene3D.parse`'s own errors. Each is logged with what it is about.
 pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) LoadError!Scene3D {
@@ -76,6 +77,7 @@ pub fn check(allocator: std.mem.Allocator, of: *const Scene3D) (CheckError || Hi
         if (body.collider.shape == .mesh and body.kind != .static) return error.MovingMeshBody;
         const spin = body.angular_velocity;
         if (body.kind == .static and (spin.x != 0 or spin.y != 0 or spin.z != 0)) return error.TurningStaticBody;
+        if (body.kind == .dynamic and !(body.collider.density > 0)) return error.MasslessDynamicBody;
     }
 }
 
@@ -155,6 +157,11 @@ test "a 3D scene breaking a rule is refused by name, and one keeping them all pa
     // Turning while kinematic is a platform.
     turning.get(testUuid(3), .body).?.kind = .kinematic;
     try check(testing.allocator, &turning);
+    // Dynamic, it falls — unless it weighs nothing.
+    turning.get(testUuid(3), .body).?.kind = .dynamic;
+    try check(testing.allocator, &turning);
+    turning.get(testUuid(3), .body).?.collider.density = 0;
+    try testing.expectError(error.MasslessDynamicBody, check(testing.allocator, &turning));
 }
 
 test "every 3D component is written and read back as it was" {

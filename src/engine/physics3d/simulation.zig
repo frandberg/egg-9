@@ -64,11 +64,46 @@ pub fn Simulation(comptime User: type) type {
             linear_damping: f32 = 0,
             angular_damping: f32 = 0,
             fixed_rotation: bool = false,
+            /// What the next step pushes a dynamic body by — `applyForce`, `applyTorque` — then clears:
+            /// newtons, and newton-metres about each world axis.
+            force: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
+            torque: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
             user: User,
 
             /// Where the body's collider is now.
             pub fn placed(self: *const Body) shapes.Placed {
                 return shapes.Placed.place(self.collider, self.position, self.rotation, if (self.mesh) |mesh| .{ .mesh = mesh, .scale = self.scale } else null);
+            }
+
+            /// Where it turns about, and what `velocity` is the speed of: its collider's centre.
+            pub fn centerOfMass(self: *const Body) Vec3f {
+                return Vector.add(self.position, self.rotation.rotate(self.collider.offset));
+            }
+
+            /// One over its mass, its density times its volume; 0 for a body that is not dynamic, which
+            /// nothing pushes.
+            pub fn inverseMass(self: *const Body) f32 {
+                if (self.kind != .dynamic) return 0;
+                return 1 / (self.collider.density * self.collider.volume());
+            }
+
+            /// The inverse of its inertia about its centre of mass, in the world: the collider's moments
+            /// along its own axes, turned as the body and the collider turn it (`R·I⁻¹·Rᵀ`). Zero for a
+            /// body that is not dynamic, or keeps a fixed rotation.
+            pub fn inverseInertia(self: *const Body) math.Mat3f {
+                if (self.kind != .dynamic or self.fixed_rotation) return std.mem.zeroes(math.Mat3f);
+                const mass = self.collider.density * self.collider.volume();
+                const per_mass = self.collider.inertiaPerMass();
+                const moments = [3]f32{ per_mass.x * mass, per_mass.y * mass, per_mass.z * mass };
+                const turn = self.rotation.mul(self.collider.rotation).mat3();
+                var scaled = turn;
+                for (&scaled, moments) |*column, moment| column.* *= @splat(1 / moment);
+                return math.Matrix.mulMat(scaled, math.Matrix.transpose(turn));
+            }
+
+            /// How fast the point `anchor` from its centre of mass moves, spin included.
+            pub fn velocityAt(self: *const Body, anchor: Vec3f) Vec3f {
+                return Vector.add(self.velocity, Vector.cross3(self.angular_velocity, anchor));
             }
 
             fn collidesWith(self: *const Body, other: *const Body) bool {
@@ -108,8 +143,8 @@ pub fn Simulation(comptime User: type) type {
         };
 
         /// What `add` refuses: a static body that turns, a mesh on a body that moves or with no
-        /// triangles given, and — until the solver — a dynamic body.
-        pub const AddError = std.mem.Allocator.Error || error{ TurningStaticBody, MovingMeshBody, CollisionMeshMissing, DynamicBodiesUnsupported };
+        /// triangles given, and a dynamic body with no mass — a density of zero or less.
+        pub const AddError = std.mem.Allocator.Error || error{ TurningStaticBody, MovingMeshBody, CollisionMeshMissing, MasslessDynamicBody };
 
         allocator: std.mem.Allocator,
         bodies: Bodies,
@@ -119,6 +154,21 @@ pub fn Simulation(comptime User: type) type {
         speculative_margin: f32 = 0.02,
         /// How much a body's box is fattened by in the broad phase: moving within it costs nothing.
         fat_margin: f32 = 0.1,
+        /// **The accuracy knob.** Each step is this many sub-steps, each integrating and solving every
+        /// contact again; detection runs once a step. More hold stacks firmer.
+        substeps: u32 = 4,
+        /// Solver passes per sub-step: about one per link a push carries along a chain of contacts.
+        solver_iterations: u32 = 2,
+        /// Penetration the solver leaves alone, so a resting body keeps its contact and its friction.
+        slop: f32 = 0.005,
+        /// How much of a penetration beyond `slop` each sub-step pushes out: soft, so a deep overlap
+        /// resolves over a few sub-steps.
+        push_rate: f32 = 0.2,
+        /// The fastest a penetration is pushed out, in metres a second.
+        max_push_speed: f32 = 3,
+        /// The slowest approach that bounces, in metres a second: anything slower lands dead whatever its
+        /// restitution, so a body settling does not hop for ever.
+        restitution_threshold: f32 = 0.5,
         // Kept for their capacity between steps.
         pairs: std.ArrayList(BroadPhase.Pair) = .empty,
         contacts: std.ArrayList(Contact) = .empty,
@@ -127,6 +177,122 @@ pub fn Simulation(comptime User: type) type {
         /// What a slide found near the mover, and what it met.
         near: std.ArrayList(BodyHandle) = .empty,
         slide_hits: std.ArrayList(SlideHit) = .empty,
+        /// `solve`'s per-contact working state.
+        solver: std.ArrayList(SolverContact) = .empty,
+
+        const SolverContact = struct {
+            a: *Body,
+            b: *Body,
+            normal: Vec3f,
+            /// Two directions along the surface, square to each other and to the normal.
+            tangents: [2]Vec3f,
+            friction: f32,
+            restitution: f32,
+            /// Each body's, at detection, kept through the step.
+            inverse_mass_a: f32,
+            inverse_mass_b: f32,
+            inverse_inertia_a: math.Mat3f,
+            inverse_inertia_b: math.Mat3f,
+            /// Each body's centre of mass and turn at detection, which its points' anchors are carried
+            /// from.
+            a_center: Vec3f,
+            b_center: Vec3f,
+            a_rotation: math.Quat,
+            b_rotation: math.Quat,
+            points: utils.BoundedArray(SolverPoint, 4),
+            /// Friction's, solved once for the contact at the middle of its points — the patch — not at
+            /// each point: from each body's centre of mass to it at detection, the mass the pair moves
+            /// with there along each tangent and in a twist about the normal, how far the points lie
+            /// from it on average, which bounds the twist, and what is accumulated over the step.
+            patch_a: Vec3f,
+            patch_b: Vec3f,
+            tangent_mass: [2]f32,
+            twist_mass: f32,
+            twist_radius: f32,
+            tangent_impulse: [2]f32 = .{ 0, 0 },
+            twist_impulse: f32 = 0,
+            /// How far `b` has moved from `a` since detection, centre against centre, and each body's
+            /// turn since: what every point's separation is measured from, worked out once a pass.
+            moved: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
+            turn_a: math.Quat = .identity,
+            turn_b: math.Quat = .identity,
+
+            /// `moved` and the turns as the bodies are now.
+            fn refresh(c: *SolverContact) void {
+                c.moved = Vector.sub(Vector.sub(c.b.centerOfMass(), c.b_center), Vector.sub(c.a.centerOfMass(), c.a_center));
+                c.turn_a = c.a.rotation.mul(c.a_rotation.conjugate());
+                c.turn_b = c.b.rotation.mul(c.b_rotation.conjugate());
+            }
+
+            /// The separation at `point` as of the last `refresh`: the anchors carried with their bodies,
+            /// moved and turned since detection, measured along the normal from the detected separation
+            /// (Box2D v3's anchors) — exact while nothing turns, close while a step's turn is small.
+            fn currentSeparation(c: SolverContact, point: SolverPoint) f32 {
+                const turned_a = Vector.sub(c.turn_a.rotate(point.anchor_a), point.anchor_a);
+                const turned_b = Vector.sub(c.turn_b.rotate(point.anchor_b), point.anchor_b);
+                return point.separation + Vector.dot(Vector.add(c.moved, Vector.sub(turned_b, turned_a)), c.normal);
+            }
+
+            /// How fast `b` moves away from `a` at `point`.
+            fn relativeVelocity(c: SolverContact, point: SolverPoint) Vec3f {
+                return c.relativeVelocityAt(point.anchor_a, point.anchor_b);
+            }
+
+            /// How fast `b` moves away from `a` where `anchor_a` and `anchor_b` meet.
+            fn relativeVelocityAt(c: SolverContact, anchor_a: Vec3f, anchor_b: Vec3f) Vec3f {
+                return Vector.sub(c.b.velocityAt(anchor_b), c.a.velocityAt(anchor_a));
+            }
+
+            /// `impulse` at `point`, from `a` into `b`.
+            fn applyImpulse(c: *SolverContact, point: SolverPoint, impulse: Vec3f) void {
+                c.applyImpulseAt(point.anchor_a, point.anchor_b, impulse);
+            }
+
+            /// `impulse` where `anchor_a` and `anchor_b` meet, from `a` into `b`: each body's velocity by
+            /// its mass, and its spin by its inertia and the lever its anchor gives.
+            fn applyImpulseAt(c: *SolverContact, anchor_a: Vec3f, anchor_b: Vec3f, impulse: Vec3f) void {
+                c.a.velocity = Vector.sub(c.a.velocity, Vector.mulScalar(impulse, c.inverse_mass_a));
+                c.a.angular_velocity = Vector.sub(c.a.angular_velocity, math.Matrix.mulVec(c.inverse_inertia_a, Vector.cross3(anchor_a, impulse)));
+                c.b.velocity = Vector.add(c.b.velocity, Vector.mulScalar(impulse, c.inverse_mass_b));
+                c.b.angular_velocity = Vector.add(c.b.angular_velocity, math.Matrix.mulVec(c.inverse_inertia_b, Vector.cross3(anchor_b, impulse)));
+            }
+
+            /// A twist of `impulse` about the normal, from `a` into `b`: each body's spin alone.
+            fn applyTwist(c: *SolverContact, impulse: f32) void {
+                const turn = Vector.mulScalar(c.normal, impulse);
+                c.a.angular_velocity = Vector.sub(c.a.angular_velocity, math.Matrix.mulVec(c.inverse_inertia_a, turn));
+                c.b.angular_velocity = Vector.add(c.b.angular_velocity, math.Matrix.mulVec(c.inverse_inertia_b, turn));
+            }
+
+            /// The mass the pair moves with at a point along unit `direction`: one over both inverse
+            /// masses and what each body's inertia gives back against the turn a push there makes. 0 for
+            /// a pair that cannot move there.
+            fn massAlong(c: SolverContact, anchor_a: Vec3f, anchor_b: Vec3f, direction: Vec3f) f32 {
+                const lever_a = Vector.cross3(anchor_a, direction);
+                const lever_b = Vector.cross3(anchor_b, direction);
+                const inverse = c.inverse_mass_a + c.inverse_mass_b +
+                    Vector.dot(lever_a, math.Matrix.mulVec(c.inverse_inertia_a, lever_a)) +
+                    Vector.dot(lever_b, math.Matrix.mulVec(c.inverse_inertia_b, lever_b));
+                return if (inverse > 0) 1 / inverse else 0;
+            }
+        };
+
+        /// One point of a contact, as the solver works it.
+        const SolverPoint = struct {
+            /// From each body's centre of mass to the point at detection, in the world.
+            anchor_a: Vec3f,
+            anchor_b: Vec3f,
+            /// The detected gap here: positive apart (speculative), negative overlapping.
+            separation: f32,
+            normal_mass: f32,
+            /// The fastest the pair approached here during the step, as each sub-step starts: the speed
+            /// it hit at, which restitution bounces.
+            approach: f32,
+            /// Accumulated over the step, so each sub-step starts from the last one's answer.
+            normal_impulse: f32 = 0,
+            /// The largest `normal_impulse` reached: whether the point pushed at all.
+            max_normal_impulse: f32 = 0,
+        };
 
         pub fn init(allocator: std.mem.Allocator) Self {
             return .{ .allocator = allocator, .bodies = .init(allocator) };
@@ -140,6 +306,7 @@ pub fn Simulation(comptime User: type) type {
             self.handles.deinit(self.allocator);
             self.near.deinit(self.allocator);
             self.slide_hits.deinit(self.allocator);
+            self.solver.deinit(self.allocator);
         }
 
         pub fn add(self: *Self, body: Body) AddError!BodyHandle {
@@ -151,7 +318,7 @@ pub fn Simulation(comptime User: type) type {
                 else => {},
             }
             if (body.kind == .static and Vector.length(body.angular_velocity) != 0) return error.TurningStaticBody;
-            if (body.kind == .dynamic) return error.DynamicBodiesUnsupported;
+            if (body.kind == .dynamic and !(body.collider.density > 0)) return error.MasslessDynamicBody;
             const handle = try self.bodies.create(.{ .body = body, .proxy = undefined });
             errdefer self.bodies.destroy(handle);
             const entry = self.bodies.get(handle).?;
@@ -245,8 +412,10 @@ pub fn Simulation(comptime User: type) type {
                 const b = &self.bodies.get(b_handle).?.body;
                 if (!a.collidesWith(b)) continue;
                 const sensing = a.sensor or b.sensor;
-                // How far apart two bodies may be and still be reported: what each moves in the step.
-                const reach = if (sensing) 0 else margin + Vector.length(Vector.sub(a.velocity, b.velocity)) * dt;
+                // How far apart two bodies may be and still be reported: what each moves in the step, its
+                // farthest point carried round by its spin too.
+                const turning = Vector.length(a.angular_velocity) * a.collider.maxExtent() + Vector.length(b.angular_velocity) * b.collider.maxExtent();
+                const reach = if (sensing) 0 else margin + (Vector.length(Vector.sub(a.velocity, b.velocity)) + turning) * dt;
                 try self.collidePair(a_handle, a, b_handle, b, reach);
             }
             return self.contacts.items;
@@ -271,19 +440,260 @@ pub fn Simulation(comptime User: type) type {
             }
         }
 
-        /// One step of `dt` seconds: each kinematic body moved and turned by its velocities, and the
-        /// contacts that step's motion makes, as `predictContacts` reports them. Valid until the next
-        /// call.
+        /// Advance the simulation by `dt` seconds: `predictContacts`, then `solve`. Returns this step's
+        /// contacts — sensors and speculative pairs included; `Contact.isTouching` tells the overlaps
+        /// apart — valid until the next call.
         pub fn step(self: *Self, dt: f32) std.mem.Allocator.Error![]Contact {
             const contacts = try self.predictContacts(dt);
+            try self.solve(contacts, dt);
+            return contacts;
+        }
+
+        /// Move the bodies through `dt` in `substeps` sub-steps, honouring `contacts` — 2D's scheme
+        /// (`physics2d.Simulation.solve`) in three dimensions. Each sub-step of `h`: gravity, forces and
+        /// damping into dynamic bodies' velocities; the impulses the last sub-step settled on applied
+        /// again (warm starting); `solver_iterations` passes of sequential impulses — a speculative
+        /// point closing its gap and no more, a penetrating one pushed out softly, friction along two
+        /// directions held inside its cone; positions and turns integrated, kinematic bodies by their
+        /// velocities too; and a relax pass without the push-out, so correcting an overlap leaves no
+        /// bounce. Then restitution against the speed each point hit at, and static contacts' remaining
+        /// penetration removed (static wins). Contacts with a static body are solved after the rest in
+        /// every pass.
+        ///
+        /// Skips sensors, disabled contacts and pairs with nothing dynamic. Within each group contacts
+        /// keep the order given, so the same simulation gives bit-identical results.
+        pub fn solve(self: *Self, contacts: []Contact, dt: f32) std.mem.Allocator.Error!void {
+            self.solver.clearRetainingCapacity();
+            try self.solver.ensureTotalCapacity(self.allocator, contacts.len);
+            for ([_]bool{ false, true }) |static_group| for (contacts) |*contact| {
+                if (!contact.enabled) continue;
+                const a = self.get(contact.a) orelse continue;
+                const b = self.get(contact.b) orelse continue;
+                if ((a.kind == .static or b.kind == .static) != static_group) continue;
+                if (a.sensor or b.sensor) continue;
+                const inverse_a = a.inverseMass();
+                const inverse_b = b.inverseMass();
+                if (inverse_a + inverse_b == 0) continue;
+                var c: SolverContact = .{
+                    .a = a,
+                    .b = b,
+                    .normal = contact.normal,
+                    .tangents = findTangents(contact.normal),
+                    .friction = @sqrt(a.collider.friction * b.collider.friction),
+                    .restitution = @max(a.collider.restitution, b.collider.restitution),
+                    .inverse_mass_a = inverse_a,
+                    .inverse_mass_b = inverse_b,
+                    .inverse_inertia_a = a.inverseInertia(),
+                    .inverse_inertia_b = b.inverseInertia(),
+                    .a_center = a.centerOfMass(),
+                    .b_center = b.centerOfMass(),
+                    .a_rotation = a.rotation,
+                    .b_rotation = b.rotation,
+                    .points = .{},
+                    .patch_a = undefined,
+                    .patch_b = undefined,
+                    .tangent_mass = undefined,
+                    .twist_mass = undefined,
+                    .twist_radius = 0,
+                };
+                var patch: Vec3f = .{ .x = 0, .y = 0, .z = 0 };
+                for (contact.points.constSlice()) |point| {
+                    const anchor_a = Vector.sub(point.position, c.a_center);
+                    const anchor_b = Vector.sub(point.position, c.b_center);
+                    var solver_point: SolverPoint = .{
+                        .anchor_a = anchor_a,
+                        .anchor_b = anchor_b,
+                        .separation = -point.depth,
+                        .normal_mass = c.massAlong(anchor_a, anchor_b, c.normal),
+                        .approach = 0,
+                    };
+                    solver_point.approach = Vector.dot(c.relativeVelocity(solver_point), c.normal);
+                    c.points.append(solver_point) catch unreachable;
+                    patch = Vector.add(patch, point.position);
+                }
+                patch = Vector.mulScalar(patch, 1 / @as(f32, @floatFromInt(contact.points.len)));
+                for (contact.points.constSlice()) |point| c.twist_radius += Vector.length(Vector.sub(point.position, patch));
+                c.twist_radius /= @floatFromInt(contact.points.len);
+                c.patch_a = Vector.sub(patch, c.a_center);
+                c.patch_b = Vector.sub(patch, c.b_center);
+                c.tangent_mass = .{ c.massAlong(c.patch_a, c.patch_b, c.tangents[0]), c.massAlong(c.patch_a, c.patch_b, c.tangents[1]) };
+                const twist_inverse = Vector.dot(c.normal, math.Matrix.mulVec(c.inverse_inertia_a, c.normal)) + Vector.dot(c.normal, math.Matrix.mulVec(c.inverse_inertia_b, c.normal));
+                c.twist_mass = if (twist_inverse > 0) 1 / twist_inverse else 0;
+                self.solver.appendAssumeCapacity(c);
+            };
+
+            const substeps = @max(self.substeps, 1);
+            const h = dt / @as(f32, @floatFromInt(substeps));
+            for (0..substeps) |_| {
+                // How fast each point approaches as the sub-step starts, before its gravity: a body at
+                // rest, stopped by the last sub-step, reads nothing.
+                for (self.solver.items) |*c| {
+                    for (c.points.slice()) |*point| point.approach = @min(point.approach, Vector.dot(c.relativeVelocity(point.*), c.normal));
+                }
+
+                var entries = self.bodies.iterator();
+                while (entries.next()) |entry| {
+                    const body = &entry.value.body;
+                    if (body.kind != .dynamic) continue;
+                    const pushed = Vector.mulScalar(body.force, body.inverseMass());
+                    const accelerated = Vector.add(Vector.mulScalar(self.gravity, body.gravity_scale), pushed);
+                    body.velocity = Vector.mulScalar(Vector.add(body.velocity, Vector.mulScalar(accelerated, h)), 1 / (1 + body.linear_damping * h));
+                    const spun = math.Matrix.mulVec(body.inverseInertia(), Vector.mulScalar(body.torque, h));
+                    body.angular_velocity = Vector.mulScalar(Vector.add(body.angular_velocity, spun), 1 / (1 + body.angular_damping * h));
+                }
+
+                for (self.solver.items) |*c| {
+                    for (c.points.constSlice()) |point| c.applyImpulse(point, Vector.mulScalar(c.normal, point.normal_impulse));
+                    c.applyImpulseAt(c.patch_a, c.patch_b, Vector.add(Vector.mulScalar(c.tangents[0], c.tangent_impulse[0]), Vector.mulScalar(c.tangents[1], c.tangent_impulse[1])));
+                    c.applyTwist(c.twist_impulse);
+                }
+
+                for (0..@max(self.solver_iterations, 1)) |_| self.solveContacts(h, true);
+
+                // Every body that moves, about its centre of mass, which moves by its velocity.
+                entries = self.bodies.iterator();
+                while (entries.next()) |entry| {
+                    const body = &entry.value.body;
+                    if (body.kind == .static) continue;
+                    const center = Vector.add(body.centerOfMass(), Vector.mulScalar(body.velocity, h));
+                    if (!body.fixed_rotation) body.rotation = body.rotation.integrate(body.angular_velocity, h);
+                    body.position = Vector.sub(center, body.rotation.rotate(body.collider.offset));
+                }
+
+                self.solveContacts(h, false);
+            }
+
             var entries = self.bodies.iterator();
             while (entries.next()) |entry| {
-                const body = &entry.value.body;
-                if (body.kind != .kinematic) continue;
-                body.position = Vector.add(body.position, Vector.mulScalar(body.velocity, dt));
-                if (!body.fixed_rotation) body.rotation = body.rotation.integrate(body.angular_velocity, dt);
+                entry.value.body.force = .{ .x = 0, .y = 0, .z = 0 };
+                entry.value.body.torque = .{ .x = 0, .y = 0, .z = 0 };
             }
-            return contacts;
+
+            // Restitution at the end, against the speed each point hit at, for every point that pushed:
+            // bouncing inside the sub-steps would bounce again off the last sub-step's bounce. Several
+            // passes, so a face's four points are bounced alike and it leaves without a spin.
+            for (0..restitution_passes) |_| for (self.solver.items) |*c| {
+                if (c.restitution == 0) continue;
+                for (c.points.slice()) |*point| {
+                    if (!(point.max_normal_impulse > 0 and point.approach < -self.restitution_threshold)) continue;
+                    const normal_speed = Vector.dot(c.relativeVelocity(point.*), c.normal);
+                    const total = @max(point.normal_impulse + (-c.restitution * point.approach - normal_speed) * point.normal_mass, 0);
+                    c.applyImpulse(point.*, Vector.mulScalar(c.normal, total - point.normal_impulse));
+                    point.normal_impulse = total;
+                }
+            };
+
+            // Static wins, for positions: what penetration beyond `slop` is left in a static contact
+            // — the tail of the list — removed at its deepest point by moving the bodies along the
+            // normal, so a body squeezed into the level by a kinematic one never ends inside it.
+            for (self.solver.items) |*c| {
+                if (c.a.kind != .static and c.b.kind != .static) continue;
+                c.refresh();
+                var deepest: f32 = std.math.inf(f32);
+                for (c.points.constSlice()) |point| deepest = @min(deepest, c.currentSeparation(point));
+                const penetration = -deepest - self.slop;
+                if (penetration <= 0) continue;
+                const push = penetration / (c.inverse_mass_a + c.inverse_mass_b);
+                c.a.position = Vector.sub(c.a.position, Vector.mulScalar(c.normal, push * c.inverse_mass_a));
+                c.b.position = Vector.add(c.b.position, Vector.mulScalar(c.normal, push * c.inverse_mass_b));
+            }
+        }
+
+        /// One pass of sequential impulses over every contact for a sub-step of `h`: each point's
+        /// normal, then its friction. `bias` adds the soft push-out; the relax pass runs without it.
+        fn solveContacts(self: *Self, h: f32, bias: bool) void {
+            for (self.solver.items) |*c| {
+                c.refresh();
+                for (c.points.slice()) |*point| {
+                    const s = c.currentSeparation(point.*);
+                    // The slowest the pair may approach (negative), or the speed it must separate at.
+                    const target = if (s > 0)
+                        -s / h
+                    else if (bias)
+                        @min(self.push_rate * @max(-s - self.slop, 0) / h, self.max_push_speed)
+                    else
+                        0;
+                    // The total clamped at zero, not each change: a later pass may take back what an
+                    // earlier one over-applied, but a contact never pulls.
+                    const normal_speed = Vector.dot(c.relativeVelocity(point.*), c.normal);
+                    const total = @max(point.normal_impulse + (target - normal_speed) * point.normal_mass, 0);
+                    c.applyImpulse(point.*, Vector.mulScalar(c.normal, total - point.normal_impulse));
+                    point.normal_impulse = total;
+                    point.max_normal_impulse = @max(point.max_normal_impulse, total);
+                }
+                // Friction at the patch: along the surface, the two directions' total held inside the
+                // circle the contact's whole normal impulse allows (Coulomb's cone), and a twist about the
+                // normal held within it at the points' mean distance — one answer for the contact, so a
+                // face meets the floor's friction evenly, not corner by corner.
+                var pressed: f32 = 0;
+                for (c.points.constSlice()) |point| pressed += point.normal_impulse;
+                const limit = c.friction * pressed;
+                const speed = c.relativeVelocityAt(c.patch_a, c.patch_b);
+                var wanted: [2]f32 = undefined;
+                for (&wanted, c.tangents, c.tangent_impulse, c.tangent_mass) |*want, tangent, held, mass| {
+                    want.* = held - Vector.dot(speed, tangent) * mass;
+                }
+                const length = @sqrt(wanted[0] * wanted[0] + wanted[1] * wanted[1]);
+                if (length > limit) {
+                    const kept = if (length > 0) limit / length else 0;
+                    wanted = .{ wanted[0] * kept, wanted[1] * kept };
+                }
+                c.applyImpulseAt(c.patch_a, c.patch_b, Vector.add(
+                    Vector.mulScalar(c.tangents[0], wanted[0] - c.tangent_impulse[0]),
+                    Vector.mulScalar(c.tangents[1], wanted[1] - c.tangent_impulse[1]),
+                ));
+                c.tangent_impulse = wanted;
+                const spin = Vector.dot(Vector.sub(c.b.angular_velocity, c.a.angular_velocity), c.normal);
+                const twist_limit = limit * c.twist_radius;
+                const twist = std.math.clamp(c.twist_impulse - spin * c.twist_mass, -twist_limit, twist_limit);
+                c.applyTwist(twist - c.twist_impulse);
+                c.twist_impulse = twist;
+            }
+        }
+
+        /// Restitution's passes over the contacts: enough for a face's four points to come out of them
+        /// bounced evenly.
+        const restitution_passes = 4;
+
+        /// Two directions along a surface whose normal is `normal`, square to it and to each other —
+        /// the same two for the same normal.
+        fn findTangents(normal: Vec3f) [2]Vec3f {
+            const other: Vec3f = if (@abs(normal.x) < 0.57) .{ .x = 1, .y = 0, .z = 0 } else .{ .x = 0, .y = 1, .z = 0 };
+            const first = Vector.normalize(Vector.cross3(normal, other));
+            return .{ first, Vector.cross3(normal, first) };
+        }
+
+        /// Push a dynamic body by `force` through the next step — at the world point `at`, or its centre
+        /// of mass for `null`, where off the centre it also turns it by the torque that gives. Forces add
+        /// up until the step applies them, then are cleared: call it each frame for a steady push.
+        /// Nothing for another kind, or a removed body.
+        pub fn applyForce(self: *Self, handle: BodyHandle, force: Vec3f, at: ?Vec3f) void {
+            const body = self.get(handle) orelse return;
+            if (body.kind != .dynamic) return;
+            body.force = Vector.add(body.force, force);
+            if (at) |point| body.torque = Vector.add(body.torque, Vector.cross3(Vector.sub(point, body.centerOfMass()), force));
+        }
+
+        /// Turn a dynamic body by `torque` through the next step, added up with `applyForce`'s.
+        pub fn applyTorque(self: *Self, handle: BodyHandle, torque: Vec3f) void {
+            const body = self.get(handle) orelse return;
+            if (body.kind != .dynamic) return;
+            body.torque = Vector.add(body.torque, torque);
+        }
+
+        /// Change a dynamic body's velocity at once by `impulse` over its mass — at the world point `at`,
+        /// or its centre of mass for `null`, where off the centre it also changes its spin by its inertia
+        /// and the lever: a hit, a kick. Nothing for another kind, or a removed body.
+        pub fn applyLinearImpulse(self: *Self, handle: BodyHandle, impulse: Vec3f, at: ?Vec3f) void {
+            const body = self.get(handle) orelse return;
+            body.velocity = Vector.add(body.velocity, Vector.mulScalar(impulse, body.inverseMass()));
+            if (at) |point| body.angular_velocity = Vector.add(body.angular_velocity, math.Matrix.mulVec(body.inverseInertia(), Vector.cross3(Vector.sub(point, body.centerOfMass()), impulse)));
+        }
+
+        /// Change a dynamic body's spin at once by `impulse` over its inertia.
+        pub fn applyAngularImpulse(self: *Self, handle: BodyHandle, impulse: Vec3f) void {
+            const body = self.get(handle) orelse return;
+            body.angular_velocity = Vector.add(body.angular_velocity, math.Matrix.mulVec(body.inverseInertia(), impulse));
         }
 
         /// The simulation drawn for seeing what it does, through `drawer` (`debug_draw.zig`): every collider's
@@ -380,7 +790,7 @@ pub fn Simulation(comptime User: type) type {
                     motion = Vector.mulScalar(options.up, @min(Vector.dot(motion, options.up), 0));
                 };
                 body.position = Vector.add(body.position, motion);
-                try self.pushOut(handle, body, &remaining, &slide, options, floor_cos);
+                try self.pushOut(handle, body, velocity, &remaining, &slide, options, floor_cos);
             }
             if (options.snap_distance > 0 and !slide.on_floor and Vector.dot(velocity, options.up) <= 0) {
                 const down = Vector.mulScalar(options.up, -options.snap_distance);
@@ -401,7 +811,7 @@ pub fn Simulation(comptime User: type) type {
 
         /// The body pushed out of everything it overlaps that it collides with, each surface's share of
         /// the motion left and of the velocity taken away, and each recorded.
-        fn pushOut(self: *Self, handle: BodyHandle, body: *Body, remaining: *Vec3f, slide: *Slide, options: SlideOptions, floor_cos: f32) !void {
+        fn pushOut(self: *Self, handle: BodyHandle, body: *Body, velocity: Vec3f, remaining: *Vec3f, slide: *Slide, options: SlideOptions, floor_cos: f32) !void {
             self.near.clearRetainingCapacity();
             try self.gatherNear(self.allocator, body.placed().bounds(), .{ .mask = options.mask, .exclude = handle }, &self.near);
             for (self.near.items) |other_handle| {
@@ -419,11 +829,22 @@ pub fn Simulation(comptime User: type) type {
                     // The normal runs from the mover toward the other: back along it, out.
                     const surface = Vector.mulScalar(met.normal, -1);
                     body.position = Vector.add(body.position, Vector.mulScalar(surface, depth));
-                    const into_motion = Vector.dot(remaining.*, surface);
-                    if (into_motion < 0) remaining.* = Vector.sub(remaining.*, Vector.mulScalar(surface, into_motion));
-                    const into_velocity = Vector.dot(slide.velocity, surface);
-                    if (into_velocity < 0) slide.velocity = Vector.sub(slide.velocity, Vector.mulScalar(surface, into_velocity));
                     const facing = Vector.dot(surface, options.up);
+                    // Walked or jumped into from the side or below, a dynamic body is handed the mover's
+                    // speed along the normal for the next step to move it by — never its position, and
+                    // never when it is stood on — and takes none of the mover's speed away: position
+                    // alone holds the mover back (`src/engine/CLAUDE.md`, `moveAndSlide`).
+                    const pushing = other.kind == .dynamic and facing < floor_cos;
+                    if (pushing) {
+                        const along = Vector.dot(velocity, met.normal);
+                        const theirs = Vector.dot(other.velocity, met.normal);
+                        if (along > theirs) other.velocity = Vector.add(other.velocity, Vector.mulScalar(met.normal, along - theirs));
+                    } else {
+                        const into_motion = Vector.dot(remaining.*, surface);
+                        if (into_motion < 0) remaining.* = Vector.sub(remaining.*, Vector.mulScalar(surface, into_motion));
+                        const into_velocity = Vector.dot(slide.velocity, surface);
+                        if (into_velocity < 0) slide.velocity = Vector.sub(slide.velocity, Vector.mulScalar(surface, into_velocity));
+                    }
                     if (facing >= floor_cos) {
                         slide.on_floor = true;
                         slide.floor_velocity = other.velocity;

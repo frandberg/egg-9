@@ -235,3 +235,40 @@ test "a world's bodies move in its simulation: a platform carries its child, a w
     try std.testing.expectError(error.StaleEntityHandle, world.moveAndSlide(walker, .{ .x = 1, .y = 0, .z = 0 }, 1.0 / 60.0, .{}));
     try std.testing.expectEqual(@as(u32, 2), world.physics.count());
 }
+
+test "a dynamic body falls onto a collision mesh, its entity and mesh with it, and stays where it lands when its parent moves" {
+    var scene = try makePhysicalYard();
+    defer scene.deinit();
+    // A crate under the platform, a unit cube four up over the block — from 1.5 to 2.5 along x, its top
+    // at 1.5 — falling; the walker standing there taken away.
+    _ = scene.destroy(testUuid(4));
+    try scene.put(testUuid(5), .{
+        .tag = try .fromText("crate"),
+        .transform = at(-8, 4, 0),
+        .parent = testUuid(2),
+        .mesh = .{ .mesh = cube },
+        .body = .{ .collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1, .z = 1 } } } }, .kind = .dynamic },
+    });
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer world.deinit();
+    const crate = world.findByUuid(testUuid(5)).?;
+    try std.testing.expectEqual(@as(f32, 4), world.get(crate).?.transform.position.y);
+
+    // Two seconds: on the block's top, its middle half a unit above it, its mesh drawn there.
+    for (0..120) |_| try world.update(1.0 / 60.0);
+    const landed = world.get(crate).?.transform;
+    try std.testing.expectApproxEqAbs(@as(f32, 2), landed.position.y, 2 * world.physics.slop);
+    try std.testing.expectApproxEqAbs(@as(f32, 2), landed.position.x, 5e-3);
+    try expectPlacedAt(landed, fixture.meshAt(&world, testUuid(5)));
+
+    // Its parent moved: the crate is physics', so it stays, only its place relative to the platform
+    // changing.
+    world.place(world.findByUuid(testUuid(2)).?, at(15, 0, 0));
+    try std.testing.expectEqual(landed.position, world.get(crate).?.transform.position);
+    try std.testing.expectApproxEqAbs(landed.position.x - 15, world.get(crate).?.local.position.x, 1e-4);
+    try world.update(1.0 / 60.0);
+    try std.testing.expectApproxEqAbs(landed.position.x, world.get(crate).?.transform.position.x, 1e-3);
+}
