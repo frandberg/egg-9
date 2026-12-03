@@ -231,6 +231,7 @@ pub fn Inspector(comptime Overrides: type) type {
                 .uuid => return editUuid(T, value),
                 .color => return editColor(value),
                 .layers => return editLayers("##value", value),
+                .rotation => return editRotation(value),
                 .vector => return editAxes(comptime vectorLength(T).?, @ptrCast(value), 0, 0.01),
                 .none => {},
             }
@@ -379,19 +380,25 @@ fn editTransform3D(label: ?[:0]const u8, transform: *math.Transform3D) bool {
     ig.popID();
     row("Rotation");
     ig.pushID("rotation");
-    const kept: KeptAngles = .init();
-    const storage = ig.getStateStorage().?;
-    var degrees = kept.shown(storage, transform.rotation);
-    if (editAxes(3, &degrees, 0, 0.5)) {
-        transform.rotation = kept.keep(storage, degrees);
-        changed = true;
-    }
+    changed = editRotation(&transform.rotation) or changed;
     ig.popID();
     row("Scale");
     ig.pushID("scale");
     changed = editAxes(3, @ptrCast(&transform.scale), 1, 0.01) or changed;
     ig.popID();
     return changed;
+}
+
+/// A 3D rotation as Euler angles in degrees — yaw, pitch and roll, each about its own axis in
+/// `math.Quat.fromEuler`'s order — the angles typed kept while they make it (`KeptAngles`), in the cell
+/// the cursor is in, under the current id.
+fn editRotation(rotation: *math.Quat) bool {
+    const kept: KeptAngles = .init();
+    const storage = ig.getStateStorage().?;
+    var degrees = kept.shown(storage, rotation.*);
+    if (!editAxes(3, &degrees, 0, 0.5)) return false;
+    rotation.* = kept.keep(storage, degrees);
+    return true;
 }
 
 /// The Euler angles a rotation is being edited in, kept in ImGui's state storage with the rotation they
@@ -686,13 +693,14 @@ fn editUuid(comptime T: type, value: *T) bool {
 
 /// The types with a widget of their own, recognised by identity before the structural walk — each is
 /// a struct, and would otherwise be edited field by field.
-const Special = enum { none, text, uuid, color, vector, layers };
+const Special = enum { none, text, uuid, color, vector, layers, rotation };
 
 fn classify(comptime T: type) Special {
     if (utils.isBoundedString(T)) return .text;
     if (utils.isUuid(T)) return .uuid;
     if (T == math.Color) return .color;
     if (T == engine.physics_parts.Layers) return .layers;
+    if (T == math.Quat) return .rotation;
     if (vectorLength(T) != null) return .vector;
     return .none;
 }
@@ -734,6 +742,8 @@ test "a colour is a `Color`, not a four-vector with a colour's name" {
     try std.testing.expectEqual(Special.color, comptime classify(math.Color));
     try std.testing.expectEqual(Special.vector, comptime classify(math.Vec4f));
     try std.testing.expectEqual(Special.none, comptime classify(struct { r: f32, g: f32, b: f32, a: f32 }));
+    // A turn is a rotation wherever it is — a collider's turn as an entity's — not four numbers.
+    try std.testing.expectEqual(Special.rotation, comptime classify(math.Quat));
 }
 
 test "a colour brighter than white splits into a picker's colour and the stops that bring it there" {

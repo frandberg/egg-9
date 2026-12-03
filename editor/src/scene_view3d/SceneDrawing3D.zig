@@ -3,7 +3,8 @@
 //! Nothing is kept of what was drawn: the scene is the single source of truth, redrawn every frame, so
 //! an edit is on screen the frame it is made. A mesh that cannot be drawn — not built yet, its file
 //! broken — is kept refused until its entity names another or the assets reload (`forgetBuilt`), so its
-//! failure is said once rather than every frame.
+//! failure is said once rather than every frame. Each body's collider is outlined the same way, through
+//! the renderer's lines (`drawColliders`), a collision mesh that cannot be loaded refused once too.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -20,8 +21,21 @@ const SceneDrawing3D = @This();
 allocator: std.mem.Allocator,
 /// Each entity whose mesh could not be drawn, with the mesh it named and why.
 refused: std.AutoArrayHashMapUnmanaged(EntityUuid, Refused) = .empty,
+/// Each entity whose collider's collision mesh could not be loaded, with the one it named.
+refused_shapes: std.AutoArrayHashMapUnmanaged(EntityUuid, engine.asset.CollisionMeshHandle) = .empty,
+/// Scratch for `drawColliders`, kept for its capacity.
+segments: std.ArrayList(engine.physics3d.Placed.Segment) = .empty,
+lines: std.ArrayList(Renderer3D.Line) = .empty,
 
 const Refused = struct { mesh: engine.asset.MeshHandle, failure: Renderer3D.DrawMeshError };
+
+/// How `drawColliders` outlines: a colour for a collider and one for a selected entity's, and how many
+/// of the target's pixels wide.
+pub const ColliderStyle = struct {
+    color: math.Color,
+    selected: math.Color,
+    width: f32,
+};
 
 /// A 3D scene as drawn: its entities, each where its hierarchy places it in the world.
 pub const Drawn = struct {
@@ -34,6 +48,9 @@ pub fn init(allocator: std.mem.Allocator) SceneDrawing3D {
 }
 
 pub fn deinit(self: *SceneDrawing3D) void {
+    self.lines.deinit(self.allocator);
+    self.segments.deinit(self.allocator);
+    self.refused_shapes.deinit(self.allocator);
     self.refused.deinit(self.allocator);
 }
 
@@ -65,6 +82,48 @@ pub fn draw(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet, renderer
     };
 }
 
+/// Every body's collider outlined for the frame through `renderer`'s lines, where the game's body would
+/// be (`physics3d.BodyDesc.placeAt`, `Placed.outline`) — each entity in `selected` in its own colour —
+/// hidden behind what the scene draws nearer. A mesh shape's collision mesh is loaded through `assets`;
+/// one that cannot be is refused once, until its entity names another or the assets reload.
+pub fn drawColliders(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet, renderer: *Renderer3D, selected: []const EntityUuid, style: ColliderStyle) std.mem.Allocator.Error!void {
+    var index = self.refused_shapes.count();
+    while (index > 0) {
+        index -= 1;
+        const uuid = self.refused_shapes.keys()[index];
+        const named: ?engine.asset.CollisionMeshHandle = if (of.scene.constGet(uuid, .body)) |body| switch (body.collider.shape) {
+            .mesh => |mesh| mesh.mesh,
+            else => null,
+        } else null;
+        if (named == null or !named.?.eql(self.refused_shapes.values()[index])) self.refused_shapes.swapRemoveAt(index);
+    }
+    self.lines.clearRetainingCapacity();
+    var bodies = of.scene.constQuery(&.{.body});
+    while (bodies.next()) |item| {
+        const mesh: ?engine.Assets.CollisionMesh = switch (item.body.collider.shape) {
+            .mesh => |shape| loaded: {
+                if (self.refused_shapes.contains(item.uuid)) continue;
+                break :loaded assets.loadCollisionMesh(shape.mesh) catch |err| switch (err) {
+                    error.OutOfMemory => |e| return e,
+                    else => {
+                        try self.refused_shapes.put(self.allocator, item.uuid, shape.mesh);
+                        continue;
+                    },
+                };
+            },
+            else => null,
+        };
+        self.segments.clearRetainingCapacity();
+        try item.body.placeAt(of.hierarchy.world(item.uuid), mesh).outline(self.allocator, &self.segments, 24);
+        const color = for (selected) |uuid| {
+            if (uuid.eql(item.uuid)) break style.selected;
+        } else style.color;
+        try self.lines.ensureUnusedCapacity(self.allocator, self.segments.items.len);
+        for (self.segments.items) |segment| self.lines.appendAssumeCapacity(.{ .from = segment[0], .to = segment[1], .color = color });
+    }
+    try renderer.drawLines(self.lines.items, style.width);
+}
+
 /// Why `uuid`'s mesh draws nothing, if it does not.
 pub fn findFailure(self: *const SceneDrawing3D, uuid: EntityUuid) ?Renderer3D.DrawMeshError {
     return if (self.refused.get(uuid)) |refused| refused.failure else null;
@@ -73,6 +132,7 @@ pub fn findFailure(self: *const SceneDrawing3D, uuid: EntityUuid) ?Renderer3D.Dr
 /// Every refusal forgotten — the assets reloaded — so each mesh is tried again.
 pub fn forgetBuilt(self: *SceneDrawing3D) void {
     self.refused.clearRetainingCapacity();
+    self.refused_shapes.clearRetainingCapacity();
 }
 
 /// The corners of what `uuid` draws, where it is drawn: its mesh's bounds placed as the mesh is, in

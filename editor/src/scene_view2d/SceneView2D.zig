@@ -57,7 +57,6 @@ panning: bool = false,
 /// A left press in the viewport, until it is released: a click picks, a drag past ImGui's threshold
 /// draws a selection box.
 select_drag: ?struct { start: math.Vec2f, boxing: bool = false } = null,
-show_colliders: bool = true,
 /// The tile brush's settings; a stroke under way is the document's.
 brush: Brush = .{},
 /// The scene as it draws — quads in the game's order, drawn rectangles, colliders, picking — with
@@ -350,7 +349,7 @@ fn drawOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document
         if (selected) if (self.drawing.measureBounds(self.drawnOf(document), owned, item.uuid)) |drawn| {
             self.outline(draw_list, &drawn.corners(), theme.selection, outlineWidth(document, item.uuid));
         };
-        if (!self.show_colliders) continue;
+        if (!self.options.show_colliders) continue;
         shapes.clearRetainingCapacity();
         try self.drawing.appendColliders(self.drawnOf(document), owned, item.uuid, &shapes);
         const colour: u32 = if (selected) theme.collider_selected else theme.collider;

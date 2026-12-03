@@ -1,5 +1,5 @@
 //! What the scene view shows and how its gizmo edits: the toolbar's choices — the grid and its step,
-//! snapping, lighting, the gizmo's handles and axes — the same whichever kind of scene is open, so
+//! snapping, colliders, lighting, the gizmo's handles and axes — the same whichever kind of scene is open, so
 //! moving from a 2D scene to a 3D one keeps them. Each view reads them; the commands set them.
 
 const ViewOptions = @This();
@@ -12,6 +12,8 @@ pub const rotate_snap = 15;
 pub const scale_snap = 0.25;
 
 show_grid: bool = true,
+/// Every body's collider outlined where the game's body would be.
+show_colliders: bool = true,
 /// The edit view lit as the game lights it — the scene's environment and its lights — or everything at
 /// its own colour, which is what placing things in a dark level needs.
 show_lighting: bool = true,

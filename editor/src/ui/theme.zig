@@ -7,6 +7,7 @@
 //! The rule the palette follows: gray says *what is there*, red says *what you are doing* — hovered,
 //! held, selected, focused, dragged — so the eye finds the active thing without the panels shouting.
 
+const engine = @import("egg-9");
 const imgui = @import("imgui_integration");
 const ig = imgui.ig;
 
@@ -104,6 +105,11 @@ pub const background = [4]f32{ 0.004, 0.004, 0.004, 1 };
 pub const selection: u32 = 0xFF4A4AE0;
 pub const collider: u32 = 0x9060D060;
 pub const collider_selected: u32 = 0xFF70F070;
+
+/// One of these colours as linear values, for what a renderer draws in it — a 3D view's colliders.
+pub fn toLinear(comptime abgr: u32) engine.math.Color {
+    return .fromSrgb8(@truncate(abgr), @truncate(abgr >> 8), @truncate(abgr >> 16), @truncate(abgr >> 24));
+}
 /// A light's reach faint and warm, so a level of them stays readable; its handle's rim stronger.
 pub const light: u32 = 0x6050C8F0;
 pub const light_handle: u32 = 0xE050C8F0;

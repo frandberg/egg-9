@@ -118,8 +118,8 @@ pub const Spec = struct {
     /// A scene's alone, so it is off while a prefab is edited: it moves an entity to the top, where a
     /// prefab has only its root, makes a prefab or a scene, plays, paints, or opens another project.
     scene_only: bool = false,
-    /// A 2D scene's alone, so it is off while a 3D one is edited: it paints a tilemap, makes or saves a
-    /// prefab — a 2D scene's — or shows colliders.
+    /// A 2D scene's alone, so it is off while a 3D one is edited: it paints a tilemap, or makes or saves
+    /// a prefab — a 2D scene's.
     only_2d: bool = false,
     /// Its keys work while the game plays: the play keys, and Save.
     keys_in_play: bool = false,
@@ -157,7 +157,7 @@ pub fn spec(id: Id) Spec {
         .local_axes => .{ .label = "Local", .icon = icons.local, .chords = &.{.{ .key = .x }}, .tooltip = "Move and turn along the entity's own axes rather than the world's" },
         .grid => .{ .label = "Grid", .icon = icons.grid, .chords = &.{.{ .key = .g }} },
         .snap => .{ .label = "Snap", .icon = icons.snap, .chords = &.{.{ .key = .g, .shift = true }}, .tooltip = std.fmt.comptimePrint("Moves land on the grid, turns on {d} degrees, stretches on {d}. Hold Ctrl or Cmd to do the opposite.", .{ ViewOptions.rotate_snap, ViewOptions.scale_snap }) },
-        .colliders => .{ .label = "Colliders", .icon = icons.colliders, .chords = &.{.{ .key = .c }}, .only_2d = true },
+        .colliders => .{ .label = "Colliders", .icon = icons.colliders, .chords = &.{.{ .key = .c }} },
         .lighting => .{ .label = "Lighting", .icon = icons.lighting, .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
         .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .scene_only = true, .only_2d = true, .tooltip = "Paint the selected tilemap" },
         .command_palette => .{ .label = "Command palette", .icon = icons.palette, .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
@@ -337,7 +337,7 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
         .local_axes => .{ .enabled = true, .label = label, .checked = app.view_options.local },
         .grid => .{ .enabled = true, .label = label, .checked = app.view_options.show_grid },
         .snap => .{ .enabled = true, .label = label, .checked = app.view_options.snap },
-        .colliders => .{ .enabled = true, .label = label, .checked = app.view.show_colliders },
+        .colliders => .{ .enabled = true, .label = label, .checked = app.view_options.show_colliders },
         .lighting => .{ .enabled = true, .label = label, .checked = app.view_options.show_lighting },
         .brush => .{ .enabled = true, .label = label, .checked = app.view.brush.painting },
         .imgui_demo => .{ .enabled = true, .label = label, .checked = app.show_demo },
@@ -406,7 +406,7 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .local_axes => app.view_options.local = !app.view_options.local,
         .grid => app.view_options.show_grid = !app.view_options.show_grid,
         .snap => app.view_options.snap = !app.view_options.snap,
-        .colliders => app.view.show_colliders = !app.view.show_colliders,
+        .colliders => app.view_options.show_colliders = !app.view_options.show_colliders,
         .lighting => app.view_options.show_lighting = !app.view_options.show_lighting,
         .brush => app.view.brush.painting = !app.view.brush.painting,
         .command_palette => app.palette.open = true,
@@ -505,11 +505,11 @@ test "keys are the game's while it plays and a text field's while it types, but 
 }
 
 test "a 2D scene's own commands are not offered on a 3D scene, and what every kind has is" {
-    for ([_]Id{ .brush, .save_as_prefab, .new_prefab, .colliders }) |id| {
+    for ([_]Id{ .brush, .save_as_prefab, .new_prefab }) |id| {
         try std.testing.expect(!isOffered(spec(id), true, false, false, true));
         try std.testing.expect(isOffered(spec(id), true, false, false, false));
     }
-    for ([_]Id{ .save, .revert, .undo, .redo, .copy, .cut, .paste, .duplicate, .delete, .rename, .new_entity, .new_child, .unparent, .new_collection, .play, .new_scene, .new_scene_3d, .grid, .lighting }) |id| {
+    for ([_]Id{ .save, .revert, .undo, .redo, .copy, .cut, .paste, .duplicate, .delete, .rename, .new_entity, .new_child, .unparent, .new_collection, .play, .new_scene, .new_scene_3d, .grid, .colliders, .lighting }) |id| {
         try std.testing.expect(isOffered(spec(id), true, false, false, true));
     }
 }

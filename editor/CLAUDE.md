@@ -728,6 +728,12 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   so W does not pick the move handles mid-flight. Alt and the left button orbit, the middle button
   slides, the wheel dollies — `engine.camera.Orbit3D`, about the centre of what was last framed, kept
   ahead of the view. A gesture is the press that began it over the viewport until its button is up.
+- **Every body's collider is outlined through the view's renderer** (`SceneDrawing3D.drawColliders`,
+  `Renderer3D.drawLines`), where the game's body would be (`physics3d.BodyDesc.placeAt`,
+  `Placed.outline`, what the debug view traces), a selected entity's in its own colour, a point and a
+  half wide — and hidden behind what is nearer, unlike the overlays: a level's colliders crossing each
+  other on a flat draw list read as nothing. A collision mesh is loaded through the editor's `AssetSet`,
+  one that cannot be refused once, as a mesh is. C toggles them in either view (`ViewOptions`).
 - **A click picks by triangles, not boxes** (`picking.zig`): first a light's or a camera's handle within
   its radius on screen — the nearest the eye — since each is a point nothing else lets a click reach;
   else the mesh whose triangles the ray through the cursor meets nearest the eye, the ray carried into
@@ -741,6 +747,9 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   editor's pass in the renderer, or a second renderer of the editor's. A drag boxes every entity whose
   box's centre is inside; Shift adds, Ctrl or Cmd toggles, a click on nothing clears. What is picked
   becomes what the view orbits.
+- **A body is inspected by reflection** — its shape a union, a collision mesh a registry picker
+  (`payload_kinds.collision_mesh`, dropped from the Assets panel's Collision meshes), a collider's turn
+  in degrees as a transform's is.
 - **A mesh is placed by dragging it from the Assets panel's Meshes** (`payload_kinds.mesh`): dropped in
   the 3D view it lands where the ray under the cursor does (`picking.findDropPoint`) — on the nearest
   mesh it meets, so a crate dropped on a table stands on it, else on the ground ahead, else ten units
@@ -971,7 +980,8 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   entity's.
 - **With several entities selected, it shows the components all of them have**, the primary's values in
   them; an edit is made to the primary and carried to the others leaf by leaf (`copyChanged`), so
-  dragging X moves each to that X and leaves its own Y — Unity's rule. Carrying an edit across a
+  dragging X moves each to that X and leaves its own Y — Unity's rule. A turn is one leaf: its four
+  numbers carried one by one would make of two turns a quaternion that is none. Carrying an edit across a
   selection is this inspector's behaviour, not a scene operation, so it is the editor's. Closing a header
   removes the component from all of them, "Add component" adds it to each that lacks it, and a line says
   how many components only some of them have. **Mixed values are not shown**: the fields show the
@@ -1029,7 +1039,7 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   against a scene the player cannot see; an action that is a scene's alone (`Spec.scene_only`) — one
   that moves an entity to the top, saves a selection as a prefab, makes a scene, plays, paints or opens
   a project — is off while a prefab is edited; an action that is a 2D scene's alone (`Spec.only_2d`) —
-  the tile brush, a prefab made or saved, colliders shown — is off while a 3D scene is edited; and a
+  the tile brush, a prefab made or saved — is off while a 3D scene is edited; and a
   key reaches its command during play, or while a text field has the keyboard
   (`io.want_text_input`), only if the command says so — Save and the play keys do; the rest are the
   game's, or the field's own undo, clipboard and letters.

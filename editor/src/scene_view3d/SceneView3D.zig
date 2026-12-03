@@ -117,6 +117,12 @@ pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owne
     self.renderer.setEnvironment(self.look, environment);
     self.renderer.setClearColor(self.look, settings.clear_color);
     try self.drawing.draw(self.drawnOf(document), owned, &self.renderer, self.options.show_lighting);
+    // Hairlines, as the overlays are: a point and a half of the window, in the target's pixels.
+    if (self.options.show_colliders and self.viewport.rect.size.x > 0) try self.drawing.drawColliders(self.drawnOf(document), owned, &self.renderer, document.selection.uuids(), .{
+        .color = theme.toLinear(theme.collider),
+        .selected = theme.toLinear(theme.collider_selected),
+        .width = 1.5 * @as(f32, @floatFromInt(self.viewport.size.width)) / self.viewport.rect.size.x,
+    });
     // Once, as soon as there is a size to fit to and the meshes have loaded, which the draw did.
     if (!self.framed and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
         self.frameScene(document, owned);

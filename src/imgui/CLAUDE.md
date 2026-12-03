@@ -134,8 +134,9 @@ any app may import it.
     splits with its brightest channel at 1; the intensity being edited is kept in ImGui's state
     storage while the colour is the one it made, or a darker pick reads back as less intensity and
     a drag in the square collapses it.
-  - **A 3D rotation is edited as Euler angles in degrees** (`editTransform3D`), each about its own
-    axis in `math.Quat.fromEuler`'s order, and stored as the quaternion they make. **The angles typed
+  - **A 3D rotation is edited as Euler angles in degrees**, by its type (`math.Quat`, `editRotation`) —
+    a transform's turn and a collider's alike — each about its own axis in `math.Quat.fromEuler`'s
+    order, and stored as the quaternion they make. **The angles typed
     are kept** in ImGui's state storage with the quaternion they made (`KeptAngles`), and shown while
     the rotation is still that one: read back through `toEuler`, 190° would become −170° under the
     cursor and a drag past straight up would jump. Any other rotation — an undo, the gizmo — shows its

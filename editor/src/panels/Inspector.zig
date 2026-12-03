@@ -739,7 +739,8 @@ fn copyChanged(comptime T: type, before: *const T, after: *const T, target: *T) 
 /// Copied whole by `copyChanged`: no fields worth carrying one at a time.
 fn isLeaf(comptime T: type) bool {
     return switch (@typeInfo(T)) {
-        .@"struct" => utils.isBoundedString(T) or utils.isBoundedArray(T) or utils.isUuid(T) or std.meta.hasFn(T, "jsonStringify"),
+        // A turn is one value: its four numbers carried one by one would mix two turns into none.
+        .@"struct" => T == engine.math.Quat or utils.isBoundedString(T) or utils.isBoundedArray(T) or utils.isUuid(T) or std.meta.hasFn(T, "jsonStringify"),
         .@"union", .optional, .array => false,
         else => true,
     };
@@ -775,6 +776,19 @@ test "an edit carries to another value only the leaf it changed" {
     try std.testing.expectEqualStrings("two", target.name.text());
     try std.testing.expectEqual(TestVec{ .x = 4, .y = 3 }, target.shape.box.half);
     try std.testing.expectEqual(TestVec{ .x = 9, .y = 6 }, target.flag.?);
+}
+
+test "a turn edited carries whole, so another entity's stays a turn" {
+    const Quat = engine.math.Quat;
+    const before = engine.math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = Quat.fromEuler(.{ .x = 0, .y = 0.3, .z = 0 }) };
+    var after = before;
+    // Yawed further: every number of the turn moves but its x and z, which stay 0.
+    after.rotation = Quat.fromEuler(.{ .x = 0, .y = 1.1, .z = 0 });
+    var target = engine.math.Transform3D{ .position = .{ .x = 4, .y = 0, .z = 0 }, .rotation = Quat.fromEuler(.{ .x = 0.7, .y = 0, .z = 0.2 }) };
+    copyChanged(engine.math.Transform3D, &before, &after, &target);
+    try std.testing.expectEqual(after.rotation, target.rotation);
+    try std.testing.expect(target.rotation.isUnit());
+    try std.testing.expectEqual(@as(f32, 4), target.position.x);
 }
 
 test "a union switched to another variant, or edited in one the target lacks, is copied whole" {
