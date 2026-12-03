@@ -485,7 +485,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   authored entities are stored and saved, the tag and its rules, and the hierarchy parents make,
   generic over a kind's components), `scene2d/` (the 2D authored side: what a 2D scene holds — the
   engine's 2D components, named together above the systems that own them — its prefabs, and a scene
-  asset loaded and checked), `scene3d/` (the 3D authored side: what a 3D scene holds — the engine's 3D
+  asset loaded and checked), `physics3d/` (3D physics, as `physics2d/` is 2D's), `scene3d/` (the 3D authored side: what a 3D scene holds — the engine's 3D
   components — its rules, and a 3D scene asset loaded and checked), `world2d/` (the engine's live 2D world, opt-in, above the scene and the
   systems: a scene's entities, the systems they move in — it owns physics and the animators — and
   their drawables in a renderer it borrows, updated and rendered as one), `world3d/` (the engine's live

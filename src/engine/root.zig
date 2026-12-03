@@ -148,6 +148,8 @@ pub const World3D = @import("world3d/World3D.zig");
 /// 2D physics: colliders, a `Simulation` of bodies, their contacts, dynamics and casts, and the components
 /// it consumes — `BodyDesc`, `tilemap.TilemapCollider`.
 pub const physics2d = @import("physics2d/physics2d.zig");
+/// 3D physics: colliders and their mass, placed in the world. See `physics3d/physics3d.zig`.
+pub const physics3d = @import("physics3d/physics3d.zig");
 /// What every physics system shares: collision `Layers`, and the `QueryFilter` a simulation's queries
 /// find bodies by. See `physics_parts/physics_parts.zig`.
 pub const physics_parts = @import("physics_parts/physics_parts.zig");
@@ -202,6 +204,7 @@ test {
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics2d/physics2d.zig");
     _ = @import("physics_parts/physics_parts.zig");
+    _ = @import("physics3d/physics3d.zig");
     _ = @import("scene/scenes.zig");
     _ = @import("scene2d/scene2d.zig");
     _ = @import("scene3d/scene3d.zig");

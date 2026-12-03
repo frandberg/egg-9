@@ -1360,6 +1360,32 @@ carries and never looks inside.
 - `queryPoint` returns every body containing a point, in handle order. Draw order is the caller's — the
   simulation has no notion of it — so an editor picking the topmost sprite sorts the hits itself.
 
+## physics3d/
+
+3D physics, our own, on the CPU: `physics2d`'s shape in three dimensions where the same thing is meant —
+a `Simulation(User)` of bodies behind handles, a `BodyDesc` component, detection then dynamics, a
+`moveAndSlide` character, casts under `physics_parts.QueryFilter`, a debug view through a drawer it
+declares — and its own answers where 3D asks different questions.
+
+- **Four shapes** (`shapes.zig`): a sphere, a capsule along its own +y, a box, and a mesh — the
+  triangles of a baked collision mesh (`asset.CollisionMeshLayout`), a level's floors, walls and ramps.
+  The three convex shapes are solid and may move; a mesh is a surface with no inside, so only a static
+  body has one. Convex hulls and compounds wait for a game that needs them.
+- **A collider has an offset and a turn of its own**, so a capsule can lie down and a box sit at an
+  angle on its body. Its mass is its density times its volume, and its inertia per mass is given along
+  its own axes — the principal ones, every shape being symmetric about them — so a body keeps three
+  moments and the turn that points them, never a full tensor of a shape's.
+- **An entity's scale applies once, when a body is made** (`Collider.scaled`): the offset with sign,
+  each convex shape stretched along its own axes — a box per axis, a capsule's radius by the larger
+  across it, a sphere by its largest — exact for a collider square to its body, the nearest a convex
+  shape of its kind can be to one a stretch would shear. **A mesh is placed by the scale itself**, an
+  affine map that carries each triangle exactly under any turn, stretch or mirror (`Placed.place`),
+  with its inverse beside it to carry a query into the mesh's own frame, and whether it mirrors — which
+  turns each triangle's outside in.
+- **`Placed` is a collider in the world**, resolved once per body per step: each convex shape by its
+  core and a radius — a sphere a point, a capsule a segment — and a box by its centre, axes and half
+  extents; what the narrow phase and every query work on.
+
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 
 - **A tilemap is two components, one per system that consumes it** (root `CLAUDE.md`, Structure): the
