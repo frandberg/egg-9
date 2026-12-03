@@ -1386,6 +1386,16 @@ declares — and its own answers where 3D asks different questions.
   core and a radius — a sphere a point, a capsule a segment — and a box by its centre, axes and half
   extents; what the narrow phase and every query work on.
 
+- **Closest points are closed forms** (`narrow/closest.zig`): a point to a segment, two segments — parallel
+  ones meeting at the middle of where they overlap, so a capsule lying along another touches it there —
+  a point to a triangle with the feature it lands on (a corner, an edge, the face), a segment to a
+  triangle, a point to a box. Ericson's (*Real-Time Collision Detection*, chapter 5).
+- **GJK measures what has no closed form** (`narrow/gjk.zig`): the distance between two convex cores — a
+  point, a segment, a triangle, a box — and whether they overlap, never how deep; depth is the separating
+  axes'. Its simplex is reduced by the closed forms above; a flat tetrahedron holds nothing, so it is
+  nearest whichever face is, never an overlap — the case two segments' difference, a parallelogram,
+  makes. It stops when a step gains no ground, after 32 at most.
+
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 
 - **A tilemap is two components, one per system that consumes it** (root `CLAUDE.md`, Structure): the

@@ -11,4 +11,6 @@ pub const MeshSource = @import("shapes.zig").MeshSource;
 
 test {
     _ = @import("shapes.zig");
+    _ = @import("narrow/closest.zig");
+    _ = @import("narrow/gjk.zig");
 }
