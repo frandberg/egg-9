@@ -38,5 +38,13 @@
     "metadata": {
       "scene": {}
     }
+  },
+  {
+    "name": "ground_shape",
+    "uuid": "19e6872f-88ca-4ca5-b01f-0230a8443bd4",
+    "source_path": "meshes/ground.gltf",
+    "metadata": {
+      "collision_mesh": {}
+    }
   }
 ]

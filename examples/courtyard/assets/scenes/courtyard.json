@@ -26,6 +26,58 @@
   },
   "entities": [
     {
+      "uuid": "02000a74-d7d8-41d7-b45b-9240ceec20e1",
+      "components": {
+        "tag": "wall_south",
+        "transform": {
+          "position": {
+            "x": 0,
+            "y": 1.5,
+            "z": -12.5
+          }
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 26,
+                  "y": 3,
+                  "z": 1
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "uuid": "02561847-fd8d-490d-828c-b31aee743f78",
+      "components": {
+        "tag": "wall_east",
+        "transform": {
+          "position": {
+            "x": 12.5,
+            "y": 1.5,
+            "z": 0
+          }
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 1,
+                  "y": 3,
+                  "z": 24
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "uuid": "11a337b1-af8f-4d2c-891c-a297f52dc60b",
       "components": {
         "tag": "orb_1",
@@ -75,6 +127,24 @@
         },
         "mesh": {
           "mesh": "7982cc5b-29d0-496c-ad42-b11d733554a6"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 0.5,
+              "z": 0
+            }
+          }
         }
       }
     },
@@ -97,6 +167,24 @@
         },
         "mesh": {
           "mesh": "7982cc5b-29d0-496c-ad42-b11d733554a6"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 0.5,
+              "z": 0
+            }
+          }
         }
       }
     },
@@ -163,6 +251,36 @@
       }
     },
     {
+      "uuid": "51a8d948-c845-4737-b3c1-e818e5e3ed25",
+      "components": {
+        "tag": "player",
+        "transform": {
+          "position": {
+            "x": 0,
+            "y": 0,
+            "z": -8
+          }
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "capsule": {
+                "radius": 0.3,
+                "half_height": 0.6
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 0.9,
+              "z": 0
+            }
+          },
+          "kind": "kinematic",
+          "fixed_rotation": true
+        }
+      }
+    },
+    {
       "uuid": "57bab8fb-b27b-4554-9328-c29770688d13",
       "components": {
         "tag": "orb_3",
@@ -206,6 +324,24 @@
         },
         "mesh": {
           "mesh": "e0a624a6-8a44-44db-bed8-66a944d50360"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 0.7,
+                  "y": 3,
+                  "z": 0.7
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 1.5,
+              "z": 0
+            }
+          }
         }
       }
     },
@@ -228,6 +364,24 @@
         },
         "mesh": {
           "mesh": "7982cc5b-29d0-496c-ad42-b11d733554a6"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 0.5,
+              "z": 0
+            }
+          }
         }
       }
     },
@@ -244,6 +398,50 @@
         },
         "mesh": {
           "mesh": "e0a624a6-8a44-44db-bed8-66a944d50360"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 0.7,
+                  "y": 3,
+                  "z": 0.7
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 1.5,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "uuid": "9014ab8e-1106-46bb-a811-236d3e159d21",
+      "components": {
+        "tag": "wall_west",
+        "transform": {
+          "position": {
+            "x": -12.5,
+            "y": 1.5,
+            "z": 0
+          }
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 1,
+                  "y": 3,
+                  "z": 24
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -260,6 +458,24 @@
         },
         "mesh": {
           "mesh": "e0a624a6-8a44-44db-bed8-66a944d50360"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 0.7,
+                  "y": 3,
+                  "z": 0.7
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 1.5,
+              "z": 0
+            }
+          }
         }
       }
     },
@@ -317,6 +533,24 @@
         },
         "mesh": {
           "mesh": "7982cc5b-29d0-496c-ad42-b11d733554a6"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 0.5,
+              "z": 0
+            }
+          }
         }
       }
     },
@@ -344,6 +578,24 @@
         },
         "mesh": {
           "mesh": "7982cc5b-29d0-496c-ad42-b11d733554a6"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 1,
+                  "y": 1,
+                  "z": 1
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 0.5,
+              "z": 0
+            }
+          }
         }
       }
     },
@@ -360,6 +612,50 @@
         },
         "mesh": {
           "mesh": "e0a624a6-8a44-44db-bed8-66a944d50360"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 0.7,
+                  "y": 3,
+                  "z": 0.7
+                }
+              }
+            },
+            "offset": {
+              "x": 0,
+              "y": 1.5,
+              "z": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "uuid": "d6fc9535-c897-43fb-814b-7a732c00771f",
+      "components": {
+        "tag": "wall_north",
+        "transform": {
+          "position": {
+            "x": 0,
+            "y": 1.5,
+            "z": 12.5
+          }
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "box": {
+                "size": {
+                  "x": 26,
+                  "y": 3,
+                  "z": 1
+                }
+              }
+            }
+          }
         }
       }
     },
@@ -404,6 +700,15 @@
         },
         "mesh": {
           "mesh": "b965d5d7-c071-4d76-bec3-307923bfe592"
+        },
+        "body": {
+          "collider": {
+            "shape": {
+              "mesh": {
+                "mesh": "19e6872f-88ca-4ca5-b01f-0230a8443bd4"
+              }
+            }
+          }
         }
       }
     }

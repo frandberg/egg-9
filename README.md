@@ -123,8 +123,8 @@ zig-out/bin/egg9 build examples/platformer run     # the game
 ```
 
 `examples/courtyard/` is a 3D one: a courtyard of glTF models — pillars, crates and glowing orbs under
-an evening sun — to fly around with W, A, S, D and the right mouse button, and to edit in the editor's
-3D view:
+an evening sun — to walk around in first person, W, A, S, D with the right mouse button held to look,
+Space to jump and F1 to see its physics, and to edit in the editor's 3D view:
 
 ```sh
 zig-out/bin/egg9 build examples/courtyard run

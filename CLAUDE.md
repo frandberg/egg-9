@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 egg-9 is a small Zig game/graphics engine with a Vulkan backend and GLFW windowing, built around
 explicit rendering control rather than a scene-graph engine, with a scene editor. `examples/` holds
 projects made with it: `examples/platformer/`, a small platformer, is the one the engine and editor
-are exercised on, and `examples/courtyard/`, a 3D scene to fly around, the 3D renderer. Zig `0.17.0` is required (see `build.zig.zon`).
+are exercised on, and `examples/courtyard/`, a 3D scene to walk around, the 3D renderer and 3D physics. Zig `0.17.0` is required (see `build.zig.zon`).
 
 ## Build & run
 
@@ -631,8 +631,8 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `build/CLAUDE.md` — the build graph, `App` and `install.zig` packaging, the asset build graph and
   its host tools, shader includes, ImGui's and ImGuizmo's C builds, and the hazards that are not
   compile errors.
-- `examples/courtyard/CLAUDE.md` — the courtyard example: a 3D scene to fly around, its glTF models and
-  its scene file.
+- `examples/courtyard/CLAUDE.md` — the courtyard example: a 3D scene to walk around, its glTF models,
+  its collision mesh and its scene file.
 - `examples/platformer/CLAUDE.md` — the platformer example: a project like any other, how to work on
   the engine and editor from it, and its asset tree, including which assets are chosen rather than
   arbitrary.
@@ -1074,8 +1074,8 @@ live`).
   exports a game behind a `GameApi`; each interface it calls has one error set, translated by name
   across the boundary (`core.boundary`); handles are minted by the backend; a fingerprint of the
   compiler, target, mode and engine sources guards the layouts both binaries share.
-- **The courtyard** (`examples/courtyard/CLAUDE.md`): a 3D scene of glTF models to fly around — the
-  check that 3D needs no scaffolding.
+- **The courtyard** (`examples/courtyard/CLAUDE.md`): a 3D scene of glTF models walked in first person —
+  the check that 3D needs no scaffolding.
 - **The platformer** (`examples/platformer/CLAUDE.md`): a small platformer, engine calls plus game logic — the check
   that a feature needs no scaffolding.
 - **Tests**: the four tiers under `### Testing`; a benchmark of the physics simulation in `bench/`.
