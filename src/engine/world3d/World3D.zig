@@ -1,12 +1,12 @@
-//! The engine's live 3D world, opt-in: a 3D scene's entities and their drawables in a renderer it
-//! borrows, with what the scene has one of applied — the starting camera, the environment and the
-//! clear colour.
+//! The engine's live 3D world, opt-in: a 3D scene's entities, the physics simulation their bodies move
+//! in, and their drawables in a renderer it borrows, with what the scene has one of applied — the
+//! starting camera, the environment, the clear colour and gravity.
 //!
-//! An entity is its tag, its transform and its parent, and a handle into each drawable it has
-//! (`Instance`). **Its transform is the one value its drawables are placed by**, written by `place`,
-//! which carries everything under it along. What an entity means is the app's: it finds the ones it
-//! names (`findByUuid`) and keeps what it knows of them itself. Nothing in it moves by itself — there
-//! is no physics in 3D yet — so there is no `update`: a frame is the app's own logic, then `render`.
+//! An entity is its tag, its transform and its parent, and a handle into each drawable and body it has
+//! (`Instance`). **Its transform is the one value its drawables and its body are placed by**, written by
+//! `place`, which carries everything under it along. What an entity means is the app's: it finds the
+//! ones it names (`findByUuid`) and keeps what it knows of them itself. A frame is the app's own logic,
+//! `update` — physics' step, each body that moved carried back to its entity — then `render`.
 //!
 //! **The renderer is borrowed, not owned**: one renderer draws several worlds, each its own group. It
 //! must outlive the world and stay where it is while the world keeps a pointer to it.
@@ -21,21 +21,28 @@ const Tag = @import("../scene/tag.zig").Tag;
 const AssetSet = @import("../assets/AssetSet.zig");
 const Renderer3D = @import("../renderer3d/Renderer3D.zig");
 const cameras = @import("../camera/cameras.zig");
+const physics3d = @import("../physics3d/physics3d.zig");
 
 const EntityUuid = asset.EntityUuid;
 const Scene3D = scenes.Scene3D;
 const Hierarchy = @import("../scene/hierarchy.zig").Hierarchy(Scene3D);
 const rendering = core.rendering;
+const Vector = math.Vector;
 
 const World3D = @This();
 
 /// An entity's identity in the world.
 pub const Id = utils.SlotHandle(.entity_3d);
 
-/// What an entity is in the renderer: a handle to each drawable it has, the rest `null`.
+/// The world's simulation, its bodies' users the entities.
+pub const Physics = physics3d.Simulation(Id);
+
+/// What an entity is in the renderer and in physics: a handle to each drawable and body it has, the
+/// rest `null`.
 pub const Instance = struct {
     mesh: ?Renderer3D.MeshHandle = null,
     light: ?Renderer3D.LightHandle = null,
+    body: ?physics3d.BodyHandle = null,
 };
 
 pub const Entity = struct {
@@ -60,12 +67,22 @@ group: Renderer3D.Group,
 /// to move (`camera.Fly3D`, or its own).
 camera: cameras.Camera,
 entries: utils.SlotMap(.entity_3d, Entity),
+/// Its bodies, each user its entity. Game code asks it directly — `castRay`, `castShape` — and moves a
+/// body through the world (`place`, `moveAndSlide`), never itself.
+physics: Physics,
+/// The last step's contacts, valid until the next `update`.
+contacts: []const Physics.Contact = &.{},
 /// Each spawned entity's id by its authored uuid.
 uuids: std.AutoHashMapUnmanaged(EntityUuid, Id) = .empty,
 
 /// What `init` fails with: a parent naming nothing or a cycle, a drawable that cannot be made — a mesh
-/// that cannot be loaded, a second sun — and out of memory.
-pub const InitError = Hierarchy.BuildError || Renderer3D.AddMeshError || Renderer3D.AddLightError;
+/// that cannot be loaded, a second sun — a body that cannot be — its collision mesh not loaded, a body
+/// its simulation refuses — and out of memory.
+pub const InitError = Hierarchy.BuildError || Renderer3D.AddMeshError || Renderer3D.AddLightError || core.Assets.Error || Physics.AddError;
+/// What `update` fails with: out of memory.
+pub const UpdateError = std.mem.Allocator.Error;
+/// What `moveAndSlide` fails with: the simulation's refusals, an entity removed, and one with no body.
+pub const SlideError = Physics.SlideError || error{ StaleEntityHandle, EntityWithoutBody };
 /// What `load` fails with: loading and checking the scene, and making its world.
 pub const LoadError = scenes.LoadError || InitError;
 /// What `render` fails with: the canvas's target, and drawing.
@@ -93,8 +110,10 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
         .group = group,
         .camera = undefined,
         .entries = .init(allocator),
+        .physics = .init(allocator),
     };
     errdefer self.deinit();
+    self.physics.gravity = settings.gravity;
     var placed = try Hierarchy.build(allocator, scene, .fail);
     defer placed.deinit();
 
@@ -124,28 +143,36 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
             .parent = if (components.parent) |of| self.uuids.get(of) else null,
             .instance = .{},
         };
-        entity.instance = try self.instantiate(components, transform);
+        entity.instance = try self.instantiate(components, transform, self.uuids.get(uuid).?);
     }
     return self;
 }
 
-/// The entities freed, the world's drawables taken out of its renderer, and what they loaded given
-/// back — the drawables first, so none outlives what it draws.
+/// The entities freed, the world's drawables taken out of its renderer, its bodies with its simulation,
+/// and what they loaded given back — the drawables and bodies first, so none outlives what it uses.
 pub fn deinit(self: *World3D) void {
     self.renderer.destroyGroup(self.group);
+    self.physics.deinit();
     self.uuids.deinit(self.allocator);
     self.entries.deinit();
     self.assets.deinit();
 }
 
-/// An authored entity's drawables made: a mesh and a light, whichever it has. On an error, what was
-/// made is removed again.
-fn instantiate(self: *World3D, components: Scene3D.Entity, transform: math.Transform3D) !Instance {
+/// An authored entity's drawables and body made: a mesh, a light and a body, whichever it has, the body
+/// at its world placement with its collision mesh loaded. On an error, what was made is removed again.
+fn instantiate(self: *World3D, components: Scene3D.Entity, transform: math.Transform3D, id: Id) !Instance {
     var instance: Instance = .{};
     errdefer self.removeInstance(instance);
     const placement = transform.mat4();
     if (components.mesh) |mesh| instance.mesh = try self.renderer.addMesh(self.group, &self.assets, mesh, placement);
     if (components.light) |light| instance.light = try self.renderer.addLight(self.group, light, placement);
+    if (components.body) |desc| {
+        const mesh = switch (desc.collider.shape) {
+            .mesh => |shape| try self.assets.loadCollisionMesh(shape.mesh),
+            else => null,
+        };
+        instance.body = try self.physics.addFromDesc(desc, transform, id, mesh);
+    }
     return instance;
 }
 
@@ -153,11 +180,19 @@ fn placeInstance(self: *World3D, instance: Instance, transform: math.Transform3D
     const placement = transform.mat4();
     if (instance.mesh) |mesh| self.renderer.setTransform(.{ .mesh = mesh }, placement);
     if (instance.light) |light| self.renderer.setTransform(.{ .light = light }, placement);
+    if (instance.body) |body| self.physics.setTransform(body, transform);
 }
 
 fn removeInstance(self: *World3D, instance: Instance) void {
     if (instance.mesh) |mesh| self.renderer.remove(.{ .mesh = mesh });
     if (instance.light) |light| self.renderer.remove(.{ .light = light });
+    if (instance.body) |body| self.physics.remove(body);
+}
+
+/// Whether the entity's body is moved by physics, which a parent's move must leave where it is.
+fn isDynamic(self: *World3D, instance: Instance) bool {
+    const body = self.physics.get(instance.body orelse return false) orelse return false;
+    return body.kind == .dynamic;
 }
 
 /// The entity `id` names, or `null` once it is removed. A read: an entity is moved through `place`.
@@ -189,6 +224,12 @@ fn placeChildren(self: *World3D, parent: Id) void {
         const child = entry.value;
         const of = child.parent orelse continue;
         if (!of.eql(parent)) continue;
+        // A dynamic body is physics' from when it is made: its parent moving leaves it where it is,
+        // only its place relative to the parent changing.
+        if (self.isDynamic(child.instance)) {
+            child.local = placed.localize(child.transform);
+            continue;
+        }
         child.transform = placed.compose(child.local);
         self.placeInstance(child.instance, child.transform);
         self.placeChildren(entry.handle);
@@ -207,6 +248,39 @@ pub fn remove(self: *World3D, id: Id) bool {
         if (of.eql(id)) _ = self.remove(entry.handle);
     }
     return true;
+}
+
+/// One step of `dt` seconds: physics stepped (`physics3d.Simulation.step`), and each body it moved carried
+/// back to its entity, which carries what is under it — its drawables, its children. The step's contacts
+/// are `contacts` until the next.
+pub fn update(self: *World3D, dt: f32) UpdateError!void {
+    self.contacts = try self.physics.step(dt);
+    self.syncBodies();
+}
+
+/// Each entity whose body moved or turned put where its body is, keeping its scale.
+fn syncBodies(self: *World3D) void {
+    var it = self.entries.iterator();
+    while (it.next()) |entry| {
+        const handle = entry.value.instance.body orelse continue;
+        const body = self.physics.get(handle) orelse continue;
+        if (body.kind == .static) continue;
+        const now = entry.value.transform;
+        if (Vector.eql(now.position, body.position) and std.meta.eql(now.rotation, body.rotation)) continue;
+        self.place(entry.handle, .{ .position = body.position, .rotation = body.rotation, .scale = now.scale });
+    }
+}
+
+/// The entity `id`'s kinematic body slid by `velocity` for `dt` (`physics3d.Simulation.moveAndSlide`), and
+/// the entity put where it went at once, so the rest of the frame sees it there. An app moves an entity
+/// through the world, never its body.
+pub fn moveAndSlide(self: *World3D, id: Id, velocity: math.Vec3f, dt: f32, options: Physics.SlideOptions) SlideError!Physics.Slide {
+    const entity = self.entries.get(id) orelse return error.StaleEntityHandle;
+    const handle = entity.instance.body orelse return error.EntityWithoutBody;
+    const slide = try self.physics.moveAndSlide(handle, velocity, dt, options);
+    const body = self.physics.get(handle).?;
+    self.place(id, .{ .position = body.position, .rotation = body.rotation, .scale = entity.transform.scale });
+    return slide;
 }
 
 /// The world rendered onto `canvas` through `camera`: the last world call of the frame.

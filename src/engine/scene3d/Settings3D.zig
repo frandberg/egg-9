@@ -1,5 +1,5 @@
-//! What a 3D scene has exactly one of, beside its entities: how it is lit, what shows behind it, and
-//! which camera it starts with. Written in the scene file's `settings` block, and only when not all
+//! What a 3D scene has exactly one of, beside its entities: how it is lit, what shows behind it, which
+//! camera it starts with, and which way things fall. Written in the scene file's `settings` block, and only when not all
 //! default. Each part is the system's that uses it, as a component is.
 
 const std = @import("std");
@@ -16,6 +16,8 @@ environment: Environment = .{},
 clear_color: math.Color = .{ .r = 0.1, .g = 0.1, .b = 0.1, .a = 1 },
 /// The entity whose `camera` the scene is first seen through, or `null` for none.
 camera: ?asset.EntityUuid = null,
+/// What every dynamic body falls by, in metres per second per second.
+gravity: math.Vec3f = .{ .x = 0, .y = -9.8, .z = 0 },
 
 /// The rules settings keep against their scene: the starting camera names an entity of it with a
 /// `camera` component (`error.UnknownCamera`). What a load checks (`scene3d.load`), and a tool before

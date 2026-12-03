@@ -6,7 +6,9 @@
 // Every field here is also a `Body` field of the same name and type: `addFromDesc` copies them by name,
 // and its test fails on one it drops.
 
+const std = @import("std");
 const math = @import("math");
+const asset = @import("asset");
 const shapes = @import("shapes.zig");
 const Layers = @import("../physics_parts/Layers.zig");
 const Kind = @import("simulation.zig").Kind;
@@ -28,6 +30,14 @@ angular_velocity: math.Vec3f = .{ .x = 0, .y = 0, .z = 0 },
 angular_damping: f32 = 0,
 /// Never turned by contacts, forces or its spin: a character, a crate that must stay upright.
 fixed_rotation: bool = false,
+
+/// What spawning the body loads: a mesh shape's collision mesh.
+pub fn listAssets(self: BodyDesc, allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
+    switch (self.collider.shape) {
+        .mesh => |mesh| try handles.append(allocator, .{ .collision_mesh = mesh.mesh }),
+        else => {},
+    }
+}
 
 /// Where this body's collider is for an entity placed by `placement`: the collider `addFromDesc` makes,
 /// placed, without a simulation — for an outline or a check that must agree with where the body will

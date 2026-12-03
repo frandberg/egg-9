@@ -180,3 +180,53 @@ test "a 2D scene's file is refused by name" {
     defer std.testing.log_level = level;
     try std.testing.expectError(error.SceneOfAnotherKind, World3D.load(std.testing.allocator, manager.assets(), &renderer, testing_root.demo));
 }
+
+// The pipeline's fixture cube baked as a collision mesh: a unit cube at (2, 1, 0) by its nodes.
+const cube_shape: asset.CollisionMeshHandle = .fromInt(0x6f2b7c1d_58e4_4a9b_9c3d_2e7f1a0b4c85);
+
+/// A yard with physics: a floor of the cube's collision mesh, a kinematic platform moving along x with
+/// a crate on it as its child, a walker standing on the floor, and gravity of its own.
+fn makePhysicalYard() !Scene3D {
+    var scene: Scene3D = .init(std.testing.allocator);
+    errdefer scene.deinit();
+    try scene.put(testUuid(1), .{ .tag = try .fromText("block"), .transform = at(0, 0, 0), .body = .{ .collider = .{ .shape = .{ .mesh = .{ .mesh = cube_shape } } } } });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("platform"), .transform = at(10, 0, 0), .body = .{ .collider = .{ .shape = .{ .box = .{ .size = .{ .x = 2, .y = 0.2, .z = 2 } } } }, .kind = .kinematic } });
+    try scene.put(testUuid(3), .{ .tag = try .fromText("rider"), .transform = at(0, 1, 0), .parent = testUuid(2), .mesh = .{ .mesh = cube } });
+    // On top of the block, whose top is at y = 1.5: a capsule 1.6 tall, its middle 0.8 up.
+    try scene.put(testUuid(4), .{ .tag = try .fromText("walker"), .transform = at(2, 2.3, 0), .body = .{ .collider = .{ .shape = .{ .capsule = .{ .radius = 0.3, .half_height = 0.5 } } }, .kind = .kinematic } });
+    scene.settings.gravity = .{ .x = 0, .y = -20, .z = 0 };
+    return scene;
+}
+
+test "a world's bodies move in its simulation: a platform carries its child, a walker slides on a collision mesh" {
+    var scene = try makePhysicalYard();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer world.deinit();
+    try std.testing.expectEqual(@as(f32, -20), world.physics.gravity.y);
+
+    // The platform given a speed: a step moves it, and the rider and its mesh with it.
+    const platform = world.findByUuid(testUuid(2)).?;
+    world.physics.get(world.get(platform).?.instance.body.?).?.velocity = .{ .x = 1, .y = 0, .z = 0 };
+    for (0..30) |_| try world.update(1.0 / 60.0);
+    try std.testing.expectApproxEqAbs(@as(f32, 10.5), world.get(platform).?.transform.position.x, 1e-4);
+    try expectPlacedAt(at(10.5, 1, 0), fixture.meshAt(&world, testUuid(3)));
+
+    // The walker pressed down onto the block's top: it stands there, placed where its body went.
+    const walker = world.findByUuid(testUuid(4)).?;
+    var slide: World3D.Physics.Slide = undefined;
+    for (0..10) |_| slide = try world.moveAndSlide(walker, .{ .x = 0.5, .y = -5, .z = 0 }, 1.0 / 60.0, .{});
+    try std.testing.expect(slide.on_floor);
+    const stood = world.get(walker).?.transform.position;
+    try std.testing.expectApproxEqAbs(@as(f32, 2.3), stood.y, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 2 + 0.5 * 10.0 / 60.0), stood.x, 1e-4);
+
+    // An entity with no body cannot be slid; a removed one is gone.
+    try std.testing.expectError(error.EntityWithoutBody, world.moveAndSlide(world.findByUuid(testUuid(3)).?, .{ .x = 1, .y = 0, .z = 0 }, 1.0 / 60.0, .{}));
+    _ = world.remove(walker);
+    try std.testing.expectError(error.StaleEntityHandle, world.moveAndSlide(walker, .{ .x = 1, .y = 0, .z = 0 }, 1.0 / 60.0, .{}));
+    try std.testing.expectEqual(@as(u32, 2), world.physics.count());
+}

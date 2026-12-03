@@ -204,7 +204,7 @@ fn For(comptime format: Format) type {
                     };
                     // A fit ticked or unticked is every selected entity's; the frame's refit then fits each to
                     // its own shape or sprite.
-                    if (comptime isNamed(name, &.{"body"})) if (widgets.fit_changed) {
+                    if (comptime format == .scene and isNamed(name, &.{"body"})) if (widgets.fit_changed) {
                         widgets.fit_changed = false;
                         for (document.selection.uuids()) |uuid| document.authoring.setFit(uuid, widgets.body_fit.?.fit) catch |err| {
                             document.status.set("cannot fit the body: {t}", .{err});

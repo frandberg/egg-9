@@ -1728,11 +1728,13 @@ file.
   the tag rules, which would drift.
 
 **`scene3d/` is a 3D scene**: its set (`Components3D` — `tag`, `parent`, `transform` a
-`math.Transform3D`, `mesh`, `light`, `camera`), its settings (`Settings3D` — the environment, the clear
-colour, the starting camera), `Scene3D = Store(Components3D, Settings3D, .scene3d)`, and its load with
-the rules a 3D scene keeps (`check`): every entity tagged and placed, parents naming entities with no
-cycle, a starting camera that is one, one directional light at most — the renderer shades by one sun —
-and every rotation unit length, since a quaternion that is not stretches what it turns. A tag two
+`math.Transform3D`, `mesh`, `light`, `camera`, `body` 3D physics' `BodyDesc`), its settings
+(`Settings3D` — the environment, the clear colour, the starting camera, gravity), `Scene3D =
+Store(Components3D, Settings3D, .scene3d)`, and its load with the rules a 3D scene keeps (`check`):
+every entity tagged and placed, parents naming entities with no cycle, a starting camera that is one,
+one directional light at most — the renderer shades by one sun — every rotation unit length, since a
+quaternion that is not stretches what it turns, and no body the simulation would refuse: a mesh shape
+that moves, a static body that turns. A tag two
 entities share is the build's to refuse, as for a 2D scene. **No prefabs yet**: 2D's are a resolution
 over 2D's components, and a 3D one waits for a scene to need it.
 - **What a scene needs loaded is listed once for every kind** (`scene/dependencies.zig`): each kind
@@ -1969,15 +1971,19 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
 ## world3d/
 
 **`engine.World3D` is the live 3D world, `World2D`'s shape without what 3D does not have yet**: a 3D
-scene's entities and their drawables — a mesh, a light — in a `Renderer3D` it borrows as a group, the
-scene's starting camera, environment and clear colour applied. `load`, `init`, `deinit`, `get`,
-`findByUuid`, `place` (what is under it follows), `remove` (what is under it goes), `render`, and its
-`camera` for the app to move (`camera.Fly3D`). **No `update`**: nothing in it moves by itself until 3D
-has physics, and an animator is a sprite's. Its rules are `World2D`'s — the world carries every result,
-the entity owns its transform, what an entity means is the app's. Tested on a real device
-(`tests/world/world3d.zig`): drawables placed at their hierarchy's matrices, a parent moved carrying
-what is under it, a removal taking descendants and their drawables, two worlds in one renderer, the
-settings taken, and a 2D scene refused by name.
+scene's entities, their drawables — a mesh, a light — in a `Renderer3D` it borrows as a group, and their
+bodies in a `physics3d.Simulation(Id)` it owns (`physics`), the scene's starting camera, environment,
+clear colour and gravity applied. `load`, `init`, `deinit`, `get`, `findByUuid`, `place` (what is under
+it follows, a body with it), `remove` (what is under it goes), `update` (the step, then each body that
+moved carried back to its entity), `moveAndSlide` (the entity put where its body went at once),
+`render`, and its `camera` for the app to move (`camera.Fly3D`). A body with a mesh shape has its
+collision mesh loaded through the world's `AssetSet`, held while the body is. Its rules are `World2D`'s —
+the world carries every result, the entity owns its transform, an app moves an entity through the world
+and never its body, a dynamic child stays where physics put it when its parent moves, what an entity
+means is the app's. An animator is a sprite's. Tested on a real device (`tests/world/world3d.zig`):
+drawables placed at their hierarchy's matrices, a parent moved carrying what is under it, a removal
+taking descendants and their drawables, two worlds in one renderer, the settings taken, a 2D scene
+refused by name, a kinematic platform carrying its child, and a walker slid onto a collision mesh.
 
 ## Live entities: `SlotMap`
 

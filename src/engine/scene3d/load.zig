@@ -19,7 +19,7 @@ const log = std.log.scoped(.engine);
 pub const LoadError = core.Assets.Error || storage.LoadError || Hierarchy.BuildError || CheckError;
 
 /// What `check` fails with.
-pub const CheckError = error{ UntaggedEntity, UntransformedEntity, UnknownCamera, SeveralDirectionalLights, RotationNotUnit };
+pub const CheckError = error{ UntaggedEntity, UntransformedEntity, UnknownCamera, SeveralDirectionalLights, RotationNotUnit, MovingMeshBody, TurningStaticBody };
 
 /// The 3D scene asset `handle`, deserialized and checked. Nothing is spawned: what its entities become
 /// is the app's, or `engine.World3D`'s. The caller owns the result; the file is unloaded on every path.
@@ -29,7 +29,9 @@ pub const CheckError = error{ UntaggedEntity, UntransformedEntity, UnknownCamera
 /// (`error.UnknownParent`) or a cycle of parents (`error.ParentCycle`), a starting camera that is no
 /// camera (`error.UnknownCamera`), more than one directional light (`error.SeveralDirectionalLights` —
 /// a scene has one sun), a rotation that is not unit length (`error.RotationNotUnit`, which would
-/// stretch what it turns), a 2D scene's file (`error.SceneOfAnotherKind`), and the loader's and
+/// stretch what it turns), a body whose mesh shape moves (`error.MovingMeshBody` — a surface has no
+/// inside to push) or a static body that turns (`error.TurningStaticBody`), a 2D scene's file
+/// (`error.SceneOfAnotherKind`), and the loader's and
 /// `Scene3D.parse`'s own errors. Each is logged with what it is about.
 pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) LoadError!Scene3D {
     try assets.loadScene(handle);
@@ -67,6 +69,13 @@ pub fn check(allocator: std.mem.Allocator, of: *const Scene3D) (CheckError || Hi
     var transforms = of.constQuery(&.{.transform});
     while (transforms.next()) |entity| {
         if (!entity.transform.rotation.isUnit()) return error.RotationNotUnit;
+    }
+    var bodies = of.constQuery(&.{.body});
+    while (bodies.next()) |entity| {
+        const body = entity.body;
+        if (body.collider.shape == .mesh and body.kind != .static) return error.MovingMeshBody;
+        const spin = body.angular_velocity;
+        if (body.kind == .static and (spin.x != 0 or spin.y != 0 or spin.z != 0)) return error.TurningStaticBody;
     }
 }
 
@@ -133,6 +142,19 @@ test "a 3D scene breaking a rule is refused by name, and one keeping them all pa
     defer stretched.deinit();
     try stretched.put(testUuid(3), .{ .tag = try .fromText("bent"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = .{ .x = 0, .y = 0, .z = 0, .w = 2 } } });
     try testing.expectError(error.RotationNotUnit, check(testing.allocator, &stretched));
+
+    var moving_mesh = try makeKeptScene();
+    defer moving_mesh.deinit();
+    try moving_mesh.put(testUuid(3), .{ .tag = try .fromText("ground"), .transform = origin, .body = .{ .collider = .{ .shape = .{ .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_0000000000e2) } } }, .kind = .kinematic } });
+    try testing.expectError(error.MovingMeshBody, check(testing.allocator, &moving_mesh));
+
+    var turning = try makeKeptScene();
+    defer turning.deinit();
+    try turning.put(testUuid(3), .{ .tag = try .fromText("pillar"), .transform = origin, .body = .{ .collider = .{ .shape = .{ .box = .{} } }, .angular_velocity = .{ .x = 0, .y = 1, .z = 0 } } });
+    try testing.expectError(error.TurningStaticBody, check(testing.allocator, &turning));
+    // Turning while kinematic is a platform.
+    turning.get(testUuid(3), .body).?.kind = .kinematic;
+    try check(testing.allocator, &turning);
 }
 
 test "every 3D component is written and read back as it was" {
@@ -143,6 +165,12 @@ test "every 3D component is written and read back as it was" {
         .tag = try .fromText("crate"),
         .transform = .{ .position = .{ .x = 1, .y = 2, .z = 3 }, .rotation = turned, .scale = .{ .x = 2, .y = 1, .z = 0.5 } },
         .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_0000000000e1), .cast_shadows = false },
+        .body = .{
+            .collider = .{ .shape = .{ .capsule = .{ .radius = 0.25, .half_height = 0.6 } }, .offset = .{ .x = 0, .y = 0.85, .z = 0 }, .rotation = turned, .friction = 0.2 },
+            .kind = .kinematic,
+            .mask = .{ .bits = 5 },
+            .angular_velocity = .{ .x = 0, .y = 2, .z = 0 },
+        },
     });
     try level.put(testUuid(2), .{
         .tag = try .fromText("sun"),
@@ -153,6 +181,7 @@ test "every 3D component is written and read back as it was" {
     });
     level.settings.environment.ambient = .{ .r = 0.3, .g = 0.2, .b = 0.1, .a = 1 };
     level.settings.camera = testUuid(2);
+    level.settings.gravity = .{ .x = 0, .y = -20, .z = 1 };
     var written: std.Io.Writer.Allocating = .init(testing.allocator);
     defer written.deinit();
     try level.save(&written.writer, null);
@@ -165,6 +194,9 @@ test "every 3D component is written and read back as it was" {
     try testing.expectEqual(@as(f32, 25), read.constGet(testUuid(2), .light).?.kind.directional.shadow.?.distance);
     try testing.expect(!read.constGet(testUuid(1), .mesh).?.cast_shadows);
     try testing.expectEqual(turned.y, read.constGet(testUuid(1), .transform).?.rotation.y);
+    try testing.expectEqual(@as(f32, 0.6), read.constGet(testUuid(1), .body).?.collider.shape.capsule.half_height);
+    try testing.expectEqual(@as(u32, 5), read.constGet(testUuid(1), .body).?.mask.bits);
+    try testing.expectEqual(@as(f32, -20), read.settings.gravity.y);
 }
 
 test "a 2D scene's file is refused by a 3D scene's parse by name" {
