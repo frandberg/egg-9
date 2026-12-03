@@ -104,9 +104,9 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         /// prefab, which has none (`Collections`).
         collections: Collections,
         /// What the editor keeps of how the scene or prefab is authored that its game never reads — which
-        /// bodies are fitted to their shape or sprite — from `<stem>.editor.json` beside its file, saved with it
-        /// (`Authoring`). A 2D document's: nothing in 3D is fitted.
-        authoring: Only2D(Authoring),
+        /// bodies are fitted to what they draw — from `<stem>.editor.json` beside its file, saved with it
+        /// (`Authoring`).
+        authoring: Authoring,
         /// Every change to the scene, its collections, its authoring and the animators edited, for undo and
         /// redo, and whether it differs from what was saved.
         history: History,
@@ -174,13 +174,13 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                 allocator.free(path);
                 return err;
             } else Collections.init(allocator);
-            const authoring = if (is_2d) readAuthoring(allocator, io, path) catch |err| {
+            const authoring = readAuthoring(allocator, io, path) catch |err| {
                 var held = collections;
                 held.deinit();
                 scene.deinit();
                 allocator.free(path);
                 return err;
-            } else {};
+            };
             var seed: [8]u8 = undefined;
             io.random(&seed);
             self.* = .{
@@ -249,13 +249,13 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                 if (self.stroke) |stroke| self.allocator.free(stroke.before);
                 self.tile_edits.deinit();
                 self.animator_edits.deinit();
-                self.authoring.deinit();
                 self.resolved.deinit();
                 self.resolution.deinit(self.allocator);
                 self.warned_stale.deinit(self.allocator);
                 self.prefabs.deinit();
             }
             self.selection.deinit(self.allocator);
+            self.authoring.deinit();
             self.collections.deinit();
             self.history.deinit();
             self.hierarchy.deinit();
@@ -554,7 +554,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             if (collections == .join_originals) try self.collections.joinCopies(pasted.originals, copies);
             // A copy of a fitted body is fitted as its original — pasted too, since a fit names an entity of
             // this document only, and another scene's originals are in none.
-            if (is_2d) try self.authoring.joinCopies(pasted.originals, copies);
+            try self.authoring.joinCopies(pasted.originals, copies);
             // A copy is tagged as its original, so numbered past it: a tag is one entity's.
             tags.freeCopies(Scene, &self.scene, copies);
             try parenting.settleCopies(Scene, self.allocator, &self.scene, copies, copy_offset);
@@ -610,7 +610,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             for (doomed) |uuid| _ = self.scene.destroy(uuid);
             // Out of every collection too: a list names what the scene has. And fitted to nothing.
             self.collections.removeEntities(doomed);
-            if (is_2d) self.authoring.removeEntities(doomed);
+            self.authoring.removeEntities(doomed);
             self.selection.clear();
         }
 
@@ -646,11 +646,12 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             for (self.selection.uuids()) |uuid| self.collections.removeMember(index, uuid);
         }
 
-        /// Every fitted body refitted to its entity's shape or sprite as the scene now has it
-        /// (`fitting.refitBodies`): by the application once a frame, inside the frame's session and after
-        /// whatever edited the scene, so a body follows the edit that changed its shape in the same undo step.
+        /// Every fitted body refitted to what its entity draws as the scene now has it — a shape or a
+        /// sprite, or a mesh (`fitting.refitBodies`, `refitBodies3D`): by the application once a frame,
+        /// inside the frame's session and after whatever edited the scene, so a body follows the edit that
+        /// changed what it fits in the same undo step.
         pub fn refitBodies(self: *Self, owned: *const engine.AssetSet) void {
-            fitting.refitBodies(&self.scene, &self.resolution, &self.authoring, owned);
+            if (is_2d) fitting.refitBodies(&self.scene, &self.resolution, &self.authoring, owned) else fitting.refitBodies3D(&self.scene, &self.authoring, owned);
         }
 
         /// A history session opened over what the document edits: the scene, its authoring, and a scene's
@@ -665,9 +666,10 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         }
 
         /// What the history diffs and writes back: the scene, its painted maps and its authoring, and a
-        /// scene's collections and animators — none for a prefab; in 3D, the scene and its collections.
+        /// scene's collections and animators — none for a prefab; in 3D, the scene, its authoring and its
+        /// collections.
         fn subject(self: *Self) History.Subject {
-            if (!is_2d) return .{ .scene = &self.scene, .collections = &self.collections };
+            if (!is_2d) return .{ .scene = &self.scene, .authoring = &self.authoring, .collections = &self.collections };
             const is_scene = self.kind == .scene;
             return .{
                 .scene = &self.scene,
@@ -728,12 +730,12 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             // The collections after the scene: a crash between the two leaves a list naming what the saved
             // scene may lack, which the build names and the next open drops.
             if (!try self.saveCollections()) return;
+            if (!try self.saveAuthoring()) return;
             if (!is_2d) {
                 self.history.markSaved();
                 self.status.set("saved {d} entities", .{self.scene.count()});
                 return;
             }
-            if (!try self.saveAuthoring()) return;
             // Every painted map to its source, which the next build turns into the artifact the game ships.
             var maps_saved: usize = 0;
             for (self.tile_edits.maps.values()) |held| {
@@ -971,19 +973,19 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                 reloaded.deinit();
                 return err;
             } else Collections.init(self.allocator);
-            const authoring = if (is_2d) readAuthoring(self.allocator, self.io, self.scene_path) catch |err| {
+            const authoring = readAuthoring(self.allocator, self.io, self.scene_path) catch |err| {
                 var held = collections;
                 held.deinit();
                 reloaded.deinit();
                 return err;
-            } else {};
+            };
             self.scene.deinit();
             self.scene = reloaded;
             self.collections.deinit();
             self.collections = collections;
+            self.authoring.deinit();
+            self.authoring = authoring;
             if (is_2d) {
-                self.authoring.deinit();
-                self.authoring = authoring;
                 // The painted maps back to their sources, too: a revert is of everything unsaved.
                 try self.endStroke();
                 for (self.tile_edits.maps.keys()) |handle| try self.seedTiles(handle);
@@ -1013,8 +1015,8 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                 errdefer scene.deinit();
                 var collections = try readCollections(self.allocator, self.io, self.registry_index, path, &scene);
                 errdefer collections.deinit();
-                var authoring = if (is_2d) try readAuthoring(self.allocator, self.io, path) else {};
-                errdefer if (is_2d) authoring.deinit();
+                var authoring = try readAuthoring(self.allocator, self.io, path);
+                errdefer authoring.deinit();
                 break :read .{ scene, try self.allocator.dupeSentinel(u8, path, 0), collections, authoring };
             };
             // From here the document owns all four.
@@ -1022,10 +1024,8 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             self.scene = opened;
             self.collections.deinit();
             self.collections = collections;
-            if (is_2d) {
-                self.authoring.deinit();
-                self.authoring = authoring;
-            }
+            self.authoring.deinit();
+            self.authoring = authoring;
             self.allocator.free(self.scene_path);
             self.scene_path = owned;
             self.selection.clear();
@@ -2217,6 +2217,34 @@ const Scene3DFixture = struct {
         return self.tmp.dir.readFileAlloc(std.testing.io, "courtyard.json", std.testing.allocator, .limited(1 << 20));
     }
 };
+
+test "a 3D scene's fitted body is undone with its edit, saved beside it and copied with a duplicate" {
+    var fixture: Scene3DFixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const document = &fixture.document;
+    const io = std.testing.io;
+    try document.beginEdit();
+    try document.scene.set(Scene3DFixture.ground, .body, .{ .collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1, .z = 1 } } } } });
+    try document.authoring.setFit(Scene3DFixture.ground, .mesh);
+    try document.commitEdit();
+    try document.undo();
+    try std.testing.expectEqual(@as(?Authoring.Fit, null), document.authoring.findFit(Scene3DFixture.ground));
+    try document.redo();
+    try std.testing.expectEqual(@as(?Authoring.Fit, .mesh), document.authoring.findFit(Scene3DFixture.ground));
+
+    try document.save();
+    const written = try fixture.tmp.dir.readFileAlloc(io, "courtyard.editor.json", std.testing.allocator, .limited(1 << 16));
+    defer std.testing.allocator.free(written);
+    try std.testing.expect(std.mem.find(u8, written, "{ \"entity\": \"00000000-0000-4000-8000-000000000001\", \"to\": \"mesh\" }") != null);
+
+    try document.selection.set(std.testing.allocator, Scene3DFixture.ground);
+    try document.beginEdit();
+    try document.duplicateSelection();
+    try document.commitEdit();
+    const copy = document.selection.primary.?;
+    try std.testing.expectEqual(@as(?Authoring.Fit, .mesh), document.authoring.findFit(copy));
+}
 
 test "a 3D scene is edited, undone, duplicated beside itself and saved, an unchanged save the same bytes" {
     var fixture: Scene3DFixture = undefined;

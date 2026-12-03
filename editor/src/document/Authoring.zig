@@ -1,5 +1,6 @@
 //! What the editor keeps of how a scene or a prefab is authored that its game never reads: so far,
-//! which entities' bodies are fitted to their shape or their sprite (`fitting.zig`). A file of its own
+//! which entities' bodies are fitted to what they draw — a 2D scene's shape or sprite, a 3D scene's mesh
+//! (`fitting.zig`). A file of its own
 //! beside the document's, `<stem>.editor.json` — `{"format":"egg9.editor","version":1,
 //! "fitted_bodies":[{"entity","to"}]}` — committed with it, read with it and saved after it, and kept
 //! in step with its entities (`editor/CLAUDE.md`, fitted bodies).
@@ -18,8 +19,8 @@ const Authoring = @This();
 pub const format_name = "egg9.editor";
 pub const format_version = 1;
 
-/// What a body is fitted to: its entity's shape, or its entity's sprite.
-pub const Fit = enum { shape, sprite };
+/// What a body is fitted to: its entity's shape or sprite, in 2D, or its entity's mesh, in 3D.
+pub const Fit = enum { shape, sprite, mesh };
 
 /// One fitted body: its entity — as selected and drawn, an instance's entity by its derived uuid — and
 /// what it is fitted to.

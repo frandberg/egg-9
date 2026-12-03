@@ -1,6 +1,6 @@
-//! Bodies fitted to their entity's shape or sprite (`editor/CLAUDE.md`, fitted bodies): the collider
-//! each one gives, and the bodies `Authoring` names refitted, once a frame, to what they are fitted to
-//! as it is now.
+//! Bodies fitted to what their entity draws (`editor/CLAUDE.md`, fitted bodies) — in 2D its shape or
+//! sprite, in 3D its mesh: the collider each one gives, and the bodies `Authoring` names refitted, once
+//! a frame, to what they are fitted to as it is now.
 //!
 //! The body keeps its own numbers — the game reads its `BodyDesc` and knows nothing of fitting — so a
 //! fit writes a collider's shape and offset, and nothing else of it.
@@ -11,6 +11,8 @@ const instances = @import("instances.zig");
 const Authoring = @import("Authoring.zig");
 
 const Collider = engine.physics2d.Collider;
+const Collider3D = engine.physics3d.Collider;
+const Scene3D = engine.scene3d.Scene3D;
 const Shape = engine.renderer2d.shape.Shape;
 const Atlas = engine.Assets.Atlas;
 const Scene2D = engine.scene2d.Scene2D;
@@ -77,12 +79,53 @@ pub fn refitBodies(scene: *Scene2D, resolution: *const Resolution, authoring: *A
                 const frame = atlas.find(ref.name.text()) orelse break :found found.collider;
                 break :found fitToSprite(found.collider, atlas, atlas.sprite(frame) orelse break :found found.collider);
             } else null,
+            // A 3D scene's: nothing a 2D entity draws.
+            .mesh => null,
         } else null;
         const collider = target orelse {
             _ = authoring.fitted.orderedRemove(index);
             continue;
         };
         body.?.collider = collider;
+        index += 1;
+    }
+}
+
+/// `collider` in the box `bounds` holds, a mesh's own: the box itself, or — for a sphere or a capsule,
+/// which keep their kind — the sphere of its largest half, or the capsule along its y as tall as it and
+/// as round as its larger half across, a character's. Centred in the box and square to it, so it
+/// stretches and turns with the entity as the mesh does. Its material is kept.
+pub fn fitToMesh(collider: Collider3D, bounds: engine.asset.MeshLayout.Bounds) Collider3D {
+    const half: math.Vec3f = .{ .x = (bounds.max[0] - bounds.min[0]) / 2, .y = (bounds.max[1] - bounds.min[1]) / 2, .z = (bounds.max[2] - bounds.min[2]) / 2 };
+    var fitted = collider;
+    fitted.shape = switch (collider.shape) {
+        .sphere => .{ .sphere = .{ .radius = @max(half.x, half.y, half.z) } },
+        .capsule => capsule: {
+            const radius = @max(half.x, half.z);
+            break :capsule .{ .capsule = .{ .radius = radius, .half_height = @max(half.y - radius, 0) } };
+        },
+        .box, .mesh => .{ .box = .{ .size = .{ .x = half.x * 2, .y = half.y * 2, .z = half.z * 2 } } },
+    };
+    fitted.offset = .{ .x = (bounds.max[0] + bounds.min[0]) / 2, .y = (bounds.max[1] + bounds.min[1]) / 2, .z = (bounds.max[2] + bounds.min[2]) / 2 };
+    fitted.rotation = .identity;
+    return fitted;
+}
+
+/// Every body `authoring` fits refitted to its entity's mesh as `scene` now has it. A mesh is read only
+/// if `owned` already holds it — the edit view's draw loads it — so nothing is loaded here; one not
+/// loaded yet is fitted once it is. A fit whose entity has no body or no mesh, or that is to a 2D
+/// scene's shape or sprite, is dropped.
+pub fn refitBodies3D(scene: *Scene3D, authoring: *Authoring, owned: *const engine.AssetSet) void {
+    var index: usize = 0;
+    while (index < authoring.fitted.items.len) {
+        const fitted = authoring.fitted.items[index];
+        const body = scene.get(fitted.entity, .body);
+        const mesh = scene.get(fitted.entity, .mesh);
+        if (body == null or mesh == null or fitted.to != .mesh) {
+            _ = authoring.fitted.orderedRemove(index);
+            continue;
+        }
+        if (owned.mesh(mesh.?.mesh)) |loaded| body.?.collider = fitToMesh(body.?.collider, loaded.layout.bounds);
         index += 1;
     }
 }
@@ -331,4 +374,116 @@ test "a body fitted to a texture sprite the editor holds is refitted to the whol
     refitBodies(&scene, &resolution, &authoring, &owned);
     try std.testing.expect(engine.scene.storage.eql(Collider, fitToTexture(material, OneTexture.texture), scene.get(crate, .body).?.collider));
     try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 2 }, scene.get(crate, .body).?.collider.shape.box.size);
+}
+
+/// A mesh's box, off its entity's origin: 2 wide, 1 tall from the ground up, 0.5 deep.
+const crate_bounds: engine.asset.MeshLayout.Bounds = .{ .min = .{ -1, 0, 0.5 }, .max = .{ 1, 1, 1 } };
+const material_3d: Collider3D = .{ .shape = .{ .sphere = .{ .radius = 0.5 } }, .offset = .{ .x = 1, .y = 2, .z = 3 }, .rotation = math.Quat.fromEuler(.{ .x = 0.3, .y = 0, .z = 0 }), .density = 3, .friction = 0.1, .restitution = 0.7 };
+
+test "a box fitted to a mesh collides where the mesh's box is drawn, however its entity is turned and stretched" {
+    var boxed = material_3d;
+    boxed.shape = .{ .box = .{ .size = .{ .x = 1, .y = 1, .z = 1 } } };
+    const fitted = fitToMesh(boxed, crate_bounds);
+    try std.testing.expectEqual(@as(f32, 3), fitted.density);
+    try std.testing.expectEqual(@as(f32, 0.7), fitted.restitution);
+    const world: math.Transform3D = .{ .position = .{ .x = 4, .y = 1, .z = -2 }, .rotation = math.Quat.fromEuler(.{ .x = 0.4, .y = 1.1, .z = -0.2 }), .scale = .{ .x = 2, .y = 0.5, .z = 3 } };
+    const placed = (engine.physics3d.BodyDesc{ .collider = fitted }).placeAt(world, null).box;
+    // The mesh's box as it is drawn: each corner through the entity's matrix.
+    const matrix = world.mat4();
+    var drawn: [8]math.Vec3f = undefined;
+    for (&drawn, 0..) |*corner, bits| {
+        const local: math.Vec3f = .{
+            .x = if (bits & 1 != 0) crate_bounds.max[0] else crate_bounds.min[0],
+            .y = if (bits & 2 != 0) crate_bounds.max[1] else crate_bounds.min[1],
+            .z = if (bits & 4 != 0) crate_bounds.max[2] else crate_bounds.min[2],
+        };
+        corner.* = math.Matrix.mulVecAffine(matrix, local);
+    }
+    // The same eight corners, in the same order — the box's corners are by the same bits.
+    for (drawn, placed.corners()) |want, got| {
+        try std.testing.expectApproxEqAbs(want.x, got.x, 1e-4);
+        try std.testing.expectApproxEqAbs(want.y, got.y, 1e-4);
+        try std.testing.expectApproxEqAbs(want.z, got.z, 1e-4);
+    }
+}
+
+test "a sphere or a capsule fitted to a mesh keeps its kind, the capsule a character's in its box" {
+    const sphere = fitToMesh(material_3d, crate_bounds);
+    try std.testing.expectEqual(@as(f32, 1), sphere.shape.sphere.radius);
+    try std.testing.expectEqual(math.Vec3f{ .x = 0, .y = 0.5, .z = 0.75 }, sphere.offset);
+    try std.testing.expectEqual(math.Quat.identity, sphere.rotation);
+    // A character 1.8 tall and 0.6 across: round by 0.3, its middle 1.2 long.
+    var upright = material_3d;
+    upright.shape = .{ .capsule = .{ .radius = 1, .half_height = 1 } };
+    const capsule = fitToMesh(upright, .{ .min = .{ -0.3, 0, -0.2 }, .max = .{ 0.3, 1.8, 0.2 } });
+    try std.testing.expectApproxEqAbs(@as(f32, 0.3), capsule.shape.capsule.radius, 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.6), capsule.shape.capsule.half_height, 1e-6);
+    try std.testing.expectEqual(math.Vec3f{ .x = 0, .y = 0.9, .z = 0 }, capsule.offset);
+}
+
+test "a 3D body fitted to a mesh not loaded yet is left as it is, and a fit with no mesh or another kind's is dropped" {
+    const allocator = std.testing.allocator;
+    var scene: Scene3D = .init(allocator);
+    defer scene.deinit();
+    var authoring: Authoring = .init(allocator);
+    defer authoring.deinit();
+    var owned: engine.AssetSet = .init(allocator, undefined);
+    defer owned.deinit();
+    const pillar: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000002);
+    for ([_]EntityUuid{ crate, pillar }) |uuid| try scene.put(uuid, .{
+        .tag = if (uuid.eql(crate)) try .fromText("crate") else try .fromText("pillar"),
+        .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } },
+        .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_0000000000c1) },
+        .body = .{ .collider = material_3d },
+    });
+    try authoring.setFit(crate, .mesh);
+    // A 2D scene's fit in a 3D scene's file fits nothing here.
+    try authoring.setFit(pillar, .shape);
+    refitBodies3D(&scene, &authoring, &owned);
+    try std.testing.expectEqual(@as(?Authoring.Fit, .mesh), authoring.findFit(crate));
+    try std.testing.expect(engine.scene.storage.eql(Collider3D, material_3d, scene.get(crate, .body).?.collider));
+    try std.testing.expectEqual(@as(?Authoring.Fit, null), authoring.findFit(pillar));
+
+    _ = scene.remove(crate, .mesh);
+    refitBodies3D(&scene, &authoring, &owned);
+    try std.testing.expect(authoring.isEmpty());
+}
+
+test "a 3D body fitted to a mesh the editor holds is refitted to its box" {
+    const allocator = std.testing.allocator;
+    // An `Assets` holding one mesh, whose layout says its bounds.
+    const OneMesh = struct {
+        var layout: engine.asset.MeshLayout = undefined;
+        fn loadMesh(_: *anyopaque, _: engine.asset.MeshHandle) anyerror!void {}
+        fn wait(_: *anyopaque, _: engine.asset.Handle) anyerror!void {}
+        fn get(_: *anyopaque, _: engine.asset.MeshHandle) ?engine.Assets.Mesh {
+            return .{ .vertices = .next(), .indices = .next(), .textures = &.{}, .layout = &layout };
+        }
+        fn unload(_: *anyopaque, _: engine.asset.Handle) void {}
+    };
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
+        pub const loadMesh = OneMesh.loadMesh;
+        pub const wait = OneMesh.wait;
+        pub const mesh = OneMesh.get;
+        pub const unload = OneMesh.unload;
+    });
+    OneMesh.layout = .{ .buffer = "crate.bin", .vertex_count = 0, .index_count = 0, .bounds = crate_bounds, .submeshes = &.{}, .materials = &.{}, .textures = &.{} };
+    var context: u8 = 0;
+    var owned: engine.AssetSet = .init(allocator, .{ .ctx = &context, .vtab = &vtab });
+    defer owned.deinit();
+    const model: engine.asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
+    // As the edit view holds what it draws.
+    _ = try owned.loadMesh(model);
+
+    var scene: Scene3D = .init(allocator);
+    defer scene.deinit();
+    var authoring: Authoring = .init(allocator);
+    defer authoring.deinit();
+    var boxed = material_3d;
+    boxed.shape = .{ .box = .{ .size = .{ .x = 1, .y = 1, .z = 1 } } };
+    try scene.put(crate, .{ .tag = try .fromText("crate"), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .mesh = .{ .mesh = model }, .body = .{ .collider = boxed } });
+    try authoring.setFit(crate, .mesh);
+    refitBodies3D(&scene, &authoring, &owned);
+    try std.testing.expectEqual(math.Vec3f{ .x = 2, .y = 1, .z = 0.5 }, scene.get(crate, .body).?.collider.shape.box.size);
+    try std.testing.expectEqual(math.Vec3f{ .x = 0, .y = 0.5, .z = 0.75 }, scene.get(crate, .body).?.collider.offset);
 }

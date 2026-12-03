@@ -932,8 +932,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
     // Fitted bodies after everything that edits, so one that follows its shape is part of the edit's
     // undo step.
     switch (editing_document) {
-        .scene => |document| document.refitBodies(&self.owned),
-        .scene3d => {},
+        inline else => |document| document.refitBodies(&self.owned),
     }
 
     // A gesture ends when nothing is held — no widget, no handle: a drag is one step back, not one per

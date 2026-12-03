@@ -128,12 +128,15 @@ fn For(comptime format: Format) type {
                     .atlas_sprite => |ref| ref.atlas,
                     .texture => null,
                 } else null else null,
-                // A body fits what every selected entity draws: a shape or a sprite, as drawn.
+                // A body fits what every selected entity draws: a shape or a sprite, as drawn, or a mesh.
                 .body_fit = if (format == .scene) .{
                     .fit = document.authoring.findFit(primary),
                     .has_shape = isAllDrawn(document, .shape),
                     .has_sprite = isAllDrawn(document, .sprite),
-                } else null,
+                } else .{
+                    .fit = document.authoring.findFit(primary),
+                    .has_mesh = isAllDrawn(document, .mesh),
+                },
             };
             const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
 
@@ -203,8 +206,8 @@ fn For(comptime format: Format) type {
                         if (format == .scene) instances.removeOwn(&document.scene, &document.resolution, uuid, component) else _ = document.scene.remove(uuid, component);
                     };
                     // A fit ticked or unticked is every selected entity's; the frame's refit then fits each to
-                    // its own shape or sprite.
-                    if (comptime format == .scene and isNamed(name, &.{"body"})) if (widgets.fit_changed) {
+                    // what it draws.
+                    if (comptime isNamed(name, &.{"body"})) if (widgets.fit_changed) {
                         widgets.fit_changed = false;
                         for (document.selection.uuids()) |uuid| document.authoring.setFit(uuid, widgets.body_fit.?.fit) catch |err| {
                             document.status.set("cannot fit the body: {t}", .{err});

@@ -56,10 +56,12 @@ pub const Widgets = struct {
     pub const BodyFit = struct {
         /// The primary entity's fit.
         fit: ?Authoring.Fit,
-        /// Whether every selected entity has a shape, as drawn.
-        has_shape: bool,
-        /// Whether every selected entity has a sprite, as drawn.
-        has_sprite: bool,
+        /// Whether every selected entity has a shape, as drawn — a 2D scene's.
+        has_shape: bool = false,
+        /// Whether every selected entity has a sprite, as drawn — a 2D scene's.
+        has_sprite: bool = false,
+        /// Whether every selected entity has a mesh — a 3D scene's.
+        has_mesh: bool = false,
     };
 
     pub fn handles(comptime T: type) bool {
@@ -67,7 +69,7 @@ pub const Widgets = struct {
             T == engine.renderer2d.tilemap.Tilemap or T == engine.physics2d.tilemap.TilemapCollider or
             T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.TextureHandle or
             T == engine.asset.AnimatorHandle or T == engine.asset.MeshHandle or T == engine.asset.CollisionMeshHandle or T == Animator or T == Animator.State or T == Animator.Transition or
-            T == Animator.Condition or T == engine.physics2d.BodyDesc;
+            T == Animator.Condition or T == engine.physics2d.BodyDesc or T == engine.physics3d.BodyDesc;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -81,6 +83,8 @@ pub const Widgets = struct {
             engine.asset.CollisionMeshHandle => return pickAsset(RegistryIndex.CollisionMesh, label orelse "Collision mesh", self.registry_index.collision_meshes, payload_kinds.collision_mesh, value),
             // The integration's panel, which opens its own group, with the fit above it.
             engine.physics2d.BodyDesc => return self.editBody(label, value),
+            // Reflection's, with the fit above it.
+            engine.physics3d.BodyDesc => return self.editBody3D(label, value),
             else => {},
         }
         if (!inspector.beginGroup(label)) return false;
@@ -122,6 +126,42 @@ pub const Widgets = struct {
         }
         const fitted = if (fitting) |held| held.fit != null else false;
         return inspector.editBody(label, value, .{ .collider_read_only = fitted });
+    }
+
+    /// A 3D body by reflection under "Fit to": Mesh, offered only while every selected entity has one.
+    /// While it is ticked, the collider's shape, offset and turn are the mesh's (`fitting.fitToMesh`),
+    /// shown, not edited — its kind among them, a sphere or a capsule kept — and its material is still
+    /// edited.
+    fn editBody3D(self: *Self, label: ?[:0]const u8, value: *engine.physics3d.BodyDesc) bool {
+        if (!inspector.beginGroup(label)) return false;
+        defer inspector.endGroup(label);
+        const fitting = if (label == null) if (self.body_fit) |*held| held else null else null;
+        if (fitting) |held| {
+            inspector.row("Fit to");
+            var ticked = if (held.fit) |fit| fit == .mesh else false;
+            ig.beginDisabled(!held.has_mesh);
+            if (ig.checkbox("Mesh", &ticked)) {
+                held.fit = if (ticked) .mesh else null;
+                self.fit_changed = true;
+            }
+            ig.endDisabled();
+            ig.setItemTooltip(if (held.has_mesh) "The collider is the box round the mesh — or the sphere or capsule in it — and follows it" else "Give the entity a mesh to fit its body to it");
+        }
+        const fitted = if (fitting) |held| held.fit != null else false;
+        // Reflection with the editor's widgets, so a mesh shape's collision mesh is a registry picker.
+        const reflection: inspector.Inspector(Widgets) = .{ .overrides = self };
+        var changed = false;
+        const collider = &value.collider;
+        if (inspector.beginGroup("Collider")) {
+            defer inspector.endGroup("Collider");
+            ig.beginDisabled(fitted);
+            changed = reflection.edit(@TypeOf(collider.shape), "Shape", &collider.shape) or changed;
+            changed = reflection.edit(math.Vec3f, "Offset", &collider.offset) or changed;
+            changed = reflection.edit(math.Quat, "Rotation", &collider.rotation) or changed;
+            ig.endDisabled();
+            changed = reflection.editOtherFields(engine.physics3d.Collider, collider, &.{ "shape", "offset", "rotation" }) or changed;
+        }
+        return reflection.editOtherFields(engine.physics3d.BodyDesc, value, &.{"collider"}) or changed;
     }
 
     /// The engine's sprite component flat — what it is drawn from, that source's rows, then the tint —

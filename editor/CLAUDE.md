@@ -56,7 +56,7 @@ the ImGui integration's rules.
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
   `document/` (`Document`, `Selection`, `history` — `History(Scene)`, over either kind's store — `clipboard`, `tags`, `instances`, `parenting`,
   `TileEdits`, `AnimatorEdits`, `Authoring` — what the editor keeps beside a scene or prefab — and
-  `fitting`, bodies fitted to their shape or sprite), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
+  `fitting`, bodies fitted to what they draw), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
   hand back), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`), `project/` (`Project`,
   `Process`), `panels/` (with `widgets`, the inspector's overrides; `MetaDataForm`, the registration
@@ -317,9 +317,9 @@ stopped: what that means is the host's to decide.
 
 - **One document type per kind of scene, from one file** (`document.zig`'s `Document(format)`, by
   `asset.scene.Format`): what every kind has — the scene, its selection, history, collections,
-  clipboard, tags, parents, opening, saving and reverting — is written once, and what only a 2D scene
-  has — prefab instances (`resolved`, `prefabs`, `resolution`) and prefab documents, the tilemaps
-  painted and the stroke, the animators edited, fitted bodies (`authoring`) — is a field of the 2D
+  clipboard, tags, parents, fitted bodies (`authoring`), opening, saving and reverting — is written
+  once, and what only a 2D scene has — prefab instances (`resolved`, `prefabs`, `resolution`) and
+  prefab documents, the tilemaps painted and the stroke, the animators edited — is a field of the 2D
   document alone, `void` in a 3D one (`Only2D`), so a 3D path reaching for one is a compile error, not a
   branch that does nothing. What the view and the panels read is `drawn()`: `resolved` in 2D, the scene
   itself in 3D. Not a runtime union inside one document, whose every 2D feature would be an arm a 3D
@@ -861,11 +861,15 @@ following at once, and saved to its own file.
 
 ### Fitted bodies (`document/fitting.zig`, `document/Authoring.zig`)
 
-A body can be fitted to its entity's shape or sprite: the Body header's "Fit to" row, Shape and
-Sprite, one ticked at most. While one is ticked, the collider is the shape's — a rectangle's box of its
-size, a circle of its radius, centred — or the sprite's — the box around its trimmed content, offset by
-the trim, the whole frame for an untrimmed export — and its shape, size and offset are shown, not
-edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is fitted to.
+A body can be fitted to what its entity draws: the Body header's "Fit to" row — in 2D Shape and
+Sprite, one ticked at most, in 3D Mesh. While one is ticked, the collider is the shape's — a
+rectangle's box of its size, a circle of its radius, centred — the sprite's — the box around its
+trimmed content, offset by the trim, the whole frame for an untrimmed export — or the mesh's — the box
+round it, or a sphere or capsule kept as one, the sphere its largest half, the capsule along its y as
+tall as it and as round as its larger half across, a character's (`fitToMesh`), centred in it and
+square to it, so it stretches and turns as the mesh does. Its shape, size, offset and turn are shown,
+not edited (`imgui.inspector.BodyOptions`; a 3D body's rows disabled): the body changes by editing
+what it is fitted to.
 
 - **The body keeps its own numbers.** The game reads its `BodyDesc` and knows nothing of fitting; what
   is fitted to what is the editor's alone. Not a link the scene stores and a game's load resolves:
@@ -881,6 +885,9 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
   run and before the history commits), so a body following its shape is part of the edit's undo step:
   dragging a shape's size and undoing takes both back. A body found fitted is written as it was, which
   the history's diff sees as no change, so the refit after an undo leaves the redo.
+- **A mesh is read as the edit view holds it** — the bounds of its layout, loaded by the view's draw —
+  so a mesh not built yet is fitted once it is; a fit to a shape or a sprite in a 3D scene's file, or
+  to a mesh in a 2D one's, fits nothing there and is dropped.
 - **What is fitted to**: the entity's own shape or sprite, or what its prefabs give it, which cannot
   change while its scene is edited (`fitting.findSource`). The sprite is the one its `Sprite` names —
   an animated sprite is not fitted to the frames it plays; a texture sprite, to the whole texture
@@ -951,8 +958,8 @@ edited (`imgui.inspector.BodyOptions`): the body changes by editing what it is f
 ## The inspector (`panels/Inspector.zig`)
 
 - **The Hierarchy and the Inspector are written once for either kind** (`For(format)` in each): what is a
-  2D scene's alone — prefab instances and overrides, animators, fitted bodies, why a sprite draws
-  nothing — only for a 2D one. A 3D scene's settings are its camera, environment, clear colour and
+  2D scene's alone — prefab instances and overrides, animators, why a sprite draws nothing — only for
+  a 2D one. A 3D scene's settings are its camera, environment, clear colour and
   collections.
 - **With nothing selected in a scene, it is the Scene panel**: the scene's settings
   (`engine.scene2d.Settings`), a header each — the starting camera, picked among the entities with a
