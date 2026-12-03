@@ -3,8 +3,9 @@
 //! nothing; one that leaves it is taken out and put back where it adds least area. Box2D's dynamic tree,
 //! its rotations keeping the tree's height near the least it can be.
 //!
-//! What finds which bodies are near each other (`BroadPhase`), and what a query asks first — every leaf
-//! whose box meets a box (`query`), or a ray (`castRay`).
+//! What finds which bodies are near each other (`BroadPhase`) — every pair of leaves whose boxes overlap,
+//! within a tree or between two (`findOverlapsWithin`, `findOverlapsWith`) — and what a query asks first:
+//! every leaf whose box meets a box (`query`), or a ray (`castRay`).
 
 const std = @import("std");
 const math = @import("math");
@@ -82,6 +83,52 @@ pub fn fatBox(self: *const DynamicTree, proxy: Proxy) AABB3f {
 /// What the leaf stands for.
 pub fn user(self: *const DynamicTree, proxy: Proxy) u32 {
     return self.nodes.items[proxy].user;
+}
+
+/// Two nodes to be met with each other, by a walk of a tree against itself or another.
+pub const NodePair = [2]u32;
+
+/// Calls `visit(context, a, b)` once for every two of this tree's leaves whose boxes overlap, `a` and
+/// `b` their users in no set order. The tree walked against itself, each subtree met with the subtrees
+/// it overlaps — the larger opened first — so no leaf is looked for from the root, and what is near in
+/// the world is met together. `stack` is scratch, kept by the caller for its capacity.
+pub fn findOverlapsWithin(self: *const DynamicTree, allocator: std.mem.Allocator, stack: *std.ArrayList(NodePair), context: anytype, comptime visit: fn (@TypeOf(context), u32, u32) std.mem.Allocator.Error!void) std.mem.Allocator.Error!void {
+    if (self.root == none) return;
+    stack.clearRetainingCapacity();
+    try stack.append(allocator, .{ self.root, self.root });
+    while (stack.pop()) |pair| {
+        const a = self.nodes.items[pair[0]];
+        if (pair[0] == pair[1]) {
+            // A subtree against itself: each child against itself, and the two against each other.
+            if (a.isLeaf()) continue;
+            try stack.appendSlice(allocator, &.{ .{ a.first, a.first }, .{ a.second, a.second }, .{ a.first, a.second } });
+            continue;
+        }
+        try self.meet(allocator, stack, self, pair, context, visit);
+    }
+}
+
+/// Calls `visit(context, mine, theirs)` once for every leaf of this tree and leaf of `other` whose boxes
+/// overlap, by their users, walking the two trees against each other. `stack` is scratch.
+pub fn findOverlapsWith(self: *const DynamicTree, other: *const DynamicTree, allocator: std.mem.Allocator, stack: *std.ArrayList(NodePair), context: anytype, comptime visit: fn (@TypeOf(context), u32, u32) std.mem.Allocator.Error!void) std.mem.Allocator.Error!void {
+    if (self.root == none or other.root == none) return;
+    stack.clearRetainingCapacity();
+    try stack.append(allocator, .{ self.root, other.root });
+    while (stack.pop()) |pair| try self.meet(allocator, stack, other, pair, context, visit);
+}
+
+/// One step of a walk: this tree's node `pair[0]` met with `other`'s node `pair[1]` — the leaves' users
+/// visited if both are leaves, else the larger opened and each of its children met with the other.
+fn meet(self: *const DynamicTree, allocator: std.mem.Allocator, stack: *std.ArrayList(NodePair), other: *const DynamicTree, pair: NodePair, context: anytype, comptime visit: fn (@TypeOf(context), u32, u32) std.mem.Allocator.Error!void) std.mem.Allocator.Error!void {
+    const a = self.nodes.items[pair[0]];
+    const b = other.nodes.items[pair[1]];
+    if (!a.box.overlaps(b.box)) return;
+    if (a.isLeaf() and b.isLeaf()) return visit(context, a.user, b.user);
+    if (b.isLeaf() or (!a.isLeaf() and a.box.surfaceArea() >= b.box.surfaceArea())) {
+        try stack.appendSlice(allocator, &.{ .{ a.first, pair[1] }, .{ a.second, pair[1] } });
+    } else {
+        try stack.appendSlice(allocator, &.{ .{ pair[0], b.first }, .{ pair[0], b.second } });
+    }
 }
 
 /// Calls `visit(context, user)` for every leaf whose box overlaps `box`, until it returns `false`.

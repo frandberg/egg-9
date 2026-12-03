@@ -20,10 +20,13 @@ pub const Proxy = struct { kind: Kind, leaf: DynamicTree.Proxy };
 
 static: DynamicTree = .{},
 moving: DynamicTree = .{},
+/// `findPairs`' scratch, kept for its capacity.
+stack: std.ArrayList(DynamicTree.NodePair) = .empty,
 
 pub fn deinit(self: *BroadPhase, allocator: std.mem.Allocator) void {
     self.static.deinit(allocator);
     self.moving.deinit(allocator);
+    self.stack.deinit(allocator);
 }
 
 /// Adds a body of `kind` standing for `owner`, its box already fattened.
@@ -53,36 +56,21 @@ fn treeOf(self: *BroadPhase, proxy: Proxy) *DynamicTree {
 
 /// Every pair of bodies whose fat boxes overlap, at least one of them moving, each once, sorted by `a`
 /// then `b` — the same pairs in the same order however the bodies were added. Into `pairs`, cleared
-/// first.
-pub fn findPairs(self: *const BroadPhase, allocator: std.mem.Allocator, pairs: *std.ArrayList(Pair)) std.mem.Allocator.Error!void {
+/// first. The moving tree walked against itself and against the static one, so a pair is found once,
+/// from neither body's side.
+pub fn findPairs(self: *BroadPhase, allocator: std.mem.Allocator, pairs: *std.ArrayList(Pair)) std.mem.Allocator.Error!void {
     pairs.clearRetainingCapacity();
     const Collect = struct {
         allocator: std.mem.Allocator,
         pairs: *std.ArrayList(Pair),
-        owner: u32,
-        /// Pairs of two moving bodies are met from both sides: kept from the lower one's.
-        both_moving: bool,
-        failed: bool = false,
 
-        fn visit(collecting: *@This(), other: u32) bool {
-            if (other == collecting.owner) return true;
-            if (collecting.both_moving and other < collecting.owner) return true;
-            collecting.pairs.append(collecting.allocator, .{ .a = @min(collecting.owner, other), .b = @max(collecting.owner, other) }) catch {
-                collecting.failed = true;
-                return false;
-            };
-            return true;
+        fn visit(collecting: *@This(), one: u32, other: u32) std.mem.Allocator.Error!void {
+            try collecting.pairs.append(collecting.allocator, .{ .a = @min(one, other), .b = @max(one, other) });
         }
     };
-    for (self.moving.nodes.items) |node| {
-        // A leaf: no children, and not freed.
-        if (node.height != 0) continue;
-        var collect: Collect = .{ .allocator = allocator, .pairs = pairs, .owner = node.user, .both_moving = true };
-        self.moving.query(node.box, &collect, Collect.visit);
-        collect.both_moving = false;
-        if (!collect.failed) self.static.query(node.box, &collect, Collect.visit);
-        if (collect.failed) return error.OutOfMemory;
-    }
+    var collect: Collect = .{ .allocator = allocator, .pairs = pairs };
+    try self.moving.findOverlapsWithin(allocator, &self.stack, &collect, Collect.visit);
+    try self.moving.findOverlapsWith(&self.static, allocator, &self.stack, &collect, Collect.visit);
     std.mem.sort(Pair, pairs.items, {}, struct {
         fn lessThan(_: void, a: Pair, b: Pair) bool {
             return a.a < b.a or (a.a == b.a and a.b < b.b);

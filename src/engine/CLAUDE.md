@@ -1445,9 +1445,21 @@ declares — and its own answers where 3D asks different questions.
   candidates, and every query — a ray, a shape cast, a character's slide — wants a tree anyway. Box2D's:
   each leaf a body's box fattened by a margin, so a body moving within it costs nothing and one leaving it
   is re-placed where it adds least area; rotations keep it balanced. **Two trees**, the static bodies in
-  one and the rest in the other, so a level's static bodies are never paired with each other and each
-  moving body asks both once. Pairs come out sorted by their bodies, the same whatever order the bodies
-  were added in.
+  one and the rest in the other, so a level's static bodies are never paired with each other. Pairs come
+  out sorted by their bodies, the same whatever order the bodies were added in.
+  - **Pairs are found by walking the trees against each other** (`DynamicTree.findOverlapsWithin`,
+    `findOverlapsWith`): the moving tree against itself and against the static one, each subtree met
+    with the subtrees it overlaps, the larger opened first — Bullet's tree-against-tree. Not a query from
+    the root for each moving body, which visits a few hundred nodes each, scattered across memory: at
+    16k bodies the walk takes a third of the time (`bench-physics`).
+  - **Cost** (`zig build bench-physics --release=fast`, M4; spheres, capsules and turned boxes in a slab,
+    their density constant): every body dynamic and drifting, a step at one sub-step takes 0.05 ms at
+    256 bodies, 0.5 ms at 1k, 2.8 ms at 4k and 37 ms at 16k; asleep, 0.27 ms at 16k. Detection grows
+    faster than the count from 4k up — at 16k the pairs take 7 ms still, and drifting bodies leaving
+    their fat boxes 15 ms more to put back. What would change it when a game's scene needs it: the
+    moving tree rebuilt by binned surface area each step rather than kept by insertion (Box2D v3), and
+    pairs kept across steps with only the bodies that left their boxes looked for again (Box2D v2's move
+    buffer). A ray costs 17 µs at 16k, a frame of 1024 ground rays 8.5 ms.
 
 - **`Simulation(User)` is `physics2d`'s shape** (`simulation.zig`): bodies of a kind behind generational
   handles, each carrying the app's `User`; `addFromDesc` making an entity's `BodyDesc` a body under its
