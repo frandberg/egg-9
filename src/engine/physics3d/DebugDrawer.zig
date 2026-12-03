@@ -13,7 +13,7 @@ vtab: *const VTab,
 pub const Error = error{OutOfMemory};
 
 /// A line from its first point to its second.
-pub const Segment = [2]math.Vec3f;
+pub const Segment = @import("shapes.zig").Placed.Segment;
 
 pub const VTab = struct {
     drawSegments: *const fn (ctx: *anyopaque, segments: []const Segment, color: math.Color) Error!void,

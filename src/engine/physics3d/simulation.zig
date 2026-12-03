@@ -290,19 +290,19 @@ pub fn Simulation(comptime User: type) type {
         /// outline, those in one of `contacts` that touches outlined again, and each touching point's
         /// normal. Speculative contacts are left out.
         pub fn debugDraw(self: *const Self, contacts: []const Contact, drawer: DebugDrawer, style: debug_draw.DebugStyle) DebugDrawer.Error!void {
-            var batch: debug_draw.Batch = .empty;
+            var batch: std.ArrayList(shapes.Placed.Segment) = .empty;
             defer batch.deinit(self.allocator);
             var entries = self.bodies.constIterator();
-            while (entries.next()) |entry| try debug_draw.appendOutline(self.allocator, &batch, entry.value.body.placed(), style.circle_sides);
+            while (entries.next()) |entry| try entry.value.body.placed().outline(self.allocator, &batch, style.circle_sides);
             try drawer.drawSegments(batch.items, style.collider);
             batch.clearRetainingCapacity();
-            var normals: debug_draw.Batch = .empty;
+            var normals: std.ArrayList(shapes.Placed.Segment) = .empty;
             defer normals.deinit(self.allocator);
             for (contacts) |contact| {
                 if (!contact.isTouching()) continue;
                 // A body removed since the step has nothing left to outline.
                 for ([2]BodyHandle{ contact.a, contact.b }) |handle| if (self.bodies.get(handle)) |entry| {
-                    try debug_draw.appendOutline(self.allocator, &batch, entry.body.placed(), style.circle_sides);
+                    try entry.body.placed().outline(self.allocator, &batch, style.circle_sides);
                 };
                 for (contact.points.constSlice()) |point| {
                     if (point.depth <= 0) continue;

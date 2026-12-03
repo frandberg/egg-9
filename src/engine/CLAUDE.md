@@ -1485,7 +1485,8 @@ declares — and its own answers where 3D asks different questions.
 - **The debug view is physics' own, drawn through a drawer it declares** (`DebugDrawer`, `debug_draw.zig`),
   as 2D's is: batches of segments, a colour each, so the indirect call is paid once an outline — every
   collider's wire outline, those touching outlined again, each touching point's normal. `World3D.drawDebug`
-  fills it with its renderer's `drawLines`.
+  fills it with its renderer's `drawLines`. The outlines are `Placed.outline`, so a debug view and an
+  editor trace what the narrow phase tests.
 
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 

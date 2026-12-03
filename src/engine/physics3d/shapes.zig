@@ -286,6 +286,77 @@ pub const Placed = union(enum) {
         };
     }
 
+    /// A line from its first point to its second.
+    pub const Segment = [2]Vec3f;
+
+    /// The shape's wire outline appended to `segments`: a sphere's three great circles; a capsule's
+    /// rings at its ends, the four lines between them and its caps' arcs; a box's twelve edges; a mesh's
+    /// triangles' edges. A circle has `sides` segments. What a debug view and an editor draw, so each
+    /// traces what the narrow phase tests.
+    pub fn outline(self: Placed, allocator: std.mem.Allocator, segments: *std.ArrayList(Segment), sides: u8) std.mem.Allocator.Error!void {
+        switch (self) {
+            .sphere => |sphere| {
+                const axes = [3]Vec3f{ .{ .x = 1, .y = 0, .z = 0 }, .{ .x = 0, .y = 1, .z = 0 }, .{ .x = 0, .y = 0, .z = 1 } };
+                for (0..3) |at| try appendArc(allocator, segments, sphere.center, axes[at], axes[(at + 1) % 3], sphere.radius, std.math.tau, sides);
+            },
+            .capsule => |capsule| {
+                const along = Vector.sub(capsule.b, capsule.a);
+                const axis = if (Vector.length(along) > 1e-6) Vector.normalize(along) else Vec3f{ .x = 0, .y = 1, .z = 0 };
+                const other: Vec3f = if (@abs(axis.x) < 0.9) .{ .x = 1, .y = 0, .z = 0 } else .{ .x = 0, .y = 1, .z = 0 };
+                const first = Vector.normalize(Vector.cross3(axis, other));
+                const second = Vector.cross3(axis, first);
+                try appendArc(allocator, segments, capsule.a, first, second, capsule.radius, std.math.tau, sides);
+                try appendArc(allocator, segments, capsule.b, first, second, capsule.radius, std.math.tau, sides);
+                for ([4]Vec3f{ first, second, Vector.mulScalar(first, -1), Vector.mulScalar(second, -1) }) |side| {
+                    const offset = Vector.mulScalar(side, capsule.radius);
+                    try segments.append(allocator, .{ Vector.add(capsule.a, offset), Vector.add(capsule.b, offset) });
+                }
+                // Each cap: half circles over its end, in the two planes through the axis.
+                for ([2]Vec3f{ first, second }) |across| {
+                    try appendArc(allocator, segments, capsule.b, across, axis, capsule.radius, std.math.pi, sides / 2);
+                    try appendArc(allocator, segments, capsule.a, across, Vector.mulScalar(axis, -1), capsule.radius, std.math.pi, sides / 2);
+                }
+            },
+            .box => |box| {
+                const all = box.corners();
+                // Corners by their bits: an edge joins two that differ in one bit.
+                for (0..8) |from| for (0..3) |bit| {
+                    const to = from | (@as(usize, 1) << @intCast(bit));
+                    if (to != from) try segments.append(allocator, .{ all[from], all[to] });
+                };
+            },
+            .mesh => |mesh| {
+                const parts = mesh.mesh.parts;
+                try segments.ensureUnusedCapacity(allocator, parts.triangles.len * 3);
+                for (parts.triangles) |triangle| {
+                    var placed: [3]Vec3f = undefined;
+                    for (&placed, triangle) |*corner, at| {
+                        const position = parts.positions[at];
+                        corner.* = math.Matrix.mulVecAffine(mesh.placement, Vec3f{ .x = position[0], .y = position[1], .z = position[2] });
+                    }
+                    for (0..3) |edge| segments.appendAssumeCapacity(.{ placed[edge], placed[(edge + 1) % 3] });
+                }
+            },
+        }
+    }
+
+    /// The arc round `center` of `radius` in the plane of the unit `first` and `second`, square to each
+    /// other, from along `first` through `angle` toward `second`, in `sides` segments.
+    fn appendArc(allocator: std.mem.Allocator, segments: *std.ArrayList(Segment), center: Vec3f, first: Vec3f, second: Vec3f, radius: f32, angle: f32, sides: u8) !void {
+        const count = @max(sides, 2);
+        const pointAt = struct {
+            fn at(c: Vec3f, u: Vec3f, v: Vec3f, r: f32, turn: f32) Vec3f {
+                return Vector.add(c, Vector.add(Vector.mulScalar(u, r * @cos(turn)), Vector.mulScalar(v, r * @sin(turn))));
+            }
+        }.at;
+        var previous = pointAt(center, first, second, radius, 0);
+        for (1..count + 1) |step| {
+            const next = pointAt(center, first, second, radius, angle * @as(f32, @floatFromInt(step)) / @as(f32, @floatFromInt(count)));
+            try segments.append(allocator, .{ previous, next });
+            previous = next;
+        }
+    }
+
     /// The box round the placed shape, tight.
     pub fn bounds(self: Placed) math.AABB3f {
         return switch (self) {
@@ -467,4 +538,60 @@ test "a mesh is placed exactly under a turn, a stretch and a mirror, and carried
         try expectVec(corner, math.Matrix.mulVecAffine(placed.inverse, world), 1e-5);
         try testing.expect(Placed.bounds(.{ .mesh = placed }).expand(1e-5).contains(world));
     }
+}
+
+test "every outline lies on its shape's surface, a box's being its twelve edges, a mesh's its triangles'" {
+    const closest = @import("narrow/closest.zig");
+    const turn = Quat.fromAxisAngle(.{ .x = 1, .y = 2, .z = 0.5 }, 0.9);
+    const colliders = [_]Collider{
+        .{ .shape = .{ .sphere = .{ .radius = 0.7 } } },
+        .{ .shape = .{ .capsule = .{ .radius = 0.3, .half_height = 0.8 } } },
+        .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 2, .z = 0.5 } } } },
+    };
+    for (colliders) |collider| {
+        const placed = Placed.place(collider, .{ .x = 3, .y = -1, .z = 2 }, turn, null);
+        var segments: std.ArrayList(Placed.Segment) = .empty;
+        defer segments.deinit(testing.allocator);
+        try placed.outline(testing.allocator, &segments, 24);
+        try testing.expect(segments.items.len > 0);
+        for (segments.items) |segment| for (segment) |point| {
+            const off: f32 = switch (placed) {
+                .sphere => |sphere| @abs(Vector.length(Vector.sub(point, sphere.center)) - sphere.radius),
+                .capsule => |capsule| @abs(Vector.length(Vector.sub(point, closest.closestOnSegment(point, capsule.a, capsule.b).point)) - capsule.radius),
+                // On a box's surface: on it, and at its half extent along some axis.
+                .box => |box| blk: {
+                    const local = Vector.sub(point, box.center);
+                    const halves = [3]f32{ box.half_extents.x, box.half_extents.y, box.half_extents.z };
+                    var nearest = std.math.inf(f32);
+                    for (0..3) |axis| nearest = @min(nearest, @abs(@abs(Vector.dot(local, box.axes[axis])) - halves[axis]));
+                    break :blk nearest + Vector.length(Vector.sub(closest.closestOnBox(point, box), point));
+                },
+                .mesh => unreachable,
+            };
+            try testing.expect(off < 1e-4);
+        };
+        if (placed == .box) {
+            try testing.expectEqual(@as(usize, 12), segments.items.len);
+            for (segments.items) |segment| {
+                const length = Vector.length(Vector.sub(segment[1], segment[0]));
+                try testing.expect(@abs(length - 1) < 1e-4 or @abs(length - 2) < 1e-4 or @abs(length - 0.5) < 1e-4);
+            }
+        }
+    }
+
+    // A mesh's: each triangle's three edges, where its placement carries them.
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const fixtures = @import("fixtures.zig");
+    const positions = [_][3]f32{ .{ 0, 0, 0 }, .{ 1, 0, 0 }, .{ 0, 0, 1 } };
+    const parts = try fixtures.buildTree(arena.allocator(), try arena.allocator().dupe([3]f32, &positions), try arena.allocator().dupe([3]u32, &.{.{ 0, 1, 2 }}), null);
+    const mesh = try fixtures.loaded(arena.allocator(), parts);
+    const placed = Placed.place(.{ .shape = .{ .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_000000000001) } } }, .{ .x = 5, .y = 0, .z = 0 }, .identity, .{ .mesh = mesh, .scale = .{ .x = 2, .y = 1, .z = 1 } });
+    var segments: std.ArrayList(Placed.Segment) = .empty;
+    defer segments.deinit(testing.allocator);
+    try placed.outline(testing.allocator, &segments, 24);
+    try testing.expectEqual(@as(usize, 3), segments.items.len);
+    try expectVec(.{ .x = 5, .y = 0, .z = 0 }, segments.items[0][0], 1e-6);
+    try expectVec(.{ .x = 7, .y = 0, .z = 0 }, segments.items[0][1], 1e-6);
+    try expectVec(.{ .x = 5, .y = 0, .z = 1 }, segments.items[1][1], 1e-6);
 }
