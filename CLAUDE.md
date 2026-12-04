@@ -128,7 +128,8 @@ At the root:
     last unload at any stage, finished before a reload compares, and without a GPU a texture, atlas,
     font or mesh load refused by name and a collision mesh read in place, a broken one refused by name —
     mip levels made on the CPU, and a progressive JPEG with subsampled color and a part block decoded to
-    its pixels;
+    its pixels; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
+    100 ms dropped;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with
@@ -647,7 +648,7 @@ and nothing else — **read the ones your change touches before you edit anythin
   `src/core/CLAUDE.md` and `src/vulkan/CLAUDE.md`.
 - `src/vulkan_glfw/CLAUDE.md` — where the two backends meet, and why GLFW must be handed the Vulkan
   loader before it starts.
-- `src/runtime/CLAUDE.md` — the main loop, `init`'s errdefer discipline, the asset loader and the
+- `src/runtime/CLAUDE.md` — the frame and the drivers that call it, `init`'s errdefer discipline, the asset loader and the
   color-space trap. Read it before changing startup, shutdown or asset loading.
 - `src/assets/CLAUDE.md` — the asset vocabulary, the registry, manifest, atlas, tilemap, scene, prefab
   and font formats and the page rules atlases and fonts share, and the pure-`std` invariant on
@@ -758,7 +759,7 @@ made, and add a line here with it.
     backend's maps (`src/core/CLAUDE.md`). A `logFn` has no context, so a log sink is global (the
     editor's `log_sink.zig`); a signal handler has none either (`runtime/platform/shutdown.zig`); and ImGui's
     context is ImGui's (one `Gui` per process).
-- `Runtime` owns the main loop and the canvases the app declares: it makes their windows and surfaces,
+- `Runtime` owns the frame and the canvases the app declares: it makes their windows and surfaces,
   calls the app's `on*` callbacks and knows no game types. Scene and game data belong to whoever uses
   them — the game, or the host running it — never the runtime or engine core. An app declares what it
   needs rather than making windows itself, which is what lets another host provide the same things

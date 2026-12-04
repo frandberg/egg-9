@@ -2,6 +2,7 @@ const std = @import("std");
 const app = @import("app");
 const Runtime = @import("runtime.zig").Runtime;
 const gpu_backend = @import("platform/gpu_backend.zig");
+const loop = @import("platform/loop.zig");
 
 /// The app's `std_options`, when its root module declares one — how an app installs a `logFn` or sets
 /// a level, which only the root module of an executable can, and this file is that root. The backends'
@@ -16,8 +17,5 @@ pub const std_options: std.Options = options: {
 pub fn main(init: std.process.Init) !void {
     // The process's arena holds them for its whole life; the app reads what follows the executable.
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    const runtime = try Runtime(app.app_desc).init(init.gpa, init.io, init.environ_map, if (args.len > 0) args[1..] else args);
-    defer runtime.deinit();
-
-    try runtime.run();
+    try loop.run(Runtime(app.app_desc), init.gpa, init.io, init.environ_map, if (args.len > 0) args[1..] else args);
 }

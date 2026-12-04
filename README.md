@@ -178,7 +178,7 @@ Per area, as a game needs them:
   times the cases it would change) and contact impulses carried across steps; in 3D, convex hulls and
   compound bodies, a face's points solved together for stiller tall stacks, and for scenes of tens of
   thousands of moving bodies a moving tree rebuilt each step and pairs kept across steps (`bench-physics`
-  times them); in both, joints, interpolated rendering between fixed steps, crush reporting, and
+  times them); in both, joints, crush reporting, and
   stepping on threads once a measured scene needs it.
 - **The editor**: mixed values in a multi-selection; in 3D, mesh thumbnails, orthographic top, front
   and side views, snapping to surfaces and a depth-tested grid; a brush that grows a
@@ -187,7 +187,8 @@ Per area, as a game needs them:
 - **Rendering**: a renderer recording on a thread of its own, so its culling, sorting and recording
   overlap the next update — the renderer's choice, not the engine's: `Renderer2D` keeping a
   double-buffered copy of its drawables and its own thread. The backend's part is a transfer command
-  pool per recording thread.
+  pool per recording thread. Frames drawn between two steps, interpolated, for a display faster than
+  the app's step: a frame that owes no step draws nothing today.
 - **Light in 2D**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
@@ -197,7 +198,9 @@ Per area, as a game needs them:
   layer in the 3D renderer; instancing a mesh drawn many times.
 - **Testing**: the other formats fuzzed as they earn it — the font layout, collections, the
   registry, and a scene's round trip, which needs values made from the components' types.
-- **Platforms**: Windows and Linux run and fixed; CI.
+- **Platforms**: Windows and Linux run and fixed; CI. iOS, after the app contract learns its
+  lifecycle — sent to the background, where it may not use the GPU, its scenes, memory warnings, and
+  ended by the system without its `deinit` — on a driver UIKit's run loop calls.
 
 ## Known gaps
 

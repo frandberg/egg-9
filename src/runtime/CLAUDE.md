@@ -1,21 +1,23 @@
 # src/runtime/
 
-The executable's entry point and main loop. The root `CLAUDE.md` holds the build commands, the
+The executable's entry point and its frame. The root `CLAUDE.md` holds the build commands, the
 layering diagram and the project-wide design principles; `src/core/CLAUDE.md` holds the interfaces
 the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract it runs.
 
 - **Layout** (root `CLAUDE.md`, Structure): the root holds the program — `main.zig`, `runtime.zig`
-  (the loop) and `tests.zig` — and each service it provides has a directory: `asset_manager/` (the
+  (the frame) and `tests.zig` — and each service it provides has a directory: `asset_manager/` (the
   loader, and `install_root.zig`, where an install keeps its artifacts), `presentation/`
-  (`CanvasWindow`: the window and surface it makes for each of an app's canvases, as the canvas), and
-  `platform/` (the window system's backend, the GPU's — each GPU backend's part in `gpu/` — and
-  `shutdown.zig`, the signals the process gets from its platform).
+  (`CanvasWindow`: the window and surface it makes for each of an app's canvases, as the canvas),
+  `pacing/` (`FixedStep`: the app's step against the clock) and `platform/` (the window system's
+  backend, the GPU's — each GPU backend's part in `gpu/` — the driver that calls the frames, `loop.zig`,
+  and `shutdown.zig`, the signals the process gets from its platform).
 
 ## The program (`main.zig`)
 
-- **`main.zig` is the actual `pub fn main`**; it builds `Runtime(app_desc)` from the `app` module's
-  `app_desc` (an `application.Desc`) and runs it. The step is the app's (`Declaration.time_step`), so
-  the editor playing a game reads the same one.
+- **`main.zig` is the actual `pub fn main`**; it hands `Runtime(app_desc)`, from the `app` module's
+  `app_desc` (an `application.Desc`), to the program's driver, which starts it, runs its frames and
+  stops it. The step is the app's (`Declaration.time_step`), so the editor playing a game reads the
+  same one.
 - **It forwards the app's `std_options`** when the app's root module declares one. Only an
   executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
   root, so without the forward no app could see its own log; the editor's Log panel is the case. A
@@ -25,13 +27,30 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   naming a backend's scope wins — `std.log` takes the first match. A per-scope level is a root's to
   set, like a `logFn`. The runtime's own lines are under `runtime`, its asset manager's included.
 
-## The loop (`runtime.zig`)
+## The frame (`runtime.zig`)
 
 - **`Runtime(comptime desc: application.Desc)`, specialized on the app and its platform**
-  (`application.validateDesc` checks both and the windows), owns the fixed-timestep main loop: poll
-  events → update → render → submit → present, gated at compile time by which services are enabled. It
-  owns program lifecycle and the canvases the app declared — no game types, no scene data. `context()`
-  is where services are handed to the app; add one there and on `application.Context`.
+  (`application.validateDesc` checks both and the windows), owns one frame (`runFrame`): events → the
+  steps the clock owes → render → submit → present, gated at compile time by which services are
+  enabled. It owns program lifecycle and the canvases the app declared — no game types, no scene data.
+  `context()` is where services are handed to the app; add one there and on `application.Context`.
+- **A driver calls the frames, not the runtime**: `init`, `runFrame` for as long as `isRunning`, then
+  `deinit`. Where the platform leaves the loop to the program — headless, and GLFW, whose events are
+  polled — the driver is a loop of its own (`platform/loop.zig`), waiting after each frame until the
+  next step is owed (`nextStepTime`). A platform whose run loop calls the program (Cocoa's, UIKit's,
+  a browser's) drives it from that loop's callbacks instead. The driver owns the whole lifecycle, `init`
+  included, because on such a platform the program may only start inside a callback (UIKit's launch).
+  - **Not a loop the runtime owns, with a callback platform made to fit**: a loop can be written as
+    frames called again and again, but a run loop cannot be written as a loop without a second thread,
+    and AppKit runs loops of its own — a window resized, a menu tracked, a modal panel — inside which
+    a program's own loop stops.
+- **Each frame runs the steps its time owes** (`pacing/FixedStep.zig`): the time since the last frame
+  added to what was carried, a step's `onUpdate` for each whole step, the rest carried — so the app's
+  time keeps the clock's pace whatever rate frames come at, a display's or the loop's. **A frame that
+  owes no step draws nothing**: with no interpolation between steps the picture would be the last one
+  again. Uploads are flushed every frame either way. **At most 100 ms is carried** (`max_lag`): a frame
+  further behind drops the rest and the app's time runs slow through the hitch, since catching up in a
+  burst of steps makes the next frame later still.
 - **It starts the app on the program's `desc.start_scene`** when the app declares one: a handle,
   passed to `onInit` through `Hosted.start` and nothing more — the app loads it
   (`src/application/CLAUDE.md`).
@@ -98,8 +117,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   included. `App.create` gives the runtime the chosen backend's modules alone (`build/CLAUDE.md`).
   `platform/window_system_backend.zig` wraps the window system the program's `Desc` names.
 - **`platform/shutdown.zig` installs a signal handler** so `SIGINT` or `SIGTERM` (on Windows, Ctrl-C
-  or the console closing) flips `is_running` and lets `run()` exit its loop — what the smoke test under `### Verifying changes`
-  in the root `CLAUDE.md` relies on.
+  or the console closing) flips `is_running`, which the driver reads after each frame — what the
+  smoke test under `### Verifying changes` in the root `CLAUDE.md` relies on.
 
 ## The asset manager (`asset_manager/`)
 

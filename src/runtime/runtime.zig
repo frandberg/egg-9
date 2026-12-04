@@ -8,6 +8,7 @@ const install_root = @import("asset_manager/install_root.zig");
 const AssetManager = @import("asset_manager/manager.zig").Manager;
 const shutdown = @import("platform/shutdown.zig");
 const CanvasWindow = @import("presentation/CanvasWindow.zig");
+const FixedStep = @import("pacing/FixedStep.zig");
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
 const log = std.log.scoped(.runtime);
@@ -15,7 +16,8 @@ const log = std.log.scoped(.runtime);
 /// The program: `desc.app` run on `desc.platform`, each canvas it declared a window of `desc.windows`,
 /// started on `desc.start_scene` when it declares a start scene.
 /// Generic over the app as well as the platform, so it calls the app's methods directly
-/// (`application.Hosted`) and makes the windows the app's canvases are.
+/// (`application.Hosted`) and makes the windows the app's canvases are. It runs one frame at a time,
+/// called by the program's driver — a loop of its own (`platform/loop.zig`) or the platform's.
 pub fn Runtime(comptime desc: application.Desc) type {
     comptime application.validateDesc(desc);
     const App = desc.app;
@@ -48,6 +50,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// `deinitApplication`. On the heap, since the app is initialized where it lives.
         hosted: ?*Hosted = null,
         frame_arena: std.heap.ArenaAllocator,
+        /// The app's step against the clock: how many updates each frame owes.
+        fixed_step: FixedStep = .init(declaration.time_step),
 
         is_running: std.atomic.Value(bool) = .init(true),
         /// The app asked to end, or closed a window with `on_close = .quit`: the loop ends after this step.
@@ -80,12 +84,11 @@ pub fn Runtime(comptime desc: application.Desc) type {
             (if (config.hasGpu()) gpu_backend.OpenError || gpu_backend.StartError(gpu_config) else error{}) ||
             (if (config.hasWindowSystem()) WindowSystemBackend.InitError else error{}) ||
             (if (has_canvases) core.WindowSystem.Context.Error || gpu_backend.CreateSurfaceError(gpu_config) else error{});
-        /// What `run` fails with: the step's wait canceled, and — as the platform configures them —
-        /// a frame begun and ended, uploads flushed, the frame submitted and presented.
-        pub const RunError = std.Io.Cancelable ||
-            (if (draws) GpuBackend.BeginRenderingError || GpuBackend.EndRenderingError else error{}) ||
-            (if (config.hasGpu()) GpuBackend.FlushUploadsError || GpuBackend.SubmitError else error{}) ||
-            (if (config.hasPresentation()) GpuBackend.PresentError else error{});
+        /// What `runFrame` fails with, as the platform configures them: uploads flushed, and a frame begun,
+        /// ended, submitted and presented.
+        pub const FrameError = (if (config.hasGpu()) GpuBackend.FlushUploadsError else error{}) ||
+            (if (draws) GpuBackend.BeginRenderingError || GpuBackend.EndRenderingError || GpuBackend.SubmitError else error{}) ||
+            (if (draws and config.hasPresentation()) GpuBackend.PresentError else error{});
 
         /// Start the program: the GPU library, the window system, the GPU backend, the asset manager,
         /// a window and surface per declared canvas, then the app. A failure unwinds what was made.
@@ -196,39 +199,54 @@ pub fn Runtime(comptime desc: application.Desc) type {
             self.allocator.destroy(self);
         }
 
-        pub fn run(self: *Self) RunError!void {
-            while (self.is_running.load(.monotonic)) {
-                const frame_start_time = std.Io.Clock.Timestamp.now(self.io, .awake);
-                const frame_end_time = frame_start_time.addDuration(.{ .clock = .awake, .raw = declaration.time_step });
+        /// Whether the program goes on: not after a signal, a quit asked or a window closed.
+        pub fn isRunning(self: *const Self) bool {
+            return self.is_running.load(.monotonic);
+        }
 
-                _ = self.frame_arena.reset(.retain_capacity);
+        /// One frame, as the program's driver calls it: the window system's events, the loads finished
+        /// since the last, every step the clock owes the app (`FixedStep`), uploads flushed — then, when
+        /// a step ran, the app drawn, submitted and presented. A frame that owes no step draws nothing,
+        /// since the picture would be the last one again.
+        pub fn runFrame(self: *Self) FrameError!void {
+            _ = self.frame_arena.reset(.retain_capacity);
 
-                if (config.window_system != null) {
-                    self.processEvents();
-                }
-                // Loads whose work finished since the last frame reach the device here, on this thread,
-                // so the update sees them ready.
-                _ = self.asset_manager.finishLoads();
+            if (config.window_system != null) {
+                self.processEvents();
+            }
+            // Loads whose work finished since the last frame reach the device here, on this thread,
+            // so the update sees them ready.
+            _ = self.asset_manager.finishLoads();
+
+            const steps = self.fixed_step.advance(std.Io.Timestamp.now(self.io, .awake));
+            for (0..steps) |_| {
+                if (self.quit_requested) break;
                 if (comptime declaration.reload_assets) self.watchAssets();
                 self.updateApplication(declaration.time_step);
-                if (comptime draws) try self.renderApplication();
-                if (config.gpu != null) {
-                    // Backstop, not a dependency: uploads submit on their own schedule, but without
-                    // this a staged upload with no explicit flush would sit unsubmitted forever.
-                    // It bounds latency; it does not make the frame wait for anything.
-                    try self.gpuBackend().flushUploads();
-                    try self.gpuBackend().submit();
-                }
-                if (comptime config.hasPresentation()) {
-                    try self.gpuBackend().present();
-                }
-
-                if (self.quit_requested) {
-                    self.is_running.store(false, .monotonic);
-                }
-
-                try frame_end_time.wait(self.io);
             }
+            if (config.gpu != null) {
+                // Backstop, not a dependency: uploads submit on their own schedule, but without
+                // this a staged upload with no explicit flush would sit unsubmitted forever.
+                // It bounds latency; it does not make the frame wait for anything.
+                try self.gpuBackend().flushUploads();
+            }
+            if (comptime draws) {
+                if (steps > 0) {
+                    try self.renderApplication();
+                    try self.gpuBackend().submit();
+                    if (comptime config.hasPresentation()) try self.gpuBackend().present();
+                }
+            }
+
+            if (self.quit_requested) {
+                self.is_running.store(false, .monotonic);
+            }
+        }
+
+        /// When the next step is owed, on the `awake` clock: what a driver of its own waits for after a
+        /// frame.
+        pub fn nextStepTime(self: *const Self) std.Io.Clock.Timestamp {
+            return self.fixed_step.nextStepTime().withClock(.awake);
         }
 
         /// About once a second, for an app that declared `reload_assets`: assets a build changed are
