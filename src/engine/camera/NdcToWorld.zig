@@ -11,7 +11,7 @@ const NdcToWorld = @This();
 x: math.Vec2f,
 /// The world step for NDC y going from 0 to 1 — down the target.
 y: math.Vec2f,
-/// The world point at the target's centre.
+/// The world point at the target's center.
 origin: math.Vec2f,
 
 /// The world point at `ndc`.

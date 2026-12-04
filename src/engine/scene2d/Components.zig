@@ -64,7 +64,7 @@ tilemap: tilemaps.Tilemap,
 tilemap_collider: physics2d.tilemap.TilemapCollider,
 /// Words it writes, in a font, placed by the transform: its position is the first line's baseline.
 text: texts.Text,
-/// A plain shape — a rectangle or a circle, filled or outlined — centred on the transform.
+/// A plain shape — a rectangle or a circle, filled or outlined — centered on the transform.
 shape: shapes.Shape,
 /// A light at its position — a point light, the one kind there is (`Light.kind`).
 light: lights.Light,

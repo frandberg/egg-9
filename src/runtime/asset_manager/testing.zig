@@ -184,7 +184,7 @@ pub const lamp_bytes =
     \\]}
 ;
 
-/// A scene of one lamp, the scene overriding its torch's flame's colour over the lamp's override.
+/// A scene of one lamp, the scene overriding its torch's flame's color over the lamp's override.
 pub const lamps_bytes =
     \\{"format":"egg9.scene","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000021","components":{"tag":"lamp","prefab":"5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c",

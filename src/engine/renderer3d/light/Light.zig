@@ -1,4 +1,4 @@
-//! A light at its entity: a colour and an intensity every kind has, and a `kind` holding what one kind
+//! A light at its entity: a color and an intensity every kind has, and a `kind` holding what one kind
 //! has of its own. Lights everything in its group (`Renderer3D.addLight`), unshadowed unless its kind
 //! says.
 

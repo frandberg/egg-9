@@ -1,7 +1,7 @@
 //! How far a point or a convex shape moves along a straight line before it meets another shape — pure
 //! geometry, which the simulation's casts run against each body near the line. A ray is met exactly by
 //! each shape; a shape is advanced conservatively: by GJK, the distance left, divided by how fast the
-//! motion closes it, until nothing is left — never past the hit, and exact to a tenth of a millimetre,
+//! motion closes it, until nothing is left — never past the hit, and exact to a tenth of a millimeter,
 //! for any pair of convex shapes, a mesh's triangles among them.
 //!
 //! **Starting inside is a hit at 0**, the normal the way out; starting touching is a hit at 0 only when
@@ -179,7 +179,7 @@ fn moveCore(core: gjk.Core, offset: Vec3f) gjk.Core {
     };
 }
 
-/// How close a cast comes before it calls it met: a tenth of a millimetre.
+/// How close a cast comes before it calls it met: a tenth of a millimeter.
 const tolerance = 1e-4;
 
 /// Where `mover`, a sphere, a capsule or a box moving by `motion`, first meets `target`, any shape, or
@@ -336,7 +336,7 @@ test "a shape cast through a mesh meets its nearest triangle" {
     const triangles = [_][3]u32{ .{ 0, 1, 2 }, .{ 0, 3, 1 } };
     const parts = try fixtures.buildTree(arena.allocator(), try arena.allocator().dupe([3]f32, &positions), try arena.allocator().dupe([3]u32, &triangles), null);
     const floor = Placed.place(.{ .shape = .{ .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_000000000001) } } }, .{ .x = 0, .y = 0, .z = 0 }, .identity, .{ .mesh = try fixtures.loaded(arena.allocator(), parts), .scale = .{ .x = 1, .y = 1, .z = 1 } });
-    // A sphere of radius 0.5 dropped from y = 3: it meets the floor when its centre is at 0.5.
+    // A sphere of radius 0.5 dropped from y = 3: it meets the floor when its center is at 0.5.
     const ball = Placed.place(.{ .shape = .{ .sphere = .{ .radius = 0.5 } } }, .{ .x = 0.3, .y = 3, .z = -0.4 }, .identity, null);
     const hit = cast(ball, .{ .x = 0, .y = -5, .z = 0 }, floor).?;
     try testing.expectApproxEqAbs(@as(f32, 0.5), hit.fraction, 1e-4);

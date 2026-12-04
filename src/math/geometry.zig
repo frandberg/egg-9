@@ -259,7 +259,7 @@ pub const Rectf = Rect(f32, f32);
 pub const Quad2D = [4]Vec2(f32);
 pub const Quad3D = [4]Vec3(f32);
 
-/// A circle as `points.len` points evenly round it, from its rightmost and anticlockwise, written into
+/// A circle as `points.len` points evenly round it, from its rightmost and counterclockwise, written into
 /// `points` and returned: what an outline of a round thing goes through — a collider, a light's reach.
 pub fn outlineCircle(center: Vec2f, radius: f32, points: []Vec2f) []Vec2f {
     for (points, 0..) |*point, index| {

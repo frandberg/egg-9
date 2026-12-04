@@ -95,10 +95,10 @@ fn attachmentFromVulkanMaybe(format: vk.Format) ?Format {
     return null;
 }
 
-/// Which aspects an image of `format` has — colour, depth, stencil, or depth and stencil — for its
+/// Which aspects an image of `format` has — color, depth, stencil, or depth and stencil — for its
 /// views, its barriers and the attachment slots it fills. **The one place a format's aspects are
 /// answered**: the render pass and images both ask here. A format this backend has no name for is
-/// colour.
+/// color.
 pub fn aspectMask(format: vk.Format) vk.ImageAspectFlags {
     const known = attachmentFromVulkanMaybe(format) orelse return .{ .color = true };
     return attachmentAspectMask(known);
@@ -129,7 +129,7 @@ fn validateFormatEnum(comptime T: type) void {
     }
 }
 
-test "a format's aspects: stencil alone, depth and stencil both, colour for the rest" {
+test "a format's aspects: stencil alone, depth and stencil both, color for the rest" {
     const expectEqual = std.testing.expectEqual;
     try expectEqual(vk.ImageAspectFlags{ .stencil = true }, aspectMask(.s8_uint));
     try expectEqual(vk.ImageAspectFlags{ .depth = true, .stencil = true }, aspectMask(.d24_unorm_s8_uint));
@@ -137,7 +137,7 @@ test "a format's aspects: stencil alone, depth and stencil both, colour for the 
     try expectEqual(vk.ImageAspectFlags{ .color = true }, aspectMask(.r8g8b8a8_srgb));
 }
 
-test "a Vulkan format the engine has no name for, as a colour or at all, is refused by name" {
+test "a Vulkan format the engine has no name for, as a color or at all, is refused by name" {
     const level = std.testing.log_level;
     std.testing.log_level = .err;
     defer std.testing.log_level = level;

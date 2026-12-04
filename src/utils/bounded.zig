@@ -19,7 +19,7 @@ pub fn BoundedArray(comptime T: type, comptime N: comptime_int) type {
     return struct {
         const Self = @This();
 
-        /// What `isBoundedArray` reads to recognise this type — together with an identity check, so
+        /// What `isBoundedArray` reads to recognize this type — together with an identity check, so
         /// another type declaring the same names cannot opt in by accident.
         pub const Element = T;
         pub const capacity = N;
@@ -132,7 +132,7 @@ pub fn isBoundedString(comptime T: type) bool {
     return T == BoundedString(T.capacity);
 }
 
-test "bounded strings and arrays are recognised by identity, not by shape" {
+test "bounded strings and arrays are recognized by identity, not by shape" {
     try std.testing.expect(comptime isBoundedString(BoundedString(8)));
     try std.testing.expect(comptime !isBoundedString(BoundedArray(u8, 8)));
     try std.testing.expect(comptime isBoundedArray(BoundedArray(u8, 8)));

@@ -78,7 +78,7 @@ pub const SweepAndPrune = struct {
             pairs.items[self.counts.items[pair.a]] = pair;
             self.counts.items[pair.a] += 1;
         }
-        // ...then each bucket ordered by `b`. Buckets hold a body's few neighbours, so an insertion
+        // ...then each bucket ordered by `b`. Buckets hold a body's few neighbors, so an insertion
         // pass over the whole list costs about one comparison per pair and needs no fallback.
         insertionSortPairs(pairs.items);
     }

@@ -1,6 +1,6 @@
 #version 450
-// A line's colour, linear, encoded for the output's format: drawn after the post pass, so it keeps its
-// colour whatever the scene's exposure and tonemap.
+// A line's color, linear, encoded for the output's format: drawn after the post pass, so it keeps its
+// color whatever the scene's exposure and tonemap.
 #extension GL_EXT_buffer_reference : require
 #extension GL_ARB_shading_language_include : require
 #include "lines.glsl"

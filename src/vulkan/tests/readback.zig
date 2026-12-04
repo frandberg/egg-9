@@ -6,12 +6,12 @@ const math = @import("math");
 const Gpu = @import("core").Gpu;
 const harness = @import("harness.zig");
 
-/// Each frame clears a readable target to its own colour, copies it out, and reads it back. Every
+/// Each frame clears a readable target to its own color, copies it out, and reads it back. Every
 /// channel is a whole number of 255ths, so the clear converts back to exactly that byte on any
 /// driver and the comparison needs no tolerance.
 ///
 /// At depth 3 this is what pins the copy to the *recording frame's* image: a copy that always took
-/// slot 0 would hand frame 1 the colour frame 0 cleared.
+/// slot 0 would hand frame 1 the color frame 0 cleared.
 fn expectReadbackOfEachFrame(comptime frames: u32) !void {
     const backend = try harness.device(harness.headless(frames));
     const gpu = backend.gpuContext();

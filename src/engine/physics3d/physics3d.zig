@@ -19,7 +19,7 @@ pub const BodyDesc = @import("BodyDesc.zig");
 pub const Cast = @import("casts.zig").Cast;
 pub const cast = @import("casts.zig").cast;
 pub const castPoint = @import("casts.zig").castPoint;
-/// What `Simulation.debugDraw` draws with: its colours, a normal's length, a circle's sides.
+/// What `Simulation.debugDraw` draws with: its colors, a normal's length, a circle's sides.
 pub const DebugStyle = @import("debug_draw.zig").DebugStyle;
 /// What the debug view draws through, which physics declares and whoever owns a renderer fills. See
 /// `DebugDrawer.zig`.

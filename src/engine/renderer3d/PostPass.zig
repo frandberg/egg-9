@@ -1,4 +1,4 @@
-//! Turns the 3D scene into the output: its linear colour with bloom added, exposed and tonemapped, then
+//! Turns the 3D scene into the output: its linear color with bloom added, exposed and tonemapped, then
 //! encoded for the output's format, over the whole of it — a full-screen triangle. One pipeline per output format, made
 //! the first time the format is seen.
 
@@ -16,7 +16,7 @@ const PostPass = @This();
 
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
-/// Clamped: one texel to one pixel samples texel centres, and clamping keeps the far edge from wrapping.
+/// Clamped: one texel to one pixel samples texel centers, and clamping keeps the far edge from wrapping.
 sampler: Gpu.Sampler.Handle,
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipelines: PipelineCache(Gpu.Format.Color) = .{},
@@ -55,7 +55,7 @@ pub fn deinit(self: *PostPass) void {
     self.gpu.destroySampler(self.sampler);
 }
 
-/// `scene` over the whole of `output`, whose colour format is `output_format`, `bloom` added, exposed and
+/// `scene` over the whole of `output`, whose color format is `output_format`, `bloom` added, exposed and
 /// tonemapped as `environment` says.
 pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, bloom: ?Bloom) rendering.CommandBuffer.Error!void {
     const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, output_format, self.pipeline_layout, createPipeline);

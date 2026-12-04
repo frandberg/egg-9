@@ -33,7 +33,7 @@ fn gapBetween(a_start: u32, a_len: u32, b_start: u32, b_len: u32) u32 {
 
 /// How many mip levels a page may have when its closest two regions are `smallest_gap` pixels apart:
 /// the deepest level whose texel — 2^l pixels of the page — still fits in half the gap, each region's
-/// half being its own. Sampling a region's edge at that level, with the filter's neighbour texel, then
+/// half being its own. Sampling a region's edge at that level, with the filter's neighbor texel, then
 /// reads only that region. Regions that touch get level 0 alone; `null` (one region, or none) a full
 /// chain. Never more than `full`.
 pub fn countMipLevels(smallest_gap: ?u32, full: u32) u32 {

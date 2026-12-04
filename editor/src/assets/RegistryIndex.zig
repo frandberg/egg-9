@@ -1,5 +1,5 @@
 //! The game's assets by name, read from its registry: what the inspector's pickers and the Assets panel
-//! list, how a handle in the scene is shown as something a person recognises, and where each entry's
+//! list, how a handle in the scene is shown as something a person recognizes, and where each entry's
 //! source file is. It holds the registry's directory, which every entry's source path is relative to.
 //!
 //! **The registry, not the manifest or the asset manager.** A handle is a uuid, and only the

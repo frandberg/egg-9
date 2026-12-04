@@ -248,7 +248,7 @@ test "indices are reused after being given back, and runs coalesce" {
     try std.testing.expectError(error.TableFull, indices.take(1));
 }
 
-test "freed runs merge with their neighbours and with the top" {
+test "freed runs merge with their neighbors and with the top" {
     const allocator = std.testing.allocator;
     var indices = Indices.init(12);
     defer indices.deinit(allocator);

@@ -114,7 +114,7 @@ test "a scene loads with a nested prefab's entities under its instance, each fil
     try testing.expect(level.get(torch, .prefab).?.eql(fixtures.torch));
     try testing.expect(level.has(torch, .shape));
     try testing.expect(level.get(flame, .parent).?.eql(torch));
-    // The scene's override, whole: its colour and its intensity over the lamp's 5 and the torch's 2.
+    // The scene's override, whole: its color and its intensity over the lamp's 5 and the torch's 2.
     const light = level.get(flame, .light).?;
     try testing.expectEqual(@as(f32, 7), light.intensity);
     try testing.expectEqual(@as(f32, 0), light.color.g);
@@ -239,12 +239,12 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
         defer placed.deinit();
         try testing.expect((try engine.scene2d.measureDrawnBounds(&level, &placed, &set)).isEmpty());
     }
-    // The two-cell ground, its first cell's centre at (3, 1): cells 1 wide, from x = 2.5 to 4.5.
+    // The two-cell ground, its first cell's center at (3, 1): cells 1 wide, from x = 2.5 to 4.5.
     try level.put(try .parse("00000000-0000-4000-8000-000000000021"), .{
         .transform = .{ .position = .{ .x = 3, .y = 1, .z = 0 } },
         .tilemap = .{ .map = ground },
     });
-    // The same map at twice the size: cells 2 wide, centred at x = -10 and -8 — placed there by its
+    // The same map at twice the size: cells 2 wide, centered at x = -10 and -8 — placed there by its
     // parent, an empty entity at (-13, 0), so the bounds are where the hierarchy puts it, not its
     // transform's (3, 0) from the world's origin.
     try level.put(try .parse("00000000-0000-4000-8000-000000000024"), .{

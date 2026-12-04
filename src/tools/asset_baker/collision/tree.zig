@@ -3,8 +3,8 @@
 //! they are put in.
 //!
 //! **Split by the surface area heuristic, binned**: of sixteen planes on each axis across the triangles'
-//! centres, the one whose two sides' boxes, weighted by how many triangles each holds, have the least
-//! area — what a search through the tree pays to visit them. **Halved by the centres where that would
+//! centers, the one whose two sides' boxes, weighted by how many triangles each holds, have the least
+//! area — what a search through the tree pays to visit them. **Halved by the centers where that would
 //! leave the tree too deep** for a search's stack (`max_depth`): halving reaches leaves of `max_leaf`
 //! in as few levels as can be, so a node is halved only once the levels left are what halving needs.
 //! Every choice breaks ties by order, so the same triangles make the same tree.
@@ -30,15 +30,15 @@ pub const Tree = struct {
 pub fn build(arena: std.mem.Allocator, positions: []const [3]f32, triangles: []const [3]u32) std.mem.Allocator.Error!Tree {
     std.debug.assert(triangles.len > 0);
     const boxes = try arena.alloc(Box, triangles.len);
-    const centres = try arena.alloc([3]f32, triangles.len);
-    for (triangles, boxes, centres) |triangle, *box, *centre| {
+    const centers = try arena.alloc([3]f32, triangles.len);
+    for (triangles, boxes, centers) |triangle, *box, *center| {
         box.* = .empty;
         for (triangle) |corner| box.* = box.extend(positions[corner]);
-        for (centre, box.min, box.max) |*value, low, high| value.* = low / 2 + high / 2;
+        for (center, box.min, box.max) |*value, low, high| value.* = low / 2 + high / 2;
     }
     const order = try arena.alloc(u32, triangles.len);
     for (order, 0..) |*triangle, at| triangle.* = @intCast(at);
-    var building: Building = .{ .arena = arena, .boxes = boxes, .centres = centres, .order = order, .scratch = try arena.alloc(u32, triangles.len) };
+    var building: Building = .{ .arena = arena, .boxes = boxes, .centers = centers, .order = order, .scratch = try arena.alloc(u32, triangles.len) };
     _ = try building.split(0, @intCast(triangles.len), 1);
     return .{ .order = order, .nodes = building.nodes.items };
 }
@@ -81,7 +81,7 @@ const Box = struct {
 const Building = struct {
     arena: std.mem.Allocator,
     boxes: []const Box,
-    centres: []const [3]f32,
+    centers: []const [3]f32,
     /// The triangles, reordered in place as the tree splits them.
     order: []u32,
     /// Room to partition a run into.
@@ -108,7 +108,7 @@ const Building = struct {
 
     const Plane = struct { axis: usize, bin: usize, low: f32, extent: f32 };
 
-    /// The binned plane whose sides cost least, or `null` when every centre is at one place on each axis
+    /// The binned plane whose sides cost least, or `null` when every center is at one place on each axis
     /// or no plane leaves triangles on both sides.
     fn findPlane(self: *const Building, run: []const u32) ?Plane {
         var best: ?Plane = null;
@@ -117,15 +117,15 @@ const Building = struct {
             var low = std.math.inf(f32);
             var high = -std.math.inf(f32);
             for (run) |triangle| {
-                low = @min(low, self.centres[triangle][axis]);
-                high = @max(high, self.centres[triangle][axis]);
+                low = @min(low, self.centers[triangle][axis]);
+                high = @max(high, self.centers[triangle][axis]);
             }
             const extent = high - low;
             if (!(extent > 0) or !std.math.isFinite(extent)) continue;
             var counts: [bin_count]u32 = @splat(0);
             var boxes: [bin_count]Box = @splat(.empty);
             for (run) |triangle| {
-                const bin = findBin(self.centres[triangle][axis], low, extent);
+                const bin = findBin(self.centers[triangle][axis], low, extent);
                 counts[bin] += 1;
                 boxes[bin] = boxes[bin].merge(self.boxes[triangle]);
             }
@@ -164,14 +164,14 @@ const Building = struct {
         const scratch = self.scratch[0..run.len];
         var left: usize = 0;
         for (run) |triangle| {
-            if (findBin(self.centres[triangle][plane.axis], plane.low, plane.extent) < plane.bin) {
+            if (findBin(self.centers[triangle][plane.axis], plane.low, plane.extent) < plane.bin) {
                 scratch[left] = triangle;
                 left += 1;
             }
         }
         var right = left;
         for (run) |triangle| {
-            if (findBin(self.centres[triangle][plane.axis], plane.low, plane.extent) >= plane.bin) {
+            if (findBin(self.centers[triangle][plane.axis], plane.low, plane.extent) >= plane.bin) {
                 scratch[right] = triangle;
                 right += 1;
             }
@@ -180,7 +180,7 @@ const Building = struct {
         return @intCast(left);
     }
 
-    /// `run` sorted by its centres along the axis they spread furthest on, then by index, and cut in
+    /// `run` sorted by its centers along the axis they spread furthest on, then by index, and cut in
     /// half: how many are in the first half.
     fn halve(self: *Building, run: []u32) u32 {
         var spread: [3]f32 = undefined;
@@ -188,8 +188,8 @@ const Building = struct {
             var low = std.math.inf(f32);
             var high = -std.math.inf(f32);
             for (run) |triangle| {
-                low = @min(low, self.centres[triangle][axis]);
-                high = @max(high, self.centres[triangle][axis]);
+                low = @min(low, self.centers[triangle][axis]);
+                high = @max(high, self.centers[triangle][axis]);
             }
             spread[axis] = high - low;
         }
@@ -198,15 +198,15 @@ const Building = struct {
             axis = candidate;
         };
         const Order = struct {
-            centres: []const [3]f32,
+            centers: []const [3]f32,
             axis: usize,
             fn lessThan(context: @This(), a: u32, b: u32) bool {
-                const ca = context.centres[a][context.axis];
-                const cb = context.centres[b][context.axis];
+                const ca = context.centers[a][context.axis];
+                const cb = context.centers[b][context.axis];
                 return ca < cb or (ca == cb and a < b);
             }
         };
-        std.sort.pdq(u32, run, Order{ .centres = self.centres, .axis = axis }, Order.lessThan);
+        std.sort.pdq(u32, run, Order{ .centers = self.centers, .axis = axis }, Order.lessThan);
         return @intCast(run.len / 2);
     }
 };
@@ -258,15 +258,15 @@ test "a node deep in the tree is halved once the levels left are only what halvi
     try std.testing.expect(deepest > 5);
 
     const boxes = try a.alloc(Box, count);
-    const centres = try a.alloc([3]f32, count);
-    for (triangles, boxes, centres) |triangle, *box, *centre| {
+    const centers = try a.alloc([3]f32, count);
+    for (triangles, boxes, centers) |triangle, *box, *center| {
         box.* = .empty;
         for (triangle) |corner| box.* = box.extend(positions[corner]);
-        for (centre, box.min, box.max) |*value, low, high| value.* = low / 2 + high / 2;
+        for (center, box.min, box.max) |*value, low, high| value.* = low / 2 + high / 2;
     }
     const order = try a.alloc(u32, count);
     for (order, 0..) |*triangle, at| triangle.* = @intCast(at);
-    var building: Building = .{ .arena = a, .boxes = boxes, .centres = centres, .order = order, .scratch = try a.alloc(u32, count) };
+    var building: Building = .{ .arena = a, .boxes = boxes, .centers = centers, .order = order, .scratch = try a.alloc(u32, count) };
     _ = try building.split(0, count, max_depth - 4);
     deepest = 0;
     measureDepth(building.nodes.items, 0, max_depth - 4, &deepest);

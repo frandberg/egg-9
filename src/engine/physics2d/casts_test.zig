@@ -108,7 +108,7 @@ test "a one-way body is met from above only" {
     // A shape half way up through it, falling again: still inside, so not snapped onto it.
     const crate: physics2d.Collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1 } } } };
     try std.testing.expectEqual(@as(?TestSimulation.ShapeHit, null), simulation.castShape(crate, .{ .x = 0, .y = 0.3 }, 0, .{ .x = 0, .y = -2 }, .{}));
-    // From above, it lands on the top: its bottom at y = 0.1, so its centre at 0.6.
+    // From above, it lands on the top: its bottom at y = 0.1, so its center at 0.6.
     const landed = simulation.castShape(crate, .{ .x = 0, .y = 3 }, 0, .{ .x = 0, .y = -4 }, .{}) orelse return error.TestExpectedHit;
     try std.testing.expectApproxEqAbs(@as(f32, 0.6), landed.position.y, 1e-5);
 }

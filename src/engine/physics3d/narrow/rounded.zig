@@ -17,7 +17,7 @@ const sub = Vector.sub;
 const dot = Vector.dot;
 const scale = Vector.mulScalar;
 
-/// A rounded shape's core: a sphere's centre or a capsule's segment.
+/// A rounded shape's core: a sphere's center or a capsule's segment.
 pub const Core = union(enum) {
     point: Vec3f,
     segment: [2]Vec3f,
@@ -77,7 +77,7 @@ fn coreEnds(core: Core) struct { Vec3f, Vec3f } {
 }
 
 /// A way out for cores that cross: square to both segments, else to the one, else +y — turned from the
-/// first's centre toward the second's.
+/// first's center toward the second's.
 fn across(first: Core, second: Core) Vec3f {
     const a0, const a1 = coreEnds(first);
     const b0, const b1 = coreEnds(second);
@@ -244,7 +244,7 @@ fn collideDeep(core: Core, radius: f32, box: Box, margin: f32) ?Manifold {
 const testing = std.testing;
 const shapes = @import("../shapes.zig");
 
-test "two spheres touch along the line between their centres, as deep as they overlap" {
+test "two spheres touch along the line between their centers, as deep as they overlap" {
     const manifold = collideRounded(.{ .point = .{ .x = 0, .y = 0, .z = 0 } }, 1, .{ .point = .{ .x = 1.5, .y = 0, .z = 0 } }, 1, 0).?;
     try testing.expectEqual(Vec3f{ .x = 1, .y = 0, .z = 0 }, manifold.normal);
     try testing.expectEqual(@as(usize, 1), manifold.points.len);
@@ -277,7 +277,7 @@ test "a capsule lying on a box's top touches at the two ends of what of it is ov
     try testing.expectEqual(@as(usize, 1), standing.points.len);
 }
 
-test "a sphere whose centre is inside a box is pushed out through the nearest face" {
+test "a sphere whose center is inside a box is pushed out through the nearest face" {
     const box = shapes.Placed.place(.{ .shape = .{ .box = .{ .size = .{ .x = 4, .y = 2, .z = 4 } } } }, .{ .x = 0, .y = 0, .z = 0 }, .identity, null).box;
     // 0.2 below the top: out through the top, as deep as 0.2 and its radius.
     const manifold = collideRoundedBox(.{ .point = .{ .x = 0.5, .y = 0.8, .z = 0 } }, 0.3, box, 0).?;

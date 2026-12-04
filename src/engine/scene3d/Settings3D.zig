@@ -16,7 +16,7 @@ environment: Environment = .{},
 clear_color: math.Color = .{ .r = 0.1, .g = 0.1, .b = 0.1, .a = 1 },
 /// The entity whose `camera` the scene is first seen through, or `null` for none.
 camera: ?asset.EntityUuid = null,
-/// What every dynamic body falls by, in metres per second per second.
+/// What every dynamic body falls by, in meters per second per second.
 gravity: math.Vec3f = .{ .x = 0, .y = -9.8, .z = 0 },
 
 /// The rules settings keep against their scene: the starting camera names an entity of it with a

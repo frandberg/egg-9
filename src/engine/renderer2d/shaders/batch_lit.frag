@@ -4,8 +4,8 @@
 #include "color.glsl"
 #include "sprite.glsl"
 
-// The scene's colour; its unlit mask: 1 where an unlit quad is on top, blended by the same coverage
-// as the colour, so a lit quad over an unlit one uncovers what it covers and the post pass lights it
+// The scene's color; its unlit mask: 1 where an unlit quad is on top, blended by the same coverage
+// as the color, so a lit quad over an unlit one uncovers what it covers and the post pass lights it
 // again; and its normal buffer, blended alike, which the light pass shades by.
 layout(location = 0) out vec4 frag_color;
 layout(location = 1) out vec4 frag_unlit;

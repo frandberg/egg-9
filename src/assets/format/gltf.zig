@@ -88,12 +88,12 @@ test "a glTF's buffers and images not embedded are found, decoded, each once" {
     const model =
         \\{"asset":{"version":"2.0"},
         \\ "buffers":[{"uri":"crate.bin","byteLength":4},{"uri":"data:application/octet-stream;base64,AAAA","byteLength":3}],
-        \\ "images":[{"uri":"crate%20colour.png"},{"bufferView":0,"mimeType":"image/png"},{"uri":"crate.bin"}]}
+        \\ "images":[{"uri":"crate%20color.png"},{"bufferView":0,"mimeType":"image/png"},{"uri":"crate.bin"}]}
     ;
     const found = try findExternalFiles(arena.allocator(), model);
     try std.testing.expectEqual(@as(usize, 2), found.len);
     try std.testing.expectEqualStrings("crate.bin", found[0]);
-    try std.testing.expectEqualStrings("crate colour.png", found[1]);
+    try std.testing.expectEqualStrings("crate color.png", found[1]);
 }
 
 test "a glb's JSON chunk is read, and its own buffer is no file" {

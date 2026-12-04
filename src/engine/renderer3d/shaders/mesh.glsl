@@ -23,11 +23,11 @@ struct Draw {
   // square to its surface under any stretch, once normalized.
   vec4 normal_matrix[3];
   vec4 base_color;
-  // The emissive colour, and the alpha a masked material is cut below.
+  // The emissive color, and the alpha a masked material is cut below.
   vec4 emissive_cutoff;
   // Metallic, roughness, the normal texture's scale and occlusion's strength.
   vec4 factors;
-  // Global table indices, `no_texture` for none: base colour, metallic-roughness, normal, occlusion.
+  // Global table indices, `no_texture` for none: base color, metallic-roughness, normal, occlusion.
   uvec4 textures;
   // The emissive texture, then `flags`.
   uvec4 more_textures;
@@ -44,7 +44,7 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Dr
 struct PointLight {
   // Its position, and how far it reaches.
   vec4 position_range;
-  // Its colour times its intensity.
+  // Its color times its intensity.
   vec4 radiance;
 };
 
@@ -57,7 +57,7 @@ struct FrameData {
   // The light everything gets before any light adds to it, linear.
   vec4 ambient;
   vec4 camera_position;
-  // Towards the sun, w 1 when there is one; its colour times its intensity.
+  // Toward the sun, w 1 when there is one; its color times its intensity.
   vec4 sun_direction;
   vec4 sun_radiance;
   PointLights lights;

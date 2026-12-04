@@ -23,7 +23,7 @@ pub const Transform2D = Transform.Transform2D;
 pub const Transform3D = @import("Transform3D.zig");
 /// A grid of cells placed in the world, rows counting down — where a tilemap's cells are. See `Grid.zig`.
 pub const Grid = @import("Grid.zig");
-/// A 2D vector turned anticlockwise by an angle in radians — the one place a turn is written.
+/// A 2D vector turned counterclockwise by an angle in radians — the one place a turn is written.
 pub const rotate = Transform.rotate;
 /// View space onto clip space, orthographic or perspective. See `projection.zig`.
 pub const makeOrthographic = @import("projection.zig").makeOrthographic;

@@ -15,7 +15,7 @@ extern "C" void __imgui_zig_log(const char *);
 } while (0)
 
 // Checked wherever Zig checks: Zig defines NDEBUG for ReleaseFast and ReleaseSmall only, where
-// `std.debug.assert` would make a failed check undefined behaviour rather than a panic.
+// `std.debug.assert` would make a failed check undefined behavior rather than a panic.
 #ifndef NDEBUG
   #define IM_ASSERT(_EXPR) __imgui_zig_assert(_EXPR)
 #else

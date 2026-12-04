@@ -73,7 +73,7 @@ test "every byte survives decoding to a channel and back, and what is outside [0
     try std.testing.expectEqual(@as(u8, 255), quantizeChannel(1.5));
 }
 
-test "a progressive JPEG with subsampled colour and a part block at its edge decodes to its pixels" {
+test "a progressive JPEG with subsampled color and a part block at its edge decodes to its pixels" {
     // 40 by 24, red, green, blue and white quadrants, progressive and 4:2:0: five blocks across, so the
     // last two-block group's second block is padding. A decoder that reads that block as data refuses
     // the file or returns garbage there.
@@ -86,16 +86,16 @@ test "a progressive JPEG with subsampled colour and a part block at its edge dec
     var image = try loadRgba8(std.testing.allocator, std.testing.io, path);
     defer image.deinit(std.testing.allocator);
     try std.testing.expectEqual(math.Size2Du{ .width = 40, .height = 24 }, image.size);
-    // Each quadrant's centre, six pixels from any edge: JPEG is lossy, so within a few steps.
-    const centres = [_]struct { x: usize, y: usize, rgb: [3]u8 }{
+    // Each quadrant's center, six pixels from any edge: JPEG is lossy, so within a few steps.
+    const centers = [_]struct { x: usize, y: usize, rgb: [3]u8 }{
         .{ .x = 10, .y = 6, .rgb = .{ 255, 0, 0 } },
         .{ .x = 30, .y = 6, .rgb = .{ 0, 255, 0 } },
         .{ .x = 10, .y = 18, .rgb = .{ 0, 0, 255 } },
         .{ .x = 30, .y = 18, .rgb = .{ 255, 255, 255 } },
     };
-    for (centres) |centre| {
-        const texel = image.pixels[(centre.y * image.size.width + centre.x) * 4 ..][0..4];
-        for (texel[0..3], centre.rgb) |got, want| try std.testing.expect(@abs(@as(i16, got) - want) <= 16);
+    for (centers) |center| {
+        const texel = image.pixels[(center.y * image.size.width + center.x) * 4 ..][0..4];
+        for (texel[0..3], center.rgb) |got, want| try std.testing.expect(@abs(@as(i16, got) - want) <= 16);
         try std.testing.expectEqual(@as(u8, 255), texel[3]);
     }
 }

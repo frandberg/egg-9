@@ -101,7 +101,7 @@ pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *Asset
     return self.entries.create(.{ .group = group, .mesh = loaded, .cast_shadows = mesh.cast_shadows, .materials = materials, .placement = placement, .placed = .of(placement) });
 }
 
-/// The texture slot `at` — base colour, metallic-roughness, normal, occlusion, emissive — set.
+/// The texture slot `at` — base color, metallic-roughness, normal, occlusion, emissive — set.
 fn setSlot(material: *DrawList.Material, at: usize, texture: u32, sampler: u32) void {
     if (at < 4) {
         material.textures[at] = texture;
@@ -174,14 +174,14 @@ pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view
     }
 }
 
-/// Whether any of `bounds`, placed by `model`, is in the view: its centre and its three edges carried
+/// Whether any of `bounds`, placed by `model`, is in the view: its center and its three edges carried
 /// into the world (`culling.isBoxVisible`).
 fn isSeen(view_projection: math.Mat4f, model: math.Mat4f, bounds: @FieldType(@import("asset").MeshLayout.Submesh, "bounds")) bool {
     const min: @Vector(3, f32) = bounds.min;
     const max: @Vector(3, f32) = bounds.max;
-    const centre = (min + max) * @as(@Vector(3, f32), @splat(0.5));
+    const center = (min + max) * @as(@Vector(3, f32), @splat(0.5));
     const extent = max - min;
-    const placed = model[0] * @as(@Vector(4, f32), @splat(centre[0])) + model[1] * @as(@Vector(4, f32), @splat(centre[1])) + model[2] * @as(@Vector(4, f32), @splat(centre[2])) + model[3];
+    const placed = model[0] * @as(@Vector(4, f32), @splat(center[0])) + model[1] * @as(@Vector(4, f32), @splat(center[1])) + model[2] * @as(@Vector(4, f32), @splat(center[2])) + model[3];
     var axes: [3]math.Vec3f = undefined;
     inline for (&axes, 0..) |*axis, index| {
         const edge = model[index] * @as(@Vector(4, f32), @splat(extent[index]));

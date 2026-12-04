@@ -3,7 +3,7 @@
 //! an app asks of where things are — rays, shape casts, points and boxes. See `src/engine/CLAUDE.md`'s
 //! `physics3d/` section.
 //!
-//! In metres and seconds, y up, turns about each world axis by the right hand's rule as `math.Quat`'s.
+//! In meters and seconds, y up, turns about each world axis by the right hand's rule as `math.Quat`'s.
 
 const std = @import("std");
 const math = @import("math");
@@ -56,7 +56,7 @@ pub fn Simulation(comptime User: type) type {
             layer: Layers = .{ .bits = 1 },
             mask: Layers = .all,
             sensor: bool = false,
-            /// Metres per second.
+            /// Meters per second.
             velocity: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
             /// Radians per second about each world axis.
             angular_velocity: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
@@ -65,7 +65,7 @@ pub fn Simulation(comptime User: type) type {
             angular_damping: f32 = 0,
             fixed_rotation: bool = false,
             /// What the next step pushes a dynamic body by — `applyForce`, `applyTorque` — then clears:
-            /// newtons, and newton-metres about each world axis.
+            /// newtons, and newton-meters about each world axis.
             force: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
             torque: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
             /// Asleep: a dynamic body at rest with everything it touches, which the step neither moves
@@ -79,7 +79,7 @@ pub fn Simulation(comptime User: type) type {
                 return shapes.Placed.place(self.collider, self.position, self.rotation, if (self.mesh) |mesh| .{ .mesh = mesh, .scale = self.scale } else null);
             }
 
-            /// Where it turns about, and what `velocity` is the speed of: its collider's centre.
+            /// Where it turns about, and what `velocity` is the speed of: its collider's center.
             pub fn centerOfMass(self: *const Body) Vec3f {
                 return Vector.add(self.position, self.rotation.rotate(self.collider.offset));
             }
@@ -91,7 +91,7 @@ pub fn Simulation(comptime User: type) type {
                 return 1 / (self.collider.density * self.collider.volume());
             }
 
-            /// The inverse of its inertia about its centre of mass, in the world: the collider's moments
+            /// The inverse of its inertia about its center of mass, in the world: the collider's moments
             /// along its own axes, turned as the body and the collider turn it (`R·I⁻¹·Rᵀ`). Zero for a
             /// body that is not dynamic, or keeps a fixed rotation.
             pub fn inverseInertia(self: *const Body) math.Mat3f {
@@ -105,7 +105,7 @@ pub fn Simulation(comptime User: type) type {
                 return math.Matrix.mulMat(scaled, math.Matrix.transpose(turn));
             }
 
-            /// How fast the point `anchor` from its centre of mass moves, spin included.
+            /// How fast the point `anchor` from its center of mass moves, spin included.
             pub fn velocityAt(self: *const Body, anchor: Vec3f) Vec3f {
                 return Vector.add(self.velocity, Vector.cross3(self.angular_velocity, anchor));
             }
@@ -173,15 +173,15 @@ pub fn Simulation(comptime User: type) type {
         /// How much of a penetration beyond `slop` each sub-step pushes out: soft, so a deep overlap
         /// resolves over a few sub-steps.
         push_rate: f32 = 0.2,
-        /// The fastest a penetration is pushed out, in metres a second.
+        /// The fastest a penetration is pushed out, in meters a second.
         max_push_speed: f32 = 3,
-        /// The slowest approach that bounces, in metres a second: anything slower lands dead whatever its
+        /// The slowest approach that bounces, in meters a second: anything slower lands dead whatever its
         /// restitution, so a body settling does not hop for ever.
         restitution_threshold: f32 = 0.5,
         /// How long every body of an island must move slower than the sleep speeds before it sleeps, in
         /// seconds; infinite never sleeps.
         sleep_after: f32 = 0.5,
-        /// The speeds below which a body counts as still: metres and radians a second.
+        /// The speeds below which a body counts as still: meters and radians a second.
         sleep_linear_speed: f32 = 0.05,
         sleep_angular_speed: f32 = 0.05,
         // Kept for their capacity between steps.
@@ -234,7 +234,7 @@ pub fn Simulation(comptime User: type) type {
             inverse_mass_b: f32,
             inverse_inertia_a: math.Mat3f,
             inverse_inertia_b: math.Mat3f,
-            /// Each body's centre of mass and turn at detection, which its points' anchors are carried
+            /// Each body's center of mass and turn at detection, which its points' anchors are carried
             /// from.
             a_center: Vec3f,
             b_center: Vec3f,
@@ -242,7 +242,7 @@ pub fn Simulation(comptime User: type) type {
             b_rotation: math.Quat,
             points: utils.BoundedArray(SolverPoint, 4),
             /// Friction's, solved once for the contact at the middle of its points — the patch — not at
-            /// each point: from each body's centre of mass to it at detection, the mass the pair moves
+            /// each point: from each body's center of mass to it at detection, the mass the pair moves
             /// with there along each tangent and in a twist about the normal, how far the points lie
             /// from it on average, which bounds the twist, and what is accumulated over the step.
             patch_a: Vec3f,
@@ -252,7 +252,7 @@ pub fn Simulation(comptime User: type) type {
             twist_radius: f32,
             tangent_impulse: [2]f32 = .{ 0, 0 },
             twist_impulse: f32 = 0,
-            /// How far `b` has moved from `a` since detection, centre against centre, and each body's
+            /// How far `b` has moved from `a` since detection, center against center, and each body's
             /// turn since: what every point's separation is measured from, worked out once a pass.
             moved: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
             turn_a: math.Quat = .identity,
@@ -322,7 +322,7 @@ pub fn Simulation(comptime User: type) type {
         const SolverPoint = struct {
             /// The features that made it (`Manifold.Point.id`).
             id: u32,
-            /// From each body's centre of mass to the point at detection, in the world.
+            /// From each body's center of mass to the point at detection, in the world.
             anchor_a: Vec3f,
             anchor_b: Vec3f,
             /// The detected gap here: positive apart (speculative), negative overlapping.
@@ -573,7 +573,7 @@ pub fn Simulation(comptime User: type) type {
             return contacts;
         }
 
-        /// Move the bodies through `dt` in `substeps` sub-steps, honouring `contacts` — 2D's scheme
+        /// Move the bodies through `dt` in `substeps` sub-steps, honoring `contacts` — 2D's scheme
         /// (`physics2d.Simulation.solve`) in three dimensions. Each sub-step of `h`: gravity, forces and
         /// damping into dynamic bodies' velocities; the impulses the last sub-step settled on applied
         /// again (warm starting); `solver_iterations` passes of sequential impulses — a speculative
@@ -690,7 +690,7 @@ pub fn Simulation(comptime User: type) type {
 
                 for (0..@max(self.solver_iterations, 1)) |_| self.solveContacts(h, true);
 
-                // Every body that moves, about its centre of mass, which moves by its velocity.
+                // Every body that moves, about its center of mass, which moves by its velocity.
                 entries = self.bodies.iterator();
                 while (entries.next()) |entry| {
                     const body = &entry.value.body;
@@ -885,8 +885,8 @@ pub fn Simulation(comptime User: type) type {
             return .{ first, Vector.cross3(normal, first) };
         }
 
-        /// Push a dynamic body by `force` through the next step — at the world point `at`, or its centre
-        /// of mass for `null`, where off the centre it also turns it by the torque that gives. Forces add
+        /// Push a dynamic body by `force` through the next step — at the world point `at`, or its center
+        /// of mass for `null`, where off the center it also turns it by the torque that gives. Forces add
         /// up until the step applies them, then are cleared: call it each frame for a steady push.
         /// Nothing for another kind, or a removed body.
         pub fn applyForce(self: *Self, handle: BodyHandle, force: Vec3f, at: ?Vec3f) void {
@@ -906,7 +906,7 @@ pub fn Simulation(comptime User: type) type {
         }
 
         /// Change a dynamic body's velocity at once by `impulse` over its mass — at the world point `at`,
-        /// or its centre of mass for `null`, where off the centre it also changes its spin by its inertia
+        /// or its center of mass for `null`, where off the center it also changes its spin by its inertia
         /// and the lever: a hit, a kick. Nothing for another kind, or a removed body.
         pub fn applyLinearImpulse(self: *Self, handle: BodyHandle, impulse: Vec3f, at: ?Vec3f) void {
             const body = self.get(handle) orelse return;
@@ -954,7 +954,7 @@ pub fn Simulation(comptime User: type) type {
             up: Vec3f = .{ .x = 0, .y = 1, .z = 0 },
             /// The steepest surface still a floor, in radians from `up`.
             floor_max_angle: f32 = std.math.pi / 4.0,
-            /// The highest ledge stepped up onto while walking, in metres: a stair. 0 steps onto
+            /// The highest ledge stepped up onto while walking, in meters: a stair. 0 steps onto
             /// nothing.
             step_height: f32 = 0,
             /// How far below the mover a floor may be and still be stood on while not moving up: what
@@ -1099,7 +1099,7 @@ pub fn Simulation(comptime User: type) type {
         fn stepUp(self: *const Self, handle: BodyHandle, body: *const Body, motion: Vec3f, options: SlideOptions, floor_cos: f32) ?Vec3f {
             const level = Vector.sub(motion, Vector.mulScalar(options.up, Vector.dot(motion, options.up)));
             if (Vector.length(level) < 1e-6) return null;
-            // From a centimetre up, so the floor stood on is not what blocks.
+            // From a centimeter up, so the floor stood on is not what blocks.
             const skin = Vector.mulScalar(options.up, 0.01);
             const blocked = self.sweepBody(handle, body, Vector.add(body.position, skin), level, options) orelse return null;
             if (@abs(Vector.dot(blocked.normal, options.up)) >= floor_cos) return null;

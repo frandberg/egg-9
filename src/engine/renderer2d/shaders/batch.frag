@@ -4,7 +4,7 @@
 #include "color.glsl"
 #include "sprite.glsl"
 
-// One colour attachment: the screen layer's output, encoded when its format does not.
+// One color attachment: the screen layer's output, encoded when its format does not.
 layout(location = 0) out vec4 frag_color;
 
 void main() {

@@ -14,7 +14,7 @@ pub const Zoom = enum { out_only, fit };
 /// What `bounds` fill of the view along their tighter axis once framed: a margin of a quarter.
 const margin: f32 = 1.25;
 
-/// Centre `camera` on `bounds` and zoom until they fit a view of `size` with a margin, within `range`.
+/// Center `camera` on `bounds` and zoom until they fit a view of `size` with a margin, within `range`.
 /// Empty bounds — nothing drawn — leave the camera as it is.
 pub fn frame(camera: *Camera, size: math.Size2Du, bounds: math.AABB2f, zoom: Zoom, range: ?[2]f32) void {
     if (bounds.isEmpty() or size.width == 0 or size.height == 0) return;

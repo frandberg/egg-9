@@ -1,7 +1,7 @@
 const std = @import("std");
 
-/// How an image's values are encoded: `srgb` for colour an artist painted, decoded to linear light
-/// when sampled; `linear` for data and for colour already linear.
+/// How an image's values are encoded: `srgb` for color an artist painted, decoded to linear light
+/// when sampled; `linear` for data and for color already linear.
 pub const ColorSpace = enum {
     srgb,
     linear,

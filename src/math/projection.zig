@@ -70,6 +70,6 @@ test "a perspective frustum: near and far at depth 0 and 1, the view's edges at 
         try std.testing.expectApproxEqAbs(@as(f32, 1), project(m, half_height * aspect, 0, distance).x, tolerance);
         try std.testing.expectApproxEqAbs(@as(f32, 1), project(m, 0, -half_height, distance).y, tolerance);
     }
-    // Straight ahead is the view's centre at any distance.
+    // Straight ahead is the view's center at any distance.
     try std.testing.expectApproxEqAbs(@as(f32, 0), project(m, 0, 0, 30).x, tolerance);
 }

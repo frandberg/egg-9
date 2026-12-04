@@ -14,7 +14,7 @@ size: math.Size2Du,
 mip_levels: u32 = 1,
 last_usage: Usage,
 /// The usage the last submitted frame leaves the image in. `last_usage` runs ahead of it while a frame
-/// records and falls back to it when the frame is cancelled, since nothing recorded in it runs.
+/// records and falls back to it when the frame is canceled, since nothing recorded in it runs.
 submitted_usage: Usage = .undefined,
 
 const CommandBuffer = vk.CommandBufferProxy;
@@ -85,7 +85,7 @@ pub fn commitUsage(self: *Image) void {
     self.submitted_usage = self.last_usage;
 }
 
-/// The frame recording is cancelled: what it recorded never runs.
+/// The frame recording is canceled: what it recorded never runs.
 pub fn restoreUsage(self: *Image) void {
     self.last_usage = self.submitted_usage;
 }

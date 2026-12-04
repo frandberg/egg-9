@@ -3,7 +3,7 @@
 Dear ImGui's Zig bindings, owned: what turns ImGui's C++ into the `dear_imgui` module that
 `imgui_integration` exports as `ig` (`src/imgui/CLAUDE.md`). The build compiles ImGui and runs the
 generator (`build/CLAUDE.md`, Dear ImGui). Taken from `dear_imgui_zig` (Games-by-Mason, MIT; its
-licence is `LICENSE` here).
+license is `LICENSE` here).
 
 - **Layout.** `dear_bindings/` is dear_bindings' output for `imgui.h` and `imgui_internal.h`: a C
   wrapper (`dcimgui*.h`, `dcimgui*.cpp`), compiled into the ImGui library, and a JSON description of

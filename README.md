@@ -39,7 +39,7 @@ there is to learn here.
   steps so stacks stand, islands that sleep, a character controller that climbs steps and keeps to
   ramps, rays and shape casts, and a debug view drawn as lines.
 - **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light, camera…)
-  saved as readable JSON, beside settings a scene has one of — its environment, clear colour,
+  saved as readable JSON, beside settings a scene has one of — its environment, clear color,
   backdrops, gravity and starting camera; tags that name entities for your code, checked at build
   time; prefabs of several entities, nested in each other, with per-component overrides on any entity
   of an instance; parents; a HUD as screen entities anchored to a corner; collections — named,
@@ -140,7 +140,7 @@ zig build editor -- examples/courtyard
 - **The API reference**: `zig build docs` in this repository, then
   `python3 -m http.server -d zig-out/docs` and open <http://localhost:8000>. It covers the engine and
   the app contract a game implements.
-- **How the code is organised and why**: the `CLAUDE.md` files beside the code — the root one first.
+- **How the code is organized and why**: the `CLAUDE.md` files beside the code — the root one first.
 
 ## Working on egg-9
 
@@ -208,7 +208,7 @@ Then, per area, as a game needs them:
 - Reloading the game's code keeps a playing game's state only while the state's layout is unchanged;
   a field added or retyped starts play again.
 
-## Licence
+## License
 
-MIT — see [LICENSE](LICENSE). The bundled fonts keep their own licences, each in a file beside the
+MIT — see [LICENSE](LICENSE). The bundled fonts keep their own licenses, each in a file beside the
 font: Inter under the SIL Open Font License, and the Lucide icons the editor uses under ISC.

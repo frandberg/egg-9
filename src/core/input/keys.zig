@@ -6,7 +6,7 @@
 ///
 /// Positional on purpose: a binding for WASD should be the same three-under-one-finger shape on
 /// every layout, and it is what every window system reports. It is therefore the wrong thing to
-/// build text from — on AZERTY this `a` is the key labelled Q. Text comes from `char_input`, which
+/// build text from — on AZERTY this `a` is the key labeled Q. Text comes from `char_input`, which
 /// carries the layout-resolved codepoint.
 pub const Key = enum {
     unknown,
@@ -136,7 +136,7 @@ pub const KeyAction = enum {
     press,
     release,
     /// The window system's auto-repeat while a key is held. Distinct from `press` so text entry can
-    /// honour it while a one-shot action ignores it.
+    /// honor it while a one-shot action ignores it.
     repeat,
 };
 

@@ -1,4 +1,4 @@
-//! The images a 3D frame is drawn into before the post pass turns it into the output: linear colour and
+//! The images a 3D frame is drawn into before the post pass turns it into the output: linear color and
 //! depth, owned by `Renderer3D`, sized to its output and handed to each pass for the frame it draws.
 
 const math = @import("math");

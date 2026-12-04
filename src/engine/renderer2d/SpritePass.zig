@@ -19,7 +19,7 @@ const PipelineCache = @import("../render_parts/pipeline_cache.zig").PipelineCach
 
 const SpritePass = @This();
 
-/// Where a frame's quads are drawn: a colour attachment and perhaps a depth one, one size — the scene
+/// Where a frame's quads are drawn: a color attachment and perhaps a depth one, one size — the scene
 /// images for the world, the output itself for the screen layer.
 pub const Target = struct {
     color: rendering.RenderTarget,
@@ -29,14 +29,14 @@ pub const Target = struct {
     /// What the light is shaded by, which only the scene has. See `Lit`.
     lit: ?Lit = null,
     size: math.Size2Du,
-    /// The shader encodes sRGB: the colour is display-referred and its format does not encode on
+    /// The shader encodes sRGB: the color is display-referred and its format does not encode on
     /// write. Blending then happens on encoded values, the usual cost of such an output. `false` for
     /// the linear scene, and for an sRGB output, which encodes itself.
     encode_srgb: bool = false,
 };
 
-/// The scene's attachments beside its colour, written under the same alpha blend so they follow
-/// coverage as the colour does — the top surface wins, a translucent edge mixes.
+/// The scene's attachments beside its color, written under the same alpha blend so they follow
+/// coverage as the color does — the top surface wins, a translucent edge mixes.
 pub const Lit = struct {
     /// The unlit mask (`mask_format`): where an unlit quad is on top, which the post pass leaves out
     /// of the light.
@@ -52,7 +52,7 @@ pub const Lit = struct {
 const Formats = struct {
     color: Gpu.Format.Color,
     depth: ?Gpu.Format.Depth,
-    /// The mask and the normal buffer beside the colour (`Lit`), and the shader that writes them
+    /// The mask and the normal buffer beside the color (`Lit`), and the shader that writes them
     /// (`batch_lit.frag`).
     lit: bool,
 };
@@ -71,14 +71,14 @@ pub const Desc = struct {
     /// (`VulkanConfig.max_frames_in_flight`): 1024 quads is 240 KB at the default depth of 3, 100k
     /// quads 24 MB.
     max_quads: u32,
-    /// What the colour attachment is cleared to, or `null` to keep what an earlier pass drew there —
+    /// What the color attachment is cleared to, or `null` to keep what an earlier pass drew there —
     /// a background, say. Depth is always cleared: this is the pass that uses it.
     clear_color: ?rendering.RenderPass.ColorClearValue,
 };
 
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
-/// `Desc.clear_color`: what the scene's colour is cleared to, or `null` to load it.
+/// `Desc.clear_color`: what the scene's color is cleared to, or `null` to load it.
 clear_color: ?rendering.RenderPass.ColorClearValue,
 
 /// One `GpuQuad` per drawn quad, rewritten every frame and read by `batch.vert` through its address.
@@ -108,14 +108,14 @@ order: std.ArrayList(u32) = .empty,
 /// The quad is the unit square, `-0.5..0.5` on each axis, placed by `transform` in world units (y
 /// up) — or, on the screen layer, in the output's pixels. Its depth is `transform.position.z`.
 pub const Quad = struct {
-    /// Places the unit square: its translation is the quad's centre and its depth, its scale the
-    /// quad's size, its rotation in radians anticlockwise. A negative scale mirrors the quad.
+    /// Places the unit square: its translation is the quad's center and its depth, its scale the
+    /// quad's size, its rotation in radians counterclockwise. A negative scale mirrors the quad.
     transform: math.Transform2D,
     /// The texture to sample, or `null` for a quad of solid `tint` — what a debug line or a fade is
     /// (`Renderer2D.Lines`). Never defaulted: a forgotten texture is a compile error, not a white
     /// square. A texture, never an offscreen target.
     texture: ?Gpu.Texture.Handle,
-    /// Which part of the texture to draw, normalised `0..1` with the origin at the texture's
+    /// Which part of the texture to draw, normalized `0..1` with the origin at the texture's
     /// top-left; `null` draws all of it. Whatever knows the texture's pixels — an atlas — converts.
     source: ?math.Rectf = null,
     /// The source rect holds this sprite turned 90° **clockwise**, as atlas packers do to fit
@@ -123,7 +123,7 @@ pub const Quad = struct {
     /// be the rect the pixels actually occupy, which is the sprite's rect transposed.
     /// `core.Assets.Atlas.Sprite` reports both, so an atlas sprite passes them straight through.
     source_rotated: bool = false,
-    /// Multiplied with the sampled texel, in linear colour. White leaves the texture as it is; alpha
+    /// Multiplied with the sampled texel, in linear color. White leaves the texture as it is; alpha
     /// scales the whole quad's opacity.
     tint: math.Color = .white,
     /// How the texture is sampled: `.nearest` keeps pixel art's texels hard-edged squares when
@@ -135,11 +135,11 @@ pub const Quad = struct {
     /// `draw` breaks what is left. A tilemap's tiles are `tilemap.backdrop_sort_order` (−1), so a map
     /// is the backdrop to what stands at its depth. A handful of bands, never a second depth.
     sort_order: i16 = 0,
-    /// Out of the light: drawn at its own colour in a lit scene, as a glow or a lamp is, the ambient
-    /// and the lights passing it by. It covers what is beneath it as its colour does, so a lit quad
+    /// Out of the light: drawn at its own color in a lit scene, as a glow or a lamp is, the ambient
+    /// and the lights passing it by. It covers what is beneath it as its color does, so a lit quad
     /// in front is lit again.
     unlit: bool = false,
-    /// What covers the quad: its texel's colour (`.texture`), how far each point is from an edge
+    /// What covers the quad: its texel's color (`.texture`), how far each point is from an edge
     /// (`.distance_field`, a font's glyph), or the ellipse inscribed in it (`.ellipse`, a circle on a
     /// square quad). A solid quad samples nothing, so a distance field is meaningless on one.
     coverage: Coverage = .texture,
@@ -151,7 +151,7 @@ pub const Quad = struct {
     normal_map: ?Gpu.Texture.Handle = null,
 
     pub const Coverage = union(enum) {
-        /// The texel is a colour, multiplied by `tint`.
+        /// The texel is a color, multiplied by `tint`.
         texture,
         /// The texel's red is a distance, 0.5 on an edge and more inside — a font's page
         /// (`asset.FontLayout`). The quad is `tint` where the distance is past the edge, the edge
@@ -160,7 +160,7 @@ pub const Quad = struct {
         /// found between texels.
         distance_field: DistanceField,
         /// The quad cut to the ellipse inscribed in it — a circle when the quad is square — the edge
-        /// spread over one screen pixel at any size. Its colour is the texel's times `tint`, or `tint`
+        /// spread over one screen pixel at any size. Its color is the texel's times `tint`, or `tint`
         /// for a solid quad.
         ellipse: Ellipse,
     };
@@ -172,7 +172,7 @@ pub const Quad = struct {
     };
 
     pub const Ellipse = struct {
-        /// How much of the ellipse is left out at its centre, as a fraction of its size: 0 fills it, and
+        /// How much of the ellipse is left out at its center, as a fraction of its size: 0 fills it, and
         /// above 0 it is a ring, its inner edge the same ellipse shrunk by this much — a circle's
         /// `1 - width / radius` for a stroke `width` wide.
         hole: f32 = 0,
@@ -213,7 +213,7 @@ pub const QuadData = struct {
 };
 
 /// A quad's placement as the shader reads it: where the unit square's x and y axes go — its 2D
-/// linear part, turn, scale and mirror together — and its centre, `z` its depth. What
+/// linear part, turn, scale and mirror together — and its center, `z` its depth. What
 /// `Transform2D.mat4` makes, kept to the seven numbers a 2D quad needs, so a quad kept from frame to
 /// frame is composed once when it moves and copied each frame after.
 pub const Affine = struct {
@@ -468,8 +468,8 @@ fn computeDrawOrder(
     order.clearRetainingCapacity();
     for (quad_data, 0..) |quad, index| {
         const affine = quad.affine;
-        const centre: math.Vec3f = .{ .x = affine.origin[0], .y = affine.origin[1], .z = affine.origin[2] };
-        if (!culling.isVisible(view_projection, centre, .{ .x = affine.axes[0], .y = affine.axes[1] }, .{ .x = affine.axes[2], .y = affine.axes[3] })) continue;
+        const center: math.Vec3f = .{ .x = affine.origin[0], .y = affine.origin[1], .z = affine.origin[2] };
+        if (!culling.isVisible(view_projection, center, .{ .x = affine.axes[0], .y = affine.axes[1] }, .{ .x = affine.axes[2], .y = affine.axes[3] })) continue;
         try order.append(allocator, @intCast(index));
     }
     std.mem.sort(u32, order.items, keys, drawsBefore);
@@ -518,7 +518,7 @@ pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, targ
     // Through the command buffer, not the context: the buffer is one allocation per frame slot and
     // only the recorder knows which is recording; the context would write a slot an earlier frame
     // may still be reading. A block, so the errdefer is disarmed once `endBufferWrite` succeeds:
-    // cancelling a closed write is a stale-handle error the cancel path logs at `.err`.
+    // canceling a closed write is a stale-handle error the cancel path logs at `.err`.
     {
         const buffer_write = try cmd_buffer.beginBufferWrite(
             self.quads.handle,
@@ -830,10 +830,10 @@ test "quads outside the view are culled" {
     var renderer = testRenderer(std.testing.allocator);
     defer testRendererDeinit(&renderer);
 
-    // A 2x2 view centred on the origin, against unit quads — so a quad is visible iff its centre is
+    // A 2x2 view centered on the origin, against unit quads — so a quad is visible iff its center is
     // within 1.5 of the origin on both axes.
 
-    try renderer.draw(testQuadAt(0.0, 0.0, 0.0)); // 0: centred
+    try renderer.draw(testQuadAt(0.0, 0.0, 0.0)); // 0: centered
     try renderer.draw(testQuadAt(5.0, 0.0, 0.0)); // 1: far off to the right
     try renderer.draw(testQuadAt(1.4, 0.0, 0.0)); // 2: straddling the right edge
     try renderer.draw(testQuadAt(0.0, -9.0, 0.0)); // 3: far below
@@ -841,7 +841,7 @@ test "quads outside the view are culled" {
     try testDrawOrder(&renderer, unit_view);
 
     // The straddling quad is kept: culling may never drop something partly on screen, so the test
-    // is against the quad's corners, not its centre.
+    // is against the quad's corners, not its center.
     try std.testing.expectEqualSlices(u32, &.{ 0, 2 }, renderer.order.items);
 }
 
@@ -907,7 +907,7 @@ test "a packed quad carries the transform's linear part and translation as the s
         .source_rotated = false,
         .tint = .white,
     }, 7, null);
-    // Turned a quarter anticlockwise: the local x axis now points up (scaled by 3), the local y axis
+    // Turned a quarter counterclockwise: the local x axis now points up (scaled by 3), the local y axis
     // left (scaled by 5). `batch.vert` computes `axes.xy * x + axes.zw * y`.
     try std.testing.expectApproxEqAbs(@as(f32, 0), quad.axes[0], 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 3), quad.axes[1], 1e-6);

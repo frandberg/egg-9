@@ -13,10 +13,10 @@ const quantizeChannel = @import("image_loader.zig").quantizeChannel;
 
 /// What an image's texels are, which decides how four of them average into one.
 pub const Texels = union(enum) {
-    /// RGBA8 colour: averaged as light in its colour space, weighted by alpha.
+    /// RGBA8 color: averaged as light in its color space, weighted by alpha.
     color: asset.texture.ColorSpace,
     /// One byte of distance a texel — a font's page: a plain average. Distances near an edge vary
-    /// almost linearly, so their average is close to the distance at the parents' centre, which is
+    /// almost linearly, so their average is close to the distance at the parents' center, which is
     /// what a coarser field should hold.
     distance,
 
@@ -39,7 +39,7 @@ pub const Level = struct {
 ///
 /// Each texel is its four parents averaged. A side that halves from an odd length drops its last row
 /// or column, and one already 1 keeps it — the usual box filter, whose levels are `computeLevelSize`'s.
-/// Colour is weighted by alpha, so a transparent texel's colour — whatever an exporter left there —
+/// Color is weighted by alpha, so a transparent texel's color — whatever an exporter left there —
 /// does not darken an edge; and an `srgb` image is averaged as light (`math.srgbToLinear`), not as its
 /// encoded bytes, which would come out too dark. A distance is averaged plainly.
 pub fn buildLevels(allocator: std.mem.Allocator, pixels: []const u8, size: math.Size2Du, texels: Texels, levels: u32) std.mem.Allocator.Error![]Level {
@@ -89,7 +89,7 @@ fn downsample(parent: []const u8, parent_size: math.Size2Du, child: []u8, child_
         };
         const out = child[(y * child_size.width + x) * 4 ..][0..4];
         for (out[0..3], light) |*channel, sum| {
-            // Fully transparent: no colour to keep, and none to divide by.
+            // Fully transparent: no color to keep, and none to divide by.
             channel.* = if (alpha == 0) 0 else encode(sum / alpha, color_space);
         }
         out[3] = quantizeChannel(alpha / 4);
@@ -133,7 +133,7 @@ test "a sRGB checker averages to half its light, encoded 188; the same bytes as 
     defer freeLevels(std.testing.allocator, srgb);
     try std.testing.expectEqual(math.Size2Du{ .width = 1, .height = 1 }, srgb[0].size);
     // Half the light, 0.5 linear, is sRGB 0.735: 188 of 255 — not the 128 that averaging the
-    // encoded bytes gives, which reads as a darker grey than the checker it stands for.
+    // encoded bytes gives, which reads as a darker gray than the checker it stands for.
     try std.testing.expectEqualSlices(u8, &.{ 188, 188, 188, 255 }, srgb[0].pixels);
 
     const linear = try buildLevels(std.testing.allocator, &checker, size, .{ .color = .linear }, 2);
@@ -154,7 +154,7 @@ test "sRGB is averaged as light, not as its bytes: black and sRGB 188 average to
     try std.testing.expectEqualSlices(u8, &.{ 137, 137, 137, 255 }, levels[0].pixels);
 }
 
-test "a transparent texel's colour does not bleed into its opaque neighbour's" {
+test "a transparent texel's color does not bleed into its opaque neighbor's" {
     // One opaque red texel among three transparent black ones: red at a quarter of the coverage, not a
     // quarter-bright red.
     const sprite = [_]u8{

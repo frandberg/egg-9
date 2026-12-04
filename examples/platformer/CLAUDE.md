@@ -59,10 +59,10 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
   - `level` is the scene; `ground`, `platforms` and `grass` are tilemaps, each pointed at by the scene
     entity tagged the same; `coin` and `crate` are prefabs, the level's coins and crates their
     instances; `player_animator` and `coin_animator` are animators (`animators/`), the player's and
-    every coin's; `inter` is a font, Inter (`fonts/`, with its OFL licence), baked to a distance-field
+    every coin's; `inter` is a font, Inter (`fonts/`, with its OFL license), baked to a distance-field
     page at build time, which the level's sign and the coin counter are written in.
   - The atlas and the textures declare `color_space: srgb`. That is not a default; see
-    `src/runtime/CLAUDE.md` for why `linear` silently washes colour art out, and
+    `src/runtime/CLAUDE.md` for why `linear` silently washes color art out, and
     `src/tools/asset_registry/CLAUDE.md` for why `add` echoes the field it wrote.
 - **The art is placeholder pixel art, committed as files**: the atlas PNG and its Aseprite-array JSON,
   its normal map, and the three background PNGs. A real export with the same frame names drops in with
@@ -73,7 +73,7 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     relaying the page changes nothing else.
   - **16 px cells on a 20 px grid, edges extruded 2 px into the gaps.** Nearest filtering at a
     fractional camera position can sample one texel past a quad's edge; without extrusion that is the
-    neighbouring sprite, a seam between ground tiles.
+    neighboring sprite, a seam between ground tiles.
   - `pixel` is one white texel, and nothing draws it.
   - Rotated and trimmed frames are covered by `src/core/assets/frame_shapes_test_atlas.json`, not by
     this atlas.
@@ -141,7 +141,7 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     descendants, the coin's glow — inside the contact loop, since removing a body leaves the step's
     contacts as they were; the coin's id is cleared on the first, so a second contact with it counts
     nothing.
-- **Its settings are the level's**: the dusk environment, the sky's clear colour (its own top colour,
+- **Its settings are the level's**: the dusk environment, the sky's clear color (its own top color,
   so the sky has no visible top edge), gravity of 30 — which the player's own falling reads too — the
   three backdrops, and the `camera` entity at the player's start, named the starting camera, which
   the game then moves.
@@ -174,7 +174,7 @@ page, so the whole level is one bound texture and one draw.
   tie-break is the order quads are handed over, which is the scene's **uuid order** — the right bush's
   uuid sorts after the left's, so the right bush must be in front. Give either a new uuid and check the
   pair still overlaps the same way.
-- **A `glow` behind every coin**, the coin prefab's entity under its root, at its centre and `0.05`
+- **A `glow` behind every coin**, the coin prefab's entity under its root, at its center and `0.05`
   farther (`z = 0.45` in the world against the coin's `0.4`, tint alpha 0.75): blending, and a prefab
   of several entities — each coin's glow an entity its instance makes, with no tag of its own
   (`asset_names.coin_entities.glow` names the prefab's glow, `engine.scene2d.findInstanceEntity` a coin's). The glow is a
@@ -182,12 +182,12 @@ page, so the whole level is one bound texture and one draw.
   hard-edged square there would mean blending never reached the pipeline, and a glow *over* the coin
   would mean the depth sort did not.
 - **The tinted `crate` at x = 9**: the multiply against the sampled texel, visible against its
-  untinted neighbours.
+  untinted neighbors.
 - **The `grass` tilemap at `z = 0.1`, in front of the player (`0.3`)**: back-to-front order — and why
   it is a tilemap of its own rather than cells of the ground, since a tilemap has one depth. Six
   `grass_front` tiles from x = −3, y = −3, none solid, and no `tilemap_collider`: it draws and nothing
   collides with it. The player starts in it, feet hidden; walking out shows them.
-- **The `sign` under the lower planks** ("Down + jump: drop down", `z = 0.55`, centred at x = −4.5): a
+- **The `sign` under the lower planks** ("Down + jump: drop down", `z = 0.55`, centered at x = −4.5): a
   `text` component in `inter`, 0.3 units to the em, so text drawn through the sprite pass is seen at
   the game's own scale — where to look that it stays sharp at the starting zoom and zoomed either way,
   which a distance field is for. Its glyphs are built once when the level loads, as tiles are, and
@@ -253,4 +253,4 @@ page, so the whole level is one bound texture and one draw.
   a normal pointing the wrong way is visible, not just a contact's existence. It also casts a ray down
   from the player (`physics2d.Simulation.castRay`, the player's own body excluded by the filter) and
   draws it to the ground with the surface's normal, red at full length over a drop. Standing at the
-  start, the ray meets the ground's top half a unit below the player's centre, normal straight up.
+  start, the ray meets the ground's top half a unit below the player's center, normal straight up.

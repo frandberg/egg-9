@@ -10,8 +10,8 @@ const asset = @import("asset");
 
 const Font = core.Assets.Font;
 
-/// Where each line sits against the origin: starting at it, centred on it, or ending at it. Per line,
-/// so a centred sign of two lines centres both.
+/// Where each line sits against the origin: starting at it, centered on it, or ending at it. Per line,
+/// so a centered sign of two lines centers both.
 pub const Alignment = enum { left, center, right };
 
 /// What stands in for a codepoint the font has no glyph for.
@@ -21,7 +21,7 @@ const fallback: u21 = '?';
 pub const Glyph = struct {
     /// Its quad's box, in em from the text's origin, y up — the field's padding included.
     plane: math.AABB2f,
-    /// Where it is in the font's page, normalised.
+    /// Where it is in the font's page, normalized.
     uv: math.Rectf,
 };
 
@@ -170,7 +170,7 @@ test "a newline starts the next line a line's height down, unkerned against the 
     try expectStarts("A\nV", .left, &.{ .{ .x = 0, .y = 0 }, .{ .x = 0, .y = -1.2 } });
 }
 
-test "each line is aligned on its own: centred on the origin, or ending at it" {
+test "each line is aligned on its own: centered on the origin, or ending at it" {
     // "AV" is 0.9 wide, kerning included; "A" 0.5.
     try expectStarts("AV\nA", .center, &.{ .{ .x = -0.45, .y = 0 }, .{ .x = -0.05, .y = 0 }, .{ .x = -0.25, .y = -1.2 } });
     try expectStarts("AV\nA", .right, &.{ .{ .x = -0.9, .y = 0 }, .{ .x = -0.5, .y = 0 }, .{ .x = -0.5, .y = -1.2 } });
@@ -186,7 +186,7 @@ test "a codepoint the font lacks is drawn as its fallback, advances as it, and i
     // The fallback's advance, 0.4, not nothing.
     try std.testing.expectApproxEqAbs(@as(f32, 0.4), layout.next().?.plane.min.x, 1e-6);
     try std.testing.expectEqual(@as(usize, 1), layout.missing);
-    // Measured as drawn, so a centred line with a missing codepoint is still centred.
+    // Measured as drawn, so a centered line with a missing codepoint is still centered.
     try expectStarts("B", .center, &.{.{ .x = -0.2, .y = 0 }});
 }
 

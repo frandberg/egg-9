@@ -36,8 +36,8 @@ pub const Intent = struct {
     pan: math.Vec2f = .{ .x = 0, .y = 0 },
     /// Scroll notches this frame; positive zooms in.
     scroll: f32 = 0,
-    /// Zoom about this point rather than the view's centre, so what is under the cursor stays under
-    /// it — how every editor and map zooms. `null` zooms about the centre.
+    /// Zoom about this point rather than the view's center, so what is under the cursor stays under
+    /// it — how every editor and map zooms. `null` zooms about the center.
     pivot: ?Pivot = null,
 };
 

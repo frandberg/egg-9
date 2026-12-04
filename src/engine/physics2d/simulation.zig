@@ -43,7 +43,7 @@ const DebugDrawer = @import("DebugDrawer.zig");
 pub const BodyHandle = utils.SlotHandle(.body);
 
 /// A 2D physics simulation: bodies with shapes, the contacts between them, and the step that moves them.
-/// Positions and sizes are world units, y up; angles are radians, anticlockwise; times are seconds.
+/// Positions and sizes are world units, y up; angles are radians, counterclockwise; times are seconds.
 ///
 /// **One call by default, two phases when the caller needs a say.** `step(dt)` is `predictContacts`,
 /// then `solve`. A caller with a rule of its own — a door that lets one team through, a platform
@@ -51,8 +51,8 @@ pub const BodyHandle = utils.SlotHandle(.body);
 /// contacts it wants ignored before `solve`. The common rules are data instead: `Kind`, `sensor`,
 /// `one_way` and the layer masks.
 ///
-/// **Bodies turn.** A dynamic body turns about its centre of mass — its collider's centre — by its
-/// `angular_velocity`, which contacts, forces and impulses applied off that centre change against its
+/// **Bodies turn.** A dynamic body turns about its center of mass — its collider's center — by its
+/// `angular_velocity`, which contacts, forces and impulses applied off that center change against its
 /// inertia; `fixed_rotation` keeps one upright. A kinematic body turns by its `angular_velocity` as the
 /// app's instruction, and what stands on it is carried round, since a contact measures each body's
 /// velocity where they meet.
@@ -67,7 +67,7 @@ pub fn Simulation(comptime User: type) type {
         pub const Body = struct {
             collider: shapes.Collider,
             position: Vec2f,
-            /// Radians, anticlockwise. Turns a box collider and the collider's offset.
+            /// Radians, counterclockwise. Turns a box collider and the collider's offset.
             rotation: f32 = 0,
             /// Which layers this body is on.
             layer: Layers = .{ .bits = 1 },
@@ -77,8 +77,8 @@ pub fn Simulation(comptime User: type) type {
             mask: Layers = .all,
             /// Who moves it. Static by default, which is all a simulation used only for detection needs.
             kind: Kind = .static,
-            /// World units per second: what `step` will move the body's centre of mass by — its
-            /// collider's centre. Integrated with gravity and contacts for a dynamic body, as-is for a
+            /// World units per second: what `step` will move the body's center of mass by — its
+            /// collider's center. Integrated with gravity and contacts for a dynamic body, as-is for a
             /// kinematic one. `moveAndSlide` zeroes it — see there.
             velocity: Vec2f = .{ .x = 0, .y = 0 },
             /// Multiplies `Simulation.gravity` for this body. 0 floats.
@@ -86,9 +86,9 @@ pub fn Simulation(comptime User: type) type {
             /// Fraction of velocity lost per second, applied as `1 / (1 + damping·dt)` so it is stable
             /// at any step.
             linear_damping: f32 = 0,
-            /// Radians per second, anticlockwise, about the centre of mass: what `step` turns the body
+            /// Radians per second, counterclockwise, about the center of mass: what `step` turns the body
             /// by. A kinematic body's is the app's instruction; a dynamic body's is changed by contacts,
-            /// torques and impulses applied off its centre.
+            /// torques and impulses applied off its center.
             angular_velocity: f32 = 0,
             /// Fraction of angular velocity lost per second, applied as `linear_damping` is.
             angular_damping: f32 = 0,
@@ -113,7 +113,7 @@ pub fn Simulation(comptime User: type) type {
                 return if (mass > 0) 1 / mass else 0;
             }
 
-            /// One over its moment of inertia about its centre of mass: 0 for a body that is not turned
+            /// One over its moment of inertia about its center of mass: 0 for a body that is not turned
             /// by what touches it — static, kinematic, or `fixed_rotation`.
             fn inverseInertia(self: Body) f32 {
                 if (self.kind != .dynamic or self.fixed_rotation) return 0;
@@ -121,7 +121,7 @@ pub fn Simulation(comptime User: type) type {
                 return if (inertia > 0) 1 / inertia else 0;
             }
 
-            /// Its centre of mass in the world: the collider's centre, offset from `position` in the
+            /// Its center of mass in the world: the collider's center, offset from `position` in the
             /// body's turned frame. What it turns about.
             fn centerOfMass(self: Body) Vec2f {
                 // Most colliders sit on their body: no turn to work out.
@@ -129,7 +129,7 @@ pub fn Simulation(comptime User: type) type {
                 return Vector.add(self.position, math.rotate(self.collider.offset, self.rotation));
             }
 
-            /// How fast the point `anchor` from its centre of mass moves: its velocity plus its spin
+            /// How fast the point `anchor` from its center of mass moves: its velocity plus its spin
             /// carrying that point round.
             fn velocityAt(self: Body, anchor: Vec2f) Vec2f {
                 return .{ .x = self.velocity.x - self.angular_velocity * anchor.y, .y = self.velocity.y + self.angular_velocity * anchor.x };
@@ -192,7 +192,7 @@ pub fn Simulation(comptime User: type) type {
             depth: f32,
             /// Where they meet, in the world, each with its own depth: one for a circle, up to two for
             /// two boxes face to face (`Manifold`). Where a spark goes, and where a push lands off a
-            /// body's centre.
+            /// body's center.
             points: @FieldType(narrow.Manifold, "points"),
             /// Cleared by the caller between `predictContacts` and `solve` to have this contact
             /// ignored. `solve` clears it too, on a one-way contact it lets through, so the caller can
@@ -252,7 +252,7 @@ pub fn Simulation(comptime User: type) type {
 
         allocator: std.mem.Allocator,
         bodies: Bodies,
-        /// World units per second squared. Down, at a rate that reads as Earth when a unit is a metre;
+        /// World units per second squared. Down, at a rate that reads as Earth when a unit is a meter;
         /// an app whose unit is a tile will want its own.
         gravity: Vec2f = .{ .x = 0, .y = -9.8 },
         /// **The accuracy knob.** `solve` splits each step into this many sub-steps, each integrating
@@ -306,14 +306,14 @@ pub fn Simulation(comptime User: type) type {
             inverse_mass_b: f32,
             inverse_inertia_a: f32,
             inverse_inertia_b: f32,
-            /// Each body's centre of mass and rotation when the contact was detected, which its points'
+            /// Each body's center of mass and rotation when the contact was detected, which its points'
             /// anchors are carried from.
             a_center: Vec2f,
             b_center: Vec2f,
             a_rotation: f32,
             b_rotation: f32,
             points: utils.BoundedArray(SolverPoint, 2),
-            /// How far `b` has moved from `a` since detection, centre against centre, and each body's
+            /// How far `b` has moved from `a` since detection, center against center, and each body's
             /// turn since as its cosine and sine: what every point's separation is measured from,
             /// worked out once per pass over the contacts (`refresh`) rather than once per point.
             moved: Vec2f = .{ .x = 0, .y = 0 },
@@ -399,7 +399,7 @@ pub fn Simulation(comptime User: type) type {
             /// point's speed at its `targets` or more where its impulse is zero: the four cases of
             /// that small complementarity problem, tried in turn — both pushing, either alone,
             /// neither — the first that holds taken (Box2D's block solver). Solving the two in turn
-            /// instead lets the first always have its say first, and a stack leans the way it favours.
+            /// instead lets the first always have its say first, and a stack leans the way it favors.
             fn solveBlock(c: *SolverContact, block: Block, targets: [2]f32) void {
                 const points = c.points.slice();
                 const accumulated = [2]f32{ points[0].normal_impulse, points[1].normal_impulse };
@@ -449,7 +449,7 @@ pub fn Simulation(comptime User: type) type {
 
         /// One point of a contact, as the solver works it.
         const SolverPoint = struct {
-            /// From each body's centre of mass to the point at detection, in the world: where its
+            /// From each body's center of mass to the point at detection, in the world: where its
             /// impulses act and its velocity is measured.
             anchor_a: Vec2f,
             anchor_b: Vec2f,
@@ -550,8 +550,8 @@ pub fn Simulation(comptime User: type) type {
             body.rotation = transform.rotation;
         }
 
-        /// Push a dynamic body by `force` through the next step — at the world point `at`, or its centre
-        /// of mass for `null`, where off the centre it also turns the body by the torque that gives.
+        /// Push a dynamic body by `force` through the next step — at the world point `at`, or its center
+        /// of mass for `null`, where off the center it also turns the body by the torque that gives.
         /// Forces add up until the step applies them, then are cleared: call it each frame for a steady
         /// push. Mass times world units per second squared. Nothing for another kind, or a removed body.
         pub fn applyForce(self: *Self, handle: BodyHandle, force: Vec2f, at: ?Vec2f) void {
@@ -569,7 +569,7 @@ pub fn Simulation(comptime User: type) type {
         }
 
         /// Change a dynamic body's velocity at once by `impulse` over its mass — at the world point
-        /// `at`, or its centre of mass for `null`, where off the centre it also changes its spin: a hit,
+        /// `at`, or its center of mass for `null`, where off the center it also changes its spin: a hit,
         /// a kick, an explosion's shove. Nothing for another kind, or a removed body.
         pub fn applyLinearImpulse(self: *Self, handle: BodyHandle, impulse: Vec2f, at: ?Vec2f) void {
             const body = self.get(handle) orelse return;
@@ -650,7 +650,7 @@ pub fn Simulation(comptime User: type) type {
         /// reports a normal through it (`narrow.measureSeparationCulled`).
         ///
         /// Found from the static–static pairs the broad phase already reports — it is inclusive on
-        /// touching edges, so flush neighbours are always a pair — so it needs no index of its own,
+        /// touching edges, so flush neighbors are always a pair — so it needs no index of its own,
         /// and a static body moved by hand is re-examined on the next query with no dirty tracking.
         fn markInternalFaces(self: *Self) void {
             @memset(self.internal.items, 0);
@@ -666,11 +666,11 @@ pub fn Simulation(comptime User: type) type {
             }
         }
 
-        /// The faces of `box_shape` that `neighbour` covers: same orientation, the opposite face in
+        /// The faces of `box_shape` that `neighbor` covers: same orientation, the opposite face in
         /// the same plane (within `tolerance`), and spanning at least the whole face.
-        fn coveredFaces(box_shape: shapes.Placed, neighbour: shapes.Placed, tolerance: f32) narrow.Faces {
+        fn coveredFaces(box_shape: shapes.Placed, neighbor: shapes.Placed, tolerance: f32) narrow.Faces {
             const box = box_shape.box;
-            const other = neighbour.box;
+            const other = neighbor.box;
             // Same orientation, up to a quarter turn: each of `box`'s axes is parallel to one of
             // `other`'s.
             if (@abs(dot(box.axes[0], other.axes[0])) < 0.9999 and @abs(dot(box.axes[0], other.axes[1])) < 0.9999) return 0;
@@ -699,7 +699,7 @@ pub fn Simulation(comptime User: type) type {
             return contacts;
         }
 
-        /// Move dynamic bodies through `dt`, in `substeps` sub-steps, honouring `contacts`.
+        /// Move dynamic bodies through `dt`, in `substeps` sub-steps, honoring `contacts`.
         ///
         /// Each sub-step of `h = dt / substeps`:
         /// 1. **gravity and damping** into velocity;
@@ -813,7 +813,7 @@ pub fn Simulation(comptime User: type) type {
                 for (0..@max(self.solver_iterations, 1)) |_| self.solveContacts(h, true);
 
                 // Kinematic bodies too: their velocities are the app's instruction for this step. Each
-                // turns about its centre of mass, which moves by its velocity; a body that does not turn
+                // turns about its center of mass, which moves by its velocity; a body that does not turn
                 // moves its position by exactly that.
                 it = self.bodies.iterator();
                 while (it.next()) |entry| {
@@ -954,7 +954,7 @@ pub fn Simulation(comptime User: type) type {
         /// `error.NotKinematic` for one.
         ///
         /// **Sub-stepped, then pushed out.** The motion is split into steps no longer than half the
-        /// body's smallest extent, so nothing — however thin — can be stepped over: the body's centre
+        /// body's smallest extent, so nothing — however thin — can be stepped over: the body's center
         /// never crosses a surface within one sub-step. After each, it is pushed out of everything it
         /// overlaps along the contact normal, and the part of the remaining motion and velocity going
         /// into that surface is removed. That is the slide.
@@ -967,7 +967,7 @@ pub fn Simulation(comptime User: type) type {
         ///
         /// **Leaves the body's `velocity` at zero.** The motion has happened; a non-zero velocity would
         /// have `step` move the body a second time, and have the solver treat it as an infinite mass
-        /// still travelling, driving whatever it just landed on into what is beneath. The mover's
+        /// still traveling, driving whatever it just landed on into what is beneath. The mover's
         /// effect on dynamic bodies is the push hand-off above, and nothing else.
         ///
         /// Visits every body per sub-step: cheap for a level, not for a simulation of thousands.
@@ -1337,7 +1337,7 @@ test "a static body may not turn, and a dynamic one starts with the spin it is g
     const spinning = try simulation.addFromDesc(.{ .collider = collider, .kind = .dynamic, .angular_velocity = 2 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1);
     simulation.gravity = .{ .x = 0, .y = 0 };
     _ = try simulation.step(0.25);
-    // Free, it keeps its spin and turns by it: 2 rad/s for a quarter second, about its unmoving centre.
+    // Free, it keeps its spin and turns by it: 2 rad/s for a quarter second, about its unmoving center.
     try std.testing.expectApproxEqAbs(@as(f32, 0.5), simulation.get(spinning).?.rotation, 1e-6);
     try std.testing.expectEqual(@as(f32, 2), simulation.get(spinning).?.angular_velocity);
 }

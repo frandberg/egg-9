@@ -4,27 +4,27 @@
 
 const math = @import("math");
 
-/// Whether the parallelogram centred on `centre` and spanned by `x_axis` and `y_axis` — its corners
-/// `centre ± x_axis/2 ± y_axis/2`, all at `centre.z` — may be on screen through `view_projection`:
+/// Whether the parallelogram centered on `center` and spanned by `x_axis` and `y_axis` — its corners
+/// `center ± x_axis/2 ± y_axis/2`, all at `center.z` — may be on screen through `view_projection`:
 /// false only when it is wholly outside one side of the clip volume — left, right, top, bottom,
 /// before the near plane or past the far one, in clip space, where the device clips. So it never
 /// drops something on screen, and keeps something off it only when no single side separates them (a
 /// shape past a corner of the view). A quad's placement is one (`SpritePass.Affine`).
-pub fn isVisible(view_projection: math.Mat4f, centre: math.Vec3f, x_axis: math.Vec2f, y_axis: math.Vec2f) bool {
+pub fn isVisible(view_projection: math.Mat4f, center: math.Vec3f, x_axis: math.Vec2f, y_axis: math.Vec2f) bool {
     const no_depth: math.Vec3f = .{ .x = 0, .y = 0, .z = 0 };
-    return isBoxVisible(view_projection, centre, .{ .{ .x = x_axis.x, .y = x_axis.y, .z = 0 }, .{ .x = y_axis.x, .y = y_axis.y, .z = 0 }, no_depth });
+    return isBoxVisible(view_projection, center, .{ .{ .x = x_axis.x, .y = x_axis.y, .z = 0 }, .{ .x = y_axis.x, .y = y_axis.y, .z = 0 }, no_depth });
 }
 
-/// Whether the parallelepiped centred on `centre` and spanned by `axes` — its corners `centre ±
+/// Whether the parallelepiped centered on `center` and spanned by `axes` — its corners `center ±
 /// axes[0]/2 ± axes[1]/2 ± axes[2]/2`, a box turned and stretched as its placement is — may be on
 /// screen through `view_projection`: false only when it is wholly outside one side of the clip volume,
 /// as `isVisible` decides for a flat one. A mesh's bounds under its placement are one.
-pub fn isBoxVisible(view_projection: math.Mat4f, centre: math.Vec3f, axes: [3]math.Vec3f) bool {
+pub fn isBoxVisible(view_projection: math.Mat4f, center: math.Vec3f, axes: [3]math.Vec3f) bool {
     const m = view_projection;
-    // In clip space: the centre, and each axis as a direction. A side's test is linear in clip space,
-    // so the box's most inside corner along it is the centre's, plus half of each axis toward the
+    // In clip space: the center, and each axis as a direction. A side's test is linear in clip space,
+    // so the box's most inside corner along it is the center's, plus half of each axis toward the
     // inside — exact through a perspective matrix too, whatever lies behind the eye.
-    const at = m[0] * splat(centre.x) + m[1] * splat(centre.y) + m[2] * splat(centre.z) + m[3];
+    const at = m[0] * splat(center.x) + m[1] * splat(center.y) + m[2] * splat(center.z) + m[3];
     var reach: Sides = @splat(0);
     for (axes) |axis| reach += @abs(sides(m[0] * splat(axis.x) + m[1] * splat(axis.y) + m[2] * splat(axis.z)));
     const deepest = sides(at) + reach * @as(Sides, @splat(0.5));
@@ -57,7 +57,7 @@ const flat: math.Mat4f = .{ .{ 1, 0, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 0 }, .
 
 test "a shape is kept while any part of it is in the view, and dropped past any one side" {
     try std.testing.expect(isSquareVisible(flat, 0, 0, 0.5, 0.5));
-    // Straddling the right edge: its centre is outside, its left half inside.
+    // Straddling the right edge: its center is outside, its left half inside.
     try std.testing.expect(isSquareVisible(flat, 1.4, 0, 0.5, 0.5));
     try std.testing.expect(!isSquareVisible(flat, 1.6, 0, 0.5, 0.5));
     try std.testing.expect(!isSquareVisible(flat, -1.6, 0, 0.5, 0.5));
@@ -69,10 +69,10 @@ test "a shape is kept while any part of it is in the view, and dropped past any 
 }
 
 test "a turned shape is kept by its corner, and dropped once wholly past a side" {
-    // A diamond, its corners 0.7 from its centre along the axes.
+    // A diamond, its corners 0.7 from its center along the axes.
     const x_axis: math.Vec2f = .{ .x = 0.7, .y = 0.7 };
     const y_axis: math.Vec2f = .{ .x = -0.7, .y = 0.7 };
-    // Its left corner at x = 0.9, inside, though its box's centre and most of it are past the edge.
+    // Its left corner at x = 0.9, inside, though its box's center and most of it are past the edge.
     try std.testing.expect(isVisible(flat, .{ .x = 1.6, .y = 0, .z = 0.5 }, x_axis, y_axis));
     // Its left corner at x = 1.1: past the edge, as is all of it.
     try std.testing.expect(!isVisible(flat, .{ .x = 1.8, .y = 0, .z = 0.5 }, x_axis, y_axis));
@@ -104,9 +104,9 @@ fn testPerspective() math.Mat4f {
     return math.makePerspective(std.math.pi / 2.0, 1, 0.5, 10);
 }
 
-/// An axis-aligned cube of half-size `half` at `centre`.
-fn isCubeVisible(matrix: math.Mat4f, centre: math.Vec3f, half: f32) bool {
-    return isBoxVisible(matrix, centre, .{ .{ .x = 2 * half, .y = 0, .z = 0 }, .{ .x = 0, .y = 2 * half, .z = 0 }, .{ .x = 0, .y = 0, .z = 2 * half } });
+/// An axis-aligned cube of half-size `half` at `center`.
+fn isCubeVisible(matrix: math.Mat4f, center: math.Vec3f, half: f32) bool {
+    return isBoxVisible(matrix, center, .{ .{ .x = 2 * half, .y = 0, .z = 0 }, .{ .x = 0, .y = 2 * half, .z = 0 }, .{ .x = 0, .y = 0, .z = 2 * half } });
 }
 
 test "a box is kept by a corner in view, and dropped once wholly past a side, behind the eye or past the far plane" {
@@ -130,10 +130,10 @@ test "a box's turn is part of its test" {
     const view = testPerspective();
     // Against the right edge, the plane x = z, an axis-aligned cube of half-size 1 reaches √2 toward
     // it — its corner points across — and one turned an eighth of a turn about y only 1, a face square
-    // to it. A centre 1.2 from the plane keeps the first and drops the second.
+    // to it. A center 1.2 from the plane keeps the first and drops the second.
     const s: f32 = @sqrt(0.5);
     const turned = [3]math.Vec3f{ .{ .x = 2 * s, .y = 0, .z = -2 * s }, .{ .x = 0, .y = 2, .z = 0 }, .{ .x = 2 * s, .y = 0, .z = 2 * s } };
-    const centre: math.Vec3f = .{ .x = 5 + 1.2 * @sqrt(@as(f32, 2)), .y = 0, .z = 5 };
-    try std.testing.expect(isCubeVisible(view, centre, 1));
-    try std.testing.expect(!isBoxVisible(view, centre, turned));
+    const center: math.Vec3f = .{ .x = 5 + 1.2 * @sqrt(@as(f32, 2)), .y = 0, .z = 5 };
+    try std.testing.expect(isCubeVisible(view, center, 1));
+    try std.testing.expect(!isBoxVisible(view, center, turned));
 }

@@ -36,7 +36,7 @@ pub const Baked = struct {
     buffer: []const u8,
 };
 
-/// The angle past which a convex fold is a real edge, as its cosine: 5°. A floor modelled with gentle
+/// The angle past which a convex fold is a real edge, as its cosine: 5°. A floor modeled with gentle
 /// rises and falls slides as a floor; a step's lip, a crate's edge, is an edge.
 pub const edge_cos = 0.9961947;
 
@@ -106,7 +106,7 @@ pub const Built = struct {
 };
 
 /// The collision mesh of `triangles`, each three indices into `positions`, outward where their corners
-/// go round anticlockwise seen from outside: corners welded by position, triangles of no area and
+/// go round counterclockwise seen from outside: corners welded by position, triangles of no area and
 /// triangles named twice left out, each edge marked, the tree built. In `arena`.
 pub fn build(arena: std.mem.Allocator, positions: []const [3]f32, triangles: []const [3]u32) (std.mem.Allocator.Error || error{ModelHasNoTriangles})!Built {
     // Welded by the bits, with -0 as 0: two corners at one place are one.
@@ -344,9 +344,9 @@ fn scatter(allocator: std.mem.Allocator, random: std.Random, count: usize, sprea
     const positions = try allocator.alloc([3]f32, count * 3);
     const triangles = try allocator.alloc([3]u32, count);
     for (triangles, 0..) |*triangle, at| {
-        const centre: [3]f32 = .{ (random.float(f32) - 0.5) * spread, (random.float(f32) - 0.5) * spread, (random.float(f32) - 0.5) * spread };
+        const center: [3]f32 = .{ (random.float(f32) - 0.5) * spread, (random.float(f32) - 0.5) * spread, (random.float(f32) - 0.5) * spread };
         for (0..3) |corner| {
-            positions[at * 3 + corner] = .{ centre[0] + random.float(f32) * 2 - 1, centre[1] + random.float(f32) * 2 - 1, centre[2] + random.float(f32) * 2 - 1 };
+            positions[at * 3 + corner] = .{ center[0] + random.float(f32) * 2 - 1, center[1] + random.float(f32) * 2 - 1, center[2] + random.float(f32) * 2 - 1 };
         }
         triangle.* = .{ @intCast(at * 3), @intCast(at * 3 + 1), @intCast(at * 3 + 2) };
     }

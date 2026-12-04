@@ -19,7 +19,7 @@ game: []const u8 = "src/game/root.zig",
 /// The program: the game on its platform, `app_desc` for the runtime.
 program: []const u8 = "src/root.zig",
 
-/// What a project's directory is recognised by.
+/// What a project's directory is recognized by.
 pub const file_name = "project.zon";
 
 pub const Error = error{

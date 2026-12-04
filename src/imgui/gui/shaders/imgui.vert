@@ -5,7 +5,7 @@
 // no frame-scoped descriptor.
 #extension GL_EXT_buffer_reference : require
 
-// Both read as plain 32-bit words. `ImDrawVert` is 20 bytes (vec2 pos, vec2 uv, packed colour), which
+// Both read as plain 32-bit words. `ImDrawVert` is 20 bytes (vec2 pos, vec2 uv, packed color), which
 // is not an std430 struct stride, and `ImDrawIdx` is 16-bit; unpacking words avoids requiring the
 // scalar-block-layout and 16-bit-storage features for what is two shifts and a mask.
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Words {
@@ -22,7 +22,7 @@ layout(push_constant) uniform PushConstants {
   // position comes in as `gl_VertexIndex`, which the draw's `first_vertex` already offsets.
   uint vertex_base;
   uint texture_index;
-  // Non-zero when the output is an sRGB format: ImGui's colours are display (sRGB) values, and the
+  // Non-zero when the output is an sRGB format: ImGui's colors are display (sRGB) values, and the
   // hardware will encode on write, so they are decoded to linear first or they come out washed out.
   uint decode_srgb;
   // Read by `imgui.frag`; declared here too so both stages see one block.
@@ -35,7 +35,7 @@ layout(location = 2) out flat uint out_texture_index;
 
 vec3 srgbToLinear(vec3 c) {
   // The exact transfer function, not a 2.2 gamma: the hardware's encode on write is its inverse, so
-  // an opaque colour lands as ImGui gave it.
+  // an opaque color lands as ImGui gave it.
   return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
 }
 

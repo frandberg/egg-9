@@ -28,14 +28,14 @@ layout(push_constant) uniform PushConstants {
 layout(location = 0) out vec2 out_local;
 layout(location = 1) out flat vec3 out_color;
 layout(location = 2) out flat float out_falloff;
-// The fragment's offset from the light's centre in world units, and the light's height above the
+// The fragment's offset from the light's center in world units, and the light's height above the
 // plane: the direction the light reaches it from.
 layout(location = 3) out vec2 out_offset;
 layout(location = 4) out flat float out_height;
 
 void main() {
   Light light = push_constants.lights.lights[findQuadOfVertex()];
-  // The unit quad doubled: -1..1, the light's radius either side of its centre.
+  // The unit quad doubled: -1..1, the light's radius either side of its center.
   vec2 local = corner_positions[findCornerOfVertex()] * 2.0;
   out_local = local;
   out_color = light.color * light.intensity;

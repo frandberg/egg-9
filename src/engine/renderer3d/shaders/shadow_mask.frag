@@ -1,5 +1,5 @@
 #version 450
-// A masked caster: where its base colour's alpha is below its cutoff it casts nothing.
+// A masked caster: where its base color's alpha is below its cutoff it casts nothing.
 #extension GL_ARB_shading_language_include : require
 #include "bindless.glsl"
 #include "mesh.glsl"

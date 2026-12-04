@@ -16,7 +16,7 @@ missing engine API.
   platformer's feel is. A scene with no player, one the editor plays, is flown with
   `engine.camera.Fly3D`.
 - **Its models are plain shapes in glTF** (`assets/meshes/`): a stone ground, a crate with a normal map
-  and no tangents — MikkTSpace makes them at bake — a pillar of a plain colour, and an orb glowing past
+  and no tangents — MikkTSpace makes them at bake — a pillar of a plain color, and an orb glowing past
   bloom's threshold (`KHR_materials_emissive_strength`). Each `.gltf` names its buffer and images beside
   it, so the build re-bakes it when any of them changes. Any glTF tool edits them.
 - **The ground collides as its own triangles**: `ground.gltf` is registered twice, as the mesh it draws
@@ -26,7 +26,7 @@ missing engine API.
   pillars, crates and orbs — each orb a point light — a sun casting the one shadow, the starting
   camera, and an environment of an evening ambient, ACES and some bloom. The ground's body is the
   collision mesh; each pillar a static box the size of its mesh, set on its base, and each crate a
-  dynamic one, which falls, tumbles and is pushed — one stands on its neighbour; four walls with a body
+  dynamic one, which falls, tumbles and is pushed — one stands on its neighbor; four walls with a body
   and no mesh close the ground's edge; the player is a capsule 1.8 m tall, its feet at its
   entity's position. **The editor edits it** (`zig build editor -- examples/courtyard`) in its 3D view
   (`editor/CLAUDE.md`, the 3D view): flown through, picked, moved by the gizmo, meshes dragged in from

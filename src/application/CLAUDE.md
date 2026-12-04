@@ -131,7 +131,7 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   declaration, not a fake app. A context that changed with the config would make the same game a
   different type under two configs differing in anything. A declaration is compile-time-known where an
   app writes it, as a container-level constant; a local one in a function is not, and cannot
-  parameterise a context.
+  parameterize a context.
 - **The name is the handle: `ctx.canvas(.main)`, `ctx.findCanvas(event)`.** No runtime id to store, no
   lookup that can fail, a name not declared is a compile error, a switch over canvases is exhaustive.
   `findCanvas` maps an event to its canvas by the canvas's `id`, which the runtime's events already
@@ -165,12 +165,12 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
 - **`onEvent` returns nothing.** A "handled" `bool` would serve a layer stack, and there is none
   (root `CLAUDE.md`, design principles). Routing events between the things an app composes is the
   app's job (`core.InputState.forwards`).
-- **An app is initialised where it lives: `onInit(self: *App, …)`.** Not `onInit` returning the app
+- **An app is initialized where it lives: `onInit(self: *App, …)`.** Not `onInit` returning the app
   by value for the host to copy: nothing in the app could then point into itself, and doing so anyway
-  is undefined behaviour with no error. `check` refuses that shape by name. The slot is undefined
+  is undefined behavior with no error. `check` refuses that shape by name. The slot is undefined
   memory, which is why `onInit` must write the struct whole, once (`root.zig`); `Hosted.start` sets
   what it holds beside the app itself, and `Hosted`'s
-  `"an app is initialised where it lives, and what it reads starts at its defaults"` pins that.
+  `"an app is initialized where it lives, and what it reads starts at its defaults"` pins that.
 
 ## How something runs an app (`Hosted`)
 

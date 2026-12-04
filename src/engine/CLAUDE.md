@@ -73,7 +73,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   uses — `math` and `utils` forwarded whole, `asset` curated to what an app reads; `core`'s vocabulary
   by its own namespaces (`Gpu`, `rendering`, `WindowSystem`, `Input`, `InputState`, `Assets`,
   `boundary`); and one entry per system. Nothing sits flat beside the namespace that holds it — a
-  colour is `math.Color`, a frame `rendering.Frame`, an atlas `Assets.Atlas`, a live-entity map
+  color is `math.Color`, a frame `rendering.Frame`, an atlas `Assets.Atlas`, a live-entity map
   `utils.SlotMap`, a per-second rate `utils.time.seconds` — so an app imports `egg-9` alone and finds
   each thing where its module keeps it. `asset` is snake_case because it has no top-level fields, the
   root `CLAUDE.md`'s test for a namespace.
@@ -181,7 +181,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **`Renderer2D` is the 2D renderer: background layers, then depth-sorted sprites, into scene images
   it owns; lit, bloomed and tonemapped onto whatever output it is handed; then the screen layer over
   that.** The chain is correct only with every clear and load agreeing — the background clears the
-  scene; the sprites load colour, clear depth, the mask and the normals; the light pass clears its
+  scene; the sprites load color, clear depth, the mask and the normals; the light pass clears its
   image to the ambient; bloom reads the lit scene; the post pass samples them all into the output;
   the screen layer loads the output — and that agreement lives here, once.
   - **The passes are private.** Not public parts an app assembles its own chain from: they exist to
@@ -199,10 +199,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **`render` drops every pass's recordings on every path**, by a `defer` at its top. Each pass
     forgets its own when it renders, but a failure before a pass runs — the scene images not made,
     an output with a depth format — would leave that pass's draws for the next frame, drawn again
-    beside its own and growing without end. An output with no area (a minimised window) draws
+    beside its own and growing without end. An output with no area (a minimized window) draws
     nothing and drops them the same way. `"a frame that fails draws nothing it recorded in the
     next"` drives `render` itself on the real device, since the renderer is made only on one.
-  - **The output's colour format is read once a frame**, by the renderer, and handed to the post pass
+  - **The output's color format is read once a frame**, by the renderer, and handed to the post pass
     and the screen layer.
   - **The screen layer draws in the output's pixels, over everything** (`drawScreen`): a second
     `SpritePass` instance, rendered onto the output after the post pass, with no depth and a camera of
@@ -280,7 +280,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **Between equal depths, `Quad.sort_order` decides, lowest first** (default 0; a tilemap's tiles
     are `tilemap.backdrop_sort_order`, −1), so a map is the backdrop to a crate standing at its depth.
     A key, not a convention about submission order ("hand tiles over before sprites"), because a key
-    is honoured whoever submits, in whatever order — a game and an editor drawing the same scene stack
+    is honored whoever submits, in whatever order — a game and an editor drawing the same scene stack
     it alike. What is left to submission order is a tie between two things of one kind, which every
     host walking the scene meets in uuid order. `i16`, like Unity's sorting order: a few bands, never a
     second depth. `"at one depth the lower sort order draws first, whatever order they came in"`
@@ -301,17 +301,17 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   same art has to restate; on the asset, a pixel-art atlas and a painted backdrop in one frame are each
   sampled as they were made. The pass owns a linear and a nearest sampler, both clamped (under linear
   filtering, repeat would wrap a sprite's edge into its opposite one), pushes both indices, and a flag
-  in each quad's texture word picks one (`nonuniformEXT`, since neighbouring fragments may differ). Two
+  in each quad's texture word picks one (`nonuniformEXT`, since neighboring fragments may differ). Two
   indices pushed and one bit per quad, not a sampler index per quad: the record stays small and
   `max_samplers` is not capped by a bit field. The golden test's `"each quad is filtered as it asks,
   nearest and linear in one frame"` probes either side of a texel boundary on one quad of each.
-- **The pass draws onto a `Target` handed each frame**: colour and perhaps depth attachments, their
+- **The pass draws onto a `Target` handed each frame**: color and perhaps depth attachments, their
   formats, the scene's mask and normal buffer when it has them (`Lit`), and whether the shader encodes
   sRGB — the scene images for the world, the output for the screen layer. Pipelines are built per set
-  of formats on first use — colour, depth, and whether there is a mask — as the post pass's are per
+  of formats on first use — color, depth, and whether there is a mask — as the post pass's are per
   output format. The encode is a push constant, `encode_srgb`, for an output whose format does not
   encode on write; the sRGB curve is `shaders/color.glsl`, the one the post pass includes too.
-- **`Desc.clear_color`.** `null` loads the colour a previous pass drew, which is how `Renderer2D` puts
+- **`Desc.clear_color`.** `null` loads the color a previous pass drew, which is how `Renderer2D` puts
   the background underneath; depth, where the target has it, is always cleared here, as the one pass
   that uses it — the scene's has, the screen layer's output has none.
 - **Textures reach the shader through the device's global table.** Each quad carries its texture's
@@ -358,7 +358,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     word's bits are the ones the shaders read"` reads that header and compares, so a bit moved on one
     side alone fails a test rather than drawing the wrong flag. Each flag has a packing test of its
     own, against the index and the other flags.
-- **What covers a quad is its texel's colour, a distance, or an ellipse (`Quad.coverage`)** —
+- **What covers a quad is its texel's color, a distance, or an ellipse (`Quad.coverage`)** —
   `.distance_field` for a font's glyph: red is the distance, 0.5 on the edge, and the quad is its tint
   where the distance is past the edge. A flag bit, not a second pipeline: the record and the draw are
   the sprite's, only the fragment's last step differs, and a frame of text and sprites stays one draw
@@ -367,7 +367,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     own gradient** (`smoothstep` across the derivatives in `sprite.glsl`), so it is equally sharp at
     any size. The golden test `"a distance-field quad is its tint inside the edge…"` checks it on a
     hand-made disc field: the tint inside and the clear outside exactly, a pixel on the edge between.
-  - **Drawn smaller, each pixel is covered by its share inside the edge**: four samples at the centres
+  - **Drawn smaller, each pixel is covered by its share inside the edge**: four samples at the centers
     of its quarters, each read at the mip level made for a quarter (`textureGrad`), each the share of
     its quarter inside — the distance against how far it moves across the quarter, a ramp, exact for a
     straight edge — and their mean. One sample per pixel skips strokes thinner than a pixel, so text
@@ -403,7 +403,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   (`render_parts/culling.zig`, shared with the light pass): a quad is dropped only when it is wholly outside one
   side of the clip volume — left, right, top, bottom, near or far — through the view-projection
   matrix alone, so it is right for any kind of camera, a perspective one whose view widens with
-  distance included. Per side, the quad's centre and half its two axes taken toward the inside — a
+  distance included. Per side, the quad's center and half its two axes taken toward the inside — a
   plane test on the parallelogram, exact, and no corners transformed. A rectangle in the world, the
   camera's visible box, is not the test: under perspective it drops what is farther away and still in
   view. It runs in the same walk
@@ -414,7 +414,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **No knob.** There is no reason to want offscreen geometry drawn, unlike the sort-order question
     where a future opaque pass genuinely wants the opposite. A pipeline that displaced vertices would
     break the bound — the knob would belong to that pipeline, not to culling.
-  - The shape tested is the quad's own placement (its `Affine`: centre and axes) and ignores
+  - The shape tested is the quad's own placement (its `Affine`: center and axes) and ignores
     `source`, which moves texture coordinates, never geometry. It keeps a quad past a corner of the
     view that no one side separates from it, and never drops one on screen, which is the only safe
     direction — keeping an offscreen quad costs one 80-byte write, dropping a visible one leaves a
@@ -443,7 +443,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     **It samples before it discards**: a mip level is chosen from the derivatives across a 2x2 quad of
     pixels, undefined once one of them has been discarded, so a band's top and bottom rows could read
     a wrong level. `"a background layer drawn at half size samples its first mip level"` pins the
-    level; the edge itself is undefined behaviour no probe can reliably show.
+    level; the edge itself is undefined behavior no probe can reliably show.
   - Immediate, like the sprite pass: `draw` records, `render` draws in recorded order (back first)
     and forgets. Each layer pushes its texture's global index and the index of the pass's repeating
     sampler for the layer's `filter` — its texture's, as for a quad. `"each background layer is
@@ -453,7 +453,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## renderer2d/SceneImages.zig
 
-- **The renderer owns its scene images and hands them to each pass per frame.** Colour, depth, the
+- **The renderer owns its scene images and hands them to each pass per frame.** Color, depth, the
   unlit mask and the normal buffer (the light section, below), created at the output's size and
   recreated when it changes; format, size and recreation travel together, so one place owns all of
   them. Not a public scene target that several renderers borrow by pointer, sitting *above* them the
@@ -472,7 +472,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     tonemapping needs something to tonemap *from*. The cost is 8 bytes per pixel instead of 4, which
     scales with resolution rather than with scene complexity. `Options.formats` still lets an app ask
     for LDR, or no depth.
-  - **The mask and the normal buffer are made with the colour whether or not a frame is lit**, so
+  - **The mask and the normal buffer are made with the color whether or not a frame is lit**, so
     lighting can come and go without remaking the scene.
   - **Resizing builds the new images before destroying the old**, so a failure leaves the renderer
     drawing at the old size; the old ones are freed once the frames drawing into them finish.
@@ -543,7 +543,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 ## renderer3d/
 
 - **`Renderer3D` is the 3D renderer, shaped as the 2D one is**: one public type, its private passes —
-  `ForwardPass`, `ShadowPass`, `PostPass`, and bloom through `render_parts/BloomPass` — its `SceneImages` (linear fp16 colour and D32 depth, fitted to the output
+  `ForwardPass`, `ShadowPass`, `PostPass`, and bloom through `render_parts/BloomPass` — its `SceneImages` (linear fp16 color and D32 depth, fitted to the output
   each frame) and its shaders, and under it the components it draws (`mesh/`, the `Mesh` component and
   the `MeshSet` that keeps them; `light/`, the `Environment`). Groups, drawables behind handles placed
   by a `math.Mat4f`, `render(frame, group, camera, output)` with no resize to call: a world uses either
@@ -556,7 +556,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     is `error.SecondDirectionalLight` at `render`, since the forward pass shades by one.
   - **Lines for one frame are drawn over the finished frame** (`drawLines`, `LinesPass`): after the post
     pass, onto the output, tested against the scene's depth and never writing it — hidden behind what is
-    nearer, their colour as given whatever the exposure and tonemap, a constant number of pixels wide
+    nearer, their color as given whatever the exposure and tonemap, a constant number of pixels wide
     whatever their distance (widened square to themselves on the target in `lines.vert`), pulled a hair
     nearer so an outline on its own surface wins the test. Cut where they pass the near plane before
     they are widened, so their width runs across what is seen. What a debug view draws through
@@ -582,15 +582,15 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **A normal is carried by the placement's cofactors**, times its determinant's sign — the inverse
     transpose, up to a length the shader normalizes — so it stays square to a stretched surface; a
     tangent by the placement itself, its `w` turned by the same sign.
-  - **The front face is counter-clockwise**: a triangle's front goes round anticlockwise seen from in
+  - **The front face is counter-clockwise**: a triangle's front goes round counterclockwise seen from in
     front (`asset.MeshLayout`), and the projection negates y so the target shows what the camera sees
     upright. The golden test's single-sided quad pins it.
 - **Each submesh is culled by its own box** (`render_parts/culling.zig`'s `isBoxVisible`): its bounds'
-  centre and three edges carried by the placement, so a stretched or turned mesh is culled as drawn.
+  center and three edges carried by the placement, so a stretched or turned mesh is culled as drawn.
 - **Light is physically based** (`shaders/shading.glsl`): glTF's metallic-roughness model — Lambert's
   diffuse for what is not reflected and not a metal's, GGX's microfacets with Smith's height-correlated
-  masking and Schlick's Fresnel, f0 0.04 for a dielectric and the base colour for a metal, roughness
-  squared — so a material looks as the tool that made it showed it. The ambient lights the base colour,
+  masking and Schlick's Fresnel, f0 0.04 for a dielectric and the base color for a metal, roughness
+  squared — so a material looks as the tool that made it showed it. The ambient lights the base color,
   darkened by occlusion and nothing else; emissive is added. Not image-based light, which waits for a
   scene to need its reflections (README).
   - **The units are the ones the maths takes**: a directional light's intensity is the light on a
@@ -621,7 +621,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     `Camera.frustumCorners`): a sphere is the same whichever way the camera turns, so turning does not
     resize the map's texels and set the edges swimming. **Snapped to whole texels** (`fitLightView`), so
     an edge keeps to its texels as the camera moves rather than shimmering across them. The view reaches
-    back towards the sun by the shadow distance again, for casters outside the sphere whose shadows fall
+    back toward the sun by the shadow distance again, for casters outside the sphere whose shadows fall
     in it. Its unit tests: the sphere holds every corner and touches the farthest; the view moves by
     whole texels however little the sphere does.
   - **Filtered by hand** (`shading.glsl`'s `findSunLight`): nine texels around the point, each compared
@@ -637,7 +637,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     lit; a mesh casting none, and a ground past the shadow distance, lit. A texel lies along the ground
     1/cos of the sun's angle wider than square to it, which is the edge's width.
 - **Bloom is the shared chain** (`render_parts/BloomPass`), its first level the scene thresholded — a
-  3D scene's colour is lit as drawn, so it has no first downsample of its own as the 2D renderer's
+  3D scene's color is lit as drawn, so it has no first downsample of its own as the 2D renderer's
   does — added by the post pass before exposure and the tonemap, as the `Environment` says.
 - **Samplers are the textures'** (`Samplers`): one per filter and wrap a texture asks for, made the
   first time and kept, each with as much anisotropy as the device allows.
@@ -657,7 +657,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   renderer to keep.
 - **Widths are world units**, right for what an app shows at its own zoom; an editor's hairline
   outlines, which stay one pixel at any zoom, are its UI's, drawn from the same shapes.
-- **A value holding the renderer and a width and depth, the colour per call**, because a colour per
+- **A value holding the renderer and a width and depth, the color per call**, because a color per
   call is what the physics view's drawer asks for (`physics2d.DebugDrawer`), and `Lines` fills it one
   call for one: the world adapts one to the other (`World2D.drawDebug`), with neither system importing
   the other.
@@ -677,7 +677,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   allocation. An iterator (`Layout`), each line's width measured as it starts, which per-line
   alignment needs, so nothing is buffered. Kerning by the font's pairs; `\n` a line's height down,
   unkerned against the last; `left`/`center`/`right` per line; a codepoint the font lacks drawn as
-  `?`, counted (`missing`) and measured as drawn, so a centred line with one stays centred; bytes
+  `?`, counted (`missing`) and measured as drawn, so a centered line with one stays centered; bytes
   that are not UTF-8 refused. Each rule has a test on a font made by hand (`layout.testing`).
 - **`quads.zig` places glyphs in the world**: `makeQuad` a glyph's quad at a `Placement` — the
   transform's turn, scale and mirror applied to where the glyph is as well as to its quad, the em's
@@ -692,7 +692,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   `alignment`. Placed by the transform, its position the first baseline.
 - **Zoomed out, text fades rather than breaking up**: drawn smaller than baked, each pixel is covered
   by its share inside the glyph (the sprite pass's distance bullet), from a page mipped five levels
-  deep (`src/tools/asset_baker/CLAUDE.md`). Below a few pixels to the em it is a grey line, which is
+  deep (`src/tools/asset_baker/CLAUDE.md`). Below a few pixels to the em it is a gray line, which is
   all a pixel can hold.
 - **The golden test writes "egg-9" in Inter**, baked by the fixture pipeline: white exactly inside the
   hyphen's bar, the clear exactly beside and above, and the reference (`references/text.png`) for the
@@ -700,22 +700,22 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **Screen-space text is the same text on the screen layer** (`Placement.layer = .screen`, the
   renderer's section): placed in the output's pixels, so a HUD needs nothing of its own.
 - **A shadow is the text written again first, behind it** (`Text.shadow`: an offset in ems in the
-  text's own frame, so it keeps its look at any size and turn, and a colour). Drawn by `text.draw`
+  text's own frame, so it keeps its look at any size and turn, and a color). Drawn by `text.draw`
   and `buildQuads`, so every caller has it; the shadow's whole run before the text's, since at one
   depth the renderer keeps the order quads were handed over. The golden test `"a text's shadow is
-  written under it, on the screen layer"` probes the bar's centre, which a shadow drawn over it would
+  written under it, on the screen layer"` probes the bar's center, which a shadow drawn over it would
   darken. Not an outline or a glow: those are the README's (Text).
 - **Not built**: the README's Roadmap lists it, once (Text).
 
 ## Shapes: `renderer2d/shape/`
 
-- **The `Shape` component is a plain shape in one colour**: a `kind` — a rectangle of a size or a
+- **The `Shape` component is a plain shape in one color**: a `kind` — a rectangle of a size or a
   circle of a radius — filled, or outlined by a stroke inside its edge (`outline`). One component with
   a kind, as a light is: an entity draws one shape, and a new kind is a variant and an arm of
   `placeAt`'s switch. Placed by its entity's world placement, a rectangle stretched per axis, a
   circle and a stroke by the larger axis — a circle stays round, as a collider's and a light's do.
 - **Solid quads through the sprite pass, no pass of its own**, so shapes sort, cull and blend with the
-  frame's sprites. `quads.zig` is the drawing: `Placement` — a unit square placed, a `form`, a colour,
+  frame's sprites. `quads.zig` is the drawing: `Placement` — a unit square placed, a `form`, a color,
   a stroke — is what a game hands `draw` for a shape with no entity behind it, and `makeQuads` the
   pure half that the unit tests drive.
   - **A circle is one quad cut to its ellipse** (the sprite pass's `.ellipse` coverage), its stroke the
@@ -743,35 +743,35 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   Reinhard, ACES, exposure 2, and the defaults.
 - **Lights draw into a light image the scene is multiplied by** (`LightPass`): an fp16 image the
   scene's size, cleared to the ambient, each light a quad over its radius added on top —
-  `(1 - d / radius) ^ falloff` times its colour and intensity — and the post pass multiplies the scene
+  `(1 - d / radius) ^ falloff` times its color and intensity — and the post pass multiplies the scene
   by it before exposure. The image exists only once a frame is lit; an unlit frame drops its lights.
   - **A light image rather than lights evaluated per sprite**: each light touches the pixels it
     reaches, once, however many sprites are under it, with no light list per quad. Normal maps keep
     that shape (below): the sprite pass writes what the light needs to know of each pixel, and the
     light pass reads it.
-  - **The `Light` component** is a light at its entity: a colour and an intensity every kind has,
+  - **The `Light` component** is a light at its entity: a color and an intensity every kind has,
     and a `kind` union holding what one kind has of its own — `point`, its radius, falloff and height,
     the only kind so far. Placed by `placeAt`, a point light's radius and height scaled by the larger
     axis of the entity's scale. `Renderer2D.addLight` keeps one in a group, and `drawLight` records
     one for a frame, as quads are; lights are culled against the camera by the box they reach.
     - **A kind in the data, not in the name.** A bare light with `radius` and `falloff` beside the
-      colour leaves nothing in the scene file or the inspector saying it is a point light. One
+      color leaves nothing in the scene file or the inspector saying it is a point light. One
       component with a kind is Unity's `Light.type`, and an entity casts one light anyway (one of each
       component). Not a component per kind — Godot's `PointLight2D` beside `DirectionalLight2D` —
       which would let an entity hold two kinds, and put the shared fields in each. A spot or an area
       light is a variant, and `placeAt`'s exhaustive switch is where it must be drawn.
-  - The golden test's probes are derived by hand: a light's centre and edge, beyond its radius the
+  - The golden test's probes are derived by hand: a light's center and edge, beyond its radius the
     ambient alone, the clear lit too, and unlit the scene untouched.
-- **An unlit quad keeps its colour in a lit scene** (`Quad.unlit`, and `unlit` on `Sprite` and
+- **An unlit quad keeps its color in a lit scene** (`Quad.unlit`, and `unlit` on `Sprite` and
   `Text`): a glow, a lamp, a sign. The sprite pass writes a second attachment into the scene, an r8
-  **unlit mask** (`SceneImages.mask`), under the same alpha blend as the colour — an unlit quad writes
+  **unlit mask** (`SceneImages.mask`), under the same alpha blend as the color — an unlit quad writes
   1, a lit one 0 — so the mask follows coverage: an unlit quad covers what is beneath it, a lit quad in
   front uncovers it. The post pass mixes `scene × light` toward `scene` by it (`lit.glsl`'s `lit`).
   - **A mask and not a second pass for unlit quads after the light**: drawn after, an unlit quad
     behind a translucent lit one would land on top of it, and its depth would be rejected under the
     transparent texels of anything nearer, since every texel writes depth.
   - **Two fragment shaders sharing one body** (`shaders/sprite.glsl`): `batch_lit.frag` writes the
-    colour, the mask and the normals, `batch.frag` the colour alone for the screen layer, which has no
+    color, the mask and the normals, `batch.frag` the color alone for the screen layer, which has no
     mask — a shader writing an output with no attachment is not something to rely on. The pipeline is
     chosen by whether the target has a mask, cached per format set like the rest.
   - The flag is a bit of the texture word (the sprite pass's section has the layout).
@@ -783,7 +783,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   (`Assets.Atlas.normal_page`, `src/assets/CLAUDE.md`), so every sprite and tile of the atlas has its
   normals with no per-sprite data.
   - **A normal buffer, written like the mask**: the scene's fourth image (`SceneImages.normals`,
-    `.r8g8b8a8_unorm`), the lit sprite pipeline's third attachment under the colour's alpha blend — `rg`
+    `.r8g8b8a8_unorm`), the lit sprite pipeline's third attachment under the color's alpha blend — `rg`
     the pixel's normal in the world, `b` a weight, 1 for a normal-mapped quad and 0 for one lit flat,
     `a` the coverage that drives the blend. The top surface wins and a translucent edge mixes, as for
     the mask; a flat quad in front covers a normal-mapped one with weight 0. Text, solid quads, lines
@@ -795,7 +795,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     sprite facing the viewer, `(0, 0, 1)`, which would shade every lit sprite by its light's height —
     a different look for everything that did not ask for one.
   - **Into the world with the quad**: the page's normals are in its own frame, x right and y up in
-    the image; a `source_rotated` sprite's are turned back anticlockwise with its texcoords, then
+    the image; a `source_rotated` sprite's are turned back counterclockwise with its texcoords, then
     mapped by the quad's two axes, unit length, so a turned or flipped sprite is lit from the right
     side. A non-uniform stretch is not applied to the normals — a stretched bump keeps its slope.
   - **A word of its own in the record**: the texture word has no bit to spare, so `GpuQuad` carries
@@ -811,7 +811,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   before exposure and the tonemap. The chain is made the first time a frame blooms and remade with the
   scene's size. A chain rather than one wide blur: each halving doubles a tap's reach for the same
   cost, where one blur that wide samples hundreds of texels a pixel. The golden test checks its order
-  — a neighbour lifted well above the clear, the far corner less and close to it, nothing without
+  — a neighbor lifted well above the clear, the far corner less and close to it, nothing without
   bloom — since its exact shape is the filter's.
 
 ## Helpers an app would otherwise write: `AssetSet`, `SpriteRef`, `background`, `PanZoom2D`, `Follow2D`
@@ -894,7 +894,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     frame, untrimmed, with no normal map: an animator plays an atlas's frame tags, so `World2D` logs an
     animated one and leaves it standing, and `setFrame` leaves it as it is. A file whose sprite still names
     a `ref` is refused at `components.sprite.source` (`MissingField`), never read as another sprite. **Tints are `math.Color` throughout**
-  — quads, background layers, placements — not `Vec4f`, so a reflected editor knows a colour by its
+  — quads, background layers, placements — not `Vec4f`, so a reflected editor knows a color by its
   type rather than guessing from a field called `tint` or `color`.
 - **What animates a sprite is the animation system** (`animation/`, its section); `resolveFrame`
   draws one frame of an atlas, each its own size and trim, which is what the system's result — a
@@ -936,7 +936,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   by hand, it is a guess (a sprite as a unit square around its position); asking each system how its
   own is drawn makes it exact. What cannot be resolved draws nothing and is left out. Tested against
   the real manager headless (`tests/assets/asset_set.zig`).
-- **`math.Color.fromSrgb8(r, g, b, a)` names a colour as a picker shows it**, converted at compile
+- **`math.Color.fromSrgb8(r, g, b, a)` names a color as a picker shows it**, converted at compile
   time, so no app works out linear values by hand.
 - **There is no engine type for drawing an authored scene without its game.** That interprets the
   scene a second time, imitating the game, and its picking, outlining and caching are editor choices,
@@ -948,7 +948,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   side-on game writes it and gets the same two things wrong: smoothing by `rate·dt` (frame-rate
   dependent, and overshooting once it passes 1) instead of `1 − exp(−rate·dt)`, and bounds that
   ignore the view's own extent. `"smoothing is the same at 60 and 120 Hz"` and `"bounds keep the
-  view inside the level, and centre a view wider than it"` pin each.
+  view inside the level, and center a view wider than it"` pin each.
 - **`camera/Fly3D.zig` flies a camera over a 3D world**: keys move it in its own frame, the cursor turns
   it while a button is held. Admitted by the helpers rule: every 3D app writes it and gets the same
   things wrong — a roll creeping in from composing turns, and a pitch past straight up flipping yaw.
@@ -996,7 +996,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   - **Its layout is private.** The parts' entries are not public, and what an app can ask of a
     drawable is where it is (`transform`); the rest is calls on a handle.
   - **Groups**: a group (`createGroup`) is one world's drawables and how they look — its environment,
-    clear colour and backdrops — and `render` draws one group, its visible drawables
+    clear color and backdrops — and `render` draws one group, its visible drawables
     (`setVisible`), culled to the camera. So a renderer can hold several worlds' drawables at once,
     and one world drawn never draws another's. `destroyGroup` takes everything in it. Rendering
     several groups into one frame waits for a need (the README's Roadmap).
@@ -1112,10 +1112,10 @@ carries and never looks inside.
   going. A character moved by `moveAndSlide` has already moved, so `moveAndSlide` leaves its velocity
   at zero: a mover left with the speed it just moved at is, to the solver, an infinite mass still
   falling, and drives whatever it landed on — a crate on a crate — into what is beneath.
-- **Bodies turn, about their centre of mass.** A dynamic body's mass is its collider's area times its
+- **Bodies turn, about their center of mass.** A dynamic body's mass is its collider's area times its
   density, its inertia that mass times `Collider.inertiaPerMass` (`r²/2`, `(w² + h²)/12`), and its
-  centre of mass the collider's centre, which it turns about and whose velocity `velocity` is. Contacts
-  push at their points (`Contact.points`), so a push off the centre turns it; `applyForce`,
+  center of mass the collider's center, which it turns about and whose velocity `velocity` is. Contacts
+  push at their points (`Contact.points`), so a push off the center turns it; `applyForce`,
   `applyTorque`, `applyLinearImpulse` and `applyAngularImpulse` are the app's pushes, a force lasting
   one step. `fixed_rotation` keeps a body upright — a character, a crate that must not tip — and
   `angular_damping` slows a spin as `linear_damping` slows a body. Rotation is on by default, as in
@@ -1127,8 +1127,8 @@ carries and never looks inside.
     so `addFromDesc` refuses one with an angular velocity (`error.TurningStaticBody`); a dynamic one
     starts with its own.
   - **Contacts are still detected once per step.** Each point is kept as an anchor from each body's
-    centre of mass at detection, and each sub-step's separation there is the detected one plus how
-    far the anchors have moved — the centres' displacement and the anchors turned by each body's turn
+    center of mass at detection, and each sub-step's separation there is the detected one plus how
+    far the anchors have moved — the centers' displacement and the anchors turned by each body's turn
     since (Box2D v3). Exact while nothing turns, as before; close while a step's turn is small. Not
     re-detection per sub-step, which would multiply the narrow phase's cost by the sub-step count.
     `"a bar spun while lying on the floor does not dig its end in within the step"` fails without the
@@ -1221,19 +1221,19 @@ carries and never looks inside.
   slops (a speculative contact's negative depth always qualifies). The depth bound is what stops a
   body that rose halfway through and started falling from being snapped up on top.
 - **`moveAndSlide` is the character controller, and it is not the solver.** Sub-steps no longer than
-  half the body's smallest width (so the centre never crosses a surface within one, and nothing is
-  tunnelled through), push out along each contact normal, remove the motion and velocity into what
+  half the body's smallest width (so the center never crosses a surface within one, and nothing is
+  tunneled through), push out along each contact normal, remove the motion and velocity into what
   cannot move. That is the slide; the returned velocity has the blocked part removed, so landing
   zeroes a player's fall for free. It reports floor, wall and ceiling by normal angle, and the floor's
   velocity.
   - **A kinematic mover influences dynamic bodies only through a velocity hand-off.** Dynamic bodies
     block it like anything else; walking or jumping into one from the side or below hands it the
-    mover's speed along the normal, at its centre — a player pushes a crate along, never tips it — and
+    mover's speed along the normal, at its center — a player pushes a crate along, never tips it — and
     the next `step` moves it — where its own contacts, the floor
     under a crate, can refuse what goes into them. Standing on one never pushes it. Not moving the
     dynamic body's position and going on, which drives a crate the player lands on into the floor
     every frame, squeezed between two infinite masses, until past half a tile the narrow phase says
-    the shortest way out is *down*; the off-centre landing, hard landing and side-push tests cover it.
+    the shortest way out is *down*; the off-center landing, hard landing and side-push tests cover it.
   - **Velocity is removed only by what cannot move.** Pushing a crate keeps the mover's speed into it;
     the mover is still held back by position, so it advances as fast as what it pushes. Removing that
     speed would have the player re-accelerate from zero each step and push at a crawl two crates'
@@ -1243,11 +1243,11 @@ carries and never looks inside.
     but answers one motion against still bodies; the slide pushes out, removes what is blocked and
     goes on, handing speed to what it pushes, all of which step-and-push does with the narrow phase it
     already has. Rebuilt on casts, every number the platformer's motion depends on would change, for
-    no behaviour anyone has asked for. Linear in body count per sub-step; a spatial index is the change
+    no behavior anyone has asked for. Linear in body count per sub-step; a spatial index is the change
     when a level is not cheap.
 - **Two kinds of test.** `dynamics_test.zig` derives its expectations by hand — Euler's exact
   free-fall numbers, the friction stopping distance, momentum exchange at equal and 1000:1 masses,
-  resting heights within slop, the spin an impulse off the centre gives (`(r × J)/I`), a ball rolling
+  resting heights within slop, the spin an impulse off the center gives (`(r × J)/I`), a ball rolling
   down a slope at two thirds the frictionless acceleration, a box dropped on its corner coming to rest
   flat. `invariants_test.zig` covers what nobody thought of: 64 seeded scenes (tiled floor, walls,
   ledges, crates and balls, a randomly driven player, 1–8 sub-steps) checked after every frame for
@@ -1325,9 +1325,9 @@ carries and never looks inside.
   layer, so neither side's settings can force a contact on the other.
 - **Layers and masks are `physics_parts.Layers`, not `u32`**, so a tool knows a bit set by its type — the
   inspector shows one in hex, where a mask of everything reads as bits rather than 4294967295 — as it
-  knows a colour by `math.Color`, never by what a field is called. Saved as the number it holds (its
+  knows a color by `math.Color`, never by what a field is called. Saved as the number it holds (its
   own `jsonStringify`/`jsonParseFromValue`), so a scene file holds plain integers.
-- **Not SIMD: three vectorised shapes do not beat the scalar path**, because the time is in sorting
+- **Not SIMD: three vectorized shapes do not beat the scalar path**, because the time is in sorting
   and memory traffic, not arithmetic. A batched narrow phase (pairs bucketed by shape kind, gathered
   into lanes) pays more in gather and scatter than it saves, and the narrow phase is only about 7% of
   `findContacts` anyway; a fused sweep (bodies stored structure-of-arrays, each broadcast against the
@@ -1390,7 +1390,7 @@ declares — and its own answers where 3D asks different questions.
   with its inverse beside it to carry a query into the mesh's own frame, and whether it mirrors — which
   turns each triangle's outside in.
 - **`Placed` is a collider in the world**, resolved once per body per step: each convex shape by its
-  core and a radius — a sphere a point, a capsule a segment — and a box by its centre, axes and half
+  core and a radius — a sphere a point, a capsule a segment — and a box by its center, axes and half
   extents; what the narrow phase and every query work on.
 
 - **Closest points are closed forms** (`narrow/closest.zig`): a point to a segment, two segments — parallel
@@ -1428,12 +1428,12 @@ declares — and its own answers where 3D asks different questions.
   whose leaves' boxes overlap the shape's, found through the baked tree on a stack of the format's
   `max_depth` (`mesh/tree.zig`, which casts rays through it too), each placed in the world by the
   mesh's affine placement — a mirror putting its corners and edges back round — and met from whichever
-  side the shape's centre is on: rounded shapes by their cores' nearest points, a capsule along the face
+  side the shape's center is on: rounded shapes by their cores' nearest points, a capsule along the face
   at its two ends; a box by the thirteen separating axes, the face preferred as between two boxes.
 - **An edge that is not real is read as the face**: a contact a triangle makes at such an edge, or at a
   corner between two, takes the triangle's normal, and a box's crossing with one is no axis — so a box
   slid over a floor's diagonal, or a capsule across a seam, meets a flat floor all the way. A real edge
-  is met as itself: a sphere off a cube's edge is pushed along the line to its centre.
+  is met as itself: a sphere off a cube's edge is pushed along the line to its center.
 - **One manifold per way a mesh pushes**, not one per mesh: triangles whose normals are within 2.6° of
   each other gather their points into one, cut to four, so a box over a seam keeps corners from both
   sides, and a box in the corner of a floor and a wall is pushed both ways — which one manifold of one
@@ -1494,13 +1494,13 @@ declares — and its own answers where 3D asks different questions.
     (`Simulation.kept`): every point's push, keyed by its two bodies and the features that made it
     (`Manifold.Point.id`), its contact's friction as a vector in the world and its twist. Starting from
     nothing, the first point solved has its way each step and a stack leans that way: five boxes high,
-    its top drifts two centimetres in ten seconds and settles twice as deep; started from the last
-    step's answer, it holds within a few millimetres. Kept as a rate — newtons, not newton-seconds — so
+    its top drifts two centimeters in ten seconds and settles twice as deep; started from the last
+    step's answer, it holds within a few millimeters. Kept as a rate — newtons, not newton-seconds — so
     a step of another length or another count of sub-steps starts from the same push, and before
     restitution, the push that holds the contact rather than its bounce. Rebuilt from each step's
     contacts, so a contact that ended, or a body removed, keeps nothing. Unlike 2D, which keeps
     impulses within a step only: there two points solved together hold a stack, here they do not.
-    A tall stack still wanders a centimetre or so over half a minute; solving a face's points together
+    A tall stack still wanders a centimeter or so over half a minute; solving a face's points together
     is the change if a game's stack needs it stiller.
 - **Islands sleep** (`Simulation.fallAsleep`, `sleep_test.zig`): each step, the dynamic bodies the
   solved contacts join are an island, found by union and find, and one whose every body has moved slower
@@ -1518,15 +1518,15 @@ declares — and its own answers where 3D asks different questions.
     tree held while it slept, are met the same step: a stack woken by a ball does not drop a step's fall
     into the floor first — nearly 2 mm for a crate, against a few hundredths of one.
   - **Contacts kept across steps are not kept asleep**: a woken island starts its pushes from nothing,
-    and its first step back settles a few hundredths of a millimetre.
+    and its first step back settles a few hundredths of a millimeter.
 - **Two kinds of test, as in 2D.** `dynamics_test.zig` derives its expectations by hand — Euler's
-  free fall, friction's stopping distance, elastic exchange, an off-centre impulse's spin through the
+  free fall, friction's stopping distance, elastic exchange, an off-center impulse's spin through the
   inertia turned into the world, a ball rolling at five sevenths of g sin θ, a box tipped onto its
   corner coming to rest flat, a stack of five standing. `invariants_test.zig` covers what nobody thought
   of: seeded scenes — a floor of a collision mesh tiled into cells, four walls, a pile of boxes, balls
   and capsules at random turns, one to eight sub-steps, a kinematic player under random input — checked
   every frame for non-finite values, a body through the floor or a wall, an overlap deeper than a
-  quarter metre, resting depth once settled, and a bit-identical replay. `zig build test` runs eight
+  quarter meter, resting depth once settled, and a bit-identical replay. `zig build test` runs eight
   fixed seeds, since each is a few hundred frames of a pile in a debug build; the seed is the scene's
   only input, and its fuzz test lets `--fuzz` search the rest.
 - **Every query goes through the broad phase's trees**: a ray down both, a nearer hit cutting the rest;
@@ -1534,7 +1534,7 @@ declares — and its own answers where 3D asks different questions.
   handle order, a tie at one fraction to the lower handle, as in 2D.
 - **A ray meets each shape exactly; a shape cast advances conservatively** (`casts.zig`): GJK's distance
   between the cores less their radii, divided by how fast the motion closes it, until within a tenth of
-  a millimetre — one method for every pair of convex shapes, a mesh's triangles among them, never past
+  a millimeter — one method for every pair of convex shapes, a mesh's triangles among them, never past
   the hit. Starting inside is a hit at 0, the narrow phase's way out its normal.
 
 - **`moveAndSlide` is the character controller, push-out as 2D's is**: the motion cut into steps no
@@ -1558,7 +1558,7 @@ declares — and its own answers where 3D asks different questions.
   tolerance is a hit at 0 whatever the direction.
 
 - **The debug view is physics' own, drawn through a drawer it declares** (`DebugDrawer`, `debug_draw.zig`),
-  as 2D's is: batches of segments, a colour each, so the indirect call is paid once an outline — every
+  as 2D's is: batches of segments, a color each, so the indirect call is paid once an outline — every
   collider's wire outline, those touching outlined again, each touching point's normal. `World3D.drawDebug`
   fills it with its renderer's `drawLines`. The outlines are `Placed.outline`, so a debug view and an
   editor trace what the narrow phase tests.
@@ -1577,7 +1577,7 @@ declares — and its own answers where 3D asks different questions.
   (`src/assets/format/Tilemap.zig`). One thing to select, move and delete; one place the tiles live,
   which a tile brush writes. Inline in the scene, hundreds of cells would bury every other change in a
   diff, and two scenes sharing a ground would hold two copies.
-  - The entity's world placement puts the **centre of the top-left cell**: its grid is
+  - The entity's world placement puts the **center of the top-left cell**: its grid is
     `math.Grid{ .placement = world, .pitch = map.cell_size }`, cell `(x, y)` at `(x, -y) · cell_size`, scaled and turned with
     it — row 0 at the top, the file's order. The scale stretches the grid, its tiles (each palette
     entry is resolved at the map's scale) and its bodies alike. Both halves take that `math.Grid` rather
@@ -1596,7 +1596,7 @@ declares — and its own answers where 3D asks different questions.
   - Tested by painting the rectangles and checking every solid cell is covered once and nothing else
     is — on fixed maps and 200 random ones — rather than by restating the algorithm.
 - **Only cells that collide alike merge (`Tile.collidesLike`), and only along an axis their colliders
-  fill.** A side inset leaves a gap between neighbours that one wide box would close; a top or bottom
+  fill.** A side inset leaves a gap between neighbors that one wide box would close; a top or bottom
   inset a gap between rows. One-way cells never merge downward even without an inset: stacked one-way
   rows are separate ledges, each passable from below, where one tall one-way box would let a body up
   through the lower and stand it on the upper. So a plank row is one box and two plank rows two. The
@@ -1632,8 +1632,8 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   own layout, and what each entity *means* to it. The engine never sees it. Live entities are
   `engine.World2D`'s, opt-in (`world2d/`, below), or the app's own.
 
-- **Components, because an editor has to know what things *are*.** Gizmos, colour pickers and tile
-  brushes each need to recognise a *kind* of data — a transform to put a gizmo on, a colour to pick,
+- **Components, because an editor has to know what things *are*.** Gizmos, color pickers and tile
+  brushes each need to recognize a *kind* of data — a transform to put a gizmo on, a color to pick,
   a tilemap to paint — and a component type is that kind, where a fat struct offers only field names
   to guess from. The editor knows each by type, and since the set is the engine's, by name too.
   - **It is not a runtime ECS**, deliberately: no systems, no archetypes, no iteration order anyone
@@ -1681,7 +1681,7 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   variant — `std.mem.zeroes` refuses a tagged union).
 - **Editor-only walks stay in the editor**, by the shared-library rule (root `CLAUDE.md`): handing play
   only a scene that can be saved, and carrying one edit across a multi-selection leaf by leaf, are
-  editor behaviour, however much they look like "a walk over authored values".
+  editor behavior, however much they look like "a walk over authored values".
 - **`storage.eql` compares authored values; `std.meta.eql` cannot.** It compares every byte, and a
   `BoundedString`'s unused tail is `undefined`, so two names reading the same text could compare
   unequal — a change check, an editor's undo among them, would see an edit where there was none.
@@ -1793,7 +1793,7 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
     `engine.utils.BoundedString`/`engine.utils.BoundedArray`), stored inline so a component stays a
     plain value. Overflow is `error.CapacityExceeded`, never truncation: cutting text at a byte limit
     can split a UTF-8 character.
-  - The serializer recognises both by **type identity**, ahead of the `jsonStringify` check, and the
+  - The serializer recognizes both by **type identity**, ahead of the `jsonStringify` check, and the
     containers deliberately have no `jsonStringify` of their own: their elements are walked by the
     scene code, so every rule — the live-handle guard included — applies inside one too. A
     `BoundedString` must be valid UTF-8 to save (`error.InvalidUtf8`).
@@ -1817,7 +1817,7 @@ file.
 
 **`scene3d/` is a 3D scene**: its set (`Components3D` — `tag`, `parent`, `transform` a
 `math.Transform3D`, `mesh`, `light`, `camera`, `body` 3D physics' `BodyDesc`), its settings
-(`Settings3D` — the environment, the clear colour, the starting camera, gravity), `Scene3D =
+(`Settings3D` — the environment, the clear color, the starting camera, gravity), `Scene3D =
 Store(Components3D, Settings3D, .scene3d)`, and its load with the rules a 3D scene keeps (`check`):
 every entity tagged and placed, parents naming entities with no cycle, a starting camera that is one,
 one directional light at most — the renderer shades by one sun — every rotation unit length, since a
@@ -1843,7 +1843,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
   a `scene2d.Scene2D` is loaded, edited, saved, and spawned into an `engine.World2D`.
 
 - **Settings are what a scene has exactly one of; entities what is placed in the world.** The
-  environment, the clear colour, the backdrops (background layers, farthest first), gravity and the
+  environment, the clear color, the backdrops (background layers, farthest first), gravity and the
   starting camera are the file's `settings` block, written before the entities and only when not all
   default; each part is the system's that uses it, as a component is. One by construction, so two
   cannot compete — as two `environment` components did, the first in uuid order silently winning. A
@@ -1989,7 +1989,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
 **`engine.World2D` is the engine's live world, opt-in: a scene's entities, the systems they move in,
 and their drawables in a renderer it borrows.** It loads a scene (`load`, or `init` on a
 `scene2d.Scene2D` the app has), applies its settings — gravity, the starting camera, the bounds, and its
-environment, clear colour and backdrops on a renderer group of its own — and spawns every entity into
+environment, clear color and backdrops on a renderer group of its own — and spawns every entity into
 the systems. It owns physics (`Simulation`), the animators (`AnimatorSet`) and physics'
 `TilemapColliderSet`, and borrows a `Renderer2D`. An entity is its tag, transform, local transform
 and parent (an `Id`), and its `Instance` — a handle into each system it is in — in a
@@ -2061,7 +2061,7 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
 **`engine.World3D` is the live 3D world, `World2D`'s shape without what 3D does not have yet**: a 3D
 scene's entities, their drawables — a mesh, a light — in a `Renderer3D` it borrows as a group, and their
 bodies in a `physics3d.Simulation(Id)` it owns (`physics`), the scene's starting camera, environment,
-clear colour and gravity applied. `load`, `init`, `deinit`, `get`, `findByUuid`, `place` (what is under
+clear color and gravity applied. `load`, `init`, `deinit`, `get`, `findByUuid`, `place` (what is under
 it follows, a body with it), `remove` (what is under it goes), `update` (the step, then each body that
 moved carried back to its entity), `moveAndSlide` (the entity put where its body went at once),
 `render`, and its `camera` for the app to move (`camera.Fly3D`). A body with a mesh shape has its

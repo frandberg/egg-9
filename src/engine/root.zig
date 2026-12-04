@@ -11,7 +11,7 @@
 //! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `renderer3d`, `animation`,
 //!   `scene`, `scene2d` and `scene3d`, `World2D`, `World3D`, `physics2d`.
 //!
-//! A colour is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
+//! A color is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
 
 const Core = @import("core");
 const asset_module = @import("asset");

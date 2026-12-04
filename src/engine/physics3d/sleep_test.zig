@@ -202,7 +202,7 @@ test "a kinematic platform that starts moving wakes the crate asleep on it" {
     simulation.get(lift).?.velocity = .{ .x = 0, .y = 1, .z = 0 };
     try stepFor(&simulation, 30);
     try testing.expect(!simulation.get(crate).?.asleep);
-    // Carried up half a metre with it.
+    // Carried up half a meter with it.
     try testing.expectApproxEqAbs(@as(f32, 1), simulation.get(crate).?.position.y, 0.02);
 }
 

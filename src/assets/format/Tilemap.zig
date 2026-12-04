@@ -58,7 +58,7 @@ pub const Tile = struct {
     /// How far the collider's edges sit inside the cell's, in cells. All zero is the whole cell.
     inset: Inset = .{},
 
-    /// Whether two tiles collide alike — the same collider in their cells — so neighbouring cells of
+    /// Whether two tiles collide alike — the same collider in their cells — so neighboring cells of
     /// the two may share one body.
     pub fn collidesLike(self: Tile, other: Tile) bool {
         return self.solid == other.solid and self.one_way == other.one_way and std.meta.eql(self.inset, other.inset);

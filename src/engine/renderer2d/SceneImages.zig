@@ -1,4 +1,4 @@
-//! The images a 2D frame is drawn into before the post pass turns it into the output: linear colour,
+//! The images a 2D frame is drawn into before the post pass turns it into the output: linear color,
 //! depth, the unlit mask and the normal buffer, owned by `Renderer2D` and handed to each pass by value
 //! for the frame it draws. The pipelines are built against the formats, which never change, so a
 //! resize replaces the images and nothing else.
@@ -16,11 +16,11 @@ const normals_format = @import("SpritePass.zig").normals_format;
 color: Gpu.OffscreenTarget.Handle,
 depth: ?Gpu.OffscreenTarget.Handle,
 /// Where an unlit quad is on top (`SpritePass.mask_format`), which the post pass leaves out of the
-/// light. One byte a pixel, made with the colour whether or not a frame is lit, so lighting can come
+/// light. One byte a pixel, made with the color whether or not a frame is lit, so lighting can come
 /// and go without remaking the scene.
 mask: Gpu.OffscreenTarget.Handle,
 /// Each pixel's surface normal and how much of it is a normal-mapped quad's
-/// (`SpritePass.normals_format`, `SpritePass.Lit`), which the light pass shades by. Made with the colour
+/// (`SpritePass.normals_format`, `SpritePass.Lit`), which the light pass shades by. Made with the color
 /// as the mask is.
 normals: Gpu.OffscreenTarget.Handle,
 size: math.Size2Du,
@@ -36,7 +36,7 @@ pub const Formats = struct {
     depth: ?Gpu.Format.Depth = .d32_sfloat,
 };
 
-/// Colour, the mask and the normals are `sampled`: the passes after the sprites read them.
+/// Color, the mask and the normals are `sampled`: the passes after the sprites read them.
 pub fn create(gpu: Gpu.Context, size: math.Size2Du, formats: Formats) Gpu.Context.Error!SceneImages {
     const color = try gpu.createOffscreenTarget(.{
         .size = size,
@@ -66,7 +66,7 @@ pub fn destroy(self: SceneImages, gpu: Gpu.Context) void {
     gpu.destroyOffscreenTarget(self.color);
 }
 
-/// The colour image as a render pass attachment.
+/// The color image as a render pass attachment.
 pub fn colorTarget(self: SceneImages) rendering.RenderTarget {
     return .{ .offscreen = self.color };
 }

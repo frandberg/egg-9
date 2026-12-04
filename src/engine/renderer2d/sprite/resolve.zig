@@ -63,7 +63,7 @@ pub fn resolveFrame(atlas: core.Assets.Atlas, index: u32, placement: Placement) 
 fn resolveSprite(atlas: core.Assets.Atlas, sprite: core.Assets.Atlas.Sprite, placement: Placement) Renderer2D.Quad {
     var quad = makeQuad(atlas.page, atlas.pixels_per_unit, sprite, placement);
     // The atlas's own filter (`asset.AtlasLayout.MetaData.filter`), and its normal page, laid out as
-    // the page is, so the sprite is lit by it where its colour is.
+    // the page is, so the sprite is lit by it where its color is.
     quad.filter = atlas.filter;
     quad.normal_map = atlas.normal_page;
     return quad;
@@ -71,9 +71,9 @@ fn resolveSprite(atlas: core.Assets.Atlas, sprite: core.Assets.Atlas.Sprite, pla
 
 /// Where and how large to draw a resolved sprite — `Sprite.placeAt` makes one from an entity.
 pub const Placement = struct {
-    /// The centre of the sprite's *untrimmed* bounds, in world units. `z` is depth: farther is larger.
+    /// The center of the sprite's *untrimmed* bounds, in world units. `z` is depth: farther is larger.
     position: math.Vec3f,
-    /// Radians, anticlockwise.
+    /// Radians, counterclockwise.
     rotation: f32 = 0,
     /// The entity's own scale on top of the art's, per axis; negative flips, the trim offset mirrored
     /// with it.
@@ -162,7 +162,7 @@ test "a sprite is sized from its untrimmed pixels, with the trim offset applied"
     // Bounds are 0.3 x 0.3; the content is 20/30 and 14/30 of that.
     try std.testing.expectApproxEqAbs(@as(f32, 0.2), quad.transform.scale.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 0.14), quad.transform.scale.y, 1e-6);
-    // 4px of margin above and 12px below puts the content 4px *above* centre in world space.
+    // 4px of margin above and 12px below puts the content 4px *above* center in world space.
     try std.testing.expectApproxEqAbs(@as(f32, 1), quad.transform.position.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 2.04), quad.transform.position.y, 1e-6);
     try std.testing.expectEqual(@as(f32, 0.5), quad.transform.position.z);
@@ -171,7 +171,7 @@ test "a sprite is sized from its untrimmed pixels, with the trim offset applied"
 }
 
 test "a scaled placement scales the quad, and a flip mirrors the trim offset" {
-    // The trimmed sprite above: its content sits 4px above centre in a 30px-tall sprite.
+    // The trimmed sprite above: its content sits 4px above center in a 30px-tall sprite.
     const sprite = core.Assets.Atlas.Sprite{
         .uv = .{ .origin = .{ .x = 0.5, .y = 0 }, .size = .{ .width = 20.0 / 64.0, .height = 14.0 / 64.0 } },
         .local = .{ .origin = .{ .x = 5.0 / 30.0, .y = 4.0 / 30.0 }, .size = .{ .width = 20.0 / 30.0, .height = 14.0 / 30.0 } },
@@ -181,7 +181,7 @@ test "a scaled placement scales the quad, and a flip mirrors the trim offset" {
     const quad = makeQuad(.next(), 100, sprite, .{ .position = .{ .x = 1, .y = 2, .z = 0.5 }, .scale = .{ .x = 2, .y = -1 } });
 
     try std.testing.expectApproxEqAbs(@as(f32, 0.4), quad.transform.scale.x, 1e-6);
-    // Flipped vertically: drawn upside down, and its content now 4px *below* centre.
+    // Flipped vertically: drawn upside down, and its content now 4px *below* center.
     try std.testing.expectApproxEqAbs(@as(f32, -0.14), quad.transform.scale.y, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 1.96), quad.transform.position.y, 1e-6);
 }

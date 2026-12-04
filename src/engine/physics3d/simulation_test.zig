@@ -277,7 +277,7 @@ test "a mesh body is collided as its triangles" {
     try testing.expectEqual(@as(usize, 1), contacts.len);
     try testing.expect(contacts[0].normal.y > 0.999);
     try testing.expectEqual(@as(usize, 4), contacts[0].points.len);
-    // And a ray finds the floor where it was put, a metre up.
+    // And a ray finds the floor where it was put, a meter up.
     const hit = simulation.castRay(.{ .x = 1, .y = 5, .z = 1.5 }, .{ .x = 0, .y = -10, .z = 0 }, .{}).?;
     try testing.expectApproxEqAbs(@as(f32, 1), hit.point.y, 1e-5);
 }

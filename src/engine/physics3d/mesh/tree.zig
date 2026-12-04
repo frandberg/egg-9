@@ -113,8 +113,8 @@ fn randomSoup(arena: std.mem.Allocator, random: std.Random, count: usize) !struc
     const positions = try arena.alloc([3]f32, count * 3);
     const triangles = try arena.alloc([3]u32, count);
     for (triangles, 0..) |*triangle, at| {
-        const centre: [3]f32 = .{ (random.float(f32) - 0.5) * 20, (random.float(f32) - 0.5) * 20, (random.float(f32) - 0.5) * 20 };
-        for (0..3) |c| positions[at * 3 + c] = .{ centre[0] + random.float(f32) * 2 - 1, centre[1] + random.float(f32) * 2 - 1, centre[2] + random.float(f32) * 2 - 1 };
+        const center: [3]f32 = .{ (random.float(f32) - 0.5) * 20, (random.float(f32) - 0.5) * 20, (random.float(f32) - 0.5) * 20 };
+        for (0..3) |c| positions[at * 3 + c] = .{ center[0] + random.float(f32) * 2 - 1, center[1] + random.float(f32) * 2 - 1, center[2] + random.float(f32) * 2 - 1 };
         triangle.* = .{ @intCast(at * 3), @intCast(at * 3 + 1), @intCast(at * 3 + 2) };
     }
     return .{ .positions = positions, .triangles = triangles };

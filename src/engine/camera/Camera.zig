@@ -181,7 +181,7 @@ test "a pixel taken into the world through a camera comes back to itself" {
     const size: math.Size2Du = .{ .width = 300, .height = 200 };
     const pixel: math.Vec2f = .{ .x = 70, .y = 160 };
     const world = camera.pixelToWorld(pixel, size);
-    // Off the camera's centre, so a map that ignored the pixel would not come back.
+    // Off the camera's center, so a map that ignored the pixel would not come back.
     try std.testing.expect(@abs(world.x - 3) > 0.5);
     const back = camera.worldToPixel(world, size);
     try std.testing.expectApproxEqAbs(pixel.x, back.x, 1e-3);
@@ -203,7 +203,7 @@ fn expectNear(expected: math.Vec3f, actual: math.Vec3f, within: f32) !void {
     try std.testing.expectApproxEqAbs(expected.z, actual.z, within);
 }
 
-test "the ray under the centre pixel is the view's forward, from the eye" {
+test "the ray under the center pixel is the view's forward, from the eye" {
     const turn = math.Quat.fromEuler(.{ .x = 0.3, .y = -1.1, .z = 0.2 });
     const eye: math.Vec3f = .{ .x = 4, .y = 2, .z = -3 };
     const camera: Camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = 1 }, .transform = .{ .position = eye, .rotation = turn } }) };

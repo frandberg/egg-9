@@ -17,7 +17,7 @@ layout(push_constant) uniform Params {
   // indexed without `nonuniformEXT`.
   uint source_index;
   uint sampler_index;
-  // `Environment.exposure` and `.tonemap`: 1 and none leave the colour exactly as it was.
+  // `Environment.exposure` and `.tonemap`: 1 and none leave the color exactly as it was.
   float exposure;
   uint tonemap;
   // Non-zero when lit: the scene is multiplied by the light image at `light_index`.
@@ -36,7 +36,7 @@ layout(push_constant) uniform Params {
 void main() {
   vec4 color = texture(sampler2D(u_textures[params.source_index], u_samplers[params.sampler_index]), v_texcoord);
   if (params.lit != 0u) {
-    // Lit by the light image, except where an unlit quad is on top: there the colour as drawn.
+    // Lit by the light image, except where an unlit quad is on top: there the color as drawn.
     color.rgb = sampleLit(color.rgb, v_texcoord, params.light_index, params.mask_index, params.sampler_index);
   }
   if (params.bloom != 0u) {

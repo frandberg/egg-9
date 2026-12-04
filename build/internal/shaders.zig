@@ -88,7 +88,7 @@ pub const Internal = struct {
     }
 };
 
-/// Which compiled form of the engine's shaders a build embeds: `debug` — unoptimised, with the debug
+/// Which compiled form of the engine's shaders a build embeds: `debug` — unoptimized, with the debug
 /// information a shader debugger reads — in a debug build, `release` in any other.
 pub const Variant = enum {
     debug,

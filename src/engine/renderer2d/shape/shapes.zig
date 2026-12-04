@@ -1,4 +1,4 @@
-//! Shapes: the `Shape` component — a rectangle or a circle in one colour, filled or outlined — and
+//! Shapes: the `Shape` component — a rectangle or a circle in one color, filled or outlined — and
 //! drawing one as solid quads, a circle cut to its ellipse (`Renderer2D.Quad.Coverage.ellipse`).
 //! Plural for the reason `sprites.zig` is: `shape.zig` beside `Shape.zig` is one file on a
 //! case-insensitive disk.

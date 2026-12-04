@@ -93,7 +93,7 @@ test "every collider is outlined, a touching pair again, and its normal drawn at
     const style = DebugStyle{};
     try draw(u32, &simulation, contacts, recorder.drawer(), style);
 
-    // Three outlines in the collider's colour, then the touching pair's two again in its own.
+    // Three outlines in the collider's color, then the touching pair's two again in its own.
     try std.testing.expectEqual(@as(usize, 5), recorder.outlines.items.len);
     for (recorder.outlines.items[0..3]) |drawn| try std.testing.expectEqual(style.collider, drawn.color);
     for (recorder.outlines.items[3..]) |drawn| try std.testing.expectEqual(style.touching, drawn.color);

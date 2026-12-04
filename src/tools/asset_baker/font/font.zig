@@ -24,7 +24,7 @@ const onedge: u8 = 128;
 const mip_gap = 32;
 
 /// Pixels left between glyphs on the page beyond each glyph's own padding: enough to reach `mip_gap`,
-/// and never less than one, which keeps one glyph's field out of its neighbour's under linear filtering
+/// and never less than one, which keeps one glyph's field out of its neighbor's under linear filtering
 /// at level 0.
 fn measureSpacing(distance_range: u32) u32 {
     return if (distance_range + 1 >= mip_gap) 1 else mip_gap - distance_range;

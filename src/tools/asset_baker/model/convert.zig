@@ -1,13 +1,13 @@
 //! A glTF primitive into egg-9's space, with no C and no files: its vertices placed by their node, out
 //! of glTF's right-handed space into egg-9's left-handed one, and welded into the mesh's buffer.
 //!
-//! **z mirrored is a relabelling.** glTF is right-handed, +y up and +z towards the viewer; egg-9 is
+//! **z mirrored is a relabeling.** glTF is right-handed, +y up and +z toward the viewer; egg-9 is
 //! left-handed, +y up and +z away. Negating z describes the same points in egg-9's terms, so nothing
-//! seen changes: a triangle anticlockwise from in front stays so (`asset.MeshLayout`), and its indices
+//! seen changes: a triangle counterclockwise from in front stays so (`asset.MeshLayout`), and its indices
 //! keep their order. What a component-wise cross product says does change sign, so a tangent's `w`,
 //! which picks a cross product's side, is negated.
 //!
-//! **A mirrored node is not a relabelling.** A node whose placement has a negative determinant mirrors
+//! **A mirrored node is not a relabeling.** A node whose placement has a negative determinant mirrors
 //! what it holds, which turns its triangles round, as glTF says: its winding is reversed so its fronts
 //! stay in front, and its tangents' `w` follows the mirror.
 
@@ -49,8 +49,8 @@ pub fn unweld(arena: std.mem.Allocator, primitive: Primitive) std.mem.Allocator.
     };
 }
 
-/// Each corner of an unwelded primitive (`unweld`) given its triangle's normal, towards the side its
-/// corners go round anticlockwise, as glTF says of a primitive with none. A triangle of no area faces
+/// Each corner of an unwelded primitive (`unweld`) given its triangle's normal, toward the side its
+/// corners go round counterclockwise, as glTF says of a primitive with none. A triangle of no area faces
 /// +z. In `arena`.
 pub fn makeFlatNormals(arena: std.mem.Allocator, positions: []const [3]f32) std.mem.Allocator.Error![]const [3]f32 {
     std.debug.assert(positions.len % 3 == 0);
@@ -163,7 +163,7 @@ pub const Placement = struct {
             .u = texcoord[0],
             .normal = relabel(carried_normal),
             .v = texcoord[1],
-            // The node's mirror turns the side, and the relabelling turns it once more.
+            // The node's mirror turns the side, and the relabeling turns it once more.
             .tangent = relabel(carried_tangent) ++ [_]f32{-handedness * sign},
         };
     }
@@ -214,7 +214,7 @@ fn normalize(value: [3]f32, fallback: [3]f32) [3]f32 {
 const identity: [16]f32 = .{ 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
 
 /// A unit quad in glTF's xy plane facing +z, its texture upright: u along +x, v down the image, along
-/// -y. Corners anticlockwise from in front.
+/// -y. Corners counterclockwise from in front.
 const quad: Primitive = .{
     .positions = &.{ .{ 0, 1, 0 }, .{ 1, 1, 0 }, .{ 1, 0, 0 }, .{ 0, 0, 0 } },
     .normals = &.{ .{ 0, 0, 1 }, .{ 0, 0, 1 }, .{ 0, 0, 1 }, .{ 0, 0, 1 } },
@@ -250,7 +250,7 @@ test "a quad keeps its winding, faces -z, and its green points up the image" {
     try mesh.place(arena.allocator(), identity, quad);
     try std.testing.expectEqual(@as(usize, 4), mesh.vertices.items.len);
     try std.testing.expectEqualSlices(u32, &.{ 0, 1, 2, 2, 3, 0 }, mesh.indices.items);
-    // Facing glTF's +z, towards its viewer, is facing egg-9's -z.
+    // Facing glTF's +z, toward its viewer, is facing egg-9's -z.
     try std.testing.expectEqual([3]f32{ 0, 0, -1 }, mesh.vertices.items[0].normal);
     // Welded in the order first named — glTF's corners 3, 2, 1, 0 — with uv as the file had it.
     try std.testing.expectEqual([2]f32{ 1, 1 }, [2]f32{ mesh.vertices.items[1].u, mesh.vertices.items[1].v });
@@ -279,9 +279,9 @@ test "a node turned, stretched and moved places points, and carries normals squa
     const world: [16]f32 = .{ 2, 0, 0, 0, 0, 0, 1, 0, 0, -1, 0, 0, 5, 6, 7, 1 };
     var mesh: Mesh = .{};
     try mesh.place(arena.allocator(), world, quad);
-    // glTF's corner 0, (0, 1, 0), welded fourth: (0·2 + 5, 6, 1 + 7) = (5, 6, 8), relabelled (5, 6, -8).
+    // glTF's corner 0, (0, 1, 0), welded fourth: (0·2 + 5, 6, 1 + 7) = (5, 6, 8), relabeled (5, 6, -8).
     try std.testing.expectEqual([3]f32{ 5, 6, -8 }, mesh.vertices.items[3].position);
-    // The normal +z turns to glTF -y, the stretch along x leaving it square to the quad; relabelled -y.
+    // The normal +z turns to glTF -y, the stretch along x leaving it square to the quad; relabeled -y.
     for (mesh.vertices.items[0].normal, [3]f32{ 0, -1, 0 }) |got, want| try std.testing.expectApproxEqAbs(want, got, 1e-6);
     // The image's up, +y, is turned to glTF +z, egg-9's -z.
     try testing.expectFormatInvariants(mesh.vertices.items, mesh.indices.items, .{ 0, 0, -1 });
@@ -305,7 +305,7 @@ test "a stretch keeps a slanted normal square to its surface, as a stretched dir
     for (mesh.vertices.items[0].normal, expected) |got, want| try std.testing.expectApproxEqAbs(want, got, 1e-6);
 }
 
-test "flat normals face where the corners go round anticlockwise" {
+test "flat normals face where the corners go round counterclockwise" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const corners = try unweld(arena.allocator(), quad);

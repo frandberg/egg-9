@@ -41,7 +41,7 @@ const light_handle_pixels: f32 = 14;
 allocator: std.mem.Allocator,
 /// Draws the edit view into the viewport's target.
 renderer: engine.renderer2d.Renderer2D,
-/// How the edit view looks — the scene's environment, unless lighting is off, and its clear colour —
+/// How the edit view looks — the scene's environment, unless lighting is off, and its clear color —
 /// set on it every frame. Everything else the view draws is drawn for that frame alone.
 look: engine.renderer2d.Renderer2D.Group,
 /// The editor's one viewport, shared with the 3D view and a game playing: the application's, set at
@@ -121,7 +121,7 @@ pub fn showWindow(self: *SceneView2D, gui: *imgui.Gui, document: *Document, owne
     self.drawing.clock += dt;
     if (self.options.show_grid) self.drawGrid(draw_list);
     // Lit as the game will light it (the scene's settings), unless the toolbar says not; behind it, the
-    // scene's clear colour and backdrops, as the game draws them.
+    // scene's clear color and backdrops, as the game draws them.
     const settings = &document.resolved.settings;
     self.renderer.setEnvironment(self.look, if (self.options.show_lighting) settings.environment else .{});
     self.renderer.setClearColor(self.look, settings.clear_color);
@@ -232,7 +232,7 @@ fn gizmoInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) 
 }
 
 /// World-aligned lines on the grid's step, thinned as the view zooms out (`grid.findLineGap`), with the
-/// lines through the origin in the axis colours.
+/// lines through the origin in the axis colors.
 fn drawGrid(self: *SceneView2D, draw_list: *ig.DrawList) void {
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const bounds = self.camera.worldBounds(self.viewport.size);
@@ -311,7 +311,7 @@ pub fn drawnOf(self: *const SceneView2D, document: *const Document) SceneDrawing
     };
 }
 
-/// Centre the view on the selection, and zoom out — within the zoom range — if it does not fit; never
+/// Center the view on the selection, and zoom out — within the zoom range — if it does not fit; never
 /// in, which would lose the context around a single small sprite.
 pub fn frameSelection(self: *SceneView2D, document: *Document, owned: *engine.AssetSet) void {
     var bounds = math.AABB2f.empty;
@@ -319,7 +319,7 @@ pub fn frameSelection(self: *SceneView2D, document: *Document, owned: *engine.As
     framing.frame(&self.camera, self.viewport.size, bounds, .out_only, self.camera_control.zoom_range);
 }
 
-/// Centre the view on everything the scene draws (`engine.scene2d.measureDrawnBounds`, over the scene as
+/// Center the view on everything the scene draws (`engine.scene2d.measureDrawnBounds`, over the scene as
 /// drawn), zoomed to fit it — how the editor opens. An empty scene stays at `default_scale`.
 fn frameScene(self: *SceneView2D, document: *Document, owned: *engine.AssetSet) !void {
     const bounds = try engine.scene2d.measureDrawnBounds(&document.resolved, &document.hierarchy, owned);
@@ -352,29 +352,29 @@ fn drawOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document
         if (!self.options.show_colliders) continue;
         shapes.clearRetainingCapacity();
         try self.drawing.appendColliders(self.drawnOf(document), owned, item.uuid, &shapes);
-        const colour: u32 = if (selected) theme.collider_selected else theme.collider;
+        const color: u32 = if (selected) theme.collider_selected else theme.collider;
         // The shapes' own outlines (`Placed.outline`), so the editor traces what the narrow phase
         // tests, as a game's debug view does — drawn here as hairlines at any zoom.
         var points: [max_outline_points]math.Vec2f = undefined;
-        for (shapes.items) |shape| self.outline(draw_list, shape.outline(&points), colour, 1.5);
+        for (shapes.items) |shape| self.outline(draw_list, shape.outline(&points), color, 1.5);
     }
 }
 
-/// A light's reach as a circle — in the selection's colour while selected — and its handle, a disc of
-/// its own colour at its centre, which is what picks it (`SceneDrawing2D.pickLight`).
+/// A light's reach as a circle — in the selection's color while selected — and its handle, a disc of
+/// its own color at its center, which is what picks it (`SceneDrawing2D.pickLight`).
 fn drawLightOverlay(self: *SceneView2D, draw_list: *ig.DrawList, document: *const Document, uuid: EntityUuid, selected: bool) void {
     const light = SceneDrawing2D.placeLight(self.drawnOf(document), uuid) orelse return;
     var points: [max_outline_points]math.Vec2f = undefined;
     self.outline(draw_list, math.outlineCircle(light.position, light.radius, &points), if (selected) theme.selection else theme.light, if (selected) outlineWidth(document, uuid) else 1);
-    const centre = self.toScreen(light.position);
+    const center = self.toScreen(light.position);
     const shown = light.color.encodeSrgb();
     const fill = ig.colorConvertFloat4ToU32(.{ .x = shown.r, .y = shown.g, .z = shown.b, .w = 1 });
-    draw_list.addCircleFilled(centre, light_handle_pixels / 2, fill, 0);
-    draw_list.addCircleEx(centre, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
+    draw_list.addCircleFilled(center, light_handle_pixels / 2, fill, 0);
+    draw_list.addCircleEx(center, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
 }
 
 /// Each camera's view as a frame: what it shows at the viewport's size, which is what the game shows
-/// when played here — the scene's starting camera stronger, a selected one in the selection's colour.
+/// when played here — the scene's starting camera stronger, a selected one in the selection's color.
 fn drawCameraOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *const Document) void {
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     var cameras = document.resolved.constQuery(&.{.camera});
@@ -389,8 +389,8 @@ fn drawCameraOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *co
         };
         const selected = document.selection.contains(entry.uuid);
         const active = if (document.resolved.settings.camera) |uuid| uuid.eql(entry.uuid) else false;
-        const colour: u32 = if (selected) theme.selection else if (active) theme.camera else theme.camera_other;
-        self.outline(draw_list, &frame.corners(), colour, if (selected) outlineWidth(document, entry.uuid) else 1.5);
+        const color: u32 = if (selected) theme.selection else if (active) theme.camera else theme.camera_other;
+        self.outline(draw_list, &frame.corners(), color, if (selected) outlineWidth(document, entry.uuid) else 1.5);
     }
 }
 
@@ -403,11 +403,11 @@ fn outlineWidth(document: *const Document, uuid: EntityUuid) f32 {
 const max_outline_points = 32;
 
 /// A closed outline through world-space points.
-fn outline(self: *SceneView2D, draw_list: *ig.DrawList, points: []const math.Vec2f, colour: u32, thickness: f32) void {
+fn outline(self: *SceneView2D, draw_list: *ig.DrawList, points: []const math.Vec2f, color: u32, thickness: f32) void {
     var screen: [max_outline_points]ig.Vec2 = undefined;
     const count = @min(points.len, screen.len);
     for (points[0..count], screen[0..count]) |point, *on_screen| on_screen.* = self.toScreen(point);
-    draw_list.addPolyline(&screen[0], @intCast(count), colour, thickness, .{ .closed = true });
+    draw_list.addPolyline(&screen[0], @intCast(count), color, thickness, .{ .closed = true });
 }
 
 /// World to ImGui's coordinates: through the camera to the target's pixels, then through the image.
@@ -417,7 +417,7 @@ fn toScreen(self: *SceneView2D, world: math.Vec2f) ig.Vec2 {
 }
 
 /// A left press in the viewport: released where it started, it picks — plain, Shift to add, Ctrl or
-/// Cmd to toggle; dragged, it draws a box that selects everything whose centre it holds — Shift, Ctrl
+/// Cmd to toggle; dragged, it draws a box that selects everything whose center it holds — Shift, Ctrl
 /// or Cmd to add to what was selected.
 fn selectInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, mouse: math.Vec2f) void {
     const io = ig.getIO().?;
@@ -455,7 +455,7 @@ fn selectInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet,
         document.selection.set(allocator, hit)) catch {};
 }
 
-/// Every entity whose centre — on screen, as drawn — lies in the box between two points of ImGui's
+/// Every entity whose center — on screen, as drawn — lies in the box between two points of ImGui's
 /// coordinates. Caller owns the slice.
 fn findInBox(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, a: math.Vec2f, b: math.Vec2f) ![]EntityUuid {
     const box = math.AABB2f.empty.extend(a).extend(b);
@@ -464,8 +464,8 @@ fn findInBox(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, a
     var entities = SceneDrawing2D.walk(self.drawnOf(document));
     while (entities.next()) |item| {
         const drawn = self.drawing.measureBounds(self.drawnOf(document), owned, item.uuid) orelse continue;
-        const centre = self.toScreen(.{ .x = drawn.position.x, .y = drawn.position.y });
-        if (!box.contains(.{ .x = centre.x, .y = centre.y })) continue;
+        const center = self.toScreen(.{ .x = drawn.position.x, .y = drawn.position.y });
+        if (!box.contains(.{ .x = center.x, .y = center.y })) continue;
         // An instance's entity is boxed as its instance, once.
         const whole = if (document.resolution.origins.get(item.uuid)) |origin| origin.instance else item.uuid;
         for (found.items) |already| {

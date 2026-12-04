@@ -28,7 +28,7 @@
 //! **Each callback names its error set**, exactly what it can return (`pub const InitError = …`), as
 //! every public function does; a host passes it on as it is (`Hosted`'s `StartError` and the rest).
 //!
-//! **`onInit` initialises the app where it lives**, so the app may keep pointers into itself. `self`
+//! **`onInit` initializes the app where it lives**, so the app may keep pointers into itself. `self`
 //! is undefined memory on entry, so a field-by-field `onInit` silently drops every field's default:
 //! build what can fail into locals with their `errdefer`s, then assign the struct whole, once —
 //! `self.* = .{ ... }`, a literal, which applies the defaults — and never one that reads `self.x`,

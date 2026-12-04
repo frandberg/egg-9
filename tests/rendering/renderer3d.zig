@@ -6,9 +6,9 @@
 //! derived by hand beside them, and the first by a reference image too (`references/scene3d.png`;
 //! `EGG9_UPDATE_GOLDEN=1` rewrites it).
 //!
-//! The quad every scene draws is a unit square facing -z, towards a camera behind it looking along +z,
+//! The quad every scene draws is a unit square facing -z, toward a camera behind it looking along +z,
 //! its texture upright: u along +x, v down the image. Its texture is 2x2, sampled nearest — red, green
-//! over blue, white — so each quadrant of the quad is one colour, and which lands where says the
+//! over blue, white — so each quadrant of the quad is one color, and which lands where says the
 //! orientation.
 
 const std = @import("std");
@@ -32,7 +32,7 @@ const actual_path = "tests/rendering/references/scene3d.actual.png";
 
 /// The clear every scene shows around what it draws: 0.1 linear, sRGB 0.349, 89.
 const clear: [4]u8 = .{ 89, 89, 89, 255 };
-/// Each colour at half its light, 0.5 linear: sRGB 1.055 · 0.5^(1/2.4) − 0.055 = 0.7354, 188.
+/// Each color at half its light, 0.5 linear: sRGB 1.055 · 0.5^(1/2.4) − 0.055 = 0.7354, 188.
 const half = 188;
 
 /// An orthographic camera 5 behind the origin, looking along +z, 32 pixels to the unit: 64 pixels
@@ -86,7 +86,7 @@ test "a single-sided quad seen from behind is culled, a double-sided one drawn, 
     defer scene.deinit();
     const group = try scene.renderer.createGroup();
     scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 1, .g = 1, .b = 1, .a = 1 } });
-    // Three half-unit quads, 16 pixels each, centred at x = -0.6, 0 and 0.6 (pixels 4..19, 24..39 and
+    // Three half-unit quads, 16 pixels each, centered at x = -0.6, 0 and 0.6 (pixels 4..19, 24..39 and
     // 43..58): the first two turned half round about +y, their backs to the camera.
     const turned = math.Quat.fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi);
     _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = single }, placeTurned(-0.6, turned));
@@ -190,7 +190,7 @@ fn renderLit(stage: *Stage, model: Model, light: struct { engine.renderer3d.ligh
     _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh }, place(0, 0, 0, 1, 1));
     _ = try scene.renderer.addLight(group, light[0], light[1]);
     const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
-    // The quad's centre.
+    // The quad's center.
     return pixels[(32 * size.width + 32) * 4 ..][0..4].*;
 }
 
@@ -211,8 +211,8 @@ test "a sun at 60° lights by the cosine of its angle" {
     try expectColor(.{ 185, 185, 185, 255 }, try renderLit(&stage, .{ .material = white_rough, .textures = &.{} }, sun(.{ .x = 0.8660254, .y = 0, .z = 0.5 })));
 }
 
-test "a metal reflects in its base colour and diffuses nothing" {
-    // Metallic 1: diffuse is 0 and f0 is the base colour, (1, 0.5, 0). Square on, F = f0, masking 0.25:
+test "a metal reflects in its base color and diffuses nothing" {
+    // Metallic 1: diffuse is 0 and f0 is the base color, (1, 0.5, 0). Square on, F = f0, masking 0.25:
     // specular f0 · 0.25 / π, times π — red 0.25, sRGB 0.5371, 137; green 0.125, sRGB 0.3886, 99. A
     // diffuse term would add (1 − 0.5) · 0.5 = 0.25 to green, 164.
     var stage: Stage = try .init();
@@ -233,7 +233,7 @@ test "a point light falls off with the square of its distance, to nothing at its
     try expectColor(.{ 0, 0, 0, 255 }, try renderLit(&past, .{ .material = white_rough, .textures = &.{} }, .{ .{ .intensity = 4 * std.math.pi, .kind = .{ .point = .{ .range = 1.9 } } }, near }));
 }
 
-/// A normal texture whose every texel leans (0.6, 0, 0.8): towards +u, which is +x on the quad.
+/// A normal texture whose every texel leans (0.6, 0, 0.8): toward +u, which is +x on the quad.
 /// Encoded (n + 1) / 2: (204, 128, 230), linear.
 const leaning_normals: Model.Texture = .{ .texels = @splat(.{ 204, 128, 230, 255 }), .color_space = .linear };
 
@@ -308,7 +308,7 @@ test "a mesh drawn for one frame is drawn as a kept one is, and is gone from the
     try expectPixels(try scene.renderAndRead(empty, front_camera, .r8g8b8a8_srgb), &.{ .{ .x = 40, .y = 24, .rgba = clear }, .{ .x = 40, .y = 40, .rgba = clear } });
 }
 
-test "a line is as wide as asked in pixels and its colour as given, through either output" {
+test "a line is as wide as asked in pixels and its color as given, through either output" {
     for ([_]Gpu.Format.Color{ .r8g8b8a8_srgb, .r8g8b8a8_unorm }) |format| {
         var stage: Stage = try .init();
         defer stage.deinit();
@@ -316,7 +316,7 @@ test "a line is as wide as asked in pixels and its colour as given, through eith
         defer scene.deinit();
         const group = try scene.renderer.createGroup();
         // From x = -0.5 to 0.5 at y = 0: pixels 16 to 48 across, half its width past each end, on the
-        // row boundary at 32 — 4 pixels wide, rows 30 to 33. A grey of 0.5 linear is 188 encoded,
+        // row boundary at 32 — 4 pixels wide, rows 30 to 33. A gray of 0.5 linear is 188 encoded,
         // whichever does the encoding, and no tonemap touches it.
         try scene.renderer.drawLines(&.{.{ .from = .{ .x = -0.5, .y = 0, .z = 0 }, .to = .{ .x = 0.5, .y = 0, .z = 0 }, .color = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } }}, 4);
         const pixels = try scene.renderAndRead(group, front_camera, format);
@@ -364,7 +364,7 @@ test "a line from behind the eye is drawn from where it comes into view, not thr
     var scene = try stage.open();
     defer scene.deinit();
     const group = try scene.renderer.createGroup();
-    // From a metre behind a 90° view at the origin to 3 ahead, 0.2 below it: in view it runs from the
+    // From a meter behind a 90° view at the origin to 3 ahead, 0.2 below it: in view it runs from the
     // bottom edge up to y / z = -0.2 / 3, about 2 pixels below the middle.
     try scene.renderer.drawLines(&.{.{ .from = .{ .x = 0, .y = -0.2, .z = -1 }, .to = .{ .x = 0, .y = -0.2, .z = 3 }, .color = .{ .r = 1, .g = 0, .b = 0, .a = 1 } }}, 2);
     const camera: engine.camera.Camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = std.math.pi / 2.0 } }) };
@@ -526,7 +526,7 @@ fn renderGlow(bloom: ?engine.render_parts.Bloom) ![]const u8 {
     defer scene.deinit();
     const group = try scene.renderer.createGroup();
     scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0, .g = 0, .b = 0, .a = 1 }, .bloom = bloom });
-    // A quarter-unit quad, 8 pixels, at the centre: pixels 28 to 35.
+    // A quarter-unit quad, 8 pixels, at the center: pixels 28 to 35.
     _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = glow }, place(0, 0, 0, 0.25, 0.25));
     const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
     return std.testing.allocator.dupe(u8, pixels);
@@ -552,7 +552,7 @@ test "bloom spreads a bright quad's light into the clear beside it, less with di
 
 fn expectColor(want: [4]u8, got: [4]u8) !void {
     if (!reference.withinTolerance(&got, &want)) {
-        std.debug.print("the quad's centre is {any}, expected {any}\n", .{ got, want });
+        std.debug.print("the quad's center is {any}, expected {any}\n", .{ got, want });
         return error.TestUnexpectedPixel;
     }
 }
@@ -620,7 +620,7 @@ const Stage = struct {
         const arena = self.arena.allocator();
         const io = std.testing.io;
         const Vertex = MeshLayout.Vertex;
-        // Bottom-left, bottom-right, top-right, top-left: anticlockwise seen from in front, at -z. +u is
+        // Bottom-left, bottom-right, top-right, top-left: counterclockwise seen from in front, at -z. +u is
         // +x and green, up the image, +y: cross((0, 0, -1), (1, 0, 0)) = (0, -1, 0), so w is -1.
         const tangent = [4]f32{ 1, 0, 0, -1 };
         const vertices = [_]Vertex{

@@ -30,7 +30,7 @@ const Viewport = @This();
 gpu: Gpu.Context,
 /// What this viewport's events name, as a canvas: minted here, since it is not a window of its own.
 id: WindowSystem.WindowHandle,
-/// The target's colour format: the UI's own (`Gui.canvasFormat`), so an sRGB surface shows an sRGB
+/// The target's color format: the UI's own (`Gui.canvasFormat`), so an sRGB surface shows an sRGB
 /// target and nothing is encoded twice.
 format: Gpu.Format.Color,
 target: ?Gpu.OffscreenTarget.Handle = null,
@@ -246,11 +246,11 @@ pub const Resize = struct {
 
 test "a point maps to the target's pixel through the image, stretched or not, and back" {
     const rect = Rect{ .min = .{ .x = 100, .y = 50 }, .size = .{ .x = 400, .y = 300 } };
-    // At 2x: the image's top-left is pixel 0, its centre pixel (400, 300).
+    // At 2x: the image's top-left is pixel 0, its center pixel (400, 300).
     const retina = math.Size2Du{ .width = 800, .height = 600 };
     try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, toPixel(rect, retina, .{ .x = 100, .y = 50 }));
     try std.testing.expectEqual(math.Vec2f{ .x = 400, .y = 300 }, toPixel(rect, retina, .{ .x = 300, .y = 200 }));
-    // A target still at its old size, stretched over the new rectangle: the centre is still its centre.
+    // A target still at its old size, stretched over the new rectangle: the center is still its center.
     const stale = math.Size2Du{ .width = 600, .height = 300 };
     try std.testing.expectEqual(math.Vec2f{ .x = 300, .y = 150 }, toPixel(rect, stale, .{ .x = 300, .y = 200 }));
     try std.testing.expectEqual(math.Vec2f{ .x = 300, .y = 200 }, toScreen(rect, stale, .{ .x = 300, .y = 150 }));
@@ -262,7 +262,7 @@ test "an event from the host's window reaches the app shown here about its canva
     viewport.size = .{ .width = 800, .height = 600 };
     viewport.framebuffer_scale = .{ .x = 2, .y = 2 };
     const host: WindowSystem.WindowHandle = .{ .value = 1 };
-    // The image's centre, at 2x: pixel (400, 300), which is (200, 150) in the view's screen units.
+    // The image's center, at 2x: pixel (400, 300), which is (200, 150) in the view's screen units.
     const moved = viewport.mapEvent(.{ .cursor_moved = .{ .window = host, .position = .{ .x = 300, .y = 200 } } });
     try std.testing.expectEqual(viewport.id, moved.cursor_moved.window);
     try std.testing.expectEqual(math.Vec2f{ .x = 200, .y = 150 }, moved.cursor_moved.position);

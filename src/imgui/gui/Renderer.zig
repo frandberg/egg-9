@@ -32,7 +32,7 @@ const Renderer = @This();
 
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
-/// The colour format the pipeline is built for, and so the one every output `render` is handed must
+/// The color format the pipeline is built for, and so the one every output `render` is handed must
 /// have — the output itself is handed per frame, since whoever provides it may replace it.
 format: Gpu.Format.Color,
 decode_srgb: bool,
@@ -88,7 +88,7 @@ pub const Options = struct {
     clear_color: ?rendering.RenderPass.ColorClearValue = null,
 };
 
-/// Must be called with an ImGui context current — `Gui.create` does that. `format` is the colour
+/// Must be called with an ImGui context current — `Gui.create` does that. `format` is the color
 /// format of the outputs `render` will be handed. Free it with `deinit`, with the context still current.
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, format: Gpu.Format.Color, options: Options) Gpu.Context.Error!Renderer {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
@@ -166,7 +166,7 @@ pub fn textureId(self: *Renderer, texture: Gpu.Texture.Handle) Gpu.Context.Error
 
 /// The id ImGui's draw data uses for a sampled offscreen target: its handle, tagged in the top bit. A
 /// texture id is a table index plus one and never reaches that bit (`max_textures` is far below it),
-/// so the two cannot collide. The target must be created `sampled`, in the output's colour encoding
+/// so the two cannot collide. The target must be created `sampled`, in the output's color encoding
 /// — an `_srgb` target for an sRGB output — or the image shows washed out.
 pub fn offscreenTextureId(target: Gpu.OffscreenTarget.Handle) ig.TextureID {
     return offscreen_tag | @as(ig.TextureID, target.value);
@@ -406,7 +406,7 @@ fn updateTexture(self: *Renderer, tex: *ig.TextureData) !void {
 fn createTexture(self: *Renderer, tex: *ig.TextureData) !ig.TextureID {
     if (tex.format != .rgba32) return error.UnsupportedImGuiTextureFormat;
     const size = math.Size2Du{ .width = @intCast(tex.width), .height = @intCast(tex.height) };
-    // Unorm, not sRGB: the atlas is white glyphs with coverage in alpha, and ImGui's colours are
+    // Unorm, not sRGB: the atlas is white glyphs with coverage in alpha, and ImGui's colors are
     // decoded in the vertex shader instead.
     const texture = try self.gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm });
     errdefer self.gpu.destroyTexture(texture);

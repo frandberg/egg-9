@@ -7,9 +7,9 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
     return struct {
         const Self = @This();
 
-        /// Which flavour of id this is; `isUuid` reads it to recognise the type.
+        /// Which flavor of id this is; `isUuid` reads it to recognize the type.
         // Also the only use of `tag`, which the compiler would otherwise reject as unused — and `tag`
-        // is what makes each flavour a type of its own.
+        // is what makes each flavor a type of its own.
         pub const uuid_tag = tag;
 
         value: u128,
@@ -24,7 +24,7 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
         /// collide — `base` and `part` hashed together (BLAKE3), the version and variant bits set as
         /// `generate`'s. What names each of several things made from one, with nothing stored: an
         /// instance's entity, from the instance and the prefab's entity it is made from. `part` is a
-        /// uuid of any flavour.
+        /// uuid of any flavor.
         pub fn derive(base: Self, part: anytype) Self {
             comptime if (!isUuid(@TypeOf(part))) @compileError("derive takes a uuid, not " ++ @typeName(@TypeOf(part)));
             var input: [32]u8 = undefined;
@@ -35,7 +35,7 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
             return .{ .value = markV4(std.mem.readInt(u128, &digest, .little)) };
         }
 
-        /// The same uuid as another flavour, for one thing with two identities: an entity of a prefab
+        /// The same uuid as another flavor, for one thing with two identities: an entity of a prefab
         /// file is keyed in it as any file's entity is, and named from outside as the prefab's.
         pub fn as(self: Self, comptime Other: type) Other {
             comptime if (!isUuid(Other)) @compileError(@typeName(Other) ++ " is not a uuid");
@@ -179,7 +179,7 @@ pub fn isUuid(comptime T: type) bool {
     return T == Uuid(T.uuid_tag);
 }
 
-test "a uuid is recognised by identity, not by shape" {
+test "a uuid is recognized by identity, not by shape" {
     try std.testing.expect(comptime isUuid(Uuid(.entity)));
     try std.testing.expect(comptime !isUuid(struct { value: u128 }));
 }
@@ -271,8 +271,8 @@ test "a derived uuid is the same for the same pair, another for another pair or 
     try std.testing.expectEqual(512, seen.count());
 }
 
-test "a uuid derived from a part of another flavour is the one the same values derive" {
-    // Flavours type a uuid's use, not its value: deriving through one must not change the result, or
+test "a uuid derived from a part of another flavor is the one the same values derive" {
+    // Flavors type a uuid's use, not its value: deriving through one must not change the result, or
     // a uuid derived from a prefab's entity would differ from the one its file's key derives.
     const TestId = Uuid(.uuid_test);
     const OtherId = Uuid(.uuid_test_other);

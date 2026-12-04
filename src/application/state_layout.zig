@@ -115,7 +115,7 @@ const Walk = struct {
 
 const Enemy = struct { x: f32, y: f32, health: u32 };
 const EnemyWider = struct { x: f32, y: f32, health: u64 };
-const EnemyMore = struct { x: f32, y: f32, health: u32, armour: u32 };
+const EnemyMore = struct { x: f32, y: f32, health: u32, armor: u32 };
 const EnemyReordered = struct { y: f32, x: f32, health: u32 };
 const EnemyRenamed = struct { x: f32, y: f32, hp: u32 };
 const Foe = struct { x: f32, y: f32, health: u32 };

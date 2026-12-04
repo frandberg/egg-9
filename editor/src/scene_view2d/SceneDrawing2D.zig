@@ -634,7 +634,7 @@ pub fn pick(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, point: math.Vec
     return on_screen.best orelse in_world.best;
 }
 
-/// The light whose handle — a square `handle` world units across at its centre — is under `point`, the
+/// The light whose handle — a square `handle` world units across at its center — is under `point`, the
 /// nearest of two that overlap. Handles are the view's, drawn over the scene, so one is picked ahead
 /// of anything drawn: a light inside a sprite is still reachable, and one with nothing else to show
 /// has only its handle to be picked by.
@@ -818,11 +818,11 @@ test "a screen entity shows at the output's corner whatever the camera, is picke
     defer animator_edits.deinit();
     var drawing: SceneDrawing2D = .init(std.testing.allocator);
     defer drawing.deinit();
-    // An 800 by 600 output at two pixels a point, seen at 100 pixels a unit, centred on the origin.
+    // An 800 by 600 output at two pixels a point, seen at 100 pixels a unit, centered on the origin.
     const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = &edits, .animator_edits = &animator_edits, .shown = .{ .view = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 }, .camera = camera } };
 
-    // 100 pixels in and 100 down from the top: 300 left of the centre and 200 above it, 3 and 2 units.
+    // 100 pixels in and 100 down from the top: 300 left of the center and 200 above it, 3 and 2 units.
     const shows = findPlacement(of, testUuid(2)).?;
     try std.testing.expectApproxEqAbs(@as(f32, -3), shows.position.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 2), shows.position.y, 1e-5);

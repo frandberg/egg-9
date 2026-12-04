@@ -1,5 +1,5 @@
 #version 450
-// A light's contribution, added to the light image: full at its centre, falling to nothing at its
+// A light's contribution, added to the light image: full at its center, falling to nothing at its
 // radius as `(1 - d / radius) ^ falloff` — and, where a normal-mapped quad is on top, shaded by how
 // squarely it faces the light (`N·L`, the light `height` above the plane). Where the normal buffer's
 // weight is 0 — a quad lit flat, the background — it is the falloff alone, exactly.

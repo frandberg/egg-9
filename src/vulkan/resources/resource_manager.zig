@@ -69,7 +69,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         shader_data_set_pools: ShaderDataSetPoolMap = .empty,
         shader_data_sets: ShaderDataSetMap = .empty,
         swapchains: SwapchainMap = .empty,
-        /// The writes begun and not yet ended or cancelled, behind the handles a `WriteDesc` carries.
+        /// The writes begun and not yet ended or canceled, behind the handles a `WriteDesc` carries.
         active_writes: ActiveWriteStore,
         pipeline_layouts: PipelineLayoutMap = .empty,
         pipelines: PipelineMap = .empty,
@@ -757,7 +757,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             self.forEachFrameImage(Image.commitUsage);
         }
 
-        /// The frame recording was cancelled: every image a frame transitions goes back to the usage
+        /// The frame recording was canceled: every image a frame transitions goes back to the usage
         /// the last submitted frame left it in.
         pub fn restoreFrameUsages(self: *Self) void {
             self.forEachFrameImage(Image.restoreUsage);
@@ -1010,7 +1010,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             self.retired.dropOldest(count);
         }
 
-        /// The frame being recorded was submitted as `graphics`, or cancelled with `graphics` the
+        /// The frame being recorded was submitted as `graphics`, or canceled with `graphics` the
         /// last value submitted: what was destroyed while it recorded waits for that.
         pub fn resolveRetiredFrame(self: *Self, graphics: u64) void {
             self.retired.resolveFrame(graphics);

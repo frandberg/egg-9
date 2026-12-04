@@ -20,7 +20,7 @@ pub const AcquiredAttachment = struct {
 
 /// What `begin` refuses: out of memory, an attachment that is not of its kind, of another size or also
 /// sampled, a target that does not exist, acquiring a surface's image, and a surface with no image to
-/// hand over (`error.AttachmentUnavailable` — its window minimised or mid-resize, which only a window
+/// hand over (`error.AttachmentUnavailable` — its window minimized or mid-resize, which only a window
 /// causes).
 pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, NotAColorAttachment, NotADepthStencilAttachment, InvalidRenderPassSize };
 
@@ -260,7 +260,7 @@ pub fn RenderPass(comptime frames: u32) type {
             surface_handle: Gpu.Surface.Handle,
         ) @import("../resources/resource_manager.zig").AcquireSurfaceImageError!?AcquiredAttachment {
             const image = try resource_manager.acquireSurfaceImage(surface_handle) orelse return null;
-            // A swapchain image is always colour, and is owed back in `present` layout at frame end.
+            // A swapchain image is always color, and is owed back in `present` layout at frame end.
             return .{ .image = image, .attachment_usage = .color_attachment, .final_usage = .present };
         }
 

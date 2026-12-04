@@ -27,7 +27,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 
 ## The loop (`runtime.zig`)
 
-- **`Runtime(comptime desc: application.Desc)`, specialised on the app and its platform**
+- **`Runtime(comptime desc: application.Desc)`, specialized on the app and its platform**
   (`application.validateDesc` checks both and the windows), owns the fixed-timestep main loop: poll
   events → update → render → submit → present, gated at compile time by which services are enabled. It
   owns program lifecycle and the canvases the app declared — no game types, no scene data. `context()`
@@ -71,7 +71,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   - `gpuContext()` must come from `runtime.gpu`, since it is a fat pointer into it — and so must every
     errdefer, which is the easy half to miss.
   - Not locals assigned at the end with a second set of errdefers naming `runtime`: an `errdefer`
-    cannot be cancelled, so both sets would run and double-free.
+    cannot be canceled, so both sets would run and double-free.
   - `shutdown.install` takes `&runtime.is_running`, so it comes *after* the struct assignment, which
     would otherwise overwrite the value the handler was handed; and its `errdefer uninstall` keeps a
     failed init from leaving a signal handler pointing at memory `allocator.destroy(runtime)` has
@@ -135,36 +135,36 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   reads a failed entry again whatever changed, since the build may have mended it. `deinit` frees everything whatever its count — the owners are
   going away with the manager. Why loads are counted: `src/core/CLAUDE.md`.
 
-### Colour spaces
+### Color spaces
 
-- **Colour textures must declare `color_space: srgb`, not `linear`.** The scene target is linear
+- **Color textures must declare `color_space: srgb`, not `linear`.** The scene target is linear
   fp16 and the post pass (`PostPass`) encodes to the display's format exactly once, at the end of the
   frame — so everything *entering* the scene has to be linear already. A texture declared `linear`
   loads as `r8g8b8a8_unorm`, which means its sRGB-authored bytes are sampled *without* decode, land in
   the scene still gamma-encoded, and are then encoded a second time on the way to the surface — every
-  colour is sRGB-encoded twice and the image comes out washed out, bright and flat. Declaring `srgb`
+  color is sRGB-encoded twice and the image comes out washed out, bright and flat. Declaring `srgb`
   loads `r8g8b8a8_srgb`, so the hardware decodes on sample: the round trip is exact and blending
   happens in linear space, which is where it belongs. `src/engine/CLAUDE.md` holds why the scene format
   is pinned to linear fp16 rather than inherited from the surface.
-  - `linear` is for data that is not colour — normal maps, masks, roughness — where the bytes mean
+  - `linear` is for data that is not color — normal maps, masks, roughness — where the bytes mean
     what they say and a gamma curve would corrupt them.
   - **This is invisible from either side alone**: the registry looks reasonable, the render targets
     look reasonable, and the result is a plausible image that is merely *wrong* — most visibly on art
     with real mid-tones. That is why `asset-reg add` prints every field it wrote, `color_space`
     (which defaults to `linear`) included (`src/tools/asset_registry/CLAUDE.md`).
 - **An atlas's normal map is loaded linear whatever its atlas's `color_space` says**
-  (`atlas.MetaData.normal_map`): the page beside it is colour and the normal map never is, so one
+  (`atlas.MetaData.normal_map`): the page beside it is color and the normal map never is, so one
   setting cannot serve both. It is mipped as deep as the page, refused if its size is not the page's
   (`error.NormalPageSizeMismatch`, logged with both), and owned by the atlas — destroyed with it,
   waited for with it, and `atlas()` is `null` until both are resident.
 - **A font's page is `r8_unorm`, mipped by plain averages** (`mipmaps.Texels.distance`,
-  `image_loader.loadR8`): a distance is data, not colour — decoding it as sRGB would move every edge,
-  the colour-space trap in the other direction — and one byte a texel, since it is one number. Mipped
+  `image_loader.loadR8`): a distance is data, not color — decoding it as sRGB would move every edge,
+  the color-space trap in the other direction — and one byte a texel, since it is one number. Mipped
   as deep as its glyphs' padding allows (`asset.FontLayout.countMipLevels`), with no metadata to
   switch it off: text is drawn at every size. Headless, a font load is `error.NeedsGpu`, as an
   atlas's.
-- **A mesh's pages are each read in its texture's colour space** (`asset.MeshLayout.Texture`): the
-  baker decided it by the page's role — sRGB for a base colour or an emissive, linear for normals,
+- **A mesh's pages are each read in its texture's color space** (`asset.MeshLayout.Texture`): the
+  baker decided it by the page's role — sRGB for a base color or an emissive, linear for normals,
   occlusion, metallic and roughness — since one image file says nothing of it. Mipped fully unless the
   texture says not, as a texture is.
 - **A mesh's buffer is checked before anything reaches the device** (`MeshLayout.validateBuffer`):
@@ -181,8 +181,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 ### Mip levels
 
 - **Textures and atlas pages are mipped at load, on the CPU** (`asset_manager/mipmaps.zig`), unless
-  their metadata says `mipmaps: false`. Each texel is its four parents averaged, colour weighted by
-  alpha so a transparent texel's colour does not darken an edge, and sRGB art averaged as light
+  their metadata says `mipmaps: false`. Each texel is its four parents averaged, color weighted by
+  alpha so a transparent texel's color does not darken an edge, and sRGB art averaged as light
   (`math.srgbToLinear`) — averaging encoded bytes comes out too dark: black and sRGB 188 average to
   137, not 94. Every level goes up in one write.
   - **Not a blit chain on the GPU.** `vkCmdBlitImage` needs a graphics-capable queue; uploads go to a
@@ -192,7 +192,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     compressed, since a compressed format cannot be filtered at load.
 - **An atlas page is mipped only as deep as half the smallest gap between its frames**
   (`asset.AtlasLayout.countMipLevels`, the layout's own question): at a deeper level, a sprite's edge
-  texel — and the filter's neighbour of it — covers its neighbour's pixels. It assumes each frame's
+  texel — and the filter's neighbor of it — covers its neighbor's pixels. It assumes each frame's
   padding is its own extrusion, split evenly, as packers write it. The platformer's 4 px gaps give two
   levels.
 

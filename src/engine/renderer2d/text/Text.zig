@@ -15,12 +15,12 @@ font: asset.FontHandle,
 string: utils.BoundedString(128),
 /// The em's height in world units: how large the text is, whatever its font was baked at.
 size: f32 = 1,
-/// The text's colour, linear, as every tint is (`math.Color`).
+/// The text's color, linear, as every tint is (`math.Color`).
 color: math.Color = .white,
 alignment: layout.Alignment = .left,
-/// Out of the light: written at its own colour in a lit scene (`Renderer2D.Quad.unlit`).
+/// Out of the light: written at its own color in a lit scene (`Renderer2D.Quad.unlit`).
 unlit: bool = false,
-/// A copy written behind it, offset, in its own colour: what keeps a HUD readable over anything.
+/// A copy written behind it, offset, in its own color: what keeps a HUD readable over anything.
 shadow: ?Shadow = null,
 
 pub const Shadow = @import("quads.zig").Shadow;

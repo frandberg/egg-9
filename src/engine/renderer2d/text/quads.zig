@@ -34,7 +34,7 @@ pub const Placement = struct {
 
     pub const Layer = enum { world, screen };
 
-    /// Where and in what colour the shadow is written: the text's own placement, moved by `offset`.
+    /// Where and in what color the shadow is written: the text's own placement, moved by `offset`.
     fn shadowed(self: Placement, shadow: Shadow) Placement {
         const at = self.transform.apply(.{ .x = shadow.offset.x * self.size, .y = shadow.offset.y * self.size });
         var moved = self;
@@ -56,11 +56,11 @@ pub const Shadow = struct {
 
 /// The quad that draws `glyph` from `font`'s page at `placement`. The pure half of `draw`.
 pub fn makeQuad(font: core.Assets.Font, glyph: layout.Glyph, placement: Placement) Renderer2D.Quad {
-    const centre: math.Vec2f = .{
+    const center: math.Vec2f = .{
         .x = (glyph.plane.min.x + glyph.plane.max.x) / 2 * placement.size,
         .y = (glyph.plane.min.y + glyph.plane.max.y) / 2 * placement.size,
     };
-    const world = placement.transform.apply(centre);
+    const world = placement.transform.apply(center);
     return .{
         .transform = .{
             .position = .{ .x = world.x, .y = world.y, .z = placement.transform.position.z },
@@ -121,11 +121,11 @@ fn appendQuads(allocator: std.mem.Allocator, quads: *std.ArrayList(Renderer2D.Qu
     return laid;
 }
 
-test "a shadow is the text's quads again, first, moved by its offset in ems and in its colour" {
+test "a shadow is the text's quads again, first, moved by its offset in ems and in its color" {
     const font = layout.testing.font();
     const shadow: Shadow = .{ .offset = .{ .x = 0.5, .y = -0.25 }, .color = .{ .r = 0, .g = 0, .b = 0, .a = 0.5 } };
     const text: Text = .{ .font = .fromInt(0x00000000_0000_4000_8000_000000000001), .string = try .fromText("AV"), .size = 2, .shadow = shadow };
-    // Turned a quarter anticlockwise: the offset, (1, -0.5) at size 2 in the text's frame, is (0.5, 1).
+    // Turned a quarter counterclockwise: the offset, (1, -0.5) at size 2 in the text's frame, is (0.5, 1).
     const world: math.Transform2D = .{ .position = .{ .x = 10, .y = 20, .z = 0.3 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 1 } };
     const quads = try writeQuads(std.testing.allocator, font, text, text.placeAt(world));
     defer std.testing.allocator.free(quads);
@@ -159,8 +159,8 @@ test "a glyph's quad is its plane, sized by the em and placed, turned and scaled
         .transform = .{ .position = .{ .x = 10, .y = 20, .z = 0.3 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 1, .y = 2 } },
         .size = 2,
     });
-    // Centre (0.75, 0.35) em is (1.5, 0.7) at size 2; scaled (1.5, 1.4), turned a quarter
-    // anticlockwise (-1.4, 1.5), moved to (8.6, 21.5).
+    // Center (0.75, 0.35) em is (1.5, 0.7) at size 2; scaled (1.5, 1.4), turned a quarter
+    // counterclockwise (-1.4, 1.5), moved to (8.6, 21.5).
     try std.testing.expectApproxEqAbs(@as(f32, 8.6), quad.transform.position.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 21.5), quad.transform.position.y, 1e-5);
     try std.testing.expectEqual(@as(f32, 0.3), quad.transform.position.z);

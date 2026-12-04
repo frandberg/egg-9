@@ -2,7 +2,7 @@
 //! on the GPU, a 60 Hz step, closing ends it, a scene to start on — and whatever runs it provides it.
 //!
 //! It loads the scene it starts on into a live 3D world (`engine.World3D.load`) — every mesh, light and
-//! body, the scene's camera, environment and clear colour — drawn by a renderer of its own, and walks
+//! body, the scene's camera, environment and clear color — drawn by a renderer of its own, and walks
 //! the tagged `player` through it in first person: the right mouse button held to look, W, A, S and D
 //! along the ground where it faces, Space to jump, falling by the scene's gravity, the camera at its
 //! eyes. Its body is a kinematic capsule slid through the level (`World3D.moveAndSlide`), stepping up
@@ -48,7 +48,7 @@ const Player = struct {
     yaw: f32 = 0,
     /// Up from level.
     pitch: f32 = 0,
-    /// Up the world's y, metres a second: what gravity and a jump change.
+    /// Up the world's y, meters a second: what gravity and a jump change.
     fall_speed: f32 = 0,
     on_floor: bool = false,
 };

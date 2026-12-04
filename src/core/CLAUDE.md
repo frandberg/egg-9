@@ -15,7 +15,7 @@ Key pieces:
     differ by, that every consumer creates exactly one of, is a service wearing a handle. Contrast
     `createShaderDataSetPool`, which takes capacities and a bindless flag and so is genuinely owned.
     Per-system pools would also buy nothing they appear to: Vulkan pools are **externally
-    synchronised**, so the granularity that matters is one per (thread × frame slot). Two systems on
+    synchronized**, so the granularity that matters is one per (thread × frame slot). Two systems on
     one thread would waste a pool, one system recording from two threads would race, and each would
     cost a `vkResetCommandPool` per frame. The backend's `RenderContext` owns the one pool. A compute
     or transfer family arrives as an explicit overload beside `commandBuffer`, not by giving it a
@@ -37,7 +37,7 @@ Key pieces:
     stale or wrong-kind handle they log the handle and the error. An assert there is a no-op in
     ReleaseFast, and worse on the wrong-kind arms: those skip handing the staging allocation back, so
     a release build would leak staging memory silently. The write store is
-    `utils.SlotMap(.gpu_write, …)`, so a write ended or cancelled twice is `error.StaleHandle`.
+    `utils.SlotMap(.gpu_write, …)`, so a write ended or canceled twice is `error.StaleHandle`.
   - **Destroying resources** (`Gpu.Context`'s doc): **a destroy never waits for the device.** The
     handle is gone at once; what it named is freed once no submission can name it — Vulkan's rule,
     that anything a submitted command can refer to must outlive it, kept by the backend rather than
@@ -54,9 +54,9 @@ Key pieces:
     - **Until it is freed a resource still holds its memory and its table element**, so a creation
       that finds the table full waits for what was destroyed (`Gpu.Context`), rather than failing
       while elements are only waiting for their frames.
-  - `OffscreenTarget` is a render target the engine owns — a depth buffer, or colour for a later
+  - `OffscreenTarget` is a render target the engine owns — a depth buffer, or color for a later
     pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
-    right one, so two frames never write the same image. `Desc.format` decides depth vs colour — and
+    right one, so two frames never write the same image. `Desc.format` decides depth vs color — and
     decides the *attachment usage* too, so a target named in the wrong slot of `RenderPass.Desc` is
     `error.NotAColorAttachment`/`NotADepthStencilAttachment`.
     - **Stencil is refused at creation, by name** (`error.StencilNotSupported` for a `.stencil` or
@@ -77,10 +77,10 @@ Key pieces:
       `max_bindless_samplers`). A `p_next` chain that is wired wrong reads 0, so a value of 1,000,000
       coming back is also the check that the query works (`src/vulkan/tests/limits.zig`).
   - **A clear value is an optional, not a union with a `none` arm.** A `ClearValue{none, color,
-    depth_stencil}` would let a depth attachment be handed a *colour* clear value, and a colour
+    depth_stencil}` would let a depth attachment be handed a *color* clear value, and a color
     attachment taking a bare `ColorClearValue` could not say "load what is there" at all.
     `?ColorClearValue` and `?DepthStencilClearValue` make the first unrepresentable and give the
-    colour path the second. The 2D renderer's post pass still clears despite covering every pixel —
+    color path the second. The 2D renderer's post pass still clears despite covering every pixel —
     black beats stale contents on a dropped draw, which is a decision, not an oversight.
   - **Every texture and sampler has an index in the device's global tables, set 0 of every pipeline
     layout.** `Context.textureIndex`/`samplerIndex` hand out a stable index at creation, valid until
@@ -99,7 +99,7 @@ Key pieces:
   - **Readback is `CommandBuffer.copyOffscreenTargetToBuffer` plus `Context.readbackBytes`.** The copy
     is on the recorder for the slot reason above; the read is on `Context` and stalls the device: there is
     no ticket per copy to wait on, and a readback is a screenshot or a test. `OffscreenTarget.Desc.readable` is opt-in (it adds `transfer_src`
-    usage), and `OffscreenTarget.computeReadbackSize` says which formats it supports — colour formats with a
+    usage), and `OffscreenTarget.computeReadbackSize` says which formats it supports — color formats with a
     whole number of bytes per texel (`Format.Color.texelSize`, the one table of texel sizes, which the
     backend's uploads read too) — checked at target creation, so an unsupported format fails when the
     target is made rather than at the first screenshot. Exists for screenshots and for
@@ -327,9 +327,9 @@ Key pieces:
     a window and are the window system's.
   - **`Key` is positional, `char_input` is layout-resolved.** `Key` names US-layout *positions*, so
     a WASD binding keeps its shape under the fingers on any layout — which makes it the wrong
-    thing to build text from, since on AZERTY that `a` is the key labelled Q. Text comes from
+    thing to build text from, since on AZERTY that `a` is the key labeled Q. Text comes from
     `char_input`. Both exist for that reason; do not collapse them.
-  - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honour it
+  - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honor it
     while a one-shot action ignores it.
   - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are **hand-written**, mirroring the
     binding's enum. The mapping switch has no `else`, so a GLFW key missing from the mapping is a
@@ -391,7 +391,7 @@ Key pieces:
   tilemap does. Checked whole when it is read, each failure the format's own error, so a search
   through its tree never leaves the buffer.
 - `assets/Atlas.zig` — a loaded atlas: the page texture, its normal page if it has one, plus its
-  layout resolved into normalised rects. **This is where the format's pixels become texture
+  layout resolved into normalized rects. **This is where the format's pixels become texture
   coordinates**, because `src/assets/` is pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:
   `spriteSourceSize.y` counts down from the sprite's top while world +y is up, so placing trimmed
   content needs a flip, and it lives in one method rather than at every call site. Sizing a quad

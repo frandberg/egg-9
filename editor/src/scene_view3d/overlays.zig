@@ -85,7 +85,7 @@ fn testView() math.Mat4f {
 test "a segment in front of the camera projects whole, and one behind it not at all" {
     const size: math.Size2Du = .{ .width = 200, .height = 200 };
     const view = testView();
-    // The origin is the centre of the target; with a field of view of a quarter turn, a point 10 to the
+    // The origin is the center of the target; with a field of view of a quarter turn, a point 10 to the
     // right at the origin's depth is at the right edge.
     const ends = projectSegment(view, size, .{ .x = 0, .y = 0, .z = 0 }, .{ .x = 10, .y = 0, .z = 0 }).?;
     try testing.expectApproxEqAbs(@as(f32, 100), ends[0].x, 1e-3);

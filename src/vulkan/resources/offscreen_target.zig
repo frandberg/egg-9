@@ -11,7 +11,7 @@ const utils = @import("utils");
 const Gpu = core.Gpu;
 const assert = utils.assert;
 
-/// An engine-owned render target: a depth buffer, or colour a later pass samples.
+/// An engine-owned render target: a depth buffer, or color a later pass samples.
 ///
 /// One target is `frames` images, one per frame in flight, so two frames never write the same image.
 /// The caller sees a single handle and never indexes this; `RenderPass.begin` picks the image for the

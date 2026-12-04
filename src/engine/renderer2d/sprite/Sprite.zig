@@ -9,9 +9,9 @@ const SpriteRef = @import("SpriteRef.zig");
 const Placement = @import("resolve.zig").Placement;
 
 source: Source,
-/// Multiplied with the sprite's texels, in linear colour; alpha fades the whole sprite.
+/// Multiplied with the sprite's texels, in linear color; alpha fades the whole sprite.
 tint: math.Color = .white,
-/// Out of the light: drawn at its own colour in a lit scene, as a glow or a lamp is
+/// Out of the light: drawn at its own color in a lit scene, as a glow or a lamp is
 /// (`Renderer2D.Quad.unlit`).
 unlit: bool = false,
 

@@ -17,7 +17,7 @@
 //! The scene is laid out so that what it pins is legible in the image itself:
 //!
 //! ```
-//!  +-----------------+-----------------+   64 x 64, one world unit per pixel, origin centred.
+//!  +-----------------+-----------------+   64 x 64, one world unit per pixel, origin centered.
 //!  | orientation     | atlas sub-rect, |
 //!  | R G             | plain and       |
 //!  | B W             | rotated         |
@@ -63,7 +63,7 @@ test "the readback is of the frame that drew the scene, at depth 3" {
 
 test "each quad is filtered as it asks, nearest and linear in one frame" {
     // A black-and-white 2x1 texture on two 16x16 quads side by side, so each texel covers 8x8
-    // pixels: the left quad nearest, the right one linear. Pixel column 7's centre is at u = 7.5/16,
+    // pixels: the left quad nearest, the right one linear. Pixel column 7's center is at u = 7.5/16,
     // texel coordinate 0.9375, just short of the boundary; column 8 is just past it, 1.0625. Nearest
     // takes no part of the next texel at either. Linear takes 0.4375 of white at the first (0.9375 -
     // 0.5) and 0.5625 at the second — decoded first, since the texture is sRGB, so 0.4375 linear,
@@ -131,11 +131,11 @@ test "each background layer is filtered as it asks" {
 
 test "a quad drawn at half size samples its first mip level, and one without levels aliases" {
     // A 16x16 checker of single black and white texels on an 8x8 quad: two texels to a pixel, so the
-    // sampler's level is exactly 1. The checker's level 1 is not its true average but a marker grey,
+    // sampler's level is exactly 1. The checker's level 1 is not its true average but a marker gray,
     // sRGB 100 — written by hand here, so a pixel of 100 can only have come from level 1, and a
     // computed average would be no proof of anything. The blit encodes what was decoded, so 100 comes
     // back as 100. The same checker with no level 1 can only show its own texels: black or white,
-    // whichever of two a pixel centre's coordinate falls on — the aliasing mipmaps exist to remove.
+    // whichever of two a pixel center's coordinate falls on — the aliasing mipmaps exist to remove.
     // Both quads nearest: a nearest sampler still blends between levels, and stays crisp within one.
     // The quads span columns 4..11 and 20..27, rows 4..11.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
@@ -165,9 +165,9 @@ test "a quad drawn at half size samples its first mip level, and one without lev
 
 test "a background layer drawn at half size samples its first mip level" {
     // The same checker as a repeating layer whose 16-texel tile is 8 world units, at one unit to a
-    // pixel: level 1 again, everywhere — the marker grey over the whole output. A layer repeating in
+    // pixel: level 1 again, everywhere — the marker gray over the whole output. A layer repeating in
     // both directions discards nothing, so this says nothing of a band's edge rows: sampling before the
-    // discard is what keeps their level right, and a wrong one is undefined behaviour no probe can
+    // discard is what keeps their level right, and a wrong one is undefined behavior no probe can
     // reliably show (`src/engine/CLAUDE.md`, the background pass).
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
@@ -199,7 +199,7 @@ fn expectBlackOrWhite(pixels: []const u8, column: usize, row: usize) !void {
 }
 
 test "a quad with no texture is its tint, exactly" {
-    // A solid quad (`texture = null`) samples nothing, so its colour is its tint, encoded once: the
+    // A solid quad (`texture = null`) samples nothing, so its color is its tint, encoded once: the
     // scene's tint probe's (0.314, 0.153, 0.107), so (152, 109, 92). Beside it a magenta texture, made
     // first so that it is index 0 of the table — the index a solid quad's word carries, unread. A
     // shader that ignored the solid flag would sample it: magenta times the tint, (152, 0, 92).
@@ -235,18 +235,18 @@ test "a quad with no texture is its tint, exactly" {
 }
 
 test "a distance-field quad is its tint inside the edge, nothing outside it, and between on it" {
-    // A 16x16 `r8_unorm` field of a disc centred on texel (7.5, 7.5), radius 5: a texel holds
-    // 128 + 32·(5 − r), clamped, r its centre's distance from the disc's — the baker's encoding, the
+    // A 16x16 `r8_unorm` field of a disc centered on texel (7.5, 7.5), radius 5: a texel holds
+    // 128 + 32·(5 − r), clamped, r its center's distance from the disc's — the baker's encoding, the
     // edge at 128 and four texels of range each side. Drawn 1:1 on columns 0..15, rows 0..15 (the
-    // flat-filter helper's camera), so each pixel samples its texel's centre exactly:
+    // flat-filter helper's camera), so each pixel samples its texel's center exactly:
     // - pixel (7, 7), r = 0.71: 255, far inside, the gradient flat — exactly the tint, the scene's tint
     //   probe's (0.314, 0.153, 0.107) encoded once, (152, 109, 92);
-    // - pixel (0, 0), r = 10.6: 0, far outside — exactly the clear colour, 0.1, (89, 89, 89);
-    // - pixel (12, 7), r = 5: 128, on the edge; its neighbours one pixel across read 96 and 160, so the
+    // - pixel (0, 0), r = 10.6: 0, far outside — exactly the clear color, 0.1, (89, 89, 89);
+    // - pixel (12, 7), r = 5: 128, on the edge; its neighbors one pixel across read 96 and 160, so the
     //   edge spans that pixel and the tint covers it about half: linear (0.21, 0.13, 0.10), around
     //   (126, 100, 90) — checked as strictly between, since the exact share depends on how the device
     //   forms its derivatives.
-    // Sampled as a colour instead, the centre is the red channel alone times the tint (152, 0, 0) and
+    // Sampled as a color instead, the center is the red channel alone times the tint (152, 0, 0) and
     // the corner opaque black: each probe fails.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
@@ -292,14 +292,14 @@ test "a distance-field quad drawn smaller than its texels covers each pixel by h
     // four texels to a pixel, columns 0..15, so column c spans texels 4c to 4c + 4. The field has one
     // level, so every sample reads it. Each quarter of a pixel is two texels, which the distance
     // crosses by 0.251. Probes, by hand:
-    // - column 7 spans texels 28..32, three quarters of it inside. Its quarters' centres are at 29, on
+    // - column 7 spans texels 28..32, three quarters of it inside. Its quarters' centers are at 29, on
     //   the edge (the texels either side, 112 and 144, interpolated to 128: 0.502, half the quarter
     //   inside), and at 31, inside (176 and 208: 0.753, past the quarter's span: all of it). Their mean,
     //   0.754, covers it: white over the clear's 0.1 by that is linear 0.779, encoded (228, 228, 228);
     // - column 6, texels 24..28, wholly outside: its quarters at 25 and 27 read 0 and 0.251, a whole
     //   span outside the edge — the clear, (89, 89, 89);
     // - column 8, texels 32..36, wholly inside: white, (255, 255, 255).
-    // One sample at column 7's centre (0.627), edged over the distance's change toward column 6 (0.5)
+    // One sample at column 7's center (0.627), edged over the distance's change toward column 6 (0.5)
     // by `smoothstep`, gives 0.84: (239, 239, 239) — a hard edge, which breaks text up zoomed out.
     // The range ignored, each quarter spread over the field's whole distance, gives 0.63 and
     // (213, 213, 213), and column 6 not the clear.
@@ -336,8 +336,8 @@ test "a distance-field quad drawn smaller than its texels covers each pixel by h
 
 test "an ellipse quad covers the ellipse inscribed in it, its edge over a pixel, and leaves its hole" {
     // Two 16x16 solid quads cut to their ellipses, one world unit a pixel: a disc on columns 0..15 and
-    // a ring of hole 0.5 on columns 16..31, rows 0..15, each centred on a pixel corner — (8, 8) and
-    // (24, 8) — radius 8, so `d` is a pixel centre's distance over 8 and moves 1/8 a pixel: the edge
+    // a ring of hole 0.5 on columns 16..31, rows 0..15, each centered on a pixel corner — (8, 8) and
+    // (24, 8) — radius 8, so `d` is a pixel center's distance over 8 and moves 1/8 a pixel: the edge
     // spans d 0.9375..1.0625, the ring's inner edge 0.4375..0.5625. Probes, by hand:
     // - (7, 7), d = 0.09: the disc's tint exactly, (152, 109, 92) — and the ring's hole at (23, 7), and
     //   at (26, 7), d = 0.32, the clear exactly, (89, 89, 89);
@@ -348,8 +348,8 @@ test "an ellipse quad covers the ellipse inscribed in it, its edge over a pixel,
     //   (134, 102, 90) — checked as strictly between, the exact share being the device's derivatives'.
     // Then a textured quad, a 1x1 magenta texture drawn from half its source rect, cut to its ellipse:
     // the texel inside and the clear in its corner. The ellipse is the quad's own whatever its source:
-    // (19, 3), d = 0.8 up and left of the centre, is inside it, where an ellipse cut by the texcoords —
-    // centred on the quad's bottom-right corner by this source — would leave it clear.
+    // (19, 3), d = 0.8 up and left of the center, is inside it, where an ellipse cut by the texcoords —
+    // centered on the quad's bottom-right corner by this source — would leave it clear.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
@@ -365,11 +365,11 @@ test "an ellipse quad covers the ellipse inscribed in it, its edge over a pixel,
     var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
     try renderSmall(backend, &renderer, group, camera, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
-        .{ .column = 7, .row = 7, .rgba = .{ 152, 109, 92, 255 }, .what = "the disc's centre, the tint" },
+        .{ .column = 7, .row = 7, .rgba = .{ 152, 109, 92, 255 }, .what = "the disc's center, the tint" },
         .{ .column = 14, .row = 7, .rgba = .{ 152, 109, 92, 255 }, .what = "inside the disc's edge, the tint" },
         .{ .column = 0, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "the disc's corner, the clear" },
         .{ .column = 15, .row = 2, .rgba = .{ 89, 89, 89, 255 }, .what = "outside the disc's edge, the clear" },
-        .{ .column = 23, .row = 7, .rgba = .{ 89, 89, 89, 255 }, .what = "the ring's centre, the clear" },
+        .{ .column = 23, .row = 7, .rgba = .{ 89, 89, 89, 255 }, .what = "the ring's center, the clear" },
         .{ .column = 26, .row = 7, .rgba = .{ 89, 89, 89, 255 }, .what = "inside the ring's hole, the clear" },
         .{ .column = 30, .row = 7, .rgba = .{ 152, 109, 92, 255 }, .what = "the ring's band, the tint" },
     });
@@ -390,7 +390,7 @@ test "an ellipse quad covers the ellipse inscribed in it, its edge over a pixel,
     try renderer.draw(.{ .transform = quad(8, 0, 0.5, 16), .texture = magenta, .source = half, .coverage = .{ .ellipse = .{} } });
     try renderSmall(backend, &renderer, group, camera, &pixels);
     try expectProbeSet(&pixels, filter_size.width, &.{
-        .{ .column = 23, .row = 7, .rgba = Fixtures.magenta, .what = "a textured ellipse's centre, the texel" },
+        .{ .column = 23, .row = 7, .rgba = Fixtures.magenta, .what = "a textured ellipse's center, the texel" },
         .{ .column = 30, .row = 7, .rgba = Fixtures.magenta, .what = "inside a textured ellipse's edge, the texel" },
         .{ .column = 16, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "a textured ellipse's corner, the clear" },
         .{ .column = 19, .row = 3, .rgba = Fixtures.magenta, .what = "a textured ellipse, the quad's own whatever its source" },
@@ -437,9 +437,9 @@ test "an outlined rectangle is a band inside its edge, each pixel of it drawn on
 }
 
 test "a screen quad lands on the output's pixels whatever the camera does, encoded once" {
-    // A 4x4 solid quad in the screen layer centred on (6, 6) — pixels 4..7 from the bottom-left of a
+    // A 4x4 solid quad in the screen layer centered on (6, 6) — pixels 4..7 from the bottom-left of a
     // 32x16 output, so columns 4..7 and rows 8..11 counted from the top — and a world quad the camera
-    // sees at the output's centre. The camera is moved far off and zoomed: a screen quad drawn through
+    // sees at the output's center. The camera is moved far off and zoomed: a screen quad drawn through
     // it would land nowhere near. Probes, by hand:
     // - inside the screen quad, its tint encoded once — the scene's tint probe's (152, 109, 92) —
     //   through an sRGB output (the hardware encodes) and a unorm one (the shader must);
@@ -465,7 +465,7 @@ test "a screen quad lands on the output's pixels whatever the camera does, encod
             .{ .column = 7, .row = 8, .rgba = .{ 152, 109, 92, 255 }, .what = "screen quad, top-right pixel" },
             .{ .column = 8, .row = 8, .rgba = .{ 89, 89, 89, 255 }, .what = "beside the screen quad" },
             .{ .column = 3, .row = 11, .rgba = .{ 89, 89, 89, 255 }, .what = "left of the screen quad" },
-            .{ .column = 16, .row = 8, .rgba = Fixtures.magenta, .what = "the world quad, at the camera's centre" },
+            .{ .column = 16, .row = 8, .rgba = Fixtures.magenta, .what = "the world quad, at the camera's center" },
         });
     }
 }
@@ -534,45 +534,45 @@ test "the environment's exposure and tonemap shape what reaches the output, and 
     }
 }
 
-test "a lit scene is its colour times the ambient plus what each light adds, and unlit it is untouched" {
-    // A 0.4 grey quad over the left half, the 0.1 clear on the right; ambient 0.25 and a white light at
-    // the quad's centre, radius 6, falling linearly. By hand, each from (1 - d / 6) and then encoded:
-    // - pixel (7, 7), half a pixel diagonally off the centre: 1 - 0.118 = 0.882 added, so
+test "a lit scene is its color times the ambient plus what each light adds, and unlit it is untouched" {
+    // A 0.4 gray quad over the left half, the 0.1 clear on the right; ambient 0.25 and a white light at
+    // the quad's center, radius 6, falling linearly. By hand, each from (1 - d / 6) and then encoded:
+    // - pixel (7, 7), half a pixel diagonally off the center: 1 - 0.118 = 0.882 added, so
     //   0.4 × 1.132 = 0.453 → 179;
     // - pixel (2, 7), 5.52 out: 0.080 added, 0.4 × 0.330 → 102;
     // - pixel (0, 0), beyond the radius: the ambient alone, 0.4 × 0.25 = 0.1 → 89;
     // - the clear, lit too: 0.025 → 44.
-    // With no ambient the light is dropped and the quad is its grey, 0.4 → 170.
+    // With no ambient the light is dropped and the quad is its gray, 0.4 → 170.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
-    const grey = engine.math.Color{ .r = 0.4, .g = 0.4, .b = 0.4, .a = 1 };
+    const gray = engine.math.Color{ .r = 0.4, .g = 0.4, .b = 0.4, .a = 1 };
     for ([_]bool{ true, false }) |lit| {
         var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
         defer renderer.deinit();
         const group = try renderer.createGroup();
         if (lit) renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.25, .g = 0.25, .b = 0.25, .a = 1 } });
-        try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = grey });
+        try renderer.draw(.{ .transform = quad(-8, 0, 0.5, 16), .texture = null, .tint = gray });
         try renderer.drawLight(.{ .position = .{ .x = -8, .y = 0 }, .radius = 6, .falloff = 1 });
         var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
         try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
         if (lit) {
             try expectProbeSet(&pixels, filter_size.width, &.{
-                .{ .column = 7, .row = 7, .rgba = .{ 179, 179, 179, 255 }, .what = "at the light's centre" },
+                .{ .column = 7, .row = 7, .rgba = .{ 179, 179, 179, 255 }, .what = "at the light's center" },
                 .{ .column = 2, .row = 7, .rgba = .{ 102, 102, 102, 255 }, .what = "near the light's edge" },
                 .{ .column = 0, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "beyond the light: the ambient alone" },
                 .{ .column = 24, .row = 8, .rgba = .{ 44, 44, 44, 255 }, .what = "the clear, lit by the ambient" },
             });
         } else {
             try expectProbeSet(&pixels, filter_size.width, &.{
-                .{ .column = 7, .row = 7, .rgba = .{ 170, 170, 170, 255 }, .what = "unlit, the quad's grey" },
+                .{ .column = 7, .row = 7, .rgba = .{ 170, 170, 170, 255 }, .what = "unlit, the quad's gray" },
                 .{ .column = 24, .row = 8, .rgba = .{ 89, 89, 89, 255 }, .what = "unlit, the clear" },
             });
         }
     }
 }
 
-test "an unlit quad keeps its colour in the dark, and a lit quad in front of it does not" {
+test "an unlit quad keeps its color in the dark, and a lit quad in front of it does not" {
     // A black ambient and no lights: everything lit is black, the clear included. A white quad on
     // columns 0..7 (lit), the tint quad on 8..15 (unlit), and a white quad nearer than it on columns
     // 12..15, rows 6..9 (lit). By hand: the lit quads and the clear (0, 0, 0); the unlit quad exactly
@@ -612,7 +612,7 @@ test "a normal-mapped quad is lit by how squarely it faces each light, turned an
     // - turned 180° and lit from the right, it faces the light: 0.734 × 0.941 → 217; flipped by
     //   `scale.x = −1` alike → 217 (its y, 0.004, is not flipped, a hair apart);
     // - a `source_rotated` quad whose page leans its normal toward +y in the page, (128, 218, 218),
-    //   turned back anticlockwise to lean toward −x, lit from the left: 222 again. Read without the
+    //   turned back counterclockwise to lean toward −x, lit from the left: 222 again. Read without the
     //   turn it would lean up, and come out 129.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
@@ -685,12 +685,12 @@ test "a normal-mapped quad is lit by how squarely it faces each light, turned an
     }
 }
 
-test "bloom spills a bright quad's light into its neighbours, less the farther, and off it spills none" {
+test "bloom spills a bright quad's light into its neighbors, less the farther, and off it spills none" {
     // A 2x2 quad eight times white on columns 3..4, rows 7..8, over the 0.1 clear (89). Bloomed above a
     // threshold of 1 at full intensity, the light above 1 spreads: the pixel two to its right is lifted
     // well above the clear, the far corner less. Bloom's shape is the filter's, not a number worth
     // deriving, so the probes are its order — near above far, both at or above the clear, the far one
-    // close to it, which only the threshold keeps it — and without bloom the neighbour is exactly the
+    // close to it, which only the threshold keeps it — and without bloom the neighbor is exactly the
     // clear, as the quad itself is white either way.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
@@ -706,8 +706,8 @@ test "bloom spills a bright quad's light into its neighbours, less the farther, 
         try renderSmall(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, &pixels);
         const near = pixels[(7 * filter_size.width + 6) * 4];
         const far = pixels[(15 * filter_size.width + 31) * 4];
-        const centre = pixels[(7 * filter_size.width + 3) * 4];
-        try std.testing.expectEqual(@as(u8, 255), centre);
+        const center = pixels[(7 * filter_size.width + 3) * 4];
+        try std.testing.expectEqual(@as(u8, 255), center);
         if (blooming) {
             if (!(near > 89 + 10 and near > far and far >= 89 and far < 89 + 25)) {
                 std.debug.print("bloom: near {d}, far {d}, expected near well above the clear and above far\n", .{ near, far });
@@ -726,11 +726,11 @@ test "text is written in a baked font, each glyph where the layout puts it" {
     // Inter, as the fixture pipeline bakes it (ASCII, 48 pixels per em, 8 of range), written "egg-9" in
     // white at 40 pixels per em, its origin — the first line's baseline — at (-56, -12): pixel column
     // `x + 64`, row `24 - y`. Probes, by hand from the layout's own numbers:
-    // - the hyphen's centre: its plane is its ink with even padding round it, so the centre is the
+    // - the hyphen's center: its plane is its ink with even padding round it, so the center is the
     //   middle of the bar, about 3.4 pixels thick here — more than a pixel from either edge, where
     //   the field reads past the edge's half-pixel spread, so exactly white;
     // - four pixels left of the origin, half an em up, and the top row: nothing drawn, so exactly the
-    //   clear colour, (89, 89, 89).
+    //   clear color, (89, 89, 89).
     // The reference (`references/text.png`) holds the rest — the curves, the kerning, the descenders.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
@@ -785,12 +785,12 @@ test "a text's shadow is written under it, on the screen layer" {
     // A hyphen in the fixtures' Inter at 80 pixels to the em on the screen layer, its origin 20 pixels
     // in and 20 up, its shadow black and opaque, 0.05 em — 4 pixels — below. The bar is about 6.8
     // pixels thick (the text test's 3.4 at 40 per em), so the shadow's bar overlaps the text's from
-    // 0.6 below its centre down, and runs on 4 pixels past its bottom edge. Pixel (column c, row r) has
-    // its centre at (c + 0.5, 63.5 - r). By hand:
-    // - the bar's centre is the text's, 3.4 pixels from its edges: exactly white — a shadow drawn over
-    //   the text would cover part of this pixel, whose centre is within half a pixel of its top edge;
-    // - six pixels below the centre: inside the shadow by 1.4 and outside the text by 2.6, give or
-    //   take the half pixel to the probe's centre, more than the edge's half-pixel spread either way:
+    // 0.6 below its center down, and runs on 4 pixels past its bottom edge. Pixel (column c, row r) has
+    // its center at (c + 0.5, 63.5 - r). By hand:
+    // - the bar's center is the text's, 3.4 pixels from its edges: exactly white — a shadow drawn over
+    //   the text would cover part of this pixel, whose center is within half a pixel of its top edge;
+    // - six pixels below the center: inside the shadow by 1.4 and outside the text by 2.6, give or
+    //   take the half pixel to the probe's center, more than the edge's half-pixel spread either way:
     //   exactly black.
     const backend = try vulkan.testing.device(vulkan.testing.headless(1));
     const gpu = backend.gpuContext();
@@ -823,10 +823,10 @@ test "a text's shadow is written under it, on the screen layer" {
 
     var laid = try engine.renderer2d.text.Layout.init(font, "-", .left);
     const bar = laid.next().?.plane;
-    const centre_x = 20 + (bar.min.x + bar.max.x) / 2 * 80;
-    const centre_y = 20 + (bar.min.y + bar.max.y) / 2 * 80;
-    const column: u32 = @intFromFloat(centre_x);
-    const row: u32 = @intFromFloat(64 - centre_y);
+    const center_x = 20 + (bar.min.x + bar.max.x) / 2 * 80;
+    const center_y = 20 + (bar.min.y + bar.max.y) / 2 * 80;
+    const column: u32 = @intFromFloat(center_x);
+    const row: u32 = @intFromFloat(64 - center_y);
 
     var pixels: [shadow_size.width * shadow_size.height * 4]u8 = undefined;
     try renderSized(backend, &renderer, group, .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) }, shadow_size, .r8g8b8a8_srgb, &pixels);
@@ -863,9 +863,9 @@ fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, group:
 
 test "background layers tile, scroll with parallax, and band without repeating" {
     // Two background layers and no sprites, camera at (4, 0), one world unit per pixel. Pixel
-    // (column c, row r) has its centre at world (c + 0.5 - 28, 31.5 - r): the camera's x shifts the
+    // (column c, row r) has its center at world (c + 0.5 - 28, 31.5 - r): the camera's x shifts the
     // first term. Every probe below is derived from that and the layer descriptions, and lands on a
-    // texel centre, so linear filtering is exact.
+    // texel center, so linear filtering is exact.
     //
     // - Layer 1: the 8x8 quadrant texture (red, green / blue, white), 8 units per tile, parallax 1,
     //   repeating both ways. Texel row 0 is the top of a tile, which is its *high* world y.
@@ -969,7 +969,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
     defer gpu.destroyBuffer(readback);
 
     // One world unit per pixel, so every quad edge below falls on a pixel boundary and every texel
-    // is sampled at its centre — which is what makes linear filtering exact here.
+    // is sampled at its center — which is what makes linear filtering exact here.
     const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) };
 
     {
@@ -977,7 +977,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
         // in between, so a `destroyPipeline`, `destroySampler` or `destroyShaderDataSetPool` that does
         // not wait for the frame that used it is caught here. Keep the scoping.
         //
-        // Defaults throughout: depth, linear fp16, and the same 0.1 grey clear the probes expect.
+        // Defaults throughout: depth, linear fp16, and the same 0.1 gray clear the probes expect.
         var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
         defer renderer.deinit();
         const group = try renderer.createGroup();
@@ -1000,7 +1000,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 }
 
 /// The textures the scene samples, made in code rather than loaded: the point is to know every
-/// texel's value exactly. All `_srgb`, like every colour texture an app loads, and every channel is
+/// texel's value exactly. All `_srgb`, like every color texture an app loads, and every channel is
 /// 0 or 255, which decode identically either way.
 const Fixtures = struct {
     /// 1x1 white, for the quads that are all tint.
@@ -1068,8 +1068,8 @@ const Fixtures = struct {
         return if (x == 0) black else white;
     }
 
-    fn quadrant(x: usize, y: usize, half: usize, colours: [4][4]u8) [4]u8 {
-        return colours[@as(usize, @intFromBool(y >= half)) * 2 + @intFromBool(x >= half)];
+    fn quadrant(x: usize, y: usize, half: usize, colors: [4][4]u8) [4]u8 {
+        return colors[@as(usize, @intFromBool(y >= half)) * 2 + @intFromBool(x >= half)];
     }
 
     /// The marker a checker's level 1 holds instead of its average: sRGB 100, unlike anything level 0
@@ -1097,7 +1097,7 @@ const Fixtures = struct {
         return textureOf(gpu, .r8g8b8a8_srgb, width, height, at);
     }
 
-    /// `texture` in `format`: `.r8g8b8a8_unorm` for data that is not colour — a normal map.
+    /// `texture` in `format`: `.r8g8b8a8_unorm` for data that is not color — a normal map.
     fn textureOf(gpu: Gpu.Context, format: Gpu.Format.Color, comptime width: u32, comptime height: u32, comptime at: fn (usize, usize) [4]u8) !Gpu.Texture.Handle {
         var bytes: [width * height * 4]u8 = undefined;
         for (0..height) |y| for (0..width) |x| {
@@ -1114,7 +1114,7 @@ fn quad(x: f32, y: f32, z: f32, side: f32) math.Transform2D {
     return .{ .position = .{ .x = x, .y = y, .z = z }, .scale = .{ .x = side, .y = side }, .rotation = 0 };
 }
 
-/// Every quad in pixel units: a quad centred on (x, y) with side s covers columns `x + 32 - s/2`
+/// Every quad in pixel units: a quad centered on (x, y) with side s covers columns `x + 32 - s/2`
 /// onwards and rows `32 - y - s/2` onwards (row 0 is the top; +y is up in the world).
 fn drawScene(batch: *engine.renderer2d.Renderer2D, fixtures: Fixtures) !void {
     // Top left: the quadrant texture, 1:1. Columns 8..23, rows 8..23.
@@ -1128,7 +1128,7 @@ fn drawScene(batch: *engine.renderer2d.Renderer2D, fixtures: Fixtures) !void {
     try batch.draw(.{ .transform = quad(24, 16, 0.5, 16), .texture = fixtures.atlas, .source = right_cell, .source_rotated = true });
 
     // Bottom left: two half-transparent quads, the *near* one handed over first. Blending is not
-    // commutative, so the overlap's colour says which was drawn last. Red columns 12..27, rows
+    // commutative, so the overlap's color says which was drawn last. Red columns 12..27, rows
     // 44..59; blue columns 4..19, rows 36..51.
     try batch.draw(.{ .transform = quad(-12, -20, 0.25, 16), .texture = fixtures.solid, .tint = .{ .r = 1, .g = 0, .b = 0, .a = 0.5 } });
     try batch.draw(.{ .transform = quad(-20, -12, 0.75, 16), .texture = fixtures.solid, .tint = .{ .r = 0, .g = 0, .b = 1, .a = 0.5 } });
@@ -1158,7 +1158,7 @@ const Probe = struct {
 
 /// Derived by hand, not read off a render. sRGB-encoded bytes, because the output is display-referred.
 const probes = [_]Probe{
-    // The clear colour, 0.1 linear: 255 * srgb(0.1) = 89.0.
+    // The clear color, 0.1 linear: 255 * srgb(0.1) = 89.0.
     .{ .column = 1, .row = 1, .rgba = .{ 89, 89, 89, 255 }, .what = "background (the scene's clear)" },
 
     .{ .column = 10, .row = 10, .rgba = Fixtures.red, .what = "quadrant texture, top left" },
@@ -1171,7 +1171,7 @@ const probes = [_]Probe{
     .{ .column = 34, .row = 21, .rgba = Fixtures.white, .what = "atlas sub-rect, bottom left" },
     .{ .column = 45, .row = 21, .rgba = Fixtures.black, .what = "atlas sub-rect, bottom right" },
 
-    // A sprite packed turned 90° clockwise is drawn turned back, anticlockwise: what the cell holds
+    // A sprite packed turned 90° clockwise is drawn turned back, counterclockwise: what the cell holds
     // at top right is shown at top left, and so on round.
     .{ .column = 50, .row = 10, .rgba = Fixtures.cyan, .what = "rotated sprite, top left" },
     .{ .column = 61, .row = 10, .rgba = Fixtures.black, .what = "rotated sprite, top right" },

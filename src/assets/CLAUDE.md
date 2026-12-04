@@ -36,7 +36,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle`/`AnimatorHandle`/`MeshHandle`/
   `CollisionMeshHandle` built from it (`Handle.fromUuid`), which
   exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
-  (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: colour space, pixels per
+  (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: color space, pixels per
   unit, filter and mipmaps; `font.zig`: bake size, distance range and charset; `scene.zig`: its
   collections file, if it has one; `Tilemap.zig`, `prefab.zig`, `mesh.zig` and `collision_mesh.zig`:
   nothing) — plain data only; the compiler and the baker are external,
@@ -54,7 +54,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   registry that carries it (`Registry.parse`, below). `{"scene": {}}` is what an entry looks like,
   pinned by the registry round-trip test.
 - **Textures and atlases say what scale their art is drawn at: `pixels_per_unit`** (default 100),
-  a property of the art like its colour space — so every program sizes it alike rather than each
+  a property of the art like its color space — so every program sizes it alike rather than each
   declaring a `world_per_pixel` and agreeing by hand. `Registry.parse` and `Registry.write` refuse a
   scale that is not positive and finite (`validatePixelsPerUnit`), so the tool cannot write a registry
   the next build would choke on.
@@ -238,7 +238,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   "bounds","submeshes","materials","textures"}`. The source is glTF 2.0, read by the baker through
   cgltf (`src/tools/asset_baker/CLAUDE.md`); what comes out is ours, so the runtime parses no model
   file and a second source format would be a second reader writing the same layout.
-  - **In egg-9's space**: left-handed, +y up, +z forward, metres, every node's placement already in
+  - **In egg-9's space**: left-handed, +y up, +z forward, meters, every node's placement already in
     the vertices — the baker's conversion — so nothing downstream knows a model's own conventions.
   - **The buffer is the GPU's layout, little-endian**: vertices of three 16-byte rows (`Vertex`:
     position and u, normal and v, tangent), then `u32` indices — read by address in a shader, uploaded
@@ -247,7 +247,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **Materials are glTF's metallic-roughness model**, factors times textures, alpha `opaque` or `mask`.
     No `blend`: a translucent material is refused by the baker by name rather than drawn opaque.
   - **A mesh owns its buffer and pages**, named beside the layout and checked so (`pages.isBeside`), as a
-    font owns its page. Each texture says its colour space by role — sRGB for base colour and emissive,
+    font owns its page. Each texture says its color space by role — sRGB for base color and emissive,
     linear for the data maps — since one image file says nothing of it.
   - **`format/gltf.zig` finds the files a glTF reaches** (`findExternalFiles`: its buffers and images by
     `uri`, not embedded, percent-decoded, refused when not beside it), so the build can rebuild a mesh
@@ -353,7 +353,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   catches `"color_spce"`, but a field removal has to carry the data edit in the same commit.
 - **Any write rewrites every entry through the *current* `MetaData`.** `Registry.write` stringifies
   the whole slice, so adding a metadata field and then running any `asset_registry` command migrates
-  the entire file to include it at its default. That is the behaviour you want for a schema
+  the entire file to include it at its default. That is the behavior you want for a schema
   change, and it also means you cannot try a temporary field out without dirtying
   `registry.json` — `git checkout` it afterwards.
 - **The registry is tool-authored, not declared in a build script.** An editor adds assets too, and

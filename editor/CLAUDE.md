@@ -414,7 +414,7 @@ undone, copied, tagged and reparented by the same code as a 2D one.
   the last picked — which the inspector shows and outlines more heavily. In the Hierarchy a click
   selects one, Ctrl (Cmd) toggles one and Shift selects the range from the anchor, which stays put so
   the range can be extended again; in the viewport Shift adds and Ctrl/Cmd toggles, and a left drag
-  past ImGui's threshold draws a box selecting every entity whose drawn centre it holds (any modifier
+  past ImGui's threshold draws a box selecting every entity whose drawn center it holds (any modifier
   adds to what was selected). A click on empty space clears. The selection is pruned of whatever the
   scene lost — a revert, a cut, an undo of a paste.
 - **Copy, cut and paste carry a scene file (`document/clipboard.zig`)** — the selected entities and
@@ -436,7 +436,7 @@ undone, copied, tagged and reparented by the same code as a 2D one.
   numbered past what is taken from the tag's stem (`crate_2`'s copy is `crate_5` when `crate_3` and
   `crate_4` exist), cut to fit without splitting a character — a name longer than a tag is cut and numbered only once
   the cut is taken. Tagging what a person adds is editing
-  behaviour, so it is the editor's; whose a tag is, is the engine's question
+  behavior, so it is the editor's; whose a tag is, is the engine's question
   (`engine.scene.findTagOwner`), asked by `tags.free` and the inspector alike.
   - **The inspector edits a tag on the primary only** — never carried across a selection — and flags
     one another entity has, or an empty one, rather than refusing it as it is typed, which would stop
@@ -456,7 +456,7 @@ undone, copied, tagged and reparented by the same code as a 2D one.
     Parent picker, a Hierarchy drag and "Move to the top" — never by editing the uuid as a field, which
     would leave the child jumping to its offset from the new parent, so `parent` is not a component
     header and not in "Add component".
-  - **New entity is placed at the centre of the view**, so it is seen; New child at its parent's
+  - **New entity is placed at the center of the view**, so it is seen; New child at its parent's
     origin.
 
 ### Collections (`document/Collections.zig`)
@@ -508,10 +508,10 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   (`instances.findOwn`): the entity itself, or, for an instance's entity, its **override entry**, made
   the first time one of its components is overridden or added to, and removed once it overrides
   nothing. Overrides, Revert, Apply, "Add component" and the gizmo all go through it, so an instance's
-  light is recoloured or moved as the instance is.
+  light is recolored or moved as the instance is.
   - **Its place in the tree is its prefab's**: Delete, Cut, Copy, Duplicate, Rename, New child, Move to
     the top, a drag of its row and a drop onto it are refused for one (`Document.hasInstanceEntitySelected`,
-    `refuseInstanceEntity`), named in the Hierarchy by its prefab entity's name, in the instance colour.
+    `refuseInstanceEntity`), named in the Hierarchy by its prefab entity's name, in the instance color.
   - **A click takes the whole first**: the outermost instance, then, clicked again, the entity under it
     (`Document.findPicked`); a box selects instances, once each.
   - **Override entries go where their instance goes** — copied, duplicated and deleted with it
@@ -610,13 +610,13 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
 - **Import: the Assets panel's Unregistered** lists the files under the registry's directory that no
   entry names (`assets/unregistered.zig`) — not an atlas's page or its normal map, which the atlas
   reaches, nor a model's buffers and images, which a mesh's model names (`asset.gltf.findExternalFiles`,
-  the build's own reading), nor a file no kind fits (a licence, a note) — each with the kind its extension and, for JSON,
+  the build's own reading), nor a file no kind fits (a license, a note) — each with the kind its extension and, for JSON,
   its directory suggest. One chosen opens a form (`panels/MetaDataForm.zig`): its kind, a name (empty
   takes the one derived from the file) and the kind's metadata, each field by its type, as `asset-reg --
   add` takes them as flags — enums, bools, numbers, strings and optional strings, a compile error for
   any other type, so a new field cannot be left out. Not the inspector's reflection, which refuses the
   slices metadata holds strings in. **An image registered as a texture is suggested as sRGB**
-  (`MetaDataForm.resetFor`): a picked PNG or JPEG is colour art, which declared linear — the format's
+  (`MetaDataForm.resetFor`): a picked PNG or JPEG is color art, which declared linear — the format's
   default, right for data — draws washed out; linear stays a click away for a normal map or a mask. The
   form, not the format, makes the suggestion: the command line keeps the default and echoes it
   (`src/tools/asset_registry/CLAUDE.md`). Register goes through the one write path; scenes, prefabs,
@@ -657,7 +657,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     `toScreen`), never the framebuffer scale alone: while a resize settles, the image is the old target
     stretched, and only rectangle-and-size keeps a click on what it hits.
   - **The target follows the window once its size has held for six frames** (`Viewport.Resize`). Each
-    recreate allocates every image remade — the target, and the renderer's scene images (colour,
+    recreate allocates every image remade — the target, and the renderer's scene images (color,
     depth, the unlit mask), its light image and its bloom chain — the old ones held until the frames
     using them finish, so following a splitter drag frame by frame would allocate and free them all
     every frame; the old image stretches meanwhile. The recreate happens in `onUpdate`, between
@@ -689,10 +689,10 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   pixel, then `Orthographic.pixelToWorld`; outlines go the other way through `worldToPixel` and the
   image.
 - **The editor opens framed on the scene** (`scene_view2d/framing.zig`): once the viewport has a size and
-  the first draw has loaded what the bounds need, the view is centred on everything the scene draws
+  the first draw has loaded what the bounds need, the view is centered on everything the scene draws
   (`engine.scene2d.measureDrawnBounds`, over the scene as drawn) and zoomed until it fills the view with a
   quarter's margin. The scene, not a game's starting zoom, which describes the game's camera and leaves
-  an off-centre level half out of view. An empty scene opens at `SceneView2D.default_scale`, which the
+  an off-center level half out of view. An empty scene opens at `SceneView2D.default_scale`, which the
   zoom range is relative to. F frames the selection the same way, but only ever zooms out.
 - **The camera is the viewport's**, a `Camera` the editor makes orthographic and uses only through
   the union's methods, so the view, picking, framing, the gizmo and the cameras' frames ask what any
@@ -710,7 +710,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   (`SceneView3D`), into the same viewport: every mesh and light drawn for the frame alone
   (`SceneDrawing3D`, `Renderer3D.drawMesh`/`drawLight`) from the scene as authored, each where its
   hierarchy places it, on a renderer group that holds only how it looks — the scene's environment and
-  clear colour. Nothing is kept of what was drawn, as in 2D: an edit shows the frame it is made. A mesh
+  clear color. Nothing is kept of what was drawn, as in 2D: an edit shows the frame it is made. A mesh
   that cannot be drawn is refused once, until its entity names another or the assets reload. **Unlit**
   (the toolbar's Lighting off) is a white ambient and no light, the rest of the environment kept. A
   second sun is not drawn; a save refuses the scene and says why.
@@ -719,18 +719,18 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   drawn from where it comes into view, never thrown across the screen: the ground grid on y = 0 round
   the point below the eye, its lines the snapping step doubled until about thirty-two span the eye's
   height (`findGridGap`), the lines through the origin red along x and blue along z; each camera's view
-  as a short frustum — the starting camera's stronger; each light's handle, a disc of its colour, and a
+  as a short frustum — the starting camera's stronger; each light's handle, a disc of its color, and a
   sun's way as a short line along it; and each selected entity's box — its mesh's bounds as placed, or a
   small box round an entity with none — the primary's heavier.
 - **The view is moved as in other 3D tools**: the right button held flies it (`engine.camera.Fly3D`,
   its intent built from ImGui's keys) — W, A, S, D along the view, Q and E down and up — and, while it
   does, those keys are the view's: only a chord with Ctrl or Cmd reaches a command (`Commands.readKeys`),
   so W does not pick the move handles mid-flight. Alt and the left button orbit, the middle button
-  slides, the wheel dollies — `engine.camera.Orbit3D`, about the centre of what was last framed, kept
+  slides, the wheel dollies — `engine.camera.Orbit3D`, about the center of what was last framed, kept
   ahead of the view. A gesture is the press that began it over the viewport until its button is up.
 - **Every body's collider is outlined through the view's renderer** (`SceneDrawing3D.drawColliders`,
   `Renderer3D.drawLines`), where the game's body would be (`physics3d.BodyDesc.placeAt`,
-  `Placed.outline`, what the debug view traces), a selected entity's in its own colour, a point and a
+  `Placed.outline`, what the debug view traces), a selected entity's in its own color, a point and a
   half wide — and hidden behind what is nearer, unlike the overlays: a level's colliders crossing each
   other on a flat draw list read as nothing. A collision mesh is loaded through the editor's `AssetSet`,
   one that cannot be refused once, as a mesh is. C toggles them in either view (`ViewOptions`).
@@ -745,7 +745,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   click is tested against them, kept until the assets reload or another project opens; a mesh not
   built is passed over, said once. Not a GPU pass drawing ids to read one pixel back, which would be an
   editor's pass in the renderer, or a second renderer of the editor's. A drag boxes every entity whose
-  box's centre is inside; Shift adds, Ctrl or Cmd toggles, a click on nothing clears. What is picked
+  box's center is inside; Shift adds, Ctrl or Cmd toggles, a click on nothing clears. What is picked
   becomes what the view orbits.
 - **A body is inspected by reflection** — its shape a union, a collision mesh a registry picker
   (`payload_kinds.collision_mesh`, dropped from the Assets panel's Collision meshes), a collider's turn
@@ -801,12 +801,12 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   means. Holding Ctrl or Cmd during a drag inverts Snap.
 - **The grid is drawn at the snapping step, and thinned by doubling** as the view zooms out
   (`grid.findLineGap`: lines at least ten points apart), so every line shown is one a move can land
-  on. The lines through the origin are in the axis colours. G toggles it.
+  on. The lines through the origin are in the axis colors. G toggles it.
 
 ### The tile brush (`document/TileEdits.zig`, `scene_view2d/Brush.zig`)
 
 Paint in a tilemap's inspector panel, or B, and the left button paints the tile picked from its
-palette's thumbnails, the right button or Shift erases, the cell under the cursor outlined in the colour
+palette's thumbnails, the right button or Shift erases, the cell under the cursor outlined in the color
 of what a press would do. Picking, the gizmo and right-button panning give way while it is on; the
 middle button still pans. Painting is inside the map: it does not grow.
 
@@ -863,10 +863,10 @@ following at once, and saved to its own file.
 
 A body can be fitted to what its entity draws: the Body header's "Fit to" row — in 2D Shape and
 Sprite, one ticked at most, in 3D Mesh. While one is ticked, the collider is the shape's — a
-rectangle's box of its size, a circle of its radius, centred — the sprite's — the box around its
+rectangle's box of its size, a circle of its radius, centered — the sprite's — the box around its
 trimmed content, offset by the trim, the whole frame for an untrimmed export — or the mesh's — the box
 round it, or a sphere or capsule kept as one, the sphere its largest half, the capsule along its y as
-tall as it and as round as its larger half across, a character's (`fitToMesh`), centred in it and
+tall as it and as round as its larger half across, a character's (`fitToMesh`), centered in it and
 square to it, so it stretches and turns as the mesh does. Its shape, size, offset and turn are shown,
 not edited (`imgui.inspector.BodyOptions`; a 3D body's rows disabled): the body changes by editing
 what it is fitted to.
@@ -910,7 +910,7 @@ what it is fitted to.
   below — or, one that is not, read once from its file and cached until the assets reload), so a scene
   being edited moves as it will in play — its animator's first state, since nothing sets its
   parameters while editing. No live state is kept: the time is all a frame needs.
-- **The edit view shows the scene's settings as the game does**: its clear colour and backdrops behind
+- **The edit view shows the scene's settings as the game does**: its clear color and backdrops behind
   it (`background.resolve`, as `engine.World2D` resolves them; a texture not built yet, or one that
   cannot be read, draws nothing, the Scene panel saying why under its backdrop — tried once and kept
   until the assets reload, `SceneDrawing2D.resolveBackdrop`, as a refused sprite is), and **each camera entity's view as a frame** — what it shows at its depth at the viewport's size, which is
@@ -920,7 +920,7 @@ what it is fitted to.
   each frame on the view's one renderer group (`SceneView2D.look`), which holds nothing else — the
   view draws everything for the frame alone — and every `light` cast
   (`SceneDrawing2D.placeLight`, `Renderer2D.drawLight`) — so a dusk level is edited at dusk. The toolbar's
-  **Lighting** toggle (and L, and View → Lighting) shows every sprite at its own colour instead, which
+  **Lighting** toggle (and L, and View → Lighting) shows every sprite at its own color instead, which
   placing things in a dark corner needs; off, the view's environment is the default, and the renderer
   drops the lights an unlit frame is handed.
   - **A light in an unlit scene says so** (`panels/Inspector.zig`): an environment with no ambient
@@ -930,7 +930,7 @@ what it is fitted to.
     about the whole scene's look, and an unlit scene with lights is a legal file. A prefab's light
     shows nothing: a prefab has no settings, and its light shows in whatever scene it is placed in.
   - **A light is outlined by its reach and picked by a handle**: a faint circle of its radius, and at its
-    centre a disc of its colour a fixed 14 pixels across, whatever the zoom. Handles are picked ahead of
+    center a disc of its color a fixed 14 pixels across, whatever the zoom. Handles are picked ahead of
     anything drawn (`SceneDrawing2D.pickLight`): a light inside a sprite is still reachable, and one with
     nothing else on its entity has only its handle. Picking by its reach instead would make a light the
     topmost thing across most of the screen around it. Its bounds for framing and box selection are the
@@ -953,17 +953,17 @@ what it is fitted to.
   `src/engine/CLAUDE.md`). A text that cannot be drawn (a font the build has not baked) says why under
   the inspector. The Assets panel lists the registry's fonts; one dropped on the viewport is
   `{ transform, text }` writing "Text" in it, tagged `text`, and dropped on a text's Font it sets that.
-  The font is a registry picker; the string, size, colour and alignment are reflection's.
+  The font is a registry picker; the string, size, color and alignment are reflection's.
 
 ## The inspector (`panels/Inspector.zig`)
 
 - **The Hierarchy and the Inspector are written once for either kind** (`For(format)` in each): what is a
   2D scene's alone — prefab instances and overrides, animators, why a sprite draws nothing — only for
-  a 2D one. A 3D scene's settings are its camera, environment, clear colour and
+  a 2D one. A 3D scene's settings are its camera, environment, clear color and
   collections.
 - **With nothing selected in a scene, it is the Scene panel**: the scene's settings
   (`engine.scene2d.Settings`), a header each — the starting camera, picked among the entities with a
-  `camera`; the environment, the clear colour and gravity by reflection; the backdrops, farthest first,
+  `camera`; the environment, the clear color and gravity by reflection; the backdrops, farthest first,
   each a texture picker (`RegistryIndex.textures`) and its placement, with Add and Remove of its own:
   a backdrop added takes the registry's first texture, where reflection's Add would name none. Edits go to the authored settings inside
   the frame's history session, so each is one undo step. A prefab has no settings, and no panel.
@@ -989,7 +989,7 @@ what it is fitted to.
   them; an edit is made to the primary and carried to the others leaf by leaf (`copyChanged`), so
   dragging X moves each to that X and leaves its own Y — Unity's rule. A turn is one leaf: its four
   numbers carried one by one would make of two turns a quaternion that is none. Carrying an edit across a
-  selection is this inspector's behaviour, not a scene operation, so it is the editor's. Closing a header
+  selection is this inspector's behavior, not a scene operation, so it is the editor's. Closing a header
   removes the component from all of them, "Add component" adds it to each that lacks it, and a line says
   how many components only some of them have. **Mixed values are not shown**: the fields show the
   primary's, and only a changed field is carried.
@@ -1054,7 +1054,7 @@ what it is fitted to.
   over the format), so a command every kind has is written once.
 - **The keys** (Ctrl, or Cmd on a Mac): S save; Z undo, Shift+Z or Y redo; C, X, V, D copy, cut, paste,
   duplicate; A select all; Shift+N a new entity; Shift+P the palette; R run; Delete or
-  Backspace delete; F2 rename; F frames the selection — centres the view on it and zooms out until it
+  Backspace delete; F2 rename; F frames the selection — centers the view on it and zooms out until it
   fits, never in; W, E, R the move, rotate and scale handles; X local axes; G the grid; Shift+G snap;
   C colliders; L lighting; B alone the tile brush; F5, F6, F10 play, pause, step. Routed globally (`ImGuiInputFlags_RouteGlobal`), so they work
   wherever the mouse is; a test checks no chord runs two commands.
@@ -1067,13 +1067,13 @@ what it is fitted to.
 - **Its look is `ui/theme.zig`: dark grays, red for what is active.** Gray says what is there, red what
   you are doing — hovered, held, selected, focused, dragged — so the eye finds the active thing without
   the panels shouting. A selected Hierarchy row is red too, pushed by the panel over ImGui's `header`
-  colour, which the inspector's component headers share and keep gray; prefab instances are blue; tree
+  color, which the inspector's component headers share and keep gray; prefab instances are blue; tree
   lines a quiet gray. It goes in through `Gui.Desc.style`, not onto the live style, or a move to another
-  display would restore ImGui's stock colours (`src/imgui/CLAUDE.md`).
-- **The font is Inter** (`editor/fonts/`, OFL — the licence sits beside it), embedded through an
-  anonymous import because `@embedFile` cannot leave a module's directory, and rasterised at the
+  display would restore ImGui's stock colors (`src/imgui/CLAUDE.md`).
+- **The font is Inter** (`editor/fonts/`, OFL — the license sits beside it), embedded through an
+  anonymous import because `@embedFile` cannot leave a module's directory, and rasterized at the
   display's density. **Icons are Lucide's glyphs merged into it** (`editor/fonts/Lucide.ttf`, ISC, its
-  licence beside it; lucide-static 1.49.0), so an icon is a character in a label. `ui/icons.zig` names
+  license beside it; lucide-static 1.49.0), so an icon is a character in a label. `ui/icons.zig` names
   each for what it means in the editor — `sprite`, not `image` — and a test checks every one is in the
   range the font is merged for.
 - **The default layout is three columns** (`ui/layout.zig`): the Hierarchy on the left, the Viewport in
@@ -1121,7 +1121,7 @@ what it is fitted to.
 ## The Log, the status line, and asking first
 
 - **The Log panel shows what the program logged** — the editor's messages, the engine's, the game's
-  while it plays, a build's lines — coloured by level, debug lines on request, following the newest
+  while it plays, a build's lines — colored by level, debug lines on request, following the newest
   while scrolled to the bottom. The editor installs a `logFn` through its root's `std_options`
   (forwarded by the runtime), which writes to stderr and keeps the line in `log_sink.buffer`, a ring of
   the newest 512. That buffer is the editor's one global, because a `logFn` has no context; it is

@@ -19,7 +19,7 @@ const Scene2D = engine.scene2d.Scene2D;
 const Resolution = engine.scene2d.Resolution;
 const EntityUuid = engine.asset.EntityUuid;
 
-/// `collider` the shape `shape` draws: a rectangle's box of its size, a circle of its radius, centred
+/// `collider` the shape `shape` draws: a rectangle's box of its size, a circle of its radius, centered
 /// on the entity. The two scale alike with their entity, so the fit holds at any scale and flip. Its
 /// material is kept.
 pub fn fitToShape(collider: Collider, shape: Shape) Collider {
@@ -32,7 +32,7 @@ pub fn fitToShape(collider: Collider, shape: Shape) Collider {
     return fitted;
 }
 
-/// `collider` the box around what `sprite` of `atlas` draws: its trimmed content, off its centre by
+/// `collider` the box around what `sprite` of `atlas` draws: its trimmed content, off its center by
 /// as much as the trim moved it — the full frame for an untrimmed sprite — at the atlas's
 /// `pixels_per_unit`. Its material is kept.
 pub fn fitToSprite(collider: Collider, atlas: Atlas, sprite: Atlas.Sprite) Collider {
@@ -45,7 +45,7 @@ pub fn fitToSprite(collider: Collider, atlas: Atlas, sprite: Atlas.Sprite) Colli
     return fitted;
 }
 
-/// `collider` the box around the whole of `texture`, centred, at the texture's `pixels_per_unit` —
+/// `collider` the box around the whole of `texture`, centered, at the texture's `pixels_per_unit` —
 /// what a sprite of the whole texture draws. Its material is kept.
 pub fn fitToTexture(collider: Collider, texture: engine.Assets.Texture) Collider {
     // The quad the renderer draws it with, for an entity at the origin, unturned and unscaled.
@@ -93,7 +93,7 @@ pub fn refitBodies(scene: *Scene2D, resolution: *const Resolution, authoring: *A
 
 /// `collider` in the box `bounds` holds, a mesh's own: the box itself, or — for a sphere or a capsule,
 /// which keep their kind — the sphere of its largest half, or the capsule along its y as tall as it and
-/// as round as its larger half across, a character's. Centred in the box and square to it, so it
+/// as round as its larger half across, a character's. Centered in the box and square to it, so it
 /// stretches and turns with the entity as the mesh does. Its material is kept.
 pub fn fitToMesh(collider: Collider3D, bounds: engine.asset.MeshLayout.Bounds) Collider3D {
     const half: math.Vec3f = .{ .x = (bounds.max[0] - bounds.min[0]) / 2, .y = (bounds.max[1] - bounds.min[1]) / 2, .z = (bounds.max[2] - bounds.min[2]) / 2 };
@@ -145,7 +145,7 @@ const math = engine.math;
 const crate: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000001);
 const material: Collider = .{ .shape = .{ .circle = .{ .radius = 0.5 } }, .offset = .{ .x = 1, .y = 2 }, .density = 3, .friction = 0.1, .restitution = 0.7 };
 
-test "a shape's collider is its rectangle's size or its circle's radius, centred, the material kept" {
+test "a shape's collider is its rectangle's size or its circle's radius, centered, the material kept" {
     const box = fitToShape(material, .{ .kind = .{ .rectangle = .{ .size = .{ .x = 1.5, .y = 0.5 } } } });
     try std.testing.expectEqual(math.Vec2f{ .x = 1.5, .y = 0.5 }, box.shape.box.size);
     try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, box.offset);
@@ -183,11 +183,11 @@ fn testAtlas() Atlas {
     return .{ .page = .next(), .layout = undefined, .pixels_per_unit = 100, .filter = .nearest };
 }
 
-test "a sprite's collider is its trimmed content, off centre by the trim, or the whole of an untrimmed frame" {
+test "a sprite's collider is its trimmed content, off center by the trim, or the whole of an untrimmed frame" {
     const atlas = testAtlas();
     const content = fitToSprite(material, atlas, trimmed);
-    // 20×14 pixels at 100 a unit. Its centre is 15px from the left of 30, the frame's own; 11px from
-    // the top of 30 is 4px above the frame's centre: 0.04 up.
+    // 20×14 pixels at 100 a unit. Its center is 15px from the left of 30, the frame's own; 11px from
+    // the top of 30 is 4px above the frame's center: 0.04 up.
     try std.testing.expectApproxEqAbs(@as(f32, 0.2), content.shape.box.size.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 0.14), content.shape.box.size.y, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 0), content.offset.x, 1e-6);
@@ -211,7 +211,7 @@ test "a body fitted to a sprite collides where the sprite draws on a turned and 
 }
 
 test "a texture sprite's collider is the whole texture, colliding where it draws on a turned and flipped entity" {
-    // 64 by 32 pixels at 16 a unit: four units by two, centred.
+    // 64 by 32 pixels at 16 a unit: four units by two, centered.
     const texture: engine.Assets.Texture = .{ .handle = .next(), .size = .{ .width = 64, .height = 32 }, .pixels_per_unit = 16, .filter = .nearest };
     const whole = fitToTexture(material, texture);
     try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 2 }, whole.shape.box.size);

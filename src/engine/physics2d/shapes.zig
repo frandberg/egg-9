@@ -17,7 +17,7 @@ const dot = math.Vector.dot;
 /// a box turns with its body.
 pub const Collider = struct {
     shape: Shape,
-    /// Where the shape's centre sits relative to the body, in the body's rotated frame — so an offset
+    /// Where the shape's center sits relative to the body, in the body's rotated frame — so an offset
     /// of `(0, 1)` stays "above" the body as it turns.
     offset: Vec2f = .{ .x = 0, .y = 0 },
     /// Mass per unit area. Only a dynamic body has a mass; a static or kinematic one is immovable by
@@ -57,9 +57,9 @@ pub const Collider = struct {
         return result;
     }
 
-    /// The shape's moment of inertia about its centre per unit of mass: `r²/2` for a circle,
+    /// The shape's moment of inertia about its center per unit of mass: `r²/2` for a circle,
     /// `(w² + h²)/12` for a box — how hard it is to turn, in square world units. Times the mass, the
-    /// inertia a dynamic body turns against; its centre is the body's centre of mass.
+    /// inertia a dynamic body turns against; its center is the body's center of mass.
     pub fn inertiaPerMass(self: Collider) f32 {
         return switch (self.shape) {
             .circle => |circle| circle.radius * circle.radius / 2,
@@ -67,7 +67,7 @@ pub const Collider = struct {
         };
     }
 
-    /// The farthest the shape reaches from its centre: the radius, or half a box's diagonal — how far
+    /// The farthest the shape reaches from its center: the radius, or half a box's diagonal — how far
     /// a point of it moves as it turns by one radian, at most.
     pub fn maxExtent(self: Collider) f32 {
         return switch (self.shape) {
@@ -123,13 +123,13 @@ pub const Placed = union(enum) {
             };
         }
 
-        /// How far the box reaches from its centre along a unit `axis`: half its projection there —
+        /// How far the box reaches from its center along a unit `axis`: half its projection there —
         /// what the separating axis test compares, at rest and over time.
         pub fn reachAlong(self: Box, axis: Vec2f) f32 {
             return self.half_extents.x * @abs(dot(self.axes[0], axis)) + self.half_extents.y * @abs(dot(self.axes[1], axis));
         }
 
-        /// Its corners, anticlockwise from its own `(-x, -y)` — what an outline of it goes through.
+        /// Its corners, counterclockwise from its own `(-x, -y)` — what an outline of it goes through.
         pub fn corners(self: Box) [4]Vec2f {
             const signs = [4][2]f32{ .{ -1, -1 }, .{ 1, -1 }, .{ 1, 1 }, .{ -1, 1 } };
             var result: [4]Vec2f = undefined;
@@ -183,7 +183,7 @@ pub const Placed = union(enum) {
     }
 
     /// The shape's outline as a closed polygon, written into `points` and returned as the part used: a
-    /// box's four corners, anticlockwise from its own `(-x, -y)`, or a circle as `points.len` points
+    /// box's four corners, counterclockwise from its own `(-x, -y)`, or a circle as `points.len` points
     /// evenly round it (at least three). What a debug view draws, so an outline is the shape the narrow
     /// phase tests.
     pub fn outline(self: Placed, points: []Vec2f) []Vec2f {
@@ -228,7 +228,7 @@ test "a scaled box scales per axis, a circle by its larger axis, and an offset m
     try std.testing.expectEqual(@as(f32, 3), circle.scaled(.{ .x = 2, .y = -3 }).shape.circle.radius);
 }
 
-test "a box's outline is its corners, anticlockwise from its own bottom left" {
+test "a box's outline is its corners, counterclockwise from its own bottom left" {
     const box = Placed.place(.{ .shape = .{ .box = .{ .size = .{ .x = 4, .y = 2 } } } }, .{ .x = 1, .y = 2 }, 0);
     var buffer: [16]Vec2f = undefined;
     const points = box.outline(&buffer);
@@ -263,7 +263,7 @@ test "a box's corners are on its boundary" {
 
 test "an offset turns with the body" {
     const collider = Collider{ .shape = .{ .circle = .{ .radius = 1 } }, .offset = .{ .x = 0, .y = 2 } };
-    // A quarter turn anticlockwise carries "above" to "left".
+    // A quarter turn counterclockwise carries "above" to "left".
     const placed = Placed.place(collider, .{ .x = 10, .y = 0 }, std.math.pi / 2.0);
     try std.testing.expectApproxEqAbs(@as(f32, 8), placed.circle.center.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 0), placed.circle.center.y, 1e-5);

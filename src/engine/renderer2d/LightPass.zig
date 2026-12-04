@@ -14,22 +14,22 @@ const RecordBuffer = @import("../render_parts/record_buffer.zig").RecordBuffer;
 
 const LightPass = @This();
 
-/// The light image's format: linear and float, as the scene's colour is, since light adds up past 1.
+/// The light image's format: linear and float, as the scene's color is, since light adds up past 1.
 pub const image_format: Gpu.Format.Color = .r16g16b16a16_sfloat;
 
 /// One point light for a frame: what `Renderer2D.drawLight` takes. It adds
 /// `color × intensity × (1 - d / radius) ^ falloff` to the light at distance `d` from `position`,
 /// nothing past `radius`.
 pub const PointLight = struct {
-    /// Its centre in the world, in world units.
+    /// Its center in the world, in world units.
     position: math.Vec2f,
-    /// Linear colour; with `intensity`, may take the light past 1, which exposure and the tonemap
+    /// Linear color; with `intensity`, may take the light past 1, which exposure and the tonemap
     /// bring back.
     color: math.Color = .white,
     intensity: f32 = 1,
     /// How far it reaches, in world units.
     radius: f32,
-    /// The curve from full at the centre to nothing at `radius`: 1 is linear, higher falls off faster.
+    /// The curve from full at the center to nothing at `radius`: 1 is linear, higher falls off faster.
     falloff: f32 = 2,
     /// How far above the scene's plane it is, in world units: the direction it reaches a
     /// normal-mapped surface from — low, it grazes and every bump casts its side dark; high, it shines
@@ -151,9 +151,9 @@ pub fn render(self: *LightPass, frame: Frame, view_projection: math.Mat4f, image
     self.visible.clearRetainingCapacity();
     for (self.lights.items) |light| {
         // The square `light.vert` draws the light on, on the plane z = 0.
-        const centre: math.Vec3f = .{ .x = light.position.x, .y = light.position.y, .z = 0 };
+        const center: math.Vec3f = .{ .x = light.position.x, .y = light.position.y, .z = 0 };
         const side = 2 * light.radius;
-        if (!culling.isVisible(view_projection, centre, .{ .x = side, .y = 0 }, .{ .x = 0, .y = side })) continue;
+        if (!culling.isVisible(view_projection, center, .{ .x = side, .y = 0 }, .{ .x = 0, .y = side })) continue;
         try self.visible.append(self.allocator, .{
             .center = .{ light.position.x, light.position.y },
             .radius = light.radius,

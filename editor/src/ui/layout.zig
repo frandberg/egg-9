@@ -46,20 +46,20 @@ pub fn build(id: ig.ID, size: ig.Vec2) void {
     _ = ig.internal.dockBuilderAddNodeEx(id, imgui.dockspace_node_flags);
     ig.internal.dockBuilderSetNodeSize(id, size);
 
-    var centre = id;
+    var center = id;
     var left: ig.ID = undefined;
     var right: ig.ID = undefined;
     var bottom: ig.ID = undefined;
-    _ = ig.internal.dockBuilderSplitNode(centre, .left, 0.18, &left, &centre);
-    _ = ig.internal.dockBuilderSplitNode(centre, .right, 0.27, &right, &centre);
-    _ = ig.internal.dockBuilderSplitNode(centre, .down, 0.26, &bottom, &centre);
+    _ = ig.internal.dockBuilderSplitNode(center, .left, 0.18, &left, &center);
+    _ = ig.internal.dockBuilderSplitNode(center, .right, 0.27, &right, &center);
+    _ = ig.internal.dockBuilderSplitNode(center, .down, 0.26, &bottom, &center);
 
     for (std.enums.values(panels.Id)) |panel| {
         const node = switch (panels.panel(panel).slot) {
             .left => left,
             .right => right,
             .bottom => bottom,
-            .centre => centre,
+            .center => center,
         };
         ig.internal.dockBuilderDockWindow(panels.title(panel), node);
     }

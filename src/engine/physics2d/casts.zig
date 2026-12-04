@@ -81,7 +81,7 @@ fn sweepCircle(center: Vec2f, radius: f32, motion: Vec2f, other: Placed) ?Cast {
     }
 }
 
-/// A ray against a circle it starts outside or on: the smaller root of `|origin + t·motion − centre| =
+/// A ray against a circle it starts outside or on: the smaller root of `|origin + t·motion − center| =
 /// radius`, if it lies within the motion and the ray is moving in.
 fn castRayCircle(origin: Vec2f, motion: Vec2f, center: Vec2f, radius: f32) ?Cast {
     const from = sub(origin, center);
@@ -110,14 +110,14 @@ fn castRayBox(origin: Vec2f, motion: Vec2f, half: Vec2f) ?Cast {
 }
 
 /// A box swept along `motion` against another, both apart at the start: the slab test over the four
-/// axes, each slab the two boxes' reach either side of the still one's centre.
+/// axes, each slab the two boxes' reach either side of the still one's center.
 fn sweepBox(mover_shape: Placed, motion: Vec2f, other_shape: Placed) ?Cast {
     const mover = mover_shape.box;
     const other = other_shape.box;
     var slabs: Slabs = .{};
     for ([4]Vec2f{ mover.axes[0], mover.axes[1], other.axes[0], other.axes[1] }) |axis| {
         const reach = mover.reachAlong(axis) + other.reachAlong(axis);
-        // The mover's centre relative to the other's, along the axis: overlapping while within `reach`.
+        // The mover's center relative to the other's, along the axis: overlapping while within `reach`.
         if (!slabs.cross(dot(sub(mover.center, other.center), axis), dot(motion, axis), reach, axis)) return null;
     }
     return slabs.findHit();
@@ -177,7 +177,7 @@ fn expectCast(fraction: f32, normal: Vec2f, actual: ?Cast) !void {
 test "a ray meets a circle where it first crosses it, facing back along the radius" {
     // From (-5, 0) by 10 toward a unit circle at the origin: in at x = -1, a tenth of the way plus three.
     try expectCast(0.4, .{ .x = -1, .y = 0 }, castPoint(.{ .x = -5, .y = 0 }, .{ .x = 10, .y = 0 }, testCircle(0, 0, 1)));
-    // Off-centre by 0.6: the chord's near end is at x = -0.8, normal (-0.8, 0.6).
+    // Off-center by 0.6: the chord's near end is at x = -0.8, normal (-0.8, 0.6).
     try expectCast(0.42, .{ .x = -0.8, .y = 0.6 }, castPoint(.{ .x = -5, .y = 0.6 }, .{ .x = 10, .y = 0 }, testCircle(0, 0, 1)));
     // Too short, passing beside, and moving away: nothing.
     try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = -5, .y = 0 }, .{ .x = 3, .y = 0 }, testCircle(0, 0, 1)));
@@ -207,16 +207,16 @@ test "a cast that starts inside meets at 0, along the way out" {
 }
 
 test "a circle swept against a circle meets it at their summed radius" {
-    // Radii 1 and 0.5, centres 6 apart along x, moving 6: contact when 1.5 apart, at 4.5 of 6.
+    // Radii 1 and 0.5, centers 6 apart along x, moving 6: contact when 1.5 apart, at 4.5 of 6.
     try expectCast(0.75, .{ .x = 1, .y = 0 }, cast(testCircle(6, 0, 0.5), .{ .x = -6, .y = 0 }, testCircle(0, 0, 1)));
 }
 
 test "a circle swept against a box meets a face square on, and a corner round" {
-    // Falling onto the top (y = 0.5) of a 2x1 box: the centre stops 0.25 above it, at y = 0.75, 3.25
+    // Falling onto the top (y = 0.5) of a 2x1 box: the center stops 0.25 above it, at y = 0.75, 3.25
     // of 6.5.
     try expectCast(0.5, .{ .x = 0, .y = 1 }, cast(testCircle(0.5, 4, 0.25), .{ .x = 0, .y = -6.5 }, testBox(0, 0, 2, 1, 0)));
     // Falling past the corner (1, 0.5) 0.15 to its right with radius 0.25: it clips the corner, where
-    // the centre is 0.25 from it — 0.2 above, so at y = 0.7 — and the normal is (0.15, 0.2) / 0.25.
+    // the center is 0.25 from it — 0.2 above, so at y = 0.7 — and the normal is (0.15, 0.2) / 0.25.
     try expectCast((4 - 0.7) / 6.5, .{ .x = 0.6, .y = 0.8 }, cast(testCircle(1.15, 4, 0.25), .{ .x = 0, .y = -6.5 }, testBox(0, 0, 2, 1, 0)));
     // Cutting diagonally past the corner along x + y = 1.94: through the square corner of the box
     // grown by the radius, at (1.22, 0.72), but 0.311 from the box's corner (1, 0.5) at its nearest —
@@ -229,13 +229,13 @@ test "a box swept against a box meets on the axis it reaches last" {
     // 3.5 of 7.
     try expectCast(0.5, .{ .x = 0, .y = 1 }, cast(testBox(0, 4, 1, 1, 0), .{ .x = 0, .y = -7 }, testBox(0, -1, 20, 2, 0)));
     // Sliding diagonally toward a wall's left face (x = 2.5): along x the faces meet when the mover's
-    // centre is at 2, 2 of 4; along y they overlap throughout — so x decides, and the wall faces −x.
+    // center is at 2, 2 of 4; along y they overlap throughout — so x decides, and the wall faces −x.
     try expectCast(0.5, .{ .x = -1, .y = 0 }, cast(testBox(0, 0, 1, 1, 0), .{ .x = 4, .y = 1 }, testBox(3, 0, 1, 6, 0)));
     // Rising past a block's corner: overlapping along y at the start, but out of it at 0.4 / 1.5 =
     // 0.27, before x overlaps at 2 / 6 = 0.33.
     try std.testing.expectEqual(@as(?Cast, null), cast(testBox(-3, 0.6, 1, 1, 0), .{ .x = 6, .y = 1.5 }, testBox(0, 0, 1, 1, 0)));
     // A diamond falling past a square's top-left corner (0.1, 0.5) meets it on its own lower-right
-    // face, whose outward normal is (1, −1)/sqrt(2), half a unit from its centre: the corner is on that
+    // face, whose outward normal is (1, −1)/sqrt(2), half a unit from its center: the corner is on that
     // face when ((0.1, 0.5) − (0, cy))·(1, −1)/sqrt(2) = 0.5, at cy = 0.4 + sqrt(0.5), so 4 − cy of 4.
     // The square's own axes alone put the contact earlier, when the diamond's tip passes y = 0.5 —
     // beside the square, not over it.

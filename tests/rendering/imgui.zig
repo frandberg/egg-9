@@ -7,8 +7,8 @@
 //!
 //! What it pins, each by a probe:
 //! - vertices and indices pulled through the buffer address land where ImGui put them;
-//! - ImGui's colours are display (sRGB) values, decoded before an sRGB output re-encodes them — a
-//!   mid-grey must come back as itself through both kinds of output;
+//! - ImGui's colors are display (sRGB) values, decoded before an sRGB output re-encodes them — a
+//!   mid-gray must come back as itself through both kinds of output;
 //! - blending happens in the output's space, so the overlap differs by output format, as derived;
 //! - a clip rectangle becomes a scissor: the clipped rect's outside stays background;
 //! - the frame read back is the one drawn, at depth 3, with a decoy in the other slots.
@@ -16,7 +16,7 @@
 //! ```
 //!  64 x 64, ImGui coordinates = pixels (display scale 1).
 //!  red    8..24  x 8..24       blue (half alpha) 16..32 x 16..32, over the red's corner
-//!  grey  40..56  x 8..24       green 32..64 x 32..64, clipped to 40..48 x 40..48
+//!  gray  40..56  x 8..24       green 32..64 x 32..64, clipped to 40..48 x 40..48
 //!  text at (4, 48)
 //! ```
 
@@ -112,7 +112,7 @@ test "an offscreen target drawn as an ImGui image shows the frame that rendered 
 /// A scene rendered into a sampled offscreen target and shown with `addImage` — the editor's viewport.
 ///
 /// Each frame clears the target, as a scene renders into it, then draws it as an image over a black
-/// output. Earlier frames clear it to a magenta decoy in their own slots; only the last frame's colour
+/// output. Earlier frames clear it to a magenta decoy in their own slots; only the last frame's color
 /// may come back. That catches a renderer that reads another frame slot's image (the id resolved
 /// outside `offscreenTextureIndex`), and one that never moves the target out of its attachment layout
 /// (left out of `sampled_targets`) on a driver that cares.
@@ -152,9 +152,9 @@ fn expectImage(comptime frames: u32) !void {
         errdefer vulkan.testing.abandonFrame(backend);
         const cmd = try frame.commandBuffer();
         // The "scene": linear (1, 0.2158, 0) on the real frame, which encodes to (255, 128, 0).
-        const scene_colour: [4]f32 = if (is_last) .{ 1, 0.2158, 0, 1 } else .{ 1, 0, 1, 1 };
+        const scene_color: [4]f32 = if (is_last) .{ 1, 0.2158, 0, 1 } else .{ 1, 0, 1, 1 };
         try cmd.beginRenderPass(.{
-            .color_attachments = &.{.{ .target = .{ .offscreen = image }, .clear_value = .{ .float = scene_colour } }},
+            .color_attachments = &.{.{ .target = .{ .offscreen = image }, .clear_value = .{ .float = scene_color } }},
             .depth_stencil_attachment = null,
             .size = .{ .width = 8, .height = 8 },
         });
@@ -180,7 +180,7 @@ fn expectImage(comptime frames: u32) !void {
 
 test "an app image is sampled with the app's filter: nearest keeps a texel boundary hard, linear blends it" {
     // Column 22 samples u = 14.5 / 32, a texel coordinate of 0.906 — under linear, 41% of the way to
-    // the blue texel's centre, so purple. Nearest keeps it red, and column 25 blue.
+    // the blue texel's center, so purple. Nearest keeps it red, and column 25 blue.
     const nearest = try drawTwoTexels(.nearest);
     defer std.testing.allocator.free(nearest);
     try expectPixels(nearest, &.{
@@ -290,7 +290,7 @@ test "an output the UI is told to clear is cleared before it is drawn" {
     try backend.submit();
 
     try expectPixels(try gpu.readbackBytes(readback), &.{
-        .{ .column = 50, .row = 50, .rgba = .{ 0, 128, 255, 255 }, .what = "untouched by the UI: the clear colour" },
+        .{ .column = 50, .row = 50, .rgba = .{ 0, 128, 255, 255 }, .what = "untouched by the UI: the clear color" },
         .{ .column = 12, .row = 12, .rgba = .{ 255, 0, 0, 255 }, .what = "the UI drawn over the clear" },
     });
 }
@@ -311,8 +311,8 @@ fn rgba(r: u8, g: u8, b: u8, a: u8) u32 {
     return @as(u32, a) << 24 | @as(u32, b) << 16 | @as(u32, g) << 8 | r;
 }
 
-fn rect(draw_list: *ig.DrawList, x0: f32, y0: f32, x1: f32, y1: f32, colour: u32) void {
-    draw_list.addRectFilled(.{ .x = x0, .y = y0 }, .{ .x = x1, .y = y1 }, colour);
+fn rect(draw_list: *ig.DrawList, x0: f32, y0: f32, x1: f32, y1: f32, color: u32) void {
+    draw_list.addRectFilled(.{ .x = x0, .y = y0 }, .{ .x = x1, .y = y1 }, color);
 }
 
 fn drawFrame() void {
@@ -346,9 +346,9 @@ fn expectProbes(pixels: []const u8, srgb: bool) !void {
         .{ .column = 30, .row = 30, .rgba = if (srgb) .{ 0, 0, 188, 255 } else .{ 0, 0, 128, 255 }, .what = "half blue over black (blend space)" },
         // Over red: (0.498, 0, 0.502). Linear on sRGB, both encode to 188; bytes on unorm, 127 and 128.
         .{ .column = 20, .row = 20, .rgba = if (srgb) .{ 188, 0, 188, 255 } else .{ 127, 0, 128, 255 }, .what = "half blue over red (blend space)" },
-        // Mid-grey: decoded to 0.2158 linear and encoded back to 128. Without the decode an sRGB
+        // Mid-gray: decoded to 0.2158 linear and encoded back to 128. Without the decode an sRGB
         // output would read 128 as linear and encode it to 188.
-        .{ .column = 48, .row = 16, .rgba = .{ 128, 128, 128, 255 }, .what = "display colour survives the output" },
+        .{ .column = 48, .row = 16, .rgba = .{ 128, 128, 128, 255 }, .what = "display color survives the output" },
         .{ .column = 44, .row = 44, .rgba = .{ 0, 255, 0, 255 }, .what = "clipped rect, inside the clip" },
         .{ .column = 36, .row = 36, .rgba = .{ 0, 0, 0, 255 }, .what = "clipped rect, outside the clip" },
         .{ .column = 60, .row = 60, .rgba = .{ 0, 0, 0, 255 }, .what = "clipped rect, far corner" },
@@ -394,7 +394,7 @@ test "a frame the renderer cannot draw is refused by name: an output of another 
 
     const frame = try backend.beginRendering();
     defer vulkan.testing.abandonFrame(backend);
-    // Built for sRGB: a unorm output would get its colours decoded for an encode that never happens.
+    // Built for sRGB: a unorm output would get its colors decoded for an encode that never happens.
     try std.testing.expectError(error.OutputFormatChanged, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = unorm }));
     try std.testing.expectError(error.ImGuiDrawCallbackUnsupported, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = srgb }));
 }

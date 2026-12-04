@@ -10,6 +10,6 @@ vertices: Gpu.Buffer.Handle,
 /// A static index buffer of `layout.index_count` indices, each a `u32`.
 indices: Gpu.Buffer.Handle,
 /// One per `layout.textures`, in its order: what a material's texture index names. Each read in its
-/// texture's colour space and mipped as it says.
+/// texture's color space and mipped as it says.
 textures: []const Gpu.Texture.Handle,
 layout: *const asset.MeshLayout,

@@ -21,7 +21,7 @@ any app may import it.
   cursor — with a `Clipboard` beside it, rather than on a window handle and the window system. So the
   UI runs on whatever its host provides: a window, or a panel of another app's UI. **The renderer is
   handed its output each frame** (`Renderer.render(frame, draw_data, output)`), as `Renderer2D` is,
-  and built for a colour format rather than a target: a host may replace the target behind a canvas,
+  and built for a color format rather than a target: a host may replace the target behind a canvas,
   and a target kept from `init` would name a destroyed image. The pipeline is built for one format,
   so an output in another is `error.OutputFormatChanged`.
 - **What any app showing a scene or dragging values needs lives here, not in `editor/`.** `Viewport`
@@ -50,7 +50,7 @@ any app may import it.
   `forwards` itself with the viewport's focus and hover (`editor/CLAUDE.md`).
   - **`want_capture_keyboard` is not "a text field is active"** (`Gui.wantsKeyboard`). With keyboard
     navigation on, ImGui wants the keyboard whenever any of its windows has focus. Clicking where no
-    ImGui window is (a passthrough dockspace's centre is a hit-test hole) clears focus.
+    ImGui window is (a passthrough dockspace's center is a hit-test hole) clears focus.
     `EndMainMenuBar` re-focuses the topmost window, so an app that starts something from a menu and
     wants the keyboard below at once sets the focus itself — the editor focuses its viewport window
     by name on Play.
@@ -103,9 +103,9 @@ any app may import it.
     they stop being rare.
   - **Creation waits for the upload** (`Gpu.Context.waitForUploads`): ImGui samples a texture the
     frame it is acknowledged and makes no residency check of its own.
-- **Colours are decoded on an sRGB output.** ImGui's colours are display values. On an sRGB target
+- **Colors are decoded on an sRGB output.** ImGui's colors are display values. On an sRGB target
   the hardware encodes on write, so `imgui.vert` decodes first (`Format.Color.isSrgb` decides once at
-  `init`, as the 2D renderer's blit does), or every colour washes out. Blending then happens in the
+  `init`, as the 2D renderer's blit does), or every color washes out. Blending then happens in the
   output's space, so an sRGB and a unorm output produce *different* overlaps by design — which is why
   the golden test keeps a reference per output encoding, and its probes derive both.
 - **`widgets/inspector.zig` edits any plain-data value: the app's widgets, then the engine's panels,
@@ -114,10 +114,10 @@ any app may import it.
   at compile time — so a field a component gains, or any settings struct an app edits, is editable
   with no UI written for it.
   - **A widget comes from a type, never from a field's name.** Not a name guess (a `Vec4f` called
-    `tint` is a colour), because a guess is wrong for every name it did not foresee, and the type
-    already says what the value is: a `math.Color` is a colour, a `Vec4f` four floats whatever it is
+    `tint` is a color), because a guess is wrong for every name it did not foresee, and the type
+    already says what the value is: a `math.Color` is a color, a `Vec4f` four floats whatever it is
     called. `classify` is the one classifier for these.
-  - **The engine's components have panels of their own**, recognised by type like the colour:
+  - **The engine's components have panels of their own**, recognized by type like the color:
     the transforms (`math.Transform2D`, `math.Transform3D`) and `physics2d.BodyDesc`. Not reflection, because it shows the rotation in
     radians, the shape as a union with a zero-sized payload on every switch, and a full mask as
     4294967295. Switching a body's shape keeps its size (a circle becomes the box around it).
@@ -125,14 +125,14 @@ any app may import it.
     than redrawing it, and `BodyOptions.collider_read_only` shows the collider's shape, size and
     offset without editing them — for a collider set from elsewhere — its kind, filtering and
     material still editable.
-  - **A colour is edited as a colour and an intensity** (`editColor`): the colour in 0..1, picked
-    and shown as sRGB display values, and an intensity in stops under it, each doubling the colour;
+  - **A color is edited as a color and an intensity** (`editColor`): the color in 0..1, picked
+    and shown as sRGB display values, and an intensity in stops under it, each doubling the color;
     stored as their product, the linear floats the scene file holds, so a tint or a light can be
     brighter than white and reach the bloom's threshold. Not ImGui's HDR flag on the linear floats,
     because its picker's square sets brightness within 0..1, so picking undoes the intensity, and
-    its swatch shows linear values as display colours, darker than they render and clamped. A colour
+    its swatch shows linear values as display colors, darker than they render and clamped. A color
     splits with its brightest channel at 1; the intensity being edited is kept in ImGui's state
-    storage while the colour is the one it made, or a darker pick reads back as less intensity and
+    storage while the color is the one it made, or a darker pick reads back as less intensity and
     a drag in the square collapses it.
   - **A 3D rotation is edited as Euler angles in degrees**, by its type (`math.Quat`, `editRotation`) —
     a transform's turn and a collider's alike — each about its own axis in `math.Quat.fromEuler`'s
@@ -152,7 +152,7 @@ any app may import it.
     the component holds — its layers, and any field it gains — is reflection's.
   - **Ranges, tooltips and hidden fields belong on the component types** when they are wanted — the
     engine's, since a scene holds no others — never in a table here keyed by field name.
-  - **Axes are coloured red, green, blue** — X, Y, Z as every 3D tool and gizmo colours them — each a
+  - **Axes are colored red, green, blue** — X, Y, Z as every 3D tool and gizmo colors them — each a
     button that puts that axis back (0 for a position, 1 for a scale) beside its drag field. Every
     `Vec2f`/`Vec3f` gets them, so a collider's offset reads like a position.
   - **Fields are rows of a two-column table, label left, widget filling the right** — the property
@@ -164,7 +164,7 @@ any app may import it.
     **at every level of the walk**, before the engine's panels, not only at the top, which would miss
     a `SpriteRef` inside the engine's `Sprite` or an app's own component.
   - **What is not about widgets is not here.** `copyChanged` (one edit carried across a selection,
-    leaf by leaf) is editor behaviour and lives in its inspector panel
+    leaf by leaf) is editor behavior and lives in its inspector panel
     (`editor/src/panels/Inspector.zig`); `makeDefault` (a starting value for a component added or a
     variant switched to) is a walk over authored values and is `engine.scene.storage`'; the
     `BoundedString`/`BoundedArray`/`Uuid` identity checks are `utils`', one copy for the serializer,
@@ -208,7 +208,7 @@ any app may import it.
     non-optional pointer may be folded to non-zero, so `hasUserCallback` reads the field's raw word.
 - **`Gui.drawSprite` draws an atlas sprite as a thumbnail**, upright however the page stores it:
   the rotation rule is the atlas's own (`Atlas.Sprite.pageCorners`), not restated here.
-  **`Gui.drawTexture` draws a whole texture as one**, fitted and centred by the same rule
+  **`Gui.drawTexture` draws a whole texture as one**, fitted and centered by the same rule
   (`textureFit` is `spriteFit` of an untrimmed sprite the texture's size).
 - **An offscreen target is an image too: `Gui.imageRef(target)`** — how an app shows its scene in a
   dockable window. Its id is the target's *handle* with the top bit set (`Renderer.offscreenTextureId`),
@@ -218,12 +218,12 @@ any app may import it.
   `sampled_targets`, which moves it out of its attachment layout before the pass begins — the only
   point dynamic rendering allows. A texture id never reaches the tag bit (`VulkanConfig.max_textures`
   is far below it), so the two cannot collide.
-  - **The target must be in the output's colour encoding** (`Gui.canvasFormat`): `imgui.frag` passes
+  - **The target must be in the output's color encoding** (`Gui.canvasFormat`): `imgui.frag` passes
     samples through, so a unorm target holding display values shown on an sRGB output is encoded
     twice and washes out.
   - **Leaving a target out of `sampled_targets` fails no test.** MoltenVK ignores image layouts, and
     the validation layer cannot see which element of a bindless table a shader samples, so the listing
-    rests on the spec; a driver that honours layouts shows garbage without it.
+    rests on the spec; a driver that honors layouts shows garbage without it.
 - **App images have their own sampler and filter** (`Gui.Desc.image_filter`): engine textures and
   offscreen targets are sampled with the app's choice — `.nearest` for pixel art, so a 16 px sprite
   thumbnail and a pixel-art viewport stay crisp — while ImGui's own textures (the font atlas, the ones

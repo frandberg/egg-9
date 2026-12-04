@@ -95,27 +95,27 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
 
 /// A sphere around what the camera sees out to the shadow distance.
 pub const Sphere = struct {
-    centre: math.Vec3f,
+    center: math.Vec3f,
     radius: f32,
 };
 
-/// The sphere around `corners` — a view's eight, from `Camera.frustumCorners` — centred on their mean,
+/// The sphere around `corners` — a view's eight, from `Camera.frustumCorners` — centered on their mean,
 /// as small as reaches the farthest.
 pub fn fitSphere(corners: [8]math.Vec3f) Sphere {
     var sum: @Vector(3, f32) = @splat(0);
     for (corners) |corner| sum += @Vector(3, f32){ corner.x, corner.y, corner.z };
-    const centre = sum / @as(@Vector(3, f32), @splat(8));
+    const center = sum / @as(@Vector(3, f32), @splat(8));
     var radius: f32 = 0;
     for (corners) |corner| {
-        const offset = @Vector(3, f32){ corner.x, corner.y, corner.z } - centre;
+        const offset = @Vector(3, f32){ corner.x, corner.y, corner.z } - center;
         radius = @max(radius, @sqrt(@reduce(.Add, offset * offset)));
     }
-    return .{ .centre = .{ .x = centre[0], .y = centre[1], .z = centre[2] }, .radius = radius };
+    return .{ .center = .{ .x = center[0], .y = center[1], .z = center[2] }, .radius = radius };
 }
 
 /// The sun's view-projection: an orthographic view along `forward` holding `sphere`, its square
-/// `map_size` texels a side, and `reach_back` further towards the sun, for casters outside the sphere
-/// whose shadows fall into it. Its centre is snapped to the map's texels.
+/// `map_size` texels a side, and `reach_back` further toward the sun, for casters outside the sphere
+/// whose shadows fall into it. Its center is snapped to the map's texels.
 pub fn fitLightView(sphere: Sphere, forward: math.Vec3f, map_size: u32, reach_back: f32) math.Mat4f {
     const rotation = math.Quat.fromLookDirection(forward, .{ .x = 0, .y = 1, .z = 0 });
     const turn: math.Transform3D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = rotation };
@@ -124,7 +124,7 @@ pub fn fitLightView(sphere: Sphere, forward: math.Vec3f, map_size: u32, reach_ba
     const along = turn.forward();
     const r = sphere.radius;
     const texel = 2 * r / @as(f32, @floatFromInt(map_size));
-    const c = sphere.centre;
+    const c = sphere.center;
     const snapped_x = @round(math.Vector.dot(c, right) / texel) * texel;
     const snapped_y = @round(math.Vector.dot(c, up) / texel) * texel;
     const depth = math.Vector.dot(c, along) - r - reach_back;
@@ -150,7 +150,7 @@ test "a view's sphere holds every corner and touches the farthest" {
     const sphere = fitSphere(corners);
     var farthest: f32 = 0;
     for (corners) |corner| {
-        const reach = @sqrt((corner.x - sphere.centre.x) * (corner.x - sphere.centre.x) + (corner.y - sphere.centre.y) * (corner.y - sphere.centre.y) + (corner.z - sphere.centre.z) * (corner.z - sphere.centre.z));
+        const reach = @sqrt((corner.x - sphere.center.x) * (corner.x - sphere.center.x) + (corner.y - sphere.center.y) * (corner.y - sphere.center.y) + (corner.z - sphere.center.z) * (corner.z - sphere.center.z));
         try std.testing.expect(reach <= sphere.radius + 1e-5);
         farthest = @max(farthest, reach);
     }
@@ -160,12 +160,12 @@ test "a view's sphere holds every corner and touches the farthest" {
 
 test "the sun's view moves by whole texels, however little its sphere moves" {
     // A map of 64 texels over a sphere of radius 4: a texel is 0.125. The world's origin is drawn at a
-    // whole number of texels from the map's centre for every centre — so a sphere moved by a fraction
+    // whole number of texels from the map's center for every center — so a sphere moved by a fraction
     // of a texel moves the view by none, or by a whole one.
     const forward = math.Vector.normalize(math.Vec3f{ .x = 0.3, .y = -1, .z = 0.4 });
     const texel_ndc = 2.0 / 64.0;
     for ([_]f32{ 0, 0.01, 0.03, 0.06, 0.11 }) |shift| {
-        const view = fitLightView(.{ .centre = .{ .x = 1 + shift, .y = 2, .z = 3 - shift }, .radius = 4 }, forward, 64, 10);
+        const view = fitLightView(.{ .center = .{ .x = 1 + shift, .y = 2, .z = 3 - shift }, .radius = 4 }, forward, 64, 10);
         const origin = math.Matrix.mulVec(view, math.Vec4f{ .x = 0, .y = 0, .z = 0, .w = 1 });
         inline for (.{ origin.x, origin.y }) |ndc| {
             const texels = ndc / texel_ndc;

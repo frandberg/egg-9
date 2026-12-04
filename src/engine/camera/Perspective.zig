@@ -98,10 +98,10 @@ pub fn worldBounds(self: Perspective, target_size: math.Size2Du) math.AABB2f {
     const m = self.world_matrix;
     const half_x = @abs(m[0][0]) * extent.width * 0.5 + @abs(m[1][0]) * extent.height * 0.5;
     const half_y = @abs(m[0][1]) * extent.width * 0.5 + @abs(m[1][1]) * extent.height * 0.5;
-    const centre = self.focusCentre();
+    const center = self.focusCenter();
     return .{
-        .min = .{ .x = centre.x - half_x, .y = centre.y - half_y },
-        .max = .{ .x = centre.x + half_x, .y = centre.y + half_y },
+        .min = .{ .x = center.x - half_x, .y = center.y - half_y },
+        .max = .{ .x = center.x + half_x, .y = center.y + half_y },
     };
 }
 
@@ -111,12 +111,12 @@ pub fn ndcToWorld(self: Perspective, target_size: math.Size2Du) NdcToWorld {
     const half_width = extent.width * 0.5;
     const half_height = extent.height * 0.5;
     const m = self.world_matrix;
-    const centre = self.focusCentre();
+    const center = self.focusCenter();
     return .{
         .x = .{ .x = m[0][0] * half_width, .y = m[0][1] * half_width },
         // NDC y = -1 is the top of the target, and world +y is up.
         .y = .{ .x = -m[1][0] * half_height, .y = -m[1][1] * half_height },
-        .origin = .{ .x = centre.x, .y = centre.y },
+        .origin = .{ .x = center.x, .y = center.y },
     };
 }
 
@@ -131,10 +131,10 @@ pub fn pixelToWorld(self: Perspective, pixel: math.Vec2f, target_size: math.Size
 /// The pixel the point of the focus plane at world `world` lands on, on a target of `target_size` —
 /// the inverse of `pixelToWorld`, through `viewProjectionMatrix` itself.
 pub fn worldToPixel(self: Perspective, world: math.Vec2f, target_size: math.Size2Du) math.Vec2f {
-    // The plane's z under `world`: the plane through its centre square to the view's forward.
-    const centre = self.focusCentre();
+    // The plane's z under `world`: the plane through its center square to the view's forward.
+    const center = self.focusCenter();
     const ahead: math.Vec3f = .{ .x = self.world_matrix[2][0], .y = self.world_matrix[2][1], .z = self.world_matrix[2][2] };
-    const z = centre.z - ((world.x - centre.x) * ahead.x + (world.y - centre.y) * ahead.y) / ahead.z;
+    const z = center.z - ((world.x - center.x) * ahead.x + (world.y - center.y) * ahead.y) / ahead.z;
     const clip = math.Matrix.mulVec(self.viewProjectionMatrix(target_size), math.Vec4f{ .x = world.x, .y = world.y, .z = z, .w = 1 });
     return .{
         .x = (clip.x / clip.w + 1.0) * 0.5 * @as(f32, @floatFromInt(target_size.width)),
@@ -168,8 +168,8 @@ pub fn clampZoom(self: *Perspective, min: f32, max: f32) void {
     self.projection.fov_y = @min(@max(self.projection.fov_y, min), max);
 }
 
-/// The world point at the focus plane's centre: `focus_distance` along the view's forward.
-fn focusCentre(self: Perspective) math.Vec3f {
+/// The world point at the focus plane's center: `focus_distance` along the view's forward.
+fn focusCenter(self: Perspective) math.Vec3f {
     const m = self.world_matrix;
     return .{
         .x = m[3][0] + m[2][0] * self.focus_distance,
@@ -221,7 +221,7 @@ test "the corners of what it shows land on the corners of clip space, at the dep
     }
 }
 
-test "straight ahead lands at the centre at any distance, and the view widens with it" {
+test "straight ahead lands at the center at any distance, and the view widens with it" {
     const camera = turnedCamera();
     const vp = camera.viewProjectionMatrix(size);
     const eye = camera.transform();

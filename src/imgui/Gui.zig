@@ -59,7 +59,7 @@ pub const Desc = struct {
     clear_color: ?rendering.RenderPass.ColorClearValue = null,
     /// The app's theme: called once on ImGui's dark style, before the style is kept as the base every
     /// display-scale change starts again from. Set the theme here, not after `create`, or the first
-    /// move to another display brings the stock colours back.
+    /// move to another display brings the stock colors back.
     style: ?*const fn (*ig.Style) void = null,
     /// The UI font, or `null` for ImGui's built-in pixel font.
     font: ?Font = null,
@@ -94,10 +94,10 @@ pub const Desc = struct {
 pub const CreateError = WindowSystem.Canvas.Error || Gpu.Context.Error || error{ ImGuiContextAlreadyExists, UnsupportedRenderTargetFormat, ImGuiFontLoadFailed };
 
 /// Make ImGui's context current on `desc.canvas`, with the renderer built for the canvas target's
-/// colour format and the UI scaled for its display. Free it with `destroy`.
+/// color format and the UI scaled for its display. Free it with `destroy`.
 ///
 /// `error.ImGuiContextAlreadyExists` when an ImGui context is already current (a second `Gui`);
-/// `error.UnsupportedRenderTargetFormat` when the canvas's target is not a colour format;
+/// `error.UnsupportedRenderTargetFormat` when the canvas's target is not a color format;
 /// `error.ImGuiFontLoadFailed` when ImGui cannot read `desc.font`'s bytes — in a build with
 /// assertions, ImGui's own assertion stops first, unless its error recovery is set to return.
 pub fn create(allocator: std.mem.Allocator, desc: Desc) CreateError!*Gui {
@@ -160,7 +160,7 @@ pub fn wantsMouse(self: *const Gui) bool {
 
 /// Whether ImGui is taking keyboard input this frame. With keyboard navigation on — `create` turns it
 /// on — that is whenever **any** ImGui window has focus, not only while a text field is active: arrow
-/// keys move between widgets. Clicking where no ImGui window is (a passthrough dockspace's centre)
+/// keys move between widgets. Clicking where no ImGui window is (a passthrough dockspace's center)
 /// clears focus and hands the keyboard back.
 pub fn wantsKeyboard(self: *const Gui) bool {
     _ = self;
@@ -229,7 +229,7 @@ pub fn drawSprite(self: *Gui, draw_list: *ig.DrawList, atlas: core.Assets.Atlas,
     );
 }
 
-/// The whole of `texture`, fitted into the `size` square at `origin` on `draw_list` and centred — a
+/// The whole of `texture`, fitted into the `size` square at `origin` on `draw_list` and centered — a
 /// thumbnail, as `drawSprite` draws a sprite's. Draws only; the caller lays out the item it belongs to.
 /// Drawn with the app images' sampler (`Desc.image_filter`).
 pub fn drawTexture(self: *Gui, draw_list: *ig.DrawList, texture: core.Assets.Texture, origin: ig.Vec2, size: f32) void {
@@ -242,14 +242,14 @@ pub fn drawTexture(self: *Gui, draw_list: *ig.DrawList, texture: core.Assets.Tex
     );
 }
 
-/// Where a texture of `pixels` sits in a `size` square: scaled to fit and centred, as an untrimmed
+/// Where a texture of `pixels` sits in a `size` square: scaled to fit and centered, as an untrimmed
 /// sprite of its size does (`spriteFit`).
 fn textureFit(pixels: math.Size2Du, size: f32) math.Rectf {
     const whole: math.Rectf = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 1, .height = 1 } };
     return spriteFit(.{ .uv = whole, .local = whole, .size = pixels, .rotated = false }, size);
 }
 
-/// Where a sprite's surviving pixels sit in a `size` square that holds its untrimmed bounds, centred
+/// Where a sprite's surviving pixels sit in a `size` square that holds its untrimmed bounds, centered
 /// and scaled to fit — so a trimmed sprite is drawn where its content is, not stretched to fill.
 fn spriteFit(sprite: core.Assets.Atlas.Sprite, size: f32) math.Rectf {
     const width: f32 = @floatFromInt(@max(1, sprite.size.width));
@@ -271,7 +271,7 @@ pub fn imageRef(self: *Gui, target: Gpu.OffscreenTarget.Handle) ig.TextureRef {
     return .{ ._tex_data = null, ._tex_id = Renderer.offscreenTextureId(target) };
 }
 
-/// The colour format the UI is drawn in — what an offscreen target shown with `imageRef` should match.
+/// The color format the UI is drawn in — what an offscreen target shown with `imageRef` should match.
 pub fn canvasFormat(self: *const Gui) Gpu.Format.Color {
     return self.renderer.format;
 }
@@ -392,7 +392,7 @@ test "a theme set by the style hook survives a change of display scale" {
 
     const scaled = scaledStyle(baseStyle(theme), 2);
     try std.testing.expectEqual(red, scaled.colors[@backingInt(ig.Col.window_bg)]);
-    // Sizes scale from the theme's, colours do not.
+    // Sizes scale from the theme's, colors do not.
     try std.testing.expectApproxEqAbs(@as(f32, 6), scaled.window_rounding, 1e-5);
     try std.testing.expectEqual(@as(f32, 2), scaled.font_scale_dpi);
 }
@@ -411,7 +411,7 @@ test "the style grows by the display's scale only where the window's coordinates
     try std.testing.expectEqual(@as(f32, 2), styleScale(.{ .x = 2, .y = 2 }, .{ .x = 0, .y = 0 }));
 }
 
-test "a texture fills its square along its longer side and is centred along the other" {
+test "a texture fills its square along its longer side and is centered along the other" {
     // 32 by 16 in a 64 square: 64 wide, 32 tall, 16 down from the top.
     try std.testing.expectEqual(math.Rectf{ .origin = .{ .x = 0, .y = 16 }, .size = .{ .width = 64, .height = 32 } }, textureFit(.{ .width = 32, .height = 16 }, 64));
     // Taller than wide: the other way round.
@@ -419,7 +419,7 @@ test "a texture fills its square along its longer side and is centred along the 
 }
 
 test "a trimmed sprite's content sits where it was in its fitted bounds" {
-    // 16 by 32 untrimmed in a 64 square: drawn 32 wide and centred, so its bounds start 16 in. The
+    // 16 by 32 untrimmed in a 64 square: drawn 32 wide and centered, so its bounds start 16 in. The
     // content is its right half, from a quarter of the way down, half its height.
     const sprite = core.Assets.Atlas.Sprite{
         .uv = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 1, .height = 1 } },

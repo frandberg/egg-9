@@ -168,7 +168,7 @@ test "a box resting flat on a wider one touches at its four bottom corners, as d
 
 test "a box tipped onto its edge touches along the edge, at its two ends" {
     const floor = placeBox(.{ .x = 10, .y = 1, .z = 10 }, .{ .x = 0, .y = -0.5, .z = 0 }, .identity);
-    // Turned an eighth about z: its lowest edge, along z, at √½ below its centre.
+    // Turned an eighth about z: its lowest edge, along z, at √½ below its center.
     const crate = placeBox(.{ .x = 1, .y = 1, .z = 1 }, .{ .x = 0, .y = @sqrt(@as(f32, 0.5)) - 0.02, .z = 0 }, math.Quat.fromAxisAngle(.{ .x = 0, .y = 0, .z = 1 }, std.math.pi / 4.0));
     const manifold = collideBoxes(floor, crate, 0).?;
     try testing.expectEqual(@as(usize, 2), manifold.points.len);

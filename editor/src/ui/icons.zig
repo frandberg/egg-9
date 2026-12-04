@@ -1,6 +1,6 @@
-//! The editor's icons: glyphs of Lucide (`editor/fonts/Lucide.ttf`, ISC — the licence beside it),
+//! The editor's icons: glyphs of Lucide (`editor/fonts/Lucide.ttf`, ISC — the license beside it),
 //! merged into the UI font (`imgui_integration`'s `Gui.Desc.Font.merged`), so an icon is a character in
-//! any label — `icons.light ++ " Light"` — drawn, clipped and coloured as text is.
+//! any label — `icons.light ++ " Light"` — drawn, clipped and colored as text is.
 //!
 //! **Named for what they mean here, not for their pictures**: `sprite`, not `image`, so changing which
 //! picture means a sprite is one line. The codepoints are the font's own (its `info.json`); a name

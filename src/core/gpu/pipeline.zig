@@ -8,8 +8,8 @@ pub const Handle = utils.DistinctInt(.pipeline, u32);
 pub const GraphicsDesc = struct {
     layout: PipelineLayout.Handle,
     vertex_shader: ShaderCode,
-    /// `null` for a pipeline that writes depth alone — no colour formats, a depth format — as a shadow
-    /// map is drawn; a pipeline with a colour format needs one (`error.MissingFragmentShaderCode`).
+    /// `null` for a pipeline that writes depth alone — no color formats, a depth format — as a shadow
+    /// map is drawn; a pipeline with a color format needs one (`error.MissingFragmentShaderCode`).
     fragment_shader: ?ShaderCode,
     vertex_layout: VertexLayout,
     /// May be empty for a pipeline with a depth format; one with neither draws nothing anywhere
@@ -18,10 +18,10 @@ pub const GraphicsDesc = struct {
     /// Must match the depth attachment of every pass this pipeline is used in; `null` means the
     /// pipeline renders without one.
     depth_format: ?Format.Depth = null,
-    /// Depth test/write behaviour. `null` disables both, even when `depth_format` is set — that is
+    /// Depth test/write behavior. `null` disables both, even when `depth_format` is set — that is
     /// how you attach a depth buffer a pipeline writes but does not test against, or vice versa.
     depth_state: ?DepthState = null,
-    /// Colour blending, applied to every colour attachment. `null` writes fragments through
+    /// Color blending, applied to every color attachment. `null` writes fragments through
     /// unblended, which is the right default for opaque geometry.
     blend: ?BlendState = null,
     /// Which faces are not drawn, by `front_face`. `none` draws both, as a quad seen from either side
@@ -93,7 +93,7 @@ pub const BlendState = struct {
     /// Standard non-premultiplied alpha blending — what a sprite renderer wants.
     pub const alpha: BlendState = .{};
 
-    /// For textures whose colour is already multiplied by their alpha.
+    /// For textures whose color is already multiplied by their alpha.
     pub const premultiplied: BlendState = .{ .src_color = .one };
 
     /// Additive, for light and particle effects: destination is kept and the source added to it.

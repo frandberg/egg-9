@@ -72,12 +72,12 @@ pub fn locate(size: math.Size2Du, anchor: Anchor, offset: math.Vec2f) math.Vec2f
     return .{ .x = x + offset.x, .y = y + offset.y };
 }
 
-/// The screen layer's view of an output of `size`: one unit a pixel, centred on its middle, so its
+/// The screen layer's view of an output of `size`: one unit a pixel, centered on its middle, so its
 /// bottom-left corner is the origin and y is up.
 pub fn makeCamera(size: math.Size2Du) Orthographic {
-    const centre = locate(size, .center, .{ .x = 0, .y = 0 });
+    const center = locate(size, .center, .{ .x = 0, .y = 0 });
     var view = Orthographic.init(.{ .projection = .{ .fixed_scale = 1 } });
-    view.setTransform(.fromTransform2D(.{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }));
+    view.setTransform(.fromTransform2D(.{ .position = .{ .x = center.x, .y = center.y, .z = 0 }, .scale = .{ .x = 1, .y = 1 }, .rotation = 0 }));
     return view;
 }
 
@@ -142,7 +142,7 @@ test "the affine a quad in points is placed by puts it where `place` puts its pl
     for (by_place.origin, by_affine.origin) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-4);
 }
 
-test "each anchor is its corner, edge or centre of the output, the offset y up from it" {
+test "each anchor is its corner, edge or center of the output, the offset y up from it" {
     const size: math.Size2Du = .{ .width = 800, .height = 600 };
     try std.testing.expectEqual(math.Vec2f{ .x = 16, .y = 584 }, locate(size, .top_left, .{ .x = 16, .y = -16 }));
     try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, locate(size, .bottom_left, .{ .x = 0, .y = 0 }));

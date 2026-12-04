@@ -4,8 +4,8 @@
 //! through, as `MeshLayout.zig` is for a mesh drawn.
 //!
 //! **In egg-9's space**, as a drawn mesh is (`MeshLayout`): left-handed, +x right, +y up, +z forward, in
-//! metres, the model's nodes' placements already applied. A triangle's outward normal is
-//! `cross(c - a, b - a)`, written component-wise: its corners go round anticlockwise seen from outside.
+//! meters, the model's nodes' placements already applied. A triangle's outward normal is
+//! `cross(c - a, b - a)`, written component-wise: its corners go round counterclockwise seen from outside.
 //!
 //! **Welded**: a corner is one position however many triangles share it, so two triangles meeting along
 //! an edge share its two indices.

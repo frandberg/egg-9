@@ -1,6 +1,6 @@
 //! The engine's live world, opt-in: a scene's entities, the systems they move in — physics and the
 //! animators — and their drawables in a renderer it borrows, with what a scene has one of applied:
-//! gravity, the starting camera, the environment, the clear colour and the backdrops.
+//! gravity, the starting camera, the environment, the clear color and the backdrops.
 //!
 //! An entity is its tag, its transform and its parent, and a handle into each system it is in
 //! (`Instance`). **Its transform is the one value every system places it by**: each holds what it
@@ -123,7 +123,7 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
     return init(allocator, assets, renderer, &scene);
 }
 
-/// `scene`'s settings applied — gravity, the starting camera, and its environment, clear colour and
+/// `scene`'s settings applied — gravity, the starting camera, and its environment, clear color and
 /// backdrops on a group of its own in `renderer` — and every entity of it spawned: its instances made
 /// in the systems, in uuid order, so a level is the same world every time, and kept here with its
 /// parent as an `Id`. `scene` is read, not kept; `renderer` is borrowed (the file's header). Errors:

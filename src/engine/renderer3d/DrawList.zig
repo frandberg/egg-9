@@ -25,7 +25,7 @@ pub const Material = extern struct {
     emissive_cutoff: [4]f32,
     /// Metallic, roughness, the normal texture's scale, occlusion's strength.
     factors: [4]f32,
-    /// Base colour, metallic-roughness, normal, occlusion: `no_texture` for none.
+    /// Base color, metallic-roughness, normal, occlusion: `no_texture` for none.
     textures: [4]u32,
     /// Emissive, then the flags (`flag_double_sided`), then nothing.
     more_textures: [4]u32,
@@ -79,7 +79,7 @@ pub const Variant = struct {
 
     /// The faces a pipeline of this variant culls, and which winding is in front.
     pub fn culling(self: Variant) struct { Gpu.Pipeline.CullMode, Gpu.Pipeline.FrontFace } {
-        // A triangle's front goes round anticlockwise seen from in front (`asset.MeshLayout`), which a
+        // A triangle's front goes round counterclockwise seen from in front (`asset.MeshLayout`), which a
         // mirror turns round.
         return .{ if (self.double_sided) .none else .back, if (self.mirrored) .clockwise else .counter_clockwise };
     }

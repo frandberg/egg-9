@@ -90,7 +90,7 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
     metadata field of a new type would mean editing two reflective surfaces — and `add` is only two
     flags anyway.
 - **`add`'s flags are generated from the formats, not written out** (`args.zig`): one per `Kind`
-  tag naming a source path, spelt as a field's flag is (`collision_mesh` is `--collision-mesh`), and
+  tag naming a source path, spelled as a field's flag is (`collision_mesh` is `--collision-mesh`), and
   one per metadata field across every kind. A field with a default is optional; one without is **required**, which is what makes `--stage` required for a shader
   with no per-kind code anywhere. This keeps "adding a metadata field needs no code" true of the
   CLI as well as of the file format, and an unsupported field *type* is a `@compileError` rather
@@ -114,7 +114,7 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   `@compileError` on an unknown type rather than one silently diverging from the other. They accept
   enums, bools, integers, floats, strings and optionals — the child's value, or `none`, which unsets
   one under `set` and is what `add` echoes for an unset field.
-- **stdout is written with `writerStreaming`, never `writer`.** `std.Io.File.writer` initialises
+- **stdout is written with `writerStreaming`, never `writer`.** `std.Io.File.writer` initializes
   in *positional* mode — the returned value carries `pos = 0` and writes via
   `fileWritePositional` — so every freshly created writer starts at byte offset 0 of the target.
   Against a terminal that is invisible; with stdout redirected it is data loss:
@@ -123,10 +123,10 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   for a stdio stream. Every tool's stdout and stderr is streaming. `main.zig` makes one writer for a
   command's output and flushes it once the command succeeds, rather than per line.
 - **`add` prints the whole entry it wrote**, every metadata field included. The point is the
-  defaults: `color_space` defaults to `.linear`, which is right for data and wrong for colour art,
-  and colour shipped as linear goes unnoticed easily (`src/runtime/CLAUDE.md`, the colour-space
+  defaults: `color_space` defaults to `.linear`, which is right for data and wrong for color art,
+  and color shipped as linear goes unnoticed easily (`src/runtime/CLAUDE.md`, the color-space
   trap). Echoing what was written is what makes an unintended default visible, and it needs no
-  per-field special case. Not `--color-space` required for the colour kinds, which would put one
+  per-field special case. Not `--color-space` required for the color kinds, which would put one
   exception into an otherwise fully reflective flag rule.
 - A **default asset name** is derived from the source path when `--name` is omitted
   (`format/spec.zig:nameFromSourcePath`): for a shader the basename with dots replaced, because

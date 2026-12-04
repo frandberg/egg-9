@@ -51,11 +51,11 @@ pub fn show(self: *Naming, app: *Application) (Application.OpenSceneError || err
     ig.separator();
     const confirmed = ig.button("OK") or entered;
     ig.sameLine();
-    const cancelled = ig.button("Cancel") or ig.isKeyPressed(.escape);
-    if (!confirmed and !cancelled) return;
+    const canceled = ig.button("Cancel") or ig.isKeyPressed(.escape);
+    if (!confirmed and !canceled) return;
     self.purpose = null;
     ig.closeCurrentPopup();
-    if (cancelled) return;
+    if (canceled) return;
     const name = std.mem.sliceTo(&self.text, 0);
     switch (purpose) {
         .new_scene => try app.createScene(name, .scene),

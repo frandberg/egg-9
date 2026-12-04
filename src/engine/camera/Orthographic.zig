@@ -64,7 +64,7 @@ pub fn init(desc: Desc) Orthographic {
     return camera;
 }
 
-/// Place the camera: `position` is the world point at the view's centre, `rotation` turns the
+/// Place the camera: `position` is the world point at the view's center, `rotation` turns the
 /// view, and a `scale` above 1 shows more of the world (zooms out).
 pub fn setTransform(self: *Orthographic, new_transform: math.Transform3D) void {
     self.transform_value = new_transform;
@@ -253,7 +253,7 @@ test "world bounds follow the camera's position" {
         }),
     });
 
-    // A square target, so `fit_height = 2` gives a 2x2 world extent centred on the camera.
+    // A square target, so `fit_height = 2` gives a 2x2 world extent centered on the camera.
     const bounds = camera.worldBounds(.{ .width = 100, .height = 100 });
 
     try std.testing.expectApproxEqAbs(@as(f32, 9.0), bounds.min.x, 1e-5);
@@ -433,7 +433,7 @@ test "pixelToWorld inverts the matrix the shader projects with" {
 test "the top-left pixel is up and to the left of the camera" {
     const camera = Orthographic.init(.{ .projection = .{ .fit_height = 2 } });
     const corner = camera.pixelToWorld(.{ .x = 0, .y = 0 }, .{ .width = 200, .height = 100 });
-    // fit_height 2 on a 2:1 target: four units wide, two tall, centred on the origin.
+    // fit_height 2 on a 2:1 target: four units wide, two tall, centered on the origin.
     try std.testing.expectApproxEqAbs(@as(f32, -2), corner.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 1), corner.y, 1e-6);
 }
@@ -475,7 +475,7 @@ test "the NDC map inverts the projection the shader draws with, turned and stret
     const size = math.Size2Du{ .width = 320, .height = 180 };
     const map = camera.ndcToWorld(size);
     // Each NDC point mapped to the world and back through `viewProjectionMatrix` — the shader's own
-    // path — lands on the pixel that NDC point names: the corners, the centre, a point off-axis.
+    // path — lands on the pixel that NDC point names: the corners, the center, a point off-axis.
     for ([_]math.Vec2f{ .{ .x = -1, .y = -1 }, .{ .x = 1, .y = -1 }, .{ .x = 1, .y = 1 }, .{ .x = -1, .y = 1 }, .{ .x = 0, .y = 0 }, .{ .x = 0.25, .y = -0.75 } }) |ndc| {
         const pixel = camera.worldToPixel(map.apply(ndc), size);
         try std.testing.expectApproxEqAbs((ndc.x + 1) * 0.5 * 320, pixel.x, 1e-3);

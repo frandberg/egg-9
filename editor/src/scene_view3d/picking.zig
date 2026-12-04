@@ -71,7 +71,7 @@ fn carry(m: math.Mat4f, v: math.Vec3f, w: f32) math.Vec3f {
     return .{ .x = out[0], .y = out[1], .z = out[2] };
 }
 
-/// Every entity whose box's centre — projected through `camera` — lies in the pixel box between `a` and
+/// Every entity whose box's center — projected through `camera` — lies in the pixel box between `a` and
 /// `b`, on a target of `size`: what a drag in the view selects. Caller owns the slice.
 pub fn findInBox(allocator: std.mem.Allocator, of: SceneDrawing3D.Drawn, assets: *const engine.AssetSet, camera: engine.camera.Camera, size: math.Size2Du, a: math.Vec2f, b: math.Vec2f) std.mem.Allocator.Error![]EntityUuid {
     const box = math.AABB2f.empty.extend(a).extend(b);
@@ -80,8 +80,8 @@ pub fn findInBox(allocator: std.mem.Allocator, of: SceneDrawing3D.Drawn, assets:
     for (of.scene.uuids()) |uuid| {
         const corners = SceneDrawing3D.measureCorners(of, assets, uuid);
         const around = SceneDrawing3D.boxAround(&corners);
-        const centre: math.Vec3f = .{ .x = (around.min.x + around.max.x) / 2, .y = (around.min.y + around.max.y) / 2, .z = (around.min.z + around.max.z) / 2 };
-        const at = camera.projectToPixel(centre, size) orelse continue;
+        const center: math.Vec3f = .{ .x = (around.min.x + around.max.x) / 2, .y = (around.min.y + around.max.y) / 2, .z = (around.min.z + around.max.z) / 2 };
+        const at = camera.projectToPixel(center, size) orelse continue;
         if (box.contains(at)) try found.append(allocator, uuid);
     }
     return found.toOwnedSlice(allocator);
@@ -106,7 +106,7 @@ const Fixture = struct {
     scene: Scene3D,
     hierarchy: Hierarchy,
     triangles: MeshTriangles,
-    /// From 10 back and 1 up, looking along +z: the origin a little below the target's centre.
+    /// From 10 back and 1 up, looking along +z: the origin a little below the target's center.
     camera: engine.camera.Camera,
     const size: math.Size2Du = .{ .width = 400, .height = 400 };
 

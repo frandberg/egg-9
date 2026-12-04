@@ -1,5 +1,5 @@
-// A sprite quad's colour: what both of the sprite pass's fragment shaders compute, one onto a single
-// colour attachment (`batch.frag`), one onto the scene's colour, its unlit mask and its normal buffer
+// A sprite quad's color: what both of the sprite pass's fragment shaders compute, one onto a single
+// color attachment (`batch.frag`), one onto the scene's color, its unlit mask and its normal buffer
 // (`batch_lit.frag`).
 
 layout(location = 0) in vec2 v_tex_coords;
@@ -23,7 +23,7 @@ layout(push_constant) uniform PushConstants {
   layout(offset = 72) uint linear_sampler;
   uint nearest_sampler;
   // Non-zero when drawing onto a display-referred output whose format is not sRGB, which therefore
-  // does not encode on write: the colour is encoded here instead. Zero for the linear scene.
+  // does not encode on write: the color is encoded here instead. Zero for the linear scene.
   uint encode_srgb;
 } push_constants;
 
@@ -38,20 +38,20 @@ uint findSamplerIndex() {
 
 // What the normal buffer is written: the surface's normal in the world, x and y as 0..1 for -1..1, and
 // a weight of 1 — or, for a quad with no normal map, a solid quad or a glyph, a weight of 0, lit flat.
-// The alpha is the colour's coverage, so the normal blends as the colour does.
+// The alpha is the color's coverage, so the normal blends as the color does.
 vec4 shadeNormal(float coverage) {
   if (v_normal_index == no_normal_map || (v_flags & (solid_bit | distance_bit)) != 0u) return vec4(0.5, 0.5, 0.0, coverage);
   vec4 texel = texture(sampler2D(u_textures[nonuniformEXT(v_normal_index)], u_samplers[nonuniformEXT(findSamplerIndex())]), v_tex_coords);
   vec2 local = texel.xy * 2.0 - 1.0;
-  // A sprite stored turned 90° clockwise has its normals turned with it: turn them back, anticlockwise.
+  // A sprite stored turned 90° clockwise has its normals turned with it: turn them back, counterclockwise.
   if ((v_flags & rotated_bit) != 0u) local = vec2(-local.y, local.x);
   vec2 world = v_axes.xy * local.x + v_axes.zw * local.y;
   return vec4(world * 0.5 + 0.5, 1.0, coverage);
 }
 
 // Where in a pixel each of a distance field's four samples is taken, in quarters of the pixel along
-// its two screen axes: the centres of its four quarters.
-const vec2 quarter_centres[4] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, 1.0));
+// its two screen axes: the centers of its four quarters.
+const vec2 quarter_centers[4] = vec2[](vec2(-1.0, -1.0), vec2(1.0, -1.0), vec2(-1.0, 1.0), vec2(1.0, 1.0));
 
 // How much of the pixel a distance field (a font's glyph) covers: its red is the distance, 0.5 on the
 // edge and more inside.
@@ -72,11 +72,11 @@ float coverDistance(uint sampler_index) {
     float width = max(0.5 * length(vec2(dFdx(distance), dFdy(distance))), 1e-4);
     return smoothstep(0.5 - width, 0.5 + width, distance);
   }
-  // Drawn smaller: one sample would skip whatever lies between pixel centres — a stroke thinner than a
+  // Drawn smaller: one sample would skip whatever lies between pixel centers — a stroke thinner than a
   // pixel, gone in one and back in the next as the view moves — and the gradient flattens wherever the
-  // field runs out within a pixel, hardening every edge. So four samples, one at each quarter's centre,
+  // field runs out within a pixel, hardening every edge. So four samples, one at each quarter's center,
   // each read at the mip level made for a quarter's size, and each the share of its quarter inside the
-  // edge: the distance at its centre against how far the distance moves across it, from the field's
+  // edge: the distance at its center against how far the distance moves across it, from the field's
   // range — a ramp, exact for a straight edge while the field is linear across the quarter, where
   // `smoothstep` would undercount a quarter the edge only clips. The span is held to the field's own,
   // where a level averaged past its range reads near the share of its texels inside already. Their
@@ -86,7 +86,7 @@ float coverDistance(uint sampler_index) {
   float span = min(0.5 * texels / v_field_range, 1.0);
   float coverage = 0.0;
   for (int i = 0; i < 4; ++i) {
-    vec2 at = v_tex_coords + 0.5 * (quarter_centres[i].x * quarter_x + quarter_centres[i].y * quarter_y);
+    vec2 at = v_tex_coords + 0.5 * (quarter_centers[i].x * quarter_x + quarter_centers[i].y * quarter_y);
     float distance = textureGrad(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), at, quarter_x, quarter_y).r;
     coverage += clamp((distance - 0.5) / span + 0.5, 0.0, 1.0);
   }
@@ -96,7 +96,7 @@ float coverDistance(uint sampler_index) {
 // How much of the pixel the ellipse inscribed in the quad covers, less its hole: the same ellipse
 // shrunk to `v_ellipse_hole` of its size. `d` is 1 on the edge, in the quad's own half-sizes, so the
 // ellipse fills the quad whatever its proportions, and the edge is spread over one screen pixel from
-// how fast `d` moves across it, as a distance field's is. Where `d` is flat — the centre, never an
+// how fast `d` moves across it, as a distance field's is. Where `d` is flat — the center, never an
 // edge — a floor keeps `smoothstep`'s edges apart.
 float coverEllipse() {
   float d = length(2.0 * v_local);
@@ -106,19 +106,19 @@ float coverEllipse() {
   return coverage;
 }
 
-// The quad's colour before an ellipse cuts it.
+// The quad's color before an ellipse cuts it.
 vec4 findColor() {
   // A solid quad is its tint. Per primitive, so a 2x2 shading quad never mixes the two branches and
   // the sample below keeps its derivatives.
   if ((v_flags & solid_bit) != 0u) return v_color;
-  // Which sampler is per quad, so neighbouring fragments can pick different ones: non-uniform, as the
+  // Which sampler is per quad, so neighboring fragments can pick different ones: non-uniform, as the
   // texture index is.
   uint sampler_index = findSamplerIndex();
   // Per primitive too.
   if ((v_flags & distance_bit) != 0u) return vec4(v_color.rgb, v_color.a * coverDistance(sampler_index));
   // Multiplicative tint: white leaves the texture untouched, and alpha scales the whole sprite's
   // opacity, which is what a fade wants.
-  // `nonuniformEXT` because v_tex_index is a per-primitive value, so neighbouring fragments in one
+  // `nonuniformEXT` because v_tex_index is a per-primitive value, so neighboring fragments in one
   // draw can index different textures. Without it the index is assumed uniform across the
   // invocation group and the wrong texture is sampled for some of them.
   vec4 texel = texture(sampler2D(u_textures[nonuniformEXT(v_tex_index)], u_samplers[nonuniformEXT(sampler_index)]), v_tex_coords);

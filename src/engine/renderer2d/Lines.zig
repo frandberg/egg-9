@@ -1,9 +1,9 @@
 //! Lines drawn through a `Renderer2D` — a path, a trajectory, a debug view — at one width and depth:
-//! `renderer.lines(.{})`, then `line`, `polyline` and `arrow` in a colour each, for the frame being
+//! `renderer.lines(.{})`, then `line`, `polyline` and `arrow` in a color each, for the frame being
 //! recorded.
 //!
 //! Each line is a solid quad stretched to its length and turned to its angle, so it is sorted, culled
-//! and blended with the frame's sprites. Lines are unlit: they keep their colour in a lit scene.
+//! and blended with the frame's sprites. Lines are unlit: they keep their color in a lit scene.
 //! **Widths are world units**, so a line thickens as the camera zooms in.
 //!
 //! **The drawer physics declares**: `polyline` and `arrow` are what `physics2d.Simulation.debugDraw` calls,
@@ -58,7 +58,7 @@ pub fn drawArrow(self: Lines, from: Vec2f, to: Vec2f, color: math.Color) std.mem
     }
 }
 
-/// The quad that draws a line from `from` to `to`: centred between them, as long as the line and as
+/// The quad that draws a line from `from` to `to`: centered between them, as long as the line and as
 /// wide as the style, turned to the line's angle.
 fn lineQuad(from: Vec2f, to: Vec2f, style: Style, color: math.Color) Renderer2D.Quad {
     const dx = to.x - from.x;
@@ -71,12 +71,12 @@ fn lineQuad(from: Vec2f, to: Vec2f, style: Style, color: math.Color) Renderer2D.
         },
         .texture = null,
         .tint = color,
-        // A debug view is read, not seen in the scene's light: it stays its colour at dusk.
+        // A debug view is read, not seen in the scene's light: it stays its color at dusk.
         .unlit = true,
     };
 }
 
-test "a line's quad is centred between its ends, as long as the line, at its angle" {
+test "a line's quad is centered between its ends, as long as the line, at its angle" {
     const quad = lineQuad(.{ .x = 1, .y = 1 }, .{ .x = 4, .y = 5 }, .{ .width = 0.1, .z = 0.2 }, .white);
     try std.testing.expectEqual(@as(f32, 2.5), quad.transform.position.x);
     try std.testing.expectEqual(@as(f32, 3), quad.transform.position.y);

@@ -29,7 +29,7 @@ lines: std.ArrayList(Renderer3D.Line) = .empty,
 
 const Refused = struct { mesh: engine.asset.MeshHandle, failure: Renderer3D.DrawMeshError };
 
-/// How `drawColliders` outlines: a colour for a collider and one for a selected entity's, and how many
+/// How `drawColliders` outlines: a color for a collider and one for a selected entity's, and how many
 /// of the target's pixels wide.
 pub const ColliderStyle = struct {
     color: math.Color,
@@ -83,7 +83,7 @@ pub fn draw(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet, renderer
 }
 
 /// Every body's collider outlined for the frame through `renderer`'s lines, where the game's body would
-/// be (`physics3d.BodyDesc.placeAt`, `Placed.outline`) — each entity in `selected` in its own colour —
+/// be (`physics3d.BodyDesc.placeAt`, `Placed.outline`) — each entity in `selected` in its own color —
 /// hidden behind what the scene draws nearer. A mesh shape's collision mesh is loaded through `assets`;
 /// one that cannot be is refused once, until its entity names another or the assets reload.
 pub fn drawColliders(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet, renderer: *Renderer3D, selected: []const EntityUuid, style: ColliderStyle) std.mem.Allocator.Error!void {

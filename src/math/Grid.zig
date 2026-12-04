@@ -1,5 +1,5 @@
 //! A grid of cells placed in the world — a tilemap's, a board's, an inventory's: cell `(x, y)` is
-//! column `x` of row `y`, **rows counting down** as a file's lines do, with cell centres on whole
+//! column `x` of row `y`, **rows counting down** as a file's lines do, with cell centers on whole
 //! numbers. Its placement moves, turns and stretches it like anything else, so a moved, turned, scaled
 //! or mirrored grid answers the same questions.
 //!
@@ -15,7 +15,7 @@ const Transform2D = Transform.Transform2D;
 
 const Grid = @This();
 
-/// Where cell (0, 0)'s centre is, and how the grid is turned and stretched — an entity's transform.
+/// Where cell (0, 0)'s center is, and how the grid is turned and stretched — an entity's transform.
 placement: Transform2D,
 /// The side of a cell in the placement's own units, before its scale.
 pitch: f32 = 1,
@@ -29,7 +29,7 @@ fn cellSpace(self: Grid) Transform2D {
     return space;
 }
 
-/// Where a point given in cells lands in the world: `(x, y)` fractional, cell centres on whole numbers,
+/// Where a point given in cells lands in the world: `(x, y)` fractional, cell centers on whole numbers,
 /// row 0 at the top.
 pub fn cellToWorld(self: Grid, x: f32, y: f32) Vec2f {
     return self.cellSpace().apply(.{ .x = x, .y = -y });
@@ -57,10 +57,10 @@ pub fn cellAt(self: Grid, point: Vec2f, width: u32, height: u32) ?Cell {
 pub fn bounds(self: Grid, width: u32, height: u32) Transform2D {
     const w: f32 = @floatFromInt(width);
     const h: f32 = @floatFromInt(height);
-    const centre = self.cellToWorld((w - 1) / 2, (h - 1) / 2);
+    const center = self.cellToWorld((w - 1) / 2, (h - 1) / 2);
     const space = self.cellSpace();
     return .{
-        .position = .{ .x = centre.x, .y = centre.y, .z = self.placement.position.z },
+        .position = .{ .x = center.x, .y = center.y, .z = self.placement.position.z },
         .rotation = self.placement.rotation,
         .scale = .{ .x = w * space.scale.x, .y = h * space.scale.y },
     };
@@ -100,7 +100,7 @@ test "a grid's bounds are its outer cells' outer corners" {
     };
     const extent = grid.bounds(3, 2);
     try std.testing.expectEqual(@as(f32, 0.3), extent.position.z);
-    // The unit quad's corners, from bottom-left anticlockwise, against the corners of cells (0, 1),
+    // The unit quad's corners, from bottom-left counterclockwise, against the corners of cells (0, 1),
     // (2, 1), (2, 0) and (0, 0): rows count down, so the bottom row is row 1.
     const expected = [4]Vec2f{
         grid.cellToWorld(-0.5, 1.5),

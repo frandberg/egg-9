@@ -212,7 +212,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     // A fixture beside the tests that read it, covering all four frame shapes: plain, trimmed,
     // rotated, and rotated-and-trimmed — the rotation and trim conventions this engine picks rather
     // than reads. Not the platformer's atlas, which has nothing rotated or trimmed. Only the layout is
-    // needed: the tests parse it and synthesise a page handle, never loading pixels, so there is no
+    // needed: the tests parse it and synthesize a page handle, never loading pixels, so there is no
     // PNG beside it and no registry entry.
     core.addAnonymousImport("atlas_test_layout", .{
         .root_source_file = b.path("src/core/assets/frame_shapes_test_atlas.json"),

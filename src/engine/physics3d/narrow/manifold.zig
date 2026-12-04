@@ -259,10 +259,10 @@ test "a box twisted on another touches at four of the eight corners where they o
     // Where two unit squares an eighth apart overlap is an octagon of area 2(√2 - 1) ≈ 0.83; four of its
     // corners, the widest spread, cover a square of half its diagonal squared — 2 · 0.54² ≈ 0.59.
     const kept = manifold.points.constSlice();
-    var centre: Vec3f = .{ .x = 0, .y = 0, .z = 0 };
-    for (kept) |point| centre = Vector.add(centre, Vector.mulScalar(point.position, 0.25));
+    var center: Vec3f = .{ .x = 0, .y = 0, .z = 0 };
+    for (kept) |point| center = Vector.add(center, Vector.mulScalar(point.position, 0.25));
     var sorted: [4]Manifold.Point = kept[0..4].*;
-    std.mem.sort(Manifold.Point, &sorted, centre, struct {
+    std.mem.sort(Manifold.Point, &sorted, center, struct {
         fn lessThan(middle: Vec3f, a: Manifold.Point, b: Manifold.Point) bool {
             return std.math.atan2(a.position.z - middle.z, a.position.x - middle.x) < std.math.atan2(b.position.z - middle.z, b.position.x - middle.x);
         }

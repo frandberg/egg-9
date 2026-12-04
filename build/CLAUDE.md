@@ -252,7 +252,7 @@ in `std.json.Value` calls.
 ## Shader compilation (`internal/shaders.zig`)
 
 - **`compileShader` is the one entry point** for engine, ImGui and registry shaders alike, so their
-  flags — the `--target Vulkan-1.3` environment, the optimisation level from the mode — cannot drift
+  flags — the `--target Vulkan-1.3` environment, the optimization level from the mode — cannot drift
   apart.
 - **A shader's stage is passed explicitly**, from the registry entry's metadata, never left for
   `mr_glsl` to infer from the extension: inferring would make the stage a property of the filename,
@@ -268,7 +268,7 @@ in `std.json.Value` calls.
     would be one of two, chosen by the order of a list.
 - **The engine's own shaders are committed SPIR-V** (`shaders.internal`, one table read by all
   three below): the renderer's and `imgui_integration`'s, compiled into `spirv/<variant>/` beside
-  each source, a `debug` variant — unoptimised, with the debug information a shader debugger reads,
+  each source, a `debug` variant — unoptimized, with the debug information a shader debugger reads,
   the source text included — embedded by a debug build and a `release` one by any other
   (`Variant.of`). So a build of the engine runs no shader compiler for them.
   - **`zig build engine-shaders` rewrites them** (`addInternalUpdate`, `addUpdateSourceFiles`), at
@@ -311,10 +311,10 @@ in `std.json.Value` calls.
   so a test that provokes one fails, which is the point.
   - **ImGui's asserts are on wherever Zig's are.** Zig defines `NDEBUG` for C in ReleaseFast and
     ReleaseSmall only, so `imconfig_zig.h` checks under `#ifndef NDEBUG`; the other way round turns
-    every ImGui check off in the builds that run them and into undefined behaviour in the ones that
-    do not (`std.debug.assert` is an optimiser hint there).
+    every ImGui check off in the builds that run them and into undefined behavior in the ones that
+    do not (`std.debug.assert` is an optimizer hint there).
 - **ImGui and everything built against it compile `ReleaseSafe` in a debug build**: C++ in debug is
-  slow, and ImGui's own asserts are what matter. ReleaseSafe keeps C's undefined-behaviour sanitizer,
+  slow, and ImGui's own asserts are what matter. ReleaseSafe keeps C's undefined-behavior sanitizer,
   which is what traps a shift ImGui gets wrong.
 - Engine-owned, so it resolves against the engine's builder and a consumer reaches it as
   `dep.module("imgui_integration")`.

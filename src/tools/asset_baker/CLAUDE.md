@@ -77,12 +77,12 @@ it.
 - **And a model's accessors must be aligned as glTF says before cgltf reads them** — each offset into
   its buffer and its view's stride a multiple of its component's size, sparse parts too
   (`egg9_accessors_aligned`). cgltf reads values in place as their type, `cgltf_validate`'s index bound
-  among them, and checks none of it: an index two bytes past a multiple of four is undefined behaviour
+  among them, and checks none of it: an index two bytes past a multiple of four is undefined behavior
   in C. A misaligned model is refused as invalid, before `cgltf_validate`.
 - **Files a model names are read through Zig** (`Gltf.Files`, which the shim calls back), named as the
   build names them (`asset.gltf.decodeUri`, `isFileBeside`), so what the build tracks as an input and
   what the baker opens are the same file. A name reaching out of the model's directory is refused.
-- **The conversion is a relabelling plus the node's placement** (`convert.zig`'s file comment): z
+- **The conversion is a relabeling plus the node's placement** (`convert.zig`'s file comment): z
   negated, so a triangle's winding is kept and a tangent's `w` negated; a mirrored node reverses its
   winding, as glTF says. Its invariant — written component-wise, `cross(b - a, c - a)` against the
   normal, and `cross(normal, tangent) * w` along the image's up — is checked on every bake test
@@ -94,7 +94,7 @@ it.
   and a normal texture, MikkTSpace makes them on the unwelded triangles, which the weld joins again.
 - **MikkTSpace checks nothing it divides by**: it places corners in a grid by their extent on one axis,
   converting the quotient to an int, so a value that is not finite, positions further apart than a
-  float holds, or corners all at one point are undefined behaviour in C. The bake refuses the first two
+  float holds, or corners all at one point are undefined behavior in C. The bake refuses the first two
   for every primitive (`error.ModelValuesInvalid`); `Gltf.generateTangents` gives no tangents for the
   third. Each has a unit test.
 - **MikkTSpace is compiled with one line fixed** (`build/internal/modules.zig`'s `patchMikkTSpace`): its
@@ -103,13 +103,13 @@ it.
   test's quad's never did. Masked to `(32 - t) & 31`, the shift x86 and arm64 make of it anyway, from
   the pinned source read at configure time; the build fails if the line is not there twice. Not a
   vendored copy, which would leave the pin and its provenance behind; not the sanitizer turned off for
-  the file, which would leave the behaviour undefined. `"a normal-mapped cube with no tangents gets
+  the file, which would leave the behavior undefined. `"a normal-mapped cube with no tangents gets
   MikkTSpace's"` traps without it.
 - **Welded by the bits**: a vertex equal to one already in the mesh, every float to the bit, is that
   one, in the order first named — so a bake is deterministic, and an unwelded primitive goes back to
   its shared corners.
-- **Images are copied as they are, PNG or JPEG**, a page per image, read by role in a colour space — the
-  base colour and emissive sRGB, the data maps linear — one image read both ways two textures of one
+- **Images are copied as they are, PNG or JPEG**, a page per image, read by role in a color space — the
+  base color and emissive sRGB, the data maps linear — one image read both ways two textures of one
   page. The loader decodes them; the baker reads only their signatures.
 - **Refused by name, never baked wrong**: a primitive not of triangles, a blended material, any
   required extension, an image that is no PNG or JPEG, a textured primitive with no texture coordinates
@@ -136,12 +136,12 @@ it.
 - **An edge is real when its fold is** (`markEdges`): it bounds one triangle, more than two meet along
   it, its two triangles are wound against each other so neither says which side is out, or they fold
   away from each other — convex — by more than 5° (`edge_cos`). A flat floor's diagonal, a concave
-  corner and a gentle rise are not. Jolt's rule, with its angle: below it a floor modelled with small
+  corner and a gentle rise are not. Jolt's rule, with its angle: below it a floor modeled with small
   rises slides as a floor, above it a step's lip is a lip.
 - **The tree is binned by the surface area heuristic** (`collision/tree.zig`): sixteen planes on each
-  axis across the triangles' centres, the one whose sides' areas weighted by their counts are least;
+  axis across the triangles' centers, the one whose sides' areas weighted by their counts are least;
   leaves of at most four. Areas are compared in `f64`, which holds the product of any two `f32`
-  extents. **A node is halved by its centres once the levels left are only what halving needs** to
+  extents. **A node is halved by its centers once the levels left are only what halving needs** to
   reach leaves of four (`countLevels`), so however the triangles lie the tree is no deeper than the
   format's `max_depth`. Ties go by order, so the same model bakes to the same bytes.
 - **Fuzzed from the test model** as the mesh bake is: any model either refused or baked to a layout and a

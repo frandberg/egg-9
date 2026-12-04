@@ -32,7 +32,7 @@ pub fn placeAt(self: SceneCamera, world: math.Transform3D) Camera {
     };
 }
 
-test "a camera's view is centred where its entity is, at its projection" {
+test "a camera's view is centered where its entity is, at its projection" {
     const camera: SceneCamera = .{ .projection = .{ .orthographic = .{ .fixed_scale = 48 } } };
     const view = camera.placeAt(.{ .position = .{ .x = 3, .y = -2, .z = 0 } });
     try std.testing.expectEqual(@as(f32, 3), view.transform().position.x);

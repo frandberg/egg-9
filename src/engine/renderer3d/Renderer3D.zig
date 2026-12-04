@@ -2,7 +2,7 @@
 //! owns; exposed and tonemapped onto whatever output it is handed.
 //!
 //! **It keeps what it draws, in groups**, as `Renderer2D` does. A group (`createGroup`) is one world's
-//! drawables and how they look — its environment and clear colour. A drawable — a mesh, a light — is
+//! drawables and how they look — its environment and clear color. A drawable — a mesh, a light — is
 //! added to a
 //! group, placed by a matrix (`math.Mat4f`, its entity's world placement) and reached by a handle
 //! (`Drawable`): moved (`setTransform`), shown or hidden (`setVisible`), removed. Each is kept ready to
@@ -18,7 +18,7 @@
 //!
 //! **Handed its output each frame.** `render` takes any `RenderTarget` and sizes its scene images to it,
 //! recreating them when it changes. The world is placed by the camera passed to `render` — any kind,
-//! perspective or orthographic — left-handed, +y up, +z forward, in metres.
+//! perspective or orthographic — left-handed, +y up, +z forward, in meters.
 //!
 //! A plain value (`init`/`deinit`): nothing of it points into itself, so it may be moved until something
 //! keeps a pointer to it — a world borrowing it. Its passes are private.
@@ -53,7 +53,7 @@ pub const Group = utils.SlotHandle(.render_group_3d);
 /// A mesh drawn in a group — not the asset it draws (`asset.MeshHandle`).
 pub const MeshHandle = MeshSet.Handle;
 pub const LightHandle = LightSet.Handle;
-/// A line `drawLines` draws: its two ends in the world, and its colour.
+/// A line `drawLines` draws: its two ends in the world, and its color.
 pub const Line = LinesPass.Line;
 
 /// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
@@ -113,7 +113,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     errdefer forward.deinit();
     var shadow = try ShadowPass.init(allocator, gpu, options.shadow_map_size);
     errdefer shadow.deinit();
-    // Its first level is the scene thresholded: a 3D scene's colour is already lit.
+    // Its first level is the scene thresholded: a 3D scene's color is already lit.
     var bloom = try BloomPass.init(allocator, gpu, SceneImages.color_format, null);
     errdefer bloom.deinit();
     var post = try PostPass.init(allocator, gpu);
@@ -152,7 +152,7 @@ pub fn deinit(self: *Renderer3D) void {
     if (self.scene) |scene| scene.destroy(self.gpu);
 }
 
-/// A new group, empty, lit by the default environment and cleared to a dark grey until its look is set.
+/// A new group, empty, lit by the default environment and cleared to a dark gray until its look is set.
 pub fn createGroup(self: *Renderer3D) std.mem.Allocator.Error!Group {
     return self.groups.create(.{});
 }
@@ -208,7 +208,7 @@ pub fn drawLight(self: *Renderer3D, light: Light, placement: math.Mat4f) DrawLig
 }
 
 /// `lines` drawn by the next `render` alone, each `width` pixels wide whatever its distance, over the
-/// finished frame — its colour as given, whatever the exposure and tonemap — and hidden behind what the
+/// finished frame — its color as given, whatever the exposure and tonemap — and hidden behind what the
 /// scene drew nearer.
 pub fn drawLines(self: *Renderer3D, lines: []const Line, width: f32) std.mem.Allocator.Error!void {
     try self.lines_pass.add(lines, width);
@@ -279,7 +279,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     const shadow: ?ForwardPass.Shadow = if (kept_sun orelse frame_sun) |sun| shadowed: {
         const settings = sun.shadow orelse break :shadowed null;
         const sphere = ShadowPass.fitSphere(camera.frustumCorners(size, 0, settings.distance));
-        // Casters as far again behind the sphere, towards the sun, still shadow into it.
+        // Casters as far again behind the sphere, toward the sun, still shadow into it.
         const light_view = ShadowPass.fitLightView(sphere, sun.forward, self.shadow_pass.size, settings.distance);
         for ([_]Group{ group, self.frame_group }) |drawn| try self.meshes.draw(drawn, &self.shadow_pass.list, light_view, .casters);
         break :shadowed .{

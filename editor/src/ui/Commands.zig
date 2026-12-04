@@ -142,7 +142,7 @@ pub fn spec(id: Id) Spec {
         .delete => .{ .label = "Delete", .icon = icons.delete, .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true, .tooltip = "Delete the selection and everything under it" },
         .select_all => .{ .label = "Select all", .chords = &.{.{ .key = .a, .ctrl = true }} },
         .new_collection => .{ .label = "New collection…", .icon = icons.collection, .edits = true, .scene_only = true, .tooltip = "A new collection, the selected entities its first" },
-        .frame_selection => .{ .label = "Frame selection", .icon = icons.frame, .chords = &.{.{ .key = .f }}, .tooltip = "Centre the view on the selection, zooming out until it fits" },
+        .frame_selection => .{ .label = "Frame selection", .icon = icons.frame, .chords = &.{.{ .key = .f }}, .tooltip = "Center the view on the selection, zooming out until it fits" },
         .new_entity => .{ .label = "New entity", .icon = icons.add, .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true },
         .new_child => .{ .label = "New child", .icon = icons.add, .edits = true, .tooltip = "A new entity under the selected one" },
         .rename => .{ .label = "Rename", .icon = icons.tag, .chords = &.{.{ .key = .f2 }}, .edits = true, .tooltip = "Retag the selected entity: the name code finds it by" },
@@ -207,7 +207,7 @@ pub fn isEnabled(self: *const Commands, id: Id) bool {
     return self.states.get(id).enabled;
 }
 
-/// A menu item for `id`: its label, its first key, a check mark for a toggle, greyed when it cannot be
+/// A menu item for `id`: its label, its first key, a check mark for a toggle, grayed when it cannot be
 /// done. Chosen, it is asked.
 pub fn menuItem(self: *Commands, id: Id) void {
     const state = self.states.get(id);
@@ -388,9 +388,9 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         // Where the view is looking, so it is seen; a child at its parent's origin.
         .new_entity => {
             // In 3D, a few units ahead of the view.
-            const centre = app.view.camera.transform().position;
+            const center = app.view.camera.transform().position;
             const eye = app.view3d.camera.transform();
-            const at: document_file.Document(format).Transform = if (format == .scene) .{ .position = .{ .x = centre.x, .y = centre.y, .z = 0 } } else .{ .position = engine.math.Vector.add(eye.position, engine.math.Vector.mulScalar(eye.forward(), 5)) };
+            const at: document_file.Document(format).Transform = if (format == .scene) .{ .position = .{ .x = center.x, .y = center.y, .z = 0 } } else .{ .position = engine.math.Vector.add(eye.position, engine.math.Vector.mulScalar(eye.forward(), 5)) };
             try document.add(.{ .transform = at }, "entity");
         },
         .new_child => try document.add(.{ .parent = document.selection.primary.?, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } }, "entity"),
@@ -439,7 +439,7 @@ fn keyName(key: ig.Key) []const u8 {
         .f2 => "F2",
         else => blk: {
             const name = @tagName(key);
-            // Letters: `.a` … `.z`, shown capitalised — a slice of a constant, never of a temporary,
+            // Letters: `.a` … `.z`, shown capitalized — a slice of a constant, never of a temporary,
             // which the caller would read after it was gone.
             const capitals = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
             if (name.len == 1 and std.ascii.isLower(name[0])) break :blk capitals[name[0] - 'a' ..][0..1];
@@ -461,7 +461,7 @@ test "a key shows as a menu writes it" {
     var buffer: [32]u8 = undefined;
     const ctrl = if (builtin.os.tag == .macos) "Cmd+" else "Ctrl+";
     try std.testing.expectEqualStrings(ctrl ++ "Shift+Z", (Chord{ .key = .z, .ctrl = true, .shift = true }).format(&buffer));
-    // A letter capitalised, whatever ImGui calls it.
+    // A letter capitalized, whatever ImGui calls it.
     try std.testing.expectEqualStrings(ctrl ++ "S", (Chord{ .key = .s, .ctrl = true }).format(&buffer));
     try std.testing.expectEqualStrings("W", (Chord{ .key = .w }).format(&buffer));
     try std.testing.expectEqualStrings("F5", (Chord{ .key = .f5 }).format(&buffer));

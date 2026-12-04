@@ -3,8 +3,8 @@
 //! name, beside it too. What `asset_baker mesh` writes and the loader reads — the one definition both go
 //! through, as `FontLayout.zig` is for fonts.
 //!
-//! **In egg-9's space**: left-handed, +x right, +y up, +z forward, in metres, the model's nodes' placements
-//! already applied. A triangle's front is where its vertices go round anticlockwise seen from in front —
+//! **In egg-9's space**: left-handed, +x right, +y up, +z forward, in meters, the model's nodes' placements
+//! already applied. A triangle's front is where its vertices go round counterclockwise seen from in front —
 //! so, written component-wise as a shader computes it, `cross(b - a, c - a)` points into the surface,
 //! against its normal.
 //!
@@ -43,7 +43,7 @@ pub const Vertex = extern struct {
     v: f32,
     /// The direction the texture's +u runs across the surface, and in `w` the sign that makes
     /// `cross(normal, tangent.xyz) * w` the direction its normal map's +y — green — points across it:
-    /// up the image, towards -v, as glTF's normal textures are drawn.
+    /// up the image, toward -v, as glTF's normal textures are drawn.
     tangent: [4]f32,
 
     comptime {
@@ -70,7 +70,7 @@ pub const Submesh = struct {
 /// How a surface reflects light: glTF's metallic-roughness model, each factor multiplied by its
 /// texture's where it has one.
 pub const Material = struct {
-    /// Linear colour and alpha.
+    /// Linear color and alpha.
     base_color: [4]f32 = .{ 1, 1, 1, 1 },
     /// 0 a dielectric, 1 a metal.
     metallic: f32 = 1,
@@ -108,7 +108,7 @@ pub const Alpha = enum {
 /// A texture page beside the layout, as its materials sample it.
 pub const Texture = struct {
     page: []const u8,
-    /// sRGB for colour — a base colour, an emissive — and linear for data — normals, occlusion,
+    /// sRGB for color — a base color, an emissive — and linear for data — normals, occlusion,
     /// metallic and roughness.
     color_space: texture.ColorSpace,
     filter: texture.Filter = .linear,

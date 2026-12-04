@@ -9,7 +9,7 @@
 const storage = @import("../scene/storage/storage.zig");
 
 pub const Components3D = @import("Components3D.zig");
-/// What a 3D scene holds one of beside its entities: its environment, clear colour and starting
+/// What a 3D scene holds one of beside its entities: its environment, clear color and starting
 /// camera. See `Settings3D.zig`.
 pub const Settings3D = @import("Settings3D.zig");
 /// A 3D scene asset deserialized: entities of the engine's 3D components, and its settings.

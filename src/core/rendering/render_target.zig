@@ -6,7 +6,7 @@ const math = @import("math");
 pub const RenderTarget = union(enum) {
     /// A swapchain image, acquired at pass begin and returned to `present` at frame end.
     surface: Gpu.Surface.Handle,
-    /// An engine-owned image: a depth buffer, or colour rendered for a later pass to sample.
+    /// An engine-owned image: a depth buffer, or color rendered for a later pass to sample.
     offscreen: Gpu.OffscreenTarget.Handle,
 
     pub fn getSize(self: RenderTarget, gpu: Gpu.Context) Gpu.Context.Error!math.Size2Du {

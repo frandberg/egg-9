@@ -1,7 +1,7 @@
 //! The editor's look: dark grays, with red where something is active, selected or focused.
 //!
 //! Passed to `Gui.Desc.style`, so it is applied before `Gui` keeps the base style every display-scale
-//! change starts again from — set afterwards, a move to another display would bring the stock colours
+//! change starts again from — set afterwards, a move to another display would bring the stock colors
 //! back (`src/imgui/CLAUDE.md`). Sizes here are at a content scale of 1; `Gui` scales them.
 //!
 //! The rule the palette follows: gray says *what is there*, red says *what you are doing* — hovered,
@@ -100,13 +100,13 @@ pub fn apply(style: *ig.Style) void {
 /// What the surface is cleared to around the docked windows — the darkest gray in the palette, linear.
 pub const background = [4]f32{ 0.004, 0.004, 0.004, 1 };
 
-/// Overlay colours, as ImGui's packed ABGR: the selection in red, colliders in a quiet green that reads
+/// Overlay colors, as ImGui's packed ABGR: the selection in red, colliders in a quiet green that reads
 /// against both the art and the selection.
 pub const selection: u32 = 0xFF4A4AE0;
 pub const collider: u32 = 0x9060D060;
 pub const collider_selected: u32 = 0xFF70F070;
 
-/// One of these colours as linear values, for what a renderer draws in it — a 3D view's colliders.
+/// One of these colors as linear values, for what a renderer draws in it — a 3D view's colliders.
 pub fn toLinear(comptime abgr: u32) engine.math.Color {
     return .fromSrgb8(@truncate(abgr), @truncate(abgr >> 8), @truncate(abgr >> 16), @truncate(abgr >> 24));
 }
@@ -117,7 +117,7 @@ pub const light_handle: u32 = 0xE050C8F0;
 pub const camera: u32 = 0xC0F0F0F0;
 pub const camera_other: u32 = 0x50F0F0F0;
 /// The grid faint, so it is there to read off without competing with the art; the lines through the
-/// origin in the axis colours the inspector and the gizmo use — X red, Y green.
+/// origin in the axis colors the inspector and the gizmo use — X red, Y green.
 pub const grid: u32 = 0x1CFFFFFF;
 pub const grid_x_axis: u32 = 0x803333B8;
 pub const grid_y_axis: u32 = 0x80428F42;
@@ -133,7 +133,7 @@ pub const log_info = ig.Vec4{ .x = 0.85, .y = 0.85, .z = 0.85, .w = 1 };
 pub const log_debug = ig.Vec4{ .x = 0.55, .y = 0.55, .z = 0.55, .w = 1 };
 
 /// A selected row in the Hierarchy: the accent red, quieter than a hovered one. ImGui draws a selected
-/// row in the `header` colour, which the inspector's component headers use too, so the panel pushes
+/// row in the `header` color, which the inspector's component headers use too, so the panel pushes
 /// this over it rather than the palette making every header red.
 pub const selected_row = red(0.32);
 
@@ -147,5 +147,5 @@ pub const playing = red_bright;
 /// The UI font's size in points.
 pub const font_size: f32 = 15;
 /// How far down the icons sit, as a fraction of the font's size: Lucide's em box is a line's height
-/// with its picture centred, where Inter's letters rest on a baseline.
+/// with its picture centered, where Inter's letters rest on a baseline.
 pub const icon_drop = 0.12;

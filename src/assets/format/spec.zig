@@ -26,7 +26,7 @@ pub const AssetSpec = struct {
 /// the identity, since `triangle.vert` and `triangle.frag` differ only by it, so the dots become
 /// underscores. For anything else the extension is incidental and is dropped.
 ///
-/// Nothing is sanitised beyond that: `Registry.Entry.name` is free-form, and the generated
+/// Nothing is sanitized beyond that: `Registry.Entry.name` is free-form, and the generated
 /// `asset_names.zig` quotes whatever is not already a bare identifier.
 pub fn nameFromSourcePath(
     allocator: std.mem.Allocator,

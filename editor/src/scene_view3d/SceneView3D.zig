@@ -36,7 +36,7 @@ allocator: std.mem.Allocator,
 /// Draws the edit view into the viewport's target.
 renderer: Renderer3D,
 /// How the edit view looks — the scene's environment, or a white ambient while lighting is off, and its
-/// clear colour — set every frame. Everything else is drawn for the frame alone.
+/// clear color — set every frame. Everything else is drawn for the frame alone.
 look: Renderer3D.Group,
 /// The editor's one viewport, shared with the 2D view and a game playing: the application's.
 viewport: *Viewport,
@@ -45,7 +45,7 @@ options: *const ViewOptions,
 /// The editor's own view, perspective.
 camera: engine.camera.Camera,
 fly: engine.camera.Fly3D = .{ .move_speed = 8 },
-/// What the view orbits, slides and dollies about: the centre of what was last framed, kept ahead of
+/// What the view orbits, slides and dollies about: the center of what was last framed, kept ahead of
 /// the view.
 orbit: engine.camera.Orbit3D = .{},
 /// The gesture moving the view, from the press that began it over the viewport until it is released.
@@ -216,7 +216,7 @@ pub fn forgetBuilt(self: *SceneView3D) void {
 
 /// A left press in the viewport — without Alt, which orbits, and not on the gizmo's handles: released
 /// where it started, it picks — plain, Shift to add, Ctrl or Cmd to toggle, empty space to clear —
-/// and dragged past ImGui's threshold, it boxes every entity whose centre is inside.
+/// and dragged past ImGui's threshold, it boxes every entity whose center is inside.
 fn selectInput(self: *SceneView3D, draw_list: *ig.DrawList, document: *Document, owned: *const engine.AssetSet, assets_root: []const u8) std.mem.Allocator.Error!void {
     const io = ig.getIO().?;
     const allocator = self.allocator;
@@ -312,8 +312,8 @@ fn drawOverlays(self: *SceneView3D, draw_list: *ig.DrawList, document: *const Do
         const corners = seen.frustumCorners(size, 0.05, 1.5);
         const selected = document.selection.contains(entry.uuid);
         const active = if (document.scene.settings.camera) |uuid| uuid.eql(entry.uuid) else false;
-        const colour: u32 = if (selected) theme.selection else if (active) theme.camera else theme.camera_other;
-        for (overlays.box_edges) |edge| self.drawLine(draw_list, view_projection, corners[edge[0]], corners[edge[1]], colour, if (selected) 2 else 1);
+        const color: u32 = if (selected) theme.selection else if (active) theme.camera else theme.camera_other;
+        for (overlays.box_edges) |edge| self.drawLine(draw_list, view_projection, corners[edge[0]], corners[edge[1]], color, if (selected) 2 else 1);
     }
 
     var lights = document.scene.constQuery(&.{.light});
@@ -326,11 +326,11 @@ fn drawOverlays(self: *SceneView3D, draw_list: *ig.DrawList, document: *const Do
             self.drawLine(draw_list, view_projection, placed.position, tip, if (selected) theme.selection else theme.light_handle, 2);
         }
         const pixel = self.camera.projectToPixel(placed.position, size) orelse continue;
-        const centre = self.viewport.screenAt(pixel);
+        const center = self.viewport.screenAt(pixel);
         const shown = entry.light.color.encodeSrgb();
         const fill = ig.colorConvertFloat4ToU32(.{ .x = shown.r, .y = shown.g, .z = shown.b, .w = 1 });
-        draw_list.addCircleFilled(.{ .x = centre.x, .y = centre.y }, light_handle_pixels / 2, fill, 0);
-        draw_list.addCircleEx(.{ .x = centre.x, .y = centre.y }, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
+        draw_list.addCircleFilled(.{ .x = center.x, .y = center.y }, light_handle_pixels / 2, fill, 0);
+        draw_list.addCircleEx(.{ .x = center.x, .y = center.y }, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
     }
 
     for (document.selection.uuids()) |uuid| {
@@ -342,33 +342,33 @@ fn drawOverlays(self: *SceneView3D, draw_list: *ig.DrawList, document: *const Do
 }
 
 /// The ground grid, on y = 0 round the point below the view, its lines `overlays.findGridGap` apart, the
-/// lines through the origin in the axis colours: x red, z blue.
+/// lines through the origin in the axis colors: x red, z blue.
 fn drawGrid(self: *SceneView3D, draw_list: *ig.DrawList, view_projection: math.Mat4f) void {
     const eye = self.camera.transform().position;
     const gap = overlays.findGridGap(self.options.grid_step, eye.y);
     const lines = 40;
     const reach = gap * lines;
-    const centre_x = @round(eye.x / gap) * gap;
-    const centre_z = @round(eye.z / gap) * gap;
+    const center_x = @round(eye.x / gap) * gap;
+    const center_z = @round(eye.z / gap) * gap;
     var index: i32 = -lines;
     while (index <= lines) : (index += 1) {
         const offset = @as(f32, @floatFromInt(index)) * gap;
-        const x = centre_x + offset;
-        const z = centre_z + offset;
-        // A line along z at this x, and one along x at this z; through the origin, in its axis's colour.
-        const along_z_colour: u32 = if (x == 0) theme.grid_z_axis else theme.grid;
-        const along_x_colour: u32 = if (z == 0) theme.grid_x_axis else theme.grid;
-        self.drawLine(draw_list, view_projection, .{ .x = x, .y = 0, .z = centre_z - reach }, .{ .x = x, .y = 0, .z = centre_z + reach }, along_z_colour, 1);
-        self.drawLine(draw_list, view_projection, .{ .x = centre_x - reach, .y = 0, .z = z }, .{ .x = centre_x + reach, .y = 0, .z = z }, along_x_colour, 1);
+        const x = center_x + offset;
+        const z = center_z + offset;
+        // A line along z at this x, and one along x at this z; through the origin, in its axis's color.
+        const along_z_color: u32 = if (x == 0) theme.grid_z_axis else theme.grid;
+        const along_x_color: u32 = if (z == 0) theme.grid_x_axis else theme.grid;
+        self.drawLine(draw_list, view_projection, .{ .x = x, .y = 0, .z = center_z - reach }, .{ .x = x, .y = 0, .z = center_z + reach }, along_z_color, 1);
+        self.drawLine(draw_list, view_projection, .{ .x = center_x - reach, .y = 0, .z = z }, .{ .x = center_x + reach, .y = 0, .z = z }, along_x_color, 1);
     }
 }
 
 /// A world segment as a hairline over the viewport, cut at the camera's near plane.
-fn drawLine(self: *SceneView3D, draw_list: *ig.DrawList, view_projection: math.Mat4f, a: math.Vec3f, b: math.Vec3f, colour: u32, thickness: f32) void {
+fn drawLine(self: *SceneView3D, draw_list: *ig.DrawList, view_projection: math.Mat4f, a: math.Vec3f, b: math.Vec3f, color: u32, thickness: f32) void {
     const ends = overlays.projectSegment(view_projection, self.viewport.size, a, b) orelse return;
     const from = self.viewport.screenAt(ends[0]);
     const to = self.viewport.screenAt(ends[1]);
-    draw_list.addLineEx(.{ .x = from.x, .y = from.y }, .{ .x = to.x, .y = to.y }, colour, thickness, .{});
+    draw_list.addLineEx(.{ .x = from.x, .y = from.y }, .{ .x = to.x, .y = to.y }, color, thickness, .{});
 }
 
 /// The view moved: a press over the viewport begins a gesture — the right button flies, Alt and the

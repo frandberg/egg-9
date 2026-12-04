@@ -45,7 +45,7 @@ pub fn begin(self: *ProjectDialog, purpose: Purpose, app: *const Application) vo
     switch (purpose) {
         .export_game => fill(&self.folder, &.{ app.project.findFolder(), "export" }),
         .new_project => {
-            fill(&self.folder, &.{app.project.findNeighbourFolder()});
+            fill(&self.folder, &.{app.project.findNeighborFolder()});
             fill(&self.name, &.{"NewGame"});
         },
     }
@@ -110,11 +110,11 @@ pub fn show(self: *ProjectDialog, app: *Application) std.mem.Allocator.Error!voi
     ig.separator();
     const confirmed = ig.button("OK");
     ig.sameLine();
-    const cancelled = ig.button("Cancel") or ig.isKeyPressed(.escape);
-    if (!confirmed and !cancelled) return;
+    const canceled = ig.button("Cancel") or ig.isKeyPressed(.escape);
+    if (!confirmed and !canceled) return;
     self.purpose = null;
     ig.closeCurrentPopup();
-    if (cancelled) return;
+    if (canceled) return;
     const folder = std.mem.sliceTo(&self.folder, 0);
     const allocator = app.ctx.allocator;
     switch (purpose) {

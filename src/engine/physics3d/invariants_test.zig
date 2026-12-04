@@ -9,7 +9,7 @@
 //! 1. nothing is NaN or infinite — positions, velocities, turns and spins;
 //! 2. no dynamic body has gone through the floor — its lowest point, however it is turned — or out
 //!    through a wall;
-//! 3. no overlap between dynamic bodies, or one and the level, is deeper than a quarter of a metre;
+//! 3. no overlap between dynamic bodies, or one and the level, is deeper than a quarter of a meter;
 //! 4. once the scene has settled, overlaps are back to resting depth.
 //!
 //! And per seed: the run replayed gives a bit-identical final state.
@@ -175,7 +175,7 @@ fn checkFrame(simulation: *TestSimulation, seed: u64, frame: usize, settled: boo
         if (!isFinite(body.position) or !isFinite(body.velocity) or !isFinite(body.angular_velocity) or
             !std.math.isFinite(turn.x) or !std.math.isFinite(turn.y) or !std.math.isFinite(turn.z) or !std.math.isFinite(turn.w)) return error.NonFiniteBody;
         if (body.kind != .dynamic) continue;
-        // 2. Not through the floor — its lowest point, as turned, at most a quarter metre below its top —
+        // 2. Not through the floor — its lowest point, as turned, at most a quarter meter below its top —
         //    nor out past a wall.
         if (body.placed().bounds().min.y < -0.25) return error.ThroughTheFloor;
         if (@abs(body.position.x) > half_width + 1 or @abs(body.position.z) > half_width + 1) return error.ThroughAWall;

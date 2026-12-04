@@ -38,7 +38,7 @@ pub const Context = struct {
     /// The one directory every asset path is relative to: the one `registry.json` lives in.
     ///
     /// A single anchor, with no cwd fallback and no second convention, is what makes the path typed
-    /// the path stored — no relativisation, no "escapes the root" check, nothing to disagree with
+    /// the path stored — no relativization, no "escapes the root" check, nothing to disagree with
     /// itself. The asset tree therefore sits beside `registry.json` rather than under a directory of
     /// its own.
     fn anchor(ctx: Context) []const u8 {
@@ -205,7 +205,7 @@ pub fn requireSource(ctx: Context, source_path: []const u8) (std.mem.Allocator.E
 /// The whole entry, every metadata field included, one per line, to `w`. Does not flush.
 ///
 /// The point is the defaults: `texture.MetaData.color_space` defaults to `.linear`, which is right
-/// for data (normal maps, masks) and wrong for colour art, and colour shipped as linear goes unnoticed
+/// for data (normal maps, masks) and wrong for color art, and color shipped as linear goes unnoticed
 /// easily. Echoing what was written makes an unintended default visible, with no per-field special
 /// case.
 pub fn echoEntry(w: *std.Io.Writer, entry: asset.Registry.Entry, verb: []const u8) std.Io.Writer.Error!void {
@@ -274,7 +274,7 @@ pub fn makeAbsolute(ctx: Context, path: []const u8) std.process.CurrentPathAlloc
 
 test "the anchor is the directory the registry lives in" {
     // The single-anchor rule: every asset path, typed or stored, is relative to this directory and
-    // nothing relativises against anything else. `anchor` reads neither field below it.
+    // nothing relativizes against anything else. `anchor` reads neither field below it.
     const nested: Context = .{
         .allocator = undefined,
         .io = undefined,

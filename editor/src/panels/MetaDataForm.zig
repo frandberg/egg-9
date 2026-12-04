@@ -44,8 +44,8 @@ pub fn reset(self: *MetaDataForm, kind: asset.Kind) void {
     self.pointStrings();
 }
 
-/// `reset` for registering the file at `source_path`, with an image's colour space suggested as sRGB:
-/// a PNG or JPEG picked to register is colour art, which declared linear draws washed out
+/// `reset` for registering the file at `source_path`, with an image's color space suggested as sRGB:
+/// a PNG or JPEG picked to register is color art, which declared linear draws washed out
 /// (`src/runtime/CLAUDE.md`); linear, for a normal map or a mask, is one click away. The command line
 /// keeps the format's default and echoes what it wrote (`src/tools/asset_registry/CLAUDE.md`).
 pub fn resetFor(self: *MetaDataForm, kind: asset.Kind, source_path: []const u8) void {
@@ -184,7 +184,7 @@ test "an image registered as a texture is suggested as sRGB, and nothing else is
     // An atlas is registered from its layout, which is no image: the format's default.
     form.resetFor(.atlas, "atlases/hero.json");
     try std.testing.expectEqual(asset.texture.ColorSpace.linear, form.value.atlas.color_space);
-    // A kind without a colour space is left as it is.
+    // A kind without a color space is left as it is.
     form.resetFor(.font, "fonts/inter.ttf");
     try std.testing.expectEqual(asset.Kind.font, std.meta.activeTag(form.value));
 }

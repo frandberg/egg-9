@@ -96,7 +96,7 @@ pub fn createDearImgui(b: *std.Build, target: std.Build.ResolvedTarget, optimize
 /// **Compiled against `imgui_library`, with its exact flags**: ImGuizmo reads ImGui's structs
 /// directly, so a different config would change their layouts with no error. Linking the ImGui
 /// library brings its headers. ImGuizmo has no `build.zig`, so it is a plain source package pinned by
-/// commit (MIT licence).
+/// commit (MIT license).
 pub fn createImGuizmo(
     b: *std.Build,
     target: std.Build.ResolvedTarget,

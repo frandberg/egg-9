@@ -1,13 +1,13 @@
 //! The frame loop, headless: offscreen-only frames across every slot, validation-clean, and what a
-//! cancelled frame or a refused pass leaves behind.
+//! canceled frame or a refused pass leaves behind.
 
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 const harness = @import("harness.zig");
 
-/// Enough frames to wrap every slot twice, each clearing a colour and a depth target — no window,
-/// no swapchain. What is under test is the frame loop's own synchronisation: slot reuse waits on
+/// Enough frames to wrap every slot twice, each clearing a color and a depth target — no window,
+/// no swapchain. What is under test is the frame loop's own synchronization: slot reuse waits on
 /// the right ticket, attachments transition correctly from whatever layout the last frame left, and
 /// none of it trips the validation layer (which fails the test through the runner's error log).
 fn expectCleanOffscreenFrames(comptime frames: u32) !void {
@@ -72,7 +72,7 @@ test "a scissor is accepted inside a render pass and a negative origin is reject
     try backend.waitIdle();
 }
 
-test "a cancelled frame leaves its targets as the last submitted frame left them" {
+test "a canceled frame leaves its targets as the last submitted frame left them" {
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();
 
@@ -95,7 +95,7 @@ test "a cancelled frame leaves its targets as the last submitted frame left them
     }
     const slot = backend.render_ctx.frames_submitted % 3;
     backend.cancelFrame();
-    // Nothing the cancelled frame recorded ran, so the image is still in no layout at all.
+    // Nothing the canceled frame recorded ran, so the image is still in no layout at all.
     try std.testing.expectEqual(.undefined, backend.resource_manager.getOffscreenTarget(color).?.imageForFrame(slot).last_usage);
 
     // The next frame lands on the same slot and must transition from what the device really holds;

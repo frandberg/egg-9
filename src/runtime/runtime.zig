@@ -47,7 +47,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
         args: []const [:0]const u8,
 
         /// The app, as the runtime runs it: with the input it reads. `null` outside `initApplication` …
-        /// `deinitApplication`. On the heap, since the app is initialised where it lives.
+        /// `deinitApplication`. On the heap, since the app is initialized where it lives.
         hosted: ?*Hosted = null,
         frame_arena: std.heap.ArenaAllocator,
 
@@ -82,7 +82,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             (if (config.hasGpu()) gpu_backend.Bootstrap.InitError || ConfiguredGpuBackend.InitError else error{}) ||
             (if (config.hasWindowSystem()) WindowSystemBackend.InitError else error{}) ||
             (if (has_canvases) core.WindowSystem.Context.Error || integration.CreateSurfaceError(gpu_config) else error{});
-        /// What `run` fails with: the step's wait cancelled, and — as the platform configures them —
+        /// What `run` fails with: the step's wait canceled, and — as the platform configures them —
         /// a frame begun and ended, uploads flushed, the frame submitted and presented.
         pub const RunError = std.Io.Cancelable ||
             (if (draws) ConfiguredGpuBackend.BeginRenderingError || ConfiguredGpuBackend.EndRenderingError else error{}) ||

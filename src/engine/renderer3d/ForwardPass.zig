@@ -21,7 +21,7 @@ const ForwardPass = @This();
 const FrameData = extern struct {
     ambient: [4]f32,
     camera_position: [4]f32,
-    /// Towards the sun, `w` 1 when there is one.
+    /// Toward the sun, `w` 1 when there is one.
     sun_direction: [4]f32,
     sun_radiance: [4]f32,
     lights: u64,
@@ -47,13 +47,13 @@ const FrameData = extern struct {
 pub const PointLight = extern struct {
     /// Its position, and how far it reaches.
     position_range: [4]f32,
-    /// Its colour times its intensity.
+    /// Its color times its intensity.
     radiance: [4]f32,
 };
 
 /// The frame's directional light.
 pub const Sun = struct {
-    /// Towards it, unit length.
+    /// Toward it, unit length.
     toward: [3]f32,
     radiance: [3]f32,
 };

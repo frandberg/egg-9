@@ -8,8 +8,8 @@ const Renderer2D = @import("../Renderer2D.zig");
 /// Where and how a shape is drawn.
 pub const Placement = struct {
     /// Places the unit square the shape fills, as a quad's transform does: its translation the
-    /// centre and depth, its scale the width and height in world units, its rotation in radians
-    /// anticlockwise. An ellipse is the one inscribed in it — a circle when it is square.
+    /// center and depth, its scale the width and height in world units, its rotation in radians
+    /// counterclockwise. An ellipse is the one inscribed in it — a circle when it is square.
     transform: math.Transform2D = .identity,
     form: Form = .rectangle,
     color: math.Color = .white,
@@ -56,7 +56,7 @@ pub fn makeQuads(placement: Placement, buffer: *[max_quads]Renderer2D.Quad) []co
                 buffer[0] = solid;
                 return buffer[0..1];
             }
-            // Each side as a centre and a size in the rectangle's own frame, unscaled and unturned.
+            // Each side as a center and a size in the rectangle's own frame, unscaled and unturned.
             const sides = [max_quads][2]math.Vec2f{
                 .{ .{ .x = 0, .y = (height - stroke) / 2 }, .{ .x = width, .y = stroke } },
                 .{ .{ .x = 0, .y = -(height - stroke) / 2 }, .{ .x = width, .y = stroke } },
@@ -64,10 +64,10 @@ pub fn makeQuads(placement: Placement, buffer: *[max_quads]Renderer2D.Quad) []co
                 .{ .{ .x = (width - stroke) / 2, .y = 0 }, .{ .x = stroke, .y = height - 2 * stroke } },
             };
             for (sides, buffer) |side, *quad| {
-                const centre = math.rotate(side[0], transform.rotation);
+                const center = math.rotate(side[0], transform.rotation);
                 quad.* = solid;
                 quad.transform = .{
-                    .position = .{ .x = transform.position.x + centre.x, .y = transform.position.y + centre.y, .z = transform.position.z },
+                    .position = .{ .x = transform.position.x + center.x, .y = transform.position.y + center.y, .z = transform.position.z },
                     .rotation = transform.rotation,
                     .scale = side[1],
                 };

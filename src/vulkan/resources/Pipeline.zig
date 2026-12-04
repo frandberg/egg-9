@@ -24,7 +24,7 @@ pub fn createGraphics(
 ) CreateGraphicsError!Pipeline {
     if (desc.vertex_shader.code.len == 0) return error.MissingVertexShaderCode;
     if (desc.color_formats.len == 0 and desc.depth_format == null) return error.NoAttachmentFormat;
-    // A pipeline writing colour needs a fragment shader to write it; one writing depth alone may have one, to discard.
+    // A pipeline writing color needs a fragment shader to write it; one writing depth alone may have one, to discard.
     if (desc.fragment_shader) |fragment| {
         if (fragment.code.len == 0) return error.MissingFragmentShaderCode;
     } else if (desc.color_formats.len > 0) return error.MissingFragmentShaderCode;
@@ -110,7 +110,7 @@ pub fn createGraphics(
 
     const color_blend_attachments = try allocator.alloc(vk.PipelineColorBlendAttachmentState, desc.color_formats.len);
     defer allocator.free(color_blend_attachments);
-    // One blend state covers every colour attachment: Vulkan allows one per attachment, but
+    // One blend state covers every color attachment: Vulkan allows one per attachment, but
     // `GraphicsDesc` carries a single `blend`.
     for (color_blend_attachments) |*attachment| {
         attachment.* = if (desc.blend) |blend| .{

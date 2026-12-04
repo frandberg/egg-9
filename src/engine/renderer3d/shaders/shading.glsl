@@ -40,7 +40,7 @@ vec3 reflectFresnel(float v_dot_h, vec3 f0) {
   return f0 + (1.0 - f0) * pow(1.0 - v_dot_h, 5.0);
 }
 
-// What a surface sends towards the viewer from light of `radiance` arriving from `l`: Lambert's diffuse,
+// What a surface sends toward the viewer from light of `radiance` arriving from `l`: Lambert's diffuse,
 // for what is not reflected and not a metal's, beside the microfacet specular.
 vec3 shade(vec3 n, vec3 v, vec3 l, vec3 radiance, vec3 base, float metallic, float a) {
   float n_dot_l = dot(n, l);

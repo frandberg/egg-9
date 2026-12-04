@@ -25,7 +25,7 @@ pub const QueryFilter = @import("../physics_parts/query_filter.zig").QueryFilter
 /// Tilemaps, collided: the `TilemapCollider` component and the merged static bodies a map's solid
 /// cells make. See `tilemap/tilemap.zig`.
 pub const tilemap = @import("tilemap/tilemap.zig");
-/// What `Simulation.debugDraw` draws with: its colours, a normal's length, a circle's sides.
+/// What `Simulation.debugDraw` draws with: its colors, a normal's length, a circle's sides.
 pub const DebugStyle = @import("debug_draw.zig").DebugStyle;
 /// What the debug view draws through, which physics declares and whoever owns a renderer fills. See
 /// `DebugDrawer.zig`.

@@ -24,15 +24,15 @@
 //!
 //! A third table times 3D physics (`physics3d`) the same way: detection still and drifting, `step` at
 //! 1, 4 and 8 sub-steps with every body dynamic, a step with every body asleep, one ray and one box cast a
-//! quarter of the world long, and a frame of 1024 rays a metre long down at the ground. Its bodies are
-//! a seeded mix of spheres, capsules and turned boxes in a slab four metres deep, at a density that stays
+//! quarter of the world long, and a frame of 1024 rays a meter long down at the ground. Its bodies are
+//! a seeded mix of spheres, capsules and turned boxes in a slab four meters deep, at a density that stays
 //! the same as the count grows; detection is timed on them as kinematic bodies, since static ones never
 //! pair with each other.
 //!
 //! Bodies are a seeded random mix of circles and rotated boxes, spread so density (and so contacts
 //! per body) stays roughly constant as the count grows. The static figure is the fastest of several
 //! runs, the least noisy estimate of what the code costs; the moving figure is the mean over a
-//! sequence of frames, since every frame is different work. Refuses to run unoptimised, where the
+//! sequence of frames, since every frame is different work. Refuses to run unoptimized, where the
 //! numbers would describe safety checks rather than the algorithms.
 
 const std = @import("std");
@@ -168,7 +168,7 @@ pub fn main(init: std.process.Init) !void {
     try benchmark3D(io, allocator, out);
 }
 
-/// Bodies to a cubic metre in the 3D scene's slab, as `fill3D` spreads them.
+/// Bodies to a cubic meter in the 3D scene's slab, as `fill3D` spreads them.
 const density_3d: f32 = 0.6;
 /// How deep the 3D slab is.
 const slab_height: f32 = 4;
@@ -280,7 +280,7 @@ fn randomPoint(random: std.Random, side: f32) math.Vec3f {
 
 /// `handles.len` bodies in `simulation`, a seeded mix of spheres, capsules and turned boxes spread over a
 /// slab `side` square and `slab_height` deep — kinematic, so detection pairs them, or dynamic and asleep —
-/// each with a drift in `velocities` of up to a twentieth of a metre a frame.
+/// each with a drift in `velocities` of up to a twentieth of a meter a frame.
 fn fill3D(simulation: *physics3d.Simulation(u32), random: std.Random, handles: []physics3d.BodyHandle, velocities: []math.Vec3f, side: f32, asleep: bool) !void {
     for (handles, velocities, 0..) |*handle, *velocity, index| {
         const shape: physics3d.Shape = switch (random.uintLessThan(u8, 3)) {

@@ -1,4 +1,4 @@
-//! Turns the scene into the output: the scene's linear colour multiplied by the light image where the
+//! Turns the scene into the output: the scene's linear color multiplied by the light image where the
 //! unlit mask lets it, bloom added, exposed and tonemapped, then encoded for the output's format, over
 //! the whole of it — a full-screen triangle. At the environment's defaults (unlit, no bloom, exposure
 //! 1, no tonemap) it is exactly a copy with an encode. One pipeline per output format, built the first
@@ -20,7 +20,7 @@ const PostPass = @This();
 
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
-/// Clamped and linear: one texel to one pixel samples texel centres, where linear and nearest agree,
+/// Clamped and linear: one texel to one pixel samples texel centers, where linear and nearest agree,
 /// and clamping keeps the far edge from wrapping into the boundary row. Bloom's smaller image is
 /// enlarged through it, smoothly.
 sampler: Gpu.Sampler.Handle,
@@ -81,7 +81,7 @@ pub fn deinit(self: *PostPass) void {
     self.gpu.destroySampler(self.sampler);
 }
 
-/// `source` over the whole of `output`, whose colour format is `output_format`: lit by `light` if there
+/// `source` over the whole of `output`, whose color format is `output_format`: lit by `light` if there
 /// is one, `bloom` added, exposed and tonemapped as `environment` says — exactly a copy at its
 /// defaults.
 pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) rendering.CommandBuffer.Error!void {

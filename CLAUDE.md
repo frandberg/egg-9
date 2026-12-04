@@ -46,14 +46,14 @@ At the root:
     a buffer whose index names no vertex refused, any edited layout parsed or refused, and the files a
     glTF reaches named as the build reads them; a model baked — z mirrored with winding kept, a mirrored
     node turned round, normals square to a stretched surface, the normal texture's green up the image
-    for tangents from the file and from MikkTSpace, flat normals, a hierarchy flattened, colour spaces
+    for tangents from the file and from MikkTSpace, flat normals, a hierarchy flattened, color spaces
     by role, a `.glb` read wherever its bytes sit, the same bytes twice, each refusal by name — and any
     model the fuzzer chooses and edits refused or baked to what the format accepts;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
     could have it; the fingerprint Zig checks; placeholders filled or refused; egg-9's path from the
     project; a new project's sources parsed, its scene and its registry read back;
   - **`math`, `utils`**: vectors, matrices, transforms and their composition, the one rotation, the
-    grid, boxes, colour from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
+    grid, boxes, color from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
     an atomic write, the tracking allocator's count and its free of what was left, and a PE image's
     debug record read and cut to a bare name — on hand-made images, on a DLL the build
     cross-compiles for Windows (`tests/windows/`), and fuzzed: any image refused, or only its record's
@@ -61,7 +61,7 @@ At the root:
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
     sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
     interface's set, the
-    input fold's edges and focus rules; an app initialised where it lives, its declaration checked —
+    input fold's edges and focus rules; an app initialized where it lives, its declaration checked —
     `onInit` against its start scene, a program's start scene against its app — and started on the
     scene its host names, each platform's settings directory, a game behind its library api — started
     in the host's memory, on the scene lent or refused without one,
@@ -109,7 +109,7 @@ At the root:
     brute force through churn, casts against the narrow phase stepped along the path, `moveAndSlide`'s
     walls, slopes, steps, ramps and thin walls, the solver's cases derived by hand — free fall, a stack
     of five standing on the pushes kept across steps, a bounce to e² leaving without a spin, friction's
-    stopping distance, an off-centre impulse's spin through the inertia in the world, a ball rolling at
+    stopping distance, an off-center impulse's spin through the inertia in the world, a ball rolling at
     five sevenths of g sin θ — islands sleeping and each thing that wakes them, and seeded scenes
     keeping every invariant, the seed fuzzed;
   - **the asset manager** (`src/runtime/tests.zig`): loading scenes, tilemaps, prefabs and animators headless
@@ -119,13 +119,13 @@ At the root:
     a load's work run inline on a single-threaded `Io` and on a threaded one's pool, abandoned by its
     last unload at any stage, finished before a reload compares, and without a GPU a texture, atlas,
     font or mesh load refused by name and a collision mesh read in place, a broken one refused by name —
-    mip levels made on the CPU, and a progressive JPEG with subsampled colour and a part block decoded to
+    mip levels made on the CPU, and a progressive JPEG with subsampled color and a part block decoded to
     its pixels;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with
     its page and its normal map; two hand-made models baked — a `.gltf` quad whose buffer and images
-    sit beside it, its pages copied in their roles' colour spaces and its tangents MikkTSpace's, and a
+    sit beside it, its pages copied in their roles' color spaces and its tangents MikkTSpace's, and a
     `.glb` cube placed by its nodes — each triangle facing its normal — and the cube baked as a
     collision mesh, its corners welded to eight, its twelve edges real and no diagonal), and the
     engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a 3D scene's
@@ -135,8 +135,8 @@ At the root:
   - **`tests/shaders/`**: the engine's committed shaders, each mode's variant, byte for byte what
     their sources compile to;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
-    mapping, the style scaled only by what a window's coordinates do not carry, viewports' mapping, drag payloads, a texture's thumbnail fit, the gizmo's matrices, a colour split into a picker's
-    sRGB colour and its intensity in stops and joined back, a body drawn with its collider read-only,
+    mapping, the style scaled only by what a window's coordinates do not carry, viewports' mapping, drag payloads, a texture's thumbnail fit, the gizmo's matrices, a color split into a picker's
+    sRGB color and its intensity in stops and joined back, a body drawn with its collider read-only,
     a viewport's canvas with no target yet, a second `Gui` and font bytes ImGui cannot read refused by name;
   - **the editor** (`editor/src/tests.zig`): selection, history — a settings change undone and
     redone — the clipboard, tags, prefab
@@ -203,12 +203,12 @@ At the root:
     *"corpus of '…' is in use by another fuzzer"*.
 - `zig build test-gpu` — the Vulkan backend against a **real headless device**: the global bindless
   tables (index assignment and reuse, a destroyed texture's element held while a recording frame may
-  name it and not for a cancelled one, a full table waiting for what was destroyed, offscreen runs reclaimed across resizes with the
+  name it and not for a canceled one, a full table waiting for what was destroyed, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
   limit query, texture uploads (a mip chain in one write, staging offsets aligned, a chain the texture
   cannot hold refused, a second write refused), the frame-scoped-write rejections, validation-clean
-  offscreen frames, a cancelled frame and a refused render pass leaving their targets' layouts as
-  they were, a depth target written by a pass with no colour and sampled by the next at frame depths 1
+  offscreen frames, a canceled frame and a refused render pass leaving their targets' layouts as
+  they were, a depth target written by a pass with no color and sampled by the next at frame depths 1
   and 3, a static index buffer written and bound with 32-bit indices, a sampler asking more anisotropy than
   the device allows held to it, stencil targets refused at creation, and the driver asked for the messages the log
   shows; each error the backend returns itself, by name — a handle it never issued, a description it
@@ -257,7 +257,7 @@ At the root:
   second sun refused by name, and the sun's shadow — the ambient alone in it, lit beside it, between
   on its edge, the occluder lit, a mesh casting none and a ground past the shadow distance lit — and
   bloom spreading a bright quad's light, less with distance, and none without it; and lines for one
-  frame — as wide as asked and their colour exact through either output, hidden behind a quad and shown
+  frame — as wide as asked and their color exact through either output, hidden behind a quad and shown
   before it, drawn from where they come into view from behind the eye. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
   one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).
@@ -330,7 +330,7 @@ and input have no automated coverage; those are verified by building and smoke-t
   `src/vulkan/tests/harness.zig`. Resource lifetime, descriptor bookkeeping, frame-slot logic, limits
   queries, and error paths only a real driver produces.
 - **Yes, and the subject is what reaches the screen → `zig build test-golden`**, in
-  `tests/rendering/`. Orientation, blending order, colour encoding, sub-rects: everything whose
+  `tests/rendering/`. Orientation, blending order, color encoding, sub-rects: everything whose
   failure is a wrong picture rather than a wrong return value.
 - **Yes, and it needs a window → the platformer's smoke test** below. Nothing else covers presentation.
 
@@ -340,7 +340,7 @@ and input have no automated coverage; those are verified by building and smoke-t
   declarations — `computeDrawOrder`, `packQuad`, `tileQuads`. Most unit tests are this kind; the
   exceptions are whole-format round trips that reach nothing private, which get a `*_test.zig` beside
   the code (`scene/storage/store_test.zig`, `asset_manager/manager_test.zig`).
-- **A test that sets up real resources and checks behaviour through the public API gets its own
+- **A test that sets up real resources and checks behavior through the public API gets its own
   file, inside the module it tests** — `src/vulkan/tests/`. These reach nothing private, so sitting
   beside the code buys nothing, and each one exercises several files at once.
 - **A test that crosses modules lives under `tests/` at the repo root**, named for its subject. The
@@ -370,13 +370,13 @@ The rules that come with it:
   (MoltenVK with no Khronos loader) loads no layer at all, which `harness.device` prints.
 - **An error-path test must not hit a `log.err` on the way.** The same runner rule fails it. The
   error returns in `ResourceManager` do not log; a `void` cleanup path does (`src/core/CLAUDE.md`), so
-  a test that destroys something twice will fail for the log, not the behaviour.
+  a test that destroys something twice will fail for the log, not the behavior.
 - **Skips must be loud.** Without a Vulkan library both GPU steps print why and report *skipped*,
   never passed. A skip that reads as a pass is "a test that passes is not a test that works" again.
 - **A golden test needs probes, not just a reference.** The reference is generated by the code under
   test, so on its own it pins whatever the code did the day it was written. `tests/rendering/golden.zig`
   also asserts a handful of pixels whose values are derived by hand in the comments beside them —
-  the clear colour's encode, which corner of the texture lands where, the blend of the overlap.
+  the clear color's encode, which corner of the texture lands where, the blend of the overlap.
   Those are what fail on a wrong first render; the reference is what catches the drift no probe
   names — quads shrunk by a fraction of a pixel pass every probe and fail the reference.
 - **A test run prints nothing.** A test that provokes a warning on purpose raises
@@ -431,7 +431,7 @@ The rules that come with it:
   item with its part — **[engine]**, **[core]**, **[application]**, **[runtime]**, **[vulkan]**,
   **[assets]**, **[tools]** (`asset_registry`, `asset_baker`, the build), **[imgui]**, **[editor]**, **[examples]**,
   **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
-  a glance what moves in the engine, what is editor behaviour and what is only an example, and
+  a glance what moves in the engine, what is editor behavior and what is only an example, and
   check each against the rule for its part: engine code an app other than the editor would call,
   editor code nothing else would, an example that only uses the engine.
 
@@ -511,7 +511,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   world says so in its name — `renderer2d`, `physics2d`, `scene2d`, `world2d` — so its kind's
   counterpart sits beside it; `render_parts/` holds what more than one renderer is built from — the
   full-screen triangle, the pipeline cache, the per-frame record buffer, clip-space culling, the
-  colour encodes and tonemaps — never one renderer's internals another imports; `physics_parts/` the
+  color encodes and tonemaps — never one renderer's internals another imports; `physics_parts/` the
   same for the physics systems — the collision layers and the query filter. A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics2d/BodyDesc.zig`). Nothing moves up a level because it is
@@ -632,7 +632,7 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `src/vulkan_glfw/CLAUDE.md` — where the two backends meet, and why GLFW must be handed the Vulkan
   loader before it starts.
 - `src/runtime/CLAUDE.md` — the main loop, `init`'s errdefer discipline, the asset loader and the
-  colour-space trap. Read it before changing startup, shutdown or asset loading.
+  color-space trap. Read it before changing startup, shutdown or asset loading.
 - `src/assets/CLAUDE.md` — the asset vocabulary, the registry, manifest, atlas, tilemap, scene, prefab
   and font formats and the page rules atlases and fonts share, and the pure-`std` invariant on
   `format/`. Read it before adding or removing a metadata field.
@@ -713,7 +713,7 @@ made, and add a line here with it.
 - **The engine is a library shared by games and the editor; nothing in it is editor-specific.** A
   helper the editor motivated belongs in the engine only if another app would plausibly call it too —
   `math.Grid.cellAt` (the tile under the player), `PanZoom2D`'s pivot (a map view's zoom),
-  `Store.insertCopies` (copies of a group under fresh uuids). Editor behaviour stays in `editor/` even when it looks
+  `Store.insertCopies` (copies of a group under fresh uuids). Editor behavior stays in `editor/` even when it looks
   generic: drawing an authored scene without its game, picking rules, carrying an edit across a
   selection, pausing and stepping a hosted game, serving a hosted game edited assets. Engine docs
   describe the general use, never "what an editor does with this". The test is one question: would an
@@ -763,7 +763,7 @@ made, and add a line here with it.
     `destroyAfterUploads`). Not discouraged there: spelling the type out would buy nothing.
 - It's fine to shape an API for future expansion, but unsupported cases must stay explicit (prefer a
   compile-time failure over an API that implies support the implementation doesn't have yet).
-- **A test that passes is not a test that works. Check it fails when inverted** — break the behaviour
+- **A test that passes is not a test that works. Check it fails when inverted** — break the behavior
   it names and watch it fail, before trusting it. The shapes to watch for:
   - **An assertion that restates the implementation in different arithmetic**, which passes forever.
   - **A test that reaches past the function its name promises** to the helper underneath: a test
@@ -780,7 +780,7 @@ made, and add a line here with it.
   bindings, the integer clear values — the backend implements every one, and `.nearest` is what pixel
   art needs the day someone draws some. A switch arm that works is an arm nobody has needed yet.
   Before deleting, ask the three questions that actually separate the cases:
-  - Would a consumer of this interface plausibly reach for it, and does the backend honour it? **Keep.**
+  - Would a consumer of this interface plausibly reach for it, and does the backend honor it? **Keep.**
     Deleting makes the engine narrower, not cleaner.
   - Is it residue of a shape that was removed, or a second way to say something the interface already
     says? **Delete** — a data-type enum duplicating another, a usage tag duplicating `Format`'s own,
@@ -815,6 +815,9 @@ made, and add a line here with it.
   verb (LÖVE, Raylib, Dear ImGui all defer rather than drawing at the call). The grouped per-quad
   payload is `QuadData`, not a name like "appearance": it holds `transform`, and is not only about
   looks.
+- **American English, in names and prose alike**: color, center, meter, behavior, gray, canceled,
+  normalize, toward. One spelling per word is "one spelling per thing" again, and it is the spelling
+  of what the engine calls — Vulkan, ImGui, glTF, Zig's `std`.
 - File and struct casing: **PascalCase** for types and for files whose struct has fields/members
   (`App.zig`, `Document.zig`); **snake_case** for files and structs that act as namespaces
   (`modules.zig`, `install.zig`, `assets.zig`, `shaders.zig`). A quick check: if the file has
@@ -927,7 +930,7 @@ principles`).
     would lose data (below). An error a module catches itself and never returns — a transition left
     out, a sprite left standing — is tested by what it does instead.
     - **An error only the platform causes is untested**, and its doc says so and when it happens: a
-      driver with no suitable device or a stalled timeline, a window minimised mid-frame, a signal
+      driver with no suitable device or a stalled timeline, a window minimized mid-frame, a signal
       handler or a picker the system refuses — `NoSuitablePhysicalDevice`, `TimelineWaitTimeout`,
       the swapchain's, `SignalHandlerInstallFailed`, `FolderPickerUnavailable`.
 - **Out of memory is never an absence.** A catch that goes on without something — a file, an asset,
@@ -1027,7 +1030,7 @@ live`).
   `Follow2D` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
   exposure, a Reinhard or ACES tonemap, bloom — and point `Light`s added into a light image the scene
-  is multiplied by; unlit quads kept at their colour by a mask; normal-mapped sprites, an atlas's
+  is multiplied by; unlit quads kept at their color by a mask; normal-mapped sprites, an atlas's
   normal page shading each pixel by the direction its light comes from; bloom as a dual-filter chain.
   Off is exact: an unlit scene, and a sprite with no normal map, draw as before, byte for byte.
 - **Text** (`src/engine/CLAUDE.md`, `renderer2d/text/`; `src/tools/asset_baker/CLAUDE.md`): fonts baked
@@ -1036,7 +1039,7 @@ live`).
   `Text` component the editor draws, picks and edits.
 - **Entities and scenes** (`src/engine/CLAUDE.md`, `scene/`, `world2d/`): authored entities as
   components in a uuid-keyed `scene.storage.Store`, saved as JSON by reflection; a scene holds the engine's
-  components only, and settings it has exactly one of — its environment, clear colour, backdrops,
+  components only, and settings it has exactly one of — its environment, clear color, backdrops,
   gravity and starting camera, a camera being an entity. Every entity has a tag, which names it for code and in the editor, and a transform;
   a scene's collections — named, ordered lists of its entities — are a file of their own beside it,
   build and editor data the runtime never reads, generated as arrays (`asset.Collections`);
@@ -1056,7 +1059,7 @@ live`).
 - **Tilemaps**: a `tilemap` asset drawn by the renderer's `Tilemap` and collided by physics'
   `TilemapCollider`, solid cells merged into exact rectangles, one-way and inset tiles.
 - **Physics** (`src/engine/CLAUDE.md`, `physics2d/`, `physics3d/`, `physics_parts/`): in 2D a `Simulation` of circles and boxes that turn about
-  their centre of mass, sort-and-sweep and SAT with contact points, a sequential-impulse solver with
+  their center of mass, sort-and-sweep and SAT with contact points, a sequential-impulse solver with
   sub-steps, speculative contacts and a block solver for a face's two points, forces, torques and
   impulses, `fixed_rotation`, sensors, one-way bodies, `moveAndSlide`, rays and shape casts under one query filter, and its own debug view through
   a drawer it declares. In 3D the same shape: spheres, capsules, boxes and a level's baked collision

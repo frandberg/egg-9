@@ -2,9 +2,9 @@
 //! it to 0..1, and bloom spilling the brightest into its surroundings. What every renderer's
 //! environment says of it, in the same terms (`color.glsl` numbers the tonemaps alike).
 
-/// How scene-referred colour — any brightness — becomes display-referred, 0 to 1.
+/// How scene-referred color — any brightness — becomes display-referred, 0 to 1.
 pub const Tonemap = enum(u8) {
-    /// Clipped at 1: exactly the scene's colour where it is in range.
+    /// Clipped at 1: exactly the scene's color where it is in range.
     none = 0,
     /// `x / (1 + x)` per channel: nothing clips, everything is compressed, and mid-tones darken.
     reinhard = 1,

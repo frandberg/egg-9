@@ -25,11 +25,11 @@ pub const MetaData = struct {
     /// How its sprites are sampled. See `texture.MetaData`.
     filter: texture.Filter = .linear,
     /// Whether its page is loaded with mipmaps. See `texture.MetaData`. Only as deep as the page's
-    /// padding keeps neighbouring sprites from bleeding into each other: the loader stops before a
+    /// padding keeps neighboring sprites from bleeding into each other: the loader stops before a
     /// level where they would.
     mipmaps: bool = true,
     /// The page's normal map, if it has one: an image of the page's size laid out as it is, each
-    /// sprite's surface normal where the page has its colour — red the normal's x, green its y, blue
+    /// sprite's surface normal where the page has its color — red the normal's x, green its y, blue
     /// its z, `0..255` for `-1..1`, x right and y up in the sprite as drawn. Named relative to the
     /// layout, as `meta.image` is, and loaded linear whatever `color_space` says: it is data.
     normal_map: ?[]const u8 = null,
@@ -336,7 +336,7 @@ test "frame tags and durations are read as Aseprite writes them" {
     try std.testing.expectEqual(@as(u32, 100), layout.frames[1].duration);
     try std.testing.expectEqual(@as(?u32, null), layout.findTag("run"));
 
-    // Aseprite 1.3's own shape: a ping-pong played three times, its repeat a string, a colour ignored.
+    // Aseprite 1.3's own shape: a ping-pong played three times, its repeat a string, a color ignored.
     const pingpong =
         \\{ "frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 4, "h": 4 }, "duration": 80 },
         \\              { "filename": "b", "frame": { "x": 4, "y": 0, "w": 4, "h": 4 } } ],
@@ -539,7 +539,7 @@ test "an atlas page is mipped only as deep as half the smallest gap between fram
     );
     try std.testing.expectEqual(@as(u32, 4), generous.countMipLevels(7));
     try std.testing.expectEqual(@as(u32, 3), generous.countMipLevels(3));
-    // One frame has no neighbour to bleed into.
+    // One frame has no neighbor to bleed into.
     const alone = try pageWith(a,
         \\{"filename":"a","frame":{"x":0,"y":0,"w":16,"h":16}}
     );

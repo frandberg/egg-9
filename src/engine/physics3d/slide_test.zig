@@ -18,7 +18,7 @@ fn staticBox(simulation: *TestSimulation, position: Vec3f, size: Vec3f, rotation
     return simulation.add(.{ .collider = .{ .shape = .{ .box = .{ .size = size } } }, .position = position, .rotation = rotation, .user = 0 });
 }
 
-/// A floor 40 metres square, its top at y = 0.
+/// A floor 40 meters square, its top at y = 0.
 fn addFloor(simulation: *TestSimulation) !void {
     _ = try staticBox(simulation, .{ .x = 0, .y = -0.5, .z = 0 }, .{ .x = 40, .y = 1, .z = 40 }, .identity);
 }
@@ -50,7 +50,7 @@ test "walking into a wall slides along it, the part into it taken away" {
     const feet = feetOf(&simulation, walker);
     // Against the wall: its radius from the face.
     try testing.expectApproxEqAbs(@as(f32, 0.7), feet.x, 1e-3);
-    // Along the wall, a metre in a second, nothing taken from it.
+    // Along the wall, a meter in a second, nothing taken from it.
     try testing.expectApproxEqAbs(@as(f32, 1), feet.z, 1e-2);
     try testing.expect(slide.on_wall and slide.on_floor);
     try testing.expectApproxEqAbs(@as(f32, 0), slide.velocity.x, 1e-4);
@@ -119,7 +119,7 @@ test "a thin wall is never passed through, however fast" {
     try addFloor(&simulation);
     _ = try staticBox(&simulation, .{ .x = 2, .y = 1, .z = 0 }, .{ .x = 0.05, .y = 2, .z = 10 }, .identity);
     const walker = try addWalker(&simulation, .{ .x = 0, .y = 0, .z = 0 });
-    // 300 m/s: five metres a step.
+    // 300 m/s: five meters a step.
     _ = try simulation.moveAndSlide(walker, .{ .x = 300, .y = 0, .z = 0 }, dt, .{});
     try testing.expect(feetOf(&simulation, walker).x < 2);
 }

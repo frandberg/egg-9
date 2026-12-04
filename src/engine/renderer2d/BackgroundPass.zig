@@ -33,7 +33,7 @@ pipeline: Gpu.Pipeline.Handle,
 layers: std.ArrayList(Layer) = .empty,
 
 pub const Desc = struct {
-    /// What the scene's colour is cleared to before the layers, or `null` to keep it. This pass runs
+    /// What the scene's color is cleared to before the layers, or `null` to keep it. This pass runs
     /// first, so in `Renderer2D` this is the scene's clear — what shows where no layer covers.
     clear_color: ?rendering.RenderPass.ColorClearValue,
 };
@@ -140,7 +140,7 @@ pub fn draw(self: *BackgroundPass, layer: Layer) std.mem.Allocator.Error!void {
     try self.layers.append(self.allocator, layer);
 }
 
-/// Clears `scene`'s colour and draws `kept` — the layers the renderer keeps — then this frame's, back
+/// Clears `scene`'s color and draws `kept` — the layers the renderer keeps — then this frame's, back
 /// first, each pixel mapped to the world by `view`: a camera's, on the scene's size
 /// (`Camera.ndcToWorld`).
 pub fn render(self: *BackgroundPass, frame: Frame, view: NdcToWorld, scene: SceneImages, kept: []const Layer) rendering.CommandBuffer.Error!void {

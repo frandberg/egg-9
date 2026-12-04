@@ -29,7 +29,7 @@ fn ball(position: Vec3f, radius: f32, kind: Kind) Body {
     return .{ .collider = .{ .shape = .{ .sphere = .{ .radius = radius } } }, .position = position, .kind = kind, .user = 0 };
 }
 
-/// A static floor 40 metres square, its top at y = 0.
+/// A static floor 40 meters square, its top at y = 0.
 fn addFloor(simulation: *TestSimulation) !BodyHandle {
     return simulation.add(box(.{ .x = 0, .y = -0.5, .z = 0 }, .{ .x = 40, .y = 1, .z = 40 }, .static));
 }
@@ -97,7 +97,7 @@ test "a stack of three settles without sinking" {
     var crates: [3]BodyHandle = undefined;
     for (&crates, 0..) |*crate, index| crate.* = try simulation.add(box(.{ .x = 0, .y = 0.5 + @as(f32, @floatFromInt(index)) * 1.05, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .dynamic));
     try stepFor(&simulation, 300);
-    // Centres at 0.5, 1.5 and 2.5, each level's slop added to those below it, and still over each other.
+    // Centers at 0.5, 1.5 and 2.5, each level's slop added to those below it, and still over each other.
     for (crates, 0..) |crate, index| {
         const at = simulation.get(crate).?.position;
         try testing.expectApproxEqAbs(0.5 + @as(f32, @floatFromInt(index)), at.y, @as(f32, @floatFromInt(index + 1)) * 2 * simulation.slop);
@@ -147,15 +147,15 @@ test "friction stops a sliding box where v²/2μg says; without it the box keeps
         const handle = try simulation.add(sliding);
         try stepFor(&simulation, 120);
         const body = simulation.get(handle).?;
-        const travelled = Vector.length(Vec3f{ .x = body.position.x, .y = 0, .z = body.position.z });
+        const traveled = Vector.length(Vec3f{ .x = body.position.x, .y = 0, .z = body.position.z });
         if (friction > 0) {
             // A pair's friction is √(0.5 · 0.5) = 0.5: it stops in 4² / (2 · 0.5 · 9.8) = 1.633 m, straight on.
-            try testing.expectApproxEqAbs(@as(f32, 1.633), travelled, 0.05);
+            try testing.expectApproxEqAbs(@as(f32, 1.633), traveled, 0.05);
             try testing.expectApproxEqAbs(body.position.x, body.position.z, 1e-3);
             try testing.expect(Vector.length(body.velocity) < 1e-2);
         } else {
             // Two seconds at 4 m/s.
-            try testing.expectApproxEqAbs(@as(f32, 8), travelled, 1e-2);
+            try testing.expectApproxEqAbs(@as(f32, 8), traveled, 1e-2);
         }
     }
 }
@@ -189,7 +189,7 @@ test "equal masses exchange velocities head on; a heavy body barely notices a li
     }
 }
 
-test "an impulse off a body's centre turns it by its inverse inertia in the world, and moves it by its mass" {
+test "an impulse off a body's center turns it by its inverse inertia in the world, and moves it by its mass" {
     for ([_]bool{ false, true }) |turned| {
         var simulation: TestSimulation = .init(testing.allocator);
         defer simulation.deinit();
@@ -229,7 +229,7 @@ test "a force pushes and turns through one step, then is spent" {
     try expectVec(.{ .x = 0, .y = 0.1, .z = 0 }, simulation.get(handle).?.angular_velocity, 1e-5);
 }
 
-test "an offset collider turns about its own centre, carrying the body's position round it" {
+test "an offset collider turns about its own center, carrying the body's position round it" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
     var lever = ball(.{ .x = 0, .y = 0, .z = 0 }, 0.5, .dynamic);
@@ -237,7 +237,7 @@ test "an offset collider turns about its own centre, carrying the body's positio
     lever.collider.offset = .{ .x = 1, .y = 0, .z = 0 };
     lever.angular_velocity = .{ .x = 0, .y = std.math.pi, .z = 0 };
     const handle = try simulation.add(lever);
-    // Half a turn about +y through the ball's centre at (1, 0, 0): the body's position, a unit from it,
+    // Half a turn about +y through the ball's center at (1, 0, 0): the body's position, a unit from it,
     // goes round to the far side, (2, 0, 0).
     try stepFor(&simulation, 60);
     const body = simulation.get(handle).?;
@@ -254,7 +254,7 @@ test "a box dropped on its corner tips onto a face and comes to rest flat" {
     const handle = try simulation.add(tipped);
     try stepFor(&simulation, 300);
     const body = simulation.get(handle).?;
-    // Flat: one of its axes straight up, so it rests on a face, its centre half its size up.
+    // Flat: one of its axes straight up, so it rests on a face, its center half its size up.
     var upright: f32 = 0;
     for ([_]Vec3f{ .{ .x = 1, .y = 0, .z = 0 }, .{ .x = 0, .y = 1, .z = 0 }, .{ .x = 0, .y = 0, .z = 1 } }) |axis| upright = @max(upright, @abs(body.rotation.rotate(axis).y));
     try testing.expect(upright > 1 - 1e-3);
@@ -336,7 +336,7 @@ test "a fast dynamic ball does not tunnel through a thin wall" {
     _ = try simulation.add(box(.{ .x = 3, .y = 0, .z = 0 }, .{ .x = 0.05, .y = 4, .z = 4 }, .static));
     var fast = ball(.{ .x = 0, .y = 0, .z = 0 }, 0.25, .dynamic);
     fast.gravity_scale = 0;
-    // 200 m/s: over three metres a step, past the wall in one.
+    // 200 m/s: over three meters a step, past the wall in one.
     fast.velocity = .{ .x = 200, .y = 0, .z = 0 };
     const handle = try simulation.add(fast);
     try stepFor(&simulation, 10);
@@ -472,7 +472,7 @@ test "a bar spinning just above the floor meets it within the step" {
     try testing.expect(simulation.get(bar).?.placed().bounds().min.y > -2 * simulation.slop);
 }
 
-test "a stack of five stands for ten seconds, its top within a centimetre of where it began, settled no lower" {
+test "a stack of five stands for ten seconds, its top within a centimeter of where it began, settled no lower" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
     _ = try addFloor(&simulation);
@@ -481,7 +481,7 @@ test "a stack of five stands for ten seconds, its top within a centimetre of whe
     try stepFor(&simulation, 600);
     // Each step starts from the pushes the last ended with (`Simulation.kept`), so the stack holds; each
     // starting from nothing, the first point solved has its way, the stack leans, and its top drifts
-    // about two centimetres in these ten seconds and settles twice as deep.
+    // about two centimeters in these ten seconds and settles twice as deep.
     const top = simulation.get(crates[4]).?.position;
     try testing.expect(Vector.length(Vec3f{ .x = top.x, .y = 0, .z = top.z }) < 0.01);
     try testing.expectApproxEqAbs(@as(f32, 4.5), top.y, 0.01);

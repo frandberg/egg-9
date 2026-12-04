@@ -260,7 +260,7 @@ pub const Format = union(enum) {
         a8_unorm_khr,
 
         /// Whether writing to this format applies the sRGB encode in hardware — so a shader writing
-        /// linear colour must *not* encode it itself. Every pass that writes to a surface asks this.
+        /// linear color must *not* encode it itself. Every pass that writes to a surface asks this.
         ///
         /// **`srgb` is matched as a whole name segment, wherever it falls**: `a8b8g8r8_srgb_pack32` is
         /// a legal surface format a swapchain can choose. Misread as linear, a format is encoded twice
@@ -387,7 +387,7 @@ pub const Format = union(enum) {
     };
 };
 
-test "sRGB formats are recognised wherever the segment falls in the name" {
+test "sRGB formats are recognized wherever the segment falls in the name" {
     // Suffix, the common case.
     try std.testing.expect(Format.Color.b8g8r8a8_srgb.isSrgb());
     try std.testing.expect(Format.Color.r8g8b8a8_srgb.isSrgb());

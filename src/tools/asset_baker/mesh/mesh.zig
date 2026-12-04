@@ -106,7 +106,7 @@ const Baking = struct {
     pages: std.ArrayList(Page) = .empty,
     /// glTF's material, or `null` for its default, to the layout's.
     material_indices: std.AutoHashMapUnmanaged(?usize, u32) = .empty,
-    /// glTF's texture and the colour space a role reads it in, to the layout's.
+    /// glTF's texture and the color space a role reads it in, to the layout's.
     texture_indices: std.AutoHashMapUnmanaged(struct { usize, asset.texture.ColorSpace }, u32) = .empty,
     /// glTF's image to its page's name.
     page_names: std.AutoHashMapUnmanaged(usize, []const u8) = .empty,
@@ -208,7 +208,7 @@ const Baking = struct {
         };
     }
 
-    /// The layout's texture for glTF's read in `color_space` — colour sRGB, data linear — made the first
+    /// The layout's texture for glTF's read in `color_space` — color sRGB, data linear — made the first
     /// time a material names it so. One image read both ways is two textures of one page.
     fn resolveTexture(self: *Baking, ref: Gltf.TextureRef, color_space: asset.texture.ColorSpace) BakeError!?u32 {
         const index = ref.index() orelse return null;
@@ -380,7 +380,7 @@ test "a hierarchy is flattened depth first, each node placed by its parents, a m
     try convert.testing.expectFormatInvariants(read.vertices, read.indices, .{ 0, 1, 0 });
 }
 
-test "each texture is read in its role's colour space, one image read both ways two textures of one page" {
+test "each texture is read in its role's color space, one image read both ways two textures of one page" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const baked = try bakeModel(TestModel{
@@ -417,10 +417,10 @@ test "a buffer and an image beside the model are read through its files, their n
     const model: TestModel = .{
         .buffer_file = "quad%20data.bin",
         .material = "{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}",
-        .extra = ",\"textures\":[{\"source\":0}],\"images\":[{\"uri\":\"colour%20map.png\"}]",
+        .extra = ",\"textures\":[{\"source\":0}],\"images\":[{\"uri\":\"color%20map.png\"}]",
     };
     const built = try model.build(arena.allocator());
-    const files: TestFiles = .{ .names = &.{ "quad data.bin", "colour map.png" }, .contents = &.{ built.buffer, "\x89PNG\r\n\x1a\nfile" } };
+    const files: TestFiles = .{ .names = &.{ "quad data.bin", "color map.png" }, .contents = &.{ built.buffer, "\x89PNG\r\n\x1a\nfile" } };
     const baked = try bake(arena.allocator(), built.file, files.files(), "model");
     try std.testing.expectEqualStrings("\x89PNG\r\n\x1a\nfile", baked.pages[0].bytes);
     _ = try readBuffer(arena.allocator(), baked);
@@ -439,7 +439,7 @@ test "corners all at one point under a normal texture keep the placeholder tange
         .extra = ",\"textures\":[{\"source\":0}]" ++ test_images,
     }, arena.allocator());
     const read = try readBuffer(arena.allocator(), baked);
-    // +x and +1 in glTF's space, relabelled: +x and -1.
+    // +x and +1 in glTF's space, relabeled: +x and -1.
     for (read.vertices) |vertex| try std.testing.expectEqual([4]f32{ 1, 0, 0, -1 }, vertex.tangent);
 }
 
@@ -467,7 +467,7 @@ test "a normal-mapped cube with no tangents gets MikkTSpace's, whatever its sort
             normals[face * 4 + at] = n;
             texcoords[face * 4 + at] = .{ (corner[0] + 1) / 2, (1 - corner[1]) / 2 };
         }
-        // Anticlockwise from outside: u, v, n is right-handed for a + face, so a − face turns back.
+        // Counterclockwise from outside: u, v, n is right-handed for a + face, so a − face turns back.
         const order: [6]u32 = if (sign > 0) .{ 0, 1, 2, 2, 3, 0 } else .{ 0, 2, 1, 2, 0, 3 };
         for (order, 0..) |corner, at| indices[face * 6 + at] = @intCast(face * 4 + corner);
         face += 1;

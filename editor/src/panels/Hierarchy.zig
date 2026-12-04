@@ -178,10 +178,10 @@ fn For(comptime format: Format) type {
             const is_renaming = if (self.renaming) |renamed| renamed.eql(uuid) else false;
             var label: [96]u8 = undefined;
             const text = std.fmt.bufPrintSentinel(&label, "{s}  {s}", .{ iconOf(document, uuid), if (is_renaming) "" else tag }, 0) catch "?";
-            const colour: ?ig.Vec4 = if (context_only) ig.getStyle().?.colors[@backingInt(ig.Col.text_disabled)] else if (instance) theme.prefab_instance else null;
-            if (colour) |c| ig.pushStyleColorImVec4(.text, c);
+            const color: ?ig.Vec4 = if (context_only) ig.getStyle().?.colors[@backingInt(ig.Col.text_disabled)] else if (instance) theme.prefab_instance else null;
+            if (color) |c| ig.pushStyleColorImVec4(.text, c);
             const opened = ig.treeNodeEx(text, flags);
-            if (colour != null) ig.popStyleColor();
+            if (color != null) ig.popStyleColor();
 
             if (ig.isItemToggledOpen()) {
                 if (opened) _ = self.collapsed.remove(uuid) else try self.collapsed.put(allocator, uuid, {});

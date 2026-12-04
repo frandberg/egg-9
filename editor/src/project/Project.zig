@@ -232,7 +232,7 @@ pub fn findFolder(self: *const Project) []const u8 {
 
 /// The folder the open project is in — or egg-9 is, with none open: where another project likely is,
 /// and where a new one goes.
-pub fn findNeighbourFolder(self: *const Project) []const u8 {
+pub fn findNeighborFolder(self: *const Project) []const u8 {
     const here = self.findFolder();
     return std.fs.path.dirname(here) orelse here;
 }

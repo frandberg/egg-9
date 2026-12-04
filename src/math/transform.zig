@@ -10,7 +10,7 @@ const Vec3f = Vec(3, f32);
 const Mat4f = Matrix.Mat(4, 4, f32);
 const AABB2f = Geometry.AABB2(f32);
 
-/// `v` turned anticlockwise by `angle` radians about the origin.
+/// `v` turned counterclockwise by `angle` radians about the origin.
 ///
 /// **The one place a 2D turn is written.** Everything that turns a point goes through it, so no two
 /// turns disagree in the last bit or in the sign that decides which way they go.
@@ -20,14 +20,14 @@ pub fn rotate(v: Vec2f, angle: f32) Vec2f {
     return .{ .x = v.x * c - v.y * s, .y = v.x * s + v.y * c };
 }
 
-/// A 2D placement: scaled, then turned anticlockwise by `rotation` radians, then moved to `position`,
+/// A 2D placement: scaled, then turned counterclockwise by `rotation` radians, then moved to `position`,
 /// whose `z` is depth — farther is larger. Places the unit quad, corners at `(±0.5, ±0.5)`, that
 /// sprites and other quads are drawn from, and an entity: its `transform` component, relative to its
 /// parent, and where that puts it in the world (`scene.Hierarchy.world`). What a value is relative to
 /// is said by whoever holds it.
 pub const Transform2D = struct {
     position: Vec3f,
-    /// Radians, anticlockwise.
+    /// Radians, counterclockwise.
     rotation: f32 = 0,
     /// Per axis, in its own frame; negative flips.
     scale: Vec2f = .{ .x = 1, .y = 1 },
@@ -120,7 +120,7 @@ pub const Transform2D = struct {
         return .{ .x = turned_back.x / self.scale.x, .y = turned_back.y / self.scale.y };
     }
 
-    /// The unit quad's corners — `(±0.5, ±0.5)` — under this transform, anticlockwise from the bottom
+    /// The unit quad's corners — `(±0.5, ±0.5)` — under this transform, counterclockwise from the bottom
     /// left: where a quad drawn with it lands, and what an outline of it goes through.
     pub fn corners(self: Transform2D) [4]Vec2f {
         const signs = [4]Vec2f{ .{ .x = -0.5, .y = -0.5 }, .{ .x = 0.5, .y = -0.5 }, .{ .x = 0.5, .y = 0.5 }, .{ .x = -0.5, .y = 0.5 } };
@@ -192,7 +192,7 @@ pub const Transform2D = struct {
     }
 };
 
-test "a quarter turn is anticlockwise and exact to rounding" {
+test "a quarter turn is counterclockwise and exact to rounding" {
     const turned = rotate(.{ .x = 2, .y = 1 }, std.math.pi / 2.0);
     try std.testing.expectApproxEqAbs(@as(f32, -1), turned.x, 1e-6);
     try std.testing.expectApproxEqAbs(@as(f32, 2), turned.y, 1e-6);

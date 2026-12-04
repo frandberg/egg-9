@@ -59,7 +59,7 @@ static void egg9_release_file(const struct cgltf_memory_options *memory, const s
 
 // Whether every accessor's values sit where glTF requires: its offset into its buffer, and its view's
 // stride, a multiple of its component's size — sparse indices and values too. cgltf reads a value in
-// place as its type, before `cgltf_validate` and in it, so a misaligned one is undefined behaviour.
+// place as its type, before `cgltf_validate` and in it, so a misaligned one is undefined behavior.
 static int egg9_is_aligned(size_t offset, size_t size) {
     return size == 0 || offset % size == 0;
 }

@@ -24,7 +24,7 @@ pub const Shape = union(enum) {
     };
 
     /// Along its own +y: a cylinder `2 · half_height` long between two hemispheres, so it reaches
-    /// `half_height + radius` from its centre each way — what a character stands as.
+    /// `half_height + radius` from its center each way — what a character stands as.
     pub const Capsule = struct {
         radius: f32 = 0.5,
         half_height: f32 = 0.5,
@@ -41,7 +41,7 @@ pub const Shape = union(enum) {
     };
 };
 
-/// A body's shape, in metres, relative to the body's position and turn.
+/// A body's shape, in meters, relative to the body's position and turn.
 ///
 /// Plain data, so it serializes in an authored scene by reflection: it is the `collider` of a `body`
 /// component (`BodyDesc`).
@@ -50,11 +50,11 @@ pub const Shape = union(enum) {
 /// authored scale applies (`scaled`), and so does its turn: the collider turns with its body.
 pub const Collider = struct {
     shape: Shape,
-    /// Where the shape's centre sits relative to the body, in the body's turned frame.
+    /// Where the shape's center sits relative to the body, in the body's turned frame.
     offset: Vec3f = .{ .x = 0, .y = 0, .z = 0 },
     /// The shape's turn relative to the body: a capsule lying down, a box set at an angle.
     rotation: Quat = .identity,
-    /// Mass per cubic metre. Only a dynamic body has a mass; a static or kinematic one is immovable by
+    /// Mass per cubic meter. Only a dynamic body has a mass; a static or kinematic one is immovable by
     /// its kind. Must be positive for a dynamic body.
     density: f32 = 1,
     /// Coulomb friction coefficient. A pair uses the geometric mean of its two, so ice stays ice
@@ -64,7 +64,7 @@ pub const Collider = struct {
     /// two.
     restitution: f32 = 0,
 
-    /// The shape's volume in cubic metres — what `density` is per. A mesh has none.
+    /// The shape's volume in cubic meters — what `density` is per. A mesh has none.
     pub fn volume(self: Collider) f32 {
         return switch (self.shape) {
             .sphere => |sphere| 4.0 / 3.0 * std.math.pi * cube(sphere.radius),
@@ -74,9 +74,9 @@ pub const Collider = struct {
         };
     }
 
-    /// The shape's moments of inertia about its centre per unit of mass, along its own axes — the
+    /// The shape's moments of inertia about its center per unit of mass, along its own axes — the
     /// principal ones, since every shape here is symmetric about them. Times the mass, what a dynamic
-    /// body turns against about each axis, its centre the body's centre of mass. A mesh has none.
+    /// body turns against about each axis, its center the body's center of mass. A mesh has none.
     pub fn inertiaPerMass(self: Collider) Vec3f {
         return switch (self.shape) {
             .sphere => |sphere| blk: {
@@ -89,9 +89,9 @@ pub const Collider = struct {
                 .z = (box.size.x * box.size.x + box.size.y * box.size.y) / 12,
             },
             .capsule => |capsule| blk: {
-                // The cylinder's and the two hemispheres' shares of the mass, each about the centre: a
-                // hemisphere's own centre is 3r/8 from its flat face, which is h from the capsule's,
-                // and about its own centre across the axis it has 83/320 m r².
+                // The cylinder's and the two hemispheres' shares of the mass, each about the center: a
+                // hemisphere's own center is 3r/8 from its flat face, which is h from the capsule's,
+                // and about its own center across the axis it has 83/320 m r².
                 const r = capsule.radius;
                 const h = capsule.half_height;
                 const cylinder = 2 * h;
@@ -105,7 +105,7 @@ pub const Collider = struct {
         };
     }
 
-    /// The farthest the shape reaches from its centre: how far a point of it moves as it turns by one
+    /// The farthest the shape reaches from its center: how far a point of it moves as it turns by one
     /// radian, at most. A mesh's is its baked bounds' half diagonal, which `Placed` knows.
     pub fn maxExtent(self: Collider) f32 {
         return switch (self.shape) {
@@ -182,7 +182,7 @@ pub const Placed = union(enum) {
         axes: [3]Vec3f,
         half_extents: Vec3f,
 
-        /// How far the box reaches along `direction`, a unit vector, from its centre.
+        /// How far the box reaches along `direction`, a unit vector, from its center.
         pub fn reachAlong(self: Box, direction: Vec3f) f32 {
             return @abs(Vector.dot(self.axes[0], direction)) * self.half_extents.x +
                 @abs(Vector.dot(self.axes[1], direction)) * self.half_extents.y +

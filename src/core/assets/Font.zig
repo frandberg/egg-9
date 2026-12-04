@@ -22,7 +22,7 @@ pub const Glyph = struct {
     pub const Ink = struct {
         /// The quad's box relative to the pen, in em, y up — the field's padding included.
         plane: math.AABB2f,
-        /// Where to sample in the page, normalised, top-left origin.
+        /// Where to sample in the page, normalized, top-left origin.
         uv: math.Rectf,
     };
 };

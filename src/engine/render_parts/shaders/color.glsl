@@ -1,4 +1,4 @@
-// Colour encodings and tonemaps every renderer's shaders share — one statement of each.
+// Color encodings and tonemaps every renderer's shaders share — one statement of each.
 
 // The exact sRGB transfer function, not a 2.2 gamma approximation: the linear toe below 0.0031308 is
 // what keeps darks from crushing, and it is what the hardware path does, so the two agree.
@@ -9,7 +9,7 @@ vec3 linearToSrgb(vec3 linear) {
   return mix(low, high, cutoff);
 }
 
-// Tonemaps: scene-referred colour, any brightness, to 0..1. The numbers are `Tonemap`'s
+// Tonemaps: scene-referred color, any brightness, to 0..1. The numbers are `Tonemap`'s
 // (`render_parts/display.zig`, today the 2D `Environment.Tonemap`).
 const uint tonemap_none = 0u;
 const uint tonemap_reinhard = 1u;

@@ -2,7 +2,7 @@
 //! register, each with the kind its name and place suggest. A file an entry reaches without naming it —
 //! an atlas's page and its normal map, which its layout and metadata name, a model's buffers and images,
 //! which the model names — is not a candidate, and
-//! nor is one no kind fits (a font's licence, a note): only an asset can be registered.
+//! nor is one no kind fits (a font's license, a note): only an asset can be registered.
 //!
 //! **Found when asked, never each frame**: walking a project's asset tree is a disk read, so the
 //! panel scans when it is opened, when it is told to, and after something is registered.
@@ -206,10 +206,10 @@ test "the buffers and images a registered model names are not candidates" {
         \\]
     });
     try tmp.dir.writeFile(io, .{ .sub_path = "models/crate.gltf", .data =
-        \\{ "asset": { "version": "2.0" }, "buffers": [{ "uri": "crate.bin", "byteLength": 4 }], "images": [{ "uri": "crate%20colour.png" }] }
+        \\{ "asset": { "version": "2.0" }, "buffers": [{ "uri": "crate.bin", "byteLength": 4 }], "images": [{ "uri": "crate%20color.png" }] }
     });
     // The model's image, and a texture of its own beside it.
-    for ([_][]const u8{ "models/crate.bin", "models/crate colour.png", "models/barrel.png" }) |name| {
+    for ([_][]const u8{ "models/crate.bin", "models/crate color.png", "models/barrel.png" }) |name| {
         try tmp.dir.writeFile(io, .{ .sub_path = name, .data = "x" });
     }
     const registry_path = try std.fs.path.join(std.testing.allocator, &.{ ".zig-cache", "tmp", &tmp.sub_path, "registry.json" });

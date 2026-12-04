@@ -776,12 +776,12 @@ const FolderPurpose = enum {
     project_dialog,
 };
 
-/// The platform's folder picker, for `purpose`. Blocks until it is answered; cancelled, nothing
+/// The platform's folder picker, for `purpose`. Blocks until it is answered; canceled, nothing
 /// changes.
 fn runFolderPick(self: *Application, purpose: FolderPurpose) !void {
     const allocator = self.ctx.allocator;
     const start = switch (purpose) {
-        .open_project => try allocator.dupeSentinel(u8, self.project.findNeighbourFolder(), 0),
+        .open_project => try allocator.dupeSentinel(u8, self.project.findNeighborFolder(), 0),
         .project_dialog => try allocator.dupeSentinel(u8, std.mem.sliceTo(&self.project_dialog.folder, 0), 0),
     };
     defer allocator.free(start);

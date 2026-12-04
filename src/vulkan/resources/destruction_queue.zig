@@ -5,7 +5,7 @@ const std = @import("std");
 
 /// The submissions a destroyed resource waits for: a value on the graphics queue's timeline and one
 /// on the transfer queue's. `graphics` is `null` while the frame being recorded may name it, until
-/// that frame is submitted or cancelled (`resolveFrame`).
+/// that frame is submitted or canceled (`resolveFrame`).
 pub const Retire = struct {
     graphics: ?u64,
     transfer: u64,
@@ -52,7 +52,7 @@ pub fn DestructionQueue(comptime Resource: type) type {
             self.entries.appendAssumeCapacity(.{ .resource = resource, .retire = retire });
         }
 
-        /// The frame that was being recorded was submitted as `graphics`, or cancelled — then
+        /// The frame that was being recorded was submitted as `graphics`, or canceled — then
         /// `graphics` is the last value submitted before it, since nothing it recorded runs.
         pub fn resolveFrame(self: *Self, graphics: u64) void {
             // What waits for the frame was destroyed while it recorded, so it is the newest.
@@ -124,7 +124,7 @@ test "the oldest are released first, and one still waiting holds back those afte
     try std.testing.expectEqual(2, queue.countPassed(.{ .graphics = 3, .transfer = 0 }));
 }
 
-test "what a recording frame may name waits for that frame's submission, and for nothing once it is cancelled" {
+test "what a recording frame may name waits for that frame's submission, and for nothing once it is canceled" {
     var queue: TestQueue = .{};
     defer queue.deinit(std.testing.allocator);
     try pushAll(&queue, &.{
@@ -142,7 +142,7 @@ test "what a recording frame may name waits for that frame's submission, and for
     queue.resolveFrame(9);
     try std.testing.expectEqual(5, queue.entries.items[2].retire.graphics);
 
-    // Cancelled: the frame's entries wait for what was submitted before it.
+    // Canceled: the frame's entries wait for what was submitted before it.
     try pushAll(&queue, &.{.{ .resource = 4, .retire = .{ .graphics = null, .transfer = 0 } }});
     queue.resolveFrame(5);
     try std.testing.expectEqual(4, queue.countPassed(.{ .graphics = 5, .transfer = 0 }));

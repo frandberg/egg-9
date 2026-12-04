@@ -240,7 +240,7 @@ pub const Matrices = struct {
 ///   wants +y up.
 /// - **An orthographic camera's eye is one unit behind its plane.** The camera sits at its own z, level with
 ///   entities at that depth, and ImGuizmo divides by the vector from the eye to the entity: an entity
-///   exactly under the camera's centre at its z made that vector zero and the handles NaN. The view
+///   exactly under the camera's center at its z made that vector zero and the handles NaN. The view
 ///   moves the eye back and the projection takes the unit away again, so the product — where
 ///   everything lands — is unchanged.
 pub fn matrices(camera: engine.camera.Camera, target_size: math.Size2Du) Matrices {

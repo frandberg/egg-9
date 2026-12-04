@@ -78,7 +78,7 @@ test "a texture destroyed while a frame records keeps its element until that fra
     try std.testing.expectEqual(index, try gpu.textureIndex(after));
 }
 
-test "a texture destroyed in a frame that is cancelled waits for nothing it recorded" {
+test "a texture destroyed in a frame that is canceled waits for nothing it recorded" {
     const backend = try harness.device(smallTable(3, 4));
     const gpu = backend.gpuContext();
     try backend.waitIdle();

@@ -30,13 +30,13 @@ pub fn show(self: *Log, io: std.Io, open: *bool) void {
     defer ig.endChild();
     const following = ig.getScrollY() >= ig.getScrollMaxY();
     for (program_log.buffer.snapshot(io, &self.lines)) |*line| {
-        const colour: ig.Vec4 = switch (line.level) {
+        const color: ig.Vec4 = switch (line.level) {
             .err => theme.error_text,
             .warn => theme.log_warning,
             .info => theme.log_info,
             .debug => if (self.show_debug) theme.log_debug else continue,
         };
-        ig.pushStyleColorImVec4(.text, colour);
+        ig.pushStyleColorImVec4(.text, color);
         ig.textUnformattedEx(line.text().ptr, line.text().ptr + line.text().len);
         ig.popStyleColor();
     }

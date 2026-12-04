@@ -98,7 +98,7 @@ fn placeShape(collider: shapes.Collider, position: Vec3f, rotation: math.Quat) P
     return Placed.place(collider, position, rotation, null);
 }
 
-/// A floor of 4 by 4 metres on y = 0, two triangles, outward up, the diagonal not real; and a wall of
+/// A floor of 4 by 4 meters on y = 0, two triangles, outward up, the diagonal not real; and a wall of
 /// two along its x = 2 side, 2 high, outward toward -x, its diagonal not real either.
 fn makeRoom(arena: std.mem.Allocator) !Placed.Mesh {
     const positions = [_][3]f32{

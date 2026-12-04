@@ -4,7 +4,7 @@
 //! The reflection is the same type walk the entity serializer does (`engine.scene.storage`), aimed at
 //! widgets instead of JSON — so whatever an app can put in an authored entity, a tool can edit
 //! without the app writing UI for it. The two agree on the vocabulary: `BoundedString` and `Uuid` are
-//! recognised by type identity, unions must be tagged (an untagged one is a compile error), pointers
+//! recognized by type identity, unions must be tagged (an untagged one is a compile error), pointers
 //! are a compile error, and a float must be `f32`.
 //!
 //! **A type's widget comes from its type alone** — a `math.Color` gets an RGBA picker because it is a
@@ -58,7 +58,7 @@ pub fn Inspector(comptime Overrides: type) type {
         /// anything changed this frame.
         pub fn editFields(self: Self, comptime T: type, value: *T) bool {
             if (comptime isOneWidget(T)) {
-                // One widget — a name, a colour — needs no label beside the header that names it.
+                // One widget — a name, a color — needs no label beside the header that names it.
                 ig.setNextItemWidth(fill_width);
                 return self.widget(T, value);
             }
@@ -185,7 +185,7 @@ pub fn Inspector(comptime Overrides: type) type {
                             if (Payload != void) {
                                 ig.indent();
                                 defer ig.unindent();
-                                // A payload that is one value is labelled by its variant; one with
+                                // A payload that is one value is labeled by its variant; one with
                                 // fields shows them.
                                 const payload_label: ?[:0]const u8 = if (comptime isOneWidget(Payload)) comptime title(@tagName(tag)) else null;
                                 changed = self.field(Payload, payload_label, payload) or changed;
@@ -302,7 +302,7 @@ pub fn row(label: [:0]const u8) void {
     ig.setNextItemWidth(fill_width);
 }
 
-/// Start a field that is several rows: a row that opens, labelled `label`, with what follows indented
+/// Start a field that is several rows: a row that opens, labeled `label`, with what follows indented
 /// under it until `endGroup`. Returns whether it is open; call `endGroup` only then. A `null` label is
 /// the whole of what is edited, not a field of it: no row, always open.
 pub fn beginGroup(label: ?[:0]const u8) bool {
@@ -323,7 +323,7 @@ fn beginTable() bool {
     return true;
 }
 
-/// `field_name` as a label: the first letter capitalised, underscores as spaces —
+/// `field_name` as a label: the first letter capitalized, underscores as spaces —
 /// `gravity_scale` reads "Gravity scale".
 pub fn title(comptime field_name: []const u8) [:0]const u8 {
     comptime {
@@ -346,7 +346,7 @@ fn titleOfTag(tag: anytype) [*:0]const u8 {
 
 // ---- The engine's components ----
 
-/// Position as coloured X/Y/Z, the angle in degrees, scale as X/Y — where reflection would show
+/// Position as colored X/Y/Z, the angle in degrees, scale as X/Y — where reflection would show
 /// radians and three anonymous floats. Each axis button puts that axis back: 0 for position, 1 for
 /// scale.
 fn editTransform(label: ?[:0]const u8, transform: *math.Transform2D) bool {
@@ -366,7 +366,7 @@ fn editTransform(label: ?[:0]const u8, transform: *math.Transform2D) bool {
     return changed;
 }
 
-/// Position as coloured X/Y/Z, the rotation as Euler angles in degrees — yaw, pitch and roll, the
+/// Position as colored X/Y/Z, the rotation as Euler angles in degrees — yaw, pitch and roll, the
 /// order `math.Quat.fromEuler` turns in, each about its own axis — and scale as X/Y/Z, where reflection
 /// would show a quaternion's four numbers. Each axis button puts that axis back: 0 for position and
 /// rotation, 1 for scale.
@@ -547,7 +547,7 @@ pub fn editBody(label: ?[:0]const u8, body: *BodyDesc, options: BodyOptions) boo
 }
 
 /// Collision layers as hex, where their bits can be read off; as a decimal a mask of everything is
-/// 4294967295. Chosen by type (`physics_parts.Layers`), as a colour's picker is.
+/// 4294967295. Chosen by type (`physics_parts.Layers`), as a color's picker is.
 fn editLayers(id: [:0]const u8, value: *engine.physics_parts.Layers) bool {
     return ig.inputScalarEx(id, .u32, &value.bits, null, null, "%08X", .{ .chars_hexadecimal = true });
 }
@@ -555,16 +555,16 @@ fn editLayers(id: [:0]const u8, value: *engine.physics_parts.Layers) bool {
 // ---- Widgets by type ----
 
 const axis_names = [_][:0]const u8{ "X", "Y", "Z", "W" };
-/// Red, green and blue for X, Y and Z, as every 3D tool colours its axes — so a field's axis is read
-/// off its colour, as a gizmo's handle is. W, which has no convention, is gray.
-const axis_colours = [_]ig.Vec4{
+/// Red, green and blue for X, Y and Z, as every 3D tool colors its axes — so a field's axis is read
+/// off its color, as a gizmo's handle is. W, which has no convention, is gray.
+const axis_colors = [_]ig.Vec4{
     .{ .x = 0.72, .y = 0.20, .z = 0.20, .w = 1 },
     .{ .x = 0.26, .y = 0.56, .z = 0.26, .w = 1 },
     .{ .x = 0.22, .y = 0.38, .z = 0.75, .w = 1 },
     .{ .x = 0.40, .y = 0.40, .z = 0.40, .w = 1 },
 };
 
-/// `n` floats side by side, each behind a button in its axis's colour that sets it to `reset`.
+/// `n` floats side by side, each behind a button in its axis's color that sets it to `reset`.
 fn editAxes(comptime n: comptime_int, values: *[n]f32, reset: f32, speed: f32) bool {
     const spacing = ig.getStyle().?.item_inner_spacing.x;
     const button = ig.getFrameHeight();
@@ -575,10 +575,10 @@ fn editAxes(comptime n: comptime_int, values: *[n]f32, reset: f32, speed: f32) b
         ig.pushIDInt(axis);
         defer ig.popID();
         if (axis > 0) ig.sameLineEx(0, spacing);
-        const colour = axis_colours[axis];
-        ig.pushStyleColorImVec4(.button, colour);
-        ig.pushStyleColorImVec4(.button_hovered, lighter(colour, 0.12));
-        ig.pushStyleColorImVec4(.button_active, lighter(colour, 0.24));
+        const color = axis_colors[axis];
+        ig.pushStyleColorImVec4(.button, color);
+        ig.pushStyleColorImVec4(.button_hovered, lighter(color, 0.12));
+        ig.pushStyleColorImVec4(.button_active, lighter(color, 0.24));
         if (ig.buttonEx(axis_names[axis], .{ .x = button, .y = button })) {
             values[axis] = reset;
             changed = true;
@@ -591,25 +591,25 @@ fn editAxes(comptime n: comptime_int, values: *[n]f32, reset: f32, speed: f32) b
     return changed;
 }
 
-fn lighter(colour: ig.Vec4, amount: f32) ig.Vec4 {
-    return .{ .x = @min(1, colour.x + amount), .y = @min(1, colour.y + amount), .z = @min(1, colour.z + amount), .w = colour.w };
+fn lighter(color: ig.Vec4, amount: f32) ig.Vec4 {
+    return .{ .x = @min(1, color.x + amount), .y = @min(1, color.y + amount), .z = @min(1, color.z + amount), .w = color.w };
 }
 
-/// A colour as an sRGB colour in 0..1, with an alpha bar, and an intensity in stops under it; what is
+/// A color as an sRGB color in 0..1, with an alpha bar, and an intensity in stops under it; what is
 /// stored is their product, the linear floats a scene file holds (`src/imgui/CLAUDE.md`).
 fn editColor(value: *math.Color) bool {
-    // The intensity being edited is kept while the colour is the one it made, or a darker pick would
+    // The intensity being edited is kept while the color is the one it made, or a darker pick would
     // be read back as less intensity.
     const storage = ig.getStateStorage().?;
     const kept_stops = ig.getID("##kept_stops");
     const kept_peak = ig.getID("##kept_peak");
     var stops = if (storage.getFloat(kept_peak, -1) == peakOf(value.*)) storage.getFloat(kept_stops, 0) else findStops(value.*);
 
-    // The width the caller set is the colour's; the intensity, on the line under it, fills the same.
+    // The width the caller set is the color's; the intensity, on the line under it, fills the same.
     const width = ig.calcItemWidth();
     var display = toDisplay(value.*, stops);
     var changed = false;
-    if (ig.colorEdit4("##colour", &display, .{ .alpha_bar = true, .alpha_preview_half = true, .float = true })) {
+    if (ig.colorEdit4("##color", &display, .{ .alpha_bar = true, .alpha_preview_half = true, .float = true })) {
         value.* = fromDisplay(display, stops);
         changed = true;
     }
@@ -619,7 +619,7 @@ fn editColor(value: *math.Color) bool {
         value.* = brighten(value.*, stops - before);
         changed = true;
     }
-    ig.setItemTooltip("Intensity: each stop doubles the colour, past white for bloom");
+    ig.setItemTooltip("Intensity: each stop doubles the color, past white for bloom");
     if (changed) {
         storage.setFloat(kept_stops, stops);
         storage.setFloat(kept_peak, peakOf(value.*));
@@ -627,33 +627,33 @@ fn editColor(value: *math.Color) bool {
     return changed;
 }
 
-/// The most stops a colour's intensity is given: 2^16, about the largest half float.
+/// The most stops a color's intensity is given: 2^16, about the largest half float.
 const max_stops = 16;
 
-fn peakOf(colour: math.Color) f32 {
-    return @max(colour.r, colour.g, colour.b);
+fn peakOf(color: math.Color) f32 {
+    return @max(color.r, color.g, color.b);
 }
 
-/// The fewest stops that bring a colour's brightest channel to 1 or below.
-fn findStops(colour: math.Color) f32 {
-    const peak = peakOf(colour);
+/// The fewest stops that bring a color's brightest channel to 1 or below.
+fn findStops(color: math.Color) f32 {
+    const peak = peakOf(color);
     return if (peak > 1) @min(std.math.log2(peak), max_stops) else 0;
 }
 
-/// A linear colour, divided by its intensity, as the sRGB values a colour picker shows.
-fn toDisplay(colour: math.Color, stops: f32) [4]f32 {
-    return brighten(colour, -stops).encodeSrgb().toArray();
+/// A linear color, divided by its intensity, as the sRGB values a color picker shows.
+fn toDisplay(color: math.Color, stops: f32) [4]f32 {
+    return brighten(color, -stops).encodeSrgb().toArray();
 }
 
-/// A picker's sRGB values, at an intensity, as the linear colour they are: `toDisplay`'s inverse.
+/// A picker's sRGB values, at an intensity, as the linear color they are: `toDisplay`'s inverse.
 fn fromDisplay(display: [4]f32, stops: f32) math.Color {
     return brighten(math.Color.decodeSrgb(.{ .r = display[0], .g = display[1], .b = display[2], .a = display[3] }), stops);
 }
 
-/// `colour` `stops` brighter — doubled per stop, halved per negative one — alpha as it is.
-fn brighten(colour: math.Color, stops: f32) math.Color {
+/// `color` `stops` brighter — doubled per stop, halved per negative one — alpha as it is.
+fn brighten(color: math.Color, stops: f32) math.Color {
     const scale = std.math.exp2(stops);
-    return .{ .r = colour.r * scale, .g = colour.g * scale, .b = colour.b * scale, .a = colour.a };
+    return .{ .r = color.r * scale, .g = color.g * scale, .b = color.b * scale, .a = color.a };
 }
 
 fn editEnum(comptime T: type, value: *T) bool {
@@ -691,7 +691,7 @@ fn editUuid(comptime T: type, value: *T) bool {
     return true;
 }
 
-/// The types with a widget of their own, recognised by identity before the structural walk — each is
+/// The types with a widget of their own, recognized by identity before the structural walk — each is
 /// a struct, and would otherwise be edited field by field.
 const Special = enum { none, text, uuid, color, vector, layers, rotation };
 
@@ -728,7 +728,7 @@ fn dataType(comptime T: type) ig.DataType {
     };
 }
 
-test "vectors are recognised by type, and their components are consecutive" {
+test "vectors are recognized by type, and their components are consecutive" {
     try std.testing.expectEqual(@as(?comptime_int, 3), comptime vectorLength(math.Vec3f));
     try std.testing.expectEqual(@as(?comptime_int, null), comptime vectorLength(struct { x: f32, y: f32 }));
     // The `[*]f32` cast in `editAxes` is only sound if the fields sit back to back.
@@ -736,8 +736,8 @@ test "vectors are recognised by type, and their components are consecutive" {
     try std.testing.expectEqual(@as(usize, 4), @offsetOf(math.Vec2f, "y"));
 }
 
-test "a colour is a `Color`, not a four-vector with a colour's name" {
-    // A `Vec4f` stays a vector whatever its field is called, and a struct shaped like a colour is not
+test "a color is a `Color`, not a four-vector with a color's name" {
+    // A `Vec4f` stays a vector whatever its field is called, and a struct shaped like a color is not
     // one.
     try std.testing.expectEqual(Special.color, comptime classify(math.Color));
     try std.testing.expectEqual(Special.vector, comptime classify(math.Vec4f));
@@ -746,7 +746,7 @@ test "a colour is a `Color`, not a four-vector with a colour's name" {
     try std.testing.expectEqual(Special.rotation, comptime classify(math.Quat));
 }
 
-test "a colour brighter than white splits into a picker's colour and the stops that bring it there" {
+test "a color brighter than white splits into a picker's color and the stops that bring it there" {
     // (4, 2, 1) is two stops above (1, 0.5, 0.25): its brightest channel shows as white, the rest as
     // their sRGB encodes (0.5 encodes as 188 of 255), and alpha untouched.
     const bright: math.Color = .{ .r = 4, .g = 2, .b = 1, .a = 0.75 };
@@ -760,13 +760,13 @@ test "a colour brighter than white splits into a picker's colour and the stops t
     inline for (.{ "r", "g", "b", "a" }) |channel| try std.testing.expectApproxEqAbs(@field(bright, channel), @field(back, channel), 1e-4);
 }
 
-test "a colour within white has no intensity, and is shown as its own sRGB encode" {
-    // Stops of 0 for anything up to 1, so an ordinary colour is never divided; and the display is the
-    // encode, not the linear value, so mid-grey (0.214 linear) shows as half.
+test "a color within white has no intensity, and is shown as its own sRGB encode" {
+    // Stops of 0 for anything up to 1, so an ordinary color is never divided; and the display is the
+    // encode, not the linear value, so mid-gray (0.214 linear) shows as half.
     try std.testing.expectEqual(@as(f32, 0), findStops(.{ .r = 1, .g = 0.5, .b = 0, .a = 1 }));
     try std.testing.expectEqual(@as(f32, 0), findStops(.black));
-    const grey = toDisplay(.{ .r = 0.214, .g = 0.214, .b = 0.214, .a = 1 }, 0);
-    try std.testing.expectApproxEqAbs(@as(f32, 0.5), grey[0], 1e-3);
+    const gray = toDisplay(.{ .r = 0.214, .g = 0.214, .b = 0.214, .a = 1 }, 0);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), gray[0], 1e-3);
 }
 
 test "a field name reads as a label" {

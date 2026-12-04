@@ -1,6 +1,6 @@
 //! The engine's live 3D world, opt-in: a 3D scene's entities, the physics simulation their bodies move
 //! in, and their drawables in a renderer it borrows, with what the scene has one of applied — the
-//! starting camera, the environment, the clear colour and gravity.
+//! starting camera, the environment, the clear color and gravity.
 //!
 //! An entity is its tag, its transform and its parent, and a handle into each drawable and body it has
 //! (`Instance`). **Its transform is the one value its drawables and its body are placed by**, written by
@@ -96,7 +96,7 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
     return init(allocator, assets, renderer, &scene);
 }
 
-/// `scene`'s settings applied — the starting camera, and its environment and clear colour on a group
+/// `scene`'s settings applied — the starting camera, and its environment and clear color on a group
 /// of its own in `renderer` — and every entity of it spawned: its drawables made, in uuid order, each
 /// placed where its hierarchy puts it, and kept here with its parent as an `Id`. `scene` is read, not
 /// kept; `renderer` is borrowed (the file's header).

@@ -75,7 +75,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     count, so `attachments` and `render_finished` semaphores are per swapchain *image* with a live
     `image_count` behind them, while `image_available` and submission tickets are per frame slot.
     That asymmetry is why `Swapchain` keeps one of each.
-- **A cancelled frame takes back its transitions.** An image's `last_usage` is what the frame being
+- **A canceled frame takes back its transitions.** An image's `last_usage` is what the frame being
   recorded leaves it in; `submitted_usage` is what the last submitted frame does. `Backend.submit`
   commits one to the other for every offscreen and swapchain image (`ResourceManager.commitFrameUsages`),
   and `Backend.cancelFrame` — what a failed submit and `harness.abandonFrame` call — restores it, since
@@ -96,7 +96,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   nothing to configure (one queue family, one set of flags), so there is nothing for a caller to own;
   what it does have is a frame slot, which only `RenderContext` knows. Not one pool per render
   system: each would cost a `vkResetCommandPool` per frame and still not make concurrent recording
-  safe, because pools are externally synchronised — the granularity that matters is one pool per
+  safe, because pools are externally synchronized — the granularity that matters is one pool per
   (recording thread × frame slot). One pool vends as many buffers as a frame asks for, so sharing it
   costs no capacity and keeps one free list.
 - **`Buffer.Slots` is a union, not an array plus a count.** `static: Buffer` versus
@@ -199,7 +199,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   - **The copy is a `CommandBuffer` call because only the recorder knows the frame slot.** An
     offscreen target is one image per slot; a copy issued through `Context` after the fact would read
     whichever image it guessed, which at depth 1 is always right and at depth 3 is usually an earlier
-    frame. `tests/readback.zig` clears each frame to its own colour and reads every one back.
+    frame. `tests/readback.zig` clears each frame to its own color and reads every one back.
   - **`readbackBytes` waits for device idle**: there is no per-copy ticket to wait on, and a readback is a screenshot or a test, not a per-frame operation.
     The copy also ends with a transfer → host barrier, because a fence or idle wait does not on its own
     make device writes visible to the host.
@@ -211,7 +211,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   each destroy and in `waitIdle`, oldest first.
   - **A destroy while a frame records waits for that frame**, which may have named the resource and
     has no timeline value yet: its entries wait for no value until the frame is submitted, then for its
-    value — or, cancelled, for what was submitted before it, since nothing it recorded runs. Not the
+    value — or, canceled, for what was submitted before it, since nothing it recorded runs. Not the
     graphics queue's next value guessed at the destroy: where uploads share the graphics family their
     batches take values from the same timeline, so the frame's value is known only when it is
     submitted.
@@ -229,7 +229,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     `allocateShaderDataSet` whose pool is full, wait for the destroyed resources holding room whose
     frames were submitted, and try once more. Never for the frame being recorded, which only its own
     submission moves on: that is the error. `tests/bindless.zig` covers the recording frame, a
-    cancelled one and the full table.
+    canceled one and the full table.
   - **The surface's destruction still waits for the device** (`ResourceManager.destroySurface`): a
     swapchain's images are released by presentation, which no timeline value covers.
   - **`destroyTexture` is where the timing matters most, and nothing else catches it.** Validation
@@ -304,4 +304,4 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     no frame in flight can still sample it when it is handed out again; its descriptor is left naming the destroyed view,
     harmless because the binding is partially bound and nothing samples an element it was not given.
     **Validation cannot see a stale element**: a shader indexing an element it was not given — a
-    destroyed texture's, say — is undefined behaviour that no validation error reports.
+    destroyed texture's, say — is undefined behavior that no validation error reports.

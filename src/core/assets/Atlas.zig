@@ -1,5 +1,5 @@
 //! A loaded sprite atlas, as `Assets.atlas` hands it back: the page texture, its normal page if it has
-//! one, and its layout resolved into normalised texture coordinates — the format's page pixels become
+//! one, and its layout resolved into normalized texture coordinates — the format's page pixels become
 //! texture coordinates here, since the format itself (`asset.AtlasLayout`) is pure `std`.
 
 const std = @import("std");
@@ -22,10 +22,10 @@ filter: Gpu.Sampler.Filter,
 
 /// One sprite, ready to draw.
 pub const Sprite = struct {
-    /// Where to sample in the page, normalised. Already transposed when `rotated`, so this is the
+    /// Where to sample in the page, normalized. Already transposed when `rotated`, so this is the
     /// rect the pixels actually occupy.
     uv: math.Rectf,
-    /// Where the surviving content sits inside the untrimmed sprite, normalised, in **image
+    /// Where the surviving content sits inside the untrimmed sprite, normalized, in **image
     /// convention** — origin top-left, y increasing downward, matching `uv`. Use `transform` rather
     /// than applying this by hand; world +y is up, so it needs a flip.
     local: math.Rectf,
@@ -43,21 +43,21 @@ pub const Sprite = struct {
     /// untrimmed export of the same art render identically.
     ///
     /// The unit quad spans [-0.5, 0.5] with +y up, while `local` counts y downward from the top, so
-    /// the vertical centre is `0.5 - (y + h/2)` where the horizontal one is `(x + w/2) - 0.5`. That
+    /// the vertical center is `0.5 - (y + h/2)` where the horizontal one is `(x + w/2) - 0.5`. That
     /// asymmetry is the flip, and it lives here so no caller has to rediscover it.
     pub fn transform(self: Sprite, base: math.Transform2D) math.Transform2D {
-        const centre_x = (self.local.origin.x + self.local.size.width * 0.5) - 0.5;
-        const centre_y = 0.5 - (self.local.origin.y + self.local.size.height * 0.5);
+        const center_x = (self.local.origin.x + self.local.size.width * 0.5) - 0.5;
+        const center_y = 0.5 - (self.local.origin.y + self.local.size.height * 0.5);
 
         // A point of the base's quad, so scaled into its units and turned by its rotation — otherwise a
-        // rotated sprite's trimmed content drifts off its own centre.
-        const centre = base.apply(.{ .x = centre_x, .y = centre_y });
+        // rotated sprite's trimmed content drifts off its own center.
+        const center = base.apply(.{ .x = center_x, .y = center_y });
 
         var result = base;
         result.scale.x = base.scale.x * self.local.size.width;
         result.scale.y = base.scale.y * self.local.size.height;
-        result.position.x = centre.x;
-        result.position.y = centre.y;
+        result.position.x = center.x;
+        result.position.y = center.y;
         return result;
     }
 
@@ -306,9 +306,9 @@ test "a trimmed sprite keeps its untrimmed bounds and offsets its content upward
     };
     const placed = trimmed.transform(base);
 
-    // Content is 20 wide with 5px margins either side, so it stays horizontally centred.
+    // Content is 20 wide with 5px margins either side, so it stays horizontally centered.
     try expectApprox(0.0, placed.position.x);
-    // Vertically it has 4px above and 12px below, so it sits *above* centre. `spriteSourceSize.y`
+    // Vertically it has 4px above and 12px below, so it sits *above* center. `spriteSourceSize.y`
     // counts downward from the sprite's top while world +y is up — get that flip backwards and this
     // is -0.04 instead, which is the whole reason this expectation is signed.
     try expectApprox(0.04, placed.position.y);
@@ -344,7 +344,7 @@ test "an upright sprite's page corners are its page rect's" {
 
 test "a sprite stored turned clockwise has its top-left at the page rect's top-right" {
     const corners = cornerTestSprite(true).pageCorners();
-    // Turning the stored pixels back anticlockwise: what is now at the page's top-right was the
+    // Turning the stored pixels back counterclockwise: what is now at the page's top-right was the
     // sprite's top-left, its bottom-right the sprite's top-right, and so on round.
     try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0.5 }, corners[0]);
     try std.testing.expectEqual(math.Vec2f{ .x = 0.5, .y = 0.625 }, corners[1]);

@@ -2,9 +2,9 @@
 //! desktop portal's on Linux — through nativefiledialog-extended, which this module links
 //! (`build/internal/modules.zig`). A folder picker so far.
 //!
-//! **Modal: call it between frames.** `pickFolder` returns once the person has chosen or cancelled,
+//! **Modal: call it between frames.** `pickFolder` returns once the person has chosen or canceled,
 //! and the platform runs its own event loop meanwhile, so an app with a frame loop calls it from its
 //! update, never while a frame is being built or recorded.
 
-/// The platform's folder picker: the folder chosen, or `null` when cancelled.
+/// The platform's folder picker: the folder chosen, or `null` when canceled.
 pub const pickFolder = @import("folder.zig").pickFolder;

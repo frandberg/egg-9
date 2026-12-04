@@ -4,7 +4,7 @@
 //!
 //! **An edge that is not real is read as the face** (`asset.CollisionMeshLayout`'s edges): a contact the
 //! triangle makes at such an edge, or at a corner between two, takes the triangle's own normal, as
-//! though the face went on — which its neighbour does. So a box slid across a floor's diagonal, or a
+//! though the face went on — which its neighbor does. So a box slid across a floor's diagonal, or a
 //! capsule across the seam of two triangles, meets a flat floor all the way, never the lip of a ridge
 //! that is not there.
 
@@ -25,7 +25,7 @@ const sub = Vector.sub;
 const dot = Vector.dot;
 const scale = Vector.mulScalar;
 
-/// One triangle of a mesh in the world: outward where its corners go round anticlockwise seen from
+/// One triangle of a mesh in the world: outward where its corners go round counterclockwise seen from
 /// outside, so `cross(c - a, b - a)` points out, as the format has it.
 pub const Triangle = struct {
     corners: [3]Vec3f,
@@ -54,7 +54,7 @@ pub const Triangle = struct {
 
 /// How `shape`, a sphere, a capsule or a box, touches `triangle`, the normal from the shape toward the
 /// triangle — or `null` when they are farther apart than `margin`. The triangle has two sides: its
-/// normal is turned toward whichever the shape's centre is on.
+/// normal is turned toward whichever the shape's center is on.
 pub fn collideTriangle(shape: Placed, triangle: Triangle, margin: f32) ?Manifold {
     return switch (shape) {
         .sphere => |sphere| collideRounded(&.{sphere.center}, sphere.radius, triangle, margin),
@@ -71,7 +71,7 @@ fn faceToward(triangle: Triangle, point: Vec3f) Vec3f {
     return if (dot(sub(point, triangle.corners[0]), outward) < 0) scale(outward, -1) else outward;
 }
 
-/// A sphere's centre or a capsule's segment, grown by `radius`, against the triangle.
+/// A sphere's center or a capsule's segment, grown by `radius`, against the triangle.
 fn collideRounded(core: []const Vec3f, radius: f32, triangle: Triangle, margin: f32) ?Manifold {
     const first = core[0];
     const last = core[core.len - 1];
@@ -334,7 +334,7 @@ test "a floor's triangles are outward up" {
 }
 
 test "a box slid across a floor's diagonal meets the floor face on, from either triangle" {
-    // Turned a little about y, sunk 0.05, centred on the diagonal: each triangle holds part of it.
+    // Turned a little about y, sunk 0.05, centered on the diagonal: each triangle holds part of it.
     for (0..20) |step| {
         const along = -1.5 + @as(f32, @floatFromInt(step)) * 0.15;
         const box = place(.{ .shape = .{ .box = .{} } }, .{ .x = along, .y = 0.45, .z = along }, math.Quat.fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, 0.3)).box;
@@ -348,7 +348,7 @@ test "a box slid across a floor's diagonal meets the floor face on, from either 
 
 test "a box stood on its corner just past the floor's diagonal is not pushed sideways by the triangle beside it" {
     // Its long diagonal upright: turned an eighth about x, then 35.26° about z. Its lowest corner is
-    // √¾ below its centre, put 0.03 into the floor a hair to the other side of the diagonal.
+    // √¾ below its center, put 0.03 into the floor a hair to the other side of the diagonal.
     const upright = math.Quat.fromAxisAngle(.{ .x = 0, .y = 0, .z = 1 }, std.math.atan(1 / @sqrt(@as(f32, 2)))).mul(math.Quat.fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, std.math.pi / 4.0));
     const reach = @sqrt(@as(f32, 0.75));
     for ([_]f32{ 0.01, 0.02, 0.04 }) |past| {
@@ -378,7 +378,7 @@ test "a capsule lying across the floor's seam stays on the face, at the ends of 
     }
 }
 
-test "a sphere over a cube's real edge is pushed off it along the line to its centre" {
+test "a sphere over a cube's real edge is pushed off it along the line to its center" {
     // The top face's triangle of a unit cube that holds its edge along z at x = 1, every edge real.
     const top: Triangle = .{ .corners = .{ .{ .x = 0, .y = 1, .z = 0 }, .{ .x = 1, .y = 1, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 } }, .edges = 0b111 };
     // Out past the edge at x = 1 and up, 0.4 from the edge's point (1, 1, 0.5).

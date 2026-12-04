@@ -372,10 +372,10 @@ pub fn Swapchain(comptime frames: u32) type {
         }
 
         const Semaphores = struct {
-            /// One per frame slot: signalled by `acquireNextImageKHR`, waited by that frame's submission.
+            /// One per frame slot: signaled by `acquireNextImageKHR`, waited by that frame's submission.
             image_available: [frames]vk.Semaphore,
             /// One per swapchain *image*, not per frame slot: a `render_finished` semaphore must not be
-            /// re-signalled while a present still waiting on it is pending, and presents are keyed by image
+            /// re-signaled while a present still waiting on it is pending, and presents are keyed by image
             /// index.
             render_finished: [max_swapchain_images]vk.Semaphore,
 

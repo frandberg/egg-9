@@ -36,7 +36,7 @@ void main() {
   // repeats, and a continuous coordinate keeps the derivatives smooth across each seam.
   vec2 uv = vec2(tiles.x, 1.0 - tiles.y);
   // Sampled before the band's edge discards anything: the level is chosen from derivatives across a
-  // 2x2 quad of pixels, which are undefined once a neighbour has been discarded — at the band's top and
+  // 2x2 quad of pixels, which are undefined once a neighbor has been discarded — at the band's top and
   // bottom edge, where mipmaps would pick a wrong level.
   vec4 texel = texture(sampler2D(u_textures[layer.texture_index], u_samplers[layer.sampler_index]), uv);
   if ((layer.flags & 1u) == 0u && (tiles.y < 0.0 || tiles.y >= 1.0)) {

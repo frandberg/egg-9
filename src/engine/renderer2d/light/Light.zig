@@ -1,7 +1,7 @@
 //! The engine's light component: a light at the entity's position, lighting what is drawn around it.
-//! What every kind of light has — its colour and how strong it is — is here; what one kind has of its
+//! What every kind of light has — its color and how strong it is — is here; what one kind has of its
 //! own is its variant of `kind`. There is one kind so far, the point light: what it adds to the ambient
-//! falls from `intensity` at its centre to nothing at its radius.
+//! falls from `intensity` at its center to nothing at its radius.
 //!
 //! A light lights only a scene whose `Environment` has an ambient; an unlit scene ignores it.
 // One component with a kind, not one per kind (`src/engine/CLAUDE.md`, light): a new kind is a
@@ -11,9 +11,9 @@ const std = @import("std");
 const math = @import("math");
 const PointLight = @import("../Renderer2D.zig").PointLight;
 
-/// Linear colour, multiplied by `intensity`.
+/// Linear color, multiplied by `intensity`.
 color: math.Color = .white,
-/// How much light it adds at its centre, in the scene's units: 1 lights a white sprite to white.
+/// How much light it adds at its center, in the scene's units: 1 lights a white sprite to white.
 intensity: f32 = 1,
 /// What kind of light it is, with what that kind has of its own.
 kind: Kind = .{ .point = .{} },

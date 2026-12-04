@@ -1,5 +1,5 @@
-//! The engine's shape component: a rectangle or a circle in one colour, filled or outlined, drawn at
-//! the entity's world placement (`scene.Hierarchy.world`) — its centre the entity's position, turned
+//! The engine's shape component: a rectangle or a circle in one color, filled or outlined, drawn at
+//! the entity's world placement (`scene.Hierarchy.world`) — its center the entity's position, turned
 //! with it. What the shape is, with its size, is its variant of `kind`.
 
 const std = @import("std");
@@ -8,11 +8,11 @@ const Placement = @import("quads.zig").Placement;
 
 /// What shape it is, with its size.
 kind: Kind = .{ .rectangle = .{} },
-/// Linear colour, as every tint is (`math.Color`).
+/// Linear color, as every tint is (`math.Color`).
 color: math.Color = .white,
 /// Drawn as a stroke this wide inside its edge; `null` fills it.
 outline: ?Outline = null,
-/// Out of the light: drawn at its own colour in a lit scene (`Renderer2D.Quad.unlit`).
+/// Out of the light: drawn at its own color in a lit scene (`Renderer2D.Quad.unlit`).
 unlit: bool = false,
 
 pub const Kind = union(enum) {

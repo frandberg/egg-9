@@ -1,6 +1,6 @@
 const std = @import("std");
 
-/// A linear RGBA colour. Distinct from `Vec4f` by type, so a reflected inspector shows it as a colour
+/// A linear RGBA color. Distinct from `Vec4f` by type, so a reflected inspector shows it as a color
 /// rather than four unrelated numbers.
 pub const Color = extern struct {
     r: f32,
@@ -17,8 +17,8 @@ pub const Color = extern struct {
     pub const magenta: Color = .{ .r = 1.0, .g = 0.0, .b = 1.0, .a = 1.0 };
     pub const turquoise: Color = .{ .r = 0.0, .g = 1.0, .b = 1.0, .a = 1.0 };
 
-    /// The colour an 8-bit sRGB picker or an image editor shows as `r, g, b`, with alpha `a` (which is
-    /// linear already), as linear light — converted at compile time, so a colour named in code reads as
+    /// The color an 8-bit sRGB picker or an image editor shows as `r, g, b`, with alpha `a` (which is
+    /// linear already), as linear light — converted at compile time, so a color named in code reads as
     /// the numbers a person picked rather than their linear values worked out by hand.
     pub fn fromSrgb8(comptime r: u8, comptime g: u8, comptime b: u8, comptime a: u8) Color {
         return comptime .{
@@ -29,13 +29,13 @@ pub const Color = extern struct {
         };
     }
 
-    /// This colour's channels encoded as sRGB (`linearToSrgb`, each clamped to `[0, 1]`), alpha as it
-    /// is: the numbers a colour picker or an 8-bit image shows for it.
+    /// This color's channels encoded as sRGB (`linearToSrgb`, each clamped to `[0, 1]`), alpha as it
+    /// is: the numbers a color picker or an 8-bit image shows for it.
     pub fn encodeSrgb(self: Color) Color {
         return .{ .r = linearToSrgb(self.r), .g = linearToSrgb(self.g), .b = linearToSrgb(self.b), .a = self.a };
     }
 
-    /// The linear colour whose sRGB encoding is `encoded`: `encodeSrgb`'s inverse within `[0, 1]`.
+    /// The linear color whose sRGB encoding is `encoded`: `encodeSrgb`'s inverse within `[0, 1]`.
     pub fn decodeSrgb(encoded: Color) Color {
         return .{ .r = srgbToLinear(encoded.r), .g = srgbToLinear(encoded.g), .b = srgbToLinear(encoded.b), .a = encoded.a };
     }
@@ -47,7 +47,7 @@ pub const Color = extern struct {
 };
 
 /// An sRGB-encoded channel in `[0, 1]` as linear light: the curve a GPU applies sampling an `_srgb`
-/// texture, written once for the CPU — what averaging colours, as a mip level does, has to happen in.
+/// texture, written once for the CPU — what averaging colors, as a mip level does, has to happen in.
 /// Values outside `[0, 1]` are clamped.
 pub fn srgbToLinear(encoded: f32) f32 {
     const c = @min(@max(encoded, 0.0), 1.0);
@@ -60,7 +60,7 @@ pub fn linearToSrgb(linear: f32) f32 {
     return if (c <= 0.0031308) c * 12.92 else 1.055 * std.math.pow(f32, c, 1.0 / 2.4) - 0.055;
 }
 
-test "the sRGB curve: mid-grey is 0.214 of the light, half the light encodes as 188 of 255" {
+test "the sRGB curve: mid-gray is 0.214 of the light, half the light encodes as 188 of 255" {
     try std.testing.expectApproxEqAbs(@as(f32, 0.2140), srgbToLinear(0.5), 0.0001);
     try std.testing.expectEqual(@as(f32, 188), @round(linearToSrgb(0.5) * 255));
     // The linear toe near black, and each end fixed.
@@ -70,7 +70,7 @@ test "the sRGB curve: mid-grey is 0.214 of the light, half the light encodes as 
     for ([_]f32{ 0.0, 0.02, 0.2, 0.5, 0.9, 1.0 }) |x| try std.testing.expectApproxEqAbs(x, linearToSrgb(srgbToLinear(x)), 1e-5);
 }
 
-test "a colour encoded as sRGB has each colour channel encoded and alpha untouched, and decodes back" {
+test "a color encoded as sRGB has each color channel encoded and alpha untouched, and decodes back" {
     const half: Color = .{ .r = 0.5, .g = 0.2140, .b = 0, .a = 0.5 };
     const shown = half.encodeSrgb();
     try std.testing.expectEqual(@as(f32, 188), @round(shown.r * 255));
@@ -83,13 +83,13 @@ test "a colour encoded as sRGB has each colour channel encoded and alpha untouch
     try std.testing.expectEqual(half.a, back.a);
 }
 
-test "an 8-bit sRGB colour is its channels decoded, alpha as it is" {
+test "an 8-bit sRGB color is its channels decoded, alpha as it is" {
     const sky = Color.fromSrgb8(74, 128, 214, 255);
     try std.testing.expectApproxEqAbs(@as(f32, 0.0685), sky.r, 0.0001);
     try std.testing.expectApproxEqAbs(@as(f32, 0.2159), sky.g, 0.0001);
     try std.testing.expectApproxEqAbs(@as(f32, 0.6724), sky.b, 0.0001);
     try std.testing.expectEqual(@as(f32, 1), sky.a);
-    // Alpha is not a colour channel: half is half, not sRGB 128's 0.216.
+    // Alpha is not a color channel: half is half, not sRGB 128's 0.216.
     try std.testing.expectApproxEqAbs(@as(f32, 128.0 / 255.0), Color.fromSrgb8(0, 0, 0, 128).a, 1e-6);
     try std.testing.expectEqual([4]f32{ sky.r, sky.g, sky.b, 1 }, sky.toArray());
 }

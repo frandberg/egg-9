@@ -15,7 +15,7 @@ show_grid: bool = true,
 /// Every body's collider outlined where the game's body would be.
 show_colliders: bool = true,
 /// The edit view lit as the game lights it — the scene's environment and its lights — or everything at
-/// its own colour, which is what placing things in a dark level needs.
+/// its own color, which is what placing things in a dark level needs.
 show_lighting: bool = true,
 tool: Tool = .translate,
 /// Move and turn along the entity's own axes rather than the world's. A stretch is always along its

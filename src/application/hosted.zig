@@ -33,7 +33,7 @@ pub fn Hosted(comptime App: type) type {
         pub const RenderError = if (@hasDecl(App, "onRender")) ErrorSetOf(@TypeOf(App.onRender)) else error{};
         pub const ReloadError = if (@hasDecl(App, "onReload")) ErrorSetOf(@TypeOf(App.onReload)) else error{};
 
-        /// Start `App` where it will live: the app may keep pointers into itself, so it is initialised
+        /// Start `App` where it will live: the app may keep pointers into itself, so it is initialized
         /// in place rather than returned and moved — `self` must not move afterwards. `start_scene` is
         /// the scene it starts on, for an app declaring `start_scene`, else `{}`.
         pub fn start(self: *Self, ctx: interface.Context(App.declaration), start_scene: interface.StartScene(App.declaration)) StartError!void {
@@ -96,7 +96,7 @@ const Counter = struct {
     quit_next: bool = false,
     /// Where `onInit` ran.
     address: usize = 0,
-    /// Field by field, as an app initialising itself in place may: what `Hosted` holds beside the app
+    /// Field by field, as an app initializing itself in place may: what `Hosted` holds beside the app
     /// is then `Hosted`'s to have set, which is what the first test checks.
     pub fn onInit(self: *Counter, _: interface.Context(declaration)) !void {
         self.updates = 0;
@@ -121,7 +121,7 @@ fn testContext() interface.Context(Counter.declaration) {
     return ctx;
 }
 
-test "an app is initialised where it lives, and what it reads starts at its defaults" {
+test "an app is initialized where it lives, and what it reads starts at its defaults" {
     var hosted: Hosted(Counter) = undefined;
     try hosted.start(testContext(), {});
     defer hosted.stop();

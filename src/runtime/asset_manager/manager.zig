@@ -603,7 +603,7 @@ pub fn Manager(comptime config: Config) type {
         /// an asset of its own.
         ///
         /// **A distance page is `r8_unorm`**, one byte a texel read as it was written: a distance is
-        /// data, not colour, and decoding it as sRGB would move every edge (`src/runtime/CLAUDE.md`).
+        /// data, not color, and decoding it as sRGB would move every edge (`src/runtime/CLAUDE.md`).
         fn prepareImage(allocator: std.mem.Allocator, io: std.Io, path: []const u8, texels: mipmaps.Texels, mips: Mips) !PreparedImage {
             var image = switch (texels) {
                 .color => try image_loader.loadRgba8(allocator, io, path),
@@ -690,7 +690,7 @@ pub fn Manager(comptime config: Config) type {
             var page = try prepareImage(allocator, io, page_path, .{ .color = metadata.color_space }, mips);
             errdefer page.deinit(allocator);
 
-            // The normal map is data, not colour: linear whatever the page's colour space says, or a
+            // The normal map is data, not color: linear whatever the page's color space says, or a
             // normal's bytes would be decoded as light and every surface would face the wrong way
             // (`src/runtime/CLAUDE.md`). Mipped as deep as the page, since the sprites sit alike in it.
             const normal_page: ?PreparedImage = if (metadata.normal_map) |normal_map| made: {

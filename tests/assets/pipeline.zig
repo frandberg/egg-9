@@ -8,7 +8,7 @@
 //! fails only when an app asks for that asset. So every entry is opened, and each kind's bytes are
 //! checked to be what the pipeline makes of it: SPIR-V for a shader, the PNG it copied for a texture,
 //! and for a font what the baker made of the TrueType file — a layout naming a page beside it, and a
-//! distance field in it; for an atlas, its layout and both pages, the colour and the normal map,
+//! distance field in it; for an atlas, its layout and both pages, the color and the normal map,
 //! beside it; for a mesh, what the baker made of the model — a layout naming a buffer and pages beside
 //! it, each triangle facing where its normal does.
 
@@ -115,10 +115,10 @@ fn expectBakedCollisionMesh(arena: std.mem.Allocator, layout_path: []const u8, b
 }
 
 /// One of the two hand-made models, baked: its layout, the buffer beside it holding what the layout
-/// says, every triangle anticlockwise from the side its normal faces — which, written component-wise
+/// says, every triangle counterclockwise from the side its normal faces — which, written component-wise
 /// in egg-9's left-handed space, puts `cross(b - a, c - a)` against the normal. The quad (`quad.gltf`,
 /// its buffer and images files beside it, one named with a space its `uri` escapes) has its two images
-/// copied as pages, read in their roles' colour spaces, and tangents MikkTSpace made, its normal map's
+/// copied as pages, read in their roles' color spaces, and tangents MikkTSpace made, its normal map's
 /// green up the image, along +y; the cube (`cube.glb`) is placed by its two nodes.
 fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8) !void {
     const io = std.testing.io;
@@ -217,11 +217,11 @@ fn expectBakedFont(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
     try std.testing.expect(page.pixels == .grayscale8);
     const texels = page.pixels.grayscale8;
 
-    // `I` is one upright stroke: its field's centre is inside it (above 128, the edge), and the corner
+    // `I` is one upright stroke: its field's center is inside it (above 128, the edge), and the corner
     // of its field — the padding, four pixels past the outline — is outside.
     const stem = layout.find('I').?.ink.?.rect;
-    const centre = texels[(stem.y + stem.h / 2) * page.width + stem.x + stem.w / 2].value;
+    const center = texels[(stem.y + stem.h / 2) * page.width + stem.x + stem.w / 2].value;
     const corner = texels[stem.y * page.width + stem.x].value;
-    try std.testing.expect(centre > 128);
+    try std.testing.expect(center > 128);
     try std.testing.expect(corner < 128);
 }

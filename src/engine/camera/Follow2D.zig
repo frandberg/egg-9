@@ -13,14 +13,14 @@ const Camera = @import("Camera.zig").Camera;
 
 const Follow2D = @This();
 
-/// Half the size of the box around the camera's centre the target may move in without the camera
+/// Half the size of the box around the camera's center the target may move in without the camera
 /// moving, in world units. Zero follows exactly.
 dead_zone: math.Vec2f = .{ .x = 1, .y = 0.75 },
 /// How fast the camera closes on where the dead zone wants it: the fraction of the gap left after one
 /// second is `exp(-rate)`. `null` snaps.
 rate: ?f32 = 6,
 /// The world rectangle the view must stay inside — the level's extent. A view larger than the bounds
-/// on an axis is centred on them on that axis. `null` is unbounded.
+/// on an axis is centered on them on that axis. `null` is unbounded.
 bounds: ?math.AABB2f = null,
 
 /// Move `camera` toward keeping `target` inside the dead zone, then clamp to `bounds`. `target_size`
@@ -30,18 +30,18 @@ bounds: ?math.AABB2f = null,
 /// is exact for an unrotated, unscaled camera.
 pub fn update(self: Follow2D, camera: *Camera, target: math.Vec2f, target_size: math.Size2Du, dt: f32) void {
     var transform = camera.transform();
-    const centre = math.Vec2f{ .x = transform.position.x, .y = transform.position.y };
+    const center = math.Vec2f{ .x = transform.position.x, .y = transform.position.y };
 
     // Where the camera must be for the target to sit on the dead zone's edge, per axis; unchanged
     // while the target is inside it.
     const desired = math.Vec2f{
-        .x = keepInDeadZone(centre.x, target.x, self.dead_zone.x),
-        .y = keepInDeadZone(centre.y, target.y, self.dead_zone.y),
+        .x = keepInDeadZone(center.x, target.x, self.dead_zone.x),
+        .y = keepInDeadZone(center.y, target.y, self.dead_zone.y),
     };
     const blend: f32 = if (self.rate) |rate| 1 - @exp(-rate * dt) else 1;
     var next = math.Vec2f{
-        .x = centre.x + (desired.x - centre.x) * blend,
-        .y = centre.y + (desired.y - centre.y) * blend,
+        .x = center.x + (desired.x - center.x) * blend,
+        .y = center.y + (desired.y - center.y) * blend,
     };
 
     if (self.bounds) |bounds| {
@@ -56,18 +56,18 @@ pub fn update(self: Follow2D, camera: *Camera, target: math.Vec2f, target_size: 
 }
 
 /// The camera coordinate that puts `target` on the edge of a dead zone of half-width `half`, or
-/// `centre` if it is already inside.
-fn keepInDeadZone(centre: f32, target: f32, half: f32) f32 {
-    if (target > centre + half) return target - half;
-    if (target < centre - half) return target + half;
-    return centre;
+/// `center` if it is already inside.
+fn keepInDeadZone(center: f32, target: f32, half: f32) f32 {
+    if (target > center + half) return target - half;
+    if (target < center - half) return target + half;
+    return center;
 }
 
-/// `centre` kept so a view of half-width `half` stays inside `[min, max]`, or the middle of the range
+/// `center` kept so a view of half-width `half` stays inside `[min, max]`, or the middle of the range
 /// when the view is wider than it.
-fn clampAxis(centre: f32, half: f32, min: f32, max: f32) f32 {
+fn clampAxis(center: f32, half: f32, min: f32, max: f32) f32 {
     if (max - min <= 2 * half) return (min + max) * 0.5;
-    return std.math.clamp(centre, min + half, max - half);
+    return std.math.clamp(center, min + half, max - half);
 }
 
 fn testCamera() Camera {
@@ -108,10 +108,10 @@ test "smoothing is the same at 60 and 120 Hz" {
     try std.testing.expectApproxEqAbs(position(slow).x, position(fast).x, 1e-3);
 }
 
-test "bounds keep the view inside the level, and centre a view wider than it" {
+test "bounds keep the view inside the level, and center a view wider than it" {
     var camera = testCamera();
     // The view is 20 x 10. The level is 30 wide (room to move 5 either way) and 6 tall (smaller than
-    // the view, so the camera centres on it vertically).
+    // the view, so the camera centers on it vertically).
     const follow = Follow2D{ .dead_zone = .{ .x = 0, .y = 0 }, .rate = null, .bounds = .{
         .min = .{ .x = -15, .y = 0 },
         .max = .{ .x = 15, .y = 6 },

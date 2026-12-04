@@ -12,7 +12,7 @@ const storage = @import("../scene/storage/storage.zig");
 const prefab = @import("prefab.zig");
 
 pub const Components = @import("Components.zig");
-/// What a scene holds one of beside its entities: its environment, clear colour, backdrops, gravity
+/// What a scene holds one of beside its entities: its environment, clear color, backdrops, gravity
 /// and starting camera. See `Settings.zig`.
 pub const Settings = @import("Settings.zig");
 /// A 2D scene asset deserialized: entities of the engine's 2D components, and its settings — what a

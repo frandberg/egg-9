@@ -17,7 +17,7 @@ pub const Id = enum {
 };
 
 /// Where the default layout puts a panel: the three columns, and under the viewport.
-pub const Slot = enum { left, right, bottom, centre };
+pub const Slot = enum { left, right, bottom, center };
 
 pub const Panel = struct {
     /// Also ImGui's id for its window: what the layout file knows it by.
@@ -36,7 +36,7 @@ pub fn panel(id: Id) Panel {
         // What an editing session reaches for, so in front of the log.
         .assets => .{ .title = "Assets", .slot = .bottom, .front = true },
         .log => .{ .title = "Log", .slot = .bottom },
-        .viewport => .{ .title = "Viewport", .slot = .centre, .closable = false },
+        .viewport => .{ .title = "Viewport", .slot = .center, .closable = false },
     };
 }
 

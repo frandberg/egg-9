@@ -13,7 +13,7 @@ test "a stencil or depth-stencil target is refused at creation, sampled or not" 
     try std.testing.expectError(error.StencilNotSupported, gpu.createOffscreenTarget(.{ .size = size, .format = .{ .depth_stencil = .d24_unorm_s8_uint } }));
     try std.testing.expectError(error.StencilNotSupported, gpu.createOffscreenTarget(.{ .size = size, .format = .{ .depth_stencil = .d32_sfloat_s8_uint }, .sampled = true }));
 
-    // Depth alone is supported, so the refusal is stencil's and not every non-colour format's.
+    // Depth alone is supported, so the refusal is stencil's and not every non-color format's.
     const depth = try gpu.createOffscreenTarget(.{ .size = size, .format = .{ .depth = .d32_sfloat } });
     gpu.destroyOffscreenTarget(depth);
 }
@@ -57,7 +57,7 @@ test "a pass refuses a target in the wrong slot, or of another size than the pas
     }));
 }
 
-/// A depth target written by a pass with no colour attachment, then sampled by a later pass in the same
+/// A depth target written by a pass with no color attachment, then sampled by a later pass in the same
 /// frame — a shadow map's life — over enough frames to come round every slot twice. The transitions
 /// between writing and sampling it, and its run in the global table, are what is checked: the
 /// validation layer fails the test on a wrong one, and each slot names its own image.
@@ -98,7 +98,7 @@ fn expectDepthWrittenThenSampled(comptime frames: u32) !void {
     try std.testing.expectEqual(frames, seen.count());
 }
 
-test "a depth target written by a pass with no colour, then sampled by the next, at each frame depth" {
+test "a depth target written by a pass with no color, then sampled by the next, at each frame depth" {
     try expectDepthWrittenThenSampled(1);
     try expectDepthWrittenThenSampled(3);
 }

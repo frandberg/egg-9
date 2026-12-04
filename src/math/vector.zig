@@ -180,7 +180,7 @@ test dot {
 }
 
 /// The 2D cross product of two-element vectors, `a.x·b.y − a.y·b.x`: the z of their 3D cross product,
-/// positive when `b` turns anticlockwise from `a`. A lever arm crossed with a force is the torque it
+/// positive when `b` turns counterclockwise from `a`. A lever arm crossed with a force is the torque it
 /// gives.
 pub fn cross(a: anytype, b: @TypeOf(a)) ElemT(@TypeOf(a)) {
     const T = @TypeOf(a);
@@ -190,7 +190,7 @@ pub fn cross(a: anytype, b: @TypeOf(a)) ElemT(@TypeOf(a)) {
 }
 
 test cross {
-    // b a quarter turn anticlockwise from a: positive, the product of their lengths.
+    // b a quarter turn counterclockwise from a: positive, the product of their lengths.
     try expectEql(@as(f32, 6), cross(Vec2(f32){ .x = 2, .y = 0 }, Vec2(f32){ .x = 0, .y = 3 }));
     // Clockwise, negative; parallel, zero.
     try expectEql(@as(f32, -6), cross(Vec2(f32){ .x = 0, .y = 3 }, Vec2(f32){ .x = 2, .y = 0 }));

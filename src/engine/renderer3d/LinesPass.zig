@@ -1,6 +1,6 @@
 //! Lines drawn for one frame over the finished 3D frame — a debug view, a path, a gizmo of a game's own —
 //! a constant number of pixels wide, hidden behind what the scene drew in front of them. After the post
-//! pass, onto the output, tested against the scene's depth: so a line keeps its colour whatever the
+//! pass, onto the output, tested against the scene's depth: so a line keeps its color whatever the
 //! scene's exposure and tonemap, and a line half behind the eye is cut where it passes the near plane.
 //! One pipeline per output format, made the first time the format is seen.
 
@@ -81,7 +81,7 @@ pub fn discard(self: *LinesPass) void {
     self.lines.clearRetainingCapacity();
 }
 
-/// The frame's lines drawn onto `output`, whose colour format is `output_format`, against `scene`'s
+/// The frame's lines drawn onto `output`, whose color format is `output_format`, against `scene`'s
 /// depth, through `view_projection`. Nothing when there are none.
 pub fn render(self: *LinesPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, view_projection: math.Mat4f) rendering.CommandBuffer.Error!void {
     const count = self.lines.items.len;

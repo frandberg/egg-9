@@ -100,7 +100,7 @@ pub fn draw(self: *const LightSet, group: Renderer3D.Group, pass: *ForwardPass) 
         const m = entry.placement;
         switch (light.kind) {
             .directional => {
-                // It shines along its entity's +z; the shader wants the way back towards it.
+                // It shines along its entity's +z; the shader wants the way back toward it.
                 const forward = normalize(.{ m[2][0], m[2][1], m[2][2] });
                 pass.sun = .{ .toward = .{ -forward[0], -forward[1], -forward[2] }, .radiance = radiance };
             },

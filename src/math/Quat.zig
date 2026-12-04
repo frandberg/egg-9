@@ -90,7 +90,7 @@ pub fn mat3(self: Quat) Mat3f {
 
 /// This turn carried on by a spin of `angular_velocity` — its axis the direction, its length radians per
 /// second, in world space — for `dt` seconds: the spin's own turn applied after this one, exactly as a
-/// constant spin turns, and renormalised.
+/// constant spin turns, and renormalized.
 pub fn integrate(self: Quat, angular_velocity: Vec3f, dt: f32) Quat {
     const speed = Vector.length(angular_velocity);
     if (speed == 0) return self;

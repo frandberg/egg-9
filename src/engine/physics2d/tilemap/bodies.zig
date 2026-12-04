@@ -29,7 +29,7 @@ pub const CellRect = struct {
 /// the slice.
 ///
 /// **Only cells that collide alike merge** (`Tile.collidesLike`), and only along an axis their colliders
-/// fill: a side inset leaves a gap between neighbours that one wide box would close, a top or bottom
+/// fill: a side inset leaves a gap between neighbors that one wide box would close, a top or bottom
 /// inset a gap between rows. One-way cells never merge downward either — stacked planks are separate
 /// ledges, each passable from below, and one tall one-way box would let a body through the lower ledge
 /// and stand it on the upper.
@@ -70,7 +70,7 @@ pub fn mergeSolidCells(allocator: std.mem.Allocator, map: *const Map) std.mem.Al
 }
 
 /// A body one merged rectangle of tiles makes: its authored description, and where in the world its
-/// centre lands. The collider is in the map's own frame and unscaled — `Simulation.addFromDesc` (or
+/// center lands. The collider is in the map's own frame and unscaled — `Simulation.addFromDesc` (or
 /// `Collider.scaled`) applies the grid's scale and turn, as for any entity.
 pub const TileBody = struct {
     desc: BodyDesc,
@@ -91,7 +91,7 @@ pub fn describeBodies(allocator: std.mem.Allocator, map: *const Map, component: 
         const w: f32 = @floatFromInt(rect.w);
         const h: f32 = @floatFromInt(rect.h);
         const inset = rect.inset;
-        // A rectangle's centre in cells is halfway along it, counted from its first cell's centre.
+        // A rectangle's center in cells is halfway along it, counted from its first cell's center.
         body.* = .{
             .position = cells.cellToWorld(@as(f32, @floatFromInt(rect.x)) + (w - 1) / 2, @as(f32, @floatFromInt(rect.y)) + (h - 1) / 2),
             .desc = .{
@@ -100,7 +100,7 @@ pub fn describeBodies(allocator: std.mem.Allocator, map: *const Map, component: 
                         .x = (w - inset.left - inset.right) * cells.pitch,
                         .y = (h - inset.top - inset.bottom) * cells.pitch,
                     } } },
-                    // In the map's frame, y up: an inset from the bottom lifts the collider's centre.
+                    // In the map's frame, y up: an inset from the bottom lifts the collider's center.
                     .offset = .{
                         .x = (inset.left - inset.right) * cells.pitch / 2,
                         .y = (inset.bottom - inset.top) * cells.pitch / 2,
@@ -246,7 +246,7 @@ test "planks merge along a row only, and side-inset posts only downward" {
     defer std.testing.allocator.free(rects);
     try expectExactCover(&map, rects);
     // Two plank rows, not one block: stacked planks are separate ledges. Three posts, each two tall:
-    // their side insets leave gaps between neighbours that one wide box would close, but nothing
+    // their side insets leave gaps between neighbors that one wide box would close, but nothing
     // between a post and the post below it.
     try std.testing.expectEqual(@as(usize, 5), rects.len);
     for (rects[0..2]) |plank| {
@@ -276,7 +276,7 @@ test "a plank's body is the top of its cell and lets things up through it" {
     defer std.testing.allocator.free(descs);
     try std.testing.expectEqual(@as(usize, 1), descs.len);
     const collider = descs[0].desc.collider;
-    // The top three eighths of the two cells, merged: two cells wide, 3/8 tall, its centre 5/16 above
+    // The top three eighths of the two cells, merged: two cells wide, 3/8 tall, its center 5/16 above
     // the cell's.
     try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 0.375 }, collider.shape.box.size);
     try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0.3125 }, collider.offset);
@@ -298,8 +298,8 @@ test "bodies sit on their cells under a moved and turned map" {
     defer std.testing.allocator.free(handles);
     try std.testing.expectEqual(@as(usize, 2), handles.len);
 
-    // Turned a quarter anticlockwise, "right" becomes "up" and "down" becomes "right": the run's
-    // centre is half a cell (1 unit) up from the origin, the lone cell one cell right and one up.
+    // Turned a quarter counterclockwise, "right" becomes "up" and "down" becomes "right": the run's
+    // center is half a cell (1 unit) up from the origin, the lone cell one cell right and one up.
     const run = simulation.get(handles[0]).?;
     try std.testing.expectApproxEqAbs(@as(f32, 10), run.position.x, 1e-5);
     try std.testing.expectApproxEqAbs(@as(f32, 6), run.position.y, 1e-5);
@@ -325,7 +325,7 @@ test "a scaled map grows its bodies with the scale" {
     const handles = try addBodies(u32, std.testing.allocator, &simulation, &map, .{ .map = .fromInt(0x00000000_0000_4000_8000_000000000001) }, cells, 1);
     defer std.testing.allocator.free(handles);
     const run = simulation.get(handles[0]).?;
-    // Its centre is half a cell right of the first cell's centre, stretched: x = 0.5 · 2.
+    // Its center is half a cell right of the first cell's center, stretched: x = 0.5 · 2.
     try std.testing.expectApproxEqAbs(@as(f32, 1), run.position.x, 1e-6);
     try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 3 }, run.collider.shape.box.size);
 }

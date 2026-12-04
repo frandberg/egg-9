@@ -7,9 +7,9 @@ pub const Handle = utils.DistinctInt(.offscreen_target, u32);
 
 /// A render target the engine owns, as opposed to a swapchain image it acquires.
 ///
-/// Covers both depth buffers and render-to-texture colour: neither is ever presented, which is what
+/// Covers both depth buffers and render-to-texture color: neither is ever presented, which is what
 /// "offscreen" means here. `format` picks which — a `.depth` format gets a depth attachment, a
-/// `.color` format a colour attachment.
+/// `.color` format a color attachment.
 ///
 /// **Stencil is not supported.** No pipeline declares a stencil format or stencil state
 /// (`Pipeline.GraphicsDesc.depth_format` is depth only), so a `.stencil` or `.depth_stencil` format is
@@ -26,7 +26,7 @@ pub const Desc = struct {
     /// in `RenderPass.Desc.sampled_targets` so the layout transition happens before rendering starts.
     sampled: bool = false,
     /// Adds `transfer_src` usage so `CommandBuffer.copyOffscreenTargetToBuffer` can copy it to the
-    /// CPU — a screenshot, or a golden-image test. Colour formats only, and only those
+    /// CPU — a screenshot, or a golden-image test. Color formats only, and only those
     /// `computeReadbackSize` knows.
     readable: bool = false,
 };
@@ -35,7 +35,7 @@ pub const Desc = struct {
 /// rows tightly packed, top row first, channels in the format's own order and encoding (an `_srgb`
 /// target reads back encoded bytes, a `b8g8r8a8` one in BGRA order).
 ///
-/// `null` for a format readback does not support: depth and stencil, and any colour format without a
+/// `null` for a format readback does not support: depth and stencil, and any color format without a
 /// whole number of bytes per texel (`Format.Color.texelSize`), such as a compressed one.
 pub fn computeReadbackSize(size: math.Size2Du, format: Format) ?usize {
     const texel = switch (format) {

@@ -3,7 +3,7 @@
 //! screen layer over that, in the output's pixels.
 //!
 //! **It keeps what it draws, in groups.** A group (`createGroup`) is one world's drawables and how
-//! they look — its environment, clear colour and backdrops. A drawable — a sprite, a text, a shape, a
+//! they look — its environment, clear color and backdrops. A drawable — a sprite, a text, a shape, a
 //! light, a tilemap — is added to a group, placed by a matrix (`math.Mat4f`, its entity's placement)
 //! and reached by a handle (`Drawable`): moved (`setTransform`), shown or hidden (`setVisible`), a
 //! sprite's frame (`setFrame`), a text's string (`setString`), removed. Each is kept ready to draw,
@@ -120,7 +120,7 @@ pub const PointLight = LightPass.PointLight;
 pub const Lines = @import("Lines.zig");
 
 pub const Options = struct {
-    /// The scene images' formats: linear `r16g16b16a16_sfloat` colour and a depth buffer by default.
+    /// The scene images' formats: linear `r16g16b16a16_sfloat` color and a depth buffer by default.
     formats: SceneImages.Formats = .{},
     /// The sprite buffer's starting capacity, in quads. It doubles whenever a frame needs more.
     max_quads: u32 = 1024,
@@ -211,7 +211,7 @@ pub fn deinit(self: *Renderer2D) void {
     if (self.scene) |scene| scene.destroy(self.gpu);
 }
 
-/// A new group, empty, unlit, cleared to a dark grey until its look is set.
+/// A new group, empty, unlit, cleared to a dark gray until its look is set.
 pub fn createGroup(self: *Renderer2D) std.mem.Allocator.Error!Group {
     return self.groups.create(.{});
 }
@@ -389,7 +389,7 @@ pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) std.mem.Allocat
 /// order they were vended — which is how an overlay (a debug UI) draws to the same output.
 ///
 /// What was recorded is dropped on every path, as after drawing: an output with no area (a
-/// minimised window) draws nothing, and a frame that fails leaves nothing for the next.
+/// minimized window) draws nothing, and a frame that fails leaves nothing for the next.
 pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, output: rendering.RenderTarget, content_scale: f32) RenderError!void {
     // A pass that rendered has forgotten its draws already; one that never ran would keep them, and
     // the next frame would draw them again beside its own.

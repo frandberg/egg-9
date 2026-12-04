@@ -393,12 +393,12 @@ fn For(comptime format: Format) type {
             if (ig.collapsingHeader(icons.camera ++ "  Camera", .{ .default_open = true })) pickCamera(document);
             if (format == .scene3d) {
                 if (ig.collapsingHeader(icons.lighting ++ "  Environment", .{ .default_open = true })) _ = inspector.editFields(@TypeOf(settings.environment), &settings.environment);
-                if (ig.collapsingHeader(icons.palette ++ "  Clear colour", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
+                if (ig.collapsingHeader(icons.palette ++ "  Clear color", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
                 if (ig.collapsingHeader(icons.collection ++ "  Collections", .{ .default_open = true })) showCollections(self, document);
                 return;
             }
             if (ig.collapsingHeader(icons.lighting ++ "  Environment", .{ .default_open = true })) _ = inspector.editFields(engine.renderer2d.light.Environment, &settings.environment);
-            if (ig.collapsingHeader(icons.palette ++ "  Clear colour", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
+            if (ig.collapsingHeader(icons.palette ++ "  Clear color", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
             if (ig.collapsingHeader(icons.body ++ "  Gravity", .{ .default_open = true })) _ = inspector.editFields(engine.math.Vec2f, &settings.gravity);
             if (ig.collapsingHeader(icons.sprite ++ "  Backdrops", .{ .default_open = true })) {
                 ig.textDisabled("Farthest first, drawn behind everything");
@@ -701,7 +701,7 @@ fn fillUnsetAssets(comptime T: type, value: *T, registry_index: *const RegistryI
 /// along X, and each moves to that X while keeping its own Y, as in Unity — rather than making them
 /// all copies of the one edited.
 ///
-/// A leaf is a scalar, an enum, a string, a uuid or a bounded list — a vector or a colour is walked,
+/// A leaf is a scalar, an enum, a string, a uuid or a bounded list — a vector or a color is walked,
 /// so one axis or one channel carries alone. A union whose variant changed, or whose variant the
 /// target does not have, is copied whole; so is an optional turned on or off. Values compare by
 /// `eql`, so an unchanged name with a different undefined tail is no change.

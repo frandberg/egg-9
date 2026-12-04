@@ -73,13 +73,13 @@ fn tileQuads(allocator: std.mem.Allocator, palette: []const Renderer2D.Quad, map
 /// A palette quad resolved at the origin, moved to cell `(x, y)`. Its own translation is the sprite's
 /// trim offset, which turns with the map like everything else.
 fn placeTile(base: Renderer2D.Quad, cells: math.Grid, x: u32, y: u32) Renderer2D.Quad {
-    const centre = cells.cellToWorld(@floatFromInt(x), @floatFromInt(y));
+    const center = cells.cellToWorld(@floatFromInt(x), @floatFromInt(y));
     const offset = base.transform.position;
     const turned = math.rotate(.{ .x = offset.x, .y = offset.y }, cells.placement.rotation);
     var quad = base;
     quad.transform.position = .{
-        .x = centre.x + turned.x,
-        .y = centre.y + turned.y,
+        .x = center.x + turned.x,
+        .y = center.y + turned.y,
         .z = cells.placement.position.z + offset.z,
     };
     quad.transform.rotation = base.transform.rotation + cells.placement.rotation;

@@ -26,7 +26,7 @@ layer: Layers = .{ .bits = 1 },
 mask: Layers = .all,
 gravity_scale: f32 = 1,
 linear_damping: f32 = 0,
-/// Radians per second, anticlockwise: what `step` turns a kinematic body by — a saw, a turning
+/// Radians per second, counterclockwise: what `step` turns a kinematic body by — a saw, a turning
 /// platform — and the spin a dynamic body starts with. `Simulation.addFromDesc` refuses it on a
 /// static body.
 angular_velocity: f32 = 0,

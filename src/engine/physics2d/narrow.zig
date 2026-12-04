@@ -18,7 +18,7 @@ const add = math.Vector.add;
 /// far the second must move along it (or the first against it) to separate them: push apart by
 /// `depth` along `normal`. `points` are where they meet — one for a circle, up to two for two boxes,
 /// a face against a face — each with its own depth: what turns them, where a push lands off a body's
-/// centre.
+/// center.
 pub const Manifold = struct {
     normal: Vec2f,
     depth: f32,
@@ -54,7 +54,7 @@ pub fn measureSeparation(a: Placed, b: Placed, margin: f32) ?Manifold {
 }
 
 /// A box's faces, as bits: `+x`, `-x`, `+y`, `-y` in its own frame. A set bit marks an *internal*
-/// face — one flush against a neighbouring static box — which a contact normal must not come from.
+/// face — one flush against a neighboring static box — which a contact normal must not come from.
 pub const Faces = u4;
 
 /// `measureSeparation`, never reporting a contact through an internal face of either box, so a crate
@@ -115,7 +115,7 @@ fn circleCircle(center_a: Vec2f, radius_a: f32, center_b: Vec2f, radius_b: f32, 
     const reach = radius_a + radius_b;
     if (distance_squared >= (reach + margin) * (reach + margin)) return null;
     const distance = @sqrt(distance_squared);
-    // Coincident centres have no direction between them. Any unit vector is a correct answer; a fixed
+    // Coincident centers have no direction between them. Any unit vector is a correct answer; a fixed
     // one keeps the result deterministic.
     const normal = if (distance > 0) scale(d, 1 / distance) else Vec2f{ .x = 1, .y = 0 };
     return atCircle(center_a, radius_a, normal, reach - distance);
@@ -130,7 +130,7 @@ fn circleBox(center: Vec2f, radius: f32, box_shape: Placed, margin: f32, interna
 
     const inside = @abs(local.x) <= half.x and @abs(local.y) <= half.y;
     if (inside) {
-        // The centre is in the box, so the closest point is on the nearest face, and the circle leaves
+        // The center is in the box, so the closest point is on the nearest face, and the circle leaves
         // through that face. The normal points from the circle into the box: *against* the face's
         // outward direction.
         var to_face_x = half.x - @abs(local.x);
@@ -217,7 +217,7 @@ fn component(v: Vec2f, index: usize) f32 {
 /// `margin` of the face — at least the deepest, so a contact always has a point. Each point is midway
 /// between the incident end and the reference face; its depth is how far that end is past the face.
 fn clipPoints(reference: shapes.Placed.Box, incident: shapes.Placed.Box, normal: Vec2f, depth: f32, margin: f32) utils.BoundedArray(Manifold.Point, 2) {
-    // The reference face: its centre, its direction along it, and its half-width.
+    // The reference face: its center, its direction along it, and its half-width.
     const ref_axis: usize = if (@abs(dot(normal, reference.axes[0])) >= @abs(dot(normal, reference.axes[1]))) 0 else 1;
     const face_center = add(reference.center, scale(normal, component(reference.half_extents, ref_axis)));
     const tangent = reference.axes[1 - ref_axis];
@@ -282,8 +282,8 @@ fn expectManifold(expected_normal: Vec2f, expected_depth: f32, actual: ?Manifold
     try std.testing.expectApproxEqAbs(expected_depth, m.depth, 1e-5);
 }
 
-test "overlapping circles push apart along the line between their centres" {
-    // 3-4-5 triangle: centres 5 apart, radii summing to 6.
+test "overlapping circles push apart along the line between their centers" {
+    // 3-4-5 triangle: centers 5 apart, radii summing to 6.
     try expectManifold(.{ .x = 0.6, .y = 0.8 }, 1, collide(testCircle(0, 0, 2), testCircle(3, 4, 4)));
     // The other order reverses the normal and keeps the depth.
     try expectManifold(.{ .x = -0.6, .y = -0.8 }, 1, collide(testCircle(3, 4, 4), testCircle(0, 0, 2)));
@@ -308,8 +308,8 @@ test "a circle near a box corner is measured to the corner, not the face planes"
     try expectManifold(.{ .x = -std.math.sqrt1_2, .y = -std.math.sqrt1_2 }, reach, collide(testCircle(1.6, 1.6, 0.9), testBox(0, 0, 2, 2, 0)));
 }
 
-test "a circle whose centre is inside a box leaves through the nearest face" {
-    // Centre 0.2 from the right face: the circle must travel 0.2 + its radius to clear it, and the
+test "a circle whose center is inside a box leaves through the nearest face" {
+    // Center 0.2 from the right face: the circle must travel 0.2 + its radius to clear it, and the
     // normal points from the circle into the box, away from that face.
     try expectManifold(.{ .x = -1, .y = 0 }, 0.7, collide(testCircle(0.8, 0, 0.5), testBox(0, 0, 2, 2, 0)));
 }
@@ -427,7 +427,7 @@ test "a circle meets a shape at one point, midway between their surfaces, from e
     const point: Manifold.Point = .{ .position = .{ .x = 0, .y = 0.95 }, .depth = 0.1 };
     try expectPoints(&.{point}, collide(testCircle(0, 1.4, 0.5), testBox(0, 0, 2, 2, 0)));
     try expectPoints(&.{point}, collide(testBox(0, 0, 2, 2, 0), testCircle(0, 1.4, 0.5)));
-    // Off the corner (1, 1): midway between the corner, 0.6·sqrt(2) from the centre along the normal,
+    // Off the corner (1, 1): midway between the corner, 0.6·sqrt(2) from the center along the normal,
     // and the circle's surface, 0.9 from it.
     const d = std.math.sqrt1_2;
     const along: f32 = (0.9 + 0.6 * std.math.sqrt2) / 2.0;

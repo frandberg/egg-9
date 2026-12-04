@@ -6,16 +6,16 @@ const engine = @import("egg-9");
 const overlays = @import("overlays.zig");
 const math = engine.math;
 
-/// How far out from the view's centre the outermost corner lands, as a share of the way to the edge:
+/// How far out from the view's center the outermost corner lands, as a share of the way to the edge:
 /// a little room round what is framed.
 const fill = 0.85;
 
 /// `camera` moved back along its forward, keeping its turn, until every corner of `bounds` is in view on
-/// a target of `size` — the box's centre on the view's axis, its outermost corner `fill` of the way to
-/// the view's edge — and the box's centre, which the view orbits about after. Not the sphere round the
+/// a target of `size` — the box's center on the view's axis, its outermost corner `fill` of the way to
+/// the view's edge — and the box's center, which the view orbits about after. Not the sphere round the
 /// box, which for a wide flat level reaches far past what the view shows.
 pub fn frame(camera: *engine.camera.Perspective, size: math.Size2Du, bounds: math.AABB3f) math.Vec3f {
-    const centre: math.Vec3f = .{
+    const center: math.Vec3f = .{
         .x = (bounds.min.x + bounds.max.x) / 2,
         .y = (bounds.min.y + bounds.max.y) / 2,
         .z = (bounds.min.z + bounds.max.z) / 2,
@@ -27,19 +27,19 @@ pub fn frame(camera: *engine.camera.Perspective, size: math.Size2Du, bounds: mat
     const right = placed.right();
     const up = placed.up();
     const forward = placed.forward();
-    // Each corner, seen from an eye `distance` back from the centre, is `across` to the side at a depth
+    // Each corner, seen from an eye `distance` back from the center, is `across` to the side at a depth
     // of `distance + ahead`: in view while `across / (distance + ahead)` is within the reach.
     var distance: f32 = camera.projection.near * 2;
     for (overlays.placeBox(bounds, math.Matrix.identity(4, f32))) |corner| {
-        const offset = math.Vector.sub(corner, centre);
+        const offset = math.Vector.sub(corner, center);
         const ahead = math.Vector.dot(offset, forward);
         const needed = @max(@abs(math.Vector.dot(offset, right)) / reach_x, @abs(math.Vector.dot(offset, up)) / reach_y) - ahead;
         // And in front of the near plane, whatever its size.
         distance = @max(distance, needed, camera.projection.near * 2 - ahead);
     }
-    placed.position = math.Vector.sub(centre, math.Vector.mulScalar(forward, distance));
+    placed.position = math.Vector.sub(center, math.Vector.mulScalar(forward, distance));
     camera.setTransform(placed);
-    return centre;
+    return center;
 }
 
 test "a framed box is in view, its outermost corner as far out as framing leaves room for" {

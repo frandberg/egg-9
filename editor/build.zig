@@ -41,7 +41,7 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     editor_module.addOptions("editor_options", editor_options);
     editor_module.addAnonymousImport("fingerprint", .{ .root_source_file = fingerprint.makeFingerprint(b, host_tools.fingerprint.getEmittedBin(), b, engine.resolved_target.?, engine.optimize.?) });
     // The UI font and the icons merged into it (`ui/icons.zig`), embedded. Anonymous imports because
-    // `@embedFile` cannot reach outside a module's own directory, and each font sits beside its licence
+    // `@embedFile` cannot reach outside a module's own directory, and each font sits beside its license
     // in `editor/fonts/`, not among the sources.
     editor_module.addAnonymousImport("inter_ttf", .{ .root_source_file = b.path("editor/fonts/Inter-Regular.ttf") });
     editor_module.addAnonymousImport("lucide_ttf", .{ .root_source_file = b.path("editor/fonts/Lucide.ttf") });
