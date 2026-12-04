@@ -587,9 +587,9 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn createPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) PipelineLayout.CreateError!void {
             assert(!self.pipeline_layouts.contains(layout_handle), "a new pipeline layout handle is already in use", .{});
 
-            // The global tables are the one set of every layout.
+            // The global tables are the sets of every layout.
             const pipeline_layout = try PipelineLayout.create(self.allocator, self.core_handles.device, .{
-                .global_tables = self.global_tables.layout,
+                .global_tables = self.global_tables.layouts,
                 .shader_constants = desc.shader_constants,
             }, self.core_handles.vk_allocator);
             errdefer pipeline_layout.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);

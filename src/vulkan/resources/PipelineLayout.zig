@@ -11,8 +11,8 @@ shader_constants: []const Gpu.ShaderConstants.Range,
 const PipelineLayout = @This();
 
 pub const Desc = struct {
-    /// The global tables' layout: set 0, and the layout's only set.
-    global_tables: vk.DescriptorSetLayout,
+    /// The global tables' layouts: the textures set 0, the samplers set 1, and the layout's only sets.
+    global_tables: [2]vk.DescriptorSetLayout,
     shader_constants: []const Gpu.ShaderConstants.Range = &.{},
 };
 
@@ -44,8 +44,8 @@ pub fn create(
     }
 
     const create_info = vk.PipelineLayoutCreateInfo{
-        .set_layout_count = 1,
-        .p_set_layouts = @ptrCast(&desc.global_tables),
+        .set_layout_count = desc.global_tables.len,
+        .p_set_layouts = &desc.global_tables,
         .push_constant_range_count = @intCast(push_constant_ranges.len),
         .p_push_constant_ranges = if (push_constant_ranges.len == 0) null else push_constant_ranges.ptr,
     };

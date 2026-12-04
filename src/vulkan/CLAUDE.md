@@ -277,11 +277,11 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     that device into `error.FrameAlreadyActive`.
   - **The frame counter is shared too.** A test cannot assume its first frame is slot 0; the readback,
     address and bindless tests are written to hold whatever slot they start on.
-- **The global tables (`resources/GlobalTables.zig`) are one descriptor set for the device's life**:
-  a sampler array at binding 0 and a texture array at binding 1, both partially bound,
-  update-after-bind and update-unused-while-pending, at set 0 of every pipeline layout
-  (`ResourceManager.createPipelineLayout` prepends the layout; `RenderPass.bindPipeline` binds the
-  set). Sized by `GpuConfig.max_textures`/`max_samplers`, checked against the update-after-bind
+- **The global tables (`resources/GlobalTables.zig`) are two descriptor sets for the device's life**:
+  a texture array and a sampler array, each at binding 0 of its own set, partially bound,
+  update-after-bind and update-unused-while-pending — the textures set 0 and the samplers set 1 of
+  every pipeline layout (`ResourceManager.createPipelineLayout` gives every layout both;
+  `RenderPass.bindPipeline` binds them). Sized by `GpuConfig.max_textures`/`max_samplers`, checked against the update-after-bind
   limits at `Backend.init`.
   - **One table for the device, not one per render system.** A set per system — its own layout,
     pool, sampler and slot map — gives the same texture a different number in each. Here a texture

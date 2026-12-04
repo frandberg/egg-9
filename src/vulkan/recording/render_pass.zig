@@ -171,10 +171,10 @@ pub fn RenderPass(comptime frames: u32) type {
         pub fn bindPipeline(self: *const Self, pipeline_handle: Gpu.Pipeline.Handle) error{ PipelineLayoutNotFound, PipelineNotFound }!void {
             const pipeline = self.resources.getPipeline(pipeline_handle) orelse return error.PipelineNotFound;
             self.cmd_buffer.bindPipeline(.graphics, pipeline.handle);
-            // The global tables are set 0 of every layout and come with the pipeline: no render system
-            // binds or names them.
+            // The global tables are sets 0 and 1 of every layout and come with the pipeline: no render
+            // system binds or names them.
             const layout = self.resources.getPipelineLayout(pipeline.layout) orelse return error.PipelineLayoutNotFound;
-            self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, 0, &.{self.resources.global_tables.set}, &.{});
+            self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, 0, &self.resources.global_tables.sets, &.{});
         }
 
         pub fn setScissor(self: *const Self, rect: math.Recti) error{ScissorInvalid}!void {

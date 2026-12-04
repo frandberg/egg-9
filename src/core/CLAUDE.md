@@ -86,11 +86,13 @@ Key pieces:
     `?ColorClearValue` and `?DepthStencilClearValue` make the first unrepresentable and give the
     color path the second. The 2D renderer's post pass still clears despite covering every pixel —
     black beats stale contents on a dropped draw, which is a decision, not an oversight.
-  - **Every texture and sampler has an index in the device's global tables, set 0 of every pipeline
-    layout.** `Context.textureIndex`/`samplerIndex` hand out a stable index at creation, valid until
+  - **Every texture and sampler has an index in the device's global tables, sets 0 and 1 of every
+    pipeline layout.** `Context.textureIndex`/`samplerIndex` hand out a stable index at creation, valid until
     destruction, the same in every shader (`gpu/bindless.glsl`); a sampled offscreen target holds a
     run of them, one per frame slot, and `CommandBuffer.offscreenTextureIndex` adds the recording
-    slot. Binding a pipeline binds the tables; a layout's own sets are 1 and up. An `ImTextureID` is
+    slot. Binding a pipeline binds the tables, the layout's only sets. **Each table is a set of
+    its own**: an array of unknown length alone in its set is what a backend without descriptor sets
+    holds as one buffer each (Metal's argument buffers), where two in one set have no layout. An `ImTextureID` is
     a global index plus one.
     - **The interface exposes indices, never descriptor layouts, sets or pools.** Those are Vulkan
       objects and do not translate to Metal argument buffers or D3D12 heaps; "a texture has an index
