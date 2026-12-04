@@ -40,12 +40,6 @@
 const asset = @import("asset");
 const Gpu = @import("../gpu/gpu.zig");
 
-const Handle = asset.Handle;
-const TextureHandle = asset.TextureHandle;
-const ShaderHandle = asset.ShaderHandle;
-const AtlasHandle = asset.AtlasHandle;
-const SceneHandle = asset.SceneHandle;
-const TilemapHandle = asset.TilemapHandle;
 pub const Atlas = @import("Atlas.zig");
 pub const Font = @import("Font.zig");
 pub const Mesh = @import("Mesh.zig");
@@ -117,7 +111,7 @@ vtab: *const VTab,
 ///
 /// Use `wait` where blocking is acceptable (startup, a level load), or poll `status` or `texture`
 /// every frame where it is not. `error.AssetNeedsGpu` in an app without a GPU.
-pub fn loadTexture(self: Assets, handle: TextureHandle) Error!void {
+pub fn loadTexture(self: Assets, handle: asset.TextureHandle) Error!void {
     return self.vtab.loadTexture(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -127,13 +121,13 @@ pub fn loadTexture(self: Assets, handle: TextureHandle) Error!void {
 ///
 /// For load-time paths. A system that runs every frame polls `status` or the accessor, and draws a
 /// placeholder meanwhile, rather than stalling.
-pub fn wait(self: Assets, handle: Handle) Error!void {
+pub fn wait(self: Assets, handle: asset.Handle) Error!void {
     return self.vtab.wait(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
 /// Where the load of `handle` is, at once: `.loading`, `.ready` — its accessor answers — or the
 /// load's error. `error.AssetNotLoaded` for a handle not loaded.
-pub fn status(self: Assets, handle: Handle) Error!Status {
+pub fn status(self: Assets, handle: asset.Handle) Error!Status {
     return self.vtab.status(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -143,7 +137,7 @@ pub fn status(self: Assets, handle: Handle) Error!Status {
 /// only call needed — and the page is subject to the same residency rule as any texture:
 /// `atlas` keeps returning `null` until the transfer queue has finished the copy.
 /// `error.AssetNeedsGpu` in an app without a GPU.
-pub fn loadAtlas(self: Assets, handle: AtlasHandle) Error!void {
+pub fn loadAtlas(self: Assets, handle: asset.AtlasHandle) Error!void {
     return self.vtab.loadAtlas(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -151,7 +145,7 @@ pub fn loadAtlas(self: Assets, handle: AtlasHandle) Error!void {
 ///
 /// The returned view borrows the manager's layout, so it stays valid until the atlas is
 /// unloaded or reloaded (`revision`). Resolve it per use rather than holding it.
-pub fn atlas(self: Assets, handle: AtlasHandle) ?Atlas {
+pub fn atlas(self: Assets, handle: asset.AtlasHandle) ?Atlas {
     return self.vtab.atlas(self.ctx, handle);
 }
 
@@ -170,20 +164,20 @@ pub fn font(self: Assets, handle: asset.FontHandle) ?Font {
 }
 
 /// Starts reading a shader's SPIR-V. Counted, like `loadTexture`. Works without a GPU — it touches no GPU.
-pub fn loadShader(self: Assets, handle: ShaderHandle) Error!void {
+pub fn loadShader(self: Assets, handle: asset.ShaderHandle) Error!void {
     return self.vtab.loadShader(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
 /// The loaded texture, or `null` until it is resident — not loaded, or its copy not finished. Never
 /// loads, never fails — safe to call every frame. Valid until the texture is unloaded or reloaded
 /// (`revision`).
-pub fn texture(self: Assets, handle: TextureHandle) ?Texture {
+pub fn texture(self: Assets, handle: asset.TextureHandle) ?Texture {
     return self.vtab.texture(self.ctx, handle);
 }
 
 /// The SPIR-V for a loaded shader, or `null` until it is ready. The slice stays valid
 /// until the asset is unloaded, so it may be held across pipeline creation.
-pub fn shaderCode(self: Assets, handle: ShaderHandle) ?Gpu.Pipeline.ShaderCode {
+pub fn shaderCode(self: Assets, handle: asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode {
     return self.vtab.shaderCode(self.ctx, handle);
 }
 
@@ -191,7 +185,7 @@ pub fn shaderCode(self: Assets, handle: ShaderHandle) ?Gpu.Pipeline.ShaderCode {
 ///
 /// Bytes only, because the components a scene holds are the engine's: `engine.scene2d.load` loads,
 /// parses and runs a scene, and `engine.scene2d.Scene2D.parse` reads the bytes into its data alone.
-pub fn loadScene(self: Assets, handle: SceneHandle) Error!void {
+pub fn loadScene(self: Assets, handle: asset.SceneHandle) Error!void {
     return self.vtab.loadScene(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -202,7 +196,7 @@ pub fn loadScene(self: Assets, handle: SceneHandle) Error!void {
 /// Bytes rather than a reader: an accessor that may be called any number of times must not
 /// hand out a shared, stateful cursor. Wrap them in `std.Io.Reader.fixed`, or call
 /// `Scene.parse`.
-pub fn sceneBytes(self: Assets, handle: SceneHandle) ?[]const u8 {
+pub fn sceneBytes(self: Assets, handle: asset.SceneHandle) ?[]const u8 {
     return self.vtab.sceneBytes(self.ctx, handle);
 }
 
@@ -211,7 +205,7 @@ pub fn sceneBytes(self: Assets, handle: SceneHandle) ?[]const u8 {
 ///
 /// The tileset atlas it names is not loaded with it: whatever draws the map loads that, and owns
 /// its lifetime.
-pub fn loadTilemap(self: Assets, handle: TilemapHandle) Error!void {
+pub fn loadTilemap(self: Assets, handle: asset.TilemapHandle) Error!void {
     return self.vtab.loadTilemap(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
 
@@ -220,11 +214,11 @@ pub fn loadTilemap(self: Assets, handle: TilemapHandle) Error!void {
 ///
 /// Parsed, unlike a scene's bytes, because the format is `asset`'s own and the build has already
 /// validated it.
-pub fn tilemap(self: Assets, handle: TilemapHandle) ?*const asset.Tilemap {
+pub fn tilemap(self: Assets, handle: asset.TilemapHandle) ?*const asset.Tilemap {
     return self.vtab.tilemap(self.ctx, handle);
 }
 
-/// Starts reading a prefab file — a scene file of definitions. Counted, like `loadScene`, and works without a
+/// Starts reading a prefab file — a tree of entities, in a scene file's shape. Counted, like `loadScene`, and works without a
 /// GPU. Bytes only, as a scene's: `engine.scene` parses them.
 pub fn loadPrefab(self: Assets, handle: asset.PrefabHandle) Error!void {
     return self.vtab.loadPrefab(self.ctx, handle) catch |err| return boundary.receive(Error, err);
@@ -275,7 +269,7 @@ pub fn openRoot(self: Assets, artifact_root: []const u8) Error!void {
 /// Releasing a texture, atlas, font or mesh destroys its GPU textures and buffers, which are freed once
 /// no frame in flight can read them (`Gpu.Context`, Destroying resources): an unload costs no stall,
 /// whenever it is made.
-pub fn unload(self: Assets, handle: Handle) void {
+pub fn unload(self: Assets, handle: asset.Handle) void {
     self.vtab.unload(self.ctx, handle);
 }
 
@@ -314,29 +308,29 @@ pub fn collisionMesh(self: Assets, handle: asset.CollisionMeshHandle) ?Collision
 pub const VTab = struct {
     /// Without a GPU the implementation fills these with functions failing `error.AssetNeedsGpu`
     /// (the loads) or returning `null` (the accessors).
-    loadTexture: *const fn (*anyopaque, TextureHandle) Error!void,
-    texture: *const fn (*anyopaque, TextureHandle) ?Texture,
-    wait: *const fn (*anyopaque, Handle) Error!void,
-    status: *const fn (*anyopaque, Handle) Error!Status,
-    loadAtlas: *const fn (*anyopaque, AtlasHandle) Error!void,
-    atlas: *const fn (*anyopaque, AtlasHandle) ?Atlas,
+    loadTexture: *const fn (*anyopaque, asset.TextureHandle) Error!void,
+    texture: *const fn (*anyopaque, asset.TextureHandle) ?Texture,
+    wait: *const fn (*anyopaque, asset.Handle) Error!void,
+    status: *const fn (*anyopaque, asset.Handle) Error!Status,
+    loadAtlas: *const fn (*anyopaque, asset.AtlasHandle) Error!void,
+    atlas: *const fn (*anyopaque, asset.AtlasHandle) ?Atlas,
     loadFont: *const fn (*anyopaque, asset.FontHandle) Error!void,
     font: *const fn (*anyopaque, asset.FontHandle) ?Font,
     loadMesh: *const fn (*anyopaque, asset.MeshHandle) Error!void,
     mesh: *const fn (*anyopaque, asset.MeshHandle) ?Mesh,
     loadCollisionMesh: *const fn (*anyopaque, asset.CollisionMeshHandle) Error!void,
     collisionMesh: *const fn (*anyopaque, asset.CollisionMeshHandle) ?CollisionMesh,
-    loadShader: *const fn (*anyopaque, ShaderHandle) Error!void,
-    shaderCode: *const fn (*anyopaque, ShaderHandle) ?Gpu.Pipeline.ShaderCode,
-    loadScene: *const fn (*anyopaque, SceneHandle) Error!void,
-    sceneBytes: *const fn (*anyopaque, SceneHandle) ?[]const u8,
-    loadTilemap: *const fn (*anyopaque, TilemapHandle) Error!void,
-    tilemap: *const fn (*anyopaque, TilemapHandle) ?*const asset.Tilemap,
+    loadShader: *const fn (*anyopaque, asset.ShaderHandle) Error!void,
+    shaderCode: *const fn (*anyopaque, asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode,
+    loadScene: *const fn (*anyopaque, asset.SceneHandle) Error!void,
+    sceneBytes: *const fn (*anyopaque, asset.SceneHandle) ?[]const u8,
+    loadTilemap: *const fn (*anyopaque, asset.TilemapHandle) Error!void,
+    tilemap: *const fn (*anyopaque, asset.TilemapHandle) ?*const asset.Tilemap,
     loadPrefab: *const fn (*anyopaque, asset.PrefabHandle) Error!void,
     prefabBytes: *const fn (*anyopaque, asset.PrefabHandle) ?[]const u8,
     loadAnimator: *const fn (*anyopaque, asset.AnimatorHandle) Error!void,
     animatorBytes: *const fn (*anyopaque, asset.AnimatorHandle) ?[]const u8,
-    unload: *const fn (*anyopaque, Handle) void,
+    unload: *const fn (*anyopaque, asset.Handle) void,
     revision: *const fn (*anyopaque) u64,
     openRoot: *const fn (*anyopaque, []const u8) Error!void,
 };

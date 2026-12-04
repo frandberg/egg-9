@@ -204,9 +204,8 @@ fn addArtifacts(
                 checkTilemap(b, registry_path, spec.source_path);
                 _ = merged.addCopyFile(source, artifact_path);
             },
-            // The one entry that installs more than one artifact: its layout, the page image the
-            // layout names, and the page's normal map if the entry names one. Still one
-            // `addCopyFile` each, still cached per-artifact.
+            // Its layout, the page image the layout names, and the page's normal map if the entry
+            // names one. One `addCopyFile` each, each cached per-artifact.
             .atlas => |atlas_metadata| {
                 _ = merged.addCopyFile(source, artifact_path);
 
@@ -227,7 +226,7 @@ fn addArtifacts(
             // it agree by construction (`makeFontPageName`, `makePagePath`).
             .font => |font_metadata| {
                 const page_name = format.makeFontPageName(b.allocator, spec.source_path) catch @panic("OOM");
-                const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker ({s})", .{spec.source_path}));
+                const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker font ({s})", .{spec.source_path}));
                 bake.addFileArg(asset_baker);
                 bake.addArg("font");
                 bake.addPrefixedFileArg("--source=", source);
@@ -245,7 +244,7 @@ fn addArtifacts(
             // copied into the layout's. Every file the model names beside it is an input of the `Run`
             // too, so a changed buffer or image re-bakes it.
             .mesh => {
-                const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker ({s})", .{spec.source_path}));
+                const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker mesh ({s})", .{spec.source_path}));
                 bake.addFileArg(asset_baker);
                 bake.addArg("mesh");
                 bake.addPrefixedFileArg("--source=", source);
@@ -257,13 +256,13 @@ fn addArtifacts(
             // The same model's triangles alone, as a mesh is baked: a layout and its buffer, named after
             // the stem, the files the model names inputs too.
             .collision_mesh => {
-                const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker ({s}, collision)", .{spec.source_path}));
+                const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker collision-mesh ({s})", .{spec.source_path}));
                 bake.addFileArg(asset_baker);
                 bake.addArg("collision-mesh");
                 bake.addPrefixedFileArg("--source=", source);
                 bake.addArg(b.fmt("--name={s}", .{format.meshName(spec.source_path)}));
                 for (readModelFiles(b, registry_path, spec.source_path)) |file| bake.addFileInput(b.path(file));
-                const baked = bake.addOutputDirectoryArg2("collision", .{ .prefix = "--out-dir=" });
+                const baked = bake.addOutputDirectoryArg2("collision_mesh", .{ .prefix = "--out-dir=" });
                 _ = merged.addCopyDirectory(baked, std.fs.path.dirname(artifact_path).?, .{});
             },
         }
@@ -272,7 +271,7 @@ fn addArtifacts(
 
 /// A single directory holding every artifact (`shaders/<name>.spv`, `textures/<name>`,
 /// `atlases/<name>`, `scenes/<name>`, `tilemaps/<name>`, `prefabs/<name>`, `fonts/<stem>.json`,
-/// `meshes/<stem>.json` and `collision/<stem>.json`, and their pages and buffers), for `install.zig` to
+/// `meshes/<stem>.json`, `collision_meshes/<stem>.json` and `animators/<name>`, and their pages and buffers), for `install.zig` to
 /// install or to point a manifest at.
 ///
 /// **`manifest.json` is not in here.** A default build names these artifacts by this
@@ -355,7 +354,7 @@ pub fn assetNames(
         switch (spec.metadata) {
             .atlas => {
                 run.addArg(b.fmt("--atlas={s}", .{spec.name}));
-                run.addPrefixedFileArg("--layout=", source);
+                run.addPrefixedFileArg("--atlas-source=", source);
             },
             .scene => |scene| {
                 run.addArg(b.fmt("--scene={s}", .{spec.name}));

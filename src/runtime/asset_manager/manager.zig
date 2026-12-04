@@ -125,10 +125,6 @@ fn toSamplerFilter(filter: asset.texture.Filter) Gpu.Sampler.Filter {
 }
 
 const max_shader_bytes: usize = 16 * 1024 * 1024;
-/// A sanity bound, not a budget: a scene is a list of authored entities, a few hundred bytes each,
-/// so 64 MB is hundreds of thousands of them. A file past it is far more likely the wrong file. A
-/// prefab is a scene file too.
-const max_scene_bytes: std.Io.Limit = .limited(64 * 1024 * 1024);
 
 pub fn Manager(comptime config: Config) type {
     return struct {
@@ -1024,7 +1020,7 @@ pub fn Manager(comptime config: Config) type {
         /// A scene-format artifact's bytes — a scene's, a prefab's or an animator's — in the manager's
         /// allocator.
         fn readSceneFile(allocator: std.mem.Allocator, io: std.Io, job: *const Job) ![]const u8 {
-            return std.Io.Dir.cwd().readFileAlloc(io, job.path, allocator, max_scene_bytes) catch |err| {
+            return std.Io.Dir.cwd().readFileAlloc(io, job.path, allocator, .limited(asset.max_source_bytes)) catch |err| {
                 // Out of memory is the process's, and a load abandoned by its last unload no fault of the file's.
                 if (err != error.OutOfMemory and err != error.Canceled) log.warn("{t} '{s}': {t}", .{ std.meta.activeTag(job.handle), job.path, err });
                 return err;
@@ -1518,8 +1514,8 @@ pub fn Manager(comptime config: Config) type {
 }
 
 comptime {
-    // A build with no GPU must still instantiate the manager: the texture and atlas operations are
-    // gated, and the paths that merely *mention* textures (`deinit`, `unload`) have to compile
+    // A build with no GPU must still instantiate the manager: the texture, atlas, font and mesh operations
+    // are gated, and the paths that merely *mention* textures (`deinit`, `unload`) have to compile
     // with `gpu` erased to `void`. Referencing them forces analysis, so this is a real check
     // rather than a comment — it runs on every build.
     const Headless = Manager(.{});

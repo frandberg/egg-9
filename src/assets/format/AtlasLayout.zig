@@ -157,9 +157,8 @@ const Layout = @This();
 frames: []const Frame,
 meta: Meta,
 
-/// Every string is owned by `allocator` and lives exactly as long as it does — pass an arena.
-///
-/// What a layout that contradicts itself is refused with.
+/// What a layout that contradicts itself is refused with — `LayoutError`, since `ValidateError` is its
+/// metadata's (`MetaData.ValidateError`).
 pub const LayoutError = error{
     AtlasImageMissing,
     AtlasPageNotBeside,
@@ -181,7 +180,8 @@ pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFr
 /// instead of a generic type error. A layout that contradicts itself is refused by name (`Atlas…`
 /// errors): a page image unnamed or escaping the layout's directory, a page or frame of no size, a
 /// frame outside the page or named twice, a frame of no time, a tag outside the frames or named twice,
-/// a repeat that is not a number.
+/// a repeat that is not a number. Every string is owned by `allocator` and lives exactly as long as
+/// it does — pass an arena.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Layout {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     const object = switch (root) {
@@ -204,7 +204,8 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Layout 
     return layout;
 }
 
-fn validate(self: Layout) LayoutError!void {
+/// The rules a layout keeps, as `parse` checks them: see `LayoutError`.
+pub fn validate(self: Layout) LayoutError!void {
     if (self.meta.image.len == 0) return error.AtlasImageMissing;
     // Rejected once, at parse, rather than at each join of the page onto the layout's directory.
     if (!pages.isBeside(self.meta.image)) return error.AtlasPageNotBeside;

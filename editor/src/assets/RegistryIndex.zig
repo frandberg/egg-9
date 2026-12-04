@@ -75,7 +75,7 @@ pub fn anchor(registry_path: []const u8) []const u8 {
 /// editor still edits without names, showing uuids where they would be, and still finds sources
 /// beside the registry. Out of memory is `error.OutOfMemory`, never an index with no entries.
 pub fn read(allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8) std.mem.Allocator.Error!RegistryIndex {
-    const bytes = std.Io.Dir.cwd().readFileAlloc(io, registry_path, allocator, .limited(4 << 20)) catch |err| switch (err) {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, registry_path, allocator, .limited(asset.max_source_bytes)) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         else => {
             log.warn("{s}: {t}; assets are shown by uuid", .{ registry_path, err });

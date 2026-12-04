@@ -21,8 +21,8 @@ pub const Kind = enum {
     scene,
     /// A grid of atlas sprites, in `Tilemap.zig`'s format. Parsed by the build and the loader alike.
     tilemap,
-    /// One entity's components without a place, which a scene's entities take theirs from: a scene
-    /// file of one entity. Read by the app as bytes; see `prefab.zig`.
+    /// A tree of entities without a place, in a scene file's shape, which a scene's instances take
+    /// theirs from. Read by the app as bytes; see `prefab.zig`.
     prefab,
     /// A TrueType face baked at build time into a distance-field page and its glyphs' metrics, in
     /// `FontLayout.zig`'s format. One asset that owns its page, as an atlas does; see `font.zig`.

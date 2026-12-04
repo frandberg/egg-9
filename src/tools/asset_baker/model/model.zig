@@ -1,5 +1,5 @@
 //! A glTF model, read and placed in egg-9's space: what every bake from a model starts from — a mesh
-//! drawn (`mesh/`) and a collision mesh (`collision/`).
+//! drawn (`mesh/`) and a collision mesh (`collision_mesh/`).
 
 /// The model through cgltf. See `Gltf.zig`.
 pub const Gltf = @import("Gltf.zig");

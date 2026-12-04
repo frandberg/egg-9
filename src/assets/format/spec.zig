@@ -2,11 +2,13 @@ const std = @import("std");
 
 const kind = @import("kind.zig");
 
-/// A sanity bound on reading one of the pipeline's JSON files — a registry, a manifest, an atlas's,
-/// a font's or a tilemap's layout: small, hand-authored or tool-written. One constant because the build
-/// reads them at configure time, `asset_registry` at make time and the asset manager at load, and
-/// `format/` is the only place all three can see.
-pub const max_source_bytes = 16 * 1024 * 1024;
+/// A sanity bound on reading one of the pipeline's JSON files — a registry, a manifest, a layout, a
+/// tilemap, a scene, a prefab, an animator, a scene's collections: hand-authored or tool-written. Not a
+/// budget: a scene's entities are a few hundred bytes each, so this is hundreds of thousands of them,
+/// and a file past it is far more likely the wrong file. One constant because the build reads them at
+/// configure time, `asset_registry` at make time, the asset manager at load and an editor as it edits,
+/// so a file one of them reads none of them refuses; `format/` is the only place all of them can see.
+pub const max_source_bytes = 64 * 1024 * 1024;
 
 /// A registry entry as the build graph sees it: everything but the identity.
 ///

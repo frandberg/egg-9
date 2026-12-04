@@ -19,7 +19,7 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   checks. Written for every atlas, empty for one with no tags, so naming the namespace never depends on
   the art. `renderAtlasAnimations` is pure over a parsed layout, and its output is pinned by a test.
 - **`names` also writes each scene's entities** (`<scene>_entities`, an `asset.EntityUuid` per tag),
-  from `--scene`/`--scene-source` pairs the build passes as `--atlas`/`--layout` are. It reads a scene
+  from `--scene`/`--scene-source` pairs the build passes as `--atlas`/`--atlas-source` are. It reads a scene
   through `asset.scene.readEntityTags` — the envelope, the uuids and the tags, never the components,
   which are `engine.scene`'s — refuses an entity without a tag, and refuses every tag two entities
   share (`asset.scene.findTagConflicts`) with every entity's uuid, writing nothing for that scene.

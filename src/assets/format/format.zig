@@ -40,7 +40,7 @@ pub const collision_mesh = @import("collision_mesh.zig");
 pub const CollisionMeshLayout = @import("CollisionMeshLayout.zig");
 /// The files a glTF model reaches beside it. See `gltf.zig`.
 pub const gltf = @import("gltf.zig");
-/// What every packed page shares — an atlas's and a font's.
+/// What every page shares — an atlas's, a font's and a mesh's.
 pub const pages = @import("pages.zig");
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with, checked once for all.
 pub const envelope = @import("envelope.zig");

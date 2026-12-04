@@ -14,7 +14,8 @@ const kind = @import("kind.zig");
 pub const manifest_file_name = "manifest.json";
 
 /// `source_path`'s artifact, relative to the artifact root: `<kind's directory>/<basename>`, a shader
-/// gaining `.spv` unless it has it, and a font and a mesh named for their stem, `.json`. Only the basename counts, so
+/// gaining `.spv` unless it has it, and a font, a mesh and a collision mesh named for their stem,
+/// `.json`. Only the basename counts, so
 /// two sources of one kind with one basename build to one file — which `Registry` refuses
 /// (`isSameArtifact`). The caller owns the result.
 pub fn makeArtifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) std.mem.Allocator.Error![]u8 {
@@ -83,7 +84,7 @@ fn kindDirectory(asset_kind: kind.Kind) []const u8 {
         .font => "fonts",
         .animator => "animators",
         .mesh => "meshes",
-        .collision_mesh => "collision",
+        .collision_mesh => "collision_meshes",
     };
 }
 
@@ -153,7 +154,7 @@ test "artifact paths follow the per-kind scheme" {
     // A collision mesh's too, apart from the mesh of the same model.
     const collision = try makeArtifactPath(allocator, .collision_mesh, "models/crate.glb");
     defer allocator.free(collision);
-    try std.testing.expectEqualStrings("collision/crate.json", collision);
+    try std.testing.expectEqualStrings("collision_meshes/crate.json", collision);
 
     const font_page = try makeFontPageName(allocator, "fonts/Inter-Regular.ttf");
     defer allocator.free(font_page);

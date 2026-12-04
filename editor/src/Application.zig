@@ -381,7 +381,7 @@ fn closeProject(self: *Application) void {
 fn makeDocument(self: *Application, path: []const u8, registry_path: []const u8) MakeDocumentError!Opened {
     const allocator = self.ctx.allocator;
     const format = format: {
-        const bytes = try std.Io.Dir.cwd().readFileAlloc(self.ctx.io, path, allocator, .limited(16 << 20));
+        const bytes = try std.Io.Dir.cwd().readFileAlloc(self.ctx.io, path, allocator, .limited(asset_module.max_source_bytes));
         defer allocator.free(bytes);
         var arena: std.heap.ArenaAllocator = .init(allocator);
         defer arena.deinit();
@@ -661,7 +661,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneErr
     // before the old one goes.
     var arena: std.heap.ArenaAllocator = .init(self.ctx.allocator);
     defer arena.deinit();
-    const bytes = std.Io.Dir.cwd().readFileAlloc(self.ctx.io, path, arena.allocator(), .limited(16 << 20)) catch |err| switch (err) {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(self.ctx.io, path, arena.allocator(), .limited(asset_module.max_source_bytes)) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         else => return self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err }),
     };

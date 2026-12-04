@@ -117,7 +117,7 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "prefabs/coin.json", .data = prefab_bytes });
     try tmp.dir.createDirPath(std.testing.io, "animators");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "animators/spinner.json", .data = animator_bytes });
-    try tmp.dir.createDirPath(std.testing.io, "collision");
+    try tmp.dir.createDirPath(std.testing.io, "collision_meshes");
     try writeCollisionMesh(arena, tmp, "slab", slab_parts);
     // The same quad with a triangle naming a corner it lacks: refused by the format's name.
     var warped = slab_parts;
@@ -127,7 +127,7 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
 }
 
-/// `collision/<name>.json` and its buffer `<name>.bin`, as the baker writes them.
+/// `collision_meshes/<name>.json` and its buffer `<name>.bin`, as the baker writes them.
 fn writeCollisionMesh(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, name: []const u8, parts: asset.CollisionMeshLayout.Parts) !void {
     var buffer: std.Io.Writer.Allocating = .init(arena);
     try asset.CollisionMeshLayout.writeBuffer(parts, &buffer.writer);
@@ -140,8 +140,8 @@ fn writeCollisionMesh(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, name: 
     };
     var written: std.Io.Writer.Allocating = .init(arena);
     try layout.write(&written.writer);
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "collision/{s}.json", .{name}), .data = written.written() });
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "collision/{s}.bin", .{name}), .data = buffer.written() });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "collision_meshes/{s}.json", .{name}), .data = written.written() });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "collision_meshes/{s}.bin", .{name}), .data = buffer.written() });
 }
 
 /// A build after the first: every artifact written again into `next/`, as a default build's land in a

@@ -12,7 +12,7 @@ const zigimg = @import("zigimg");
 
 const font = @import("font/font.zig");
 const mesh = @import("mesh/mesh.zig");
-const collision = @import("collision/collision.zig");
+const collision = @import("collision_mesh/collision_mesh.zig");
 const Gltf = @import("model/Gltf.zig");
 
 const Command = enum { font, mesh, @"collision-mesh" };
@@ -60,7 +60,7 @@ fn bakeFont(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
         return fail("see `font --help`", .{});
     };
     defer res.deinit();
-    if (res.args.help != 0) return fail("usage: asset_baker font [options]\n\n{s}", .{font_usage});
+    if (res.args.help != 0) return printHelp(init.io, "font", font_usage);
 
     const source = res.args.source orelse return fail("font needs --source", .{});
     const page_name = res.args.@"page-name" orelse return fail("font needs --page-name", .{});
@@ -118,7 +118,7 @@ fn bakeMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
         return fail("see `mesh --help`", .{});
     };
     defer res.deinit();
-    if (res.args.help != 0) return fail("usage: asset_baker mesh [options]\n\n{s}", .{mesh_usage});
+    if (res.args.help != 0) return printHelp(init.io, "mesh", mesh_usage);
 
     const source = res.args.source orelse return fail("mesh needs --source", .{});
     const name = res.args.name orelse return fail("mesh needs --name", .{});
@@ -165,7 +165,7 @@ fn bakeCollisionMesh(init: std.process.Init, allocator: std.mem.Allocator, iter:
         return fail("see `collision-mesh --help`", .{});
     };
     defer res.deinit();
-    if (res.args.help != 0) return fail("usage: asset_baker collision-mesh [options]\n\n{s}", .{collision_usage});
+    if (res.args.help != 0) return printHelp(init.io, "collision-mesh", collision_usage);
 
     const source = res.args.source orelse return fail("collision-mesh needs --source", .{});
     const name = res.args.name orelse return fail("collision-mesh needs --name", .{});
@@ -227,6 +227,14 @@ const usage =
     \\
 ;
 
+/// A command's options, on stdout: asked for, so not a failure.
+fn printHelp(io: std.Io, comptime command: []const u8, comptime options: []const u8) std.Io.Writer.Error!void {
+    var buffer: [1024]u8 = undefined;
+    var out = std.Io.File.stdout().writerStreaming(io, &buffer);
+    try out.interface.writeAll("usage: asset_baker " ++ command ++ " [options]\n\n" ++ options);
+    try out.interface.flush();
+}
+
 fn fail(comptime fmt: []const u8, fmt_args: anytype) error{BakeFailed} {
     std.debug.print("asset_baker: " ++ fmt ++ "\n", fmt_args);
     return error.BakeFailed;
@@ -235,6 +243,6 @@ fn fail(comptime fmt: []const u8, fmt_args: anytype) error{BakeFailed} {
 test {
     _ = @import("font/font.zig");
     _ = @import("mesh/mesh.zig");
-    _ = @import("collision/collision.zig");
+    _ = @import("collision_mesh/collision_mesh.zig");
     _ = @import("model/model.zig");
 }

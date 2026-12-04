@@ -281,7 +281,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     --collision-mesh=models/ground.glb`): a model drawn and collided is two entries, one per kind, each
     baked from it — or the collision mesh from a simpler model of its own. The registry's metadata is
     empty (`collision_mesh.zig`).
-  - **The artifact is named as a mesh's** — `collision/<stem>.json`, its buffer `<stem>.bin` beside it
+  - **The artifact is named as a mesh's** — `collision_meshes/<stem>.json`, its buffer `<stem>.bin` beside it
     (`meshName`) — in a directory of its own, so one model's mesh and collision mesh never share a
     file.
 
@@ -403,7 +403,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 
 - `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
   and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` /
-  `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `fonts/<stem>.json` / `meshes/<stem>.json` scheme lives in
+  `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `animators/<name>` / `fonts/<stem>.json` /
+  `meshes/<stem>.json` / `collision_meshes/<stem>.json` scheme lives in
   `format/artifact_path.zig` (`makeArtifactPath`), beside `manifest_file_name` — **the single
   definition**, called both when writing `manifest.json` and when deciding where the build writes
   artifacts, so the two cannot drift. It sits in `format/` rather than here because the build needs

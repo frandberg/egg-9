@@ -1,7 +1,8 @@
 //! `names`: the generated `asset_names.zig` — every registry asset as a kind-typed handle, every
-//! atlas's sprites as indices, every scene's named entities as uuids and every prefab's as
-//! `asset.PrefabEntity` — which an app `@import`s so a renamed or removed asset, sprite or entity
-//! breaks its build.
+//! atlas's sprites and animations as indices, every scene's named entities as uuids and every
+//! prefab's as `asset.PrefabEntity`, each scene's collections as arrays and each animator's
+//! parameters typed by kind — which an app `@import`s so a renamed or removed asset, sprite, entity
+//! or parameter breaks its build.
 //!
 //! Its own file, apart from `main.zig`, which is the command line: this is a generator.
 
@@ -55,7 +56,7 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
         switch (entry.kind()) {
             .atlas => {
                 const layout_path = sources.atlases.find(entry.name) orelse
-                    return fail("no --layout given for atlas '{s}'", .{entry.name});
+                    return fail("no --atlas-source given for atlas '{s}'", .{entry.name});
                 try renderAtlasSprites(ctx, writer, entry.name, layout_path);
             },
             inline .scene, .prefab => |kind| {
@@ -115,7 +116,7 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
 }
 
 /// The files the build hands over, each paired with its asset's name: every atlas's layout, every
-/// scene's and every prefab's source, and each scene's collections file it has one.
+/// scene's, prefab's and animator's source, and each scene's collections file it has one.
 pub const Sources = struct {
     atlases: Pairs = .{},
     scenes: Pairs = .{},
@@ -123,7 +124,7 @@ pub const Sources = struct {
     collections: Pairs = .{},
     animators: Pairs = .{},
 
-    /// Asset names and their files, by index: `--atlas`/`--layout`, `--scene`/`--scene-source`,
+    /// Asset names and their files, by index: `--atlas`/`--atlas-source`, `--scene`/`--scene-source`,
     /// `--prefab`/`--prefab-source`, `--collections`/`--collections-source`, `--animator`/
     /// `--animator-source`.
     pub const Pairs = struct {

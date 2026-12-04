@@ -19,8 +19,8 @@ it.
   `truetype_shim.c`, and `sfnt.zig`/`gpos.zig` read what stb reads too little of; `model/` is a glTF
   model read and placed, which every bake from a model starts from — `Gltf.zig` the model through
   `gltf_shim.c`, `convert.zig` the conversion into egg-9's space, pure, and `test_model.zig` the
-  hand-made models the bakes' tests build; `mesh/` bakes a mesh drawn (`mesh.zig`), and `collision/` a
-  collision mesh (`collision.zig`, its tree in `tree.zig`). Not `collision/` reaching into `mesh/`:
+  hand-made models the bakes' tests build; `mesh/` bakes a mesh drawn (`mesh.zig`), and `collision_mesh/` a
+  collision mesh (`collision_mesh.zig`, its tree in `tree.zig`). Not `collision_mesh/` reaching into `mesh/`:
   reading a model is neither bake's. **A directory per kind it bakes, not files at its root**: the
   baker is to take sounds too (root `CLAUDE.md`, audio), so it is a module of several concerns, not one
   small concern as `asset_registry` is.
@@ -123,7 +123,7 @@ it.
 
 ## Collision meshes
 
-- **The model's shape alone, from the same reading as a drawn mesh's** (`collision/collision.zig`): every
+- **The model's shape alone, from the same reading as a drawn mesh's** (`collision_mesh/collision_mesh.zig`): every
   triangle the default scene shows, placed by its node through `convert.Placement` — the same z mirror,
   a mirrored node's winding reversed — so a collision mesh baked from a model lies exactly under the mesh
   drawn from it. Materials, normals and texture coordinates are not read. Refused by name as the drawn
@@ -138,7 +138,7 @@ it.
   away from each other — convex — by more than 5° (`edge_cos`). A flat floor's diagonal, a concave
   corner and a gentle rise are not. Jolt's rule, with its angle: below it a floor modeled with small
   rises slides as a floor, above it a step's lip is a lip.
-- **The tree is binned by the surface area heuristic** (`collision/tree.zig`): sixteen planes on each
+- **The tree is binned by the surface area heuristic** (`collision_mesh/tree.zig`): sixteen planes on each
   axis across the triangles' centers, the one whose sides' areas weighted by their counts are least;
   leaves of at most four. Areas are compared in `f64`, which holds the product of any two `f32`
   extents. **A node is halved by its centers once the levels left are only what halving needs** to

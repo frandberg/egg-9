@@ -524,7 +524,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   contract), `file_dialog` (the dialogs and the C library's entry points), `asset_registry`,
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
   generated wrapper it reads, its templates and its config) are one concern of a few files — not
-  `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, `collision/`, and sounds
+  `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, `collision_mesh/`, and sounds
   to come). A directory per
   file there would say nothing its file name does not. The rule above is for modules of several
   concerns — the engine, the backend, the runtime, the editor — whose root is for everything.

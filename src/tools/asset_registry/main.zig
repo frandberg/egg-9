@@ -107,8 +107,8 @@ fn usageFor(comptime command: Command) []const u8 {
         .list => "",
         .manifest => "    --artifact-root <str>  Prefix every artifact_path with this directory.\n" ++
             "    -o, --output <str>     Where to write manifest.json.\n",
-        .names => "    --atlas <str>...       Name of an atlas, paired with the --layout after it.\n" ++
-            "    --layout <str>...      Layout file for the preceding --atlas.\n" ++
+        .names => "    --atlas <str>...       Name of an atlas, paired with the --atlas-source after it.\n" ++
+            "    --atlas-source <str>...  Layout file for the preceding --atlas.\n" ++
             "    --scene <str>...       Name of a scene, paired with the --scene-source after it.\n" ++
             "    --scene-source <str>...  Source file for the preceding --scene.\n" ++
             "    --prefab <str>...      Name of a prefab, paired with the --prefab-source after it.\n" ++
@@ -187,11 +187,18 @@ fn removeAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
 
 fn listAssets(ctx: Context, out: *std.Io.Writer) !void {
     const registry = try ops.load(ctx);
+    // The kinds' column as wide as the longest kind's name, so every row lines up.
+    const kind_width = comptime width: {
+        var widest: usize = 0;
+        for (std.meta.fieldNames(asset.Kind)) |name| widest = @max(widest, name.len);
+        break :width widest;
+    };
     for (registry.entries.items) |entry| {
-        try out.print("{s: <24} {s: <8} {s}\n", .{
-            entry.name,
-            entry.kind().toString(),
-            entry.source_path,
+        try out.print("{[name]s: <24} {[kind]s: <[kind_width]} {[source]s}\n", .{
+            .name = entry.name,
+            .kind = entry.kind().toString(),
+            .kind_width = kind_width,
+            .source = entry.source_path,
         });
     }
 }
@@ -213,10 +220,10 @@ fn writeManifest(ctx: Context, parsed: anytype) !void {
 
 fn writeNames(ctx: Context, parsed: anytype) !void {
     const output = parsed.output orelse return fail("names needs --output", .{});
-    if (parsed.atlas.len != parsed.layout.len) {
-        return fail("each --atlas needs exactly one --layout ({d} vs {d})", .{
+    if (parsed.atlas.len != parsed.@"atlas-source".len) {
+        return fail("each --atlas needs exactly one --atlas-source ({d} vs {d})", .{
             parsed.atlas.len,
-            parsed.layout.len,
+            parsed.@"atlas-source".len,
         });
     }
 
@@ -252,7 +259,7 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
 
     var rendered: std.Io.Writer.Allocating = .init(ctx.allocator);
     try names.renderNames(ctx, &rendered.writer, registry, .{
-        .atlases = .{ .names = parsed.atlas, .paths = parsed.layout },
+        .atlases = .{ .names = parsed.atlas, .paths = parsed.@"atlas-source" },
         .scenes = .{ .names = parsed.scene, .paths = parsed.@"scene-source" },
         .prefabs = .{ .names = parsed.prefab, .paths = parsed.@"prefab-source" },
         .collections = .{ .names = parsed.collections, .paths = parsed.@"collections-source" },

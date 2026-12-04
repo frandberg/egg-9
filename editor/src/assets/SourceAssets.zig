@@ -8,6 +8,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const asset = @import("asset");
 const assets_overlay = @import("assets_overlay.zig");
 const RegistryIndex = @import("RegistryIndex.zig");
 
@@ -68,7 +69,7 @@ fn load(self: *SourceAssets, handle: engine.asset.Handle) !bool {
     }
     const path = try self.findSource(handle) orelse return false;
     defer self.allocator.free(path);
-    const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 << 20)) catch |err| {
+    const bytes = std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(asset.max_source_bytes)) catch |err| {
         if (err != error.OutOfMemory) log.warn("{s}: {t}", .{ path, err });
         return err;
     };

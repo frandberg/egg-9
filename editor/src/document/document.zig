@@ -1087,7 +1087,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             const entry = RegistryIndex.find(RegistryIndex.Tilemap, self.registry_index.tilemaps, handle) orelse return error.AssetUnregistered;
             const path = try self.registry_index.makeSourcePath(self.allocator, entry.source_path);
             defer self.allocator.free(path);
-            const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 << 20));
+            const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(asset_module.max_source_bytes));
             defer self.allocator.free(bytes);
             try self.tile_edits.seed(handle, path, bytes);
         }
@@ -1119,7 +1119,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             const entry = RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, handle) orelse return error.AssetUnregistered;
             const path = try self.registry_index.makeSourcePath(self.allocator, entry.source_path);
             defer self.allocator.free(path);
-            const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(1 << 20));
+            const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(asset_module.max_source_bytes));
             defer self.allocator.free(bytes);
             try self.animator_edits.seed(handle, path, bytes);
         }
@@ -1157,7 +1157,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             const relative = entry.collections orelse return .init(allocator);
             const path = try registry_index.makeSourcePath(allocator, relative);
             defer allocator.free(path);
-            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| switch (err) {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset_module.max_source_bytes)) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
                     log.warn("{s}: cannot read the scene's collections ({t}); it has none until they are saved", .{ path, err });
@@ -1222,7 +1222,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         fn readAuthoring(allocator: std.mem.Allocator, io: std.Io, scene_path: []const u8) !Authoring {
             const path = try findAuthoringPath(allocator, scene_path);
             defer allocator.free(path);
-            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| switch (err) {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset_module.max_source_bytes)) catch |err| switch (err) {
                 error.FileNotFound => return .init(allocator),
                 error.OutOfMemory => |e| return e,
                 else => {
@@ -1269,7 +1269,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
         /// `zig build` turns it into the artifact the game loads.
         fn readScene(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Scene {
-            const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20));
+            const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset_module.max_source_bytes));
             defer allocator.free(bytes);
             var diagnostics: engine.scene.storage.Diagnostics = .{};
             return Scene.parse(allocator, bytes, &diagnostics) catch |err| {

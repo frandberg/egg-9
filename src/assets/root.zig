@@ -20,8 +20,8 @@ pub const scene = format.scene;
 pub const Collections = format.Collections;
 /// A grid of atlas sprites — format, parser and writer.
 pub const Tilemap = format.Tilemap;
-/// One entity's components without a place. Only the empty metadata; a prefab is a scene file of one
-/// entity, read by `engine.scene`.
+/// A tree of entities without a place. Only the empty metadata; a prefab is a scene file of its
+/// entities, read by `engine.scene2d`.
 pub const prefab = format.prefab;
 /// An animator's file: the empty metadata, the envelope and its parameters' names and kinds. The rest
 /// is `engine.animation`'s.
@@ -40,7 +40,7 @@ pub const collision_mesh = format.collision_mesh;
 pub const CollisionMeshLayout = format.CollisionMeshLayout;
 /// The files a glTF model reaches beside it, and how one is named.
 pub const gltf = format.gltf;
-/// What every packed page shares — an atlas's and a font's.
+/// What every page shares — an atlas's, a font's and a mesh's.
 pub const pages = format.pages;
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with — this module's, and an
 /// app's own files — checked by one function.

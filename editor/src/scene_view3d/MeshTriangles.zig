@@ -95,7 +95,7 @@ fn readTriangles(allocator: std.mem.Allocator, io: std.Io, root: []const u8, han
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const manifest_path = try std.fs.path.join(arena, &.{ root, asset.manifest_file_name });
-    const manifest = try asset.Manifest.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, manifest_path, arena, .limited(16 << 20)));
+    const manifest = try asset.Manifest.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, manifest_path, arena, .limited(asset.max_source_bytes)));
     const entry = manifest.get(.{ .mesh = handle }) orelse return error.NotInManifest;
     // As the asset manager resolves it: absolute into the build cache, or under the root installed.
     const layout_path = if (std.fs.path.isAbsolute(entry.artifact_path)) entry.artifact_path else try std.fs.path.join(arena, &.{ root, entry.artifact_path });
