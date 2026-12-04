@@ -129,16 +129,16 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         }
         ig.popID();
         self.listTextures(registry_index.textures);
-        _ = listDraggable(RegistryIndex.Tilemap, "Tilemaps", registry_index.tilemaps, payload_kinds.tilemap, null, "Drag into the viewport to place it, or onto a tilemap's Map");
-        if (listDraggable(RegistryIndex.Prefab, "Prefabs", registry_index.prefabs, payload_kinds.prefab, "Edit prefab", "Drag into the viewport to place an instance of it; double-click to edit it")) |prefab| request = .{ .edit_prefab = prefab };
-        _ = listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, null, "Drag into the viewport to write text in it, or onto a text's Font");
-        _ = listDraggable(RegistryIndex.Animator, "Animators", registry_index.animators, payload_kinds.animator, null, "Drag onto an Animation's Animator; the inspector of an entity it animates edits it");
-        _ = listDraggable(RegistryIndex.Mesh, "Meshes", registry_index.meshes, payload_kinds.mesh, null, "Drag into a 3D scene's viewport to place it where it lands, or onto a mesh's Mesh");
+        _ = listDraggable(RegistryIndex.Tilemap, "Tilemaps", registry_index.tilemaps, payload_kinds.tilemap, null, "Drag into a 2D scene's Viewport to place it, or onto a tilemap's Map");
+        if (listDraggable(RegistryIndex.Prefab, "Prefabs", registry_index.prefabs, payload_kinds.prefab, "Edit prefab", "Drag into a 2D scene's Viewport to place an instance of it; double-click to edit it")) |prefab| request = .{ .edit_prefab = prefab };
+        _ = listDraggable(RegistryIndex.Font, "Fonts", registry_index.fonts, payload_kinds.font, null, "Drag into a 2D scene's Viewport to write text in it, or onto a text's Font");
+        _ = listDraggable(RegistryIndex.Animator, "Animators", registry_index.animators, payload_kinds.animator, null, "Drag onto an Animation's Animator; the Inspector of an entity it animates edits it");
+        _ = listDraggable(RegistryIndex.Mesh, "Meshes", registry_index.meshes, payload_kinds.mesh, null, "Drag into a 3D scene's Viewport to place it where it lands, or onto a mesh's Mesh");
         _ = listDraggable(RegistryIndex.CollisionMesh, "Collision meshes", registry_index.collision_meshes, payload_kinds.collision_mesh, null, "Drag onto a static body's mesh shape: the triangles it collides as");
         self.listUnregistered();
         if (ig.beginPopupContextWindowEx("##make", .{ .mouse_button_right = true, .no_open_over_items = true })) {
             defer ig.endPopup();
-            inline for (.{ .new_scene, .new_prefab, .new_animator }) |id| commands.menuItem(id);
+            inline for (.{ .new_scene_2d, .new_scene_3d, .new_prefab, .new_animator }) |id| commands.menuItem(id);
         }
     }
     ig.endChild();
@@ -202,12 +202,28 @@ fn listTextures(self: *AssetBrowser, textures: []const RegistryIndex.Texture) vo
 }
 
 /// The last item a drag source offering `entry` — what a texture's row and its picture both are.
+/// What a kind is called where the form offers it, as its section in the panel names it.
+fn kindLabel(kind: asset.Kind) [:0]const u8 {
+    return switch (kind) {
+        .texture => "Texture",
+        .shader => "Shader",
+        .atlas => "Atlas",
+        .scene => "Scene",
+        .tilemap => "Tilemap",
+        .prefab => "Prefab",
+        .font => "Font",
+        .animator => "Animator",
+        .mesh => "Mesh",
+        .collision_mesh => "Collision mesh",
+    };
+}
+
 fn offerTexture(entry: RegistryIndex.Texture) void {
     if (ig.beginDragDropSource(.{})) {
         imgui.payload.offer(payload_kinds.texture, entry.handle);
         ig.text("%s", entry.name.ptr);
         ig.endDragDropSource();
-    } else ig.setItemTooltip("Drag into the viewport to place it as a sprite, or onto a backdrop's or a sprite's texture");
+    } else ig.setItemTooltip("Drag into a 2D scene's Viewport to place it as a sprite, or onto a backdrop's or a sprite's texture");
 }
 
 /// The files no entry names, each chosen to be registered; a button to look again.
@@ -240,17 +256,17 @@ fn showRegistrationForm(self: *AssetBrowser, index: usize) ?Request {
     if (ig.smallButton("Close")) self.registering = null;
     ig.separator();
     const kind = std.meta.activeTag(self.form.value);
-    if (ig.beginCombo("Kind", @tagName(kind), .{})) {
+    if (ig.beginCombo("Kind", kindLabel(kind), .{})) {
         defer ig.endCombo();
         inline for (@typeInfo(asset.Kind).@"enum".field_names) |name| {
             const other = @field(asset.Kind, name);
-            if (ig.selectableEx(name, other == kind, .{}, .{ .x = 0, .y = 0 })) self.form.resetFor(other, candidate.source_path);
+            if (ig.selectableEx(kindLabel(other), other == kind, .{}, .{ .x = 0, .y = 0 })) self.form.resetFor(other, candidate.source_path);
         }
     }
     _ = self.form.show();
     switch (kind) {
         .scene, .prefab, .tilemap, .animator => ig.textDisabled("Used at once: the editor reads it from its file."),
-        .texture, .atlas, .font, .shader, .mesh, .collision_mesh => ig.textWrapped("Built by the next `zig build`: drawn after it, and a restart of the editor."),
+        .texture, .atlas, .font, .shader, .mesh, .collision_mesh => ig.textWrapped("Built by the next build: drawn after it, and a restart of the editor."),
     }
     if (!ig.button(icons.add ++ "  Register")) return null;
     return .{ .register = .{ .source_path = candidate.source_path, .name = self.form.chosenName(), .metadata = self.form.value } };
@@ -259,15 +275,15 @@ fn showRegistrationForm(self: *AssetBrowser, index: usize) ?Request {
 /// One atlas's sprites as a grid of thumbnails, each a drag source.
 fn showSprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.AssetSet, gui: *imgui.Gui) void {
     const atlas = owned.loadAtlas(entry.handle) catch |err| {
-        ig.textDisabled("cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
+        ig.textDisabled("Cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
         return;
     };
 
     ig.setNextItemWidth(12 * ig.getFontSize());
-    _ = ig.inputTextWithHint("##filter", "Filter", &self.filter[0], self.filter.len + 1, .{});
+    _ = ig.inputTextWithHint("##filter", icons.search ++ "  Filter", &self.filter[0], self.filter.len + 1, .{});
     ig.sameLine();
     ig.setNextItemWidth(8 * ig.getFontSize());
-    _ = ig.sliderFloatEx("##size", &self.tile_size, 32, 128, "size %.0f", .{});
+    _ = ig.sliderFloatEx("##size", &self.tile_size, 32, 128, "Size %.0f", .{});
     const filter = std.mem.sliceTo(&self.filter, 0);
 
     const style = ig.getStyle().?;
@@ -306,7 +322,7 @@ fn showSprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.A
         } else if (ig.beginItemTooltip()) {
             const size = atlas.sprite(@intCast(index)).?.size;
             ig.text("%s  %u x %u", text.ptr, size.width, size.height);
-            ig.textDisabled("Drag into the viewport to place it, or onto a sprite field");
+            ig.textDisabled("Drag into a 2D scene's Viewport to place it, or onto a sprite field");
             ig.endTooltip();
         }
     }
@@ -315,7 +331,7 @@ fn showSprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.A
 /// One texture, as large as the panel allows, its size beneath, and a drag source.
 fn showTexture(self: *AssetBrowser, entry: RegistryIndex.Texture, owned: *engine.AssetSet, gui: *imgui.Gui) void {
     const texture = self.loadTexture(owned, entry.handle) catch |err| {
-        ig.textDisabled("cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
+        ig.textDisabled("Cannot load %s: %s", entry.name.ptr, @errorName(err).ptr);
         return;
     };
     ig.text("%s  %u x %u", entry.name.ptr, texture.size.width, texture.size.height);

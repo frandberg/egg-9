@@ -38,7 +38,7 @@ const Item = union(enum) {
 const menu_bar = [_]Menu{
     .{ .title = "File", .items = &.{
         .{ .prefab_command = .back_to_scene },
-        .{ .command = .new_scene },
+        .{ .command = .new_scene_2d },
         .{ .command = .new_scene_3d },
         .{ .command = .new_prefab },
         .{ .command = .new_animator },
@@ -120,7 +120,7 @@ fn showSceneMenus(self: *Application) !void {
         }
     }
     const open = self.scenePath();
-    if (ig.beginMenuEx("Recent", offered)) {
+    if (ig.beginMenuEx("Recent scenes", offered)) {
         defer ig.endMenu();
         var listed = false;
         var recent = self.settings.findScenesIn(self.paths().build_root);
@@ -189,7 +189,7 @@ pub fn showToolbar(self: *Application) void {
         ig.sameLine();
     }
     ig.setNextItemWidth(4 * ig.getFrameHeight());
-    _ = ig.dragFloatEx("##step", &self.view_options.grid_step, 0.05, 0.05, 64, "step %.2f", .{ .clamp_on_input = true });
+    _ = ig.dragFloatEx("##step", &self.view_options.grid_step, 0.05, 0.05, 64, "%.2f", .{ .clamp_on_input = true });
     ig.setItemTooltip("The grid's step in world units");
     ig.sameLine();
     drawSeparator();
@@ -395,11 +395,12 @@ pub fn showStatusBar(self: *Application) void {
         ig.textDisabled("over %s%s", scene_name.ptr, @as([*:0]const u8, if (self.isSceneDirty()) " *" else ""));
     } else {
         const modified: [*:0]const u8 = if (self.isSceneDirty()) " *" else "";
-        const kind = if (self.document == .scene3d) icons.mesh else icons.scene;
+        const kind = if (self.document == .scene3d) icons.scene_3d else icons.scene_2d;
         ig.text("%s  %s%s", kind.ptr, scene_name.ptr, modified);
-        ig.textDisabled("%d entities", @as(c_int, @intCast(switch (self.document) {
+        const count = switch (self.document) {
             inline else => |document| document.scene.count(),
-        })));
+        };
+        ig.textDisabled("%d %s", @as(c_int, @intCast(count)), Status.pluralize(count, "entity", "entities").ptr);
     }
     if (self.play.playing()) {
         const state: [*:0]const u8 = if (self.play.paused) icons.pause ++ "  paused" else icons.play ++ "  playing";

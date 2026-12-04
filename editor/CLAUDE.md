@@ -341,7 +341,7 @@ stopped: what that means is the host's to decide.
   File → New 3D scene makes one; a prefab is a 2D scene's, edited over one.
 - **Which scene is the document's (`Document.scene_path`), not the build's.** The editor starts on the
   scene opened last, while its file is there, or the project's first scene (`project.zon`'s
-  `first_scene`), and opens any other: File → Open scene lists the registry's scenes, File → Recent
+  `first_scene`), and opens any other: File → Open scene lists the registry's scenes, File → Recent scenes
   the project's among the last eight opened in any project (`Settings.findScenesIn`,
   `settings/Settings.zig`, beside the layout), and a scene double-clicked in the Assets panel opens.
   Opening asks first while there are unsaved edits — the confirm dialog holds the path — resets the
@@ -568,8 +568,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     (`Document.add`, `findPrefabRoot`); a prefab dropped in is a nested instance, refused when it
     would include the prefab itself (`engine.scene2d.includesPrefab`); the root is the prefab — never
     copied, deleted, renamed or moved — and nothing moves beside it, so Move to the top, Save as
-    prefab, New scene, Play, the brush and the project commands are a scene's alone
-    (`Spec.scene_only`, below) and the Parent picker offers no "None". Opening another scene or
+    prefab, New 2D or 3D scene, Play, the brush and the project commands are a scene's alone
+    (`Spec.only_scene`, below) and the Parent picker offers no "None". Opening another scene or
     project waits for Back. Instances do not follow while the prefab is unsaved: the scene is behind
     it, unseen.
 - **Not built:** variants (a prefab whose root is another's instance), and structural overrides — an
@@ -603,10 +603,10 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   `src/tools/asset_registry/CLAUDE.md`) — the same calls `asset-reg -- add` makes, built for the app's
   target — so a name is checked and a uuid minted exactly as the command line does. A failure is a
   sentence in the status line, never the end of the editor.
-- **File → New scene** writes an empty `scenes/<name>.json` beside the registry's others, registers it
-  and opens it (asking first over unsaved edits); a file already there is refused. New prefab is the
+- **File → New 2D scene and New 3D scene** each write an empty `scenes/<name>.json` of their kind
+  beside the registry's others, register it and open it (asking first over unsaved edits); a file already there is refused. New prefab is the
   same for a prefab (Prefab instances, above), and New animator for an animator (Animators, above). The
-  Assets panel offers the three on a right-click in its list.
+  Assets panel offers the four on a right-click in its list.
 - **Import: the Assets panel's Unregistered** lists the files under the registry's directory that no
   entry names (`assets/unregistered.zig`) — not an atlas's page or its normal map, which the atlas
   reaches, nor a model's buffers and images, which a mesh's model names (`asset.gltf.findExternalFiles`,
@@ -959,8 +959,8 @@ what it is fitted to.
 
 - **The Hierarchy and the Inspector are written once for either kind** (`For(format)` in each): what is a
   2D scene's alone — prefab instances and overrides, animators, why a sprite draws nothing — only for
-  a 2D one. A 3D scene's settings are its camera, environment, clear color and
-  collections.
+  a 2D one. A 3D scene's settings are its camera, environment, clear color, gravity
+  and collections, and a mesh it cannot draw says why under it.
 - **With nothing selected in a scene, it is the Scene panel**: the scene's settings
   (`engine.scene2d.Settings`), a header each — the starting camera, picked among the entities with a
   `camera`; the environment, the clear color and gravity by reflection; the backdrops, farthest first,
@@ -1043,7 +1043,7 @@ what it is fitted to.
   other edit.
 - **Four rules, and nothing else** (`isOffered`, `isKeyLive`, each tested): an action that edits the
   scene is off while the game plays, wherever it is offered — an edit mid-play would be recorded
-  against a scene the player cannot see; an action that is a scene's alone (`Spec.scene_only`) — one
+  against a scene the player cannot see; an action that is a scene's alone (`Spec.only_scene`) — one
   that moves an entity to the top, saves a selection as a prefab, makes a scene, plays, paints or opens
   a project — is off while a prefab is edited; an action that is a 2D scene's alone (`Spec.only_2d`) —
   the tile brush, a prefab made or saved — is off while a 3D scene is edited; and a

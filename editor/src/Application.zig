@@ -151,7 +151,8 @@ prefab_change: ?PrefabChange = null,
 viewport: imgui.Viewport,
 /// The toolbar's choices, the same whichever kind of scene is open.
 view_options: ViewOptions = .{},
-view: SceneView2D,
+/// The view of a 2D scene, drawing into the viewport.
+view2d: SceneView2D,
 /// The view of a 3D scene, drawing into the same viewport.
 view3d: SceneView3D,
 /// The game playing the scene, while it is. Its input is its own: the runtime's events routed to it
@@ -241,15 +242,15 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
         .owned = undefined,
         .document = undefined,
         .viewport = .init(ctx.gpu(), format),
-        .view = undefined,
+        .view2d = undefined,
         .view3d = undefined,
         .recent_projects = try .load(ctx.allocator, ctx.io, try settings_file.findPath(ctx, "projects.json")),
     };
     errdefer self.recent_projects.deinit(ctx.allocator);
     errdefer self.viewport.deinit();
     // The view is the editor's, whatever is open.
-    try self.view.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
-    errdefer self.view.deinit();
+    try self.view2d.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
+    errdefer self.view2d.deinit();
     try self.view3d.init(ctx.allocator, ctx.io, ctx.gpu(), &self.viewport, &self.view_options);
     errdefer self.view3d.deinit();
     try self.project.findTools(ctx.allocator, ctx.io);
@@ -329,7 +330,7 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     self.owned = .init(allocator, self.servedBy(self.document));
     errdefer self.owned.deinit();
     self.game_path = try std.fs.path.join(allocator, &.{ opened_paths.install_prefix, opened_paths.game_library });
-    self.view.framed = false;
+    self.view2d.framed = false;
     self.view3d.framed = false;
     self.project.open = owned_opened;
     self.project.startWatching(self.ctx.io, &self.status);
@@ -355,7 +356,7 @@ fn closeProject(self: *Application) void {
     allocator.free(self.game_path);
     self.game_path = &.{};
     self.clearConfirm();
-    self.view.drawing.forgetBuilt();
+    self.view2d.forgetBuilt();
     self.view3d.forgetBuilt();
     self.hierarchy_panel.deinit(allocator);
     self.hierarchy_panel = .{};
@@ -520,7 +521,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) Document2D.PrefabFileE
     try self.reloadRegistry();
     try document.replaceWithInstance(uuid, created.handle.prefab);
     if (made.under > 0) {
-        self.status.set("saved {s} and {d} entities under it as the prefab {s}: code naming them now names them through the prefab", .{ tag, made.under, created.stem });
+        self.status.set("saved {s} and {d} {s} under it as the prefab {s}: code naming them now names them through the prefab", .{ tag, made.under, Status.pluralize(made.under, "entity", "entities"), created.stem });
     } else self.status.set("saved {s} as the prefab {s}", .{ tag, created.stem });
 }
 
@@ -553,7 +554,7 @@ fn watchAssets(self: *Application) void {
     const revision = self.ctx.assets.revision();
     if (revision == self.assets_revision) return;
     self.assets_revision = revision;
-    self.view.drawing.forgetBuilt();
+    self.view2d.forgetBuilt();
     self.view3d.forgetBuilt();
     if (self.scene2d()) |document| document.prefabs.forgetAll();
     if (self.play.playing()) {
@@ -680,9 +681,9 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneErr
             else => return self.status.set("cannot open {s}: {t}", .{ std.fs.path.basename(path), err }),
         };
         self.replaceDocument(made);
-        self.status.set("opened {s}", .{self.scenePath()});
+        self.status.set("opened {s}", .{std.fs.path.basename(self.scenePath())});
     }
-    self.view.framed = false;
+    self.view2d.framed = false;
     self.view3d.framed = false;
     try self.settings.rememberScene(self.ctx.allocator, self.scenePath());
     self.settings.save(self.ctx.allocator, self.ctx.io);
@@ -691,7 +692,7 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneErr
 /// `made` the document edited, the old one gone, with what was built from or loaded through it: the
 /// drawing's caches and the editor's references, then made again through the new one.
 fn replaceDocument(self: *Application, made: Opened) void {
-    self.view.drawing.forgetBuilt();
+    self.view2d.forgetBuilt();
     self.view3d.forgetBuilt();
     // The references before the edits they are served through.
     self.owned.deinit();
@@ -758,7 +759,7 @@ pub fn onDeinit(self: *Application) void {
     if (self.built_to_open) |*waiting| waiting.deinit();
     self.recent_projects.deinit(self.ctx.allocator);
     self.view3d.deinit();
-    self.view.deinit();
+    self.view2d.deinit();
     self.viewport.deinit();
     // Empty since `closeProject`, which left the panels a project fills empty too.
     self.registry_index.deinit();
@@ -951,7 +952,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
             self.play.pending = .stop;
         };
     } else switch (self.editing()) {
-        .scene2d => try self.view.render(frame),
+        .scene2d => try self.view2d.render(frame),
         .scene3d => try self.view3d.render(frame),
     }
     try self.gui.render(frame);
@@ -965,7 +966,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
             inline else => |document, format| try self.hierarchy_panel.show(format, document, &self.commands, &self.registry_index, open),
         },
         .inspector => switch (self.editing()) {
-            inline else => |document, format| if (self.inspector.show(self.gui, format, document, &self.view, &self.registry_index, &self.owned, open)) |request| switch (request) {
+            inline else => |document, format| if (self.inspector.show(self.gui, format, document, &self.view2d, &self.view3d, &self.registry_index, &self.owned, open)) |request| switch (request) {
                 .edit_prefab => |handle| self.openPrefab(handle, false),
             },
         },
@@ -984,7 +985,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         },
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => switch (self.editing()) {
-            .scene2d => |document| try self.view.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
+            .scene2d => |document| try self.view2d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
             .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.paths().assets_root, self.dt, self.play.playing()),
         },
     }
@@ -1092,8 +1093,8 @@ fn openPrefabNow(self: *Application, handle: engine.asset.PrefabHandle) void {
         self.restoreSceneCamera();
         return self.status.set("cannot edit {s}: {t}", .{ entry.name, err });
     };
-    if (self.scene_camera == null) self.scene_camera = self.view.camera;
-    self.view.framed = false;
+    if (self.scene_camera == null) self.scene_camera = self.view2d.camera;
+    self.view2d.framed = false;
     self.view3d.framed = false;
     self.status.set("editing prefab {s}: every instance follows when it is saved", .{entry.name});
 }
@@ -1101,8 +1102,8 @@ fn openPrefabNow(self: *Application, handle: engine.asset.PrefabHandle) void {
 /// The scene's view as it was before a prefab was opened over it.
 fn restoreSceneCamera(self: *Application) void {
     const camera = self.scene_camera orelse return;
-    self.view.camera = camera;
-    self.view.framed = true;
+    self.view2d.camera = camera;
+    self.view2d.framed = true;
     self.scene_camera = null;
 }
 
@@ -1110,7 +1111,7 @@ fn restoreSceneCamera(self: *Application) void {
 /// (`PlaySession.start`), and the maps being painted served as painted.
 fn startPlay(self: *Application) void {
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    const game = if (self.game) |*game| game else return self.status.set("no game to play: Build (Ctrl+B) makes it", .{});
+    const game = if (self.game) |*game| game else return self.status.set("no game to play yet: it plays once its build finishes, and the Log has why it has not", .{});
     const scene = self.findEditedScene() catch |err| {
         return self.status.set("cannot play: finding {s} in the registry: {t}", .{ std.fs.path.basename(self.scenePath()), err });
     };

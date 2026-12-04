@@ -19,6 +19,7 @@ const TileEdits = @import("../document/TileEdits.zig");
 const Authoring = @import("../document/Authoring.zig");
 const Brush = @import("../scene_view2d/Brush.zig");
 const theme = @import("../ui/theme.zig");
+const icons = @import("../ui/icons.zig");
 
 const ig = imgui.ig;
 const inspector = imgui.inspector;
@@ -82,7 +83,7 @@ pub const Widgets = struct {
             engine.asset.MeshHandle => return pickAsset(RegistryIndex.Mesh, label orelse "Mesh", self.registry_index.meshes, payload_kinds.mesh, value),
             engine.asset.CollisionMeshHandle => return pickAsset(RegistryIndex.CollisionMesh, label orelse "Collision mesh", self.registry_index.collision_meshes, payload_kinds.collision_mesh, value),
             // The integration's panel, which opens its own group, with the fit above it.
-            engine.physics2d.BodyDesc => return self.editBody(label, value),
+            engine.physics2d.BodyDesc => return self.editBody2D(label, value),
             // Reflection's, with the fit above it.
             engine.physics3d.BodyDesc => return self.editBody3D(label, value),
             else => {},
@@ -105,7 +106,7 @@ pub const Widgets = struct {
     /// A body as the integration draws it, under "Fit to": Shape and Sprite, one ticked at most, each
     /// offered only while every selected entity has one. While one is ticked, the collider is the
     /// shape's or the sprite's, and is shown, not edited.
-    fn editBody(self: *Self, label: ?[:0]const u8, value: *engine.physics2d.BodyDesc) bool {
+    fn editBody2D(self: *Self, label: ?[:0]const u8, value: *engine.physics2d.BodyDesc) bool {
         const fitting = if (label == null) if (self.body_fit) |*held| held else null else null;
         if (fitting) |held| {
             inspector.row("Fit to");
@@ -338,7 +339,7 @@ pub const Widgets = struct {
             ig.setKeyboardFocusHere();
         }
         ig.setNextItemWidth(inspector.fill_width);
-        _ = ig.inputTextWithHint("##filter", "Filter", &self.filter[0], self.filter.len + 1, .{});
+        _ = ig.inputTextWithHint("##filter", icons.search ++ "  Filter", &self.filter[0], self.filter.len + 1, .{});
         const filter = std.mem.sliceTo(self.filter, 0);
         var changed = false;
         const size = ig.getFrameHeight();
@@ -418,11 +419,11 @@ pub const Widgets = struct {
     fn showBrushRows(self: *Self, handle: engine.asset.TilemapHandle) void {
         inspector.row("Paint");
         const map = (self.tile_edits orelse return).get(handle) orelse {
-            ig.textDisabled("its source could not be read; see the log");
+            ig.textDisabled("Its source could not be read: the Log has why.");
             return;
         };
         _ = ig.checkbox("##paint", &self.brush.painting);
-        ig.setItemTooltip("B. Left paints, right or Shift erases; a stroke is one undo step.");
+        ig.setItemTooltip("Left paints, right or Shift erases; a stroke is one undo step.");
         if (!self.brush.painting) return;
 
         inspector.row("Tile");

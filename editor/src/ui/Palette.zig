@@ -104,7 +104,7 @@ pub fn show(self: *Palette, app: *Application) std.mem.Allocator.Error!void {
             switch (app.editing()) {
                 .scene2d => |document| {
                     try document.selection.set(app.ctx.allocator, uuid);
-                    app.view.frameSelection(document, &app.owned);
+                    app.view2d.frameSelection(document, &app.owned);
                 },
                 .scene3d => |document| {
                     try document.selection.set(app.ctx.allocator, uuid);

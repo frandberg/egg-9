@@ -8,11 +8,12 @@
 //! (`runAsked`), inside the frame's history session, so an action from a context menu is one undo step
 //! like any other edit.
 //!
-//! **Three rules decide when, and nothing else** (`editor/CLAUDE.md`, commands). An action that edits
+//! **Four rules decide when, and nothing else** (`editor/CLAUDE.md`, commands). An action that edits
 //! the scene (`Spec.edits`) is off while the game plays, wherever it is offered. An action that is a
-//! scene's alone (`Spec.scene_only`) — moving to the top, saving a selection as a prefab, making a
+//! scene's alone (`Spec.only_scene`) — moving to the top, saving a selection as a prefab, making a
 //! scene, playing, painting, opening a project — is off while a prefab is edited, whose entities hang
-//! from one root. And while the game plays, or a text field has the keyboard, a key reaches an action only if it says so (`Spec.keys_in_play`,
+//! from one root. An action that is a 2D scene's alone (`Spec.only_2d`) is off while a 3D one is
+//! edited. And while the game plays, or a text field has the keyboard, a key reaches an action only if it says so (`Spec.keys_in_play`,
 //! `Spec.keys_in_text`): otherwise those keys are the game's, or the field's own undo, clipboard and
 //! letters.
 
@@ -67,7 +68,7 @@ pub const Id = enum {
     lighting,
     brush,
     command_palette,
-    new_scene,
+    new_scene_2d,
     new_scene_3d,
     new_prefab,
     new_animator,
@@ -106,7 +107,7 @@ pub const Chord = struct {
     }
 };
 
-/// What a command is, apart from the frame: its label, its keys, and the two rules (above).
+/// What a command is, apart from the frame: its label, its keys, and the rules (above).
 pub const Spec = struct {
     label: [:0]const u8,
     /// Its glyph (`icons`), before its label in a menu and alone on a toolbar button.
@@ -117,7 +118,7 @@ pub const Spec = struct {
     edits: bool = false,
     /// A scene's alone, so it is off while a prefab is edited: it moves an entity to the top, where a
     /// prefab has only its root, makes a prefab or a scene, plays, paints, or opens another project.
-    scene_only: bool = false,
+    only_scene: bool = false,
     /// A 2D scene's alone, so it is off while a 3D one is edited: it paints a tilemap, or makes or saves
     /// a prefab — a 2D scene's.
     only_2d: bool = false,
@@ -132,7 +133,7 @@ pub const Spec = struct {
 pub fn spec(id: Id) Spec {
     return switch (id) {
         .save => .{ .label = "Save", .icon = icons.save, .chords = &.{.{ .key = .s, .ctrl = true }}, .keys_in_play = true, .keys_in_text = true },
-        .revert => .{ .label = "Revert", .icon = icons.revert, .edits = true, .tooltip = "Throw away the changes and reload the scene" },
+        .revert => .{ .label = "Revert", .icon = icons.revert, .edits = true, .tooltip = "Throw away the changes and read the file again" },
         .undo => .{ .label = "Undo", .icon = icons.undo, .chords = &.{.{ .key = .z, .ctrl = true }}, .edits = true },
         .redo => .{ .label = "Redo", .icon = icons.redo, .chords = &.{ .{ .key = .z, .ctrl = true, .shift = true }, .{ .key = .y, .ctrl = true } }, .edits = true },
         .cut => .{ .label = "Cut", .icon = icons.cut, .chords = &.{.{ .key = .x, .ctrl = true }}, .edits = true },
@@ -141,38 +142,38 @@ pub fn spec(id: Id) Spec {
         .duplicate => .{ .label = "Duplicate", .icon = icons.duplicate, .chords = &.{.{ .key = .d, .ctrl = true }}, .edits = true },
         .delete => .{ .label = "Delete", .icon = icons.delete, .chords = &.{ .{ .key = .delete }, .{ .key = .backspace } }, .edits = true, .tooltip = "Delete the selection and everything under it" },
         .select_all => .{ .label = "Select all", .chords = &.{.{ .key = .a, .ctrl = true }} },
-        .new_collection => .{ .label = "New collection…", .icon = icons.collection, .edits = true, .scene_only = true, .tooltip = "A new collection, the selected entities its first" },
+        .new_collection => .{ .label = "New collection…", .icon = icons.collection, .edits = true, .only_scene = true, .tooltip = "Make a collection, the selected entities its first" },
         .frame_selection => .{ .label = "Frame selection", .icon = icons.frame, .chords = &.{.{ .key = .f }}, .tooltip = "Center the view on the selection, zooming out until it fits" },
         .new_entity => .{ .label = "New entity", .icon = icons.add, .chords = &.{.{ .key = .n, .ctrl = true, .shift = true }}, .edits = true },
-        .new_child => .{ .label = "New child", .icon = icons.add, .edits = true, .tooltip = "A new entity under the selected one" },
+        .new_child => .{ .label = "New child", .icon = icons.add, .edits = true, .tooltip = "Add an entity under the selected one" },
         .rename => .{ .label = "Rename", .icon = icons.tag, .chords = &.{.{ .key = .f2 }}, .edits = true, .tooltip = "Retag the selected entity: the name code finds it by" },
-        .unparent => .{ .label = "Move to the top", .icon = icons.unparent, .edits = true, .scene_only = true, .tooltip = "Take the selection out of its parents, keeping it where it is" },
-        .play => .{ .label = "Play", .icon = icons.play, .chords = &.{.{ .key = .f5 }}, .keys_in_play = true, .keys_in_text = true, .scene_only = true },
+        .unparent => .{ .label = "Move to the top", .icon = icons.unparent, .edits = true, .only_scene = true, .tooltip = "Take the selection out of its parents, keeping it where it is" },
+        .play => .{ .label = "Play", .icon = icons.play, .chords = &.{.{ .key = .f5 }}, .keys_in_play = true, .keys_in_text = true, .only_scene = true },
         .pause => .{ .label = "Pause", .icon = icons.pause, .chords = &.{.{ .key = .f6 }}, .keys_in_play = true, .keys_in_text = true },
-        .step => .{ .label = "Step", .icon = icons.step, .chords = &.{.{ .key = .f10 }}, .keys_in_play = true, .keys_in_text = true, .tooltip = "One update of the paused game" },
-        .restart_play => .{ .label = "Restart play", .icon = icons.restart, .chords = &.{.{ .key = .f5, .ctrl = true }}, .keys_in_play = true, .keys_in_text = true, .scene_only = true, .tooltip = "Stop and play again: the game's state from its start, on its current code" },
+        .step => .{ .label = "Step", .icon = icons.step, .chords = &.{.{ .key = .f10 }}, .keys_in_play = true, .keys_in_text = true, .tooltip = "Run one update of the paused game" },
+        .restart_play => .{ .label = "Restart play", .icon = icons.restart, .chords = &.{.{ .key = .f5, .ctrl = true }}, .keys_in_play = true, .keys_in_text = true, .only_scene = true, .tooltip = "Stop and play again: the game's state from its start, on its current code" },
         .move_tool => .{ .label = "Move", .icon = icons.move, .chords = &.{.{ .key = .w }} },
         .rotate_tool => .{ .label = "Rotate", .icon = icons.rotate, .chords = &.{.{ .key = .e }} },
         .scale_tool => .{ .label = "Scale", .icon = icons.scale, .chords = &.{.{ .key = .r }} },
-        .local_axes => .{ .label = "Local", .icon = icons.local, .chords = &.{.{ .key = .x }}, .tooltip = "Move and turn along the entity's own axes rather than the world's" },
+        .local_axes => .{ .label = "Local", .icon = icons.local, .chords = &.{.{ .key = .x }}, .tooltip = "Move and rotate along the entity's own axes rather than the world's" },
         .grid => .{ .label = "Grid", .icon = icons.grid, .chords = &.{.{ .key = .g }} },
-        .snap => .{ .label = "Snap", .icon = icons.snap, .chords = &.{.{ .key = .g, .shift = true }}, .tooltip = std.fmt.comptimePrint("Moves land on the grid, turns on {d} degrees, stretches on {d}. Hold Ctrl or Cmd to do the opposite.", .{ ViewOptions.rotate_snap, ViewOptions.scale_snap }) },
+        .snap => .{ .label = "Snap", .icon = icons.snap, .chords = &.{.{ .key = .g, .shift = true }}, .tooltip = std.fmt.comptimePrint("Land moves on the grid, rotations on {d} degrees and scales on {d}. Hold {s} to do the opposite.", .{ ViewOptions.rotate_snap, ViewOptions.scale_snap, if (builtin.os.tag == .macos) "Cmd" else "Ctrl" }) },
         .colliders => .{ .label = "Colliders", .icon = icons.colliders, .chords = &.{.{ .key = .c }} },
         .lighting => .{ .label = "Lighting", .icon = icons.lighting, .chords = &.{.{ .key = .l }}, .tooltip = "Light the edit view as the game will: the scene's environment and its lights" },
-        .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .scene_only = true, .only_2d = true, .tooltip = "Paint the selected tilemap" },
+        .brush => .{ .label = "Tile brush", .icon = icons.brush, .chords = &.{.{ .key = .b }}, .only_scene = true, .only_2d = true, .tooltip = "Paint the selected tilemap" },
         .command_palette => .{ .label = "Command palette", .icon = icons.palette, .chords = &.{.{ .key = .p, .ctrl = true, .shift = true }}, .keys_in_play = true },
-        .new_scene => .{ .label = "New scene", .icon = icons.scene, .edits = true, .scene_only = true, .tooltip = "Make a 2D scene file, register it and open it" },
-        .new_scene_3d => .{ .label = "New 3D scene", .icon = icons.mesh, .edits = true, .scene_only = true, .tooltip = "Make a 3D scene file, register it and open it" },
-        .new_prefab => .{ .label = "New prefab", .icon = icons.prefab, .edits = true, .only_2d = true, .tooltip = "Make a prefab file of a root alone, register it and edit it over the 2D scene" },
-        .new_animator => .{ .label = "New animator", .icon = icons.animation, .edits = true, .tooltip = "Make an animator file with nothing in it and register it: an entity's Animation names it, and its inspector edits it" },
-        .save_as_prefab => .{ .label = "Save as prefab", .icon = icons.prefab, .edits = true, .scene_only = true, .only_2d = true, .tooltip = "Make the selected entity and what is under it a prefab, registered, the entity its first instance" },
+        .new_scene_2d => .{ .label = "New 2D scene…", .icon = icons.scene_2d, .edits = true, .only_scene = true, .tooltip = "Make a 2D scene file, register it and open it" },
+        .new_scene_3d => .{ .label = "New 3D scene…", .icon = icons.scene_3d, .edits = true, .only_scene = true, .tooltip = "Make a 3D scene file, register it and open it" },
+        .new_prefab => .{ .label = "New prefab…", .icon = icons.prefab, .edits = true, .only_2d = true, .tooltip = "Make a prefab file of a root alone, register it and edit it over the 2D scene" },
+        .new_animator => .{ .label = "New animator…", .icon = icons.animation, .edits = true, .tooltip = "Make an animator file with nothing in it and register it: an entity's Animation names it, and its inspector edits it" },
+        .save_as_prefab => .{ .label = "Save as prefab…", .icon = icons.prefab, .edits = true, .only_scene = true, .only_2d = true, .tooltip = "Make the selected entity and what is under it a prefab, registered, the entity its first instance" },
         .back_to_scene => .{ .label = "Back to the scene", .icon = icons.back, .tooltip = "Leave the prefab for the scene it was opened over" },
         .reset_layout => .{ .label = "Reset layout", .icon = icons.layout },
         .imgui_demo => .{ .label = "ImGui demo" },
-        .run_game => .{ .label = "Run", .icon = icons.run, .chords = &.{.{ .key = .r, .ctrl = true }}, .tooltip = "Build the game as its own program, then run it" },
-        .export_game => .{ .label = "Export...", .icon = icons.export_game, .tooltip = "Package the game to ship, into a folder" },
-        .new_project => .{ .label = "New project...", .icon = icons.new_project, .scene_only = true, .tooltip = "Make a project, build it and open it here" },
-        .open_project => .{ .label = "Open project...", .icon = icons.open_project, .scene_only = true, .tooltip = "Open another project here, built first if it never was" },
+        .run_game => .{ .label = "Run game", .icon = icons.run, .chords = &.{.{ .key = .r, .ctrl = true }}, .tooltip = "Build the game as its own program, then run it" },
+        .export_game => .{ .label = "Export…", .icon = icons.export_game, .tooltip = "Package the game to ship, into a folder" },
+        .new_project => .{ .label = "New project…", .icon = icons.new_project, .only_scene = true, .tooltip = "Make a project, build it and open it here" },
+        .open_project => .{ .label = "Open project…", .icon = icons.open_project, .only_scene = true, .tooltip = "Open another project here, built first if it never was" },
     };
 }
 
@@ -259,7 +260,7 @@ pub fn iconButton(self: *Commands, id: Id) void {
     } else ig.setItemTooltip("%s", shown.ptr);
 }
 
-/// Ask for every command whose key was pressed, under the two rules (above). Routed globally, so a key
+/// Ask for every command whose key was pressed, under the rules (above). Routed globally, so a key
 /// works whichever panel has the focus.
 pub fn readKeys(self: *Commands, app: *Application) void {
     const playing = app.play.playing();
@@ -280,7 +281,7 @@ pub fn readKeys(self: *Commands, app: *Application) void {
 /// Whether a command is offered: what the editor's state allows, never an edit while the game plays,
 /// never a scene's alone while a prefab is edited, and never a 2D scene's alone while a 3D one is.
 fn isOffered(command: Spec, allowed: bool, playing: bool, editing_prefab: bool, editing_3d: bool) bool {
-    return allowed and !(command.edits and playing) and !(command.scene_only and editing_prefab) and !(command.only_2d and editing_3d);
+    return allowed and !(command.edits and playing) and !(command.only_scene and editing_prefab) and !(command.only_2d and editing_3d);
 }
 
 /// Whether a command's keys reach it: while the game plays they are the game's, and while a text field
@@ -327,7 +328,7 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
         .unparent => .{ .enabled = !made and hasParented(format, document), .label = label },
         // The scene's own entities: an instance's are its prefab's, and listed by none.
         .new_collection => .{ .enabled = selected and !made, .label = label },
-        .play => .{ .enabled = true, .label = if (playing) "Stop" else "Play", .checked = playing },
+        .play => .{ .enabled = true, .label = if (playing) "Stop play" else "Play", .checked = playing },
         .pause => .{ .enabled = playing, .label = if (app.play.paused) "Resume" else "Pause", .checked = app.play.paused },
         .step => .{ .enabled = app.play.paused, .label = label },
         .restart_play => .{ .enabled = playing, .label = label },
@@ -339,7 +340,7 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
         .snap => .{ .enabled = true, .label = label, .checked = app.view_options.snap },
         .colliders => .{ .enabled = true, .label = label, .checked = app.view_options.show_colliders },
         .lighting => .{ .enabled = true, .label = label, .checked = app.view_options.show_lighting },
-        .brush => .{ .enabled = true, .label = label, .checked = app.view.brush.painting },
+        .brush => .{ .enabled = true, .label = label, .checked = app.view2d.brush.painting },
         .imgui_demo => .{ .enabled = true, .label = label, .checked = app.show_demo },
         // One build at a time; a running game can always be stopped.
         .export_game, .new_project, .open_project => .{ .enabled = !app.project.isBuilding(), .label = label },
@@ -349,7 +350,7 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
             .checked = app.project.isGameRunning(),
         },
         .back_to_scene => .{ .enabled = app.prefab_document != null, .label = label },
-        .save, .paste, .select_all, .new_entity, .command_palette, .new_scene, .new_scene_3d, .new_prefab, .new_animator, .reset_layout => .{ .enabled = true, .label = label },
+        .save, .paste, .select_all, .new_entity, .command_palette, .new_scene_2d, .new_scene_3d, .new_prefab, .new_animator, .reset_layout => .{ .enabled = true, .label = label },
     };
 }
 
@@ -384,11 +385,11 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .duplicate => try document.duplicateSelection(),
         .delete => try document.deleteSelection(),
         .select_all => try document.selectAll(),
-        .frame_selection => if (format == .scene2d) app.view.frameSelection(document, &app.owned) else app.view3d.frameSelection(document, &app.owned),
+        .frame_selection => if (format == .scene2d) app.view2d.frameSelection(document, &app.owned) else app.view3d.frameSelection(document, &app.owned),
         // Where the view is looking, so it is seen; a child at its parent's origin.
         .new_entity => {
             // In 3D, a few units ahead of the view.
-            const center = app.view.camera.transform().position;
+            const center = app.view2d.camera.transform().position;
             const eye = app.view3d.camera.transform();
             const at: document_file.Document(format).Transform = if (format == .scene2d) .{ .position = .{ .x = center.x, .y = center.y, .z = 0 } } else .{ .position = engine.math.Vector.add(eye.position, engine.math.Vector.mulScalar(eye.forward(), 5)) };
             try document.add(.{ .transform = at }, "entity");
@@ -408,9 +409,9 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .snap => app.view_options.snap = !app.view_options.snap,
         .colliders => app.view_options.show_colliders = !app.view_options.show_colliders,
         .lighting => app.view_options.show_lighting = !app.view_options.show_lighting,
-        .brush => app.view.brush.painting = !app.view.brush.painting,
+        .brush => app.view2d.brush.painting = !app.view2d.brush.painting,
         .command_palette => app.palette.open = true,
-        .new_scene => app.naming.begin(.new_scene, ""),
+        .new_scene_2d => app.naming.begin(.new_scene_2d, ""),
         .new_scene_3d => app.naming.begin(.new_scene_3d, ""),
         .new_prefab => app.naming.begin(.new_prefab, ""),
         .new_animator => app.naming.begin(.new_animator, ""),
@@ -480,7 +481,7 @@ test "an edit is never offered while the game plays, and other commands are as t
 }
 
 test "a prefab, entities under one root with no place, is offered nothing that moves to the top, saves a prefab, makes a scene, plays or paints" {
-    for ([_]Id{ .unparent, .save_as_prefab, .new_scene, .play, .restart_play, .brush, .new_project, .open_project }) |id| {
+    for ([_]Id{ .unparent, .save_as_prefab, .new_scene_2d, .play, .restart_play, .brush, .new_project, .open_project }) |id| {
         try std.testing.expect(!isOffered(spec(id), true, false, true, false));
         // The scene offers each.
         try std.testing.expect(isOffered(spec(id), true, false, false, false));
@@ -509,7 +510,7 @@ test "a 2D scene's own commands are not offered on a 3D scene, and what every ki
         try std.testing.expect(!isOffered(spec(id), true, false, false, true));
         try std.testing.expect(isOffered(spec(id), true, false, false, false));
     }
-    for ([_]Id{ .save, .revert, .undo, .redo, .copy, .cut, .paste, .duplicate, .delete, .rename, .new_entity, .new_child, .unparent, .new_collection, .play, .new_scene, .new_scene_3d, .grid, .colliders, .lighting }) |id| {
+    for ([_]Id{ .save, .revert, .undo, .redo, .copy, .cut, .paste, .duplicate, .delete, .rename, .new_entity, .new_child, .unparent, .new_collection, .play, .new_scene_2d, .new_scene_3d, .grid, .colliders, .lighting }) |id| {
         try std.testing.expect(isOffered(spec(id), true, false, false, true));
     }
 }

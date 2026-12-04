@@ -115,7 +115,7 @@ fn For(comptime format: Format) type {
             const roots = try sortedChildren(allocator, document, null);
             defer allocator.free(roots);
             for (roots) |uuid| try drawRow(self, &frame, uuid);
-            if (document.scene.count() == 0) ig.textDisabled("An empty scene. Drop an asset here or in the viewport, or add an entity.");
+            if (document.scene.count() == 0) ig.textDisabled("An empty scene. Drop an asset here or in the Viewport, or add an entity.");
             if (frame.shown) |shown| if (shown.count() == 0) ig.textDisabled("No tag holds that.");
 
             // The rest of the panel: a drop here makes roots, a click clears the selection, a right-click
@@ -231,11 +231,11 @@ fn For(comptime format: Format) type {
             const tag = document.scene.get(uuid, .tag) orelse return;
             if (std.mem.eql(u8, typed, tag.text())) return;
             if (typed.len == 0) {
-                document.status.set("a tag cannot be empty; kept {s}", .{tag.text()});
+                document.status.set("a tag cannot be empty; kept '{s}'", .{tag.text()});
                 return;
             }
             const free = tags.free(Document.Scene, &document.scene, typed, uuid);
-            if (!std.mem.eql(u8, free.text(), typed)) document.status.set("{s} is another entity's tag; tagged {s}", .{ typed, free.text() });
+            if (!std.mem.eql(u8, free.text(), typed)) document.status.set("'{s}' is another entity's tag; tagged '{s}'", .{ typed, free.text() });
             tag.* = free;
         }
 
@@ -296,6 +296,7 @@ fn For(comptime format: Format) type {
                 if (drawn.mesh != null) return icons.mesh;
                 if (drawn.light != null) return icons.light;
                 if (drawn.camera != null) return icons.camera;
+                if (drawn.body != null) return icons.body;
                 return icons.entity;
             }
             if (drawn.prefab != null or document.isPrefab()) return icons.prefab;

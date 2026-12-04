@@ -78,6 +78,9 @@ pub const search = "\u{e151}";
 pub const expand = "\u{e06f}";
 pub const warning = "\u{e193}";
 pub const scene = "\u{e110}";
+/// A scene of each kind, where the kind matters: making one, and the scene open.
+pub const scene_2d = scene;
+pub const scene_3d = mesh;
 pub const file = "\u{e0c0}";
 
 test "every icon is one codepoint in the range the merged font is asked for" {

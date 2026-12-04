@@ -9,12 +9,14 @@ const imgui = @import("imgui_integration");
 const instances = @import("../document/instances.zig");
 const document_file = @import("../document/document.zig");
 const SceneView2D = @import("../scene_view2d/SceneView2D.zig");
+const SceneView3D = @import("../scene_view3d/SceneView3D.zig");
 const SceneDrawing2D = @import("../scene_view2d/SceneDrawing2D.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const Widgets = @import("widgets.zig").Widgets;
 const panels = @import("../ui/panels.zig");
 const icons = @import("../ui/icons.zig");
 const theme = @import("../ui/theme.zig");
+const Status = @import("../ui/Status.zig");
 
 const ig = imgui.ig;
 
@@ -29,7 +31,7 @@ sprite_filter: [32:0]u8 = @splat(0),
 add_filter: [32:0]u8 = @splat(0),
 /// Components copied from a header's menu, one of each type at most, to paste onto another entity's —
 /// of a 2D scene, and of a 3D one.
-copied: Scene2D.Entity = .{},
+copied_2d: Scene2D.Entity = .{},
 copied_3d: engine.scene3d.Scene3D.Entity = .{},
 /// The collection being renamed in the Scene panel, and the name being typed for it.
 renaming_collection: ?usize = null,
@@ -45,8 +47,8 @@ pub const Request = union(enum) {
 /// The selection's components — or, with nothing selected in a scene, its settings — in a document of
 /// `format`, a 2D or a 3D scene. `view` is asked why an entity draws nothing, `owned` holds what the
 /// pickers load.
-pub fn show(self: *Inspector, gui: *imgui.Gui, comptime format: Format, document: *document_file.Document(format), view: *SceneView2D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
-    return For(format).show(self, gui, document, view, registry_index, owned, open);
+pub fn show(self: *Inspector, gui: *imgui.Gui, comptime format: Format, document: *document_file.Document(format), view2d: *SceneView2D, view3d: *const SceneView3D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
+    return For(format).show(self, gui, document, view2d, view3d, registry_index, owned, open);
 }
 
 /// The panel's work on a document of `format`, written once for every kind: what is a 2D scene's alone
@@ -63,12 +65,12 @@ fn For(comptime format: Format) type {
 
         /// Where a header's menu copies this kind's components to.
         fn copiedOf(self: *Inspector) *Document.Scene.Entity {
-            return if (format == .scene2d) &self.copied else &self.copied_3d;
+            return if (format == .scene2d) &self.copied_2d else &self.copied_3d;
         }
 
         /// The selection's components, an edit to the primary carried to the rest. `view` is asked why an
         /// entity draws nothing, `owned` holds what the pickers load.
-        fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view: *SceneView2D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
+        fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view2d: *SceneView2D, view3d: *const SceneView3D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
             defer ig.end();
             if (!ig.begin(panels.title(.inspector), open, .{})) return null;
             var request: ?Request = null;
@@ -79,14 +81,14 @@ fn For(comptime format: Format) type {
                         .owned = owned,
                         .gui = gui,
                         .filter = &self.sprite_filter,
-                        .brush = &view.brush,
+                        .brush = &view2d.brush,
                         .tile_edits = if (format == .scene2d) &document.tile_edits else null,
                     };
-                    showSettings(self, document, &widgets, &view.drawing);
+                    showSettings(self, document, &widgets, &view2d.drawing);
                     return null;
                 }
                 ig.textDisabled(icons.inspector ++ "  Nothing selected.");
-                ig.textWrapped("Click something in the viewport, or pick it in the Hierarchy. Its components are edited here.");
+                ig.textWrapped("Click something in the Viewport, or pick it in the Hierarchy. Its components are edited here.");
                 return null;
             };
             if (!document.scene.contains(primary) and !document.drawn().contains(primary)) return null;
@@ -121,7 +123,7 @@ fn For(comptime format: Format) type {
                 .owned = owned,
                 .gui = gui,
                 .filter = &self.sprite_filter,
-                .brush = &view.brush,
+                .brush = &view2d.brush,
                 .tile_edits = if (format == .scene2d) &document.tile_edits else null,
                 // An animation is named in its sprite's atlas: as drawn, so an instance's is its prefab's.
                 .sprite_atlas = if (format == .scene2d) if (document.resolved.get(primary, .sprite)) |drawn| switch (drawn.source) {
@@ -296,30 +298,34 @@ fn For(comptime format: Format) type {
                 inline for (info.field_names) |name| {
                     if (findSelectionCoverage(document, @field(Document.Scene.Component, name)) == .some) partial += 1;
                 }
-                if (partial > 0) ig.textDisabled("%d component(s) on only some of the selection are not shown.", @as(c_int, @intCast(partial)));
+                if (partial > 0) ig.textDisabled("%d %s on only some of the selection %s not shown.", @as(c_int, @intCast(partial)), Status.pluralize(partial, "component", "components").ptr, Status.pluralize(partial, "is", "are").ptr);
             }
 
-            if (format == .scene3d) return request;
+            if (format == .scene3d) {
+                // A mesh its view could not draw would otherwise show only as nothing where it stands.
+                if (view3d.drawing.findFailure(primary)) |err| ig.textColored(theme.error_text, "Cannot draw: %s", @errorName(err).ptr);
+                return request;
+            }
             // A name the atlas lacks — the atlas re-exported, or typed into the file — would otherwise show
             // only as the sprite vanishing from the viewport. As drawn: an instance's sprite may be its
             // prefab's.
             if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
-                if (view.drawing.resolveSprite(view.drawnOf(document), owned, primary)) |_| {} else |err| {
-                    ig.textColored(theme.error_text, "cannot draw: %s", @errorName(err).ptr);
+                if (view2d.drawing.resolveSprite(view2d.drawnOf(document), owned, primary)) |_| {} else |err| {
+                    ig.textColored(theme.error_text, "Cannot draw: %s", @errorName(err).ptr);
                 }
                 // An animator plays an atlas's frame tags; a whole texture stands still, in the game as here.
                 if (document.resolved.get(primary, .sprite).?.source == .texture and document.resolved.has(primary, .animation)) {
-                    ig.textColored(theme.error_text, "not animated: an animator plays an atlas's frames, and this sprite is a whole texture");
+                    ig.textColored(theme.error_text, "Not animated: an animator plays an atlas's frames, and this sprite is a whole texture.");
                 }
             }
             if (document.resolved.has(primary, .tilemap) and document.resolved.has(primary, .transform)) {
-                if (view.drawing.findFailure(primary, .tilemap)) |err| {
-                    ig.textColored(theme.error_text, "cannot draw tilemap: %s", @errorName(err).ptr);
+                if (view2d.drawing.findFailure(primary, .tilemap)) |err| {
+                    ig.textColored(theme.error_text, "Cannot draw the tilemap: %s", @errorName(err).ptr);
                 }
             }
             if (document.resolved.has(primary, .text) and document.resolved.has(primary, .transform)) {
-                if (view.drawing.findFailure(primary, .text)) |err| {
-                    ig.textColored(theme.error_text, "cannot draw text: %s", @errorName(err).ptr);
+                if (view2d.drawing.findFailure(primary, .text)) |err| {
+                    ig.textColored(theme.error_text, "Cannot draw the text: %s", @errorName(err).ptr);
                 }
             }
             // An unlit scene draws no light at all, which would otherwise look like a light that does not
@@ -327,7 +333,7 @@ fn For(comptime format: Format) type {
             if (!document.isPrefab() and document.resolved.has(primary, .light) and document.scene.settings.environment.ambient == null) {
                 ig.textColored(theme.error_text, "This scene is unlit: lights show once its Environment has an ambient.");
                 if (ig.button(icons.lighting ++ "  Light the scene")) lightScene(&document.scene.settings);
-                ig.setItemTooltip("Sets the ambient to white: the scene looks as it does now, its lights added on top. Darker, under the Scene's Environment, dims it so they stand out.");
+                ig.setItemTooltip("Set the ambient to white: the scene looks as it does now, its lights added on top. Darker, under the Scene's Environment, dims it so they stand out.");
             }
             return request;
         }
@@ -345,7 +351,7 @@ fn For(comptime format: Format) type {
             ig.setItemTooltip("The animator asset: every entity it animates follows an edit, and Save writes its file");
             if (document.isPrefab()) return ig.textDisabled("Edited from a scene it animates, which a prefab is drawn through.");
             const edited = document.animator_edits.get(handle) orelse {
-                if (document.animator_edits.isKnown(handle)) return ig.textDisabled("Its source could not be read; see the log.");
+                if (document.animator_edits.isKnown(handle)) return ig.textDisabled("Its source could not be read: the Log has why.");
                 return ig.textDisabled("Being read.");
             };
             if (inspector.editFields(engine.animation.Animator, &edited.animator)) edited.touch();
@@ -394,6 +400,7 @@ fn For(comptime format: Format) type {
             if (format == .scene3d) {
                 if (ig.collapsingHeader(icons.lighting ++ "  Environment", .{ .default_open = true })) _ = inspector.editFields(@TypeOf(settings.environment), &settings.environment);
                 if (ig.collapsingHeader(icons.palette ++ "  Clear color", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
+                if (ig.collapsingHeader(icons.body ++ "  Gravity", .{ .default_open = true })) _ = inspector.editFields(engine.math.Vec3f, &settings.gravity);
                 if (ig.collapsingHeader(icons.collection ++ "  Collections", .{ .default_open = true })) showCollections(self, document);
                 return;
             }
@@ -401,7 +408,7 @@ fn For(comptime format: Format) type {
             if (ig.collapsingHeader(icons.palette ++ "  Clear color", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
             if (ig.collapsingHeader(icons.body ++ "  Gravity", .{ .default_open = true })) _ = inspector.editFields(engine.math.Vec2f, &settings.gravity);
             if (ig.collapsingHeader(icons.sprite ++ "  Backdrops", .{ .default_open = true })) {
-                ig.textDisabled("Farthest first, drawn behind everything");
+                ig.textDisabled("Farthest first, drawn behind everything.");
                 var index: usize = 0;
                 while (index < settings.backdrops.len) {
                     ig.pushIDInt(@intCast(index));
@@ -410,7 +417,7 @@ fn For(comptime format: Format) type {
                     ig.separatorText((std.fmt.bufPrintSentinel(&label, "Backdrop {d}", .{index + 1}, 0) catch unreachable).ptr);
                     const backdrop = &settings.backdrops.slice()[index];
                     _ = inspector.editFields(engine.renderer2d.background.Backdrop, backdrop);
-                    if (drawing.findBackdropFailure(backdrop.texture)) |err| ig.textColored(theme.error_text, "cannot draw: %s", @errorName(err).ptr);
+                    if (drawing.findBackdropFailure(backdrop.texture)) |err| ig.textColored(theme.error_text, "Cannot draw: %s", @errorName(err).ptr);
                     if (ig.smallButton(icons.delete ++ "  Remove")) {
                         _ = settings.backdrops.orderedRemove(index);
                         continue;
@@ -465,7 +472,7 @@ fn For(comptime format: Format) type {
                     }
                 }
                 const members = collections.list.items[index].members.items;
-                if (members.len == 0) ig.textDisabled("No entities");
+                if (members.len == 0) ig.textDisabled("No entities.");
                 var at: usize = 0;
                 while (at < members.len) : (at += 1) {
                     ig.pushIDInt(@intCast(at));
@@ -569,7 +576,7 @@ fn For(comptime format: Format) type {
         /// prefix another entity has.
         fn warnOfTag(document: *Document, primary: engine.asset.EntityUuid, tag: []const u8) void {
             const why: [:0]const u8 = if (tag.len == 0)
-                "An empty tag; remove the component instead. The scene will not save."
+                "An empty tag: the scene will not save until it has one."
             else if (engine.scene.findTagOwner(Document.Scene, &document.scene, tag, primary) != null)
                 "Another entity has this tag, and a tag is one entity's. The scene will not save."
             else

@@ -504,19 +504,28 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         }
 
         pub fn copySelection(self: *Self) (Hierarchy.BuildError || clipboard.WriteError)!void {
-            if (self.selection.count() == 0) return;
-            const copied = try self.collectSelectedWithDescendants();
-            defer self.allocator.free(copied);
-            if (copied.len == 0) return;
-            const text = try clipboard.writeFragment(Scene, self.allocator, &self.scene, copied);
-            defer self.allocator.free(text);
-            self.system_clipboard.setText(text);
-            self.status.set("copied {d} entities", .{copied.len});
+            const copied = try self.putSelectionOnClipboard();
+            if (copied > 0) self.status.set("copied {d} {s}", .{ copied, Status.pluralize(copied, "entity", "entities") });
         }
 
         pub fn cutSelection(self: *Self) (Hierarchy.BuildError || clipboard.WriteError)!void {
-            try self.copySelection();
-            try self.deleteSelection();
+            if (self.hasPrefabRootSelected()) return self.status.set("the prefab's root is the prefab: it is not cut", .{});
+            const cut = try self.putSelectionOnClipboard();
+            if (cut == 0) return;
+            _ = try self.destroySelection();
+            self.status.set("cut {d} {s}", .{ cut, Status.pluralize(cut, "entity", "entities") });
+        }
+
+        /// The selection and its descendants, as a scene fragment on the system clipboard: how many.
+        fn putSelectionOnClipboard(self: *Self) (Hierarchy.BuildError || clipboard.WriteError)!usize {
+            if (self.selection.count() == 0) return 0;
+            const copied = try self.collectSelectedWithDescendants();
+            defer self.allocator.free(copied);
+            if (copied.len == 0) return 0;
+            const text = try clipboard.writeFragment(Scene, self.allocator, &self.scene, copied);
+            defer self.allocator.free(text);
+            self.system_clipboard.setText(text);
+            return copied.len;
         }
 
         pub fn pasteClipboard(self: *Self) TreeError!void {
@@ -605,6 +614,12 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         /// which is the prefab.
         pub fn deleteSelection(self: *Self) Hierarchy.BuildError!void {
             if (self.hasPrefabRootSelected()) return self.status.set("the prefab's root is the prefab: it is not deleted", .{});
+            const deleted = try self.destroySelection();
+            if (deleted > 0) self.status.set("deleted {d} {s}", .{ deleted, Status.pluralize(deleted, "entity", "entities") });
+        }
+
+        /// The selection and its descendants out of the scene, its collections and its fits: how many.
+        fn destroySelection(self: *Self) Hierarchy.BuildError!usize {
             const doomed = try self.collectSelectedWithDescendants();
             defer self.allocator.free(doomed);
             for (doomed) |uuid| _ = self.scene.destroy(uuid);
@@ -612,6 +627,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             self.collections.removeEntities(doomed);
             self.authoring.removeEntities(doomed);
             self.selection.clear();
+            return doomed.len;
         }
 
         pub fn undo(self: *Self) History.RestoreError!void {
@@ -638,7 +654,8 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         /// Every selected entity last in collection `index`, those already in it left where they are.
         pub fn addSelectionTo(self: *Self, index: usize) std.mem.Allocator.Error!void {
             for (self.selection.uuids()) |uuid| try self.collections.addMember(index, uuid);
-            self.status.set("collection '{s}' has {d} entities", .{ self.collections.list.items[index].name.text(), self.collections.list.items[index].members.items.len });
+            const members = self.collections.list.items[index].members.items.len;
+            self.status.set("collection '{s}' has {d} {s}", .{ self.collections.list.items[index].name.text(), members, Status.pluralize(members, "entity", "entities") });
         }
 
         /// Every selected entity out of collection `index`.
@@ -733,7 +750,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             if (!try self.saveAuthoring()) return;
             if (!is_2d) {
                 self.history.markSaved();
-                self.status.set("saved {d} entities", .{self.scene.count()});
+                self.status.set("saved {d} {s}", .{ self.scene.count(), Status.pluralize(self.scene.count(), "entity", "entities") });
                 return;
             }
             // Every painted map to its source, which the next build turns into the artifact the game ships.
@@ -774,7 +791,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                 animators_saved += 1;
             }
             self.history.markSaved();
-            self.status.set("saved {d} entities, {d} tilemaps and {d} animators", .{ self.scene.count(), maps_saved, animators_saved });
+            self.status.set("saved {d} {s}, {d} {s} and {d} {s}", .{ self.scene.count(), Status.pluralize(self.scene.count(), "entity", "entities"), maps_saved, Status.pluralize(maps_saved, "tilemap", "tilemaps"), animators_saved, Status.pluralize(animators_saved, "animator", "animators") });
         }
 
         /// A prefab document's entities to its file, by a prefab's rules (`writePrefab`). A root alone is a
@@ -892,7 +909,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                 if (other.eql(uuid)) continue;
                 if (self.scene.has(other, component)) keeping += 1 else following += 1;
             }
-            self.status.set("applied {t} to {s}: {d} other instances follow, {d} keep their own", .{ component, entry.name, following, keeping });
+            self.status.set("applied {t} to {s}: {d} other {s}, {d} {s}", .{ component, entry.name, following, Status.pluralize(following, "instance follows", "instances follow"), keeping, Status.pluralize(keeping, "keeps its own", "keep their own") });
         }
 
         /// `file`'s override entry over the same entity as `overridden`, if it has one.
@@ -995,7 +1012,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             // A scene reloaded from disk starts a history of its own: undoing into the discarded edits would
             // apply them to a scene they were not made against.
             self.history.reset();
-            self.status.set("reverted to {s}", .{self.scene_path});
+            self.status.set("reverted to {s}", .{std.fs.path.basename(self.scene_path)});
         }
 
         /// Edit the scene at `path` instead: what was being edited is dropped, unsaved or not — asking first
@@ -1031,7 +1048,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             self.selection.clear();
             self.history.reset();
             try self.refreshView();
-            self.status.set("opened {s}", .{self.scene_path});
+            self.status.set("opened {s}", .{std.fs.path.basename(self.scene_path)});
         }
 
         /// Read each tilemap's source the first time the scene names it: what is shown, painted, played and
@@ -1472,7 +1489,7 @@ test "a component applied to its prefab is written there, and every instance but
     try std.testing.expectEqual(@as(f32, 3), document.resolved.get(testUuid(1), .light).?.intensity);
     try std.testing.expectEqual(@as(f32, 3), document.resolved.get(testUuid(2), .light).?.intensity);
     try std.testing.expectEqual(@as(f32, 5), document.resolved.get(testUuid(3), .light).?.intensity);
-    try std.testing.expect(std.mem.find(u8, fixture.status.message.text(), "1 other instances follow, 1 keep their own") != null);
+    try std.testing.expect(std.mem.find(u8, fixture.status.message.text(), "1 other instance follows, 1 keeps its own") != null);
 
     // Undo brings the override back; the file keeps what was applied.
     try document.undo();

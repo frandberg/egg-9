@@ -96,6 +96,12 @@ pub fn deinit(self: *SceneView2D) void {
     self.renderer.deinit();
 }
 
+/// What was built from the assets forgotten — map and text quads, map bodies, refused sprites — when
+/// they reload or another project opens.
+pub fn forgetBuilt(self: *SceneView2D) void {
+    self.drawing.forgetBuilt();
+}
+
 /// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays, and
 /// the camera and picking, all through the image's rectangle. `dt` is the last update's step, for the
 /// camera's controls.

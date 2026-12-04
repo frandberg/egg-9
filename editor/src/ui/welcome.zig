@@ -16,7 +16,7 @@ pub fn show(app: *Application) std.mem.Allocator.Error!void {
     ig.setNextWindowPosEx(.{ .x = viewport.work_pos.x + viewport.work_size.x / 2, .y = viewport.work_pos.y + viewport.work_size.y * 0.3 }, .always, .{ .x = 0.5, .y = 0.5 });
     defer ig.end();
     if (!ig.begin("egg-9###welcome", null, .{ .no_collapse = true, .no_resize = true, .no_move = true, .always_auto_resize = true, .no_saved_settings = true })) return;
-    ig.text("No project is open");
+    ig.text("No project is open.");
     ig.spacing();
     const busy = app.project.isBuilding();
     ig.beginDisabled(busy);
@@ -25,7 +25,7 @@ pub fn show(app: *Application) std.mem.Allocator.Error!void {
     if (ig.button(icons.open_project ++ "  Open project…")) app.folder_pick = .open_project;
     const recent = app.recent_projects.projects.paths.items;
     if (recent.len > 0) {
-        ig.separatorText("Recent");
+        ig.separatorText("Recent projects");
         for (recent) |project| {
             if (ig.selectable(std.fs.path.basename(project).ptr)) {
                 // Copied: opening reorders the list the label points into.

@@ -62,7 +62,7 @@ pub fn resetFor(self: *MetaDataForm, kind: asset.Kind, source_path: []const u8) 
 /// value is used before the form is reset.
 pub fn show(self: *MetaDataForm) bool {
     var changed = false;
-    _ = ig.inputTextWithHint("Name", "after its file", &self.name[0], self.name.len + 1, .{});
+    _ = ig.inputTextWithHint("Name", "After its file", &self.name[0], self.name.len + 1, .{});
     switch (self.value) {
         inline else => |*value| {
             const info = @typeInfo(@TypeOf(value.*)).@"struct";
@@ -112,7 +112,7 @@ fn editField(self: *MetaDataForm, comptime T: type, comptime name: [:0]const u8,
         .optional => |optional| {
             comptime std.debug.assert(isString(optional.child));
             // Empty is unset, as `none` is on the command line.
-            return ig.inputTextWithHint(label, "none", &self.strings[stringIndex(index)][0], 129, .{});
+            return ig.inputTextWithHint(label, "None", &self.strings[stringIndex(index)][0], 129, .{});
         },
         else => @compileError("the registration form cannot edit a metadata field of type " ++ @typeName(T)),
     }
