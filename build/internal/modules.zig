@@ -261,11 +261,12 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const zglfw_import = std.Build.Module.Import{ .name = "glfw", .module = zglfw_dep.module("root") };
     zglfw_import.module.addImport(vk_import.name, vk_import.module);
 
-    // What every GPU backend is built from: pure `std`, imported by each backend alike.
+    // What every GPU backend is built from, on `core`'s vocabulary, imported by each backend alike.
     const gpu_parts = b.addModule("gpu_parts", .{
         .root_source_file = b.path("src/gpu_parts/root.zig"),
         .target = target,
         .optimize = optimize,
+        .imports = &.{core_import},
     });
     const gpu_parts_import = std.Build.Module.Import{ .name = "gpu_parts", .module = gpu_parts };
 

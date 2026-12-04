@@ -63,8 +63,9 @@ At the root:
     cross-compiles for Windows (`tests/windows/`), and fuzzed: any image refused, or only its record's
     path changed, to the file name;
   - **`gpu_parts`**: a destroyed resource held until both timelines pass what it waits for, oldest
-    first, a recording frame's until it is submitted or canceled, and the global tables' elements and
-    runs reused and coalesced;
+    first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
+    reused and coalesced, and a push of shader constants reaching every stage it overlaps, each
+    covering all of it;
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
     sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
     interface's set, the
@@ -472,7 +473,7 @@ math, utils                     leaf modules — no engine dependencies
             └─ editor           scene editor app, on imgui_integration and file_dialog; plays a project's game
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
-gpu_parts                       what every GPU backend is built from, pure std: destruction queue, table indices
+gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules
 glfw_api, vulkan_api, metal_api concrete backend implementations of core interfaces (Metal's on macOS; the GPU two on gpu_parts)
   └─ vulkan_glfw_integration    where the two meet: the loader hint, WSI, surfaces (neither imports the other)
        └─ runtime                glues backends + core + an application into one executable
@@ -534,7 +535,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
   none a subsystem of the others; `glfw` (a backend and the two parts it owns), `application` (the
   contract), `file_dialog` (the dialogs and the C library's entry points), `gpu_parts` (what every
-  GPU backend is built from: the destruction queue and the global tables' allocator), `asset_registry`,
+  GPU backend is built from: the destruction queue, the global tables' allocator, the constants' rules), `asset_registry`,
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
   generated wrapper it reads, its templates and its config) are one concern of a few files — not
   `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, `collision_mesh/`, and sounds
