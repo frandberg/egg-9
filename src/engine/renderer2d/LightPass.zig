@@ -3,6 +3,7 @@
 //! pass (`PostPass`) multiplies the scene by it (`src/engine/CLAUDE.md`, light).
 
 const std = @import("std");
+const shader_code = @import("../render_parts/shader_code.zig");
 const math = @import("math");
 const core = @import("core");
 
@@ -102,8 +103,6 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!Li
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
     const sampler = try gpu.createSampler(.{ .min_filter = .nearest, .mag_filter = .nearest, .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
-    const vertex_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("light_vert_shader")));
-    const fragment_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("light_frag_shader")));
     const pipeline = try gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
         .color_formats = &.{image_format},
@@ -111,8 +110,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!Li
         .depth_state = null,
         // Lights add: two overlapping are brighter than either.
         .blend = .additive,
-        .vertex_shader = .{ .code = vertex_code },
-        .fragment_shader = .{ .code = fragment_code },
+        .vertex_shader = shader_code.embed("light_vert"),
+        .fragment_shader = shader_code.embed("light_frag"),
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });
     return .{

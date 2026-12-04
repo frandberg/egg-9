@@ -8,6 +8,7 @@
 //! moves rather than shimmering across them.
 
 const std = @import("std");
+const shader_code = @import("../render_parts/shader_code.zig");
 const math = @import("math");
 const core = @import("core");
 
@@ -74,8 +75,6 @@ pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.M
 
 /// Depth alone — no fragment stage — but for a masked material, whose holes cast none.
 fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: Gpu.PipelineLayout.Handle) Gpu.Context.Error!Gpu.Pipeline.Handle {
-    const vertex: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("shadow_vert_shader")));
-    const mask: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("shadow_mask_frag_shader")));
     const cull_mode, const front_face = variant.culling();
     return gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
@@ -87,8 +86,8 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
         // Steeper surfaces are pushed further back, so a surface does not shadow itself where its depth
         // rounds across a texel; the forward pass's normal offset does the rest.
         .depth_bias = .{ .constant = 1, .slope = 2 },
-        .vertex_shader = .{ .code = vertex },
-        .fragment_shader = if (variant.mask) .{ .code = mask } else null,
+        .vertex_shader = shader_code.embed("shadow_vert"),
+        .fragment_shader = if (variant.mask) shader_code.embed("shadow_mask_frag") else null,
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });
 }

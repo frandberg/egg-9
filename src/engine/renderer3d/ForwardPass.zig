@@ -4,6 +4,7 @@
 //! into it, `render` draws and forgets them.
 
 const std = @import("std");
+const shader_code = @import("../render_parts/shader_code.zig");
 const math = @import("math");
 const core = @import("core");
 
@@ -166,13 +167,9 @@ pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?S
 }
 
 fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: Gpu.PipelineLayout.Handle) Gpu.Context.Error!Gpu.Pipeline.Handle {
-    const vertex: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("mesh_vert_shader")));
     // A shader that can discard gives up early depth for every draw, so opaque draws keep one that
     // cannot.
-    const fragment: []const u32 = if (variant.mask)
-        @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("mesh_mask_frag_shader")))
-    else
-        @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("mesh_frag_shader")));
+    const fragment = if (variant.mask) shader_code.embed("mesh_mask_frag") else shader_code.embed("mesh_frag");
     const cull_mode, const front_face = variant.culling();
     return gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
@@ -182,8 +179,8 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
         .blend = null,
         .cull_mode = cull_mode,
         .front_face = front_face,
-        .vertex_shader = .{ .code = vertex },
-        .fragment_shader = .{ .code = fragment },
+        .vertex_shader = shader_code.embed("mesh_vert"),
+        .fragment_shader = fragment,
         // No vertex input: `mesh.vert` pulls its vertices through an address.
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });

@@ -348,6 +348,7 @@ fn createAssetArtifacts(info: InstallInfo) std.Build.LazyPath {
     return assets.createArtifacts(
         info.b,
         info.assets.tools.shader_compiler,
+        info.assets.tools.shader_converter,
         info.assets.tools.asset_baker,
         info.assets.registry_path,
         optimize,

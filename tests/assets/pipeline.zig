@@ -51,6 +51,11 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
         switch (entry.kind()) {
             .shader => {
                 try std.testing.expect(std.mem.startsWith(u8, bytes, &spirv_magic));
+                // Its MSL beside it, converted with its entry point renamed for Metal.
+                const msl_path = try asset.makeShaderMslPath(arena, entry.artifact_path);
+                const msl = try std.Io.Dir.cwd().readFileAlloc(io, msl_path, arena, .limited(16 << 20));
+                try std.testing.expect(std.mem.indexOf(u8, msl, "#include <metal_stdlib>") != null);
+                try std.testing.expect(std.mem.indexOf(u8, msl, " " ++ asset.shader.msl_entry_point ++ "(") != null);
                 shaders += 1;
             },
             .texture => {

@@ -23,17 +23,17 @@ test "a pipeline missing a shader or every attachment format, or with attributes
     const code: []const u32 = &.{0x07230203};
     const complete: Gpu.Pipeline.GraphicsDesc = .{
         .layout = layout,
-        .vertex_shader = .{ .code = code },
-        .fragment_shader = .{ .code = code },
+        .vertex_shader = .{ .spirv = code, .msl = "" },
+        .fragment_shader = .{ .spirv = code, .msl = "" },
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .color_formats = &.{.r8g8b8a8_unorm},
     };
 
     var desc = complete;
-    desc.vertex_shader = .{ .code = &.{} };
+    desc.vertex_shader = .{ .spirv = &.{}, .msl = "" };
     try std.testing.expectError(error.VertexShaderCodeMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
-    desc.fragment_shader = .{ .code = &.{} };
+    desc.fragment_shader = .{ .spirv = &.{}, .msl = "" };
     try std.testing.expectError(error.FragmentShaderCodeMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
     desc.fragment_shader = null;

@@ -4,6 +4,7 @@
 //! layer, `render` draws them in the order recorded — back first — and forgets them.
 
 const std = @import("std");
+const shader_code = @import("../render_parts/shader_code.zig");
 const math = @import("math");
 const core = @import("core");
 
@@ -108,7 +109,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, formats: SceneImages
 
     // Layers composite over the clear and over each other: a hill's transparent sky lets the farther
     // layer through.
-    const pipeline = try fullscreen.createPipeline(gpu, pipeline_layout, formats.color, @embedFile("background_frag_shader"), .alpha);
+    const pipeline = try fullscreen.createPipeline(gpu, pipeline_layout, formats.color, shader_code.embed("background_frag"), .alpha);
     errdefer gpu.destroyPipeline(pipeline);
 
     return .{

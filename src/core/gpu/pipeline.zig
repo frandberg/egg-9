@@ -1,4 +1,5 @@
 const utils = @import("utils");
+const asset = @import("asset");
 const fmt = @import("format.zig");
 const Format = fmt.Format;
 const PipelineLayout = @import("pipeline_layout.zig");
@@ -117,10 +118,19 @@ pub const CompareOp = enum {
     always,
 };
 
+/// A shader in each form a backend reads, made from one source: SPIR-V, which Vulkan reads, and the
+/// Metal Shading Language, which Metal reads. Each backend reads its own and ignores the other, so the
+/// code that makes a pipeline names no backend.
 pub const ShaderCode = struct {
-    code: []const u32,
+    spirv: []const u32,
+    /// Its entry point is `msl_entry_point`, whatever the SPIR-V's.
+    msl: [:0]const u8,
+    /// The SPIR-V's entry point.
     entry_point: [:0]const u8 = "main",
 };
+
+/// The entry point of every shader's MSL: the converter names it so, since MSL reserves `main`.
+pub const msl_entry_point: [:0]const u8 = asset.shader.msl_entry_point;
 
 pub const VertexLayout = struct {
     stride: u32,

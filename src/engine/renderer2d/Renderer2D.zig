@@ -29,6 +29,7 @@
 //! `CommandBuffer`).
 
 const std = @import("std");
+const shader_code = @import("../render_parts/shader_code.zig");
 const math = @import("math");
 const core = @import("core");
 
@@ -169,7 +170,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     errdefer lights.deinit();
 
     // Its first level is the lit scene: times the light image, except under the unlit mask.
-    var bloom = try BloomPass.init(allocator, gpu, LightPass.image_format, @embedFile("bloom_down_lit_frag_shader"));
+    var bloom = try BloomPass.init(allocator, gpu, LightPass.image_format, shader_code.embed("bloom_down_lit_frag"));
     errdefer bloom.deinit();
 
     return .{

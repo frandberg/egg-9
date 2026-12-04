@@ -59,11 +59,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     the device's global tables, `Frame`, `CommandBuffer`. `root.zig` exports `rendering =
     Core.rendering`, the frame-scoped recording namespace, which is one reason the directory is not
     named `rendering/`.
-- The GLSL lives in `renderer2d/shaders/`, beside the passes that use it, and its SPIR-V is
-  committed beside it in `shaders/spirv/` (`build/CLAUDE.md`, the engine's own shaders): an edited
-  shader is recompiled with `zig build engine-shaders`. The `.zig` files reach the SPIR-V through
-  anonymous *module* imports (`@embedFile("batch_vert_shader")`) attached by
-  `build/internal/shaders.zig`, never by path, and every shader includes `src/core/gpu/bindless.glsl`
+- The GLSL lives in `renderer2d/shaders/`, beside the passes that use it, and its SPIR-V and MSL are
+  committed beside it in `shaders/spirv/` and `shaders/msl/` (`build/CLAUDE.md`, the engine's own
+  shaders): an edited shader is remade with `zig build engine-shaders`. The `.zig` files reach both
+  through anonymous *module* imports attached by `build/internal/shaders.zig`, never by path —
+  `render_parts/shader_code.zig`'s `embed("batch_vert")` names a shader's two at once — and every shader includes `src/core/gpu/bindless.glsl`
   for the global tables through `compileShader`'s include path.
 
 ## The module surface

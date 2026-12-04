@@ -402,7 +402,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 ## The manifest
 
 - `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
-  and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` /
+  and never hand-authored. The `shaders/<name>.spv` (its MSL beside it, `makeShaderMslPath`) / `textures/<name>` / `atlases/<name>` /
   `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `animators/<name>` / `fonts/<stem>.json` /
   `meshes/<stem>.json` / `collision_meshes/<stem>.json` scheme lives in
   `format/artifact_path.zig` (`makeArtifactPath`), beside `manifest_file_name` — **the single

@@ -424,6 +424,38 @@ test "out of memory, a reload changes nothing, and the next one finds every chan
     }
 }
 
+test "a shader is its SPIR-V and the MSL beside it, and refused without its MSL" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    try tmp.dir.createDirPath(testing.io, "shaders");
+    const words = [_]u32{ 0x07230203, 0x00010600 };
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "shaders/tint.spv", .data = std.mem.sliceAsBytes(&words) });
+
+    const level = testing.log_level;
+    testing.log_level = .err;
+    try manager.loadShader(fixtures.tint);
+    try testing.expectError(error.FileNotFound, manager.wait(.{ .shader = fixtures.tint }));
+    manager.unload(.{ .shader = fixtures.tint });
+    testing.log_level = level;
+
+    const msl = "fragment float4 main0() { return 1; }\n";
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "shaders/tint.metal", .data = msl });
+    try manager.loadShader(fixtures.tint);
+    defer manager.unload(.{ .shader = fixtures.tint });
+    try manager.wait(.{ .shader = fixtures.tint });
+    const code = manager.shaderCode(fixtures.tint).?;
+    try testing.expectEqualSlices(u32, &words, code.spirv);
+    try testing.expectEqualStrings(msl, code.msl);
+    try testing.expectEqual(0, code.msl.ptr[code.msl.len]);
+    try testing.expectEqualStrings("main", code.entry_point);
+}
+
 test "an artifact that is not what its kind needs is refused by name: a shader not whole words, a malformed tilemap" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

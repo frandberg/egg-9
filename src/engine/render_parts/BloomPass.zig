@@ -16,6 +16,7 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const fullscreen = @import("fullscreen.zig");
+const shader_code = @import("shader_code.zig");
 const display = @import("display.zig");
 
 const BloomPass = @This();
@@ -64,9 +65,9 @@ up: Gpu.Pipeline.Handle,
 levels: std.ArrayList(Level) = .empty,
 levels_size: math.Size2Du = .{ .width = 0, .height = 0 },
 
-/// The pass, its chain in `image_format`, and `first_down` — the SPIR-V of a renderer's own first
-/// downsample, reading `bloom.glsl`'s two extra images — or `null` for the plain one alone.
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, image_format: Gpu.Format.Color, comptime first_down: ?[]const u8) Gpu.Context.Error!BloomPass {
+/// The pass, its chain in `image_format`, and `first_down` — a renderer's own first downsample, reading
+/// `bloom.glsl`'s two extra images — or `null` for the plain one alone.
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, image_format: Gpu.Format.Color, first_down: ?Gpu.Pipeline.ShaderCode) Gpu.Context.Error!BloomPass {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
     const pipeline_layout = try gpu.createPipelineLayout(.{ .shader_constants = &.{.{
@@ -75,12 +76,12 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, image_format: Gpu.Fo
         .visibility = .{ .fragment = true },
     }} });
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
-    const down = try fullscreen.createPipeline(gpu, pipeline_layout, image_format, @embedFile("bloom_down_frag_shader"), null);
+    const down = try fullscreen.createPipeline(gpu, pipeline_layout, image_format, shader_code.embed("bloom_down_frag"), null);
     errdefer gpu.destroyPipeline(down);
-    const own_first: ?Gpu.Pipeline.Handle = if (first_down) |bytes| try fullscreen.createPipeline(gpu, pipeline_layout, image_format, bytes, null) else null;
+    const own_first: ?Gpu.Pipeline.Handle = if (first_down) |code| try fullscreen.createPipeline(gpu, pipeline_layout, image_format, code, null) else null;
     errdefer if (own_first) |pipeline| gpu.destroyPipeline(pipeline);
     // Added: each level accumulates the blurred levels below it.
-    const up = try fullscreen.createPipeline(gpu, pipeline_layout, image_format, @embedFile("bloom_up_frag_shader"), .additive);
+    const up = try fullscreen.createPipeline(gpu, pipeline_layout, image_format, shader_code.embed("bloom_up_frag"), .additive);
     return .{ .allocator = allocator, .gpu = gpu, .sampler = sampler, .pipeline_layout = pipeline_layout, .image_format = image_format, .down = down, .first_down = own_first, .up = up };
 }
 

@@ -325,7 +325,8 @@ pub fn Manager(comptime config: Config) type {
             switch (resource) {
                 .texture => |loaded_texture| if (comptime config.hasGpu()) self.gpu.destroyTexture(loaded_texture.handle),
                 .shader => |shader| {
-                    self.allocator.free(shader.code);
+                    self.allocator.free(shader.spirv);
+                    self.allocator.free(shader.msl);
                     self.allocator.free(shader.entry_point);
                 },
                 .atlas => |loaded_atlas| {
@@ -940,20 +941,25 @@ pub fn Manager(comptime config: Config) type {
             try self.gpu.endTextureWrite(write);
         }
 
-        /// Reads the SPIR-V. Counted, like `loadTexture`, and works without a GPU — this touches no
-        /// GPU, it just reads bytes.
+        /// Reads the SPIR-V and the MSL beside it (`asset.makeShaderMslPath`). Counted, like
+        /// `loadTexture`, and works without a GPU — this touches no GPU, it just reads bytes.
         pub fn loadShader(self: *Self, handle: asset.ShaderHandle) StartError!void {
             try self.loadCounted(.{ .shader = handle });
         }
 
         fn readShader(allocator: std.mem.Allocator, io: std.Io, job: *const Job) !Gpu.Pipeline.ShaderCode {
-            const code = try readSpirv(allocator, io, job.path);
-            errdefer allocator.free(code);
+            const spirv = try readSpirv(allocator, io, job.path);
+            errdefer allocator.free(spirv);
+            const msl_path = try asset.makeShaderMslPath(allocator, job.path);
+            defer allocator.free(msl_path);
+            const msl = try std.Io.Dir.cwd().readFileAllocOptions(io, msl_path, allocator, .limited(max_shader_bytes), .of(u8), 0);
+            errdefer allocator.free(msl);
             const entry_point = try allocator.dupeSentinel(u8, job.metadata.shader, 0);
-            return .{ .code = code, .entry_point = entry_point };
+            return .{ .spirv = spirv, .msl = msl, .entry_point = entry_point };
         }
 
-        /// The loaded SPIR-V, or null if it has not been loaded. Never loads and never fails.
+        /// The loaded shader in every form, or null if it has not been loaded. Never loads and never
+        /// fails.
         pub fn shaderCode(self: *const Self, handle: asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode {
             const loaded = self.findResource(.{ .shader = handle }) orelse return null;
             return loaded.shader;

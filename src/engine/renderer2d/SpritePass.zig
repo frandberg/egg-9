@@ -6,6 +6,7 @@
 //! clears them (`src/engine/CLAUDE.md`, the sprite pass). What the renderer keeps from frame to frame
 //! — its drawables — it hands over again each frame as `Placed` quads, their matrices already made.
 const std = @import("std");
+const shader_code = @import("../render_parts/shader_code.zig");
 const math = @import("math");
 const core = @import("core");
 
@@ -620,20 +621,8 @@ fn createPipeline(
     formats: Formats,
     pipeline_layout: Gpu.PipelineLayout.Handle,
 ) Gpu.Context.Error!Gpu.Pipeline.Handle {
-    const vertex_shader_code: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_vert_shader")));
-    const fragment_shader_code: []const u32 = if (formats.lit)
-        @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_lit_frag_shader")))
-    else
-        @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("batch_frag_shader")));
-
-    const vertex_shader = Gpu.Pipeline.ShaderCode{
-        .code = vertex_shader_code,
-        .entry_point = "main",
-    };
-    const fragment_shader = Gpu.Pipeline.ShaderCode{
-        .code = fragment_shader_code,
-        .entry_point = "main",
-    };
+    const vertex_shader = shader_code.embed("batch_vert");
+    const fragment_shader = if (formats.lit) shader_code.embed("batch_lit_frag") else shader_code.embed("batch_frag");
 
     // The target's formats, which a pipeline must match; a scene resize keeps them.
     const color_format = formats.color;

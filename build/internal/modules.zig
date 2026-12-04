@@ -352,7 +352,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         // The pipeline's fixtures, built by the real pipeline — what an app's install does — and
         // handed to the test as paths.
         const fixture_registry = "tests/assets/registry.json";
-        const fixture_artifacts = asset_pipeline.createArtifacts(b, tools.shader_compiler.getEmittedBin(), tools.asset_baker.getEmittedBin(), fixture_registry, optimize);
+        const fixture_artifacts = asset_pipeline.createArtifacts(b, tools.shader_compiler.getEmittedBin(), tools.shader_converter.getEmittedBin(), tools.asset_baker.getEmittedBin(), fixture_registry, optimize);
         const fixture_options = b.addOptions();
         fixture_options.addOptionPathDirectory("artifact_root", fixture_artifacts);
         // Where the fixtures' sources are, relative to the build root the test runs in: what a copied

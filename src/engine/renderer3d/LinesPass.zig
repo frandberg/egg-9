@@ -5,6 +5,7 @@
 //! One pipeline per output format, made the first time the format is seen.
 
 const std = @import("std");
+const shader_code = @import("../render_parts/shader_code.zig");
 const math = @import("math");
 const core = @import("core");
 
@@ -120,8 +121,6 @@ pub fn render(self: *LinesPass, frame: rendering.Frame, scene: SceneImages, outp
 }
 
 fn createPipeline(gpu: Gpu.Context, color_format: Gpu.Format.Color, pipeline_layout: Gpu.PipelineLayout.Handle) Gpu.Context.Error!Gpu.Pipeline.Handle {
-    const vertex: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("lines_vert_shader")));
-    const fragment: []const u32 = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("lines_frag_shader")));
     return gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
         .color_formats = &.{color_format},
@@ -129,8 +128,8 @@ fn createPipeline(gpu: Gpu.Context, color_format: Gpu.Format.Color, pipeline_lay
         // Hidden behind what is nearer, never written: lines do not hide each other.
         .depth_state = .{ .write_enable = false, .compare_op = .less_or_equal },
         .blend = .alpha,
-        .vertex_shader = .{ .code = vertex },
-        .fragment_shader = .{ .code = fragment },
+        .vertex_shader = shader_code.embed("lines_vert"),
+        .fragment_shader = shader_code.embed("lines_frag"),
         // No vertex input: `lines.vert` pulls its lines through an address.
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });

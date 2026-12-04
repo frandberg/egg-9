@@ -96,8 +96,8 @@ pub const Internal = struct {
     stage: format.shader.Stage,
     /// The module that embeds it, which decides the directories its `#include`s search.
     module: Module,
-    /// The anonymous import its module embeds it under.
-    import_name: []const u8,
+    /// What its module embeds it as: `<name>_spirv` and `<name>_msl`, one anonymous import per form.
+    name: []const u8,
 
     pub const Module = enum { engine, imgui };
 
@@ -173,35 +173,37 @@ pub const Variant = enum {
 
 /// Every shader of the engine's own (`Internal`).
 pub const internal = [_]Internal{
-    .{ .source = "src/engine/renderer2d/shaders/batch.vert", .stage = .vertex, .module = .engine, .import_name = "batch_vert_shader" },
-    .{ .source = "src/engine/renderer2d/shaders/batch.frag", .stage = .fragment, .module = .engine, .import_name = "batch_frag_shader" },
-    .{ .source = "src/engine/renderer2d/shaders/batch_lit.frag", .stage = .fragment, .module = .engine, .import_name = "batch_lit_frag_shader" },
-    .{ .source = "src/engine/render_parts/shaders/fullscreen.vert", .stage = .vertex, .module = .engine, .import_name = "fullscreen_vert_shader" },
-    .{ .source = "src/engine/renderer2d/shaders/post.frag", .stage = .fragment, .module = .engine, .import_name = "post_2d_frag_shader" },
-    .{ .source = "src/engine/renderer2d/shaders/light.vert", .stage = .vertex, .module = .engine, .import_name = "light_vert_shader" },
-    .{ .source = "src/engine/renderer2d/shaders/light.frag", .stage = .fragment, .module = .engine, .import_name = "light_frag_shader" },
-    .{ .source = "src/engine/renderer2d/shaders/bloom_down_lit.frag", .stage = .fragment, .module = .engine, .import_name = "bloom_down_lit_frag_shader" },
-    .{ .source = "src/engine/render_parts/shaders/bloom_down.frag", .stage = .fragment, .module = .engine, .import_name = "bloom_down_frag_shader" },
-    .{ .source = "src/engine/render_parts/shaders/bloom_up.frag", .stage = .fragment, .module = .engine, .import_name = "bloom_up_frag_shader" },
-    .{ .source = "src/engine/renderer2d/shaders/background.frag", .stage = .fragment, .module = .engine, .import_name = "background_frag_shader" },
-    .{ .source = "src/engine/renderer3d/shaders/mesh.vert", .stage = .vertex, .module = .engine, .import_name = "mesh_vert_shader" },
-    .{ .source = "src/engine/renderer3d/shaders/mesh.frag", .stage = .fragment, .module = .engine, .import_name = "mesh_frag_shader" },
-    .{ .source = "src/engine/renderer3d/shaders/mesh_mask.frag", .stage = .fragment, .module = .engine, .import_name = "mesh_mask_frag_shader" },
-    .{ .source = "src/engine/renderer3d/shaders/shadow.vert", .stage = .vertex, .module = .engine, .import_name = "shadow_vert_shader" },
-    .{ .source = "src/engine/renderer3d/shaders/shadow_mask.frag", .stage = .fragment, .module = .engine, .import_name = "shadow_mask_frag_shader" },
-    .{ .source = "src/engine/renderer3d/shaders/post.frag", .stage = .fragment, .module = .engine, .import_name = "post_3d_frag_shader" },
-    .{ .source = "src/engine/renderer3d/shaders/lines.vert", .stage = .vertex, .module = .engine, .import_name = "lines_vert_shader" },
-    .{ .source = "src/engine/renderer3d/shaders/lines.frag", .stage = .fragment, .module = .engine, .import_name = "lines_frag_shader" },
-    .{ .source = "src/imgui/gui/shaders/imgui.vert", .stage = .vertex, .module = .imgui, .import_name = "imgui_vert_shader" },
-    .{ .source = "src/imgui/gui/shaders/imgui.frag", .stage = .fragment, .module = .imgui, .import_name = "imgui_frag_shader" },
+    .{ .source = "src/engine/renderer2d/shaders/batch.vert", .stage = .vertex, .module = .engine, .name = "batch_vert" },
+    .{ .source = "src/engine/renderer2d/shaders/batch.frag", .stage = .fragment, .module = .engine, .name = "batch_frag" },
+    .{ .source = "src/engine/renderer2d/shaders/batch_lit.frag", .stage = .fragment, .module = .engine, .name = "batch_lit_frag" },
+    .{ .source = "src/engine/render_parts/shaders/fullscreen.vert", .stage = .vertex, .module = .engine, .name = "fullscreen_vert" },
+    .{ .source = "src/engine/renderer2d/shaders/post.frag", .stage = .fragment, .module = .engine, .name = "post_2d_frag" },
+    .{ .source = "src/engine/renderer2d/shaders/light.vert", .stage = .vertex, .module = .engine, .name = "light_vert" },
+    .{ .source = "src/engine/renderer2d/shaders/light.frag", .stage = .fragment, .module = .engine, .name = "light_frag" },
+    .{ .source = "src/engine/renderer2d/shaders/bloom_down_lit.frag", .stage = .fragment, .module = .engine, .name = "bloom_down_lit_frag" },
+    .{ .source = "src/engine/render_parts/shaders/bloom_down.frag", .stage = .fragment, .module = .engine, .name = "bloom_down_frag" },
+    .{ .source = "src/engine/render_parts/shaders/bloom_up.frag", .stage = .fragment, .module = .engine, .name = "bloom_up_frag" },
+    .{ .source = "src/engine/renderer2d/shaders/background.frag", .stage = .fragment, .module = .engine, .name = "background_frag" },
+    .{ .source = "src/engine/renderer3d/shaders/mesh.vert", .stage = .vertex, .module = .engine, .name = "mesh_vert" },
+    .{ .source = "src/engine/renderer3d/shaders/mesh.frag", .stage = .fragment, .module = .engine, .name = "mesh_frag" },
+    .{ .source = "src/engine/renderer3d/shaders/mesh_mask.frag", .stage = .fragment, .module = .engine, .name = "mesh_mask_frag" },
+    .{ .source = "src/engine/renderer3d/shaders/shadow.vert", .stage = .vertex, .module = .engine, .name = "shadow_vert" },
+    .{ .source = "src/engine/renderer3d/shaders/shadow_mask.frag", .stage = .fragment, .module = .engine, .name = "shadow_mask_frag" },
+    .{ .source = "src/engine/renderer3d/shaders/post.frag", .stage = .fragment, .module = .engine, .name = "post_3d_frag" },
+    .{ .source = "src/engine/renderer3d/shaders/lines.vert", .stage = .vertex, .module = .engine, .name = "lines_vert" },
+    .{ .source = "src/engine/renderer3d/shaders/lines.frag", .stage = .fragment, .module = .engine, .name = "lines_frag" },
+    .{ .source = "src/imgui/gui/shaders/imgui.vert", .stage = .vertex, .module = .imgui, .name = "imgui_vert" },
+    .{ .source = "src/imgui/gui/shaders/imgui.frag", .stage = .fragment, .module = .imgui, .name = "imgui_frag" },
 };
 
 /// Attaches to `module` the committed `optimize` variant of each of the engine's shaders that `owner`
-/// embeds. `b` is egg-9's own builder.
+/// embeds, in every form. `b` is egg-9's own builder.
 pub fn embedInternal(b: *std.Build, module: *std.Build.Module, owner: Internal.Module, optimize: std.builtin.OptimizeMode) void {
     for (internal) |shader| {
         if (shader.module != owner) continue;
-        module.addAnonymousImport(shader.import_name, .{ .root_source_file = b.path(shader.committedPath(b, .spirv, .of(optimize))) });
+        for (std.enums.values(Form)) |form| {
+            module.addAnonymousImport(b.fmt("{s}_{t}", .{ shader.name, form }), .{ .root_source_file = b.path(shader.committedPath(b, form, .of(optimize))) });
+        }
     }
 }
 

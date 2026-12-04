@@ -103,6 +103,14 @@ pub fn makeFontPageName(allocator: std.mem.Allocator, source_path: []const u8) s
     return std.fmt.allocPrint(allocator, "{s}.png", .{std.fs.path.stem(source_path)});
 }
 
+/// Where a shader's Metal Shading Language sits, given its SPIR-V artifact's path: beside it, `.spv`
+/// replaced by `.metal`. One definition because the build writes it there and the runtime loader reads
+/// it from `Manifest.Entry.artifact_path`. The caller owns the result.
+pub fn makeShaderMslPath(allocator: std.mem.Allocator, spirv_path: []const u8) std.mem.Allocator.Error![]u8 {
+    std.debug.assert(std.mem.endsWith(u8, spirv_path, ".spv"));
+    return std.mem.concat(allocator, u8, &.{ spirv_path[0 .. spirv_path.len - ".spv".len], ".metal" });
+}
+
 /// Where a page image sits — an atlas's or a font's — given the path of the layout that names it.
 ///
 /// A page is relative to the directory holding its layout — the rule Spine documents and this family
@@ -191,6 +199,15 @@ test "two sources build to one artifact exactly when their artifact paths are eq
         try std.testing.expectEqual(std.mem.eql(u8, a, b), case[3]);
         try std.testing.expectEqual(case[3], isSameArtifact(case[0], case[1], case[2]));
     }
+}
+
+test "a shader's MSL sits beside its SPIR-V, named for it" {
+    const allocator = std.testing.allocator;
+    const spirv = try makeArtifactPath(allocator, .shader, "shaders/triangle.vert");
+    defer allocator.free(spirv);
+    const msl = try makeShaderMslPath(allocator, spirv);
+    defer allocator.free(msl);
+    try std.testing.expectEqualStrings("shaders/triangle.vert.metal", msl);
 }
 
 test "an already-compiled shader keeps its .spv name rather than gaining a second one" {

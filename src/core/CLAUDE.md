@@ -16,6 +16,11 @@ Key pieces:
     reaches textures and samplers through the global tables and buffers through their addresses, and
     there are no descriptor sets: they are Vulkan's binding model, a second way to say the same, and
     Metal would have had to fake them for no caller.
+  - **A shader is handed in every form a backend reads** (`Pipeline.ShaderCode`: SPIR-V and the Metal
+    Shading Language, made from one GLSL source by the build — `build/CLAUDE.md`), and each backend
+    reads its own. Not a form chosen when the engine is built: one engine module then serves either
+    backend, and a game library built for one runs in a host on the other. The cost is a shader's
+    other form carried unread, a few kilobytes each.
   - **There is no `CommandPool` handle, and `Frame.commandBuffer` takes no pool.** A command pool has
     nothing to differ by — one queue family, one set of flags — and a resource type with nothing to
     differ by, that every consumer creates exactly one of, is a service wearing a handle. Contrast

@@ -22,11 +22,11 @@ pub fn createGraphics(
     vk_layout: vk.PipelineLayout,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) CreateGraphicsError!Pipeline {
-    if (desc.vertex_shader.code.len == 0) return error.VertexShaderCodeMissing;
+    if (desc.vertex_shader.spirv.len == 0) return error.VertexShaderCodeMissing;
     if (desc.color_formats.len == 0 and desc.depth_format == null) return error.AttachmentFormatMissing;
     // A pipeline writing color needs a fragment shader to write it; one writing depth alone may have one, to discard.
     if (desc.fragment_shader) |fragment| {
-        if (fragment.code.len == 0) return error.FragmentShaderCodeMissing;
+        if (fragment.spirv.len == 0) return error.FragmentShaderCodeMissing;
     } else if (desc.color_formats.len > 0) return error.FragmentShaderCodeMissing;
     if (desc.vertex_layout.attributes.len > 0 and desc.vertex_layout.stride == 0) return error.VertexStrideInvalid;
 
@@ -215,8 +215,8 @@ pub fn destroy(self: Pipeline, device: vk.DeviceProxy, vk_allocator: ?*const vk.
 
 fn createShaderModule(device: vk.DeviceProxy, shader: Gpu.Pipeline.ShaderCode, vk_allocator: ?*const vk.AllocationCallbacks) !vk.ShaderModule {
     const create_info = vk.ShaderModuleCreateInfo{
-        .code_size = shader.code.len * @sizeOf(u32),
-        .p_code = shader.code.ptr,
+        .code_size = shader.spirv.len * @sizeOf(u32),
+        .p_code = shader.spirv.ptr,
     };
     return try device.createShaderModule(&create_info, vk_allocator);
 }

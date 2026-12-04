@@ -3,6 +3,7 @@
 //! the first time the format is seen.
 
 const std = @import("std");
+const shader_code = @import("../render_parts/shader_code.zig");
 const core = @import("core");
 
 const Gpu = core.Gpu;
@@ -83,5 +84,5 @@ pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, outpu
 }
 
 fn createPipeline(gpu: Gpu.Context, color_format: Gpu.Format.Color, pipeline_layout: Gpu.PipelineLayout.Handle) Gpu.Context.Error!Gpu.Pipeline.Handle {
-    return fullscreen.createPipeline(gpu, pipeline_layout, color_format, @embedFile("post_3d_frag_shader"), null);
+    return fullscreen.createPipeline(gpu, pipeline_layout, color_format, shader_code.embed("post_3d_frag"), null);
 }

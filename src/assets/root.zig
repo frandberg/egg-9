@@ -59,6 +59,9 @@ pub const makeDefaultName = format.makeDefaultName;
 /// exported here: `Manifest` and the build call it from `format/` directly.)
 pub const makePagePath = format.makePagePath;
 
+/// Where a shader's MSL sits, given its SPIR-V artifact's path.
+pub const makeShaderMslPath = format.makeShaderMslPath;
+
 pub const Handle = handle.Handle;
 pub const TextureHandle = handle.TextureHandle;
 pub const ShaderHandle = handle.ShaderHandle;

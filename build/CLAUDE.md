@@ -223,8 +223,8 @@ in `std.json.Value` calls.
     one, fails the step, naming the entities. The tool reads only the envelope and the tags
     (`asset.scene.readEntityTags`). Each prefab's named entities likewise (`coin_entities`), its
     source a file argument too (`asset.scene.readPrefabEntityNames`).
-- `addArtifacts` uses **plain build primitives, one per entry**: a shader is an
-  `Run` of the compiler, a font one of the baker (`asset_baker font`, both its outputs
+- `addArtifacts` uses **plain build primitives, one per entry**: a shader is a
+  `Run` of the compiler and one of the converter, its MSL beside its SPIR-V (`makeShaderMslPath`), a font one of the baker (`asset_baker font`, both its outputs
   copied to their artifact paths), a mesh one too (`asset_baker mesh`, below), anything else an
   `addCopyFile` of the source. Each is cached
   per-artifact by the build system itself, so editing one shader recompiles that shader and
@@ -279,7 +279,7 @@ in `std.json.Value` calls.
   - **The directories are one namespace**: an `#include` finds the first file of its name in any of
     them, so a name is unique across the engine's include directories — a renderer's own `color.glsl`
     would be one of two, chosen by the order of a list.
-- **The engine's own shaders are committed SPIR-V** (`shaders.internal`, one table read by all
+- **The engine's own shaders are committed SPIR-V and MSL** (`shaders.internal`, one table read by all
   three below): the renderer's and `imgui_integration`'s, compiled into `spirv/<variant>/` beside
   each source and that SPIR-V converted into `msl/<variant>/` beside it (`Form`) — the form each
   backend reads — a `debug` variant — unoptimized, with the debug information a shader debugger reads,

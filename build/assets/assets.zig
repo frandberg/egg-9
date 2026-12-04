@@ -160,14 +160,15 @@ fn checkTilemap(b: *std.Build, registry_path: []const u8, source_path: []const u
 
 /// Adds every registry entry's artifact to `merged`, at the path `manifest.json` will name it.
 ///
-/// Plain build primitives, one per entry: a shader is a `Run` of the compiler, a font, a mesh and a
-/// collision mesh one of the baker, anything else an `addCopyFile` of the source. Each is cached per artifact by the
-/// build system itself, so editing one shader recompiles that shader alone, and `registry.json` is an
+/// Plain build primitives, one per entry: a shader a `Run` of the compiler and one of the converter,
+/// a font, a mesh and a collision mesh one of the baker, anything else an `addCopyFile` of the source.
+/// Each is cached per artifact by the build system itself, so editing one shader recompiles that shader alone, and `registry.json` is an
 /// input to none of them (`build/CLAUDE.md`).
 fn addArtifacts(
     b: *std.Build,
     merged: *std.Build.Step.WriteFile,
     shader_compiler: std.Build.LazyPath,
+    shader_converter: std.Build.LazyPath,
     asset_baker: std.Build.LazyPath,
     registry_path: []const u8,
     specs: []const AssetSpec,
@@ -191,6 +192,10 @@ fn addArtifacts(
                     &.{},
                 );
                 _ = merged.addCopyFile(spirv, artifact_path);
+                // Its MSL beside it, for the Metal backend (`format.makeShaderMslPath`).
+                const msl_path = format.makeShaderMslPath(b.allocator, artifact_path) catch @panic("OOM");
+                const msl = shaders.convertShader(b, shader_converter, spirv, shader_metadata.stage, shader_metadata.entry_point, std.fs.path.basename(msl_path));
+                _ = merged.addCopyFile(msl, msl_path);
             },
             // The artifact is the source; processing, when a texture has any, is a tool run here.
             .texture => _ = merged.addCopyFile(source, artifact_path),
@@ -283,12 +288,13 @@ fn addArtifacts(
 pub fn createArtifacts(
     b: *std.Build,
     shader_compiler: std.Build.LazyPath,
+    shader_converter: std.Build.LazyPath,
     asset_baker: std.Build.LazyPath,
     registry_path: []const u8,
     optimize: std.builtin.OptimizeMode,
 ) std.Build.LazyPath {
     const merged = b.addWriteFiles();
-    addArtifacts(b, merged, shader_compiler, asset_baker, registry_path, readRegistry(b, registry_path), optimize);
+    addArtifacts(b, merged, shader_compiler, shader_converter, asset_baker, registry_path, readRegistry(b, registry_path), optimize);
     return merged.getDirectory();
 }
 
