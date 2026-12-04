@@ -126,7 +126,7 @@ const OnePrefab = struct {
     const map: engine.asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_0000000000a1);
     const light: engine.asset.PrefabEntity = .{ .prefab = handle, .uuid = .fromInt(0x00000000_0000_4000_8000_0000000000c3) };
     const file =
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-0000000000c2","components":{
         \\    "tilemap":{"map":"00000000-0000-4000-8000-0000000000a1"},
         \\    "tilemap_collider":{"map":"00000000-0000-4000-8000-0000000000a1"}}},

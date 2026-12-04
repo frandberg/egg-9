@@ -352,7 +352,7 @@ test "a reload reads again what a build changed, in place and its count kept, an
 
     // A build moved every artifact, and changed two of them.
     const scene =
-        \\{"format":"egg9.scene","version":2,"entities":[]}
+        \\{"format":"egg9.scene2d","version":2,"entities":[]}
     ;
     const tilemap =
         \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":3,"height":1,
@@ -387,7 +387,7 @@ test "out of memory, a reload changes nothing, and the next one finds every chan
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const rebuilt_scene =
-        \\{"format":"egg9.scene","version":2,"entities":[]}
+        \\{"format":"egg9.scene2d","version":2,"entities":[]}
     ;
     const rebuilt_tilemap =
         \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":3,"height":1,
@@ -485,7 +485,7 @@ test "another root is served once nothing is loaded, and one that cannot be read
     const first = try makeArtifactRoot(arena, &first_tmp);
     const second = try makeArtifactRoot(arena, &second_tmp);
     // The same scene, another project's bytes for it.
-    const other_scene = "{\"format\":\"egg9.scene\",\"version\":2,\"entities\":[]}";
+    const other_scene = "{\"format\":\"egg9.scene2d\",\"version\":2,\"entities\":[]}";
     try second_tmp.dir.writeFile(testing.io, .{ .sub_path = "scenes/demo.json", .data = other_scene });
 
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, first);
@@ -592,7 +592,7 @@ test "a reload finishes the loads still working before it compares, so a build d
     try manager.loadScene(demo);
     defer manager.unload(.{ .scene = demo });
     const rebuilt =
-        \\{"format":"egg9.scene","version":2,"entities":[]}
+        \\{"format":"egg9.scene2d","version":2,"entities":[]}
     ;
     try fixtures.rebuildArtifactRoot(arena, &tmp, rebuilt, fixtures.tilemap_bytes);
     _ = try manager.reloadChanged();

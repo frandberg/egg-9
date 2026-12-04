@@ -320,7 +320,7 @@ test "a malformed tilemap is rejected by name" {
     const atlas = "\"atlas\":\"00000000-0000-4000-8000-0000000000a1\"";
     const palette = "\"palette\":[{\"sprite\":\"a\"}]";
     try expectRejected(error.NotATilemapFile, "[]");
-    try expectRejected(error.NotATilemapFile, "{\"format\":\"egg9.scene\",\"version\":1}");
+    try expectRejected(error.NotATilemapFile, "{\"format\":\"egg9.scene2d\",\"version\":1}");
     try expectRejected(error.UnsupportedTilemapVersion, "{\"format\":\"egg9.tilemap\",\"version\":2}");
     try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"tiles\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     // Well-formed hex, but version 1, then the wrong variant: what `Uuid.parse` refuses.

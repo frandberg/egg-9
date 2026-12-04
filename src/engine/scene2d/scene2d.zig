@@ -18,7 +18,7 @@ pub const Settings = @import("Settings.zig");
 /// A 2D scene asset deserialized: entities of the engine's 2D components, and its settings — what a
 /// scene file holds, and what an editor edits. One whole entity, every component optional, is
 /// `Scene2D.Entity`.
-pub const Scene2D = storage.Store(Components, Settings, .scene);
+pub const Scene2D = storage.Store(Components, Settings, .scene2d);
 
 /// Load the scene asset `handle`, deserialized and checked, its prefab instances made whole. See
 /// `load.zig`.

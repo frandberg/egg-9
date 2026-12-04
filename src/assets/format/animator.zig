@@ -87,7 +87,7 @@ test "another format, a parameter of no kind, or an unnamed one is refused" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const allocator = arena.allocator();
-    try std.testing.expectError(error.NotAnAnimatorFile, readParameters(allocator, "{\"format\": \"egg9.scene\", \"version\": 2}"));
+    try std.testing.expectError(error.NotAnAnimatorFile, readParameters(allocator, "{\"format\": \"egg9.scene2d\", \"version\": 2}"));
     try std.testing.expectError(error.UnknownParameterKind, readParameters(allocator, "{\"format\": \"egg9.animator\", \"version\": 1, \"parameters\": [{\"name\": \"a\", \"value\": {\"text\": 1}}]}"));
     try std.testing.expectError(error.EmptyParameterName, readParameters(allocator, "{\"format\": \"egg9.animator\", \"version\": 1, \"parameters\": [{\"name\": \"\", \"value\": {\"bool\": true}}]}"));
     try std.testing.expectError(error.UnsupportedAnimatorVersion, readParameters(allocator, "{\"format\": \"egg9.animator\", \"version\": 2}"));

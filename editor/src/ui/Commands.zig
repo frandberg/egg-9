@@ -292,7 +292,7 @@ fn isKeyLive(command: Spec, playing: bool, typing: bool) bool {
 }
 
 /// Run what was asked this frame, in the order asked.
-pub fn runAsked(self: *Commands, app: *Application) (document_file.Document(.scene).TreeError || document_file.Document(.scene3d).TreeError || clipboard.WriteError)!void {
+pub fn runAsked(self: *Commands, app: *Application) (document_file.Document(.scene2d).TreeError || document_file.Document(.scene3d).TreeError || clipboard.WriteError)!void {
     for (self.asked.constSlice()) |id| try run(app, id);
     self.asked.len = 0;
 }
@@ -323,7 +323,7 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
         .rename => .{ .enabled = document.selection.count() == 1 and !made and !root, .label = label },
         // One entity, not already an instance: a prefab whose root is another's instance is a variant,
         // not built.
-        .save_as_prefab => .{ .enabled = format == .scene and document.selection.count() == 1 and !made and !isInstance(format, document, document.selection.primary.?), .label = label },
+        .save_as_prefab => .{ .enabled = format == .scene2d and document.selection.count() == 1 and !made and !isInstance(format, document, document.selection.primary.?), .label = label },
         .unparent => .{ .enabled = !made and hasParented(format, document), .label = label },
         // The scene's own entities: an instance's are its prefab's, and listed by none.
         .new_collection => .{ .enabled = selected and !made, .label = label },
@@ -360,7 +360,7 @@ fn hasParented(comptime format: Format, document: *document_file.Document(format
 
 /// Whether `uuid` is a prefab's instance, which only a 2D scene has.
 fn isInstance(comptime format: Format, document: *document_file.Document(format), uuid: engine.asset.EntityUuid) bool {
-    if (format != .scene) return false;
+    if (format != .scene2d) return false;
     return document.scene.has(uuid, .prefab);
 }
 
@@ -384,13 +384,13 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .duplicate => try document.duplicateSelection(),
         .delete => try document.deleteSelection(),
         .select_all => try document.selectAll(),
-        .frame_selection => if (format == .scene) app.view.frameSelection(document, &app.owned) else app.view3d.frameSelection(document, &app.owned),
+        .frame_selection => if (format == .scene2d) app.view.frameSelection(document, &app.owned) else app.view3d.frameSelection(document, &app.owned),
         // Where the view is looking, so it is seen; a child at its parent's origin.
         .new_entity => {
             // In 3D, a few units ahead of the view.
             const center = app.view.camera.transform().position;
             const eye = app.view3d.camera.transform();
-            const at: document_file.Document(format).Transform = if (format == .scene) .{ .position = .{ .x = center.x, .y = center.y, .z = 0 } } else .{ .position = engine.math.Vector.add(eye.position, engine.math.Vector.mulScalar(eye.forward(), 5)) };
+            const at: document_file.Document(format).Transform = if (format == .scene2d) .{ .position = .{ .x = center.x, .y = center.y, .z = 0 } } else .{ .position = engine.math.Vector.add(eye.position, engine.math.Vector.mulScalar(eye.forward(), 5)) };
             try document.add(.{ .transform = at }, "entity");
         },
         .new_child => try document.add(.{ .parent = document.selection.primary.?, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } }, "entity"),

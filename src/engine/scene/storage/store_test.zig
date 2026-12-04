@@ -15,16 +15,16 @@ fn uuid(n: u8) EntityUuid {
     return EntityUuid.fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));
 }
 
-fn saveToString(comptime Components: type, authored: *const storage.Store(Components, void, .scene)) ![]u8 {
+fn saveToString(comptime Components: type, authored: *const storage.Store(Components, void, .scene2d)) ![]u8 {
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     errdefer out.deinit();
     try authored.save(&out.writer, null);
     return out.toOwnedSlice();
 }
 
-fn loadFromString(comptime Components: type, bytes: []const u8) !storage.Store(Components, void, .scene) {
+fn loadFromString(comptime Components: type, bytes: []const u8) !storage.Store(Components, void, .scene2d) {
     var reader: std.Io.Reader = .fixed(bytes);
-    return storage.Store(Components, void, .scene).load(testing.allocator, &reader, null);
+    return storage.Store(Components, void, .scene2d).load(testing.allocator, &reader, null);
 }
 
 /// Small enough to write out by hand, and covering what the format has to decide: a default, a union
@@ -38,14 +38,14 @@ const Small = struct {
     tag: utils.BoundedString(8),
 };
 
-const SmallScene = storage.Store(Small, void, .scene);
+const SmallScene = storage.Store(Small, void, .scene2d);
 
 // Entities are added out of uuid order and come out sorted; components come out in declaration order
 // whatever order they were added in; the reference is the target's uuid; the `void` variant is `{}`;
 // and an entity with no components is still written.
 const small_scene =
     \\{
-    \\  "format": "egg9.scene",
+    \\  "format": "egg9.scene2d",
     \\  "version": 2,
     \\  "entities": [
     \\    {
@@ -316,7 +316,7 @@ const Fat = struct {
 const FatComponents = struct { fat: Fat, place: math.Transform2D };
 
 test "every supported field kind survives a round trip" {
-    var authored = storage.Store(FatComponents, void, .scene).init(testing.allocator);
+    var authored = storage.Store(FatComponents, void, .scene2d).init(testing.allocator);
     defer authored.deinit();
 
     const original = Fat{
@@ -355,7 +355,7 @@ const Kinds = struct {
 };
 
 test "a union component round-trips every variant" {
-    var authored = storage.Store(Kinds, void, .scene).init(testing.allocator);
+    var authored = storage.Store(Kinds, void, .scene2d).init(testing.allocator);
     defer authored.deinit();
 
     try authored.put(uuid(1), .{ .kind = .marker });
@@ -385,7 +385,7 @@ test "a file from an older or newer version of the components still loads" {
     // `removed` is a field the component no longer has; `gone` a component the app no longer has;
     // `added_with_default` a field the file predates.
     var authored = try loadFromString(Evolving,
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"stats":{"kept":1,"removed":true},"gone":{"x":1}}}
         \\]}
     );
@@ -397,7 +397,7 @@ test "a file from an older or newer version of the components still loads" {
 test "a transform saved before scale existed loads at scale one" {
     const Placed = struct { place: math.Transform2D };
     var authored = try loadFromString(Placed,
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"place":{"position":{"x":1,"y":2,"z":0.5},"rotation":0}}}
         \\]}
     );
@@ -408,14 +408,14 @@ test "a transform saved before scale existed loads at scale one" {
 test "a missing field with no default fails, and says which component and field" {
     var diagnostics: storage.Diagnostics = .{};
     var reader: std.Io.Reader = .fixed(
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"stats":{"kept":1}}},
         \\  {"uuid":"00000000-0000-4000-8000-000000000003","components":{"stats":{"added_with_default":1}}}
         \\]}
     );
     // The first entity is already in the scene being built when the second fails; the testing
     // allocator's leak check is what proves a failed load frees it.
-    try testing.expectError(error.MissingField, storage.Store(Evolving, void, .scene).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.MissingField, storage.Store(Evolving, void, .scene2d).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.stats.kept", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(3)));
 
@@ -436,7 +436,7 @@ test "diagnostics print only what they know" {
 
 test "a uuid that appears twice in a file fails" {
     try testing.expectError(error.DuplicateEntityUuid, loadFromString(Evolving,
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{}},
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{}}
         \\]}
@@ -447,9 +447,9 @@ test "something that is not a scene file of this version is rejected by name" {
     try testing.expectError(error.NotASceneFile, loadFromString(Evolving, "{\"format\":\"egg9.registry\",\"version\":2,\"entities\":[]}"));
     try testing.expectError(error.NotASceneFile, loadFromString(Evolving, "[]"));
     // A version-1 file holds a fat struct per entity under `"data"`; it is not read as components.
-    try testing.expectError(error.UnsupportedSceneVersion, loadFromString(Evolving, "{\"format\":\"egg9.scene\",\"version\":1,\"entities\":[]}"));
+    try testing.expectError(error.UnsupportedSceneVersion, loadFromString(Evolving, "{\"format\":\"egg9.scene2d\",\"version\":1,\"entities\":[]}"));
     try testing.expectError(error.MissingField, loadFromString(Evolving,
-        \\{"format":"egg9.scene","version":2,"entities":[{"uuid":"00000000-0000-4000-8000-000000000001","data":{}}]}
+        \\{"format":"egg9.scene2d","version":2,"entities":[{"uuid":"00000000-0000-4000-8000-000000000001","data":{}}]}
     ));
 }
 
@@ -459,7 +459,7 @@ const Tagged = struct {
 };
 
 test "bounded strings and arrays are written as a string and as only their live items" {
-    var authored = storage.Store(Tagged, void, .scene).init(testing.allocator);
+    var authored = storage.Store(Tagged, void, .scene2d).init(testing.allocator);
     defer authored.deinit();
 
     try authored.put(uuid(1), .{
@@ -470,7 +470,7 @@ test "bounded strings and arrays are written as a string and as only their live 
     defer testing.allocator.free(written);
     try testing.expectEqualStrings(
         \\{
-        \\  "format": "egg9.scene",
+        \\  "format": "egg9.scene2d",
         \\  "version": 2,
         \\  "entities": [
         \\    {
@@ -497,7 +497,7 @@ const Rich = struct {
 };
 
 test "bounded containers round-trip, including text that needs escaping and references in a list" {
-    var authored = storage.Store(Rich, void, .scene).init(testing.allocator);
+    var authored = storage.Store(Rich, void, .scene2d).init(testing.allocator);
     defer authored.deinit();
 
     const label = "Ångström \"quoted\" \\ ok";
@@ -520,25 +520,25 @@ test "bounded containers round-trip, including text that needs escaping and refe
 test "text or a list longer than the field's capacity fails the load, and says which component" {
     var diagnostics: storage.Diagnostics = .{};
     var reader: std.Io.Reader = .fixed(
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tag":"thirty-three bytes is one too many"}}
         \\]}
     );
-    try testing.expectError(error.CapacityExceeded, storage.Store(Tagged, void, .scene).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.CapacityExceeded, storage.Store(Tagged, void, .scene2d).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.tag", diagnostics.path);
 
     diagnostics = .{};
     reader = .fixed(
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tags":[1,2,3,4,5]}}
         \\]}
     );
-    try testing.expectError(error.CapacityExceeded, storage.Store(Tagged, void, .scene).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.CapacityExceeded, storage.Store(Tagged, void, .scene2d).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.tags", diagnostics.path);
 }
 
 test "saving text that is not UTF-8 fails, and says which component" {
-    var authored = storage.Store(Tagged, void, .scene).init(testing.allocator);
+    var authored = storage.Store(Tagged, void, .scene2d).init(testing.allocator);
     defer authored.deinit();
     try authored.put(uuid(1), .{ .tag = try .fromText("bad \xff byte") });
 
@@ -552,15 +552,15 @@ test "saving text that is not UTF-8 fails, and says which component" {
 test "an empty tag is refused as a file is read and as one is written, and says which entity" {
     var diagnostics: storage.Diagnostics = .{};
     var reader: std.Io.Reader = .fixed(
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tag":""}}
         \\]}
     );
-    try testing.expectError(error.EmptyTag, storage.Store(Tagged, void, .scene).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.EmptyTag, storage.Store(Tagged, void, .scene2d).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.tag", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(1)));
 
-    var authored = storage.Store(Tagged, void, .scene).init(testing.allocator);
+    var authored = storage.Store(Tagged, void, .scene2d).init(testing.allocator);
     defer authored.deinit();
     try authored.put(uuid(2), .{ .tag = try .fromText("") });
     diagnostics = .{};
@@ -572,7 +572,7 @@ test "an empty tag is refused as a file is read and as one is written, and says 
 }
 
 test "a cleared store holds nothing, and fills again" {
-    var authored = storage.Store(Tagged, void, .scene).init(testing.allocator);
+    var authored = storage.Store(Tagged, void, .scene2d).init(testing.allocator);
     defer authored.deinit();
     try authored.put(uuid(1), .{ .tag = try .fromText("crate") });
     authored.clearRetainingCapacity();
@@ -585,19 +585,19 @@ test "a cleared store holds nothing, and fills again" {
 test "a value of the wrong shape fails the load by name: a tag or variant the type lacks, a list of another length, a uuid that is none" {
     const Shaped = struct { side: struct { team: Team }, pair: struct { values: [2]u8 } };
     try testing.expectError(error.InvalidEnumTag, loadFromString(Shaped,
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"side":{"team":"green"}}}]}
     ));
     try testing.expectError(error.InvalidEnumTag, loadFromString(Kinds,
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"kind":{"ghost":{}}}}]}
     ));
     try testing.expectError(error.LengthMismatch, loadFromString(Shaped,
-        \\{"format":"egg9.scene","version":2,"entities":[
+        \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"pair":{"values":[1,2,3]}}}]}
     ));
     try testing.expectError(error.InvalidEntityUuid, loadFromString(Shaped,
-        \\{"format":"egg9.scene","version":2,"entities":[{"uuid":"not-a-uuid","components":{}}]}
+        \\{"format":"egg9.scene2d","version":2,"entities":[{"uuid":"not-a-uuid","components":{}}]}
     ));
 }
 
@@ -611,14 +611,14 @@ test "a float that is not finite is refused as it is saved: no JSON number holds
 }
 
 test "a store writes its own kind of scene, and refuses the other kind's file by name" {
-    const Flat = storage.Store(Small, void, .scene);
+    const Flat = storage.Store(Small, void, .scene2d);
     const Deep = storage.Store(Small, void, .scene3d);
     var flat: Flat = .init(testing.allocator);
     defer flat.deinit();
     var written: std.Io.Writer.Allocating = .init(testing.allocator);
     defer written.deinit();
     try flat.save(&written.writer, null);
-    try testing.expect(std.mem.indexOf(u8, written.written(), "\"egg9.scene\"") != null);
+    try testing.expect(std.mem.indexOf(u8, written.written(), "\"egg9.scene2d\"") != null);
     try testing.expectError(error.SceneOfAnotherKind, Deep.parse(testing.allocator, written.written(), null));
 
     var deep: Deep = .init(testing.allocator);

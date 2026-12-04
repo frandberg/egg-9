@@ -208,6 +208,6 @@ test "every 3D component is written and read back as it was" {
 
 test "a 2D scene's file is refused by a 3D scene's parse by name" {
     try testing.expectError(error.SceneOfAnotherKind, Scene3D.parse(testing.allocator,
-        \\{"format":"egg9.scene","version":2,"entities":[]}
+        \\{"format":"egg9.scene2d","version":2,"entities":[]}
     , null));
 }

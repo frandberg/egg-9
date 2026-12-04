@@ -80,13 +80,13 @@ test "a texture dropped is an entity drawing the whole texture, tagged after its
     );
     defer registry_index.deinit();
     var status: @import("Status.zig") = .{};
-    var document: document_file.Document(.scene) = undefined;
+    var document: document_file.Document(.scene2d) = undefined;
     try document.init(std.testing.allocator, std.testing.io, undefined, undefined, &registry_index, "registry.json", &status, path, .scene);
     defer document.deinit();
 
     const butterfly: engine.asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);
-    const dropped: document_file.Document(.scene).Asset = .{ .texture = butterfly };
-    try document.addAsset(dropped, findLabel(.scene, &dropped, &registry_index), .{ .position = .{ .x = 1, .y = 2, .z = 0 } }, null);
+    const dropped: document_file.Document(.scene2d).Asset = .{ .texture = butterfly };
+    try document.addAsset(dropped, findLabel(.scene2d, &dropped, &registry_index), .{ .position = .{ .x = 1, .y = 2, .z = 0 } }, null);
     const placed = document.selection.primary.?;
     try std.testing.expectEqualStrings("butterfly", document.scene.get(placed, .tag).?.text());
     try std.testing.expect(document.scene.get(placed, .sprite).?.source.texture.eql(butterfly));

@@ -41,15 +41,15 @@ const EntityUuid = engine.asset.EntityUuid;
 const PrefabEntityUuid = engine.asset.PrefabEntityUuid;
 const TilemapHandle = engine.asset.TilemapHandle;
 
-/// The document of a scene of the kind `format` names: `.scene`, a 2D scene (`scene2d.Scene2D`), or
+/// The document of a scene of the kind `format` names: `.scene2d`, a 2D scene (`scene2d.Scene2D`), or
 /// `.scene3d` (`scene3d.Scene3D`).
 pub fn Document(comptime format: asset_module.scene.Format) type {
     return struct {
         const Self = @This();
-        const is_2d = format == .scene;
+        const is_2d = format == .scene2d;
         /// The scene this document edits: a store of its kind's components.
         pub const Scene = switch (format) {
-            .scene => engine.scene2d.Scene2D,
+            .scene2d => engine.scene2d.Scene2D,
             .scene3d => engine.scene3d.Scene3D,
         };
         const Entity = Scene.Entity;
@@ -1260,7 +1260,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
     };
 }
 
-const Document2D = Document(.scene);
+const Document2D = Document(.scene2d);
 
 /// A document opened on `first`, a stroke under way on a map, and `second` opened over it, all
 /// through `allocator`.

@@ -153,7 +153,7 @@ fn For(comptime format: Format) type {
             const children = try sortedChildren(allocator, document, uuid);
             defer allocator.free(children);
             const selected = document.selection.contains(uuid);
-            const made = if (format == .scene) instances.isInstanceEntity(&document.scene, &document.resolution, uuid) else false;
+            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.resolution, uuid) else false;
             const tag = document.findLabel(uuid) orelse if (made) "(an entity of its prefab)" else "(untagged)";
 
             // The uuid's bytes are the row's id: its tag may change under a rename, and two rows' tags may
@@ -172,7 +172,7 @@ fn For(comptime format: Format) type {
                 .draw_lines_to_nodes = true,
                 .nav_left_jumps_to_parent = true,
             };
-            const instance = made or if (format == .scene) document.scene.has(uuid, .prefab) else false;
+            const instance = made or if (format == .scene2d) document.scene.has(uuid, .prefab) else false;
             // Filtering, a row shown only for a match below it is dimmed.
             const context_only = frame.shown != null and std.ascii.findIgnoreCase(tag, std.mem.sliceTo(&self.filter, 0)) == null;
             const is_renaming = if (self.renaming) |renamed| renamed.eql(uuid) else false;
@@ -445,7 +445,7 @@ fn drawFortyRows(comptime format: Format) !void {
 test "rows scrolled out of view at the top level draw without a trap" {
     // Forty roots in a panel a few rows high: most rows are clipped, at tree depth 0, with tree lines
     // on — where ImGui before 1.93 shifts by a depth of -1 and the sanitizer traps the editor.
-    try drawFortyRows(.scene);
+    try drawFortyRows(.scene2d);
 }
 
 test "a 3D scene's rows draw as a 2D scene's do" {

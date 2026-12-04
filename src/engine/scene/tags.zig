@@ -68,7 +68,7 @@ pub fn findUntagged(comptime Authored: type, authored: *const Authored) ?asset.E
 const TestScene = @import("storage/storage.zig").Store(struct {
     tag: Tag,
     transform: @import("math").Transform2D,
-}, void, .scene);
+}, void, .scene2d);
 
 fn testUuid(n: u8) asset.EntityUuid {
     return .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, n));

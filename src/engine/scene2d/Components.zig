@@ -133,7 +133,7 @@ test "a sprite of either source is saved and read back as it was, and the old re
     // A sprite saved as an atlas and a name with no source: a file from before a sprite had a source
     // is refused where its source should be, rather than read as some other sprite.
     const old =
-        \\{ "format": "egg9.scene", "version": 2, "entities": [ { "uuid": "00000000-0000-4000-8000-000000000001",
+        \\{ "format": "egg9.scene2d", "version": 2, "entities": [ { "uuid": "00000000-0000-4000-8000-000000000001",
         \\  "components": { "tag": "flower", "transform": { "position": { "x": 0, "y": 0, "z": 0 } },
         \\    "sprite": { "ref": { "atlas": "00000000-0000-4000-8000-0000000000a1", "name": "flower" } } } } ] }
     ;

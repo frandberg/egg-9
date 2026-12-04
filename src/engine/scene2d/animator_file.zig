@@ -88,5 +88,5 @@ test "an animator written and read back is the same, a trigger and a condition o
 }
 
 test "another format is refused by name" {
-    try std.testing.expectError(error.NotAnAnimatorFile, parseAnimator(std.testing.allocator, "{\"format\": \"egg9.scene\", \"version\": 2}", null));
+    try std.testing.expectError(error.NotAnAnimatorFile, parseAnimator(std.testing.allocator, "{\"format\": \"egg9.scene2d\", \"version\": 2}", null));
 }

@@ -183,6 +183,6 @@ test "each problem is found where it is: a bad or taken name, an entity not a uu
 test "another format or version is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    try std.testing.expectError(error.NotACollectionsFile, parse(arena.allocator(), "{\"format\": \"egg9.scene\", \"version\": 1, \"collections\": []}"));
+    try std.testing.expectError(error.NotACollectionsFile, parse(arena.allocator(), "{\"format\": \"egg9.scene2d\", \"version\": 1, \"collections\": []}"));
     try std.testing.expectError(error.UnsupportedCollectionsVersion, parse(arena.allocator(), "{\"format\": \"egg9.collections\", \"version\": 9, \"collections\": []}"));
 }

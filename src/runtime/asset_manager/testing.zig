@@ -9,7 +9,7 @@ const std = @import("std");
 const asset = @import("asset");
 
 pub const scene_bytes =
-    \\{"format":"egg9.scene","version":2,"entities":[
+    \\{"format":"egg9.scene2d","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"health":{"hp":7}}}
     \\]}
 ;
@@ -17,7 +17,7 @@ pub const scene_bytes =
 /// A prefab of one entity, its root: a map collided and a light, in the engine's components — nothing a
 /// manager with no GPU cannot load.
 pub const prefab_bytes =
-    \\{"format":"egg9.scene","version":2,"entities":[
+    \\{"format":"egg9.scene2d","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000002","components":{
     \\    "tilemap_collider":{"map":"5b1e0c3a-7d2f-4a6b-8c9d-0e1f2a3b4c5d"},
     \\    "light":{"intensity":2}}}
@@ -26,7 +26,7 @@ pub const prefab_bytes =
 
 /// A scene of two instances of that prefab: one taking everything from it, one overriding its light.
 pub const placed_bytes =
-    \\{"format":"egg9.scene","version":2,"entities":[
+    \\{"format":"egg9.scene2d","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000011","components":{"tag":"first",
     \\    "prefab":"3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f","transform":{"position":{"x":1,"y":0,"z":0}}}},
     \\  {"uuid":"00000000-0000-4000-8000-000000000012","components":{"tag":"second",
@@ -42,14 +42,14 @@ pub const animator_bytes =
 
 /// A scene whose one entity is tagged but placed nowhere, which the engine's load refuses.
 pub const nowhere_bytes =
-    \\{"format":"egg9.scene","version":2,"entities":[
+    \\{"format":"egg9.scene2d","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000021","components":{"tag":"nowhere"}}
     \\]}
 ;
 
 /// A scene with a light on the screen layer, which only the world has: the engine's load refuses it.
 pub const lit_hud_bytes =
-    \\{"format":"egg9.scene","version":2,"entities":[
+    \\{"format":"egg9.scene2d","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000031","components":{"tag":"hud",
     \\    "transform":{"position":{"x":0,"y":0,"z":0}},"screen_anchor":{},"light":{"intensity":1}}}
     \\]}
@@ -165,7 +165,7 @@ pub fn rebuildArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, s
 
 /// A prefab of two entities: a root with a shape, and a `flame` under it, a light.
 pub const torch_bytes =
-    \\{"format":"egg9.scene","version":2,"entities":[
+    \\{"format":"egg9.scene2d","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-0000000000f0","components":{"shape":{"kind":{"rectangle":{"size":{"x":1,"y":1}}},"color":{"r":1,"g":1,"b":1,"a":1},"outline":null,"unlit":false}}},
     \\  {"uuid":"00000000-0000-4000-8000-0000000000f1","components":{"tag":"flame","parent":"00000000-0000-4000-8000-0000000000f0",
     \\    "transform":{"position":{"x":0,"y":0.5,"z":0}},"light":{"color":{"r":1,"g":1,"b":1,"a":1},"intensity":2,"kind":{"point":{"radius":3,"falloff":2,"height":1}}}}}
@@ -174,7 +174,7 @@ pub const torch_bytes =
 
 /// A prefab nesting the torch: a root, and a `torch` under it that is the torch, its flame overridden.
 pub const lamp_bytes =
-    \\{"format":"egg9.scene","version":2,"entities":[
+    \\{"format":"egg9.scene2d","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-0000000000e0","components":{}},
     \\  {"uuid":"00000000-0000-4000-8000-0000000000e1","components":{"tag":"torch","parent":"00000000-0000-4000-8000-0000000000e0",
     \\    "prefab":"4e5f6a7b-8c9d-4e0f-9a1b-2c3d4e5f6a7b","transform":{"position":{"x":1,"y":0,"z":0}}}},
@@ -186,7 +186,7 @@ pub const lamp_bytes =
 
 /// A scene of one lamp, the scene overriding its torch's flame's color over the lamp's override.
 pub const lamps_bytes =
-    \\{"format":"egg9.scene","version":2,"entities":[
+    \\{"format":"egg9.scene2d","version":2,"entities":[
     \\  {"uuid":"00000000-0000-4000-8000-000000000021","components":{"tag":"lamp","prefab":"5f6a7b8c-9d0e-4f1a-8b2c-3d4e5f6a7b8c",
     \\    "transform":{"position":{"x":10,"y":0,"z":0}}}},
     \\  {"uuid":"00000000-0000-4000-8000-000000000022","components":{

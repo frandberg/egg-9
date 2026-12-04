@@ -244,7 +244,7 @@ const TestScene = @import("storage/storage.zig").Store(struct {
     tag: @import("tag.zig").Tag,
     parent: EntityUuid,
     transform: math.Transform2D,
-}, void, .scene);
+}, void, .scene2d);
 const TestHierarchy = Hierarchy(TestScene);
 
 fn testUuid(n: u8) EntityUuid {

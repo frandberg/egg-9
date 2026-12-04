@@ -32,7 +32,7 @@ test "what the manager hands back is what Store.parse reads, and the store outli
     try manager.loadScene(demo);
     try manager.wait(.{ .scene = demo });
     const Authored = struct { health: struct { hp: u8 } };
-    var level = try engine.scene.storage.Store(Authored, void, .scene).parse(testing.allocator, manager.sceneBytes(demo).?, null);
+    var level = try engine.scene.storage.Store(Authored, void, .scene2d).parse(testing.allocator, manager.sceneBytes(demo).?, null);
     defer level.deinit();
     manager.unload(.{ .scene = demo });
 
