@@ -10,16 +10,8 @@ const BodyDesc = @import("BodyDesc.zig");
 
 const Vec3f = math.Vec3f;
 const testing = std.testing;
-const TestSimulation = simulation_file.Simulation(u32);
+const TestSimulation = fixtures.TestSimulation;
 const Body = TestSimulation.Body;
-
-fn box(position: Vec3f, size: Vec3f, user: u32) Body {
-    return .{ .collider = .{ .shape = .{ .box = .{ .size = size } } }, .position = position, .user = user };
-}
-
-fn sphere(position: Vec3f, radius: f32, user: u32) Body {
-    return .{ .collider = .{ .shape = .{ .sphere = .{ .radius = radius } } }, .position = position, .user = user };
-}
 
 test "a body made from a desc carries every field the desc has" {
     var simulation: TestSimulation = .init(testing.allocator);
@@ -51,7 +43,7 @@ test "a body made from a desc carries every field the desc has" {
 test "what a simulation cannot hold is refused by name, and leaves nothing behind" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
-    var turning = box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 0);
+    var turning = fixtures.withUser(fixtures.box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 0);
     turning.angular_velocity = .{ .x = 1, .y = 0, .z = 0 };
     try testing.expectError(error.StaticBodyTurning, simulation.add(turning));
     var mesh: Body = .{ .collider = .{ .shape = .{ .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_000000000001) } } }, .position = .{ .x = 0, .y = 0, .z = 0 }, .user = 0 };
@@ -59,7 +51,7 @@ test "what a simulation cannot hold is refused by name, and leaves nothing behin
     mesh.kind = .kinematic;
     try testing.expectError(error.MeshBodyMoving, simulation.add(mesh));
     // A dynamic body with nothing to weigh: no density, or less.
-    var weightless = box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 0);
+    var weightless = fixtures.withUser(fixtures.box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 0);
     weightless.kind = .dynamic;
     weightless.collider.density = 0;
     try testing.expectError(error.DynamicBodyMassless, simulation.add(weightless));
@@ -73,30 +65,30 @@ test "what a simulation cannot hold is refused by name, and leaves nothing behin
 test "a removed body's handle finds nothing, and removing it again is nothing" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
-    const handle = try simulation.add(box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 0));
+    const handle = try simulation.add(fixtures.withUser(fixtures.box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 0));
     simulation.remove(handle);
     try testing.expect(simulation.get(handle) == null);
     simulation.remove(handle);
     try testing.expectError(error.BodyHandleStale, simulation.castBody(handle, .{ .x = 1, .y = 0, .z = 0 }, .{}));
     // Its slot reused, the old handle still misses.
-    _ = try simulation.add(box(.{ .x = 5, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 1));
+    _ = try simulation.add(fixtures.withUser(fixtures.box(.{ .x = 5, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 1));
     try testing.expect(simulation.get(handle) == null);
 }
 
 test "contacts: overlapping pairs in handle order, layers both ways, sensors only when overlapping" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
-    const floor = try simulation.add(box(.{ .x = 0, .y = -0.5, .z = 0 }, .{ .x = 10, .y = 1, .z = 10 }, 0));
-    var crate = box(.{ .x = 0, .y = 0.45, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 1);
+    const floor = try simulation.add(fixtures.withUser(fixtures.box(.{ .x = 0, .y = -0.5, .z = 0 }, .{ .x = 10, .y = 1, .z = 10 }, .static), 0));
+    var crate = fixtures.withUser(fixtures.box(.{ .x = 0, .y = 0.45, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 1);
     crate.kind = .kinematic;
     const crate_handle = try simulation.add(crate);
     // Its mask leaves out the floor's layer: no contact, whichever side asks.
-    var ghost = box(.{ .x = 3, .y = 0.45, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 2);
+    var ghost = fixtures.withUser(fixtures.box(.{ .x = 3, .y = 0.45, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 2);
     ghost.kind = .kinematic;
     ghost.mask = .{ .bits = 2 };
     _ = try simulation.add(ghost);
     // A sensor a hair above the floor: near, but not overlapping.
-    var coin = sphere(.{ .x = -3, .y = 0.51, .z = 0 }, 0.5, 3);
+    var coin = fixtures.withUser(fixtures.ball(.{ .x = -3, .y = 0.51, .z = 0 }, 0.5, .static), 3);
     coin.kind = .kinematic;
     coin.sensor = true;
     _ = try simulation.add(coin);
@@ -112,8 +104,8 @@ test "contacts: overlapping pairs in handle order, layers both ways, sensors onl
 test "a gap within the speculative margin is predicted, not found" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
-    _ = try simulation.add(box(.{ .x = 0, .y = -0.5, .z = 0 }, .{ .x = 10, .y = 1, .z = 10 }, 0));
-    var ball = sphere(.{ .x = 0, .y = 0.51, .z = 0 }, 0.5, 1);
+    _ = try simulation.add(fixtures.withUser(fixtures.box(.{ .x = 0, .y = -0.5, .z = 0 }, .{ .x = 10, .y = 1, .z = 10 }, .static), 0));
+    var ball = fixtures.withUser(fixtures.ball(.{ .x = 0, .y = 0.51, .z = 0 }, 0.5, .static), 1);
     ball.kind = .kinematic;
     _ = try simulation.add(ball);
     try testing.expectEqual(@as(usize, 0), (try simulation.findContacts()).len);
@@ -126,7 +118,7 @@ test "a gap within the speculative margin is predicted, not found" {
 test "a step moves a kinematic body by its velocity and turns it by its spin" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
-    var platform = box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 2, .y = 0.2, .z = 2 }, 0);
+    var platform = fixtures.withUser(fixtures.box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 2, .y = 0.2, .z = 2 }, .static), 0);
     platform.kind = .kinematic;
     platform.velocity = .{ .x = 1, .y = 0, .z = 0 };
     platform.angular_velocity = .{ .x = 0, .y = std.math.pi, .z = 0 };
@@ -144,9 +136,9 @@ fn scatter(simulation: *TestSimulation, random: std.Random, count: usize, spread
     for (0..count) |at| {
         const position: Vec3f = .{ .x = (random.float(f32) - 0.5) * spread, .y = (random.float(f32) - 0.5) * spread, .z = (random.float(f32) - 0.5) * spread };
         var body: Body = switch (random.uintLessThan(u8, 3)) {
-            0 => sphere(position, 0.3 + random.float(f32), @intCast(at)),
+            0 => fixtures.withUser(fixtures.ball(position, 0.3 + random.float(f32), .static), @intCast(at)),
             1 => .{ .collider = .{ .shape = .{ .capsule = .{ .radius = 0.3, .half_height = random.float(f32) } } }, .position = position, .user = @intCast(at) },
-            else => box(position, .{ .x = 0.5 + random.float(f32), .y = 0.5 + random.float(f32), .z = 0.5 + random.float(f32) }, @intCast(at)),
+            else => fixtures.withUser(fixtures.box(position, .{ .x = 0.5 + random.float(f32), .y = 0.5 + random.float(f32), .z = 0.5 + random.float(f32) }, .static), @intCast(at)),
         };
         body.rotation = math.Quat.fromAxisAngle(.{ .x = random.float(f32), .y = random.float(f32) + 0.1, .z = random.float(f32) }, random.float(f32) * 6);
         if (at % 4 == 0) body.kind = .kinematic;
@@ -215,7 +207,7 @@ test "a shape cast through the trees meets what casting at every body meets" {
             const hit = casts.cast(mover, translation, entry.value.body.placed()) orelse continue;
             if (expected == null or hit.fraction < expected.?) expected = hit.fraction;
         }
-        const found = simulation.castShape(collider, placement, translation, .{});
+        const found = simulation.castShape(collider, placement.position, placement.rotation, translation, .{});
         try testing.expectEqual(expected == null, found == null);
         if (found) |hit| {
             hits += 1;
@@ -225,22 +217,23 @@ test "a shape cast through the trees meets what casting at every body meets" {
     try testing.expect(hits > 20);
 }
 
-test "a point query finds the solids holding it, a box query the bounds it meets, in handle order" {
+test "a point query finds the solids holding it, a box query the bounds it meets, in handle order, after what the list held" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
-    const big = try simulation.add(box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 4, .y = 4, .z = 4 }, 0));
-    const ball = try simulation.add(sphere(.{ .x = 1, .y = 1, .z = 1 }, 0.5, 1));
-    _ = try simulation.add(sphere(.{ .x = 10, .y = 0, .z = 0 }, 0.5, 2));
+    const big = try simulation.add(fixtures.withUser(fixtures.box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 4, .y = 4, .z = 4 }, .static), 0));
+    const ball = try simulation.add(fixtures.withUser(fixtures.ball(.{ .x = 1, .y = 1, .z = 1 }, 0.5, .static), 1));
+    _ = try simulation.add(fixtures.withUser(fixtures.ball(.{ .x = 10, .y = 0, .z = 0 }, 0.5, .static), 2));
     var hits: std.ArrayList(simulation_file.BodyHandle) = .empty;
     defer hits.deinit(testing.allocator);
     try simulation.queryPoint(testing.allocator, .{ .x = 1.1, .y = 1, .z = 1 }, .{}, &hits);
     try testing.expectEqual(@as(usize, 2), hits.items.len);
     try testing.expect(hits.items[0].eql(big) and hits.items[1].eql(ball));
-    // Inside the big box, and inside the ball's bounds but not the ball.
+    // Inside the big box, and inside the ball's bounds but not the ball — appended, the first two kept.
     try simulation.queryPoint(testing.allocator, .{ .x = 1.45, .y = 1.45, .z = 1 }, .{}, &hits);
-    try testing.expectEqual(@as(usize, 1), hits.items.len);
-    try testing.expect(hits.items[0].eql(big));
-    try simulation.queryBox(testing.allocator, .{ .min = .{ .x = 9, .y = -1, .z = -1 }, .max = .{ .x = 9.6, .y = 1, .z = 1 } }, .{}, &hits);
+    try testing.expectEqual(@as(usize, 3), hits.items.len);
+    try testing.expect(hits.items[0].eql(big) and hits.items[1].eql(ball) and hits.items[2].eql(big));
+    hits.clearRetainingCapacity();
+    try simulation.queryAabb(testing.allocator, .{ .min = .{ .x = 9, .y = -1, .z = -1 }, .max = .{ .x = 9.6, .y = 1, .z = 1 } }, .{}, &hits);
     try testing.expectEqual(@as(usize, 1), hits.items.len);
     try testing.expectEqual(@as(u32, 2), simulation.get(hits.items[0]).?.user);
 }
@@ -270,7 +263,7 @@ test "a mesh body is collided as its triangles" {
     defer simulation.deinit();
     const desc: BodyDesc = .{ .collider = .{ .shape = .{ .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_000000000001) } } } };
     _ = try simulation.addFromDesc(desc, .{ .position = .{ .x = 0, .y = 1, .z = 0 } }, 0, try fixtures.loaded(arena.allocator(), parts));
-    var crate = box(.{ .x = 0.1, .y = 1.48, .z = -0.2 }, .{ .x = 1, .y = 1, .z = 1 }, 1);
+    var crate = fixtures.withUser(fixtures.box(.{ .x = 0.1, .y = 1.48, .z = -0.2 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 1);
     crate.kind = .kinematic;
     _ = try simulation.add(crate);
     const contacts = try simulation.findContacts();
@@ -285,7 +278,7 @@ test "a mesh body is collided as its triangles" {
 test "a body put somewhere else is found there, and no longer where it was" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
-    var mover = box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 0);
+    var mover = fixtures.withUser(fixtures.box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 0);
     mover.kind = .kinematic;
     const handle = try simulation.add(mover);
     simulation.setTransform(handle, .{ .position = .{ .x = 20, .y = 0, .z = 0 } });
@@ -296,11 +289,11 @@ test "a body put somewhere else is found there, and no longer where it was" {
 test "the debug view outlines every collider, those touching again, and each touching point's normal" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
-    _ = try simulation.add(box(.{ .x = 0, .y = -0.5, .z = 0 }, .{ .x = 10, .y = 1, .z = 10 }, 0));
-    var crate = box(.{ .x = 0, .y = 0.45, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 1);
+    _ = try simulation.add(fixtures.withUser(fixtures.box(.{ .x = 0, .y = -0.5, .z = 0 }, .{ .x = 10, .y = 1, .z = 10 }, .static), 0));
+    var crate = fixtures.withUser(fixtures.box(.{ .x = 0, .y = 0.45, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 1);
     crate.kind = .kinematic;
     _ = try simulation.add(crate);
-    _ = try simulation.add(box(.{ .x = 5, .y = 3, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 2));
+    _ = try simulation.add(fixtures.withUser(fixtures.box(.{ .x = 5, .y = 3, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .static), 2));
     const Recorder = struct {
         batches: std.ArrayList(struct { count: usize, color: math.Color }) = .empty,
         ends: std.ArrayList([2]Vec3f) = .empty,
@@ -314,7 +307,7 @@ test "the debug view outlines every collider, those touching again, and each tou
     defer recorder.batches.deinit(testing.allocator);
     defer recorder.ends.deinit(testing.allocator);
     const style: @import("debug_draw.zig").DebugStyle = .{};
-    try simulation.debugDraw(try simulation.findContacts(), .{ .ctx = &recorder, .vtab = &.{ .drawSegments = Recorder.drawSegments } }, style);
+    try simulation.drawDebug(try simulation.findContacts(), .{ .ctx = &recorder, .vtab = &.{ .drawSegments = Recorder.drawSegments } }, style);
     const batches = recorder.batches.items;
     try testing.expectEqual(@as(usize, 3), batches.len);
     // Three boxes of twelve edges; the two touching again; the crate's four corners' normals.

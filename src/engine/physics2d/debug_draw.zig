@@ -1,7 +1,7 @@
 //! The physics simulation drawn for seeing what it does: every collider outlined, those in a touching
 //! contact outlined again, and each touching contact's normal as an arrow from `b`'s position — the way
 //! `b` is pushed. Speculative contacts are left out: they are near misses the solver held apart, not
-//! touches. `Simulation.debugDraw` is the call.
+//! touches. `Simulation.drawDebug` is the call.
 //!
 //! It draws through a `DebugDrawer`, the interface physics declares, which whoever owns a renderer
 //! fills — so physics names no renderer (`src/engine/CLAUDE.md`).
@@ -15,7 +15,7 @@ const DebugDrawer = @import("DebugDrawer.zig");
 
 const Vec2f = math.Vec2f;
 
-/// What `Simulation.debugDraw` draws with.
+/// What `Simulation.drawDebug` draws with.
 pub const DebugStyle = struct {
     /// Every collider's outline.
     collider: math.Color = .{ .r = 0.3, .g = 1, .b = 0.4, .a = 1 },
@@ -38,7 +38,7 @@ pub fn draw(comptime User: type, simulation: *const Simulation(User), contacts: 
         if (!contact.isTouching()) continue;
         // A body removed since the step — a coin collected — has nothing left to outline.
         for ([_]BodyHandle{ contact.a, contact.b }) |handle| {
-            if (simulation.get(handle)) |body| try outline(body.placed(), buffer[0..sides], drawer, style.touching);
+            if (simulation.constGet(handle)) |body| try outline(body.placed(), buffer[0..sides], drawer, style.touching);
         }
         // At each point where they meet, along the normal from `a` toward `b`.
         for (contact.points.constSlice()) |point| {

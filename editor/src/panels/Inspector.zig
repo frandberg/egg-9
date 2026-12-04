@@ -60,7 +60,7 @@ fn For(comptime format: Format) type {
         /// The components a scene of this kind holds, as a struct of them.
         const Components = switch (format) {
             .scene2d => engine.scene2d.Components,
-            .scene3d => engine.scene3d.Components3D,
+            .scene3d => engine.scene3d.Components,
         };
 
         /// Where a header's menu copies this kind's components to.
@@ -386,7 +386,7 @@ fn For(comptime format: Format) type {
             if (ig.menuItemEx("Remove", null, false, removable)) keep.* = false;
         }
 
-        /// The scene's settings (`engine.scene2d.Settings`, `engine.scene3d.Settings3D`): what it has one of,
+        /// The scene's settings (`engine.scene2d.Settings`, `engine.scene3d.Settings`): what it has one of,
         /// each part under a header of its own, and its collections. Edited in place, inside the frame's history
         /// session, so each edit is one undo step. A backdrop the edit view could not draw says why (`drawing`).
         fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets, drawing: *const SceneDrawing2D) void {

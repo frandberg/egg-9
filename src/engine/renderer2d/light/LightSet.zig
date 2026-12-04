@@ -13,7 +13,7 @@ const Light = @import("Light.zig");
 const LightSet = @This();
 
 /// A light's identity in the renderer.
-pub const Handle = utils.SlotHandle(.light);
+pub const Handle = utils.SlotHandle(.light_2d);
 
 const Entry = struct {
     group: Renderer2D.Group,
@@ -25,7 +25,7 @@ const Entry = struct {
     placed: LightPass.PointLight,
 };
 
-entries: utils.SlotMap(.light, Entry),
+entries: utils.SlotMap(.light_2d, Entry),
 
 pub fn init(allocator: std.mem.Allocator) LightSet {
     return .{ .entries = .init(allocator) };

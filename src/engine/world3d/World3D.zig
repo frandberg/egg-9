@@ -190,8 +190,8 @@ fn removeInstance(self: *World3D, instance: Instance) void {
 }
 
 /// Whether the entity's body is moved by physics, which a parent's move must leave where it is.
-fn isDynamic(self: *World3D, instance: Instance) bool {
-    const body = self.physics.get(instance.body orelse return false) orelse return false;
+fn isDynamic(self: *const World3D, instance: Instance) bool {
+    const body = self.physics.constGet(instance.body orelse return false) orelse return false;
     return body.kind == .dynamic;
 }
 
@@ -284,11 +284,11 @@ pub fn moveAndSlide(self: *World3D, id: Id, velocity: math.Vec3f, dt: f32, optio
 }
 
 /// The world's physics drawn for this frame through its renderer's lines, `width` pixels wide
-/// (`physics3d.Simulation.debugDraw`): every collider outlined, those touching in the last step again,
+/// (`physics3d.Simulation.drawDebug`): every collider outlined, those touching in the last step again,
 /// and each touching point's normal.
 pub fn drawDebug(self: *World3D, style: physics3d.DebugStyle, width: f32) std.mem.Allocator.Error!void {
     var lines: LinesDrawer = .{ .renderer = self.renderer, .width = width };
-    try self.physics.debugDraw(self.contacts, lines.drawer(), style);
+    try self.physics.drawDebug(self.contacts, lines.drawer(), style);
 }
 
 /// The renderer's lines as physics' `DebugDrawer`: the world, which knows both, fills the interface

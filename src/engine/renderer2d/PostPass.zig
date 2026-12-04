@@ -15,6 +15,7 @@ const SceneImages = @import("SceneImages.zig");
 const Environment = @import("light/Environment.zig");
 const PipelineCache = @import("../render_parts/pipeline_cache.zig").PipelineCache;
 const fullscreen = @import("../render_parts/fullscreen.zig");
+const BloomPass = @import("../render_parts/BloomPass.zig");
 
 const PostPass = @This();
 
@@ -49,12 +50,6 @@ const Params = extern struct {
     bloom_intensity: f32,
 };
 
-/// The bloom the post pass adds: the chain's top level, at its intensity.
-pub const Bloom = struct {
-    image: Gpu.OffscreenTarget.Handle,
-    intensity: f32,
-};
-
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!PostPass {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
@@ -84,7 +79,7 @@ pub fn deinit(self: *PostPass) void {
 /// `source` over the whole of `output`, whose color format is `output_format`: lit by `light` if there
 /// is one, `bloom` added, exposed and tonemapped as `environment` says — exactly a copy at its
 /// defaults.
-pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) rendering.CommandBuffer.Error!void {
+pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, light: ?Gpu.OffscreenTarget.Handle, bloom: ?BloomPass.Output) rendering.CommandBuffer.Error!void {
     const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, output_format, self.pipeline_layout, createPipeline);
 
     const cmd_buffer = try frame.commandBuffer();
@@ -122,7 +117,7 @@ pub fn render(self: *PostPass, frame: Frame, source: SceneImages, output: render
     try cmd_buffer.draw(3, 1, 0, 0);
 }
 
-fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneImages, output: rendering.RenderTarget, light: ?Gpu.OffscreenTarget.Handle, bloom: ?Bloom) !void {
+fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneImages, output: rendering.RenderTarget, light: ?Gpu.OffscreenTarget.Handle, bloom: ?BloomPass.Output) !void {
     // The scene, and what the post pass reads beside it: the light and the mask when lit, the bloom.
     var sampled: [4]Gpu.OffscreenTarget.Handle = undefined;
     var count: usize = 0;
@@ -154,5 +149,5 @@ fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneIma
 
 /// No blending: every pixel of the output is written, never composited against what was there.
 fn createPipeline(gpu: Gpu.Context, color_format: Gpu.Format.Color, pipeline_layout: Gpu.PipelineLayout.Handle) Gpu.Context.Error!Gpu.Pipeline.Handle {
-    return fullscreen.createPipeline(gpu, pipeline_layout, color_format, @embedFile("fullscreen_frag_shader"), null);
+    return fullscreen.createPipeline(gpu, pipeline_layout, color_format, @embedFile("post_2d_frag_shader"), null);
 }

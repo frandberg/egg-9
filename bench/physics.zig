@@ -218,7 +218,7 @@ fn benchmark3D(io: std.Io, allocator: std.mem.Allocator, out: *std.Io.Writer) !v
             std.mem.doNotOptimizeAway(simulation.castRay(origin, translation, .{}));
             ray_total += elapsed(io, start);
             start = std.Io.Timestamp.now(io, .awake);
-            std.mem.doNotOptimizeAway(simulation.castShape(crate, .{ .position = origin }, translation, .{}));
+            std.mem.doNotOptimizeAway(simulation.castShape(crate, origin, .identity, translation, .{}));
             shape_total += elapsed(io, start);
         }
         var start = std.Io.Timestamp.now(io, .awake);

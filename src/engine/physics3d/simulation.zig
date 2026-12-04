@@ -19,12 +19,16 @@ const Layers = @import("../physics_parts/Layers.zig");
 const DebugDrawer = @import("DebugDrawer.zig");
 const debug_draw = @import("debug_draw.zig");
 const query_filter = @import("../physics_parts/query_filter.zig");
+const isSameUser = @import("../physics_parts/user.zig").isSameUser;
 
 const Vec3f = math.Vec3f;
 const Vector = math.Vector;
 const Manifold = manifold_file.Manifold;
 
+/// A body's identity in a `Simulation`. Its own tag, so a body handle and an app's entity handle
+/// (`SlotHandle(.entity)`) cannot be passed for one another, nor a 2D body's for a 3D one's.
 pub const BodyHandle = utils.SlotHandle(.body_3d);
+/// Which bodies a simulation's queries and casts may find, by this simulation's handles.
 pub const QueryFilter = query_filter.QueryFilter(BodyHandle);
 
 /// Who moves a body.
@@ -145,8 +149,8 @@ pub fn Simulation(comptime User: type) type {
 
             /// The other body's user, or `null` when `user` is neither.
             pub fn other(self: Contact, user: User) ?User {
-                if (std.meta.eql(self.users[0], user)) return self.users[1];
-                if (std.meta.eql(self.users[1], user)) return self.users[0];
+                if (isSameUser(User, self.users[0], user)) return self.users[1];
+                if (isSameUser(User, self.users[1], user)) return self.users[0];
                 return null;
             }
         };
@@ -407,7 +411,14 @@ pub fn Simulation(comptime User: type) type {
             self.bodies.destroy(handle);
         }
 
+        /// The body a handle names, or `null` once it is removed.
         pub fn get(self: *Self, handle: BodyHandle) ?*Body {
+            const entry = self.bodies.get(handle) orelse return null;
+            return &entry.body;
+        }
+
+        /// `get` through a `*const Simulation`.
+        pub fn constGet(self: *const Self, handle: BodyHandle) ?*const Body {
             const entry = self.bodies.get(handle) orelse return null;
             return &entry.body;
         }
@@ -557,7 +568,7 @@ pub fn Simulation(comptime User: type) type {
                     .mesh => |mesh| for (mesh_contacts.collideMesh(placed_a, mesh, reach).constSlice()) |met| {
                         try self.contacts.append(self.allocator, .{ .a = a_handle, .b = b_handle, .users = users, .normal = met.normal, .points = met.points });
                     },
-                    else => if (manifold_file.collide(placed_a, placed_b, reach)) |met| {
+                    else => if (manifold_file.measureSeparation(placed_a, placed_b, reach)) |met| {
                         try self.contacts.append(self.allocator, .{ .a = a_handle, .b = b_handle, .users = users, .normal = met.normal, .points = met.points });
                     },
                 },
@@ -922,31 +933,11 @@ pub fn Simulation(comptime User: type) type {
             body.angular_velocity = Vector.add(body.angular_velocity, math.Matrix.mulVec(body.inverseInertia(), impulse));
         }
 
-        /// The simulation drawn for seeing what it does, through `drawer` (`debug_draw.zig`): every collider's
-        /// outline, those in one of `contacts` that touches outlined again, and each touching point's
-        /// normal. Speculative contacts are left out.
-        pub fn debugDraw(self: *const Self, contacts: []const Contact, drawer: DebugDrawer, style: debug_draw.DebugStyle) DebugDrawer.Error!void {
-            var batch: std.ArrayList(shapes.Placed.Segment) = .empty;
-            defer batch.deinit(self.allocator);
-            var entries = self.bodies.constIterator();
-            while (entries.next()) |entry| try entry.value.body.placed().outline(self.allocator, &batch, style.circle_sides);
-            try drawer.drawSegments(batch.items, style.collider);
-            batch.clearRetainingCapacity();
-            var normals: std.ArrayList(shapes.Placed.Segment) = .empty;
-            defer normals.deinit(self.allocator);
-            for (contacts) |contact| {
-                if (!contact.isTouching()) continue;
-                // A body removed since the step has nothing left to outline.
-                for ([2]BodyHandle{ contact.a, contact.b }) |handle| if (self.bodies.get(handle)) |entry| {
-                    try entry.body.placed().outline(self.allocator, &batch, style.circle_sides);
-                };
-                for (contact.points.constSlice()) |point| {
-                    if (point.depth <= 0) continue;
-                    try normals.append(self.allocator, .{ point.position, Vector.add(point.position, Vector.mulScalar(contact.normal, style.normal_length)) });
-                }
-            }
-            try drawer.drawSegments(batch.items, style.touching);
-            try drawer.drawSegments(normals.items, style.normal);
+        /// Draw the simulation as it stands, and the touching `contacts` the last step returned, through
+        /// `drawer` — the interface physics declares for it, which whoever owns a renderer fills. See
+        /// `debug_draw.zig`.
+        pub fn drawDebug(self: *const Self, contacts: []const Contact, drawer: DebugDrawer, style: debug_draw.DebugStyle) DebugDrawer.Error!void {
+            try debug_draw.draw(User, self, contacts, drawer, style);
         }
 
         pub const SlideOptions = struct {
@@ -1047,7 +1038,7 @@ pub fn Simulation(comptime User: type) type {
                 const mine = body.placed();
                 switch (other.placed()) {
                     .mesh => |mesh| found = mesh_contacts.collideMesh(mine, mesh, 0),
-                    else => |theirs| if (manifold_file.collide(mine, theirs, 0)) |met| found.append(met) catch unreachable,
+                    else => |theirs| if (manifold_file.measureSeparation(mine, theirs, 0)) |met| found.append(met) catch unreachable,
                 }
                 for (found.constSlice()) |met| {
                     const depth = met.deepest();
@@ -1169,10 +1160,10 @@ pub fn Simulation(comptime User: type) type {
             return nearest.best;
         }
 
-        /// Every body whose broad phase box meets `box` and the filter admits, in handle order. Into
-        /// `found`, cleared first.
+        /// Append to `found` every body whose broad phase box meets `box` and the filter admits, in handle
+        /// order.
         fn gatherNear(self: *const Self, allocator: std.mem.Allocator, box: math.AABB3f, filter: QueryFilter, found: *std.ArrayList(BodyHandle)) std.mem.Allocator.Error!void {
-            found.clearRetainingCapacity();
+            const first = found.items.len;
             const Gather = struct {
                 simulation: *const Self,
                 allocator: std.mem.Allocator,
@@ -1194,16 +1185,18 @@ pub fn Simulation(comptime User: type) type {
             self.broad.static.query(box, &gather, Gather.visit);
             if (!gather.failed) self.broad.moving.query(box, &gather, Gather.visit);
             if (gather.failed) return error.OutOfMemory;
-            std.mem.sort(BodyHandle, found.items, {}, struct {
+            std.mem.sort(BodyHandle, found.items[first..], {}, struct {
                 fn lessThan(_: void, a: BodyHandle, b: BodyHandle) bool {
                     return a.index < b.index;
                 }
             }.lessThan);
         }
 
-        /// Every body the ray meets, nearest first, a tie in handle order. Into `hits`, cleared first.
+        /// Append to `hits` every body the ray meets, nearest first — a tie in handle order — of those
+        /// `filter` admits: what a piercing shot passes through. `allocator` is the one `hits` was
+        /// built with.
         pub fn castRayAll(self: *const Self, allocator: std.mem.Allocator, origin: Vec3f, translation: Vec3f, filter: QueryFilter, hits: *std.ArrayList(RayHit)) std.mem.Allocator.Error!void {
-            hits.clearRetainingCapacity();
+            const first = hits.items.len;
             var near: std.ArrayList(BodyHandle) = .empty;
             defer near.deinit(allocator);
             try self.gatherNear(allocator, math.AABB3f.empty.extend(origin).extend(Vector.add(origin, translation)), filter, &near);
@@ -1213,7 +1206,7 @@ pub fn Simulation(comptime User: type) type {
                 try hits.append(allocator, .{ .body = handle, .user = body.user, .point = Vector.add(origin, Vector.mulScalar(translation, hit.fraction)), .normal = hit.normal, .fraction = hit.fraction });
             }
             // Stable, so a tie keeps handle order.
-            std.mem.sort(RayHit, hits.items, {}, struct {
+            std.mem.sort(RayHit, hits.items[first..], {}, struct {
                 fn lessThan(_: void, a: RayHit, b: RayHit) bool {
                     return a.fraction < b.fraction;
                 }
@@ -1229,11 +1222,13 @@ pub fn Simulation(comptime User: type) type {
             fraction: f32,
         };
 
-        /// Where `collider` — a sphere, a capsule or a box, unscaled — at `placement`'s position and turn
-        /// first meets a body the filter admits, moving by `translation`.
-        pub fn castShape(self: *const Self, collider: shapes.Collider, placement: math.Transform3D, translation: Vec3f, filter: QueryFilter) ?ShapeHit {
-            const mover = shapes.Placed.place(collider, placement.position, placement.rotation, null);
-            return self.castPlaced(mover, placement.position, translation, filter, null);
+        /// The first body `collider` — a sphere, a capsule or a box, as it is: `Collider.scaled` scales
+        /// one — at `position` turned by `rotation` meets when moved by `translation`, of those `filter`
+        /// admits: whether something fits through a gap, where a thrown thing lands. A body the shape
+        /// starts overlapping is met at 0, along the way out.
+        pub fn castShape(self: *const Self, collider: shapes.Collider, position: Vec3f, rotation: math.Quat, translation: Vec3f, filter: QueryFilter) ?ShapeHit {
+            const mover = shapes.Placed.place(collider, position, rotation, null);
+            return self.castPlaced(mover, position, translation, filter, null);
         }
 
         /// Where the body `handle` first meets another it collides with — its layer and mask both ways,
@@ -1275,12 +1270,13 @@ pub fn Simulation(comptime User: type) type {
             return nearest.best;
         }
 
-        /// Every body the filter admits whose solid holds `point`, in handle order — a mesh, a surface,
-        /// holds none. Into `hits`, cleared first.
+        /// Append to `hits` every body the filter admits whose solid holds `point`, in handle order — a
+        /// mesh, a surface, holds none. `allocator` is the one `hits` was built with.
         pub fn queryPoint(self: *const Self, allocator: std.mem.Allocator, point: Vec3f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) std.mem.Allocator.Error!void {
+            const first = hits.items.len;
             try self.gatherNear(allocator, .{ .min = point, .max = point }, filter, hits);
-            var kept: usize = 0;
-            for (hits.items) |handle| {
+            var kept: usize = first;
+            for (hits.items[first..]) |handle| {
                 const placed = self.bodies.get(handle).?.body.placed();
                 if (placed == .mesh) continue;
                 // A cast of no length meets only what it starts inside.
@@ -1291,11 +1287,13 @@ pub fn Simulation(comptime User: type) type {
             hits.shrinkRetainingCapacity(kept);
         }
 
-        /// Every body the filter admits whose bounds overlap `box`, in handle order: by bounds alone.
-        pub fn queryBox(self: *const Self, allocator: std.mem.Allocator, box: math.AABB3f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) std.mem.Allocator.Error!void {
+        /// Append to `hits` every body the filter admits whose bounds overlap `box`, in handle order: by
+        /// bounds alone. `allocator` is the one `hits` was built with.
+        pub fn queryAabb(self: *const Self, allocator: std.mem.Allocator, box: math.AABB3f, filter: QueryFilter, hits: *std.ArrayList(BodyHandle)) std.mem.Allocator.Error!void {
+            const first = hits.items.len;
             try self.gatherNear(allocator, box, filter, hits);
-            var kept: usize = 0;
-            for (hits.items) |handle| {
+            var kept: usize = first;
+            for (hits.items[first..]) |handle| {
                 if (!self.bodies.get(handle).?.body.placed().bounds().overlaps(box)) continue;
                 hits.items[kept] = handle;
                 kept += 1;

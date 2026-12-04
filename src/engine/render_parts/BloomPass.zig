@@ -16,6 +16,7 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 const Frame = rendering.Frame;
 const fullscreen = @import("fullscreen.zig");
+const display = @import("display.zig");
 
 const BloomPass = @This();
 
@@ -101,10 +102,17 @@ fn countBloomLevels(size: math.Size2Du) u32 {
     return @min(max_levels, std.math.log2_int(u32, shorter));
 }
 
-/// Bloom `scene`, of `size`, keeping what is above `threshold` — its first level through the renderer's
-/// own downsample, reading `extra` beside it, when `extra` is given — and return the level a post pass
-/// adds: the chain's top, half the scene's size. `extra` needs the first downsample `init` was given.
-pub fn render(self: *BloomPass, frame: Frame, scene: Gpu.OffscreenTarget.Handle, size: math.Size2Du, threshold: f32, extra: ?[2]Gpu.OffscreenTarget.Handle) rendering.CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
+/// What a post pass adds of bloom: the chain's top level, at its intensity.
+pub const Output = struct {
+    image: Gpu.OffscreenTarget.Handle,
+    intensity: f32,
+};
+
+/// Bloom `scene`, of `size`, as `settings` say — keeping what is above its threshold, its first level
+/// through the renderer's own downsample, reading `extra` beside it, when `extra` is given — and return
+/// what a post pass adds: the chain's top, half the scene's size, at the settings' intensity. `extra`
+/// needs the first downsample `init` was given.
+pub fn render(self: *BloomPass, frame: Frame, scene: Gpu.OffscreenTarget.Handle, size: math.Size2Du, settings: display.Bloom, extra: ?[2]Gpu.OffscreenTarget.Handle) rendering.CommandBuffer.Error!Output {
     std.debug.assert(extra == null or self.first_down != null);
     const levels = try self.fitLevels(size);
     const cmd_buffer = try frame.commandBuffer();
@@ -133,7 +141,7 @@ pub fn render(self: *BloomPass, frame: Frame, scene: Gpu.OffscreenTarget.Handle,
             .first = @intFromBool(first),
             .extra_index0 = if (own) try cmd_buffer.offscreenTextureIndex(extra.?[0]) else 0,
             .extra_index1 = if (own) try cmd_buffer.offscreenTextureIndex(extra.?[1]) else 0,
-            .threshold = threshold,
+            .threshold = settings.threshold,
         };
         try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
         try cmd_buffer.draw(3, 1, 0, 0);
@@ -164,7 +172,7 @@ pub fn render(self: *BloomPass, frame: Frame, scene: Gpu.OffscreenTarget.Handle,
         try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&params));
         try cmd_buffer.draw(3, 1, 0, 0);
     }
-    return levels[0].target;
+    return .{ .image = levels[0].target, .intensity = settings.intensity };
 }
 
 fn measureTexel(size: math.Size2Du) [2]f32 {

@@ -17,6 +17,18 @@ const findScreenConflict = @import("space.zig").findScreenConflict;
 
 const log = std.log.scoped(.engine);
 
+/// What `load` fails with: loading the file, reading it, the scene's rules — an entity untagged or
+/// placed nowhere, an override entry, a parent or a starting camera naming nothing, a screen entity
+/// with what only the world has — and resolving its prefab instances.
+pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveError || Hierarchy.BuildError || error{
+    EntityUntagged,
+    EntityUntransformed,
+    OverridePathEmpty,
+    OverrideWithStructure,
+    CameraUnknown,
+    ScreenEntityNotDrawable,
+};
+
 /// The scene asset `handle`, deserialized: its data read and checked, each prefab instance in it made
 /// whole (`resolveInstances`), each prefab it names loaded once — entities as complete as if every
 /// component were written on each, still naming their prefab (`findInstances`), each instance with an
@@ -36,18 +48,6 @@ const log = std.log.scoped(.engine);
 /// `Scene2D.parse`'s own errors. Each is logged with what it is about — the field and entity, or the
 /// prefab and where in it. An override entry that names no entity of its instance is skipped with a
 /// warning.
-/// What `load` fails with: loading the file, reading it, the scene's rules — an entity untagged or
-/// placed nowhere, an override entry, a parent or a starting camera naming nothing, a screen entity
-/// with what only the world has — and resolving its prefab instances.
-pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveError || Hierarchy.BuildError || error{
-    EntityUntagged,
-    EntityUntransformed,
-    OverridePathEmpty,
-    OverrideWithStructure,
-    CameraUnknown,
-    ScreenEntityNotDrawable,
-};
-
 pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) LoadError!Scene2D {
     try assets.loadScene(handle);
     defer assets.unload(.{ .scene = handle });

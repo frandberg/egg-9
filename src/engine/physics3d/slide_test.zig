@@ -9,10 +9,9 @@ const fixtures = @import("fixtures.zig");
 const Vec3f = math.Vec3f;
 const Quat = math.Quat;
 const testing = std.testing;
-const TestSimulation = simulation_file.Simulation(u32);
-const Body = TestSimulation.Body;
+const TestSimulation = fixtures.TestSimulation;
 
-const dt = 1.0 / 60.0;
+const dt = fixtures.dt;
 
 fn staticBox(simulation: *TestSimulation, position: Vec3f, size: Vec3f, rotation: Quat) !simulation_file.BodyHandle {
     return simulation.add(.{ .collider = .{ .shape = .{ .box = .{ .size = size } } }, .position = position, .rotation = rotation, .user = 0 });

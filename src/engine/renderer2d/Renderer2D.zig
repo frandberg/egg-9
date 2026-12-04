@@ -60,7 +60,7 @@ const Tilemap = @import("tilemap/Tilemap.zig");
 const Renderer2D = @This();
 
 /// One world's drawables and how they look, reached by a handle: `createGroup`.
-pub const Group = utils.SlotHandle(.render_group);
+pub const Group = utils.SlotHandle(.render_group_2d);
 pub const SpriteHandle = SpriteSet.Handle;
 pub const TextHandle = TextSet.Handle;
 pub const ShapeHandle = ShapeSet.Handle;
@@ -88,7 +88,7 @@ gpu: Gpu.Context,
 formats: SceneImages.Formats,
 /// Created at the first `render`, at the output's size, and recreated when that changes.
 scene: ?SceneImages = null,
-groups: utils.SlotMap(.render_group, Look),
+groups: utils.SlotMap(.render_group_2d, Look),
 sprites: SpriteSet,
 texts: TextSet,
 shapes: ShapeSet,
@@ -130,12 +130,12 @@ pub const Options = struct {
 pub const InitError = SpritePass.InitError;
 /// What adding to a group fails with: a removed or never-issued group, and out of memory.
 pub const GroupError = std.mem.Allocator.Error || error{ HandleInvalid, HandleStale };
-/// What `addSprite` fails with: finding the sprite in its atlas or texture.
-pub const AddSpriteError = SpriteSet.AddError;
-/// What `addText` fails with: loading the font, and a string that is not UTF-8.
-pub const AddTextError = TextSet.AddError;
-/// What `addTilemap` fails with: building the map's quads.
-pub const AddTilemapError = TilemapSet.AddError;
+/// What `addSprite` fails with: the group, and finding the sprite in its atlas or texture.
+pub const AddSpriteError = GroupError || SpriteSet.AddError;
+/// What `addText` fails with: the group, loading the font, and a string that is not UTF-8.
+pub const AddTextError = GroupError || TextSet.AddError;
+/// What `addTilemap` fails with: the group, and building the map's quads.
+pub const AddTilemapError = GroupError || TilemapSet.AddError;
 /// What `setString` fails with. See `TextSet.SetStringError`.
 pub const SetStringError = TextSet.SetStringError;
 
@@ -434,10 +434,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
         break :lit image;
     } else null;
     // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.
-    const bloom: ?PostPass.Bloom = if (environment.bloom) |settings| .{
-        .image = try self.bloom_pass.render(frame, scene.color, scene.size, settings.threshold, if (light) |lit| .{ lit, scene.mask } else null),
-        .intensity = settings.intensity,
-    } else null;
+    const bloom = if (environment.bloom) |settings| try self.bloom_pass.render(frame, scene.color, scene.size, settings, if (light) |lit| .{ lit, scene.mask } else null) else null;
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.RenderTargetFormatUnsupported,

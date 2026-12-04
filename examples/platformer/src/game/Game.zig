@@ -298,7 +298,7 @@ fn countCoins(self: *Game) !void {
 
 pub fn onRender(self: *Game, frame: engine.rendering.Frame) RenderError!void {
     if (self.debug) {
-        try self.world.drawDebug();
+        try self.world.drawDebug(.{}, .{});
         try self.drawGroundRay();
     }
     try self.world.render(frame, self.ctx.canvas(.main));

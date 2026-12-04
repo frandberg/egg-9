@@ -1,13 +1,13 @@
 //! Lines drawn through a `Renderer2D` — a path, a trajectory, a debug view — at one width and depth:
-//! `renderer.lines(.{})`, then `line`, `polyline` and `arrow` in a color each, for the frame being
-//! recorded.
+//! `renderer.lines(.{})`, then `drawLine`, `drawPolyline` and `drawArrow` in a color each, for the frame
+//! being recorded.
 //!
 //! Each line is a solid quad stretched to its length and turned to its angle, so it is sorted, culled
 //! and blended with the frame's sprites. Lines are unlit: they keep their color in a lit scene.
 //! **Widths are world units**, so a line thickens as the camera zooms in.
 //!
-//! **The drawer physics declares**: `polyline` and `arrow` are what `physics2d.Simulation.debugDraw` calls,
-//! so a world's debug view is `world.debugDraw(contacts, renderer.lines(.{}), .{})`.
+//! **The drawer physics declares**: `drawPolyline` and `drawArrow` are what `physics2d.Simulation.drawDebug`
+//! calls, so a world's debug view is `world.drawDebug(.{}, .{})`.
 
 const std = @import("std");
 const math = @import("math");

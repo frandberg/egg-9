@@ -1,4 +1,4 @@
-//! Golden-image tests: `zig build test-golden`.
+//! The 2D renderer's golden-image tests, one root of `zig build test-golden`.
 //!
 //! One fixed scene, drawn through the engine's real render path — `Renderer2D`: background, then
 //! sprites into its scene images, then the blit onto a readable offscreen output — on a headless device, read back
@@ -51,7 +51,7 @@ test "the scene renders as the reference, through a hardware-sRGB output" {
 }
 
 test "the scene renders as the reference, through a shader-encoded output" {
-    // A unorm output makes the blit encode in `fullscreen.frag` instead. Surfaces are commonly sRGB,
+    // A unorm output makes the post pass encode in `post.frag` instead. Surfaces are commonly sRGB,
     // so this may be the only place the branch runs; both must match the *same* image.
     try expectScene(1, .r8g8b8a8_unorm);
 }
@@ -133,7 +133,7 @@ test "a quad drawn at half size samples its first mip level, and one without lev
     // A 16x16 checker of single black and white texels on an 8x8 quad: two texels to a pixel, so the
     // sampler's level is exactly 1. The checker's level 1 is not its true average but a marker gray,
     // sRGB 100 — written by hand here, so a pixel of 100 can only have come from level 1, and a
-    // computed average would be no proof of anything. The blit encodes what was decoded, so 100 comes
+    // computed average would be no proof of anything. The post pass encodes what was decoded, so 100 comes
     // back as 100. The same checker with no level 1 can only show its own texels: black or white,
     // whichever of two a pixel center's coordinate falls on — the aliasing mipmaps exist to remove.
     // Both quads nearest: a nearest sampler still blends between levels, and stays crisp within one.

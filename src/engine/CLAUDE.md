@@ -1082,7 +1082,7 @@ carries and never looks inside.
 ## physics2d/
 
 - **The debug view is physics' own, drawn through a drawer it declares** (`debug_draw.zig`,
-  `Simulation.debugDraw(contacts, drawer, style)`). What to draw — the shapes the narrow phase tests, the
+  `Simulation.drawDebug(contacts, drawer, style)`). What to draw — the shapes the narrow phase tests, the
   contacts the step returned — is physics' knowledge; how to draw a line is a renderer's. So the view
   lives here and draws through `physics2d.DebugDrawer`, a real interface — a context and a table of
   `drawPolyline` and `drawArrow` — which the world fills from its renderer's `Lines` (`World2D.drawDebug`):
@@ -1259,7 +1259,7 @@ carries and never looks inside.
   per body, and the app writes positions in with `setTransform` each frame. Reading an app's entity
   store directly would tie physics to one entity layout. `User` is what comes back with a contact —
   the platformer uses its entities' handles — so the app needs no reverse map. Bodies live in a
-  `SlotMap(.body, Body)` for the generational handles; `BodyHandle` is `SlotHandle(.body)`, so a body
+  `SlotMap(.body_2d, Body)` for the generational handles; `BodyHandle` is `SlotHandle(.body_2d)`, so a body
   handle and an entity handle cannot be swapped.
 - **`BodyDesc` is the authored part of a body** — collider, kind, sensor, one-way, layer, mask,
   gravity scale, damping, spin and whether it turns — and an entity's `body` component, in a file of its own as a component is,
@@ -1815,10 +1815,10 @@ file.
   naming the 2D systems would put them under a 3D scene; nor each kind's own copy of the hierarchy and
   the tag rules, which would drift.
 
-**`scene3d/` is a 3D scene**: its set (`Components3D` — `tag`, `parent`, `transform` a
+**`scene3d/` is a 3D scene**: its set (`Components` — `tag`, `parent`, `transform` a
 `math.Transform3D`, `mesh`, `light`, `camera`, `body` 3D physics' `BodyDesc`), its settings
-(`Settings3D` — the environment, the clear color, the starting camera, gravity), `Scene3D =
-Store(Components3D, Settings3D, .scene3d)`, and its load with the rules a 3D scene keeps (`check`):
+(`Settings` — the environment, the clear color, gravity, the starting camera), `Scene3D =
+Store(Components, Settings, .scene3d)`, and its load with the rules a 3D scene keeps (`check`):
 every entity tagged and placed, parents naming entities with no cycle, a starting camera that is one,
 one directional light at most — the renderer shades by one sun — every rotation unit length, since a
 quaternion that is not stretches what it turns, and no body the simulation would refuse: a mesh shape
@@ -1993,7 +1993,7 @@ environment, clear color and backdrops on a renderer group of its own — and sp
 the systems. It owns physics (`Simulation`), the animators (`AnimatorSet`) and physics'
 `TilemapColliderSet`, and borrows a `Renderer2D`. An entity is its tag, transform, local transform
 and parent (an `Id`), and its `Instance` — a handle into each system it is in — in a
-`SlotMap(.entity, …)`. A frame is the app's logic, `update`, then `render`.
+`SlotMap(.entity_2d, …)`. A frame is the app's logic, `update`, then `render`.
 
 - **The world, not the scene, is what runs.** `scene/` is the asset (its section); the world reads a
   scene at `init` and keeps nothing of it. So the authored side imports no running system, and the

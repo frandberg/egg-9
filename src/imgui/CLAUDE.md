@@ -104,8 +104,8 @@ any app may import it.
   - **Creation waits for the upload** (`Gpu.Context.waitForUploads`): ImGui samples a texture the
     frame it is acknowledged and makes no residency check of its own.
 - **Colors are decoded on an sRGB output.** ImGui's colors are display values. On an sRGB target
-  the hardware encodes on write, so `imgui.vert` decodes first (`Format.Color.isSrgb` decides once at
-  `init`, as the 2D renderer's blit does), or every color washes out. Blending then happens in the
+  the hardware encodes on write, so `imgui.vert` decodes first (`Format.Color.isSrgb` decides, once at
+  `init`), or every color washes out. Blending then happens in the
   output's space, so an sRGB and a unorm output produce *different* overlaps by design — which is why
   the golden test keeps a reference per output encoding, and its probes derive both.
 - **`widgets/inspector.zig` edits any plain-data value: the app's widgets, then the engine's panels,

@@ -10,4 +10,5 @@ pub const QueryFilter = @import("query_filter.zig").QueryFilter;
 test {
     _ = @import("Layers.zig");
     _ = @import("query_filter.zig");
+    _ = @import("user.zig");
 }

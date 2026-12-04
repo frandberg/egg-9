@@ -278,7 +278,7 @@ test "the world's physics view is drawn through its renderer's lines, one outlin
     var fixture: Fixture = undefined;
     try fixture.init(&scene);
     defer fixture.deinit();
-    try fixture.world.drawDebug();
+    try fixture.world.drawDebug(.{}, .{});
     // Two boxes, each outlined as four line quads recorded for the next frame; no step, no contacts.
     try std.testing.expectEqual(@as(usize, 8), fixture.renderer.sprite_pass.draws.len);
 }

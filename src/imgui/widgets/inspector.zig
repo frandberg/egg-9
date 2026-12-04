@@ -858,8 +858,8 @@ test "the built-in panels and reflection draw every engine component without an 
     // engine gains is drawn here the day it is added — a type the walk cannot edit is a compile error.
     const Everything = struct {
         components: engine.scene2d.Components,
-        components_3d: engine.scene3d.Components3D,
-        settings_3d: engine.scene3d.Settings3D,
+        components_3d: engine.scene3d.Components,
+        settings_3d: engine.scene3d.Settings,
         // Not a component, but authored data an editor edits by this walk: lists nested two deep.
         animator: engine.animation.Animator,
         list: [2]?math.Vec2f,
@@ -878,7 +878,7 @@ test "the built-in panels and reflection draw every engine component without an 
         fn draw(v: *Everything) void {
             _ = editFields(Everything, v);
             _ = editFields(engine.scene.Tag, &v.components.tag);
-            _ = editFields(engine.scene3d.Settings3D, &v.settings_3d);
+            _ = editFields(engine.scene3d.Settings, &v.settings_3d);
         }
     }.draw, .{&value});
 }

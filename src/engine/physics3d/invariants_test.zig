@@ -21,15 +21,13 @@
 
 const std = @import("std");
 const math = @import("math");
-const simulation_file = @import("simulation.zig");
 const fixtures = @import("fixtures.zig");
 
 const Vec3f = math.Vec3f;
-const Vector = math.Vector;
 const Quat = math.Quat;
-const TestSimulation = simulation_file.Simulation(u32);
+const TestSimulation = fixtures.TestSimulation;
 const Body = TestSimulation.Body;
-const dt: f32 = 1.0 / 60.0;
+const dt = fixtures.dt;
 
 const frames = 300;
 /// The last this-many frames have no input, so the scene can settle before rule 4 applies.

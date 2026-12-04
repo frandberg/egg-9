@@ -81,13 +81,13 @@ pub const TestRoots = struct {
     gpu: struct {
         /// `vulkan_api` itself, the module every app's runtime imports.
         vulkan: *std.Build.Module,
-        /// `tests/rendering/golden.zig`: the engine's render systems against a real device, read back to pixels.
-        golden: *std.Build.Module,
+        /// `tests/rendering/renderer2d.zig`: the 2D renderer against a real device, read back to pixels.
+        golden_2d: *std.Build.Module,
         /// `tests/rendering/imgui.zig`: the ImGui renderer the same way.
-        imgui_golden: *std.Build.Module,
+        golden_imgui: *std.Build.Module,
         /// `tests/rendering/renderer3d.zig`: the 3D renderer the same way, on meshes loaded by the real
         /// asset manager.
-        golden3d: *std.Build.Module,
+        golden_3d: *std.Build.Module,
         /// `tests/world/world2d.zig`: the engine's live world, which draws through a renderer and so
         /// needs a device.
         world: *std.Build.Module,
@@ -308,8 +308,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .fingerprint = createFingerprint(b, b.graph.host),
         };
 
-        const golden_tests = b.createModule(.{
-            .root_source_file = b.path("tests/rendering/golden.zig"),
+        const golden_2d_tests = b.createModule(.{
+            .root_source_file = b.path("tests/rendering/renderer2d.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{ engine_import, vulkan_api_import, zigimg_import },
@@ -355,7 +355,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         // The golden test draws text in the fixtures' baked font, read from their artifacts as the
         // pipeline test reads them.
         const fixtures_module = fixture_options.createModule();
-        golden_tests.addImport("fixtures", fixtures_module);
+        golden_2d_tests.addImport("fixtures", fixtures_module);
         const asset_pipeline_tests = b.createModule(.{
             .root_source_file = b.path("tests/assets/pipeline.zig"),
             .target = target,
@@ -410,7 +410,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .imports = &.{engine_import},
         });
 
-        const imgui_golden_tests = b.createModule(.{
+        const golden_imgui_tests = b.createModule(.{
             .root_source_file = b.path("tests/rendering/imgui.zig"),
             .target = target,
             .optimize = optimize,
@@ -418,7 +418,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         });
         // The world on a device, over the real asset manager for a scene with prefabs, and over the
         // pipeline's fixtures on the device for what only a device loads — an atlas, a texture, a font.
-        const golden3d_tests = b.createModule(.{
+        const golden_3d_tests = b.createModule(.{
             .root_source_file = b.path("tests/rendering/renderer3d.zig"),
             .target = target,
             .optimize = optimize,
@@ -445,9 +445,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .bench_physics = bench_physics,
             .gpu = .{
                 .vulkan = vulkan_api,
-                .golden = golden_tests,
-                .imgui_golden = imgui_golden_tests,
-                .golden3d = golden3d_tests,
+                .golden_2d = golden_2d_tests,
+                .golden_imgui = golden_imgui_tests,
+                .golden_3d = golden_3d_tests,
                 .world = world_tests,
                 .world3d = world3d_tests,
             },

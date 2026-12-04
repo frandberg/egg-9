@@ -8,21 +8,21 @@ const asset = @import("asset");
 const scene = @import("scene3d.zig");
 const Environment = @import("../renderer3d/light/Environment.zig");
 
-const Settings3D = @This();
+const Settings = @This();
 
 /// How the scene is lit and its light reaches a display: its ambient, bloom, exposure and tonemap.
 environment: Environment = .{},
 /// What shows wherever nothing is drawn, linear.
 clear_color: math.Color = .{ .r = 0.1, .g = 0.1, .b = 0.1, .a = 1 },
-/// The entity whose `camera` the scene is first seen through, or `null` for none.
-camera: ?asset.EntityUuid = null,
 /// What every dynamic body falls by, in meters per second per second.
 gravity: math.Vec3f = .{ .x = 0, .y = -9.8, .z = 0 },
+/// The entity whose `camera` the scene is first seen through, or `null` for none.
+camera: ?asset.EntityUuid = null,
 
 /// The rules settings keep against their scene: the starting camera names an entity of it with a
 /// `camera` component (`error.CameraUnknown`). What a load checks (`scene3d.load`), and a tool before
 /// saving.
-pub fn check(self: Settings3D, of: *const scene.Scene3D) error{CameraUnknown}!void {
+pub fn check(self: Settings, of: *const scene.Scene3D) error{CameraUnknown}!void {
     if (self.camera) |uuid| if (!of.has(uuid, .camera)) return error.CameraUnknown;
 }
 
@@ -33,7 +33,7 @@ test "a 3D scene's starting camera names an entity with a camera, or nothing" {
     const other: asset.EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000002);
     try authored.put(view, .{ .camera = .{} });
     try authored.put(other, .{});
-    try (Settings3D{}).check(&authored);
-    try (Settings3D{ .camera = view }).check(&authored);
-    try std.testing.expectError(error.CameraUnknown, (Settings3D{ .camera = other }).check(&authored));
+    try (Settings{}).check(&authored);
+    try (Settings{ .camera = view }).check(&authored);
+    try std.testing.expectError(error.CameraUnknown, (Settings{ .camera = other }).check(&authored));
 }

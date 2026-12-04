@@ -11,6 +11,7 @@ const SceneImages = @import("SceneImages.zig");
 const Environment = @import("light/Environment.zig");
 const PipelineCache = @import("../render_parts/pipeline_cache.zig").PipelineCache;
 const fullscreen = @import("../render_parts/fullscreen.zig");
+const BloomPass = @import("../render_parts/BloomPass.zig");
 
 const PostPass = @This();
 
@@ -34,12 +35,6 @@ const Params = extern struct {
     bloom_intensity: f32,
 };
 
-/// The bloom the post pass adds: the chain's top level, at its intensity.
-pub const Bloom = struct {
-    image: Gpu.OffscreenTarget.Handle,
-    intensity: f32,
-};
-
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!PostPass {
     const sampler = try gpu.createSampler(.{ .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
@@ -57,7 +52,7 @@ pub fn deinit(self: *PostPass) void {
 
 /// `scene` over the whole of `output`, whose color format is `output_format`, `bloom` added, exposed and
 /// tonemapped as `environment` says.
-pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, bloom: ?Bloom) rendering.CommandBuffer.Error!void {
+pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, bloom: ?BloomPass.Output) rendering.CommandBuffer.Error!void {
     const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, output_format, self.pipeline_layout, createPipeline);
     const cmd_buffer = try frame.commandBuffer();
     cmd_buffer.beginRenderPass(.{
@@ -88,5 +83,5 @@ pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, outpu
 }
 
 fn createPipeline(gpu: Gpu.Context, color_format: Gpu.Format.Color, pipeline_layout: Gpu.PipelineLayout.Handle) Gpu.Context.Error!Gpu.Pipeline.Handle {
-    return fullscreen.createPipeline(gpu, pipeline_layout, color_format, @embedFile("post_frag_shader"), null);
+    return fullscreen.createPipeline(gpu, pipeline_layout, color_format, @embedFile("post_3d_frag_shader"), null);
 }

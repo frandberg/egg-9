@@ -722,10 +722,13 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             };
             placed.deinit();
             // What else a 3D scene's load refuses: a starting camera that is none, two suns, a stretched turn.
-            if (!is_2d) engine.scene3d.check(self.allocator, &self.scene) catch |err| switch (err) {
+            var culprit: ?EntityUuid = null;
+            if (!is_2d) engine.scene3d.check(self.allocator, &self.scene, &culprit) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    self.status.set("save refused: {t}", .{err});
+                    if (culprit) |uuid| {
+                        self.status.set("save refused: '{s}': {t}", .{ self.findLabel(uuid) orelse "(untagged)", err });
+                    } else self.status.set("save refused: {t}", .{err});
                     return;
                 },
             };

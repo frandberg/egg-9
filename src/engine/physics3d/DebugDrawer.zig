@@ -1,4 +1,4 @@
-//! What physics draws its 3D debug view through (`Simulation.debugDraw`): line segments in the world, in
+//! What physics draws its 3D debug view through (`Simulation.drawDebug`): line segments in the world, in
 //! meters, a color a batch. Physics declares it and names no renderer; whoever owns both fills it — a
 //! world with its renderer's lines (`World3D.drawDebug`). Batched, so the indirect call is paid once per
 //! outline, not once per edge.

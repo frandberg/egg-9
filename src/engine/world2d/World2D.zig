@@ -47,7 +47,7 @@ const log = std.log.scoped(.engine);
 
 /// An entity's identity: a generational handle, so one removed misses rather than reaching whichever
 /// entity took its slot. What the bodies name in a contact.
-pub const Id = utils.SlotHandle(.entity);
+pub const Id = utils.SlotHandle(.entity_2d);
 /// The physics simulation the world's bodies are in, each naming its entity.
 pub const Physics = physics2d.Simulation(Id);
 
@@ -97,26 +97,24 @@ bounds: math.AABB2f,
 /// The last step's contacts (`update`), each naming two of these entities: the simulation's memory,
 /// valid until the next step.
 contacts: []const Physics.Contact = &.{},
-entries: utils.SlotMap(.entity, Entity),
+entries: utils.SlotMap(.entity_2d, Entity),
 /// The authored uuid of each spawned entity's, for the app to find the ones it names by the build's
 /// generated constants.
 uuids: std.AutoHashMapUnmanaged(EntityUuid, Id) = .empty,
 
-/// The scene asset `handle` loaded (`scene2d.load`) and spawned (`init`), drawn by `renderer`. Errors:
-/// the load's, and `init`'s.
 /// What `init` fails with: placing the scene's entities, loading what they draw, are animated by and
 /// collide as, and each system's refusal of what it is given.
 pub const InitError = Hierarchy.BuildError || Renderer2D.GroupError || Renderer2D.AddSpriteError || Renderer2D.AddTextError || Renderer2D.AddTilemapError || Physics.AddError || scenes.AnimatorLoadError;
-
-/// What `load` fails with: loading the scene (`scene2d.LoadError`), and `InitError`.
-pub const LoadError = scenes.LoadError || InitError;
-
-/// What `moveAndSlide` refuses: an entity removed, one with no body, and the slide's own.
+/// What `update` fails with: out of memory.
+pub const UpdateError = std.mem.Allocator.Error;
+/// What `moveAndSlide` fails with: the simulation's refusals, an entity removed, and one with no body.
 pub const SlideError = Physics.SlideError || error{ EntityHandleStale, EntityWithoutBody };
-
-/// What `render` fails with: the canvas's target, and the renderer's.
+/// What `load` fails with: loading and checking the scene (`scene2d.LoadError`), and making its world.
+pub const LoadError = scenes.LoadError || InitError;
+/// What `render` fails with: the canvas's target, and drawing.
 pub const RenderError = core.WindowSystem.Canvas.Error || Renderer2D.RenderError;
 
+/// The scene asset `handle` loaded (`scene2d.load`) and spawned (`init`), drawn by `renderer`.
 pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, handle: asset.SceneHandle) LoadError!World2D {
     var scene = try scenes.load(allocator, assets, handle);
     defer scene.deinit();
@@ -262,7 +260,7 @@ fn placeInstance(self: *World2D, instance: Instance, transform: math.Transform2D
 
 /// Whether `instance` has a body physics moves.
 fn isDynamic(self: *const World2D, instance: Instance) bool {
-    const body = self.physics.get(instance.body orelse return false) orelse return false;
+    const body = self.physics.constGet(instance.body orelse return false) orelse return false;
     return body.kind == .dynamic;
 }
 
@@ -341,7 +339,7 @@ pub fn moveAndSlide(self: *World2D, id: Id, velocity: math.Vec2f, dt: f32, optio
 /// One step of `dt` seconds: physics stepped, every entity whose body moved or turned placed where
 /// the body now is, with everything under it, so what it draws follows; then every animator moved
 /// on, each frame it now shows handed to the renderer. The step's contacts are `contacts`.
-pub fn update(self: *World2D, dt: f32) std.mem.Allocator.Error!void {
+pub fn update(self: *World2D, dt: f32) UpdateError!void {
     self.contacts = try self.physics.step(dt);
     self.syncBodies();
     for (try self.animators.update(dt)) |change| self.renderer.setFrame(change.sprite, change.frame);
@@ -378,12 +376,12 @@ pub fn remove(self: *World2D, id: Id) bool {
     return true;
 }
 
-/// The physics simulation drawn over the world for this frame — every collider, those touching in
-/// red, an arrow along each of the last step's contacts (`Simulation.debugDraw`) — through the
-/// renderer's lines.
-pub fn drawDebug(self: *World2D) std.mem.Allocator.Error!void {
-    var lines: LinesDrawer = .{ .lines = self.renderer.lines(.{}) };
-    try self.physics.debugDraw(self.contacts, lines.drawer(), .{});
+/// The world's physics drawn for this frame through its renderer's lines, at `lines`' width and depth
+/// (`physics2d.Simulation.drawDebug`): every collider outlined, those touching in the last step again,
+/// and an arrow along each touching contact's normal.
+pub fn drawDebug(self: *World2D, style: physics2d.DebugStyle, lines: Renderer2D.Lines.Style) std.mem.Allocator.Error!void {
+    var drawer: LinesDrawer = .{ .lines = self.renderer.lines(lines) };
+    try self.physics.drawDebug(self.contacts, drawer.drawer(), style);
 }
 
 /// The renderer's lines as physics' `DebugDrawer`: the world, which knows both, fills the interface

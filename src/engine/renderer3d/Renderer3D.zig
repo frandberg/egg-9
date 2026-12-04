@@ -297,10 +297,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         .ambient = environment.ambient,
     }, shadow, .{ .scene = scene, .clear_color = look.clear_color });
     // Bloom reads the lit scene; the post pass adds it before exposure.
-    const bloom: ?PostPass.Bloom = if (environment.bloom) |settings| .{
-        .image = try self.bloom_pass.render(frame, scene.color, scene.size, settings.threshold, null),
-        .intensity = settings.intensity,
-    } else null;
+    const bloom = if (environment.bloom) |settings| try self.bloom_pass.render(frame, scene.color, scene.size, settings, null) else null;
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
         else => return error.RenderTargetFormatUnsupported,

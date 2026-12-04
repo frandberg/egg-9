@@ -9,7 +9,7 @@ pub const Wsi = @import("device/Wsi.zig");
 /// environment. See `device/Queue.zig`.
 pub const TransferQueuePreference = @import("device/Queue.zig").TransferQueuePreference;
 pub const readTransferQueuePreference = @import("device/Queue.zig").readTransferQueuePreference;
-/// The headless device harness, for tests outside this module (`tests/rendering/golden.zig`). Test
+/// The headless device harness, for tests outside this module (`tests/rendering/renderer2d.zig`). Test
 /// builds only: anything else that names it is a compile error, so it can never reach an app.
 pub const testing = if (@import("builtin").is_test) @import("tests/harness.zig") else @compileError("vulkan.testing is for test builds");
 

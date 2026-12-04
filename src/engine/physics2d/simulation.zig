@@ -5,7 +5,8 @@ const Layers = @import("../physics_parts/Layers.zig");
 const narrow = @import("narrow.zig");
 const broad = @import("broad.zig");
 const casts = @import("casts.zig");
-const QueryFilter = @import("physics2d.zig").QueryFilter;
+const query_filter = @import("../physics_parts/query_filter.zig");
+const isSameUser = @import("../physics_parts/user.zig").isSameUser;
 const utils = @import("utils");
 
 const Vec2f = math.Vec2f;
@@ -39,8 +40,10 @@ const debug_draw = @import("debug_draw.zig");
 const DebugDrawer = @import("DebugDrawer.zig");
 
 /// A body's identity in a `Simulation`. Its own tag, so a body handle and an app's entity handle
-/// (`SlotHandle(.entity)`) cannot be passed for one another.
-pub const BodyHandle = utils.SlotHandle(.body);
+/// (`SlotHandle(.entity)`) cannot be passed for one another, nor a 3D body's for a 2D one's.
+pub const BodyHandle = utils.SlotHandle(.body_2d);
+/// Which bodies a simulation's queries and casts may find, by this simulation's handles.
+pub const QueryFilter = query_filter.QueryFilter(BodyHandle);
 
 /// A 2D physics simulation: bodies with shapes, the contacts between them, and the step that moves them.
 /// Positions and sizes are world units, y up; angles are radians, counterclockwise; times are seconds.
@@ -166,16 +169,7 @@ pub fn Simulation(comptime User: type) type {
             }
         };
 
-        const Bodies = utils.SlotMap(.body, Body);
-
-        /// Whether two users are the same: by their `eql` where the type has one — an entity handle, a
-        /// uuid — else by value.
-        fn isSameUser(a: User, b: User) bool {
-            return switch (@typeInfo(User)) {
-                .@"struct", .@"union", .@"enum", .@"opaque" => if (@hasDecl(User, "eql")) a.eql(b) else std.meta.eql(a, b),
-                else => std.meta.eql(a, b),
-            };
-        }
+        const Bodies = utils.SlotMap(.body_2d, Body);
 
         /// Two bodies that overlap, with `a` the lower handle index.
         pub const Contact = struct {
@@ -208,8 +202,8 @@ pub fn Simulation(comptime User: type) type {
             /// The other side of a contact `user` is one side of, or `null` for a contact not
             /// involving it: what an app asks of every contact to learn what its player touched.
             pub fn other(self: Contact, user: User) ?User {
-                if (isSameUser(self.users[0], user)) return self.users[1];
-                if (isSameUser(self.users[1], user)) return self.users[0];
+                if (isSameUser(User, self.users[0], user)) return self.users[1];
+                if (isSameUser(User, self.users[1], user)) return self.users[0];
                 return null;
             }
         };
@@ -221,7 +215,7 @@ pub fn Simulation(comptime User: type) type {
             velocity: Vec2f,
             /// How far the body actually moved.
             moved: Vec2f,
-            /// Blocked by a surface facing up within `Options.floor_max_angle`.
+            /// Blocked by a surface facing up within `SlideOptions.floor_max_angle`.
             on_floor: bool = false,
             on_wall: bool = false,
             on_ceiling: bool = false,
@@ -230,11 +224,11 @@ pub fn Simulation(comptime User: type) type {
             floor_velocity: Vec2f = .{ .x = 0, .y = 0 },
             /// Everything that blocked, valid until the next `moveAndSlide`. One entry per body per
             /// sub-step it blocked in.
-            hits: []const Hit,
+            hits: []const SlideHit,
         };
 
         /// One body a `moveAndSlide` ran into.
-        pub const Hit = struct {
+        pub const SlideHit = struct {
             body: BodyHandle,
             user: User,
             /// The surface's normal, pointing out of it toward the moving body.
@@ -293,7 +287,7 @@ pub fn Simulation(comptime User: type) type {
         contacts: std.ArrayList(Contact) = .empty,
         /// `solve`'s per-contact working state, and `moveAndSlide`'s hits. Scratch, like the above.
         solver: std.ArrayList(SolverContact) = .empty,
-        hits: std.ArrayList(Hit) = .empty,
+        hits: std.ArrayList(SlideHit) = .empty,
 
         const SolverContact = struct {
             a: *Body,
@@ -490,22 +484,24 @@ pub fn Simulation(comptime User: type) type {
             self.hits.deinit(self.allocator);
         }
 
-        /// What `addFromDesc` refuses: out of memory, and a static body given an angular velocity.
-        pub const AddError = std.mem.Allocator.Error || error{StaticBodyTurning};
+        /// What `add` and `addFromDesc` refuse: out of memory, a static body given an angular velocity,
+        /// which never moves, and a dynamic body with no mass, which nothing could move.
+        pub const AddError = std.mem.Allocator.Error || error{ StaticBodyTurning, DynamicBodyMassless };
 
         /// What `moveAndSlide` refuses: out of memory, a removed body, and one not kinematic.
         pub const SlideError = std.mem.Allocator.Error || error{ BodyHandleStale, BodyNotKinematic };
 
-        pub fn add(self: *Self, body: Body) std.mem.Allocator.Error!BodyHandle {
+        pub fn add(self: *Self, body: Body) AddError!BodyHandle {
+            if (body.kind == .static and body.angular_velocity != 0) return error.StaticBodyTurning;
+            if (body.kind == .dynamic and !(body.collider.density > 0)) return error.DynamicBodyMassless;
             return self.bodies.create(body);
         }
 
         /// A body from its authored description, placed where its entity is and scaled as it is — the
         /// collider through `Collider.scaled`. The scale is applied here, once: a body keeps the shape
         /// it was made with, and `setTransform` moves and turns it without rescaling.
-        /// `error.StaticBodyTurning` for an `angular_velocity` on a static body, which never moves.
+        /// Refused as `add` refuses.
         pub fn addFromDesc(self: *Self, desc: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f, user: User) AddError!BodyHandle {
-            if (desc.angular_velocity != 0 and desc.kind == .static) return error.StaticBodyTurning;
             var body: Body = .{ .collider = desc.collider, .position = position, .rotation = rotation, .user = user };
             inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| @field(body, name) = @field(desc, name);
             body.collider = desc.collider.scaled(entity_scale);
@@ -517,14 +513,20 @@ pub fn Simulation(comptime User: type) type {
             self.bodies.destroy(handle);
         }
 
-        pub fn get(self: *const Self, handle: BodyHandle) ?*Body {
+        /// The body a handle names, or `null` once it is removed.
+        pub fn get(self: *Self, handle: BodyHandle) ?*Body {
+            return self.bodies.get(handle);
+        }
+
+        /// `get` through a `*const Simulation`.
+        pub fn constGet(self: *const Self, handle: BodyHandle) ?*const Body {
             return self.bodies.get(handle);
         }
 
         /// Draw the simulation as it stands, and the touching `contacts` the last step returned, through
         /// `drawer` — the interface physics declares for it, which whoever owns a renderer fills. See
         /// `debug_draw.zig`.
-        pub fn debugDraw(self: *const Self, contacts: []const Contact, drawer: DebugDrawer, style: debug_draw.DebugStyle) DebugDrawer.Error!void {
+        pub fn drawDebug(self: *const Self, contacts: []const Contact, drawer: DebugDrawer, style: debug_draw.DebugStyle) DebugDrawer.Error!void {
             try debug_draw.draw(User, self, contacts, drawer, style);
         }
 
@@ -1340,6 +1342,20 @@ test "a static body may not turn, and a dynamic one starts with the spin it is g
     // Free, it keeps its spin and turns by it: 2 rad/s for a quarter second, about its unmoving center.
     try std.testing.expectApproxEqAbs(@as(f32, 0.5), simulation.get(spinning).?.rotation, 1e-6);
     try std.testing.expectEqual(@as(f32, 2), simulation.get(spinning).?.angular_velocity);
+}
+
+test "a dynamic body with no mass is refused, by add and from a description alike" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    // No density, or a negative one: nothing could move it, and its inverse mass would divide by zero.
+    for ([_]f32{ 0, -1 }) |density| {
+        const collider: shapes.Collider = .{ .shape = .{ .circle = .{ .radius = 1 } }, .density = density };
+        try std.testing.expectError(error.DynamicBodyMassless, simulation.add(.{ .collider = collider, .kind = .dynamic, .position = .{ .x = 0, .y = 0 }, .user = 1 }));
+        try std.testing.expectError(error.DynamicBodyMassless, simulation.addFromDesc(.{ .collider = collider, .kind = .dynamic }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1));
+        // A static or kinematic body has no mass to want.
+        _ = try simulation.add(.{ .collider = collider, .kind = .kinematic, .position = .{ .x = 0, .y = 0 }, .user = 1 });
+    }
+    try std.testing.expectEqual(@as(u32, 2), simulation.count());
 }
 
 test "a contact's other side is the user it does not name, either way round" {

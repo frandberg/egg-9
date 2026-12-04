@@ -44,11 +44,18 @@ pub const Manifold = struct {
     }
 };
 
-/// How two convex placed shapes touch, or `null` when they are farther apart than `margin`. With a
-/// margin of 0, only shapes that overlap: touching is not a contact. With a positive one, a gap smaller
-/// than it is reported too, as points of negative depth — what a step closes exactly and no further.
-/// Meshes are `mesh/`'s; both shapes here are spheres, capsules or boxes.
-pub fn collide(first: Placed, second: Placed, margin: f32) ?Manifold {
+/// How two placed shapes overlap, or `null` if they are apart. **Shapes that only touch do not
+/// overlap**: a contact needs positive depth. Spheres, capsules and boxes: a mesh meets a shape as
+/// several manifolds, one per way it pushes, which is the simulation's (`error.MeshShapeUnsupported`).
+pub fn collide(first: Placed, second: Placed) error{MeshShapeUnsupported}!?Manifold {
+    if (first == .mesh or second == .mesh) return error.MeshShapeUnsupported;
+    return measureSeparation(first, second, 0);
+}
+
+/// Like `collide`, but also reports pairs apart by less than `margin`, as points of negative depth —
+/// what a step closes exactly and no further. Both shapes are spheres, capsules or boxes; meshes are
+/// `mesh/`'s.
+pub fn measureSeparation(first: Placed, second: Placed, margin: f32) ?Manifold {
     return switch (first) {
         .sphere => |a| switch (second) {
             .sphere => |b| rounded.collideRounded(.{ .point = a.center }, a.radius, .{ .point = b.center }, b.radius, margin),
@@ -185,7 +192,7 @@ test "any two convex shapes: moved apart along the normal by the depth, they no 
     for (0..3000) |_| {
         const first = randomShape(random);
         const second = randomShape(random);
-        const manifold = collide(first, second, 0) orelse continue;
+        const manifold = (try collide(first, second)) orelse continue;
         touching += 1;
         try testing.expectApproxEqAbs(@as(f32, 1), Vector.length(manifold.normal), 1e-4);
         try testing.expect(manifold.points.len > 0);
@@ -193,7 +200,7 @@ test "any two convex shapes: moved apart along the normal by the depth, they no 
         try testing.expect(depth > 0);
         // Pushed apart by the depth and a hair more, nothing overlaps.
         const apart = moved(second, Vector.mulScalar(manifold.normal, depth + 2e-3));
-        if (collide(first, apart, 0)) |still| {
+        if (try collide(first, apart)) |still| {
             std.debug.print("still {d} after {d}\n", .{ still.deepest(), depth });
             return error.TestStillOverlapping;
         }
@@ -204,7 +211,7 @@ test "any two convex shapes: moved apart along the normal by the depth, they no 
             try testing.expect(measureInside(first, point.position) > -point.depth / 2 - 1e-3);
             try testing.expect(measureInside(second, point.position) > -point.depth / 2 - 1e-3);
         }
-        const swapped = collide(second, first, 0).?;
+        const swapped = (try collide(second, first)).?;
         try testing.expect(Vector.dot(swapped.normal, manifold.normal) < -0.99);
         try testing.expectApproxEqAbs(depth, swapped.deepest(), 1e-3);
     }
@@ -219,9 +226,9 @@ test "a manifold's points keep their ids under a small move" {
     for (0..2000) |_| {
         const first = randomShape(random);
         const second = randomShape(random);
-        const before = collide(first, second, 0) orelse continue;
+        const before = (try collide(first, second)) orelse continue;
         const nudge = randomPoint(random, 2e-4);
-        const after = collide(first, moved(second, nudge), 0) orelse continue;
+        const after = (try collide(first, moved(second, nudge))) orelse continue;
         if (before.points.len != after.points.len) continue;
         compared += 1;
         // Each point its own features.
@@ -241,20 +248,28 @@ test "a manifold's points keep their ids under a small move" {
     try testing.expect(compared > 200);
 }
 
+test "a mesh is refused by name either way round: it meets a shape as several manifolds" {
+    const ball = place(.{ .shape = .{ .sphere = .{} } }, .{ .x = 0, .y = 0, .z = 0 }, .identity);
+    // Never read: the refusal is by the shape's kind alone.
+    const ground: Placed = .{ .mesh = .{ .mesh = undefined, .placement = undefined, .inverse = undefined, .mirrored = false } };
+    try testing.expectError(error.MeshShapeUnsupported, collide(ball, ground));
+    try testing.expectError(error.MeshShapeUnsupported, collide(ground, ball));
+}
+
 test "a gap within the margin is a speculative contact, of negative depth; a wider one is none" {
     const floor = place(.{ .shape = .{ .box = .{ .size = .{ .x = 10, .y = 1, .z = 10 } } } }, .{ .x = 0, .y = -0.5, .z = 0 }, .identity);
     const ball = place(.{ .shape = .{ .sphere = .{ .radius = 0.5 } } }, .{ .x = 0, .y = 0.6, .z = 0 }, .identity);
-    const close = collide(ball, floor, 0.2).?;
+    const close = measureSeparation(ball, floor, 0.2).?;
     try testing.expectApproxEqAbs(@as(f32, -0.1), close.deepest(), 1e-5);
-    try testing.expect(collide(ball, floor, 0) == null);
-    try testing.expect(collide(ball, floor, 0.05) == null);
+    try testing.expect((try collide(ball, floor)) == null);
+    try testing.expect(measureSeparation(ball, floor, 0.05) == null);
 }
 
 test "a box twisted on another touches at four of the eight corners where they overlap, the deepest and most of the area" {
     const lower = place(.{ .shape = .{ .box = .{} } }, .{ .x = 0, .y = 0, .z = 0 }, .identity);
     // Twisted an eighth about y and tipped a little, so one side sinks deeper.
     const upper = place(.{ .shape = .{ .box = .{} } }, .{ .x = 0, .y = 0.95, .z = 0 }, math.Quat.fromAxisAngle(.{ .x = 0.05, .y = 1, .z = 0 }, std.math.pi / 4.0));
-    const manifold = collide(lower, upper, 0).?;
+    const manifold = (try collide(lower, upper)).?;
     try testing.expectEqual(@as(usize, 4), manifold.points.len);
     // Where two unit squares an eighth apart overlap is an octagon of area 2(√2 - 1) ≈ 0.83; four of its
     // corners, the widest spread, cover a square of half its diagonal squared — 2 · 0.54² ≈ 0.59.

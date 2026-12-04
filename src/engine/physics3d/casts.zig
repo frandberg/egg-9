@@ -193,7 +193,7 @@ pub fn cast(mover: Placed, motion: Vec3f, target: Placed) ?Cast {
             if (castCores(moving, motion, still)) |hit| {
                 if (hit.fraction > 0) break :blk hit;
                 // Overlapping from the start: the way out is the narrow phase's.
-                if (manifold.collide(mover, target, 0)) |met| break :blk .{ .fraction = 0, .normal = scale(met.normal, -1) };
+                if (manifold.measureSeparation(mover, target, 0)) |met| break :blk .{ .fraction = 0, .normal = scale(met.normal, -1) };
                 break :blk hit;
             }
             break :blk null;
@@ -308,7 +308,7 @@ test "a shape cast agrees with moving the shape along its path and asking the na
         var first: ?f32 = null;
         for (0..steps + 1) |step| {
             const t = @as(f32, @floatFromInt(step)) / steps;
-            if (manifold.collide(moved(placed_mover, scale(motion, t)), target, 0) != null) {
+            if (manifold.measureSeparation(moved(placed_mover, scale(motion, t)), target, 0) != null) {
                 first = t;
                 break;
             }
@@ -321,7 +321,7 @@ test "a shape cast agrees with moving the shape along its path and asking the na
             try testing.expect(met.fraction >= t - 1.0 / @as(f32, steps) - 1e-3);
         } else if (found) |met| {
             // A graze between two steps, at most.
-            try testing.expect(manifold.collide(moved(placed_mover, scale(motion, met.fraction + 1e-3)), target, 1e-3) != null);
+            try testing.expect(manifold.measureSeparation(moved(placed_mover, scale(motion, met.fraction + 1e-3)), target, 1e-3) != null);
         }
     }
     try testing.expect(hits > 60);
