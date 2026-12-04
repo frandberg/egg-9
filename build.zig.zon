@@ -54,6 +54,13 @@
             .hash = "N-V-__8AAM1LrwCDfyj8iT04xFfF4wg1jE0Gn0kNMwxysZrd",
             .lazy = true,
         },
+        // Apple's frameworks as Zig, generated from the SDK at build time: the Metal backend's bindings.
+        // Lazy: only a build for macOS asks for it (`build/internal/modules.zig`).
+        .darwin_zig = .{
+            .url = "git+https://github.com/frandberg/darwin-zig.git#7d61d77a1239e3ee0c73c11e331693e4d609e938",
+            .hash = "darwin_zig-0.1.0-wTD_RDwNAwD8uM_3Wtq-jA95kMYVaTtqJvv708ESJfTT",
+            .lazy = true,
+        },
         .zglfw = .{
             .url = "git+https://github.com/frandberg/zglfw#b36fc41b8bcff827a19d257139bf6f0cf0611730",
             .hash = "zglfw-0.10.0-dev-zgVDNFC9IQDpTlJL56Ss2ZIyUHrPtbweDcDsu3R328u6",

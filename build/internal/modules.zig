@@ -80,8 +80,10 @@ pub const TestRoots = struct {
     /// Roots for the device-backed test steps. None links GLFW: the Vulkan backend names no window
     /// system (`vulkan_glfw_integration` does that), so a headless device test has nothing to link.
     gpu: struct {
-        /// `vulkan_api` itself, the module every app's runtime imports.
+        /// `vulkan_api` itself, which a Vulkan app's runtime imports.
         vulkan: *std.Build.Module,
+        /// `metal_api` itself, on a macOS target, which a Metal app's runtime imports.
+        metal: ?*std.Build.Module,
         /// `tests/rendering/renderer2d.zig`: the 2D renderer against a real device, read back to pixels.
         golden_2d: *std.Build.Module,
         /// `tests/rendering/imgui.zig`: the ImGui renderer the same way.
@@ -264,6 +266,24 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ vk_import, vma_import, core_import, math_import, utils_import, config_import },
     });
     const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
+
+    // The Metal backend, for a macOS target alone: darwin-zig generates its bindings from the SDK
+    // installed where it builds, which only a Mac has. Absent until the package is fetched, which the
+    // lazy dependency asks for, configure then running again.
+    const metal_api: ?*std.Build.Module = if (target.result.os.tag != .macos) null else metal: {
+        const darwin_zig = b.lazyDependency("darwin_zig", .{
+            .target = target,
+            .optimize = optimize,
+            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore" }),
+            .@"clang-target" = b.fmt("{s}-apple-macos15.0", .{if (target.result.cpu.arch == .aarch64) "arm64" else @tagName(target.result.cpu.arch)}),
+        }) orelse break :metal null;
+        break :metal b.addModule("metal_api", .{
+            .root_source_file = b.path("src/metal/root.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ .{ .name = "darwin", .module = darwin_zig.module("darwin") }, core_import, math_import, utils_import, config_import },
+        });
+    };
 
     const glfw_api = b.addModule("glfw_api", .{
         .root_source_file = b.path("src/glfw/root.zig"),
@@ -456,6 +476,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .bench_physics = bench_physics,
             .gpu = .{
                 .vulkan = vulkan_api,
+                .metal = metal_api,
                 .golden_2d = golden_2d_tests,
                 .golden_imgui = golden_imgui_tests,
                 .golden_3d = golden_3d_tests,

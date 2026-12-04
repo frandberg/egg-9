@@ -256,12 +256,17 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.
     // Without a device they skip with a printed reason rather than fail — see `src/vulkan/tests/harness.zig`.
-    const gpu_step = b.step("test-gpu", "Run Vulkan backend tests against a real headless device (needs VULKAN_SDK on macOS)");
+    const gpu_step = b.step("test-gpu", "Run the GPU backends' tests against a real headless device: Vulkan's (needs VULKAN_SDK on macOS), and Metal's on macOS");
     const gpu_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.vulkan }));
     // Always run: the device, its driver and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot see,
     // so a cached "passed" may be another queue's.
     gpu_run.has_side_effects = true;
     gpu_step.dependOn(&gpu_run.step);
+    if (roots.gpu.metal) |metal_api| {
+        const metal_run = b.addRunArtifact(b.addTest(.{ .root_module = metal_api }));
+        metal_run.has_side_effects = true;
+        gpu_step.dependOn(&metal_run.step);
+    }
     // The engine's live world, which draws through a renderer: the engine on a device, so a root of
     // its own beside the backend's.
     const world_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.world }));

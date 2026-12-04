@@ -418,6 +418,12 @@ compile error: each is an invariant a copied line silently violates.
   bundle wrapped around a Linux executable. Read through the exe, `install.zig`'s configure-time
   platform check and `vulkan/device/Loader.zig`'s compile-time `builtin.os.tag` are the same value by
   construction.
+- **darwin-zig is the Metal backend's one dependency, asked for by a macOS target alone**
+  (`createModules`): a lazy package, so a build for another platform never fetches it, and its bindings
+  are generated only when something importing `metal_api` is compiled — a Vulkan program never runs
+  its generator. It generates from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or
+  its command line tools; `clang-target` is the target's architecture at macOS 15, the backend's
+  floor (`src/metal/CLAUDE.md`).
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,
   `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg`, stb_truetype, cgltf and MikkTSpace) and vulkan-zig's
   generator are built with `b.graph.host`, not the app's `target`. They *run* during the build, so

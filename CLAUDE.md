@@ -469,7 +469,7 @@ math, utils                     leaf modules — no engine dependencies
             └─ editor           scene editor app, on imgui_integration and file_dialog; plays a project's game
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
-glfw_api, vulkan_api            concrete backend implementations of core interfaces
+glfw_api, vulkan_api, metal_api concrete backend implementations of core interfaces (Metal's on macOS)
   └─ vulkan_glfw_integration    where the two meet: the loader hint, WSI, surfaces (neither imports the other)
        └─ runtime                glues backends + core + an application into one executable
 ```
@@ -635,6 +635,8 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
   residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
   lifetime.
+- `src/metal/CLAUDE.md` — the Metal backend: darwin-zig's bindings, the macOS and device it needs, its
+  limits. Read it before changing anything in `src/metal/`.
 - `src/glfw/CLAUDE.md` — a pointer only: the window-system backend's rules live in
   `src/core/CLAUDE.md` and `src/vulkan/CLAUDE.md`.
 - `src/vulkan_glfw/CLAUDE.md` — where the two backends meet, and why GLFW must be handed the Vulkan
