@@ -220,6 +220,9 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // `math` for `Vector`/`Matrix`/`Transform`. Its own root, since `engine` merely imports it (the
     // trap above), and it needs the `test {}` block in `math/root.zig` too: a step alone collects zero.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.math })).step);
+    // `gpu_parts`: the destruction queue's rules and the global tables' allocator, which every backend
+    // is built from and none needs a device to test.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_parts })).step);
     // `application`: `Hosted` and `check`, events mapped to canvases, steps in hertz, a game behind its
     // library api and its state layout, and each platform's settings directory.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.application })).step);

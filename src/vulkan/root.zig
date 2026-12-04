@@ -28,7 +28,6 @@ test {
     _ = @import("recording/render_pass.zig");
     _ = @import("transfer/TransferContext.zig");
     _ = @import("resources/Buffer.zig");
-    _ = @import("resources/destruction_queue.zig");
     _ = @import("resources/format.zig");
     _ = @import("resources/GlobalTables.zig");
     _ = @import("resources/Image.zig");

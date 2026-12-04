@@ -18,8 +18,9 @@ The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root
 - **`recording/`** — the frame side: `RenderContext`, `FrameContext`, `RenderPass`, and the
   `PerFrameCommandPool` only they use.
 - **`transfer/`** — the upload side, apart from frames: `TransferContext`.
-- **`resources/`** — what the resource manager creates and tracks, the queue of what was destroyed
-  and waits for its submissions (`destruction_queue`), the global tables, and `format`,
+- **`resources/`** — what the resource manager creates and tracks — its queue of what was destroyed
+  and waits for its submissions is `gpu_parts.DestructionQueue`, shared with every backend — the global
+  tables, and `format`,
   the core ↔ Vulkan conversions: each Vulkan format question, such as an image's aspects, is
   answered once there. A texel's size is not a Vulkan question, and is `core`'s
   (`Format.Color.texelSize`), which readback sizes its rows by too.
@@ -203,7 +204,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     The copy also ends with a transfer → host barrier, because a fence or idle wait does not on its own
     make device writes visible to the host.
 - **Destroying a resource queues it; it is freed once no submission can name it**
-  (`resources/destruction_queue.zig`). Every `destroy*` that frees what a command may name — buffer,
+  (`gpu_parts.DestructionQueue`, `src/gpu_parts/destruction_queue.zig`). Every `destroy*` that frees what a command may name — buffer,
   texture, sampler, offscreen target, pipeline — takes the handle out of its map at once
   and queues the resource with what it waits for: the newest submission on the graphics queue's
   timeline and on the transfer queue's. The backend destroys what has passed when a frame begins, after
@@ -292,7 +293,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   - **Allocation is reserve, write, commit.** `createTexture`/`createSampler`/`createOffscreenTarget`
     buy the map slot and the table element first, write the descriptor, then record, so nothing after
     the descriptor write can fail and leave an element written with no owner or two targets aliased.
-  - **Single indices and runs share one allocator** (`GlobalTables.Indices`): first-fit over a sorted,
+  - **Single indices and runs share one allocator** (`gpu_parts.TableIndices`): first-fit over a sorted,
     coalesced free list before the high-water mark moves. A sampled offscreen target takes a run of
     `frames` elements at creation and gives it back at destruction, so a window dragged through many
     sizes keeps reusing the same run instead of walking off the end of the table.

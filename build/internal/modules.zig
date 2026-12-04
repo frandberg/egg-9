@@ -29,6 +29,8 @@ pub const Modules = struct {
     /// Exported only so `build.zig` can give it a test step: `engine` merely imports it, and a
     /// module's tests are not collected by a root that merely imports it.
     math: *std.Build.Module,
+    /// Exported for its test step, as `math` is: the backends merely import it.
+    gpu_parts: *std.Build.Module,
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui built by `imgui.zig`. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
@@ -259,11 +261,19 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const zglfw_import = std.Build.Module.Import{ .name = "glfw", .module = zglfw_dep.module("root") };
     zglfw_import.module.addImport(vk_import.name, vk_import.module);
 
+    // What every GPU backend is built from: pure `std`, imported by each backend alike.
+    const gpu_parts = b.addModule("gpu_parts", .{
+        .root_source_file = b.path("src/gpu_parts/root.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const gpu_parts_import = std.Build.Module.Import{ .name = "gpu_parts", .module = gpu_parts };
+
     const vulkan_api = b.addModule("vulkan_api", .{
         .root_source_file = b.path("src/vulkan/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ vk_import, vma_import, core_import, math_import, utils_import, config_import },
+        .imports = &.{ vk_import, vma_import, core_import, math_import, utils_import, config_import, gpu_parts_import },
     });
     const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
 
@@ -281,7 +291,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .root_source_file = b.path("src/metal/root.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{ .{ .name = "darwin", .module = darwin_zig.module("darwin") }, core_import, math_import, utils_import, config_import },
+            .imports = &.{ .{ .name = "darwin", .module = darwin_zig.module("darwin") }, core_import, math_import, utils_import, config_import, gpu_parts_import },
         });
     };
 
@@ -500,6 +510,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .utils = utils,
         .core = core,
         .math = math,
+        .gpu_parts = gpu_parts,
         .repository = repository,
     };
 }

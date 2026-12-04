@@ -19,7 +19,7 @@ const swapchain_file = @import("swapchain.zig");
 const Swapchain = swapchain_file.Swapchain;
 const vma = @import("vma");
 const format = @import("format.zig");
-const destruction_queue = @import("destruction_queue.zig");
+const gpu_parts = @import("gpu_parts");
 const utils = @import("utils");
 
 const assert = utils.assert;
@@ -36,8 +36,8 @@ pub const CreateBufferError = std.mem.Allocator.Error || vma.Error;
 /// What a frame-scoped write's handle refuses: one never issued, one spent, or one of another kind.
 pub const WriteHandleError = error{ HandleInvalid, HandleStale, WriteKindInvalid };
 /// The submissions a destroyed resource waits for, and what the queues have reached.
-pub const Retire = destruction_queue.Retire;
-pub const Completed = destruction_queue.Completed;
+pub const Retire = gpu_parts.Retire;
+pub const Completed = gpu_parts.Completed;
 /// What a creation that found no room may wait for the destroyed resources holding.
 pub const Holding = enum { texture_elements, sampler_elements };
 
@@ -71,7 +71,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// `GlobalTables`.
         global_tables: GlobalTables,
         /// What was destroyed while a submission may still name it, released once none can.
-        retired: destruction_queue.DestructionQueue(Retired) = .{},
+        retired: gpu_parts.DestructionQueue(Retired) = .{},
 
         pub fn init(allocator: std.mem.Allocator, core_handles: device.Handles, capacity: GlobalTables.Capacity) GlobalTables.InitError!Self {
             return .{

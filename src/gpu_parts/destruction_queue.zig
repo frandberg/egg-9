@@ -1,5 +1,6 @@
 //! Resources destroyed while the GPU may still use them, each released once every submission that
-//! could name it has finished (`src/vulkan/CLAUDE.md`, destroying resources).
+//! could name it has finished: a value on a graphics queue's timeline and one on a transfer queue's,
+//! as every backend submits (`src/vulkan/CLAUDE.md` and `src/metal/CLAUDE.md`, destroying resources).
 
 const std = @import("std");
 
