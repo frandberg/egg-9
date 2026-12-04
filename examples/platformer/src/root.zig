@@ -1,4 +1,4 @@
-//! The platformer program: its game, run by the runtime on GLFW and Vulkan.
+//! The platformer program: its game, run by the runtime on GLFW and the GPU backend its build chooses.
 //!
 //! The game (`game/`) is the app: it declares the canvas it draws to, and the runtime makes it a
 //! window. What is the program's alone is the platform it runs on, what that window is — its title and

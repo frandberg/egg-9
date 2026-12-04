@@ -75,7 +75,7 @@ const log = std.log.scoped(.vulkan);
 pub const BaseInitError = std.mem.Allocator.Error || vma.Error || vk.BaseWrapper.CreateInstanceError || vk.InstanceWrapper.CreateDeviceError || error{ DeviceProcAddrNotFound, PhysicalDeviceUnsuitable };
 
 pub fn Core(comptime gpu_config: GpuConfig) type {
-    const cfg = gpu_config.backend.vulkan;
+    const cfg = gpu_config.vulkan;
     return struct {
         /// What `init` fails with: `BaseInitError`, and when presenting, no window system to present
         /// through.

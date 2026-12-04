@@ -20,6 +20,7 @@ pub const name = "egg-9 Editor";
 /// (`build/internal/fingerprint.zig`).
 pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
+    const gpu = b.option(App.GpuApi, "gpu", "The GPU backend the editor is built on") orelse .vulkan;
     const engine = engineModule(b, "egg-9");
 
     // Its name, and what it runs builds with — egg-9's root, for New project, and the `zig` that built
@@ -76,7 +77,7 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
             .registry_path = "editor/assets/registry.json",
         },
         .helpers = helpers,
-        .gfx_backend = .vulkan,
+        .gpu = gpu,
         .macos_info_plist = .{ .generated = .{ .bundle_identifier = "dev.egg9.editor", .bundle_name = name } },
     });
 }

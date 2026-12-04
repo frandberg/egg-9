@@ -99,11 +99,16 @@ by relative path.
   so `app.install()` is a method rather than a second namespace re-describing the same thing.
   **The installation kind is decided at `App.create`**, not at `install`: the executable is compiled
   for it — `create` attaches the `install_options` module the runtime reads (where the assets sit,
-  whether Vulkan comes from a bundle) — so an exe built by any step compiles. Supplied by `install`,
-  an exe built by another step would fail from inside the engine, with nothing in the type system
+  whether Vulkan comes from a bundle, the GPU backend) — so an exe built by any step compiles.
+  Supplied by `install`, an exe built by another step would fail from inside the engine, with nothing in the type system
   saying the two were coupled. Holding `name` as a field is what stops the executable name,
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
+  - **The GPU backend is the build's `-Dgpu`** (`App.Options.gpu`, read by `project.add` for the game
+    and its export and by `editor/build.zig` for the editor), and `create` adds that backend's modules
+    alone to the runtime's clone (`vulkan_api`, `vulkan_glfw_integration`): a module imported is a
+    module whose libraries are linked, used or not. A program names no backend; `GpuApi` is
+    `src/config/gpu.zig`'s, which the build reads by relative path.
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader` and the
   engine's own shaders (below); `internal/fingerprint.zig` — the fingerprint (above);
   `internal/imgui.zig` — Dear ImGui's C build and its bindings, and `internal/file_dialog.zig` — the
@@ -395,7 +400,7 @@ compile error: each is an invariant a copied line silently violates.
   sets. `Module.CreateOptions` has eighteen more fields — `link_libc`, `single_threaded`, `strip`,
   `sanitize_thread`, … — so adding one to the template without adding it to the clone means the app
   silently builds with the default.
-  - Cloning rather than rebuilding by name is forced: eight of the nine imports are `addModule`'d in
+  - Cloning rather than rebuilding by name is forced: all but one of the imports are `addModule`'d in
     the engine and live in `engine_builder.modules`, but `zigimg` belongs to the zigimg
     *dependency's* builder and is not registered there. Copying `import_table` is the only route
     that gets all of them, and it needs nothing a consumer lacks. Sharing the imported module

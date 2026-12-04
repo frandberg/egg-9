@@ -276,17 +276,17 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
 
     // Where the two backends meet — the loader hint, the WSI extensions, surfaces from windows — so
-    // neither imports the other. The runtime, which holds one of each, is the only importer. Its GLFW
-    // calls link through `glfw_api`'s library, which every runtime has.
-    const vulkan_glfw = b.addModule("vulkan_glfw_integration", .{
+    // neither imports the other. The runtime of a Vulkan app, which holds one of each, is the only
+    // importer (`App.create`). Its GLFW calls link through `glfw_api`'s library, which every runtime has.
+    _ = b.addModule("vulkan_glfw_integration", .{
         .root_source_file = b.path("src/vulkan_glfw/root.zig"),
         .target = target,
         .optimize = optimize,
         .imports = &.{ vk_import, zglfw_import, vulkan_api_import },
     });
-    const vulkan_glfw_import = std.Build.Module.Import{ .name = "vulkan_glfw_integration", .module = vulkan_glfw };
 
-    // `asset` for the manifest/handle types, `zigimg` for `asset_manager/image_loader.zig`.
+    // `asset` for the manifest/handle types, `zigimg` for `asset_manager/image_loader.zig`. No GPU
+    // backend: `App.create` adds the one the app is built on.
     //
     // A *template*, not a module anything is built from: `App.create` resolves it by name through
     // `engine_builder.modules.get("runtime")` — the path a downstream consumer has too — and clones
@@ -295,7 +295,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/runtime/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ vulkan_api_import, glfw_api_import, vulkan_glfw_import, core_import, math_import, asset_import, zigimg_import, application_import, config_import },
+        .imports = &.{ glfw_api_import, core_import, math_import, asset_import, zigimg_import, application_import, config_import },
     });
 
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import);

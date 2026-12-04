@@ -8,10 +8,8 @@ const install_root = @import("asset_manager/install_root.zig");
 const AssetManager = @import("asset_manager/manager.zig").Manager;
 const shutdown = @import("platform/shutdown.zig");
 const CanvasWindow = @import("presentation/CanvasWindow.zig");
-const integration = @import("platform/integration.zig");
 
 const WindowSystemBackend = window_system_backend.WindowSystemBackend;
-const GpuBackend = gpu_backend.GpuBackend;
 const log = std.log.scoped(.runtime);
 
 /// The program: `desc.app` run on `desc.platform`, each canvas it declared a window of `desc.windows`,
@@ -36,7 +34,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
     }
 
     const gpu_config = config.gpu orelse config_module.GpuConfig{};
-    const ConfiguredGpuBackend = GpuBackend(gpu_config);
+    const GpuBackend = gpu_backend.Backend(gpu_config);
     const Hosted = application.Hosted(App);
 
     return struct {
@@ -57,10 +55,10 @@ pub fn Runtime(comptime desc: application.Desc) type {
         shutdown: shutdown.State = .{},
 
         window_system: if (config.hasWindowSystem()) WindowSystemBackend else void,
-        gpu: if (config.hasGpu()) ConfiguredGpuBackend else void,
-        /// The Vulkan loader, held for its whole life rather than dropped at the end of `init`: it owns
-        /// the dynamic library every entry point was resolved from, so it has to outlive `gpu` and
-        /// be closed after it.
+        gpu: if (config.hasGpu()) GpuBackend else void,
+        /// What the backend opened first — Vulkan's loader — held for its whole life rather than
+        /// dropped at the end of `init`: it owns the dynamic library every entry point was resolved
+        /// from, so it has to outlive `gpu` and be closed after it.
         gpu_bootstrap: if (config.hasGpu()) gpu_backend.Bootstrap else void,
         asset_manager: AssetManager(config),
         /// Steps since the manifest was last looked at, for an app that declared `reload_assets`.
@@ -79,15 +77,15 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// manifest and the app's `onInit` — and each service the platform configures starting: the
         /// GPU library and backend, the window system, and a window and surface per canvas.
         pub const InitError = std.mem.Allocator.Error || shutdown.InstallError || std.process.ExecutablePathError || AssetManager(config).ManifestError || Hosted.StartError ||
-            (if (config.hasGpu()) gpu_backend.Bootstrap.InitError || ConfiguredGpuBackend.InitError else error{}) ||
+            (if (config.hasGpu()) gpu_backend.OpenError || gpu_backend.StartError(gpu_config) else error{}) ||
             (if (config.hasWindowSystem()) WindowSystemBackend.InitError else error{}) ||
-            (if (has_canvases) core.WindowSystem.Context.Error || integration.CreateSurfaceError(gpu_config) else error{});
+            (if (has_canvases) core.WindowSystem.Context.Error || gpu_backend.CreateSurfaceError(gpu_config) else error{});
         /// What `run` fails with: the step's wait canceled, and — as the platform configures them —
         /// a frame begun and ended, uploads flushed, the frame submitted and presented.
         pub const RunError = std.Io.Cancelable ||
-            (if (draws) ConfiguredGpuBackend.BeginRenderingError || ConfiguredGpuBackend.EndRenderingError else error{}) ||
-            (if (config.hasGpu()) ConfiguredGpuBackend.FlushUploadsError || ConfiguredGpuBackend.SubmitError else error{}) ||
-            (if (config.hasPresentation()) ConfiguredGpuBackend.PresentError else error{});
+            (if (draws) GpuBackend.BeginRenderingError || GpuBackend.EndRenderingError else error{}) ||
+            (if (config.hasGpu()) GpuBackend.FlushUploadsError || GpuBackend.SubmitError else error{}) ||
+            (if (config.hasPresentation()) GpuBackend.PresentError else error{});
 
         /// Start the program: the GPU library, the window system, the GPU backend, the asset manager,
         /// a window and surface per declared canvas, then the app. A failure unwinds what was made.
@@ -100,7 +98,6 @@ pub fn Runtime(comptime desc: application.Desc) type {
             errdefer allocator.destroy(runtime);
 
             const window_system_api: ?config_module.WindowSystemApi = if (config.window_system) |ws| std.meta.activeTag(ws) else null;
-            const gpu_api: ?config_module.GpuApi = if (config.gpu) |gfx| std.meta.activeTag(gfx.backend) else null;
 
             // Everything that owns nothing yet, so the fields below can be filled in place — and
             // `is_running` holds its initial value before `shutdown.install` takes its address.
@@ -124,13 +121,13 @@ pub fn Runtime(comptime desc: application.Desc) type {
             // the GPU backend presenting through it: GLFW reads the Vulkan loader only as an *init*
             // hint, and the GPU backend needs the window system's instance extensions
             // (`src/runtime/CLAUDE.md`).
-            if (gpu_api) |api| {
-                runtime.gpu_bootstrap = try gpu_backend.Bootstrap.init(api, allocator, environ);
+            if (comptime config.hasGpu()) {
+                runtime.gpu_bootstrap = try gpu_backend.open(allocator, environ);
             }
             errdefer if (comptime config.hasGpu()) runtime.gpu_bootstrap.deinit();
 
             if (comptime config.hasGpu() and config.hasWindowSystem()) {
-                integration.connectLoader(&runtime.gpu_bootstrap, window_system_api.?);
+                gpu_backend.connectWindowSystem(&runtime.gpu_bootstrap, window_system_api.?);
             }
 
             if (window_system_api) |api| {
@@ -140,7 +137,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
             if (comptime config.hasGpu()) {
                 const window_system: ?*WindowSystemBackend = if (comptime config.hasWindowSystem()) &runtime.window_system else null;
-                runtime.gpu = try ConfiguredGpuBackend.init(allocator, runtime.gpu_bootstrap, window_system, environ);
+                runtime.gpu = try gpu_backend.start(gpu_config, allocator, runtime.gpu_bootstrap, window_system, environ);
             }
             errdefer if (comptime config.hasGpu()) runtime.gpu.deinit();
 
@@ -292,7 +289,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 const window = try window_system.createWindow(comptime desc.findWindow(@tagName(name)));
                 errdefer window_system.destroyWindow(window);
                 const surface = core.Gpu.Surface.Handle.next();
-                try integration.createSurface(gpu_config, &self.gpu, &self.window_system, window, surface);
+                try gpu_backend.createSurface(gpu_config, &self.gpu, &self.window_system, window, surface);
                 self.windows.set(name, .{ .window_system = window_system, .window = window, .surface = surface });
                 self.windows_made += 1;
             }
@@ -372,7 +369,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             return &self.window_system;
         }
 
-        fn gpuBackend(self: *Self) *ConfiguredGpuBackend {
+        fn gpuBackend(self: *Self) *GpuBackend {
             if (config.gpu == null) {
                 @compileError("Gpu backend is not enabled in the configuration.");
             }

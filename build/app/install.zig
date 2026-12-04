@@ -1,6 +1,7 @@
 //! Installing an app: the executable and its assets, plainly or packaged (a macOS `.app` bundle with
-//! its Info.plist and Vulkan library, or a directory for Windows and Linux). Imports only `std` and
-//! `assets.zig` — never `App.zig`, which imports this.
+//! its Info.plist and Vulkan library, or a directory for Windows and Linux). Imports only `std`,
+//! `assets.zig` and the GPU backends' names (`src/config/gpu.zig`, pure `std`) — never `App.zig`, which
+//! imports this.
 
 const std = @import("std");
 const assets = @import("../assets/assets.zig");
@@ -30,8 +31,8 @@ pub const MacOSInfoPlist = union(enum) {
     custom: std.Build.LazyPath,
 };
 
-/// Which GPU backend the app links, which decides what has to be bundled alongside it.
-pub const ConfiguredGpuBackend = enum { vulkan };
+/// The GPU backends an app can be built on: the runtime's names for them, read by relative path.
+pub const GpuApi = @import("../../src/config/gpu.zig").GpuApi;
 
 /// `default` is a development install: the executable and its manifest, which names the artifacts
 /// where they sit in the build cache. `portable` and `dist` package the app with its artifacts, and
@@ -57,7 +58,8 @@ pub const InstallInfo = struct {
     assets: AssetInfo,
     /// Executables installed beside `exe` (`App.Options.helpers`).
     helpers: []const *std.Build.Step.Compile = &.{},
-    gfx_backend: ?ConfiguredGpuBackend = null,
+    /// The GPU backend it is built on, which decides what has to be bundled alongside it.
+    gpu: GpuApi,
     macos_info_plist: ?MacOSInfoPlist,
 };
 
@@ -79,7 +81,7 @@ pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
 }
 
 /// The `install_options` module the runtime reads: where the assets sit relative to the executable,
-/// and whether the Vulkan library comes from a bundle. Attached when the executable is created
+/// whether the Vulkan library comes from a bundle, and the GPU backend it is built on. Attached when the executable is created
 /// (`App.create`), not when it is installed: the runtime does not compile without it, so an exe built
 /// by any other step — a test, a consumer's own run step — must already have it.
 pub fn addInstallOptions(info: InstallInfo) void {
@@ -89,6 +91,7 @@ pub fn addInstallOptions(info: InstallInfo) void {
     // so the layout is defined only here and a copied install still finds its assets. Not an absolute
     // path, which would point into this machine's build cache.
     install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info));
+    install_options.addOption(GpuApi, "gpu", info.gpu);
     info.exe.root_module.addOptions("install_options", install_options);
 }
 
@@ -176,7 +179,7 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, macos_info_pl
 
     installInfoPlist(step, b, info, install_root, macos_info_plist);
 
-    if (info.gfx_backend == .vulkan) {
+    if (info.gpu == .vulkan) {
         if (is_dist) {
             installMoltenVkMacOS(step, b, info.engine_builder, install_root);
         } else {

@@ -1,16 +1,20 @@
-//! The GPU a program asks for: which backend (`GpuApi`), what it needs of it (`GpuConfig`), and the
-//! backend's own tuning (`VulkanConfig`).
+//! The GPU a program asks for: what it needs of one (`GpuConfig`) and each backend's own tuning
+//! (`VulkanConfig`). Which backend it is built on is the build's choice (`GpuApi`, `-Dgpu`).
 
 const builtin = @import("builtin");
 
+/// The GPU backends a program can be built on, one at a time: the build's `-Dgpu`, never the
+/// program's. The build reads this file too (`build/app/install.zig`), so the option and the runtime
+/// name the backends alike.
 pub const GpuApi = enum { vulkan };
 
-/// What an app needs of a GPU, and which backend provides it.
+/// What an app needs of a GPU.
 ///
-/// **What every backend means alike here, tuning in the backend's own struct.** `rendering` and
+/// **What every backend means alike here, tuning in each backend's own struct.** `rendering` and
 /// `presentation`, the frame depth and the global tables' sizes mean the same on any backend, so an app
-/// says what it needs without naming one — `.gpu = .{ .rendering = true }` — and names the backend
-/// only to tune it.
+/// says what it needs without naming one — `.gpu = .{ .rendering = true }`. Each backend's tuning sits
+/// beside them, read only by its backend: which one runs is the build's (`GpuApi`), so a program names
+/// none and builds on either.
 pub const GpuConfig = struct {
     /// Record frames: a frame loop, command buffers, render passes.
     rendering: bool = false,
@@ -34,11 +38,8 @@ pub const GpuConfig = struct {
     /// Elements in the global sampler table. A renderer needs a handful (linear and nearest, clamped
     /// and repeating); this leaves room for systems that want their own.
     max_samplers: u32 = 64,
-    backend: Backend = .{ .vulkan = .{} },
-
-    pub const Backend = union(GpuApi) {
-        vulkan: VulkanConfig,
-    };
+    /// Read when the program is built on Vulkan.
+    vulkan: VulkanConfig = .{},
 };
 
 /// The Vulkan backend's tuning — what only Vulkan has an opinion on. What the app *needs* of a GPU is

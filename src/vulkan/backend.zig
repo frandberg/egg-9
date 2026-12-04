@@ -32,7 +32,7 @@ const config = @import("config");
 const GpuConfig = config.GpuConfig;
 
 /// The Vulkan backend for `gpu_config`: its capabilities, frame depth and tables from the config, its
-/// own tuning from `gpu_config.backend.vulkan`.
+/// own tuning from `gpu_config.vulkan`.
 pub fn Backend(comptime gpu_config: GpuConfig) type {
     if (!gpu_config.rendering and gpu_config.presentation) {
         @compileError("Vulkan presentation requires rendering to be enabled. Set config.gpu.rendering = true.");

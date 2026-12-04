@@ -112,13 +112,15 @@ pub fn add(b: *std.Build, options: Options) Added {
     const asset_info: App.AssetInfo = .{ .tools = tools, .registry_path = registry };
 
     const kind = b.option(App.InstallationKind, "kind", "How to install the game: default, portable or dist") orelse .default;
+    // The game and its export alike: the backend is how the program is built, not how it ships.
+    const gpu = b.option(App.GpuApi, "gpu", "The GPU backend the game is built on") orelse .vulkan;
     const app = App.create(b, .{
         .name = description.name,
         .engine_builder = engine.builder,
         .installation_kind = kind,
         .app_module = program,
         .assets = asset_info,
-        .gfx_backend = .vulkan,
+        .gpu = gpu,
         .macos_info_plist = .{ .generated = bundle },
     });
     const install_step = app.install();
@@ -139,7 +141,7 @@ pub fn add(b: *std.Build, options: Options) Added {
         .install_step_name = b.fmt("export-{s}", .{description.name}),
         .app_module = program,
         .assets = asset_info,
-        .gfx_backend = .vulkan,
+        .gpu = gpu,
         .macos_info_plist = .{ .generated = bundle },
     });
     b.step("export", b.fmt("Package {s} to ship, under --prefix", .{description.name})).dependOn(exported.install());

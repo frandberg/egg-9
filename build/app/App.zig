@@ -21,7 +21,7 @@ installation_kind: InstallationKind,
 install_step_name: ?[]const u8,
 assets: AssetInfo,
 helpers: []const *std.Build.Step.Compile,
-gfx_backend: ?ConfiguredGpuBackend,
+gpu: GpuApi,
 macos_info_plist: ?MacOSInfoPlist,
 
 pub const Options = struct {
@@ -41,7 +41,9 @@ pub const Options = struct {
     /// Executables installed beside the app's own, in every kind, for the app to run: the editor's
     /// build tools. Built for the app's target, since they run where it does.
     helpers: []const *std.Build.Step.Compile = &.{},
-    gfx_backend: ?ConfiguredGpuBackend = null,
+    /// The GPU backend it is built on, its build's `-Dgpu`: the runtime is compiled with that backend
+    /// alone, and an install bundles what it needs.
+    gpu: GpuApi,
     macos_info_plist: ?MacOSInfoPlist = null,
 };
 
@@ -50,7 +52,7 @@ pub const InstallationKind = installation.InstallationKind;
 pub const MacOSBundleConfig = installation.MacOSBundleConfig;
 pub const MacOSInfoPlist = installation.MacOSInfoPlist;
 pub const AssetInfo = installation.AssetInfo;
-pub const ConfiguredGpuBackend = installation.ConfiguredGpuBackend;
+pub const GpuApi = installation.GpuApi;
 
 pub fn create(b: *std.Build, options: Options) App {
     // The engine's `runtime` module is the executable's root, and a template: each app roots its own
@@ -70,6 +72,14 @@ pub fn create(b: *std.Build, options: Options) App {
         runtime_module.addImport(entry.key_ptr.*, entry.value_ptr.*);
     }
     runtime_module.addImport("app", options.app_module);
+    // The backend's modules alone, so a program links no other backend's libraries.
+    const backend_modules: []const []const u8 = switch (options.gpu) {
+        .vulkan => &.{ "vulkan_api", "vulkan_glfw_integration" },
+    };
+    for (backend_modules) |name| {
+        runtime_module.addImport(name, options.engine_builder.modules.get(name) orelse
+            std.debug.panic("egg-9's '{s}' module is missing; was the engine's build() run?", .{name}));
+    }
 
     const app: App = .{
         .b = b,
@@ -83,7 +93,7 @@ pub fn create(b: *std.Build, options: Options) App {
         .install_step_name = options.install_step_name,
         .assets = options.assets,
         .helpers = options.helpers,
-        .gfx_backend = options.gfx_backend,
+        .gpu = options.gpu,
         .macos_info_plist = options.macos_info_plist,
     };
     // Here rather than in `install`, so the executable compiles whichever step builds it.
@@ -107,7 +117,7 @@ fn installInfo(self: App) installation.InstallInfo {
         .kind = self.installation_kind,
         .assets = self.assets,
         .helpers = self.helpers,
-        .gfx_backend = self.gfx_backend,
+        .gpu = self.gpu,
         .macos_info_plist = self.macos_info_plist,
     };
 }

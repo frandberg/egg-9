@@ -32,8 +32,9 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
     Game data — the running level, its camera and physics, the renderer — is the game's. The asset
     *manager* is not: the game names assets by uuid and reaches them through `ctx.assets`.
   - **The program is `src/root.zig`: the game, its platform, its window and where it starts** — GLFW
-    and Vulkan with rendering and presentation, the `.main` canvas as a 960×540 window titled
-    "Platformer", and the level as the scene it starts on, as `app_desc` for the runtime. Nothing else
+    and a GPU with rendering and presentation, on the backend the build chooses (`-Dgpu`), the `.main`
+    canvas as a 960×540 window titled "Platformer", and the level as the scene it starts on, as
+    `app_desc` for the runtime. Nothing else
     is the program's, which is the point: the editor runs the same game on its own platform, in a
     panel it sizes itself, on the scene it is editing.
   - **`asset_names` is a module of its own**, imported by the game and the program (`build/CLAUDE.md`

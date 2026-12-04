@@ -8,8 +8,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   (the loop) and `tests.zig` — and each service it provides has a directory: `asset_manager/` (the
   loader, and `install_root.zig`, where an install keeps its artifacts), `presentation/`
   (`CanvasWindow`: the window and surface it makes for each of an app's canvases, as the canvas), and
-  `platform/` (the backends, where they meet, and `shutdown.zig`, the signals the process gets from its
-  platform).
+  `platform/` (the window system's backend, the GPU's — each GPU backend's part in `gpu/` — and
+  `shutdown.zig`, the signals the process gets from its platform).
 
 ## The program (`main.zig`)
 
@@ -20,7 +20,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
   root, so without the forward no app could see its own log; the editor's Log panel is the case. A
   `logFn` has no context argument, so whatever it feeds is global by necessity.
-- **And it appends the GPU backends' default levels** (`platform/gpu_backend.zig`'s
+- **And it appends the GPU backend's default levels** (`platform/gpu_backend.zig`'s
   `default_log_scope_levels`: Vulkan at `warn`) after the app's own `log_scope_levels`, so an app
   naming a backend's scope wins — `std.log` takes the first match. A per-scope level is a root's to
   set, like a `logFn`. The runtime's own lines are under `runtime`, its asset manager's included.
@@ -80,7 +80,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     `onInit`, but it does create GPU resources and the unwind destroys the device.
 - **Startup order: the GPU library, the window system told where it is, the window system, the GPU
   backend.** GLFW reads the Vulkan loader as an *init* hint, so it is handed over
-  (`platform/integration.zig`, `connectLoader`) before the window system starts — afterwards it is
+  (`platform/gpu/vulkan.zig`, `connectWindowSystem`) before the window system starts — afterwards it is
   ignored and GLFW opens `libvulkan` itself, absent from a MoltenVK-only dist bundle. The GPU backend
   comes last because it needs the window system's instance extensions. Teardown is the reverse, the
   library last.
@@ -89,10 +89,14 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   the end of `init` and leave the library open for the process's life. `deinit` closes it after
   `gpu.deinit()`; closing it earlier would unload the code behind every function pointer still
   reachable.
-- **The runtime never switches on a backend union itself.** `platform/gpu_backend.zig` and
-  `platform/window_system_backend.zig` select and wrap each concrete backend (Vulkan, GLFW) behind the
-  shape the runtime expects, and `platform/integration.zig` pairs the two (the loader hint, the WSI
-  description, surfaces from windows) through the `*_integration` module for the configured pair.
+- **A program is built on one GPU backend, chosen by its build** (`-Dgpu`, `install_options.gpu`):
+  `platform/gpu_backend.zig` selects that backend's part (`platform/gpu/vulkan.zig`), which opens its
+  library, starts it, and meets each window system — the loader hint, the WSI description, surfaces
+  from windows — through the `*_integration` module for the pair. Every part has the same
+  declarations, and the runtime holds the backend's own type, never a union of every backend: a union
+  names every backend's types, so a program would compile and link every backend, their libraries
+  included. `App.create` gives the runtime the chosen backend's modules alone (`build/CLAUDE.md`).
+  `platform/window_system_backend.zig` wraps the window system the program's `Desc` names.
 - **`platform/shutdown.zig` installs a signal handler** so `SIGINT` or `SIGTERM` (on Windows, Ctrl-C
   or the console closing) flips `is_running` and lets `run()` exit its loop — what the smoke test under `### Verifying changes`
   in the root `CLAUDE.md` relies on.

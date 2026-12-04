@@ -300,6 +300,8 @@ is installed beside the editor, `zig-out/bin/egg9` at egg-9's root:
 - `-Dkind=portable|dist` — how the game is installed. The two differ **only on macOS**, where `dist`
   bundles MoltenVK and `portable` links against a local Vulkan SDK install; on Windows and Linux they
   produce identical output. `-Deditor-kind=` is the same choice for the editor, at egg-9's root.
+- `-Dgpu=vulkan` — the GPU backend the game and its export are built on, the program compiled with
+  that backend alone; at egg-9's root, the editor's. A program names none.
 - `export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
   `portable` elsewhere), compiled into the runtime.
 - `game-library` — the game as a dynamic library, which the editor loads and reloads.
