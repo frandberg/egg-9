@@ -70,7 +70,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 ## Scenes and prefabs
 
 - **A scene is an asset copied as authored, and its metadata is empty.** Its components belong to
-  the engine (`engine.scene.storage` reads and writes the file, `engine.scene` names the components); the
+  the engine (`engine.scene.storage` reads and writes the file, `engine.scene2d` and `engine.scene3d` name the components); the
   asset pipeline registers, copies and names the file, and an app reads it as bytes through
   `Assets.loadScene`/`sceneBytes`.
   - **The envelope and the entities' tags are here (`format/scene.zig`); the components are not.**
@@ -98,7 +98,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     registry flags and editor paths for what is the same file shape.
   - **The build does not check a scene's components.** `format/` is pure `std` and cannot import the
     engine, and restating the check here would be a second definition of the format. A malformed
-    component fails at `Scene.parse`, whose `Diagnostics` names the field and entity — a better error
+    component fails at `Scene2D.parse`, whose `Diagnostics` names the field and entity — a better error
     than the build could give.
   - **`EntityUuid` is here too** (`handle.zig`, beside the asset handles): an authored entity's
     identity is the scene format's vocabulary, as an asset's `Uuid` is the registry's, and the
@@ -107,7 +107,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   nested instances and their override entries among them — registered as a kind of its own
   (`asset-reg -- add --prefab=prefabs/coin.json`), copied as authored to `prefabs/`, and read as bytes
   (`Assets.loadPrefab`/`prefabBytes`). The format is the scene's, so there is nothing here to parse or
-  check, and nothing new for the serializer, the clipboard or an inspector to learn; `engine.scene`
+  check, and nothing new for the serializer, the clipboard or an inspector to learn; `engine.scene2d`
   reads it and keeps its rules (`checkPrefab`). Its uuids identify the prefab's entities only: an
   instance's entities are made from them, under uuids of their own. So what is outside the file names
   one as a **`PrefabEntityUuid`** — the same uuid the file keys it by as an `EntityUuid`, typed apart
@@ -122,7 +122,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - **An animator is a file of the engine's format, as a scene is** (`format/animator.zig`), registered
   as a kind of its own (`asset-reg -- add --animator=animators/player.json`), copied as authored to
   `animators/`, and read as bytes (`Assets.loadAnimator`/`animatorBytes`): states, parameters and
-  transitions, which `engine.animation` defines and `engine.scene` reads and writes.
+  transitions, which `engine.animation` defines and `engine.scene2d` reads and writes.
   - **Here are the envelope and the parameters' names and kinds, never the rest**
     (`checkEnvelope`, `readParameters`, each kind its value's tag — `{"bool": …}`, `{"float": …}`,
     `{"trigger": {}}`), so the build can generate a typed id per parameter without the engine,
@@ -178,7 +178,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     non-solid entry setting them is `TilemapCollisionWithoutSolid`, not silently ignored. Insets must
     be finite, non-negative and leave something of the cell (`TilemapInsetInvalid`). Absent, they read
     as defaults.
-  - **`write` emits every palette field, defaults included**, as `Scene.save` writes every component
+  - **`write` emits every palette field, defaults included**, as `Scene2D.save` writes every component
     field: the file says everything about a tile, and a field's place on its line never moves.
   - **Unlike a scene, the build checks it**: the format is pure `std`, so the build parses each
     tilemap at configure time (`checkTilemap`) and a malformed one fails `zig build` with the format's

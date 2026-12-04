@@ -93,7 +93,7 @@ At the root:
     component written and read back to the byte, a 2D file refused, and its assets its meshes;
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
     for a new frame or place, a texture sprite the whole texture at its own size and filter, with no
-    frames to show, a sprite of either source saved and one with the old reference refused, one hidden or another group's not handed over, a text laid out again for
+    frames to show, a sprite of either source saved and one naming a `ref` refused, one hidden or another group's not handed over, a text laid out again for
     a new string with no assets, a moved map's tiles and a moved shape's quads — what it keeps drawn
     under the frame's own at one depth, a quad's affine its transform's matrix and bounds; the screen
     layer — an entity on it by its anchor or an ancestor's, what it refuses, a placement in points put
@@ -499,7 +499,8 @@ piece of work is done and where new work goes. Every rule below protects that.
     own beside the editor's, and Zig refuses an import outside a module's root directory, so the
     files it shares with the editor (`project/tools.zig`) are reachable only from there.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
-  `renderer2d/`, `renderer3d/`, `physics2d/`, `camera/`, `assets/`, `scene/` (what every kind of scene shares: how
+  `renderer2d/`, `renderer3d/`, `physics2d/`, `camera/`, `assets/`, `animation/` (an atlas sprite animated
+  by an animator asset, as a state machine), `scene/` (what every kind of scene shares: how
   authored entities are stored and saved, the tag and its rules, and the hierarchy parents make,
   generic over a kind's components), `scene2d/` (the 2D authored side: what a 2D scene holds — the
   engine's 2D components, named together above the systems that own them — its prefabs, and a scene
@@ -525,7 +526,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
   generated wrapper it reads, its templates and its config) are one concern of a few files — not
   `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, `collision_mesh/`, and sounds
-  to come). A directory per
+  to come), the glTF reading the last two share in `model/`. A directory per
   file there would say nothing its file name does not. The rule above is for modules of several
   concerns — the engine, the backend, the runtime, the editor — whose root is for everything.
 - **Avoid grab-bags.** A file of unrelated helpers is a set of things that each belong somewhere
@@ -665,7 +666,8 @@ and nothing else — **read the ones your change touches before you edit anythin
   nativefiledialog-extended, why that library and the portal on Linux, and why it is called between
   frames.
 
-`src/math/`, `src/utils/` and `src/config/` have no file of their own: nothing has been decided
+`src/math/`, `src/utils/`, `src/config/` and `src/tools/fingerprint/` (the build's fingerprint, a
+tool of one file, `build/CLAUDE.md`) have no file of their own: nothing has been decided
 about them that needed recording. Don't write one to fill the gap — add a file when a decision is
 made, and add a line here with it.
 
@@ -819,7 +821,7 @@ made, and add a line here with it.
   normalize, toward. One spelling per word is "one spelling per thing" again, and it is the spelling
   of what the engine calls — Vulkan, ImGui, glTF, Zig's `std`.
 - File and struct casing: **PascalCase** for types and for files whose struct has fields/members
-  (`App.zig`, `Document.zig`); **snake_case** for files and structs that act as namespaces
+  (`App.zig`, `Collections.zig`); **snake_case** for files and structs that act as namespaces
   (`modules.zig`, `install.zig`, `assets.zig`, `shaders.zig`). A quick check: if the file has
   top-level fields, it is a type.
 - **Functions are named as verbs**: what they do — `findTagConflicts`, `loadTexture`,
@@ -855,7 +857,7 @@ made, and add a line here with it.
     region), `NotBeside` (a path leaving its layout's directory). std's and a binding's own names
     (`OutOfMemory`, Vulkan's `FormatNotSupported`) are kept as they come.
   - **A function returning a type is named for the type it makes**, PascalCase like it:
-    `Store(Components, Settings)`, `Context(declaration)`, `CanvasName(declaration)`.
+    `Store(Components, Settings, format)`, `Context(declaration)`, `CanvasName(declaration)`.
 - **Avoid scene-graph complexity in the core.** Entities may have parents, and a parent is a
   relation, not a graph the engine keeps: each child holds its parent's uuid (`parent`, a component),
   nothing owns an entity, and nothing walks the scene each frame on the engine's behalf. Where each
@@ -953,7 +955,7 @@ principles`).
   - **Tested by failing each allocation in turn** (`std.testing.FailingAllocator`): the call fails
     with `error.OutOfMemory` or succeeds with no failure induced. It fails every allocation after its
     index as well, so a failure swallowed and followed by another allocation still comes back as out
-    of memory: the test calls the function that catches, not one far above it (`Document.zig`'s
+    of memory: the test calls the function that catches, not one far above it (`document.zig`'s
     collections, `manager_test.zig`'s reload, `Settings.zig`).
 - **Code stays inline until it is long or used twice.** A few lines used once are written where
   they are used; a function is extracted to keep its caller readable, or at its second use — not only
@@ -1006,8 +1008,8 @@ live`).
 
 - **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_registry/CLAUDE.md`, `build/CLAUDE.md`): a
   committed `registry.json` edited through `asset-reg` (`egg9 build . asset-reg -- …`), a generated manifest, artifacts
-  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, fonts, meshes and
-  collision meshes (each of the last three baked by `asset_baker`, a mesh and a collision mesh from
+  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, animators, fonts, meshes
+  and collision meshes (each of the last three baked by `asset_baker`, a mesh and a collision mesh from
   glTF). The formats are
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
   tagged entity, so a rename breaks the build.
@@ -1039,7 +1041,7 @@ live`).
   exposure, a Reinhard or ACES tonemap, bloom — and point `Light`s added into a light image the scene
   is multiplied by; unlit quads kept at their color by a mask; normal-mapped sprites, an atlas's
   normal page shading each pixel by the direction its light comes from; bloom as a dual-filter chain.
-  Off is exact: an unlit scene, and a sprite with no normal map, draw as before, byte for byte.
+  Off is exact: an unlit scene, and a sprite with no normal map, draw exactly as an unlit renderer does, byte for byte.
 - **Text** (`src/engine/CLAUDE.md`, `renderer2d/text/`; `src/tools/asset_baker/CLAUDE.md`): fonts baked
   at build time from TrueType into a distance-field page with kerning; a pure layout (lines, alignment,
   a fallback glyph); each glyph a distance-field quad through the sprite pass, sharp at any size; a
@@ -1130,6 +1132,6 @@ lands or a decision changes the order.
   would take.
 - **The local build cache grows without bound.** Zig keeps every output it has built in
   `.zig-cache/` and prunes nothing: debug binaries of tens of megabytes a change, and
-  `test-project`'s generated projects at 2–3 GB each. It reached 200 GB and was deleted by hand. A
+  `test-project`'s generated projects at 2–3 GB each, into the hundreds of gigabytes until deleted by hand. A
   long-term answer — where `test-project` builds, pruning, what the debug binaries carry — is still
   to be decided.

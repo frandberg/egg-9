@@ -55,11 +55,11 @@ fn anchor(registry_path: []const u8) []const u8 {
 }
 
 /// A step that runs the registry tool on `registry_path` with whatever follows `--` on the command
-/// line:
+/// line — a project's `asset-reg`, run with the editor's tools:
 ///
-///     zig build asset-reg -- add --texture=textures/hero.png --color-space=srgb
-///     zig build asset-reg -- remove --name=hero
-///     zig build asset-reg -- list
+///     egg9 build . asset-reg -- add --texture=textures/hero.png --color-space=srgb
+///     egg9 build . asset-reg -- remove --name=hero
+///     egg9 build . asset-reg -- list
 ///
 /// The `--` is required: only what follows it is passed through, and anything else on the line is
 /// read as a step name or rejected as an unknown build option. The step runs every time — it writes

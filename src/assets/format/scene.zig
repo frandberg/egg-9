@@ -45,7 +45,7 @@ pub const format_version = 2;
 pub const tag_component = "tag";
 
 /// The component that makes an entity an override entry — not an entity of its own, and untagged.
-/// `engine.scene` checks at compile time that its `OverrideEntry` component has this key.
+/// `engine.scene2d` checks at compile time that its `OverrideEntry` component has this key.
 pub const override_component = "override_entry";
 
 /// A tagged entity, as its scene file writes it: its tag, and its uuid as text.
@@ -113,7 +113,7 @@ pub fn readEntityTags(arena: std.mem.Allocator, bytes: []const u8) ReadError![]c
 
 /// Every named entity in a prefab file, in file order: its tag is its name in the prefab. The root
 /// and override entries have none and are skipped; an empty name is `error.TagEmpty`. Which other rules
-/// a prefab keeps is `engine.scene`'s, checked where it is read. Everything returned is in `arena`.
+/// a prefab keeps is `engine.scene2d`'s, checked where it is read. Everything returned is in `arena`.
 pub fn readPrefabEntityNames(arena: std.mem.Allocator, bytes: []const u8) ReadError![]const Tagged {
     return readTagged(arena, bytes, .skip);
 }

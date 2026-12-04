@@ -217,7 +217,7 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
     by its shape — size, alignment, each field's name, offset and type — through pointers, slices,
     optionals, arrays and the element types std's byte-backed containers keep. **Not by telling the
     game's types apart by name and walking only those**: a file's struct is named for its file alone
-    (`Game`, `Game.Live`), with no module, so a field added to `Game` went unseen that way. Walking the
+    (`Game`), with no module, so a field of the game's own type would go unseen. Walking the
     engine's and std's types too costs about a second on the platformer's game library.
   - **The old library stays loaded while the state lives**: a vtable, a literal or a function pointer
     in the state may point into it. Within one fingerprint the engine's and std's code is the same in

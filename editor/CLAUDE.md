@@ -35,6 +35,9 @@ the ImGui integration's rules.
     into the application's one `imgui.Viewport` (shared with the 3D view and a game playing) by the
     toolbar's choices (`ui/ViewOptions`: the grid and its step, snapping, lighting, the gizmo's tool and
     axes), the same whichever kind of scene is open;
+  - `scene_view3d/SceneView3D` — a 3D scene seen through the same viewport, as the 2D view is: its
+    renderer and drawing, the camera flown and orbited, picking by triangles, the gizmo, the grid and
+    the overlays (the 3D view, below);
   - `play/PlaySession(host)` — the game playing the scene, through its `GameApi`, paused or stepped,
     with what it is lent: its canvases and the scene served to it (`ServedScene`), held together as
     one `Playing`;
@@ -55,20 +58,21 @@ the ImGui integration's rules.
   replaced by one of another kind when a scene of the other kind opens.
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
   `document/` (`Document`, `Selection`, `history` — `History(Scene)`, over either kind's store — `clipboard`, `tags`, `instances`, `parenting`,
-  `TileEdits`, `AnimatorEdits`, `Authoring` — what the editor keeps beside a scene or prefab — and
-  `fitting`, bodies fitted to what they draw), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
+  `TileEdits`, `AnimatorEdits`, `Collections` — a scene's named lists of entities — `Authoring` —
+  what the editor keeps beside a scene or prefab — and `fitting`, bodies fitted to what they draw), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
-  hand back), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`), `project/` (`Project`,
-  `Process`), `panels/` (with `widgets`, the inspector's overrides; `MetaDataForm`, the registration
+  hand back), `scene_view3d/` (`SceneView3D`, `SceneDrawing3D`, `framing`, `overlays`, `picking`,
+  `MeshTriangles`, `gizmo`), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`), `project/`
+  (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `MetaDataForm`, the registration
   form; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
   directory by concern: `assets/` — the `RegistryIndex`, `SourceAssets`, `registering`, `unregistered`
   and `assets_overlay` (the one way the editor serves an `Assets` over another, for `TileEdits`,
   `AnimatorEdits`, `ServedScene` and `SourceAssets` alike); `settings/` — what the editor remembers between runs:
   `Settings`, `RecentProjects`, the recent list's one rule (`Recent`) and the files they are kept in
   (`file`); and `ui/` — `Commands`, `Palette`, `menus`, `layout`, `panels`, `theme`, `icons`, the
-  dialogs and the welcome, the `Status` line and `payload_kinds`, the drag kinds the Assets panel
-  offers and the viewport, the Hierarchy and the inspector accept. The root holds the program alone:
-  `root`, `Application` and the test root.
+  dialogs and the welcome, `collection_menus`, the `Status` line and `payload_kinds`, the drag kinds the Assets panel
+  offers and the viewport, the Hierarchy and the inspector accept. The root holds the programs alone:
+  `root`, `Application`, the test root and `cli`, the editor's command line (`egg9`, below).
   - **`log_sink` is not `panels/log.zig`**, because a case-insensitive disk takes that for `Log.zig`.
 
 ## Built once (`editor/build.zig`)
@@ -223,7 +227,7 @@ the new code reads differently. The scene, its unsaved edits, the history, the s
 panels are never touched.
 
 **What the editor edits is not the game's.** A scene holds the engine's components only
-(`engine.scene`, `src/engine/CLAUDE.md`), so editing needs nothing of the game; only Play does. Nor is
+(`engine.scene2d`, `engine.scene3d`, `src/engine/CLAUDE.md`), so editing needs nothing of the game; only Play does. Nor is
 there anything to be told about how to show the art: the scale and the filter are the asset's
 (`pixels_per_unit`, `filter`), so the editor draws the art as the game does, and it frames the scene
 itself (below).

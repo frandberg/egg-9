@@ -12,12 +12,12 @@
 //! ```
 //!
 //! It makes, from the description alone:
-//! - the game (`game`, its `asset_names`), the program around it, and the app — `zig build run`,
-//!   `zig build install`, `-Dkind` choosing how it is installed;
-//! - the export — `zig build export`, the app packaged to ship (`-Dexport-kind`, `dist` on macOS,
+//! - the game (`game`, its `asset_names`), the program around it, and the app — `run`, `install`,
+//!   `-Dkind` choosing how it is installed;
+//! - the export — `export`, the app packaged to ship (`-Dexport-kind`, `dist` on macOS,
 //!   where MoltenVK is bundled, `portable` elsewhere) under `--prefix`, the game compiled in;
-//! - `zig build asset-reg -- …`, the registry tool on the project's registry;
-//! - `zig build game-library` — the game as a dynamic library, for an editor to load and reload as its
+//! - `asset-reg -- …`, the registry tool on the project's registry;
+//! - `game-library` — the game as a dynamic library, for an editor to load and reload as its
 //!   code changes (`application.library`); never what `run`, `install` or `export` ship.
 //!
 //! **Each runs the editor's build tools**, which the editor and its `egg9` pass as options

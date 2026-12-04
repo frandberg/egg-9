@@ -147,7 +147,7 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
   the game then moves.
   - **Sprites are named, not indexed** — `SpriteRef` holds the name, which survives the atlas being
     re-exported in another order.
-  - **`level.json` is in exactly the shape `Scene.save` produces** — every field present, components in
+  - **`level.json` is in exactly the shape `Scene2D.save` produces** — every field present, components in
     declaration order, sorted by uuid, no trailing newline — so an editor's first save is a no-op diff.
     Edit it with the editor; a hand edit keeps that shape.
 

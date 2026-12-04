@@ -13,7 +13,7 @@ pub const texture = @import("texture.zig");
 /// The sprite-atlas layout format — Aseprite/TexturePacker JSON.
 pub const AtlasLayout = @import("AtlasLayout.zig");
 /// Authored entities: the (empty) metadata, the envelope and the entities' tags. Their components
-/// are `engine.scene`'s.
+/// are the engine's (`engine.scene2d`, `engine.scene3d`).
 pub const scene = @import("scene.zig");
 /// A scene's collections: named, ordered lists of its entities, in a file of their own beside it —
 /// authoring data, never loaded at run time.

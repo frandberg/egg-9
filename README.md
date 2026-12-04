@@ -48,7 +48,8 @@ there is to learn here.
   spawned into the engine's systems in a call each, your game keeping its entities as it likes, and
   rendered in another — and your game adds what its things mean. A level can load behind the one
   being played: requested, polled each update, and spawned once it and everything it draws is ready.
-- **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs, fonts and meshes, built
+- **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs, animators, fonts,
+  meshes and collision meshes, built
   into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
   rename breaks the build instead of the game. Loaded through Zig's `std.Io` — read and decoded on
   its threads, or within the call on a single thread — and freed once the last owner lets go, with
@@ -196,7 +197,7 @@ Then, per area, as a game needs them:
 - **3D**: prefabs in 3D scenes; skeletal animation; translucent materials, which the baker
   refuses by name today; cascaded shadows, for a shadow distance too long for one map; image-based
   light and reflections; spot lights; point lights culled to clusters once a scene has many; a screen
-  layer and one-frame draws in the 3D renderer; instancing a mesh drawn many times.
+  layer in the 3D renderer; instancing a mesh drawn many times.
 - **Testing**: the other formats fuzzed as they earn it — the font layout, collections, the
   registry, and a scene's round trip, which needs values made from the components' types.
 - **Platforms**: Windows and Linux run and fixed; CI.

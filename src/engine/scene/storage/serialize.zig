@@ -15,7 +15,7 @@
 //! | `BoundedString(N)` | a string of at most N bytes, which must be valid UTF-8 |
 //! | `BoundedArray(T, N)` | an array of its `len` items, each walked as `T` |
 //!
-//! Anything else is a **compile error naming the field's path**, raised where `Store(Components)` is
+//! Anything else is a **compile error naming the field's path**, raised where `Store(Components, Settings, format)` is
 //! made: pointers and slices (the sentence says what to use instead), untagged unions, non-exhaustive
 //! enums, tuples, a type with only one of the two JSON hooks, and any type declaring
 //! `pub const live_only` — a sentence saying why it cannot be saved. `SlotHandle` and `DistinctInt`

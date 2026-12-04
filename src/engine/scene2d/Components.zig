@@ -130,8 +130,8 @@ test "a sprite of either source is saved and read back as it was, and the old re
         try std.testing.expect(storage.eql(Scene2D.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
     }
 
-    // A sprite saved as an atlas and a name with no source: a file from before a sprite had a source
-    // is refused where its source should be, rather than read as some other sprite.
+    // A sprite saved as an atlas and a name with no source is refused where its source should be,
+    // rather than read as some other sprite.
     const old =
         \\{ "format": "egg9.scene2d", "version": 2, "entities": [ { "uuid": "00000000-0000-4000-8000-000000000001",
         \\  "components": { "tag": "flower", "transform": { "position": { "x": 0, "y": 0, "z": 0 } },

@@ -354,7 +354,7 @@ fn createAssetArtifacts(info: InstallInfo) std.Build.LazyPath {
     );
 }
 
-/// Installs `manifest.json`. **Every install kind** — without it the ordinary `zig build run`
+/// Installs `manifest.json`. **Every install kind** — without it the ordinary `run`
 /// workflow produces an app with nothing to load.
 ///
 /// `artifact_root` decides how the paths inside it read. A default build passes the artifacts

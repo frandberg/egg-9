@@ -42,6 +42,12 @@ pub const Kind = enum {
     dynamic,
 };
 
+/// A 3D physics simulation: bodies with shapes, the contacts between them, the step that moves them,
+/// and the queries that find them. `src/engine/CLAUDE.md`'s `physics3d/` section has the design.
+///
+/// **The simulation keeps its own copy of each body's place and shape**, and the app writes places in
+/// (`setTransform`) from whatever owns them. `User` is what comes back with a contact or a hit —
+/// usually the app's entity handle — so the app needs no reverse map.
 pub fn Simulation(comptime User: type) type {
     return struct {
         const Self = @This();
@@ -131,6 +137,8 @@ pub fn Simulation(comptime User: type) type {
 
         const Bodies = utils.SlotMap(.body_3d, Entry);
 
+        /// Two bodies that touch, or are about to within a step (`isTouching` tells them apart), with `a`
+        /// the lower handle index.
         pub const Contact = struct {
             a: BodyHandle,
             b: BodyHandle,
@@ -955,6 +963,7 @@ pub fn Simulation(comptime User: type) type {
             mask: Layers = .all,
         };
 
+        /// One body a `moveAndSlide` ran into.
         pub const SlideHit = struct {
             body: BodyHandle,
             user: User,
@@ -962,6 +971,7 @@ pub fn Simulation(comptime User: type) type {
             normal: Vec3f,
         };
 
+        /// What `moveAndSlide` reports.
         pub const Slide = struct {
             /// What is left of the velocity given: what every surface it pressed into took away.
             velocity: Vec3f,
@@ -1115,6 +1125,7 @@ pub fn Simulation(comptime User: type) type {
             return standing;
         }
 
+        /// Where a ray meets a body (`castRay`, `castRayAll`).
         pub const RayHit = struct {
             body: BodyHandle,
             user: User,
@@ -1213,6 +1224,7 @@ pub fn Simulation(comptime User: type) type {
             }.lessThan);
         }
 
+        /// Where a cast shape meets a body (`castShape`, `castBody`).
         pub const ShapeHit = struct {
             body: BodyHandle,
             user: User,

@@ -105,7 +105,7 @@ by relative path.
   manifest, so `zig-out` holds the executable and that one file — nothing else. Not a copy of the
   asset tree into `zig-out`: `createArtifacts` already produces a content-addressed `WriteFile`
   directory that is perfectly good to read from.
-  - The manifest goes in for *every* kind, because otherwise the ordinary `zig build run` workflow
+  - The manifest goes in for *every* kind, because otherwise the ordinary `run` workflow
     has nothing to load. This is the *only* place assets get built; a project's `build.zig` does not
     install an asset directory of its own, and shouldn't. Each *app* does get its own
     `createArtifacts` call through `App.install` — a project's game and its export share

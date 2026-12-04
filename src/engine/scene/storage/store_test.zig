@@ -446,7 +446,7 @@ test "a uuid that appears twice in a file fails" {
 test "something that is not a scene file of this version is rejected by name" {
     try testing.expectError(error.SceneFileUnrecognized, loadFromString(Evolving, "{\"format\":\"egg9.registry\",\"version\":2,\"entities\":[]}"));
     try testing.expectError(error.SceneFileUnrecognized, loadFromString(Evolving, "[]"));
-    // A version-1 file holds a fat struct per entity under `"data"`; it is not read as components.
+    // A file of version 1 holds a fat struct per entity under `"data"`; it is refused, never read as components.
     try testing.expectError(error.SceneVersionUnsupported, loadFromString(Evolving, "{\"format\":\"egg9.scene2d\",\"version\":1,\"entities\":[]}"));
     try testing.expectError(error.MissingField, loadFromString(Evolving,
         \\{"format":"egg9.scene2d","version":2,"entities":[{"uuid":"00000000-0000-4000-8000-000000000001","data":{}}]}

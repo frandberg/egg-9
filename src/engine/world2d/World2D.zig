@@ -12,7 +12,7 @@
 //! **The world carries every result between its systems**; no system calls another. A frame is the
 //! app's own logic, `update`, then `render`. What one system does stays that system's, reached as a
 //! field: physics queries and settings (`physics`), the camera (`camera`), an animator's parameters
-//! (`animators.set`), and for anything drawn, the renderer (`renderer.setString`, `renderer.lines`).
+//! (`animators.setBool`), and for anything drawn, the renderer (`renderer.setString`, `renderer.lines`).
 //!
 //! **The renderer is borrowed, not owned**: a renderer can draw several worlds, each its own group.
 //! It must outlive the world and stay where it is while the world keeps a pointer to it. An app with

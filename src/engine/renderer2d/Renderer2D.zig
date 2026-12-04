@@ -361,7 +361,7 @@ pub fn drawLight(self: *Renderer2D, light: PointLight) std.mem.Allocator.Error!v
 
 /// Record a quad for the next `render`'s screen layer: placed in pixels of the output, from its
 /// bottom-left corner with y up — the world's orientation, so sprites and text are placed alike —
-/// drawn over everything the camera sees, whatever the camera does. `translation.z` and `sort_order`
+/// drawn over everything the camera sees, whatever the camera does. `transform.position.z` and `sort_order`
 /// order screen quads among themselves, farthest first, as in the world; there is no depth test.
 /// `renderer2d.screen` places things against the output's corners and edges.
 pub fn drawScreen(self: *Renderer2D, quad: Quad) std.mem.Allocator.Error!void {

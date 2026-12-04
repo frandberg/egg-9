@@ -2,7 +2,7 @@
 //! two generators that need an asset's *uuid* — `manifest` and `names`. A host binary because the
 //! build cannot import `Registry` or `Manifest` itself (`CLAUDE.md` beside this file).
 //!
-//! `add`, `set`, `remove` and `list` are meant to be typed, through `zig build asset-reg -- …`.
+//! `add`, `set`, `remove` and `list` are meant to be typed, through a project's `asset-reg` step: `egg9 build . asset-reg -- …`.
 //! `manifest` and `names` are not: each is driven by a cached `Run` in `build/assets/assets.zig`.
 
 const std = @import("std");

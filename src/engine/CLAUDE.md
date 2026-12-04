@@ -22,7 +22,11 @@ hierarchy, each generic over a kind's components; `scene2d/`, the 2D authored si
 holds, the engine's 2D components and no others, above the systems whose components it names, its
 prefabs, and a scene asset loaded and checked; `world2d/`, `World2D`, the engine's live 2D world,
 opt-in, above the scene and the systems: a scene's entities, the systems they move in, and their
-drawables in a renderer it borrows, updated and rendered as one. What runs an
+drawables in a renderer it borrows, updated and rendered as one; `animation/`, an atlas sprite
+animated by an animator asset; and for 3D, `renderer3d/` (`Renderer3D`, its forward, shadow, post
+and lines passes, and its `mesh/` and `light/` components), `physics3d/`, `scene3d/` and `world3d/`,
+each the 2D system's counterpart; `render_parts/` and `physics_parts/`, what every renderer and every
+physics system is built from. What runs an
 app — a game among them — is not the engine's (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary, and
 `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
@@ -188,7 +192,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     make this frame, a public pass is a contract on its internals (the scene images, the clear
     order), and the global tables mean a different renderer needs none of them — it is written
     against `Gpu.Context` the way this one is. The golden test drives `Renderer2D` only.
-  - **It is handed its output each frame and sizes itself from it**: `render(frame, camera, output)`.
+  - **It is handed its output each frame and sizes itself from it**: `render(frame, group, camera, output, content_scale)`.
     There is no `resize` and no event to forward — a window resize and a docked viewport being
     dragged are the same case — and the renderer knows nothing of windows; the runtime keeps a
     surface its window's size (`src/core/CLAUDE.md`).
@@ -392,7 +396,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     pixel on the edge between.
 - **Capacity grows; it is not a cap.** `Desc.max_quads` (default 1024) sizes the quad buffer, and
   `render` doubles it when a frame submits more (`record_buffer.zig`'s `reserve`) rather than failing.
-  `draw` grows its own columns, so the only fixed size was ever the GPU buffer's. 100k quads render
+  `draw` grows its own columns, so the only fixed size is the GPU buffer's. 100k quads render
   from the 1024 default by growth, with no validation complaints. Budget it — a quad is 80 B and the
   buffer is *dynamic*, so 100k quads is 24 MB at a frame depth of 3. It never shrinks: a scene that
   peaked once will peak again, and shrinking means another buffer made and the old one held until
@@ -892,8 +896,8 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     that an app would have to register it as for the engine's sake. Not a texture field beside the
     reference, which would leave one of the two meaningless on every sprite. A texture sprite is one
     frame, untrimmed, with no normal map: an animator plays an atlas's frame tags, so `World2D` logs an
-    animated one and leaves it standing, and `setFrame` leaves it as it is. A file whose sprite still names
-    a `ref` is refused at `components.sprite.source` (`MissingField`), never read as another sprite. **Tints are `math.Color` throughout**
+    animated one and leaves it standing, and `setFrame` leaves it as it is. A file whose sprite names a
+    `ref` is refused at `components.sprite.source` (`MissingField`), never read as another sprite. **Tints are `math.Color` throughout**
   — quads, background layers, placements — not `Vec4f`, so a reflected editor knows a color by its
   type rather than guessing from a field called `tint` or `color`.
 - **What animates a sprite is the animation system** (`animation/`, its section); `resolveFrame`
@@ -902,12 +906,12 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus
   `BoundedString(32)` name, which serializes by reflection as a nested object with no code of its
   own. Named, not indexed, for the reason in `examples/platformer/CLAUDE.md`.
-- **`scene2d.load` is the one call from a scene handle to a `Scene`**: load, parse, the scene's rules
+- **`scene2d.load` is the one call from a scene handle to a `Scene2D`**: load, parse, the scene's rules
   (every entity tagged and placed, parents that name entities of the scene, the screen layer's),
   prefab instances resolved, every file unloaded on every path (`scene/`, below). What earns it its
-  coupling of `engine.scene` to the asset service is turning a failure into a log line naming the
+  coupling of `engine.scene2d` to the asset service is turning a failure into a log line naming the
   field and the entity (`Diagnostics.format`) or the prefab, which every app would otherwise write.
-  The pieces under it — the bytes parsed (`Scene.parse`), the instances resolved
+  The pieces under it — the bytes parsed (`Scene2D.parse`), the instances resolved
   (`resolveInstances`) — stay public for a tool reading a scene file of its own.
 - **`scene2d.SceneLoad` loads a scene without blocking**: started, then `poll`ed each update, it moves
   through what each step reveals — the scene's file; the prefabs its instances name, then those each
@@ -1031,7 +1035,7 @@ carries and never looks inside.
   so one file serves them all, editing it changes them all, and its parameters' ids are generated
   once per animator, not per entity. Its file is the engine's format, as a scene's is: `asset`
   holds the envelope and what the build reads — the parameters' names and kinds
-  (`asset.animator.readParameters`) — and `engine.scene` reads and writes the rest by reflection
+  (`asset.animator.readParameters`) — and `engine.scene2d` reads and writes the rest by reflection
   (`loadAnimator`, `parseAnimator`, `saveAnimator`), the authored side's, which this system sits
   below.
 - **The app sets parameters by typed ids the build generates** — `asset.BoolParameter`,
@@ -1129,7 +1133,7 @@ carries and never looks inside.
   - **Contacts are still detected once per step.** Each point is kept as an anchor from each body's
     center of mass at detection, and each sub-step's separation there is the detected one plus how
     far the anchors have moved — the centers' displacement and the anchors turned by each body's turn
-    since (Box2D v3). Exact while nothing turns, as before; close while a step's turn is small. Not
+    since (Box2D v3). Exact while nothing turns; close while a step's turn is small. Not
     re-detection per sub-step, which would multiply the narrow phase's cost by the sub-step count.
     `"a bar spun while lying on the floor does not dig its end in within the step"` fails without the
     turn.
@@ -1158,9 +1162,9 @@ carries and never looks inside.
     their normal impulses as one two-by-two problem, its four cases — both pushing, either alone,
     neither — tried in turn. Solved one after the other instead, the first point always has its say
     first, the face pushes unevenly, and a stack leans that way until it falls: a ten-high stack at
-    one sub-step fell over and at four leaned 0.7 units. Two points so close that the problem tells
+    one sub-step falls over, and at four leans 0.7 units. Two points so close that the problem tells
     them apart badly (`max_block_condition`) are solved in turn. Friction stays per point.
-  - **Warm starting is within a step**, as before: impulses are not carried from one step to the next.
+  - **Warm starting is within a step**: impulses are not carried from one step to the next.
     Points would need ids for that, matched across steps (Box2D keeps a contact cache); stacks hold
     without it, so it waits for a scene that needs it.
   - **Passes** carry an answer along a chain of contacts, about one link per pass, more with mass
@@ -1174,7 +1178,7 @@ carries and never looks inside.
   - **Restitution** is applied after the sub-steps — bouncing inside them would re-bounce off the
     previous sub-step's bounce — against **the speed each point hit at**: the fastest it approached,
     read as each sub-step starts, before its gravity. Not the speed at detection, a whole step before
-    the hit, which misses that step's gravity: at gravity 30 every bounce fell 9% short, and a
+    the hit, which misses that step's gravity: at gravity 30 every bounce falls 9% short, and a
     restitution of 1 could not keep bouncing. Read before the sub-step's gravity, a body at rest —
     stopped by the last sub-step — reads nothing, however strong the gravity or coarse the sub-steps;
     read after, it gains `g·h` a sub-step, 0.5 at gravity 30 and one sub-step, and hops for ever.
@@ -1267,7 +1271,7 @@ carries and never looks inside.
   because `Body` is generic over the app's `User` and an authored component cannot be: the file is
   written before any live handle exists. `Simulation.addFromDesc(desc, position, rotation, scale, user)`
   copies every field by name, so each `BodyDesc` field is a `Body` field of the same name and type; its
-  test sets each one away from its default. **`BodyDesc.placeAt(position, rotation, scale)`** is the
+  test sets each one away from its default. **`BodyDesc.placeAt(position, rotation, entity_scale)`** is the
   same collider placed — what an editor outlines, so the outline is where the body collides; its test
   compares it with the body `addFromDesc` made.
 - **A collider has its own dimensions, never the art's; the entity's authored scale applies.** A
@@ -1620,7 +1624,7 @@ declares — and its own answers where 3D asks different questions.
 ## Authored storage: `scene/storage/`
 
 **An authored entity is a uuid plus components, at most one of each type.**
-`storage.Store(Components, Settings)` holds them for a component set given as a struct type — field name for the key on disk and in every
+`storage.Store(Components, Settings, format)` holds them for a component set given as a struct type — field name for the key on disk and in every
 call (`get(id, .transform)`), field type for the component. **The set a scene asset holds is the
 engine's, `scene2d.Components`** (`scene/`, below); `scene/storage/` is the storage and the format,
 generic so its rules are tested on sets of their own (`store_test.zig`), and below the systems, none
@@ -1719,7 +1723,7 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
     Physics knows nothing of entities. Whoever adds an entity's body reads them from its world
     placement.
 - **A scene reaches the app as an asset, as bytes.** Registered with
-  `zig build asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
+  `egg9 build . asset-reg -- add --scene=scenes/level.json`, loaded with `assets.loadScene(handle)`, and
   turned into components with `scene2d.Scene2D.parse(gpa, assets.sceneBytes(handle).?, &diag)` —
   `parse` is `load` over a fixed reader, and the result borrows nothing from the bytes. As bytes
   because `core.Assets` sits below the engine and cannot name its types (`src/core/CLAUDE.md`,
@@ -1727,9 +1731,8 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   below).
 - **A store is of one kind of scene** (`Store(Components, Settings, format)`, `asset.scene.Format`): it
   writes its kind's `"format"` and refuses the other kind's file by name (`error.SceneOfAnotherKind`).
-- **Format version 2**: `{"uuid": …, "components": {"transform": {…}, "sprite": {…}}}`. A version-1
-  file — a fat struct under `"data"` — is rejected with `SceneVersionUnsupported`; it is not read as
-  components.
+- **Format version 2**: `{"uuid": …, "components": {"transform": {…}, "sprite": {…}}}`. A file of
+  another version is rejected with `SceneVersionUnsupported`; it is not read as components.
 - **Entities are written sorted by uuid, and each entity's components in `Components`' declaration
   order**, so an unchanged scene saves to the same bytes whatever order things were added in, and a
   diff shows only what an edit touched.
@@ -1764,15 +1767,15 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
   allocator's leak check is what proves the partly built scene is freed.
 - **Fields and components are matched by name, so the components can evolve under existing
   files.** A field the file lacks takes its default, or fails with `error.MissingField`; a field or a
-  whole component the set no longer has is ignored, because refusing it would turn every removal into
-  a migration. A union variant the type no longer has is an error — there is nothing to fall back to.
+  whole component the set does not have is ignored, because refusing it would turn every removal into
+  a migration. A union variant the type does not have is an error — there is nothing to fall back to.
 - **Numbers are parsed in the field's own type.** `load` asks `std.json` to keep numbers as text
   (`parse_numbers = false`), so an `f32` is parsed as an `f32` and a `u64` as a `u64`, never through
   an `f64`. Floats are *written* with `{d}` in their own width for the same reason.
 - **`Diagnostics` exists because a Zig error carries no payload.** It records the innermost failing
   path (`components.door.opens`) and the entity's uuid. Not a log line at the failure, because an
   `.err` log fails the very tests that check those errors.
-- **Unsupported types are compile errors naming the field path, raised where `Store(Components, Settings)` is
+- **Unsupported types are compile errors naming the field path, raised where `Store(Components, Settings, format)` is
   made**, not silent skips and not at the first `save`: live handles, pointers and slices, untagged
   unions, non-exhaustive enums, tuples, and a type with only one of `jsonStringify` and
   `jsonParseFromValue` (the writer keys on one, the reader on the other). **One comptime walk,
@@ -1853,7 +1856,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
     `error.CameraUnknown` at load). How a camera moves is the app's, through the camera API, never
     scene data.
   - **No format version marks the block** while the engine is in development: a file older than it
-    reads with default settings, and a component key the set no longer has — `environment` — is
+    reads with default settings, and a component key the set does not have is
     dropped as any unknown key is.
 
 - **Not a set each app declares**, because then no tool could read a scene without the game's code,
@@ -2090,7 +2093,7 @@ dynamic crate landing on one, staying where it landed when its parent moves.
   `?SlotHandle(.entity)` fields without defining itself in terms of itself. `validate` says whether a
   handle is stale (its value was removed) or was never issued; `take` removes a value and hands it
   back.
-- **It knows nothing about uuids or scene files.** With authored data in its own `Scene`, an app that
+- **It knows nothing about uuids or scene files.** With authored data in its own scene (`scene2d.Scene2D`), an app that
   builds its world from one keeps its own uuid → handle map for exactly as long as it needs it —
   usually the length of the load. `engine.World2D` is that, ready-made.
 - `create(undefined)` is legitimate, and is how the live-world recipe reserves a slot before filling

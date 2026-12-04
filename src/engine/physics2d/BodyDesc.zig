@@ -35,7 +35,7 @@ angular_damping: f32 = 0,
 fixed_rotation: bool = false,
 
 /// Where this body's collider is for an entity at `position`, turned by `rotation` and scaled by
-/// `scale`: the collider `Simulation.addFromDesc` makes, placed, without a simulation — for anything that
+/// `entity_scale`: the collider `Simulation.addFromDesc` makes, placed, without a simulation — for anything that
 /// must agree with where the body will collide (a debug outline, a spawn-overlap check) without a
 /// second copy of the placement rule.
 pub fn placeAt(self: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f) shapes.Placed {

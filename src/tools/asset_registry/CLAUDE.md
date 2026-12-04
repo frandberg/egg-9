@@ -21,7 +21,7 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
 - **`names` also writes each scene's entities** (`<scene>_entities`, an `asset.EntityUuid` per tag),
   from `--scene`/`--scene-source` pairs the build passes as `--atlas`/`--atlas-source` are. It reads a scene
   through `asset.scene.readEntityTags` — the envelope, the uuids and the tags, never the components,
-  which are `engine.scene`'s — refuses an entity without a tag, and refuses every tag two entities
+  which are the engine's (`engine.scene2d`) — refuses an entity without a tag, and refuses every tag two entities
   share (`asset.scene.findTagConflicts`) with every entity's uuid, writing nothing for that scene.
   `renderEntityNames` returns the conflicts rather than failing the process, so its tests can see
   them; both its output and the refusal are pinned by tests.

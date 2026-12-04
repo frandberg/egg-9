@@ -3,7 +3,7 @@
 //! Copied verbatim as its own artifact, as a scene is.
 //!
 //! **What is here is the envelope, and the parameters' names and kinds — never the rest.** The format's
-//! name and version are here so both sides see one definition: `engine.scene` writes an animator file
+//! name and version are here so both sides see one definition: `engine.scene2d` writes an animator file
 //! and checks it through `checkEnvelope`, and the build reads its parameters (`readParameters`) to
 //! generate a typed id per parameter. That is all the build reads; what a state or a transition holds
 //! is the engine's to say, as a scene's components are.
@@ -32,7 +32,7 @@ pub const EnvelopeError = error{ AnimatorFileUnrecognized, AnimatorVersionUnsupp
 
 /// The animator file `root`'s object, once its envelope is checked: an object naming this format at
 /// this version. The one statement of the envelope, which the build (`readParameters`) and
-/// `engine.scene` both read through.
+/// `engine.scene2d` both read through.
 pub fn checkEnvelope(root: std.json.Value) EnvelopeError!std.json.ObjectMap {
     return envelope.checkEnvelope(root, format_name, format_version) catch |err| switch (err) {
         error.OtherFormat => error.AnimatorFileUnrecognized,
