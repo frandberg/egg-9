@@ -30,8 +30,12 @@ last, else its welcome. A project has no editor of its own.
 
 At the root:
 
-- `zig build test` — every test that needs no device, by module, and `zig fmt --check` over every
-  source egg-9 owns (each example's fetched and built directories left out):
+- `zig build test` — every test that needs no device, by module, `zig fmt --check` over every
+  source egg-9 owns (each example's fetched and built directories left out), and every program of
+  ours — the editor, `egg9`, the asset tools, the generator, the benchmark — compiled whole, its `main`
+  and everything it reaches, with no binary made (`build.zig`'s `addProgramCheck`). **A test binary
+  analyzes only what its tests call**, so without the last a rename could pass every test and leave
+  the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
     tilemap, font-layout, mesh-layout, collision-mesh-layout and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the

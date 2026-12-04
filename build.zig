@@ -49,6 +49,13 @@ pub fn build(b: *std.Build) void {
     // The editor, for no project: it opens the one named on its command line, else the one opened
     // last, else its welcome.
     const editor = editor_build.add(b, repository.tools);
+    // Every program of ours checked whole by `test`: the editor, `egg9` and the tools it carries, and the
+    // project generator. Not `mr_glsl`, a dependency's.
+    addProgramCheck(b, test_step, editor.exe);
+    for (editor.helpers) |helper| {
+        if (!std.mem.eql(u8, helper.name, repository.tools.shader_compiler.name)) addProgramCheck(b, test_step, helper);
+    }
+    addProgramCheck(b, test_step, repository.project_init);
     const editor_install = editor.install();
     b.getInstallStep().dependOn(editor_install);
     const run_editor = b.addRunArtifact(editor.exe);
@@ -93,6 +100,16 @@ fn addDocs(b: *std.Build, engine_modules: modules.Modules) void {
     });
     const install = b.addInstallDirectory(.{ .source_dir = docs.getEmittedDocs(), .install_dir = .prefix, .install_subdir = "docs" });
     b.step("docs", "Generate the API reference into zig-out/docs (serve it: python3 -m http.server -d zig-out/docs)").dependOn(&install.step);
+}
+
+/// `program` compiled as itself — its `main` and everything that reaches — with no code generated and
+/// nothing linked, by `step`. A test binary analyzes only what its tests call, so a program's own paths
+/// — the editor's `Application`, a tool's command handling — would otherwise first fail to compile in
+/// `install`: a rename can pass every test and leave the editor unbuildable. A twin of the program's
+/// compile step that nothing asks a binary of is built with `-fno-emit-bin`.
+fn addProgramCheck(b: *std.Build, step: *std.Build.Step, program: *std.Build.Step.Compile) void {
+    const check = b.addExecutable(.{ .name = program.name, .root_module = program.root_module });
+    step.dependOn(&check.step);
 }
 
 /// `new-project`, the generator as typed, and `test-project`, a generated project built against this
@@ -274,6 +291,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // Benchmarks: run on demand, never part of `test`. Timed code is the engine module as configured,
     // so run with `--release=fast`; the benchmark refuses to run otherwise.
     const bench_physics = b.addExecutable(.{ .name = "bench-physics", .root_module = roots.bench_physics });
+    addProgramCheck(b, test_step, bench_physics);
     const bench_physics_step = b.step("bench-physics", "Time 2D and 3D physics: detection on still and moving simulations, a step at 1, 4 and 8 sub-steps, rays and shape casts (use --release=fast)");
     bench_physics_step.dependOn(&b.addRunArtifact(bench_physics).step);
 
