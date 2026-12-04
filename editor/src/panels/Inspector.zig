@@ -57,13 +57,13 @@ fn For(comptime format: Format) type {
         const Document = document_file.Document(format);
         /// The components a scene of this kind holds, as a struct of them.
         const Components = switch (format) {
-            .scene => engine.scene2d.Components,
+            .scene2d => engine.scene2d.Components,
             .scene3d => engine.scene3d.Components3D,
         };
 
         /// Where a header's menu copies this kind's components to.
         fn copiedOf(self: *Inspector) *Document.Scene.Entity {
-            return if (format == .scene) &self.copied else &self.copied_3d;
+            return if (format == .scene2d) &self.copied else &self.copied_3d;
         }
 
         /// The selection's components, an edit to the primary carried to the rest. `view` is asked why an
@@ -80,7 +80,7 @@ fn For(comptime format: Format) type {
                         .gui = gui,
                         .filter = &self.sprite_filter,
                         .brush = &view.brush,
-                        .tile_edits = if (format == .scene) &document.tile_edits else null,
+                        .tile_edits = if (format == .scene2d) &document.tile_edits else null,
                     };
                     showSettings(self, document, &widgets, &view.drawing);
                     return null;
@@ -90,7 +90,7 @@ fn For(comptime format: Format) type {
                 return null;
             };
             if (!document.scene.contains(primary) and !document.drawn().contains(primary)) return null;
-            const made = if (format == .scene) instances.isInstanceEntity(&document.scene, &document.resolution, primary) else false;
+            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.resolution, primary) else false;
             // Which entity, with its uuid on hover.
             var text: [96]u8 = undefined;
             const is_root = if (document.findPrefabRoot()) |root| root.eql(primary) else false;
@@ -122,14 +122,14 @@ fn For(comptime format: Format) type {
                 .gui = gui,
                 .filter = &self.sprite_filter,
                 .brush = &view.brush,
-                .tile_edits = if (format == .scene) &document.tile_edits else null,
+                .tile_edits = if (format == .scene2d) &document.tile_edits else null,
                 // An animation is named in its sprite's atlas: as drawn, so an instance's is its prefab's.
-                .sprite_atlas = if (format == .scene) if (document.resolved.get(primary, .sprite)) |drawn| switch (drawn.source) {
+                .sprite_atlas = if (format == .scene2d) if (document.resolved.get(primary, .sprite)) |drawn| switch (drawn.source) {
                     .atlas_sprite => |ref| ref.atlas,
                     .texture => null,
                 } else null else null,
                 // A body fits what every selected entity draws: a shape or a sprite, as drawn, or a mesh.
-                .body_fit = if (format == .scene) .{
+                .body_fit = if (format == .scene2d) .{
                     .fit = document.authoring.findFit(primary),
                     .has_shape = isAllDrawn(document, .shape),
                     .has_sprite = isAllDrawn(document, .sprite),
@@ -177,7 +177,7 @@ fn For(comptime format: Format) type {
                         // An instance's own component that its prefab also has is an override: dropping it
                         // shows the prefab's again, and applying it makes it the prefab's, for every instance.
                         // Last, since either removes what `value` points at.
-                        if (format == .scene) if (isAllOverride(document, component)) {
+                        if (format == .scene2d) if (isAllOverride(document, component)) {
                             const reverting = ig.smallButton("Revert to prefab");
                             // One entity's value: which of several would become the prefab's is not a question
                             // to guess at. One button per prefab its value could go to, outermost first.
@@ -203,7 +203,7 @@ fn For(comptime format: Format) type {
                         };
                     }
                     if (!keep) for (document.selection.uuids()) |uuid| {
-                        if (format == .scene) instances.removeOwn(&document.scene, &document.resolution, uuid, component) else _ = document.scene.remove(uuid, component);
+                        if (format == .scene2d) instances.removeOwn(&document.scene, &document.resolution, uuid, component) else _ = document.scene.remove(uuid, component);
                     };
                     // A fit ticked or unticked is every selected entity's; the frame's refit then fits each to
                     // what it draws.
@@ -219,7 +219,7 @@ fn For(comptime format: Format) type {
             // What its prefabs give: shown as the game will see it, read-only, each with "Override" to make it
             // its own. Only while every selected entity has prefabs giving it values, which is what each would
             // be overridden from — each its own; the primary's are shown.
-            if (format == .scene) if (findDefiningPrefab(document)) |prefab_handle| if (document.resolution.origins.get(primary)) |origin| {
+            if (format == .scene2d) if (findDefiningPrefab(document)) |prefab_handle| if (document.resolution.origins.get(primary)) |origin| {
                 const prefab = origin.inherited;
                 var title: [64:0]u8 = undefined;
                 const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
@@ -250,7 +250,7 @@ fn For(comptime format: Format) type {
             };
 
             // The animator the primary's sprite is drawn by, as drawn: an instance's is its prefab's.
-            if (format == .scene) if (document.resolved.get(primary, .animation)) |animation| showAnimator(document, inspector, registry_index, animation.animator);
+            if (format == .scene2d) if (document.resolved.get(primary, .animation)) |animation| showAnimator(document, inspector, registry_index, animation.animator);
 
             ig.separator();
             // What some selected entity lacks; adding it gives each that lacks it the default. A filter at
@@ -274,7 +274,7 @@ fn For(comptime format: Format) type {
                     {
                         for (document.selection.uuids()) |uuid| {
                             // An instance's entity takes it in its override entry, made if need be.
-                            const own = if (format == .scene) instances.ensureOwn(&document.scene, &document.resolution, document.prng.random(), uuid) catch |err| {
+                            const own = if (format == .scene2d) instances.ensureOwn(&document.scene, &document.resolution, document.prng.random(), uuid) catch |err| {
                                 document.status.set("cannot add {s}: {t}", .{ name, err });
                                 break;
                             } else uuid;
@@ -376,7 +376,7 @@ fn For(comptime format: Format) type {
             ig.separator();
             // Every entity has a tag and a transform: neither is removed — but an override of an instance's
             // entity's transform is, which reverts it.
-            const removable = component != .tag and (component != .transform or (format == .scene and instances.isInstanceEntity(&document.scene, &document.resolution, primary)));
+            const removable = component != .tag and (component != .transform or (format == .scene2d and instances.isInstanceEntity(&document.scene, &document.resolution, primary)));
             if (ig.menuItemEx("Remove", null, false, removable)) keep.* = false;
         }
 

@@ -111,7 +111,7 @@ pub fn showWindow(self: *SceneView2D, gui: *imgui.Gui, document: *Document, owne
     // An asset dragged from the Assets panel becomes an entity where it is dropped.
     if (ig.beginDragDropTarget()) {
         defer ig.endDragDropTarget();
-        if (payload_kinds.acceptAsset(.scene)) |dropped| try self.place(document, &dropped, payload_kinds.findLabel(.scene, &dropped, registry_index));
+        if (payload_kinds.acceptAsset(.scene2d)) |dropped| try self.place(document, &dropped, payload_kinds.findLabel(.scene2d, &dropped, registry_index));
     }
 
     // The scene, redrawn from the authored data every frame. Recorded here, while the window is current,

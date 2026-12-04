@@ -62,7 +62,7 @@ pub fn setSceneCollections(allocator: std.mem.Allocator, io: std.Io, status: *St
 /// What `createFile` makes, and what it writes: a 2D or a 3D scene or a prefab, each a scene file, or
 /// an animator, each under the directory of its kind (`directoryOf`).
 pub const File = union(enum) {
-    scene: *const Scene2D,
+    scene2d: *const Scene2D,
     scene3d: *const engine.scene3d.Scene3D,
     prefab: *const Scene2D,
     animator: *const Animator,
@@ -71,7 +71,7 @@ pub const File = union(enum) {
     /// `scenes/`, since both are the `scene` asset kind.
     fn directoryOf(kind: std.meta.Tag(File)) []const u8 {
         return switch (kind) {
-            .scene, .scene3d => "scenes",
+            .scene2d, .scene3d => "scenes",
             .prefab => "prefabs",
             .animator => "animators",
         };
@@ -80,7 +80,7 @@ pub const File = union(enum) {
     /// What a file of `kind` is called in a sentence.
     fn nounOf(kind: std.meta.Tag(File)) []const u8 {
         return switch (kind) {
-            .scene => "scene",
+            .scene2d => "2D scene",
             .scene3d => "3D scene",
             .prefab => "prefab",
             .animator => "animator",
@@ -118,7 +118,7 @@ pub fn createFile(
         return null;
     };
     const metadata: asset.MetaData = switch (kind) {
-        .scene, .scene3d => .{ .scene = .{} },
+        .scene2d, .scene3d => .{ .scene = .{} },
         .prefab => .{ .prefab = .{} },
         .animator => .{ .animator = .{} },
     };
@@ -140,7 +140,7 @@ pub fn writeNewFile(allocator: std.mem.Allocator, io: std.Io, registry_index: *c
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
     const written = switch (file) {
-        .scene, .prefab => |scene| scene.save(&out.writer, null),
+        .scene2d, .prefab => |scene| scene.save(&out.writer, null),
         .scene3d => |scene| scene.save(&out.writer, null),
         .animator => |animator| engine.scene2d.saveAnimator(animator.*, &out.writer, null),
     };
@@ -183,7 +183,7 @@ test "a new file is refused where one already is, and the one there is left as i
 
     var scene: Scene2D = .init(allocator);
     defer scene.deinit();
-    try std.testing.expectError(error.PathAlreadyExists, writeNewFile(allocator, io, &registry_index, "taken.json", .{ .scene = &scene }));
+    try std.testing.expectError(error.PathAlreadyExists, writeNewFile(allocator, io, &registry_index, "taken.json", .{ .scene2d = &scene }));
     const there = try tmp.dir.readFileAlloc(io, "taken.json", allocator, .limited(64));
     defer allocator.free(there);
     try std.testing.expectEqualStrings("kept", there);

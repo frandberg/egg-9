@@ -58,7 +58,7 @@ pub fn show(self: *Naming, app: *Application) (Application.OpenSceneError || err
     if (canceled) return;
     const name = std.mem.sliceTo(&self.text, 0);
     switch (purpose) {
-        .new_scene => try app.createScene(name, .scene),
+        .new_scene => try app.createScene(name, .scene2d),
         .new_scene_3d => try app.createScene(name, .scene3d),
         .new_prefab => try app.createPrefab(name),
         .new_animator => try app.createAnimator(name),

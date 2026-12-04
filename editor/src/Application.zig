@@ -416,7 +416,7 @@ fn destroyDocument(self: *Application, opened: Opened) void {
 /// painted, and under them the animators being edited — or, for a 3D scene, the sources alone.
 fn servedBy(self: *Application, opened: Opened) engine.Assets {
     return switch (opened) {
-        .scene => |document| document.tile_edits.assets(),
+        .scene2d => |document| document.tile_edits.assets(),
         .scene3d => self.sources.assets(),
     };
 }
@@ -431,7 +431,7 @@ pub fn scenePath(self: *const Application) [:0]const u8 {
 /// The 2D scene being edited, or `null` while a 3D one is.
 pub fn scene2d(self: *Application) ?*Document2D {
     return switch (self.document) {
-        .scene => |document| document,
+        .scene2d => |document| document,
         .scene3d => null,
     };
 }
@@ -467,7 +467,7 @@ pub fn createScene(self: *Application, name: []const u8, format: asset_module.sc
     var empty_3d: engine.scene3d.Scene3D = .init(self.ctx.allocator);
     defer empty_3d.deinit();
     const file: registering.File = switch (format) {
-        .scene => .{ .scene = &empty_2d },
+        .scene2d => .{ .scene2d = &empty_2d },
         .scene3d => .{ .scene3d = &empty_3d },
     };
     var source_buffer: [96]u8 = undefined;
@@ -905,7 +905,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
     // draws nothing while the game plays or its tab is hidden. After the menus, whose shortcuts edit;
     // an edit a panel makes below shows the next frame.
     switch (editing_document) {
-        .scene => |document| {
+        .scene2d => |document| {
             try document.refreshView();
             try document.seedTilemaps();
         },
@@ -951,7 +951,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
             self.play.pending = .stop;
         };
     } else switch (self.editing()) {
-        .scene => try self.view.render(frame),
+        .scene2d => try self.view.render(frame),
         .scene3d => try self.view3d.render(frame),
     }
     try self.gui.render(frame);
@@ -984,7 +984,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         },
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => switch (self.editing()) {
-            .scene => |document| try self.view.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
+            .scene2d => |document| try self.view.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
             .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.paths().assets_root, self.dt, self.play.playing()),
         },
     }
@@ -993,13 +993,13 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
 /// A document of either kind, by the format of its scene's file — each on the heap, so a scene of the
 /// other kind is opened whole before the old one goes (`openScene`), and nothing points into a union.
 pub const Opened = union(asset_module.scene.Format) {
-    scene: *Document2D,
+    scene2d: *Document2D,
     scene3d: *Document3D,
 };
 
 /// What is edited: the prefab open over the scene, or the scene.
 pub fn editing(self: *Application) Opened {
-    if (self.prefab_document) |*prefab| return .{ .scene = prefab };
+    if (self.prefab_document) |*prefab| return .{ .scene2d = prefab };
     return self.document;
 }
 
