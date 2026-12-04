@@ -13,6 +13,23 @@ test {
     // written (root `CLAUDE.md`, `### Testing`).
     _ = @import("backend.zig");
     _ = @import("device/Device.zig");
+    _ = @import("device/Queue.zig");
+    _ = @import("recording/render_context.zig");
+    _ = @import("resources/format.zig");
+    _ = @import("resources/GlobalTables.zig");
+    _ = @import("resources/Pipeline.zig");
+    _ = @import("resources/resource_manager.zig");
+    _ = @import("transfer/TransferContext.zig");
     _ = @import("tests/harness.zig");
+    _ = @import("tests/bindless.zig");
+    _ = @import("tests/buffer_address.zig");
+    _ = @import("tests/buffers.zig");
+    _ = @import("tests/frames.zig");
+    _ = @import("tests/handles.zig");
+    _ = @import("tests/pipelines.zig");
+    _ = @import("tests/readback.zig");
     _ = @import("tests/startup.zig");
+    _ = @import("tests/targets.zig");
+    _ = @import("tests/textures.zig");
+    _ = @import("tests/transfer.zig");
 }

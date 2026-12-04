@@ -1,0 +1,499 @@
+//! The frame side: one slot per frame in flight, a command buffer per recorder a frame vends, and the
+//! render pass each recorder has open — a render command encoder.
+
+const std = @import("std");
+const darwin = @import("darwin");
+const math = @import("math");
+const core = @import("core");
+const gpu_parts = @import("gpu_parts");
+const Queue = @import("../device/Queue.zig");
+const resource_manager = @import("../resources/resource_manager.zig");
+const GlobalTables = @import("../resources/GlobalTables.zig");
+const Pipeline = @import("../resources/Pipeline.zig");
+
+const metal = darwin.metal;
+const objc = darwin.objc;
+const Gpu = core.Gpu;
+const rendering = core.rendering;
+const log = std.log.scoped(.metal);
+
+/// What starting a frame refuses: its slot's last submission never finishing, and a frame already
+/// begun.
+pub const BeginError = Queue.WaitError || error{FrameAlreadyActive};
+
+/// What ending a frame refuses: no frame begun, and a render pass still open.
+pub const EndError = error{ FrameInactive, RenderPassStillActive };
+
+pub fn RenderContext(comptime frames: u32) type {
+    return struct {
+        const Self = @This();
+        const ResourceManager = resource_manager.ResourceManager(frames);
+
+        allocator: std.mem.Allocator,
+        slots: [frames]Slot,
+        /// The slot recording, `null` between frames.
+        current: ?usize = null,
+        /// Frames submitted so far; the next frame's slot is this modulo `frames`.
+        frames_submitted: usize = 0,
+        /// The recorders this frame vended, in order, in the slot's arena.
+        recorders: std.ArrayList(*Recorder) = .empty,
+
+        const Slot = struct {
+            /// The graphics queue's value its last submission signals.
+            ticket: ?u64 = null,
+            /// The frame's scratch: its recorders and their pushes.
+            arena: std.heap.ArenaAllocator,
+        };
+
+        /// What a `rendering.CommandBuffer` points at: one per vended command buffer, in the frame's
+        /// arena, its render pass its own, so "one pass at a time" holds per command buffer.
+        pub const Recorder = struct {
+            command_buffer: *metal.CommandBuffer,
+            resources: *ResourceManager,
+            arena: std.mem.Allocator,
+            frame_index: usize,
+            pass: ?Pass = null,
+
+            const Pass = struct {
+                encoder: *metal.RenderCommandEncoder,
+                size: math.Size2Du,
+                pipeline: ?*const Pipeline = null,
+                index_buffer: ?struct { buffer: *metal.Buffer, offset: usize, index_type: metal.IndexType } = null,
+                /// The constants pushed for `constants_layout`, from its start, sent again to each pipeline
+                /// bound after them — as Vulkan's push constants outlive a bind.
+                constants: []u8 = &.{},
+                constants_layout: ?Gpu.PipelineLayout.Handle = null,
+                constants_stages: Gpu.ShaderConstants.Visibility = .{},
+            };
+        };
+
+        pub fn init(allocator: std.mem.Allocator) Self {
+            var slots: [frames]Slot = undefined;
+            for (&slots) |*slot| slot.* = .{ .arena = .init(allocator) };
+            return .{ .allocator = allocator, .slots = slots };
+        }
+
+        /// The graphics queue is idle by now.
+        pub fn deinit(self: *Self) void {
+            for (self.recorders.items) |recorder| releaseRecorder(recorder);
+            for (&self.slots) |*slot| slot.arena.deinit();
+        }
+
+        /// Open the next frame on its slot, once that slot's last submission has finished.
+        pub fn begin(self: *Self, graphics: *const Queue) BeginError!void {
+            if (self.current != null) return error.FrameAlreadyActive;
+            const index = self.frames_submitted % frames;
+            const slot = &self.slots[index];
+            if (slot.ticket) |ticket| {
+                try graphics.wait(ticket);
+                slot.ticket = null;
+            }
+            _ = slot.arena.reset(.retain_capacity);
+            self.recorders = .empty;
+            self.current = index;
+        }
+
+        pub fn isRecording(self: *const Self) bool {
+            return self.current != null;
+        }
+
+        /// What vending a command buffer fails with: out of memory, and no frame begun.
+        pub const CommandBufferError = std.mem.Allocator.Error || error{ FrameInactive, OutOfDeviceMemory };
+
+        /// Vend a command buffer for the frame. Committed at `submit` in the order they were vended,
+        /// which is the order the queue runs them. Not enqueued here: a command buffer enqueued and
+        /// never committed — a canceled frame's — stalls every one after it on the queue.
+        pub fn commandBuffer(self: *Self, graphics: *Queue, resources: *ResourceManager) CommandBufferError!rendering.CommandBuffer {
+            const index = self.current orelse return error.FrameInactive;
+            const arena = self.slots[index].arena.allocator();
+            const recorder = try arena.create(Recorder);
+            try self.recorders.ensureUnusedCapacity(arena, 1);
+            recorder.* = .{
+                .command_buffer = try makeCommandBuffer(graphics),
+                .resources = resources,
+                .arena = arena,
+                .frame_index = index,
+            };
+            self.recorders.appendAssumeCapacity(recorder);
+            return .{ .ctx = recorder, .vtab = &command_buffer_vtab };
+        }
+
+        pub fn end(self: *Self) EndError!void {
+            if (self.current == null) return error.FrameInactive;
+            for (self.recorders.items) |recorder| if (recorder.pass != null) return error.RenderPassStillActive;
+        }
+
+        /// Commit the frame's command buffers in order, the last presenting what the frame acquired and
+        /// signaling the frame's value, which the slot keeps.
+        pub fn submit(self: *Self, graphics: *Queue, resources: *ResourceManager) error{ FrameInactive, OutOfDeviceMemory }!u64 {
+            const index = self.current orelse return error.FrameInactive;
+            // A frame that recorded nothing still signals its value, which its slot waits for.
+            const own: ?*metal.CommandBuffer = if (self.recorders.items.len == 0) try makeCommandBuffer(graphics) else null;
+            defer if (own) |command_buffer| command_buffer.release();
+            const last = own orelse self.recorders.items[self.recorders.items.len - 1].command_buffer;
+            resources.commitResidency();
+            resources.presentDrawables(last);
+            const ticket = graphics.signalNext(last);
+            for (self.recorders.items) |recorder| {
+                recorder.command_buffer.commit();
+                releaseRecorder(recorder);
+            }
+            if (own) |command_buffer| command_buffer.commit();
+            self.slots[index].ticket = ticket;
+            self.frames_submitted += 1;
+            self.current = null;
+            self.recorders = .empty;
+            return ticket;
+        }
+
+        /// Drop the open frame: nothing it recorded runs.
+        pub fn cancel(self: *Self, resources: *ResourceManager) void {
+            if (self.current == null) return;
+            for (self.recorders.items) |recorder| {
+                if (recorder.pass) |pass| {
+                    pass.encoder.endEncoding();
+                    pass.encoder.release();
+                    recorder.pass = null;
+                }
+                releaseRecorder(recorder);
+            }
+            resources.dropDrawables();
+            self.current = null;
+            self.recorders = .empty;
+        }
+
+        fn makeCommandBuffer(graphics: *Queue) error{OutOfDeviceMemory}!*metal.CommandBuffer {
+            // Autoreleased: kept past the pool by a retain.
+            const pool = objc.autoreleasePoolPush();
+            defer objc.autoreleasePoolPop(pool);
+            return objc.retainObject(graphics.queue.commandBuffer() orelse return error.OutOfDeviceMemory);
+        }
+
+        fn releaseRecorder(recorder: *Recorder) void {
+            recorder.command_buffer.release();
+        }
+
+        //############ CommandBuffer interface ##########################################
+
+        fn recorderFrom(ctx: *anyopaque) *Recorder {
+            return @ptrCast(@alignCast(ctx));
+        }
+
+        /// Every recording call goes through here, so "outside a render pass" is an error, not an abort.
+        fn activePass(ctx: *anyopaque) !*Recorder.Pass {
+            const recorder = recorderFrom(ctx);
+            return if (recorder.pass) |*pass| pass else error.RenderPassInactive;
+        }
+
+        fn beginRenderPass(ctx: *anyopaque, desc: rendering.RenderPass.Desc) !void {
+            const recorder = recorderFrom(ctx);
+            if (recorder.pass != null) return error.RenderPassAlreadyActive;
+            const resources = recorder.resources;
+
+            // Every reason to refuse the pass is checked before anything is recorded, so a refused pass
+            // leaves the targets it named as they were.
+            for (desc.sampled_targets) |target| {
+                if (isAttachment(desc, target)) return error.TargetIsBothAttachmentAndSampled;
+                if (resources.getOffscreenTarget(target) == null) return error.OffscreenTargetNotFound;
+            }
+            const colors = try recorder.arena.alloc(Attachment, desc.color_attachments.len);
+            for (desc.color_attachments, colors) |attachment, *color| {
+                color.* = try acquire(recorder, attachment.target) orelse return error.AttachmentUnavailable;
+                if (color.kind != .color) return error.TargetNotColorAttachment;
+                if (!color.size.eql(desc.size)) return error.RenderPassSizeInvalid;
+            }
+            const depth: ?Attachment = if (desc.depth_stencil_attachment) |attachment| depth: {
+                const acquired = try acquire(recorder, attachment.target) orelse return error.AttachmentUnavailable;
+                if (acquired.kind != .depth) return error.TargetNotDepthStencilAttachment;
+                if (!acquired.size.eql(desc.size)) return error.RenderPassSizeInvalid;
+                break :depth acquired;
+            } else null;
+
+            const pool = objc.autoreleasePoolPush();
+            defer objc.autoreleasePoolPop(pool);
+            const descriptor = metal.RenderPassDescriptor.renderPassDescriptor();
+            for (desc.color_attachments, colors, 0..) |attachment, color, index| {
+                const slot = descriptor.colorAttachments().objectAtIndexedSubscript(index);
+                slot.setTexture(color.texture);
+                slot.setStoreAction(.store);
+                if (attachment.clear_value) |clear| {
+                    slot.setLoadAction(.clear);
+                    slot.setClearColor(switch (clear) {
+                        .float => |c| .{ .red = c[0], .green = c[1], .blue = c[2], .alpha = c[3] },
+                        .uint => |c| .{ .red = @floatFromInt(c[0]), .green = @floatFromInt(c[1]), .blue = @floatFromInt(c[2]), .alpha = @floatFromInt(c[3]) },
+                        .int => |c| .{ .red = @floatFromInt(c[0]), .green = @floatFromInt(c[1]), .blue = @floatFromInt(c[2]), .alpha = @floatFromInt(c[3]) },
+                    });
+                } else slot.setLoadAction(.load);
+            }
+            if (depth) |attachment| {
+                const slot = descriptor.depthAttachment();
+                slot.setTexture(attachment.texture);
+                slot.setStoreAction(.store);
+                if (desc.depth_stencil_attachment.?.clear_value) |clear| {
+                    slot.setLoadAction(.clear);
+                    slot.setClearDepth(clear.depth);
+                } else slot.setLoadAction(.load);
+            }
+            const encoder = objc.retainObject(recorder.command_buffer.renderCommandEncoderWithDescriptor(descriptor) orelse return error.OutOfDeviceMemory);
+
+            // What the pass samples through the table, Metal cannot see: named here, so it orders the
+            // pass after the one that drew it.
+            for (desc.sampled_targets) |target| {
+                const texture = resources.getOffscreenTarget(target).?.textures[recorder.frame_index];
+                encoder.useResourceUsageStages(texture, .{ .read = true }, .{ .vertex = true, .fragment = true });
+            }
+            for (colors) |color| if (color.target) |target| {
+                target.rendered[recorder.frame_index] = true;
+            };
+            if (depth) |attachment| if (attachment.target) |target| {
+                target.rendered[recorder.frame_index] = true;
+            };
+
+            const viewport: math.Viewport = desc.viewport orelse .{
+                .area = .{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = @floatFromInt(desc.size.width), .height = @floatFromInt(desc.size.height) } },
+                .depth = .{ .min = 0, .max = 1 },
+            };
+            encoder.setViewport(.{
+                .origin_x = viewport.area.origin.x,
+                .origin_y = viewport.area.origin.y,
+                .width = viewport.area.size.width,
+                .height = viewport.area.size.height,
+                .znear = viewport.depth.min,
+                .zfar = viewport.depth.max,
+            });
+            encoder.setScissorRect(.{ .x = 0, .y = 0, .width = desc.size.width, .height = desc.size.height });
+            recorder.pass = .{ .encoder = encoder, .size = desc.size };
+        }
+
+        const Attachment = struct {
+            texture: *metal.Texture,
+            size: math.Size2Du,
+            kind: enum { color, depth },
+            /// The offscreen target it is a slot of, `null` for a surface's drawable.
+            target: ?*resource_manager.OffscreenTarget(frames),
+        };
+
+        fn acquire(recorder: *Recorder, target: rendering.RenderTarget) !?Attachment {
+            switch (target) {
+                .surface => |surface_handle| {
+                    const texture = try recorder.resources.acquireSurfaceTexture(surface_handle) orelse return null;
+                    return .{ .texture = texture, .size = recorder.resources.getSurface(surface_handle).?.size, .kind = .color, .target = null };
+                },
+                .offscreen => |target_handle| {
+                    const offscreen = recorder.resources.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
+                    return .{
+                        .texture = offscreen.textures[recorder.frame_index],
+                        .size = offscreen.size,
+                        .kind = if (offscreen.format == .color) .color else .depth,
+                        .target = offscreen,
+                    };
+                },
+            }
+        }
+
+        fn isAttachment(desc: rendering.RenderPass.Desc, target: Gpu.OffscreenTarget.Handle) bool {
+            for (desc.color_attachments) |attachment| {
+                if (attachment.target == .offscreen and attachment.target.offscreen.eql(target)) return true;
+            }
+            if (desc.depth_stencil_attachment) |attachment| {
+                if (attachment.target == .offscreen and attachment.target.offscreen.eql(target)) return true;
+            }
+            return false;
+        }
+
+        /// Tolerant of there being no pass, so a caller reaching it on an unusual path ends nothing.
+        fn endRenderPass(ctx: *anyopaque) void {
+            const recorder = recorderFrom(ctx);
+            const pass = recorder.pass orelse {
+                log.err("endRenderPass with no active render pass", .{});
+                return;
+            };
+            pass.encoder.endEncoding();
+            pass.encoder.release();
+            recorder.pass = null;
+        }
+
+        fn bindPipeline(ctx: *anyopaque, handle: Gpu.Pipeline.Handle) !void {
+            const recorder = recorderFrom(ctx);
+            const pass = try activePass(ctx);
+            const pipeline = recorder.resources.getPipeline(handle) orelse return error.PipelineNotFound;
+            if (recorder.resources.getPipelineLayout(pipeline.layout) == null) return error.PipelineLayoutNotFound;
+            const encoder = pass.encoder;
+            encoder.setRenderPipelineState(pipeline.state);
+            encoder.setDepthStencilState(pipeline.depth_stencil);
+            encoder.setCullMode(pipeline.cull_mode);
+            encoder.setFrontFacingWinding(pipeline.winding);
+            encoder.setDepthBias(pipeline.depth_bias.constant, pipeline.depth_bias.slope, 0);
+            // The global tables come with the pipeline, to each stage that reads them.
+            const tables = &recorder.resources.global_tables;
+            if (pipeline.vertex.reads_tables) {
+                encoder.setVertexBufferOffsetAtIndex(tables.textures_buffer, 0, GlobalTables.textures_index);
+                encoder.setVertexBufferOffsetAtIndex(tables.samplers_buffer, 0, GlobalTables.samplers_index);
+            }
+            if (pipeline.fragment.reads_tables) {
+                encoder.setFragmentBuffer(tables.textures_buffer, 0, GlobalTables.textures_index);
+                encoder.setFragmentBuffer(tables.samplers_buffer, 0, GlobalTables.samplers_index);
+            }
+            pass.pipeline = pipeline;
+            // Constants pushed before the bind reach it, where its layout is theirs.
+            if (pass.constants_layout) |layout| if (layout.eql(pipeline.layout)) pushConstants(pass, pass.constants_stages);
+        }
+
+        /// Send the pass's constants to the bound pipeline's `stages`, at the index each stage's function
+        /// reads them from.
+        fn pushConstants(pass: *Recorder.Pass, stages: Gpu.ShaderConstants.Visibility) void {
+            const pipeline = pass.pipeline orelse return;
+            if (stages.vertex) if (pipeline.vertex.constants_index) |index| pass.encoder.setVertexBytesLengthAtIndex(pass.constants, index);
+            if (stages.fragment) if (pipeline.fragment.constants_index) |index| pass.encoder.setFragmentBytes(pass.constants, index);
+        }
+
+        fn setShaderConstants(ctx: *anyopaque, handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
+            const recorder = recorderFrom(ctx);
+            const pass = try activePass(ctx);
+            if (bytes.len == 0) return;
+            const layout = recorder.resources.getPipelineLayout(handle) orelse return error.PipelineLayoutNotFound;
+            const stages = try gpu_parts.shader_constants.findStages(layout.shader_constants, offset, @intCast(bytes.len));
+            const same_layout = if (pass.constants_layout) |current| current.eql(handle) else false;
+            if (!same_layout) {
+                pass.constants = try recorder.arena.alloc(u8, layout.size);
+                @memset(pass.constants, 0);
+                pass.constants_layout = handle;
+                pass.constants_stages = .{};
+            }
+            @memcpy(pass.constants[offset..][0..bytes.len], bytes);
+            pass.constants_stages.vertex = pass.constants_stages.vertex or stages.vertex;
+            pass.constants_stages.fragment = pass.constants_stages.fragment or stages.fragment;
+            if (pass.pipeline) |pipeline| if (pipeline.layout.eql(handle)) pushConstants(pass, stages);
+        }
+
+        fn bindVertexBuffer(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64) !void {
+            const recorder = recorderFrom(ctx);
+            const pass = try activePass(ctx);
+            const buffer = recorder.resources.getBuffer(handle) orelse return error.BufferNotFound;
+            pass.encoder.setVertexBufferOffsetAtIndex(try buffer.forFrame(recorder.frame_index), @intCast(offset), Pipeline.vertex_buffer_index);
+        }
+
+        fn bindIndexBuffer(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64, index_type: rendering.CommandBuffer.IndexType) !void {
+            const recorder = recorderFrom(ctx);
+            const pass = try activePass(ctx);
+            const buffer = recorder.resources.getBuffer(handle) orelse return error.BufferNotFound;
+            pass.index_buffer = .{
+                .buffer = try buffer.forFrame(recorder.frame_index),
+                .offset = @intCast(offset),
+                .index_type = switch (index_type) {
+                    .u16 => .int16,
+                    .u32 => .int32,
+                },
+            };
+        }
+
+        fn setScissor(ctx: *anyopaque, rect: math.Recti) !void {
+            const pass = try activePass(ctx);
+            if (rect.origin.x < 0 or rect.origin.y < 0) return error.ScissorInvalid;
+            // Past the attachment is legal and clips there; Metal wants it inside.
+            const x = @min(@as(u32, @intCast(rect.origin.x)), pass.size.width);
+            const y = @min(@as(u32, @intCast(rect.origin.y)), pass.size.height);
+            pass.encoder.setScissorRect(.{
+                .x = x,
+                .y = y,
+                .width = @min(rect.size.width, pass.size.width - x),
+                .height = @min(rect.size.height, pass.size.height - y),
+            });
+        }
+
+        fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) !void {
+            const pass = try activePass(ctx);
+            pass.encoder.drawPrimitivesVertexStartVertexCountInstanceCountBaseInstance(.triangle, first_vertex, vertex_count, instance_count, first_instance);
+        }
+
+        fn drawIndexed(ctx: *anyopaque, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) !void {
+            const pass = try activePass(ctx);
+            const index_buffer = pass.index_buffer orelse return error.BufferNotFound;
+            const index_size: usize = if (index_buffer.index_type == .int16) 2 else 4;
+            pass.encoder.drawIndexedPrimitivesIndexCountIndexTypeIndexBufferIndexBufferOffsetInstanceCountBaseVertexBaseInstance(
+                .triangle,
+                index_count,
+                index_buffer.index_type,
+                index_buffer.buffer,
+                index_buffer.offset + first_index * index_size,
+                instance_count,
+                vertex_offset,
+                first_instance,
+            );
+        }
+
+        fn offscreenTextureIndex(ctx: *anyopaque, handle: Gpu.OffscreenTarget.Handle) !u32 {
+            const recorder = recorderFrom(ctx);
+            return try recorder.resources.offscreenTextureIndex(handle, recorder.frame_index);
+        }
+
+        fn gpuAddress(ctx: *anyopaque, handle: Gpu.Buffer.Handle) !u64 {
+            const recorder = recorderFrom(ctx);
+            return try recorder.resources.gpuAddress(handle, recorder.frame_index);
+        }
+
+        fn beginBufferWrite(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64, size: usize) !Gpu.Buffer.WriteDesc {
+            const recorder = recorderFrom(ctx);
+            return try recorder.resources.beginFrameBufferWrite(handle, offset, size, recorder.frame_index);
+        }
+
+        fn endBufferWrite(ctx: *anyopaque, write: Gpu.Buffer.WriteDesc) !void {
+            try recorderFrom(ctx).resources.endFrameBufferWrite(write);
+        }
+
+        fn cancelBufferWrite(ctx: *anyopaque, write: Gpu.Buffer.WriteDesc) void {
+            recorderFrom(ctx).resources.cancelFrameBufferWrite(write);
+        }
+
+        fn copyOffscreenTargetToBuffer(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle, buffer_handle: Gpu.Buffer.Handle) !void {
+            const recorder = recorderFrom(ctx);
+            if (recorder.pass != null) return error.RenderPassStillActive;
+            const resources = recorder.resources;
+            const target = resources.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
+            if (!target.readable) return error.OffscreenTargetNotReadable;
+            // `readable` targets are refused at creation unless their format has a size.
+            const needed = Gpu.OffscreenTarget.computeReadbackSize(target.size, target.format).?;
+            const buffer = resources.getBuffer(buffer_handle) orelse return error.BufferNotFound;
+            const allocation = try buffer.forFrame(null);
+            if (buffer.host != .readable) return error.BufferNotReadable;
+            if (buffer.size < needed) return error.ReadbackBufferTooSmall;
+            // Its contents are undefined until a pass has written it.
+            if (!target.rendered[recorder.frame_index]) return error.OffscreenTargetNeverRendered;
+
+            const pool = objc.autoreleasePoolPush();
+            defer objc.autoreleasePoolPop(pool);
+            const encoder = recorder.command_buffer.blitCommandEncoder() orelse return error.OutOfDeviceMemory;
+            const row = needed / target.size.height;
+            encoder.copyFromTextureSourceSliceSourceLevelSourceOriginSourceSizeToBufferDestinationOffsetDestinationBytesPerRowDestinationBytesPerImage(
+                target.textures[recorder.frame_index],
+                0,
+                0,
+                .{ .x = 0, .y = 0, .z = 0 },
+                .{ .width = target.size.width, .height = target.size.height, .depth = 1 },
+                allocation,
+                0,
+                row,
+                needed,
+            );
+            encoder.endEncoding();
+        }
+
+        const command_buffer_vtab = core.boundary.implement(rendering.CommandBuffer.VTab, .{
+            .beginRenderPass = &beginRenderPass,
+            .endRenderPass = &endRenderPass,
+            .bindPipeline = &bindPipeline,
+            .bindVertexBuffer = &bindVertexBuffer,
+            .bindIndexBuffer = &bindIndexBuffer,
+            .offscreenTextureIndex = &offscreenTextureIndex,
+            .gpuAddress = &gpuAddress,
+            .beginBufferWrite = &beginBufferWrite,
+            .endBufferWrite = &endBufferWrite,
+            .cancelBufferWrite = &cancelBufferWrite,
+            .copyOffscreenTargetToBuffer = &copyOffscreenTargetToBuffer,
+            .setScissor = &setScissor,
+            .setShaderConstants = &setShaderConstants,
+            .draw = &draw,
+            .drawIndexed = &drawIndexed,
+        });
+    };
+}

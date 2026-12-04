@@ -4,9 +4,45 @@ Module name `metal_api` — `core`'s GPU interface on Metal, the backend a progr
 `-Dgpu=metal` runs on. Made for a macOS target alone (`build/internal/modules.zig`). The interface's
 own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
 
-- **Layout**, as `src/vulkan/` is: `backend.zig` (the backend), `device/` (the device and what it can
-  do), `tests/` (the device tests, on the shared device of `tests/harness.zig`, `metal.testing` to
-  code outside the module).
+- **Layout**, as `src/vulkan/` is: `backend.zig` (the backend and its `Gpu.Context`), `device/` (the
+  device and what it can do, and `Queue`, a command queue and its timeline), `resources/` (the resource
+  manager, the global tables, pipelines and the format conversions), `transfer/` (uploads),
+  `recording/` (frames and their recorders), `tests/` (the device tests, on the shared device of
+  `tests/harness.zig`, `metal.testing` to code outside the module). What every backend keeps alike —
+  the destruction queue, the tables' allocator, the constants' rules — is `gpu_parts`'.
+- **The interface's rules are Vulkan's, kept the same way**: every refusal by the same name at the
+  same point, destroyed resources waiting for their submissions on two timelines, a full table waiting
+  for what was destroyed, a texture written once, a dynamic buffer one allocation per slot. The device
+  tests are Vulkan's, ported, and reach the backend's internals only where Vulkan's do.
+- **Two queues, each a timeline** (`device/Queue.zig`): a command queue and a shared event its
+  submissions signal the next value of — the graphics queue's frames, the transfer queue's upload
+  batches — so a ticket is a value and "finished" a comparison, as on a Vulkan timeline semaphore.
+- **A frame's command buffers are committed in the order they were vended, never enqueued when
+  vended**: a command buffer enqueued and never committed — a canceled frame's — stalls every command
+  buffer after it on the queue, for good. Commit order is the queue's order.
+- **Uploads stage through a shared buffer per write**, copied by one blit batch on the transfer queue
+  (`transfer/TransferContext.zig`) and freed when its value passes, under Vulkan's staging budget and
+  its refusals. Static buffers and textures are private; dynamic and readback buffers shared, written
+  and read in place.
+- **One residency set holds every live buffer and texture**, attached to the graphics queue and
+  committed before a frame's command buffers are: a shader reaches resources through addresses and
+  table elements, which Metal cannot see. A target a pass samples is named to the encoder as well
+  (`useResource`, from `RenderPass.Desc.sampled_targets`), so Metal orders the pass after the one that
+  drew it — the interface's list is what a Vulkan backend transitions, and what Metal tracks.
+- **The global tables are two shared argument buffers of resource ids** (`resources/GlobalTables.zig`),
+  bound at buffers 0 and 1 of each stage whose function reads them; a sampler is made to support
+  argument buffers, or it has no id.
+- **Each stage's constants are found by reflection** (`resources/Pipeline.zig`): the converter puts
+  them after the tables a function reads, buffer 0 in one that reads none and 2 in one that reads both,
+  and it has no option to fix the index. A push is kept per pass and sent again to each pipeline bound
+  after it under the same layout, as Vulkan's push constants outlive a bind.
+- **Front faces are wound the other way**: the converter flips y at the end of every vertex shader into
+  Metal's clip space, which turns a triangle round, so the interface's counter-clockwise is Metal's
+  clockwise.
+- **Autoreleased objects are kept by a retain inside a pool of their own**: a command buffer, an
+  encoder, a drawable, a pass's descriptor come back autoreleased, and a program's thread has no pool,
+  so each function that asks for one pushes a pool, retains what must outlive it and releases that
+  itself.
 - **The bindings are darwin-zig's** (a pinned URL package): Apple's frameworks as Zig, generated at
   build time from the SDK installed where it builds, through Xcode's libclang — Foundation, Metal and
   QuartzCore — so every call is checked against the SDK's own declarations and nothing of Apple's is

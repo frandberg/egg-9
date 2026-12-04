@@ -1,0 +1,102 @@
+//! `CommandBuffer.copyOffscreenTargetToBuffer` and `Context.readbackBytes`: the right slot's image,
+//! exact bytes, and the refusals.
+
+const std = @import("std");
+const math = @import("math");
+const Gpu = @import("core").Gpu;
+const harness = @import("harness.zig");
+
+/// Each frame clears a readable target to its own color, copies it out, and reads it back. Every
+/// channel is a whole number of 255ths, so the clear converts back to exactly that byte on any
+/// driver and the comparison needs no tolerance.
+///
+/// At depth 3 this is what pins the copy to the *recording frame's* image: a copy that always took
+/// slot 0 would hand frame 1 the color frame 0 cleared.
+fn expectReadbackOfEachFrame(comptime frames: u32) !void {
+    const backend = try harness.device(harness.headless(frames));
+    const gpu = backend.gpuContext();
+
+    const size = math.Size2Du{ .width = 4, .height = 2 };
+    const format = Gpu.Format{ .color = .r8g8b8a8_unorm };
+    const target = try gpu.createOffscreenTarget(.{ .size = size, .format = format, .readable = true });
+    defer gpu.destroyOffscreenTarget(target);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(size, format).?);
+    defer gpu.destroyBuffer(readback);
+
+    const palette = [_][4]u8{ .{ 255, 0, 51, 255 }, .{ 0, 153, 255, 0 }, .{ 51, 51, 204, 255 }, .{ 102, 0, 0, 153 } };
+    for (0..2 * frames + 1) |frame_number| {
+        const expected = palette[frame_number % palette.len];
+        var clear: [4]f32 = undefined;
+        for (&clear, expected) |*channel, byte| channel.* = @as(f32, @floatFromInt(byte)) / 255.0;
+
+        const frame = try backend.beginRendering();
+
+        errdefer harness.abandonFrame(backend);
+        const cmd = try frame.commandBuffer();
+        try cmd.beginRenderPass(.{
+            .color_attachments = &.{.{ .target = .{ .offscreen = target }, .clear_value = .{ .float = clear } }},
+            .depth_stencil_attachment = null,
+            .size = size,
+        });
+        cmd.endRenderPass();
+        try cmd.copyOffscreenTargetToBuffer(target, readback);
+        try backend.endRendering();
+        try backend.submit();
+
+        const bytes = try gpu.readbackBytes(readback);
+        for (0..size.width * size.height) |texel| {
+            std.testing.expectEqualSlices(u8, &expected, bytes[texel * 4 ..][0..4]) catch |err| {
+                std.debug.print("depth {}, frame {}, texel {}\n", .{ frames, frame_number, texel });
+                return err;
+            };
+        }
+    }
+}
+
+test "a readback copies the recording frame's own image" {
+    try expectReadbackOfEachFrame(1);
+    try expectReadbackOfEachFrame(3);
+}
+
+test "a readback refuses what it cannot copy" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+
+    const size = math.Size2Du{ .width = 4, .height = 4 };
+    const format = Gpu.Format{ .color = .r8g8b8a8_unorm };
+    try std.testing.expectError(error.ReadbackFormatUnsupported, gpu.createOffscreenTarget(.{
+        .size = size,
+        .format = .{ .depth = .d32_sfloat },
+        .readable = true,
+    }));
+
+    const unreadable = try gpu.createOffscreenTarget(.{ .size = size, .format = format });
+    defer gpu.destroyOffscreenTarget(unreadable);
+    const target = try gpu.createOffscreenTarget(.{ .size = size, .format = format, .readable = true });
+    defer gpu.destroyOffscreenTarget(target);
+    const small = try gpu.createReadbackBuffer(4);
+    defer gpu.destroyBuffer(small);
+    const readback = try gpu.createReadbackBuffer(Gpu.OffscreenTarget.computeReadbackSize(size, format).?);
+    defer gpu.destroyBuffer(readback);
+    const not_readback = try gpu.createStaticBuffer(.vertex, 64);
+    defer gpu.destroyBuffer(not_readback);
+
+    const frame = try backend.beginRendering();
+
+    errdefer harness.abandonFrame(backend);
+    const cmd = try frame.commandBuffer();
+    try std.testing.expectError(error.OffscreenTargetNotReadable, cmd.copyOffscreenTargetToBuffer(unreadable, readback));
+    try std.testing.expectError(error.OffscreenTargetNeverRendered, cmd.copyOffscreenTargetToBuffer(target, readback));
+    try cmd.beginRenderPass(.{
+        .color_attachments = &.{.{ .target = .{ .offscreen = target }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
+        .depth_stencil_attachment = null,
+        .size = size,
+    });
+    try std.testing.expectError(error.RenderPassStillActive, cmd.copyOffscreenTargetToBuffer(target, readback));
+    cmd.endRenderPass();
+    try std.testing.expectError(error.ReadbackBufferTooSmall, cmd.copyOffscreenTargetToBuffer(target, small));
+    try std.testing.expectError(error.BufferNotReadable, cmd.copyOffscreenTargetToBuffer(target, not_readback));
+    try backend.endRendering();
+    try backend.submit();
+    try std.testing.expectError(error.BufferNotReadable, gpu.readbackBytes(not_readback));
+}

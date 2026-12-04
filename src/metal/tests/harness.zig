@@ -50,3 +50,10 @@ pub fn headless(comptime frames: u32) config.GpuConfig {
         .max_frames_in_flight = frames,
     };
 }
+
+/// Drop a frame a failing test left open, so the next test on the shared device does not fail with
+/// `error.FrameAlreadyActive` and bury the real failure under a cascade. `errdefer` it right after
+/// `beginRendering`; after a successful `submit` there is no open frame and it does nothing.
+pub fn abandonFrame(backend: anytype) void {
+    backend.cancelFrame();
+}

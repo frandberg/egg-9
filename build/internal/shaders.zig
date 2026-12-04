@@ -77,7 +77,7 @@ pub fn convertShader(
     convert.addFileArg(spirv);
     convert.addArgs(&.{ "--msl", "--msl-version", msl_version });
     // Each global table an argument buffer of its own, in device memory since its length is unknown.
-    convert.addArgs(&.{ "--msl-argument-buffers", "--msl-argument-buffer-tier", "1" });
+    convert.addArgs(&.{ "--msl-argument-buffers", "--msl-argument-buffer-tier", "2" });
     convert.addArgs(&.{ "--msl-device-argument-buffer", "0", "--msl-device-argument-buffer", "1" });
     convert.addArg("--flip-vert-y");
     convert.addArgs(&.{ "--rename-entry-point", entry_point, format.shader.msl_entry_point, stageArg(stage) });

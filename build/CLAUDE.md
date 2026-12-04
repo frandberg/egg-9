@@ -301,7 +301,8 @@ in `std.json.Value` calls.
 - **The conversion to MSL is SPIRV-Cross's command line** (`internal/spirv_cross.zig`, a plain source
   package pinned by the Vulkan SDK tag of the glslang `mr_glsl` builds, lazy like it), its options in
   one place (`convertShader`):
-  - **Each global table an argument buffer of its own**, in device memory: a table's length is unknown,
+  - **Each global table an argument buffer of its own**, in device memory, at tier 2 — the tier the
+    Metal backend writes resource ids into (`src/metal/CLAUDE.md`): a table's length is unknown,
     and SPIRV-Cross refuses an array of unknown length in a constant-memory argument buffer, or two
     of them in one (`src/core/gpu/bindless.glsl`, a set each). Sets 0 and 1 are buffers 0 and 1; the
     push constants follow at 2.
