@@ -79,26 +79,31 @@ pub const TestRoots = struct {
     committed_shaders: *std.Build.Module,
     /// `bench/physics.zig`, the physics benchmark's root.
     bench_physics: *std.Build.Module,
-    /// Roots for the device-backed test steps. None links GLFW: the Vulkan backend names no window
-    /// system (`vulkan_glfw_integration` does that), so a headless device test has nothing to link.
-    gpu: struct {
-        /// `vulkan_api` itself, which a Vulkan app's runtime imports.
-        vulkan: *std.Build.Module,
-        /// `metal_api` itself, on a macOS target, which a Metal app's runtime imports.
-        metal: ?*std.Build.Module,
-        /// `tests/rendering/renderer2d.zig`: the 2D renderer against a real device, read back to pixels.
-        golden_2d: *std.Build.Module,
-        /// `tests/rendering/imgui.zig`: the ImGui renderer the same way.
-        golden_imgui: *std.Build.Module,
-        /// `tests/rendering/renderer3d.zig`: the 3D renderer the same way, on meshes loaded by the real
-        /// asset manager.
-        golden_3d: *std.Build.Module,
-        /// `tests/world/world2d.zig`: the engine's live world, which draws through a renderer and so
-        /// needs a device.
-        world: *std.Build.Module,
-        /// `tests/world/world3d.zig`: the engine's live 3D world, the same way.
-        world3d: *std.Build.Module,
-    },
+    /// The device-backed test steps' roots, once per GPU backend the target has: Vulkan's, then
+    /// Metal's on macOS.
+    gpu: []const DeviceRoots,
+};
+
+/// One GPU backend's device-backed roots. None links a window system: a backend names none (the
+/// `*_integration` modules do), so a headless device test has nothing to link. Every file but the
+/// backend's own imports it as `gpu_backend`, so one file runs on each backend.
+pub const DeviceRoots = struct {
+    /// The backend's name, as `-Dgpu` spells it.
+    name: []const u8,
+    /// The backend module itself — `vulkan_api`, `metal_api` — and its own device tests.
+    backend: *std.Build.Module,
+    /// `tests/rendering/renderer2d.zig`: the 2D renderer against a real device, read back to pixels.
+    golden_2d: *std.Build.Module,
+    /// `tests/rendering/imgui.zig`: the ImGui renderer the same way.
+    golden_imgui: *std.Build.Module,
+    /// `tests/rendering/renderer3d.zig`: the 3D renderer the same way, on meshes loaded by the real
+    /// asset manager.
+    golden_3d: *std.Build.Module,
+    /// `tests/world/world2d.zig`: the engine's live world, which draws through a renderer and so
+    /// needs a device.
+    world: *std.Build.Module,
+    /// `tests/world/world3d.zig`: the engine's live 3D world, the same way.
+    world3d: *std.Build.Module,
 };
 
 /// The build tools a build runs and the editor carries, each built for one target in `tool_optimize`.
@@ -355,13 +360,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .fingerprint = createFingerprint(b, b.graph.host),
         };
 
-        const golden_2d_tests = b.createModule(.{
-            .root_source_file = b.path("tests/rendering/renderer2d.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ engine_import, vulkan_api_import, zigimg_import },
-        });
-
         const runtime_tests = b.createModule(.{
             .root_source_file = b.path("src/runtime/tests.zig"),
             .target = target,
@@ -402,7 +400,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         // The golden test draws text in the fixtures' baked font, read from their artifacts as the
         // pipeline test reads them.
         const fixtures_module = fixture_options.createModule();
-        golden_2d_tests.addImport("fixtures", fixtures_module);
         const asset_pipeline_tests = b.createModule(.{
             .root_source_file = b.path("tests/assets/pipeline.zig"),
             .target = target,
@@ -461,32 +458,59 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .imports = &.{engine_import},
         });
 
-        const golden_imgui_tests = b.createModule(.{
-            .root_source_file = b.path("tests/rendering/imgui.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ engine_import, vulkan_api_import, zigimg_import, .{ .name = "imgui_integration", .module = imgui } },
-        });
-        // The world on a device, over the real asset manager for a scene with prefabs, and over the
-        // pipeline's fixtures on the device for what only a device loads — an atlas, a texture, a font.
-        const golden_3d_tests = b.createModule(.{
-            .root_source_file = b.path("tests/rendering/renderer3d.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ engine_import, vulkan_api_import, asset_manager_tests_import, asset_import, zigimg_import },
-        });
-        const world_tests = b.createModule(.{
-            .root_source_file = b.path("tests/world/world2d.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ engine_import, vulkan_api_import, asset_manager_tests_import, asset_import, .{ .name = "fixtures", .module = fixtures_module } },
-        });
-        const world3d_tests = b.createModule(.{
-            .root_source_file = b.path("tests/world/world3d.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ engine_import, vulkan_api_import, asset_manager_tests_import, asset_import, .{ .name = "fixtures", .module = fixtures_module } },
-        });
+        // Each device-backed root once per backend, the backend imported as `gpu_backend`.
+        const backends = [_]struct { []const u8, ?*std.Build.Module }{ .{ "vulkan", vulkan_api }, .{ "metal", metal_api } };
+        var device_roots: std.ArrayList(DeviceRoots) = .empty;
+        for (backends, 0..) |entry, index| {
+            const name, const optional_backend = entry;
+            const backend = optional_backend orelse continue;
+            const backend_import = std.Build.Module.Import{ .name = "gpu_backend", .module = backend };
+            // Which backend the golden tests run on (`tests/rendering/reference.zig`). The references
+            // are one set for every backend, rewritten by the first alone — Vulkan's, which every
+            // target has — so two runs never write one file.
+            const golden_options = b.addOptions();
+            golden_options.addOption([]const u8, "backend", name);
+            golden_options.addOption(bool, "writes_references", index == 0);
+            const golden_import = std.Build.Module.Import{ .name = "golden", .module = golden_options.createModule() };
+            const fixtures_import = std.Build.Module.Import{ .name = "fixtures", .module = fixtures_module };
+            device_roots.append(b.allocator, .{
+                .name = name,
+                .backend = backend,
+                .golden_2d = b.createModule(.{
+                    .root_source_file = b.path("tests/rendering/renderer2d.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                    .imports = &.{ engine_import, backend_import, zigimg_import, golden_import, fixtures_import },
+                }),
+                .golden_imgui = b.createModule(.{
+                    .root_source_file = b.path("tests/rendering/imgui.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                    .imports = &.{ engine_import, backend_import, zigimg_import, golden_import, .{ .name = "imgui_integration", .module = imgui } },
+                }),
+                // The world on a device, over the real asset manager for a scene with prefabs, and over
+                // the pipeline's fixtures on the device for what only a device loads — an atlas, a
+                // texture, a font.
+                .golden_3d = b.createModule(.{
+                    .root_source_file = b.path("tests/rendering/renderer3d.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                    .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, zigimg_import, golden_import },
+                }),
+                .world = b.createModule(.{
+                    .root_source_file = b.path("tests/world/world2d.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                    .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, fixtures_import },
+                }),
+                .world3d = b.createModule(.{
+                    .root_source_file = b.path("tests/world/world3d.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                    .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, fixtures_import },
+                }),
+            }) catch @panic("OOM");
+        }
         const tests: TestRoots = .{
             .runtime = runtime_tests,
             .asset_pipeline = asset_pipeline_tests,
@@ -494,15 +518,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .windows_debug_info = windows_debug_info_tests,
             .committed_shaders = committed_shaders_tests,
             .bench_physics = bench_physics,
-            .gpu = .{
-                .vulkan = vulkan_api,
-                .metal = metal_api,
-                .golden_2d = golden_2d_tests,
-                .golden_imgui = golden_imgui_tests,
-                .golden_3d = golden_3d_tests,
-                .world = world_tests,
-                .world3d = world3d_tests,
-            },
+            .gpu = device_roots.items,
         };
         break :repository .{
             .tools = tools,

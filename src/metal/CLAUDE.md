@@ -36,9 +36,10 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   them after the tables a function reads, buffer 0 in one that reads none and 2 in one that reads both,
   and it has no option to fix the index. A push is kept per pass and sent again to each pipeline bound
   after it under the same layout, as Vulkan's push constants outlive a bind.
-- **Front faces are wound the other way**: the converter flips y at the end of every vertex shader into
-  Metal's clip space, which turns a triangle round, so the interface's counter-clockwise is Metal's
-  clockwise.
+- **Front faces are wound as the interface says**: the converter flips y at the end of every vertex
+  shader into Metal's clip space, y up, which puts each triangle on the target where Vulkan puts it, and
+  Metal judges a triangle's winding where it lands, in the target's pixels, as Vulkan does. Reversed, a
+  single-sided mesh shows its back (`tests/rendering/renderer3d.zig`'s culling probe).
 - **Autoreleased objects are kept by a retain inside a pool of their own**: a command buffer, an
   encoder, a drawable, a pass's descriptor come back autoreleased, and a program's thread has no pool,
   so each function that asks for one pushes a pool, retains what must outlive it and releases that

@@ -265,47 +265,30 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
     // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.
     // Without a device they skip with a printed reason rather than fail — see `src/vulkan/tests/harness.zig`.
-    const gpu_step = b.step("test-gpu", "Run the GPU backends' tests against a real headless device: Vulkan's (needs VULKAN_SDK on macOS), and Metal's on macOS");
-    const gpu_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.vulkan }));
-    // Always run: the device, its driver and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot see,
-    // so a cached "passed" may be another queue's.
-    gpu_run.has_side_effects = true;
-    gpu_step.dependOn(&gpu_run.step);
-    if (roots.gpu.metal) |metal_api| {
-        const metal_run = b.addRunArtifact(b.addTest(.{ .root_module = metal_api }));
-        metal_run.has_side_effects = true;
-        gpu_step.dependOn(&metal_run.step);
+    const gpu_step = b.step("test-gpu", "Run each GPU backend's tests and the live worlds against a real headless device: Vulkan's (needs VULKAN_SDK on macOS), and Metal's on macOS");
+    // Not folded into `test-gpu`: the golden tests are roots of their own (the engine sits above
+    // the backends, which cannot import it), and they read and write reference images on disk.
+    const golden_step = b.step("test-golden", "Render fixed scenes headlessly on each GPU backend and compare them against tests/rendering/references/ (EGG9_UPDATE_GOLDEN=1 rewrites them)");
+    for (roots.gpu) |device_roots| {
+        // The backend's own tests, then the engine's live worlds, which draw through a renderer: the
+        // engine on a device. Always run: the device, its driver and `EGG9_TRANSFER_QUEUE` are inputs
+        // the cache cannot see, so a cached "passed" may be another queue's.
+        for ([_]*std.Build.Module{ device_roots.backend, device_roots.world, device_roots.world3d }) |root| {
+            const run = b.addRunArtifact(b.addTest(.{ .root_module = root }));
+            run.has_side_effects = true;
+            gpu_step.dependOn(&run.step);
+        }
+        for ([_]*std.Build.Module{ device_roots.golden_2d, device_roots.golden_imgui, device_roots.golden_3d }) |root| {
+            const run = b.addRunArtifact(b.addTest(.{ .root_module = root }));
+            // The references are read relative to the working directory, so pin it to the repo root
+            // rather than wherever `zig build` happened to be invoked from.
+            run.setCwd(b.path("."));
+            // A rewrite or a failure must actually re-render: a cached "passed" against references that
+            // have since changed on disk proves nothing.
+            run.has_side_effects = true;
+            golden_step.dependOn(&run.step);
+        }
     }
-    // The engine's live world, which draws through a renderer: the engine on a device, so a root of
-    // its own beside the backend's.
-    const world_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.world }));
-    world_run.has_side_effects = true;
-    gpu_step.dependOn(&world_run.step);
-    const world3d_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.world3d }));
-    world3d_run.has_side_effects = true;
-    gpu_step.dependOn(&world3d_run.step);
-
-    // Not folded into `test-gpu`: the golden test is a different root (the engine sits above
-    // `vulkan`, which cannot import it), and it reads and writes reference images on disk.
-    const golden_step = b.step("test-golden", "Render fixed scenes headlessly and compare them against tests/rendering/references/ (EGG9_UPDATE_GOLDEN=1 rewrites them)");
-    const golden_2d_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.golden_2d }));
-    // The references are read relative to the working directory, so pin it to the repo root rather
-    // than wherever `zig build` happened to be invoked from.
-    golden_2d_run.setCwd(b.path("."));
-    // A rewrite or a failure must actually re-render: a cached "passed" against references that have
-    // since changed on disk proves nothing.
-    golden_2d_run.has_side_effects = true;
-    golden_step.dependOn(&golden_2d_run.step);
-
-    // The ImGui renderer, same shape: its own root because it needs `imgui_integration`.
-    const golden_imgui_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.golden_imgui }));
-    golden_imgui_run.setCwd(b.path("."));
-    golden_imgui_run.has_side_effects = true;
-    golden_step.dependOn(&golden_imgui_run.step);
-    const golden_3d_run = b.addRunArtifact(b.addTest(.{ .root_module = roots.gpu.golden_3d }));
-    golden_3d_run.setCwd(b.path("."));
-    golden_3d_run.has_side_effects = true;
-    golden_step.dependOn(&golden_3d_run.step);
 
     // Benchmarks: run on demand, never part of `test`. Timed code is the engine module as configured,
     // so run with `--release=fast`; the benchmark refuses to run otherwise.

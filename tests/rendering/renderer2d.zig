@@ -11,8 +11,8 @@
 //!   names — a quad one pixel out, a texel bleeding across a boundary, a pass that stopped clearing.
 //!
 //! `EGG9_UPDATE_GOLDEN=1 zig build test-golden` rewrites the reference; look at it before committing.
-//! On a mismatch the render is written beside the reference as `scene.actual.png`, which is ignored
-//! by git.
+//! On a mismatch the render is written beside the reference as `scene.<backend>.actual.png`, which is
+//! ignored by git. Every backend is compared with the one reference (`reference.zig`).
 //!
 //! The scene is laid out so that what it pins is legible in the image itself:
 //!
@@ -30,7 +30,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
-const vulkan = @import("vulkan_api");
+const gpu_backend = @import("gpu_backend");
 const reference = @import("reference.zig");
 const pipeline_fixtures = @import("fixtures");
 const zigimg = @import("zigimg");
@@ -40,7 +40,6 @@ const Gpu = engine.Gpu;
 
 const size = math.Size2Du{ .width = 64, .height = 64 };
 const reference_path = "tests/rendering/references/scene.png";
-const actual_path = "tests/rendering/references/scene.actual.png";
 
 // `reference.tolerance` (2 per channel) is small next to anything this test exists to catch: a
 // missing or doubled sRGB encode moves the tint quad by 70+, a swapped blend order moves the overlap
@@ -72,7 +71,7 @@ test "each quad is filtered as it asks, nearest and linear in one frame" {
     //
     // One frame, because which sampler a quad gets is the subject: a pass with one sampler for the
     // frame fails one pair or the other, whichever it picked.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -104,7 +103,7 @@ test "each background layer is filtered as it asks" {
     // either side of the texel boundary at x 8 — the same 0.9375 and 1.0625 as the quads above, and
     // the same bytes. Each layer pushes its own sampler, so one draw call apart is all that keeps
     // them from sharing one.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -138,7 +137,7 @@ test "a quad drawn at half size samples its first mip level, and one without lev
     // whichever of two a pixel center's coordinate falls on — the aliasing mipmaps exist to remove.
     // Both quads nearest: a nearest sampler still blends between levels, and stays crisp within one.
     // The quads span columns 4..11 and 20..27, rows 4..11.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -169,7 +168,7 @@ test "a background layer drawn at half size samples its first mip level" {
     // both directions discards nothing, so this says nothing of a band's edge rows: sampling before the
     // discard is what keeps their level right, and a wrong one is undefined behavior no probe can
     // reliably show (`src/engine/CLAUDE.md`, the background pass).
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -203,7 +202,7 @@ test "a quad with no texture is its tint, exactly" {
     // scene's tint probe's (0.314, 0.153, 0.107), so (152, 109, 92). Beside it a magenta texture, made
     // first so that it is index 0 of the table — the index a solid quad's word carries, unread. A
     // shader that ignored the solid flag would sample it: magenta times the tint, (152, 0, 92).
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -248,7 +247,7 @@ test "a distance-field quad is its tint inside the edge, nothing outside it, and
     //   forms its derivatives.
     // Sampled as a color instead, the center is the red channel alone times the tint (152, 0, 0) and
     // the corner opaque black: each probe fails.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -303,7 +302,7 @@ test "a distance-field quad drawn smaller than its texels covers each pixel by h
     // by `smoothstep`, gives 0.84: (239, 239, 239) — a hard edge, which breaks text up zoomed out.
     // The range ignored, each quarter spread over the field's whole distance, gives 0.63 and
     // (213, 213, 213), and column 6 not the clear.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -350,7 +349,7 @@ test "an ellipse quad covers the ellipse inscribed in it, its edge over a pixel,
     // the texel inside and the clear in its corner. The ellipse is the quad's own whatever its source:
     // (19, 3), d = 0.8 up and left of the center, is inside it, where an ellipse cut by the texcoords —
     // centered on the quad's bottom-right corner by this source — would leave it clear.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -404,7 +403,7 @@ test "an outlined rectangle is a band inside its edge, each pixel of it drawn on
     // clear's 0.1 is linear (0.207, 0.127, 0.104), (126, 100, 91); over itself again (140, 104, 91).
     // Probes, by hand: each side and each corner the band, once; inside the stroke's inner edge and
     // outside its outer edge the clear, (89, 89, 89).
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -445,7 +444,7 @@ test "a screen quad lands on the output's pixels whatever the camera does, encod
     //   through an sRGB output (the hardware encodes) and a unorm one (the shader must);
     // - beside it, the clear, (89, 89, 89), so it did not grow;
     // - the world quad, magenta times white, where the camera puts it.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     var camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 3.0 } }) };
@@ -475,7 +474,7 @@ test "a frame that fails draws nothing it recorded in the next" {
     // — after the world's passes ran, before the screen layer's. The next frame records nothing, so
     // where the quad was is the clear, (89, 89, 89); the tint's (152, 109, 92) there is a failed
     // frame's draw surviving into the next.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) };
     var renderer = try engine.renderer2d.Renderer2D.init(std.testing.allocator, gpu, .{});
@@ -487,7 +486,7 @@ test "a frame that fails draws nothing it recorded in the next" {
     defer gpu.destroyOffscreenTarget(depth_output);
     {
         const frame = try backend.beginRendering();
-        errdefer vulkan.testing.abandonFrame(backend);
+        errdefer gpu_backend.testing.abandonFrame(backend);
         try std.testing.expectError(error.RenderTargetFormatUnsupported, renderer.render(frame, group, camera, .{ .offscreen = depth_output }, 1));
     }
     try backend.endRendering();
@@ -506,7 +505,7 @@ test "the environment's exposure and tonemap shape what reaches the output, and 
     // - exposure 2, no tonemap: the quad 2, clipped by the output → 255, the clear 0.2 → 124;
     // - ACES (Narkowicz): the quad 2.54 / 3.16 = 0.804 → 232, the clear 0.0281 / 0.2233 = 0.126 → 99.
     // At the defaults the clear is the 89 every other probe reads.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     const Environment = engine.renderer2d.light.Environment;
@@ -543,7 +542,7 @@ test "a lit scene is its color times the ambient plus what each light adds, and 
     // - pixel (0, 0), beyond the radius: the ambient alone, 0.4 × 0.25 = 0.1 → 89;
     // - the clear, lit too: 0.025 → 44.
     // With no ambient the light is dropped and the quad is its gray, 0.4 → 170.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     const gray = engine.math.Color{ .r = 0.4, .g = 0.4, .b = 0.4, .a = 1 };
@@ -578,7 +577,7 @@ test "an unlit quad keeps its color in the dark, and a lit quad in front of it d
     // 12..15, rows 6..9 (lit). By hand: the lit quads and the clear (0, 0, 0); the unlit quad exactly
     // its tint encoded once, (152, 109, 92); where the lit quad is in front of it, black again — the
     // mask uncovered.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
@@ -614,7 +613,7 @@ test "a normal-mapped quad is lit by how squarely it faces each light, turned an
     // - a `source_rotated` quad whose page leans its normal toward +y in the page, (128, 218, 218),
     //   turned back counterclockwise to lean toward −x, lit from the left: 222 again. Read without the
     //   turn it would lean up, and come out 129.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     const white = try Fixtures.textureOf(gpu, .r8g8b8a8_srgb, 1, 1, struct {
@@ -692,7 +691,7 @@ test "bloom spills a bright quad's light into its neighbors, less the farther, a
     // deriving, so the probes are its order — near above far, both at or above the clear, the far one
     // close to it, which only the threshold keeps it — and without bloom the neighbor is exactly the
     // clear, as the quad itself is white either way.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     const bright = engine.math.Color{ .r = 8, .g = 8, .b = 8, .a = 1 };
@@ -732,7 +731,7 @@ test "text is written in a baked font, each glyph where the layout puts it" {
     // - four pixels left of the origin, half an em up, and the top row: nothing drawn, so exactly the
     //   clear color, (89, 89, 89).
     // The reference (`references/text.png`) holds the rest — the curves, the kerning, the descenders.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
@@ -776,7 +775,7 @@ test "text is written in a baked font, each glyph where the layout puts it" {
         .{ .column = 64 - 56 - 4, .row = 24 + 12 - 20, .rgba = .{ 89, 89, 89, 255 }, .what = "left of the text" },
         .{ .column = 64, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "above the text" },
     });
-    try reference.expect(allocator, text_size, &pixels, "tests/rendering/references/text.png", "tests/rendering/references/text.actual.png");
+    try reference.expect(allocator, text_size, &pixels, "tests/rendering/references/text.png");
 }
 
 const shadow_size = math.Size2Du{ .width = 96, .height = 64 };
@@ -792,7 +791,7 @@ test "a text's shadow is written under it, on the screen layer" {
     // - six pixels below the center: inside the shadow by 1.4 and outside the text by 2.6, give or
     //   take the half pixel to the probe's center, more than the edge's half-pixel spread either way:
     //   exactly black.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
@@ -853,7 +852,7 @@ fn renderSized(backend: anytype, renderer: *engine.renderer2d.Renderer2D, group:
     defer gpu.destroyBuffer(readback);
 
     const frame = try backend.beginRendering();
-    errdefer vulkan.testing.abandonFrame(backend);
+    errdefer gpu_backend.testing.abandonFrame(backend);
     try renderer.render(frame, group, camera, .{ .offscreen = output }, 1);
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
@@ -872,7 +871,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
     // - Layer 2: an 8x8 texture, yellow left half and cyan right, at half alpha; parallax 0.5 on x,
     //   so it sits at world x - 2 here; a band (no vertical repeat) from world y -24 to -16, which is
     //   rows 48..55.
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -913,7 +912,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
     });
 
     const frame = try backend.beginRendering();
-    errdefer vulkan.testing.abandonFrame(backend);
+    errdefer gpu_backend.testing.abandonFrame(backend);
     try renderer.render(frame, group, camera, .{ .offscreen = output }, 1);
     try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
     try backend.endRendering();
@@ -921,7 +920,7 @@ test "background layers tile, scroll with parallax, and band without repeating" 
 
     const pixels = try gpu.readbackBytes(readback);
     try expectProbeSet(pixels, size.width, &background_probes);
-    try reference.expect(allocator, size, pixels, "tests/rendering/references/background.png", "tests/rendering/references/background.actual.png");
+    try reference.expect(allocator, size, pixels, "tests/rendering/references/background.png");
 }
 
 /// For the background test above; the derivation is in its comment.
@@ -954,7 +953,7 @@ const background_probes = [_]Probe{
 };
 
 fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
-    const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(frames));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -986,7 +985,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
             if (is_last) try drawScene(&renderer, fixtures) else try drawDecoy(&renderer, fixtures);
 
             const frame = try backend.beginRendering();
-            errdefer vulkan.testing.abandonFrame(backend);
+            errdefer gpu_backend.testing.abandonFrame(backend);
             try renderer.render(frame, group, camera, .{ .offscreen = output }, 1);
             if (is_last) try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
             try backend.endRendering();
@@ -996,7 +995,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 
     const pixels = try gpu.readbackBytes(readback);
     try expectProbes(pixels);
-    try reference.expect(allocator, size, pixels, reference_path, actual_path);
+    try reference.expect(allocator, size, pixels, reference_path);
 }
 
 /// The textures the scene samples, made in code rather than loaded: the point is to know every

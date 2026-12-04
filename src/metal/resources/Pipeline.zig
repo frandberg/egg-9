@@ -119,12 +119,11 @@ pub fn create(device: *metal.Device, desc: Gpu.Pipeline.GraphicsDesc) CreateErro
             .front => .front,
             .back => .back,
         },
-        // The interface's winding is in the target's pixels, y down; the converter flips y at the end
-        // of every vertex shader into Metal's clip space, y up, which turns every triangle round
-        // (`src/metal/CLAUDE.md`).
+        // The interface's winding is in the target's pixels, y down, and so is Metal's: the converter's
+        // flip of y puts each triangle where Vulkan does, wound the same (`src/metal/CLAUDE.md`).
         .winding = switch (desc.front_face) {
-            .counter_clockwise => .clockwise,
-            .clockwise => .counter_clockwise,
+            .counter_clockwise => .counter_clockwise,
+            .clockwise => .clockwise,
         },
         .depth_bias = desc.depth_bias orelse .{},
         .vertex = if (reflection) |r| readStage(r.vertexBindings()) else .{},

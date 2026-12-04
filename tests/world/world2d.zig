@@ -5,7 +5,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
-const vulkan = @import("vulkan_api");
+const gpu_backend = @import("gpu_backend");
 const asset_manager = @import("asset_manager");
 const asset = @import("asset");
 const pipeline_fixtures = @import("fixtures");
@@ -42,7 +42,7 @@ const Fixture = struct {
     }
 
     fn initWith(self: *Fixture, assets: engine.Assets, scene: *const Scene2D) !void {
-        const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+        const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
         self.renderer = try .init(std.testing.allocator, backend.gpuContext(), .{});
         errdefer self.renderer.deinit();
         self.world = try .init(std.testing.allocator, assets, &self.renderer, scene);
@@ -316,7 +316,7 @@ test "an atlas sprite its atlas lacks is refused by name, and one it has is foun
     defer arena_state.deinit();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
     var set: engine.AssetSet = .init(std.testing.allocator, manager.assets());
@@ -334,7 +334,7 @@ test "waiting on an asset nothing loaded is refused by name" {
     defer arena_state.deinit();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
@@ -348,7 +348,7 @@ test "a mesh is ready once waited for, its buffers and textures on the device, a
     defer arena_state.deinit();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
@@ -376,7 +376,7 @@ test "an atlas or a font whose layout cannot be read or used is refused by name,
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const io = std.testing.io;
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const level = std.testing.log_level;
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
@@ -421,7 +421,7 @@ test "a mesh whose layout cannot be read or used, or whose buffer holds other th
     defer arena_state.deinit();
     const arena = arena_state.allocator();
     const io = std.testing.io;
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const level = std.testing.log_level;
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
@@ -466,7 +466,7 @@ test "a texture sprite spawns drawn, and one an animator names stands still" {
     defer arena_state.deinit();
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
@@ -501,7 +501,7 @@ test "a world made from a scene requested without blocking loads nothing it did 
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const level = std.testing.log_level;
     // An animator on a texture sprite is logged, and the sprite stands.
     std.testing.log_level = .err;

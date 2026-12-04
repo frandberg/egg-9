@@ -22,7 +22,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
-const vulkan = @import("vulkan_api");
+const gpu_backend = @import("gpu_backend");
 const imgui = @import("imgui_integration");
 const reference = @import("reference.zig");
 
@@ -35,11 +35,8 @@ const size = math.Size2Du{ .width = 64, .height = 64 };
 /// so an overlap blended in linear (sRGB output) and in display bytes (unorm) are different pictures
 /// by design — the probes derive both. The scene composites in its own linear target and only copies
 /// to the output, which is why one image serves both of its formats.
-fn referencePaths(srgb: bool) struct { []const u8, []const u8 } {
-    return if (srgb)
-        .{ "tests/rendering/references/imgui_srgb.png", "tests/rendering/references/imgui_srgb.actual.png" }
-    else
-        .{ "tests/rendering/references/imgui_unorm.png", "tests/rendering/references/imgui_unorm.actual.png" };
+fn referencePath(srgb: bool) []const u8 {
+    return if (srgb) "tests/rendering/references/imgui_srgb.png" else "tests/rendering/references/imgui_unorm.png";
 }
 
 test "an ImGui frame renders as the reference through a hardware-sRGB output" {
@@ -55,7 +52,7 @@ test "the ImGui frame read back is the one drawn, at depth 3" {
 }
 
 fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
-    const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(frames));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -83,7 +80,7 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
         ig.render();
 
         const frame = try backend.beginRendering();
-        errdefer vulkan.testing.abandonFrame(backend);
+        errdefer gpu_backend.testing.abandonFrame(backend);
         const cmd = try frame.commandBuffer();
         // The renderer draws over what is there, as it does over a presented scene; clear first so
         // the background is known.
@@ -101,8 +98,7 @@ fn expectFrame(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 
     const pixels = try gpu.readbackBytes(readback);
     try expectProbes(pixels, output_format.isSrgb());
-    const reference_path, const actual_path = referencePaths(output_format.isSrgb());
-    try reference.expect(allocator, size, pixels, reference_path, actual_path);
+    try reference.expect(allocator, size, pixels, referencePath(output_format.isSrgb()));
 }
 
 test "an offscreen target drawn as an ImGui image shows the frame that rendered it, at depth 3" {
@@ -117,7 +113,7 @@ test "an offscreen target drawn as an ImGui image shows the frame that rendered 
 /// outside `offscreenTextureIndex`), and one that never moves the target out of its attachment layout
 /// (left out of `sampled_targets`) on a driver that cares.
 fn expectImage(comptime frames: u32) !void {
-    const backend = try vulkan.testing.device(vulkan.testing.headless(frames));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(frames));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -149,7 +145,7 @@ fn expectImage(comptime frames: u32) !void {
         ig.render();
 
         const frame = try backend.beginRendering();
-        errdefer vulkan.testing.abandonFrame(backend);
+        errdefer gpu_backend.testing.abandonFrame(backend);
         const cmd = try frame.commandBuffer();
         // The "scene": linear (1, 0.2158, 0) on the real frame, which encodes to (255, 128, 0).
         const scene_color: [4]f32 = if (is_last) .{ 1, 0.2158, 0, 1 } else .{ 1, 0, 1, 1 };
@@ -198,7 +194,7 @@ test "an app image is sampled with the app's filter: nearest keeps a texel bound
 /// A 2x1 texture, red then blue, drawn 16 px a texel through a renderer sampling app images with
 /// `filter`: the output's pixels, owned.
 fn drawTwoTexels(filter: Gpu.Sampler.Filter) ![]u8 {
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -231,7 +227,7 @@ fn drawTwoTexels(filter: Gpu.Sampler.Filter) ![]u8 {
     ig.render();
 
     const frame = try backend.beginRendering();
-    errdefer vulkan.testing.abandonFrame(backend);
+    errdefer gpu_backend.testing.abandonFrame(backend);
     const cmd = try frame.commandBuffer();
     try cmd.beginRenderPass(.{
         .color_attachments = &.{.{ .target = .{ .offscreen = output }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
@@ -248,7 +244,7 @@ fn drawTwoTexels(filter: Gpu.Sampler.Filter) ![]u8 {
 }
 
 test "an output the UI is told to clear is cleared before it is drawn" {
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     const allocator = std.testing.allocator;
 
@@ -275,7 +271,7 @@ test "an output the UI is told to clear is cleared before it is drawn" {
     ig.render();
 
     const frame = try backend.beginRendering();
-    errdefer vulkan.testing.abandonFrame(backend);
+    errdefer gpu_backend.testing.abandonFrame(backend);
     const cmd = try frame.commandBuffer();
     // What a previous frame left there, which the clear must replace.
     try cmd.beginRenderPass(.{
@@ -365,7 +361,7 @@ fn expectProbes(pixels: []const u8, srgb: bool) !void {
 }
 
 test "a frame the renderer cannot draw is refused by name: an output of another format, a user callback" {
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
 
     const context = ig.createContext(null).?;
@@ -393,14 +389,14 @@ test "a frame the renderer cannot draw is refused by name: an output of another 
     ig.render();
 
     const frame = try backend.beginRendering();
-    defer vulkan.testing.abandonFrame(backend);
+    defer gpu_backend.testing.abandonFrame(backend);
     // Built for sRGB: a unorm output would get its colors decoded for an encode that never happens.
     try std.testing.expectError(error.OutputFormatChanged, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = unorm }));
     try std.testing.expectError(error.ImGuiDrawCallbackUnsupported, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = srgb }));
 }
 
 test "an ImGui texture in a format the renderer cannot upload is refused by name" {
-    const backend = try vulkan.testing.device(vulkan.testing.headless(1));
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
 
     const context = ig.createContext(null).?;
@@ -423,6 +419,6 @@ test "an ImGui texture in a format the renderer cannot upload is refused by name
     ig.render();
 
     const frame = try backend.beginRendering();
-    defer vulkan.testing.abandonFrame(backend);
+    defer gpu_backend.testing.abandonFrame(backend);
     try std.testing.expectError(error.ImGuiTextureFormatUnsupported, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = output }));
 }

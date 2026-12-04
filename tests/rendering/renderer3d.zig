@@ -13,7 +13,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
-const vulkan = @import("vulkan_api");
+const gpu_backend = @import("gpu_backend");
 const asset = @import("asset");
 const asset_manager = @import("asset_manager");
 const reference = @import("reference.zig");
@@ -23,12 +23,11 @@ const Gpu = engine.Gpu;
 const Renderer3D = engine.renderer3d.Renderer3D;
 const MeshLayout = asset.MeshLayout;
 const GpuManager = asset_manager.Manager(.{ .gpu = .{} });
-const gpu_config = vulkan.testing.headless(1);
-const Backend = vulkan.Backend(gpu_config);
+const gpu_config = gpu_backend.testing.headless(1);
+const Backend = gpu_backend.Backend(gpu_config);
 
 const size = math.Size2Du{ .width = 64, .height = 64 };
 const reference_path = "tests/rendering/references/scene3d.png";
-const actual_path = "tests/rendering/references/scene3d.actual.png";
 
 /// The clear every scene shows around what it draws: 0.1 linear, sRGB 0.349, 89.
 const clear: [4]u8 = .{ 89, 89, 89, 255 };
@@ -74,7 +73,7 @@ fn expectQuadScene(output_format: Gpu.Format.Color) !void {
         .{ .x = 4, .y = 4, .rgba = clear },
         .{ .x = 60, .y = 32, .rgba = clear },
     });
-    try reference.expect(std.testing.allocator, size, pixels, reference_path, actual_path);
+    try reference.expect(std.testing.allocator, size, pixels, reference_path);
 }
 
 test "a single-sided quad seen from behind is culled, a double-sided one drawn, a mirrored one drawn mirrored" {
@@ -665,7 +664,7 @@ const Stage = struct {
         var written: std.Io.Writer.Allocating = .init(arena);
         try self.manifest.write(&written.writer);
         try self.tmp.dir.writeFile(std.testing.io, .{ .sub_path = asset.manifest_file_name, .data = written.written() });
-        const backend = try vulkan.testing.device(gpu_config);
+        const backend = try gpu_backend.testing.device(gpu_config);
         const gpu = backend.gpuContext();
         const manager = try std.testing.allocator.create(GpuManager);
         errdefer std.testing.allocator.destroy(manager);
@@ -704,7 +703,7 @@ const Scene = struct {
         defer gpu.destroyBuffer(readback);
 
         const frame = try self.backend.beginRendering();
-        errdefer vulkan.testing.abandonFrame(self.backend);
+        errdefer gpu_backend.testing.abandonFrame(self.backend);
         try self.renderer.render(frame, group, camera, .{ .offscreen = output });
         try (try frame.commandBuffer()).copyOffscreenTargetToBuffer(output, readback);
         try self.backend.endRendering();

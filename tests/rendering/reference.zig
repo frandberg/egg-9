@@ -1,11 +1,15 @@
-//! Comparing a readback against a committed reference image — shared by every golden test.
+//! Comparing a readback against a committed reference image — shared by every golden test, on every
+//! backend: one reference for both, within `tolerance`.
 //!
-//! `EGG9_UPDATE_GOLDEN=1` rewrites the reference instead of comparing; look at it before committing.
-//! On a mismatch the render is written beside the reference as `<name>.actual.png`, ignored by git.
+//! `EGG9_UPDATE_GOLDEN=1` rewrites the reference instead of comparing, from the backend whose
+//! `writes_references` is set alone, so two runs never write one file; look at it before committing.
+//! On a mismatch the render is written beside the reference as `<name>.<backend>.actual.png`, ignored
+//! by git.
 
 const std = @import("std");
 const engine = @import("egg-9");
 const zigimg = @import("zigimg");
+const golden = @import("golden");
 
 const math = engine.math;
 
@@ -20,11 +24,12 @@ pub fn withinTolerance(got: *const [4]u8, want: *const [4]u8) bool {
     return true;
 }
 
-/// Compare `pixels` (tightly packed RGBA8, top row first) against `reference_path`, or rewrite it
-/// under `EGG9_UPDATE_GOLDEN`.
-pub fn expect(allocator: std.mem.Allocator, size: math.Size2Du, pixels: []const u8, reference_path: []const u8, actual_path: []const u8) !void {
+/// Compare `pixels` (tightly packed RGBA8, top row first) against `reference_path`, a `.png`, or
+/// rewrite it under `EGG9_UPDATE_GOLDEN`.
+pub fn expect(allocator: std.mem.Allocator, size: math.Size2Du, pixels: []const u8, reference_path: []const u8) !void {
     const io = std.testing.io;
     if (try std.testing.environ.containsUnempty(allocator, "EGG9_UPDATE_GOLDEN")) {
+        if (!golden.writes_references) return;
         try writePng(allocator, size, reference_path, pixels);
         std.debug.print("\nwrote {s}; look at it before committing\n", .{reference_path});
         return;
@@ -54,6 +59,9 @@ pub fn expect(allocator: std.mem.Allocator, size: math.Size2Du, pixels: []const 
         mismatched += 1;
     }
     if (mismatched > 0) {
+        const stem = reference_path[0 .. reference_path.len - ".png".len];
+        const actual_path = try std.fmt.allocPrint(allocator, "{s}.{s}.actual.png", .{ stem, golden.backend });
+        defer allocator.free(actual_path);
         try writePng(allocator, size, actual_path, pixels);
         std.debug.print("{} pixels differ from {s} by more than {}; this render is in {s}\n", .{ mismatched, reference_path, tolerance, actual_path });
         return error.ReferenceMismatch;

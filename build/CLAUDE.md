@@ -86,14 +86,14 @@ by relative path.
   consumer would, and so is the published `registry_ops` (the registry's operations for the app's
   target, which the editor writes through), which `editor/build.zig` resolves by name the same way.
   Besides the modules an app links (`engine`, `application`, `asset`, `utils`, `core`, `imgui`), it
-  holds the build tools (`Tools`: `shader_compiler`, `shader_converter`, `asset_registry`, `asset_baker`,
-  `fingerprint`)
-  built for the host, the `project_init` generator, the host instance of the registry's operations and `math`, each only for
-  a test step of its own, and `tests` — `TestRoots`, every test and benchmark root, which need
-  `createModules`' private imports: `runtime`, `asset_pipeline`, `asset_set`, `windows_debug_info`,
-  `committed_shaders`, `bench_physics` and `gpu` (`vulkan`, `golden`, `imgui_golden`, `golden3d`). **Roots are built here;
-  `build.zig` only wires steps to them** — the pipeline's fixture module and the benchmark's root
-  included.
+  holds the build tools (`Tools`: `shader_compiler`, `shader_converter`, `asset_registry`,
+  `asset_baker`, `fingerprint`) built for the host, the `project_init` generator, the host instance of
+  the registry's operations and `math`, each only for a test step of its own, and `tests` —
+  `TestRoots`, every test and benchmark root, which need `createModules`' private imports: `runtime`,
+  `asset_pipeline`, `asset_set`, `windows_debug_info`, `committed_shaders`, `bench_physics` and `gpu` —
+  each GPU backend's `DeviceRoots`: the backend, its goldens and the live worlds on it. **Roots are
+  built here; `build.zig` only wires steps to them** — the pipeline's fixture module and the
+  benchmark's root included.
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
   input packaging needs (exe, name, asset tree, bundle config) is already a property of the app,
   so `app.install()` is a method rather than a second namespace re-describing the same thing.
@@ -312,8 +312,8 @@ in `std.json.Value` calls.
     of them in one (`src/core/gpu/bindless.glsl`, a set each). Sets 0 and 1 are buffers 0 and 1; the
     push constants follow at 2.
   - **y flipped at the end of every vertex shader**: Metal's clip space is y up, where the interface's
-    target pixels count down (`src/core/CLAUDE.md`), so the Metal backend winds its fronts the other
-    way to match.
+    target pixels count down (`src/core/CLAUDE.md`), so each triangle lands where Vulkan draws it,
+    wound the same (`src/metal/CLAUDE.md`).
   - **Every entry point renamed `main0`** (`asset.shader.msl_entry_point`), since MSL reserves `main`:
     one name a backend asks for, whatever the SPIR-V's is.
 - **With includes, it asks `mr_glsl` for a dependency file** (`--write-deps` +

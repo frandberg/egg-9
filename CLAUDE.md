@@ -210,7 +210,8 @@ At the root:
     `terminated` line are what say one is.
   - **One fuzzer per test at a time.** A second `--fuzz` run while one is going panics with
     *"corpus of '…' is in use by another fuzzer"*.
-- `zig build test-gpu` — the Vulkan backend against a **real headless device**: the global bindless
+- `zig build test-gpu` — each GPU backend against a **real headless device** — Vulkan's, and Metal's
+  on macOS, its tests Vulkan's ported, each refusal by the same name: the global bindless
   tables (index assignment and reuse, a destroyed texture's element held while a recording frame may
   name it and not for a canceled one, a full table waiting for what was destroyed, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
@@ -240,9 +241,9 @@ At the root:
   addressable, a texture per page — and freed by its unload, a mesh whose layout cannot be read or
   used or whose buffer is short, long or indexes past its vertices each refused by name, a wait on an
   asset nothing loaded refused, and a world made from a scene requested without blocking loading
-  nothing the load did not list. Always run, never cached: the device and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot
-  see. Never part of `test`. See
-  `### Testing` below.
+  nothing the load did not list. The worlds run on each backend. Always run, never cached: the device
+  and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot see. Never part of `test`. See `### Testing`
+  below.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
   a static and a moving simulation, `Simulation.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
   `castRay` and one `castShape`; then what a tree in the broad phase would change — the bodies in a
@@ -250,8 +251,8 @@ At the root:
   way — detection still and drifting, a step at 1, 4 and 8 sub-steps and asleep, rays, box casts and a
   frame of ground rays (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
   in `bench/`, beside `tests/`; never part of `test`.
-- `zig build test-golden` — one fixed scene through `Renderer2D` → readback, compared against
-  `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
+- `zig build test-golden` — on each GPU backend, against one set of references: one fixed scene
+  through `Renderer2D` → readback, compared against `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
   through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a text's shadow under it on the screen layer; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
@@ -339,8 +340,8 @@ and input have no automated coverage; those are verified by building and smoke-t
 - **No → a unit test in `zig build test`**, in the same file as the code, never `pub`-ified for the
   test's sake. Formats and parsers, maths, draw order, culling, path schemes, flag generation.
 - **Yes, and the API conversation *is* the subject → a device test in `zig build test-gpu`**, in
-  `src/vulkan/tests/`, one file per subject, on the shared device from
-  `src/vulkan/tests/harness.zig`. Resource lifetime, descriptor bookkeeping, frame-slot logic, limits
+  the backend's `tests/` (`src/vulkan/tests/`, `src/metal/tests/`), one file per subject, on the shared
+  device from its `harness.zig` — the same subjects on each backend. Resource lifetime, descriptor bookkeeping, frame-slot logic, limits
   queries, and error paths only a real driver produces.
 - **Yes, and the subject is what reaches the screen → `zig build test-golden`**, in
   `tests/rendering/`. Orientation, blending order, color encoding, sub-rects: everything whose
@@ -354,11 +355,12 @@ and input have no automated coverage; those are verified by building and smoke-t
   exceptions are whole-format round trips that reach nothing private, which get a `*_test.zig` beside
   the code (`scene/storage/store_test.zig`, `asset_manager/manager_test.zig`).
 - **A test that sets up real resources and checks behavior through the public API gets its own
-  file, inside the module it tests** — `src/vulkan/tests/`. These reach nothing private, so sitting
+  file, inside the module it tests** — `src/vulkan/tests/`, `src/metal/tests/`. These reach nothing private, so sitting
   beside the code buys nothing, and each one exercises several files at once.
 - **A test that crosses modules lives under `tests/` at the repo root**, named for its subject. The
-  golden test is the engine's render systems running on the Vulkan backend: it cannot live in
-  `src/engine/`, whose module is backend-agnostic and cannot import `vulkan_api` — a file there that
+  golden test is the engine's render systems running on each GPU backend, imported as `gpu_backend`
+  and built once per backend (`modules.zig`'s `DeviceRoots`): it cannot live in `src/engine/`, whose
+  module is backend-agnostic and cannot import a backend — a file there that
   its own module cannot compile is a trap for whoever next tidies the engine's test block. `src/`
   stays modules only.
   - **Recorded exception: a test of one module on an artifact the build makes** lives there too —
@@ -384,14 +386,18 @@ The rules that come with it:
 - **An error-path test must not hit a `log.err` on the way.** The same runner rule fails it. The
   error returns in `ResourceManager` do not log; a `void` cleanup path does (`src/core/CLAUDE.md`), so
   a test that destroys something twice will fail for the log, not the behavior.
-- **Skips must be loud.** Without a Vulkan library both GPU steps print why and report *skipped*,
-  never passed. A skip that reads as a pass is "a test that passes is not a test that works" again.
+- **Skips must be loud.** Without a Vulkan library, or a Metal device the backend can drive, both GPU
+  steps print why and report *skipped*, never passed. A skip that reads as a pass is "a test that passes is not a test that works" again.
 - **A golden test needs probes, not just a reference.** The reference is generated by the code under
   test, so on its own it pins whatever the code did the day it was written. `tests/rendering/renderer2d.zig`
   also asserts a handful of pixels whose values are derived by hand in the comments beside them —
   the clear color's encode, which corner of the texture lands where, the blend of the overlap.
   Those are what fail on a wrong first render; the reference is what catches the drift no probe
   names — quads shrunk by a fraction of a pixel pass every probe and fail the reference.
+- **One reference serves every backend**, compared within `reference.zig`'s tolerance, and the probes
+  are the same: a backend drawing a different picture is a bug in it, not a second reference. Only
+  Vulkan's run rewrites a reference (`writes_references`), so two runs never write one file; a
+  mismatch is written as `<name>.<backend>.actual.png`.
 - **A test run prints nothing.** A test that provokes a warning on purpose raises
   `std.testing.log_level` to `.err` around the call that provokes it, and puts it back with `defer` —
   under `zig build test` the runner does not reset it between tests, so a level left raised hides the
