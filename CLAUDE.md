@@ -305,8 +305,9 @@ is installed beside the editor, `zig-out/bin/egg9` at egg-9's root:
 - `-Dkind=portable|dist` — how the game is installed. The two differ **only on macOS**, where `dist`
   bundles MoltenVK and `portable` links against a local Vulkan SDK install; on Windows and Linux they
   produce identical output. `-Deditor-kind=` is the same choice for the editor, at egg-9's root.
-- `-Dgpu=vulkan` — the GPU backend the game and its export are built on, the program compiled with
-  that backend alone; at egg-9's root, the editor's. A program names none.
+- `-Dgpu=vulkan|metal` — the GPU backend the game and its export are built on, the program compiled
+  with that backend alone; at egg-9's root, the editor's. A program names none. Metal is macOS's
+  alone, and a Metal install carries no Vulkan library of any kind.
 - `export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
   `portable` elsewhere), compiled into the runtime.
 - `game-library` — the game as a dynamic library, which the editor loads and reloads.
@@ -476,7 +477,8 @@ math, utils                     leaf modules — no engine dependencies
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
 gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules
 glfw_api, vulkan_api, metal_api concrete backend implementations of core interfaces (Metal's on macOS; the GPU two on gpu_parts)
-  └─ vulkan_glfw_integration    where the two meet: the loader hint, WSI, surfaces (neither imports the other)
+  └─ vulkan_glfw_integration    where Vulkan and GLFW meet: the loader hint, WSI, surfaces (neither imports the other)
+  └─ metal_glfw_integration     where Metal and GLFW meet: a layer on a window's view
        └─ runtime                glues backends + core + an application into one executable
 ```
 
@@ -585,7 +587,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   3. **Game code may call any system directly** (`world.physics.castRay`): the game sits above
      everything.
 - **Layering is enforced by the module graph, not by convention.** What needs two modules neither may
-  see sits above both (`vulkan_glfw_integration`; an app, above the engine and the contract). A test that crosses modules lives under
+  see sits above both (`vulkan_glfw_integration`, `metal_glfw_integration`; an app, above the engine and the contract). A test that crosses modules lives under
   `tests/`; no module's test root imports a module its own code may not.
 
 **Namespaces**
@@ -648,8 +650,9 @@ and nothing else — **read the ones your change touches before you edit anythin
   `src/core/CLAUDE.md` and `src/vulkan/CLAUDE.md`.
 - `src/vulkan_glfw/CLAUDE.md` — where the two backends meet, and why GLFW must be handed the Vulkan
   loader before it starts.
-- `src/runtime/CLAUDE.md` — the frame and the drivers that call it, `init`'s errdefer discipline, the asset loader and the
-  color-space trap. Read it before changing startup, shutdown or asset loading.
+- `src/metal_glfw/CLAUDE.md` — where Metal and GLFW meet: a layer on a window's view.
+- `src/runtime/CLAUDE.md` — the frame and the drivers that call it, `init`'s errdefer discipline, the
+  asset loader and the color-space trap. Read it before changing startup, shutdown or asset loading.
 - `src/assets/CLAUDE.md` — the asset vocabulary, the registry, manifest, atlas, tilemap, scene, prefab
   and font formats and the page rules atlases and fonts share, and the pure-`std` invariant on
   `format/`. Read it before adding or removing a metadata field.

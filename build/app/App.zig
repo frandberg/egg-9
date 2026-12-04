@@ -75,10 +75,19 @@ pub fn create(b: *std.Build, options: Options) App {
     // The backend's modules alone, so a program links no other backend's libraries.
     const backend_modules: []const []const u8 = switch (options.gpu) {
         .vulkan => &.{ "vulkan_api", "vulkan_glfw_integration" },
+        .metal => &.{ "metal_api", "metal_glfw_integration" },
     };
     for (backend_modules) |name| {
-        runtime_module.addImport(name, options.engine_builder.modules.get(name) orelse
-            std.debug.panic("egg-9's '{s}' module is missing; was the engine's build() run?", .{name}));
+        const module = options.engine_builder.modules.get(name) orelse switch (options.gpu) {
+            .vulkan => std.debug.panic("egg-9's '{s}' module is missing; was the engine's build() run?", .{name}),
+            // Metal's modules are a macOS target's alone, and absent on one until darwin-zig is
+            // fetched, which configuring again follows.
+            .metal => if (template.resolved_target.?.result.os.tag == .macos)
+                continue
+            else
+                std.debug.panic("-Dgpu=metal builds for macOS alone; {s} is built for {t}", .{ options.name, template.resolved_target.?.result.os.tag }),
+        };
+        runtime_module.addImport(name, module);
     }
 
     const app: App = .{

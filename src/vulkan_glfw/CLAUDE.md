@@ -7,7 +7,7 @@ backends meet. The root `CLAUDE.md` holds the layering diagram; `src/vulkan/CLAU
 - **A module of its own, so neither backend imports the other.** `vulkan_api` takes what presenting
   needs as data — `vulkan.Wsi`, the instance extensions plus a presentation-support query — and adopts
   a `vk.SurfaceKHR` it is handed (`Backend.adoptSurface`). This module builds both from GLFW, and the
-  runtime, which holds one backend of each kind, calls it (`src/runtime/platform/integration.zig`).
+  runtime, which holds one backend of each kind, calls it (`src/runtime/platform/gpu/vulkan.zig`).
   Not a file inside the Vulkan backend, because then `vulkan_api` would import zglfw: every device test
   would link GLFW for a library it never calls, and the backend's signatures would name the window
   system. A second window system or GPU backend is a second module of this shape, not a branch inside

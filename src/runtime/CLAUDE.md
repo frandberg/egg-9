@@ -109,8 +109,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   `gpu.deinit()`; closing it earlier would unload the code behind every function pointer still
   reachable.
 - **A program is built on one GPU backend, chosen by its build** (`-Dgpu`, `install_options.gpu`):
-  `platform/gpu_backend.zig` selects that backend's part (`platform/gpu/vulkan.zig`), which opens its
-  library, starts it, and meets each window system — the loader hint, the WSI description, surfaces
+  `platform/gpu_backend.zig` selects that backend's part (`platform/gpu/vulkan.zig`,
+  `platform/gpu/metal.zig`), which opens its library — Metal's is linked, and opens nothing — starts it, and meets each window system — the loader hint, the WSI description, surfaces
   from windows — through the `*_integration` module for the pair. Every part has the same
   declarations, and the runtime holds the backend's own type, never a union of every backend: a union
   names every backend's types, so a program would compile and link every backend, their libraries

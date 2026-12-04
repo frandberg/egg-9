@@ -17,10 +17,17 @@ pub const name = "egg-9 Editor";
 /// tools this build runs: for the editor's own assets — its registry, `editor/assets/registry.json`,
 /// is empty, since the editor serves the assets of the project it opens (`Assets.openRoot`) and its
 /// own manifest only has to exist — and the fingerprint it compares a game library's with
-/// (`build/internal/fingerprint.zig`).
+/// (`build/internal/fingerprint.zig`). Installed as `-Deditor-kind` says, on the GPU backend `-Dgpu`
+/// names.
 pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
     const gpu = b.option(App.GpuApi, "gpu", "The GPU backend the editor is built on") orelse .vulkan;
+    return create(b, host_tools, installation_kind, gpu);
+}
+
+/// The editor as `add` makes it, installed as `installation_kind` says and built on `gpu`, whatever
+/// the build's options: for a check of the editor on each backend.
+pub fn create(b: *std.Build, host_tools: modules.Tools, installation_kind: App.InstallationKind, gpu: App.GpuApi) App {
     const engine = engineModule(b, "egg-9");
 
     // Its name, and what it runs builds with — egg-9's root, for New project, and the `zig` that built

@@ -280,21 +280,23 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
 
     // The Metal backend, for a macOS target alone: darwin-zig generates its bindings from the SDK
     // installed where it builds, which only a Mac has. Absent until the package is fetched, which the
-    // lazy dependency asks for, configure then running again.
-    const metal_api: ?*std.Build.Module = if (target.result.os.tag != .macos) null else metal: {
+    // lazy dependency asks for, configure then running again. One instance of the bindings, AppKit's
+    // included, for every module on them: two would be two sets of types for one class.
+    const darwin: ?*std.Build.Module = if (target.result.os.tag != .macos) null else darwin: {
         const darwin_zig = b.lazyDependency("darwin_zig", .{
             .target = target,
             .optimize = optimize,
-            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore" }),
+            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit" }),
             .@"clang-target" = b.fmt("{s}-apple-macos15.0", .{if (target.result.cpu.arch == .aarch64) "arm64" else @tagName(target.result.cpu.arch)}),
-        }) orelse break :metal null;
-        break :metal b.addModule("metal_api", .{
-            .root_source_file = b.path("src/metal/root.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ .{ .name = "darwin", .module = darwin_zig.module("darwin") }, core_import, math_import, utils_import, config_import, gpu_parts_import },
-        });
+        }) orelse break :darwin null;
+        break :darwin darwin_zig.module("darwin");
     };
+    const metal_api: ?*std.Build.Module = if (darwin) |darwin_module| b.addModule("metal_api", .{
+        .root_source_file = b.path("src/metal/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "darwin", .module = darwin_module }, core_import, math_import, utils_import, config_import, gpu_parts_import },
+    }) else null;
 
     const glfw_api = b.addModule("glfw_api", .{
         .root_source_file = b.path("src/glfw/root.zig"),
@@ -314,6 +316,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .target = target,
         .optimize = optimize,
         .imports = &.{ vk_import, zglfw_import, vulkan_api_import },
+    });
+    // The same for Metal: a layer on a GLFW window's view, for the Metal backend to adopt.
+    if (darwin) |darwin_module| _ = b.addModule("metal_glfw_integration", .{
+        .root_source_file = b.path("src/metal_glfw/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "darwin", .module = darwin_module }, zglfw_import },
     });
 
     // `asset` for the manifest/handle types, `zigimg` for `asset_manager/image_loader.zig`. No GPU

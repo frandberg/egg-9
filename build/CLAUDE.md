@@ -106,9 +106,14 @@ by relative path.
   this file.
   - **The GPU backend is the build's `-Dgpu`** (`App.Options.gpu`, read by `project.add` for the game
     and its export and by `editor/build.zig` for the editor), and `create` adds that backend's modules
-    alone to the runtime's clone (`vulkan_api`, `vulkan_glfw_integration`): a module imported is a
-    module whose libraries are linked, used or not. A program names no backend; `GpuApi` is
-    `src/config/gpu.zig`'s, which the build reads by relative path.
+    alone to the runtime's clone (`vulkan_api` and `vulkan_glfw_integration`, or `metal_api` and
+    `metal_glfw_integration`): a module imported is a module whose libraries are linked, used or not.
+    Metal's are made for a macOS target alone, so `-Dgpu=metal` for another is a configure-time panic
+    naming it. **One instance of darwin-zig's bindings serves both** (`createModules`): two would be two
+    sets of types for one class, and the layer one makes would not be the layer the other takes. A
+    program names no backend; `GpuApi` is `src/config/gpu.zig`'s, which the build reads by relative
+    path. **A Metal install bundles no Vulkan library**, portable or dist: MoltenVK and the SDK's
+    loader are Vulkan's (`install.zig`).
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader` and the
   engine's own shaders (below); `internal/fingerprint.zig` — the fingerprint (above);
   `internal/imgui.zig` — Dear ImGui's C build and its bindings, and `internal/file_dialog.zig` — the
@@ -421,8 +426,8 @@ compile error: each is an invariant a copied line silently violates.
   construction.
 - **darwin-zig is the Metal backend's one dependency, asked for by a macOS target alone**
   (`createModules`): a lazy package, so a build for another platform never fetches it, and its bindings
-  are generated only when something importing `metal_api` is compiled — a Vulkan program never runs
-  its generator. It generates from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or
+  — Foundation, Metal, QuartzCore and AppKit — are generated only when something importing `metal_api`
+  or `metal_glfw_integration` is compiled: a Vulkan program never runs its generator. It generates from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or
   its command line tools; `clang-target` is the target's architecture at macOS 15, the backend's
   floor (`src/metal/CLAUDE.md`).
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,

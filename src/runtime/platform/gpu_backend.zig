@@ -6,6 +6,7 @@ const install_options = @import("install_options");
 
 const chosen = switch (install_options.gpu) {
     .vulkan => @import("gpu/vulkan.zig"),
+    .metal => @import("gpu/metal.zig"),
 };
 
 /// What the backend opens before the window system starts, held until after the backend stops.

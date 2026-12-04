@@ -6,7 +6,7 @@ const builtin = @import("builtin");
 /// The GPU backends a program can be built on, one at a time: the build's `-Dgpu`, never the
 /// program's. The build reads this file too (`build/app/install.zig`), so the option and the runtime
 /// name the backends alike.
-pub const GpuApi = enum { vulkan };
+pub const GpuApi = enum { vulkan, metal };
 
 /// What an app needs of a GPU.
 ///
