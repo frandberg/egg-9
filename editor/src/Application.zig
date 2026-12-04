@@ -196,7 +196,7 @@ pub const Confirm = union(enum) {
 pub const InitError = engine.renderer2d.Renderer2D.InitError || imgui.Gui.CreateError;
 /// What `onRender` fails with: the scene's view rebuilt, the UI and the edit view drawn, the panels'
 /// work — the Assets panel's scan, a copy, a prefab saved — and out of memory.
-pub const RenderError = OpenSceneError || engine.renderer2d.Renderer2D.RenderError || engine.renderer3d.Renderer3D.RenderError || imgui.Renderer.RenderError || engine.WindowSystem.Canvas.Error || unregistered.FindError || clipboard.WriteError || error{EmptyPrefab};
+pub const RenderError = OpenSceneError || engine.renderer2d.Renderer2D.RenderError || engine.renderer3d.Renderer3D.RenderError || imgui.Renderer.RenderError || engine.WindowSystem.Canvas.Error || unregistered.FindError || clipboard.WriteError || error{PrefabEmpty};
 
 pub const PrefabChange = union(enum) {
     open: engine.asset.PrefabHandle,
@@ -275,7 +275,7 @@ pub fn isOpen(self: *const Application) bool {
 /// meanwhile, when it has never been built (`Project.buildToOpen`).
 fn beginOpen(self: *Application, directory: []const u8) void {
     var opened = Project.read(self.ctx.allocator, self.ctx.io, directory) catch |err| switch (err) {
-        error.NotAProject => return self.refuseNotAProject(directory),
+        error.ProjectUnrecognized => return self.refuseNotAProject(directory),
         else => return self.status.set("cannot read the project in {s}: {t}", .{ directory, err }),
     };
     if (self.project.open) |open| if (std.mem.eql(u8, open.paths.build_root, opened.paths.build_root)) {
@@ -510,7 +510,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) Document2D.PrefabFileE
     const uuid = document.selection.primary orelse return;
     const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "the entity";
     var made = document.makePrefabFile(uuid) catch |err| switch (err) {
-        error.EmptyPrefab => return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{}),
+        error.PrefabEmpty => return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{}),
         else => return err,
     };
     defer made.file.deinit();

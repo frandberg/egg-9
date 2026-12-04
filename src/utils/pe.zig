@@ -7,7 +7,7 @@ const std = @import("std");
 
 pub const Error = error{
     /// Too short, or not starting with the `MZ` and `PE\0\0` signatures.
-    NotAnImage,
+    ImageUnrecognized,
     /// A header or the debug record points outside the file.
     ImageTruncated,
 };
@@ -40,11 +40,11 @@ pub fn stripDebugInfoPath(image: []u8) Error!?DebugInfoName {
 
 /// The bytes of `image`'s CodeView debug record, or `null` when it has none.
 fn findCodeViewRecord(image: []u8) Error!?[]u8 {
-    if (image.len < 0x40 or !std.mem.eql(u8, image[0..2], "MZ")) return Error.NotAnImage;
+    if (image.len < 0x40 or !std.mem.eql(u8, image[0..2], "MZ")) return Error.ImageUnrecognized;
     // Offsets from the file are summed as `u64`: a hostile header's `u32`s would overflow their own
     // width before the bounds checks could refuse them.
-    const pe: u64 = read(u32, image, 0x3c) catch return Error.NotAnImage;
-    if (pe + 24 > image.len or !std.mem.eql(u8, image[@intCast(pe)..][0..4], "PE\x00\x00")) return Error.NotAnImage;
+    const pe: u64 = read(u32, image, 0x3c) catch return Error.ImageUnrecognized;
+    if (pe + 24 > image.len or !std.mem.eql(u8, image[@intCast(pe)..][0..4], "PE\x00\x00")) return Error.ImageUnrecognized;
     const section_count = try read(u16, image, pe + 6);
     const optional_size = try read(u16, image, pe + 20);
     const optional = pe + 24;
@@ -52,7 +52,7 @@ fn findCodeViewRecord(image: []u8) Error!?[]u8 {
     const directories: u64 = switch (try read(u16, image, optional)) {
         0x20b => optional + 112,
         0x10b => optional + 96,
-        else => return Error.NotAnImage,
+        else => return Error.ImageUnrecognized,
     };
     const debug_directory = 6;
     const debug_rva = try read(u32, image, directories + debug_directory * 8);
@@ -162,7 +162,7 @@ test "a bare file name is left as it is and says so, and either separator counts
 
 test "what is not an image is refused, and an image without debug info names nothing" {
     var text: [0x100]u8 = @splat(0x78);
-    try std.testing.expectError(Error.NotAnImage, stripDebugInfoPath(&text));
+    try std.testing.expectError(Error.ImageUnrecognized, stripDebugInfoPath(&text));
     var image = testImage(16, "Game.pdb");
     @memset(image[0x80 + 24 + 112 + 6 * 8 ..][0..8], 0);
     try std.testing.expectEqual(null, try stripDebugInfoPath(&image));
@@ -208,7 +208,7 @@ test "header offsets near 4 GiB are refused or followed, never overflowed" {
     // A PE header offset whose fields lie past the `u32` range: refused, not wrapped to the file's start.
     var far_header = testImage(16, "Game.pdb");
     std.mem.writeInt(u32, far_header[0x3c..][0..4], 0xffff_fff0, .little);
-    try std.testing.expectError(Error.NotAnImage, stripDebugInfoPath(&far_header));
+    try std.testing.expectError(Error.ImageUnrecognized, stripDebugInfoPath(&far_header));
 
     // A section at the top of the address space, whose end is past `u32`: its debug directory still
     // maps to its file offset.

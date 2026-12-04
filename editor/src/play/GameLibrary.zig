@@ -39,7 +39,7 @@ directory: []u8,
 
 /// What `load` fails with: no library built at the path, its copy made and opened, one that is no game
 /// library, one built with another fingerprint than the editor's, and out of memory.
-pub const LoadError = std.mem.Allocator.Error || std.Io.Dir.CreateDirPathError || std.Io.Dir.CopyFileError || engine.utils.DynamicLibrary.OpenError || error{ LibraryNotBuilt, NotAGameLibrary, FingerprintMismatch };
+pub const LoadError = std.mem.Allocator.Error || std.Io.Dir.CreateDirPathError || std.Io.Dir.CopyFileError || engine.utils.DynamicLibrary.OpenError || error{ LibraryNotBuilt, GameLibraryUnrecognized, FingerprintMismatch };
 
 /// The library built at `path`, loaded from a fresh copy beside it, checked and installed.
 pub fn load(allocator: std.mem.Allocator, io: std.Io, path: []const u8) LoadError!GameLibrary {
@@ -57,7 +57,7 @@ pub fn load(allocator: std.mem.Allocator, io: std.Io, path: []const u8) LoadErro
 
     var library = try engine.utils.DynamicLibrary.open(allocator, copy);
     errdefer library.close();
-    const entry = library.lookup(*const fn () callconv(.c) *const GameApi, application.library.entry_symbol) orelse return error.NotAGameLibrary;
+    const entry = library.lookup(*const fn () callconv(.c) *const GameApi, application.library.entry_symbol) orelse return error.GameLibraryUnrecognized;
     const api = entry();
     if (!std.mem.eql(u8, api.fingerprint, fingerprint)) {
         log.warn("{s} was built as {s}, the editor as {s}: rebuild the editor or the game", .{ path, api.fingerprint, fingerprint });

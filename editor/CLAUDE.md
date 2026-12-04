@@ -356,7 +356,7 @@ stopped: what that means is the host's to decide.
 - **A save refuses a scene the build or a game's load would**: tags two entities share (each named in
   the log with every entity using it, `engine.scene.findTagConflicts`), an untagged entity, one without
   a transform, and a parent naming nothing or a cycle. An empty tag fails the save itself
-  (`error.EmptyTag`, `engine.scene.storage`).
+  (`error.TagEmpty`, `engine.scene.storage`).
 - **An unchanged save is byte-identical to the file**: the scene writer is deterministic and the
   committed scenes are in its output form, so changing one tint and saving diffs exactly that line.
 - **The scene is the single source of truth, redrawn every frame.** The inspector writes straight into

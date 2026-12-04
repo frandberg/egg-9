@@ -132,14 +132,14 @@ pub const ValidateError = error{
 };
 
 /// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
-pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotAMeshFile, UnsupportedMeshVersion } || ValidateError;
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ MeshFileUnrecognized, MeshVersionUnsupported } || ValidateError;
 
 /// Every string and slice is owned by `allocator` — pass an arena.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!MeshLayout {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
-        error.OtherFormat => error.NotAMeshFile,
-        error.UnsupportedVersion => error.UnsupportedMeshVersion,
+        error.OtherFormat => error.MeshFileUnrecognized,
+        error.VersionUnsupported => error.MeshVersionUnsupported,
     };
     const layout = try std.json.parseFromValueLeaky(MeshLayout, allocator, root, .{ .ignore_unknown_fields = true });
     try layout.validate();
@@ -263,8 +263,8 @@ test "a mesh layout writes and parses back the same" {
 test "a file that is not a mesh, or of another version, is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    try std.testing.expectError(error.NotAMeshFile, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":1}"));
-    try std.testing.expectError(error.UnsupportedMeshVersion, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":2}"));
+    try std.testing.expectError(error.MeshFileUnrecognized, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":1}"));
+    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":2}"));
 }
 
 test "each thing a layout must keep is refused by name when it is broken" {

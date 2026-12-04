@@ -86,12 +86,12 @@ test "a chain longer than the texture's, or of no levels, is refused by name" {
     const gpu = backend.gpuContext();
     const size: @import("math").Size2Du = .{ .width = 8, .height = 8 };
 
-    try std.testing.expectError(error.InvalidMipLevels, gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm, .mip_levels = 5 }));
+    try std.testing.expectError(error.MipLevelsInvalid, gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm, .mip_levels = 5 }));
 
     const texture = try gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm, .mip_levels = 2 });
     defer gpu.destroyTexture(texture);
-    try std.testing.expectError(error.InvalidMipLevels, gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 3 } }));
-    try std.testing.expectError(error.InvalidMipLevels, gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 0 } }));
+    try std.testing.expectError(error.MipLevelsInvalid, gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 3 } }));
+    try std.testing.expectError(error.MipLevelsInvalid, gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 0 } }));
 }
 
 test "a texture is written once, and a second write is refused by name" {
@@ -120,15 +120,15 @@ test "a texture or upload of no pixels, past the texture, or with rows shorter t
     const gpu = backend.gpuContext();
     const size: @import("math").Size2Du = .{ .width = 4, .height = 4 };
 
-    try std.testing.expectError(error.InvalidTextureSize, gpu.createTexture(.{ .size = .{ .width = 0, .height = 4 }, .format = .r8g8b8a8_unorm }));
+    try std.testing.expectError(error.TextureSizeInvalid, gpu.createTexture(.{ .size = .{ .width = 0, .height = 4 }, .format = .r8g8b8a8_unorm }));
 
     const texture = try gpu.createTexture(.{ .size = size, .format = .r8g8b8a8_unorm });
     defer gpu.destroyTexture(texture);
-    try std.testing.expectError(error.InvalidTextureUploadSize, gpu.beginTextureWrite(texture, .{ .region = .{ .size = .{ .width = 4, .height = 0 } } }));
+    try std.testing.expectError(error.TextureUploadSizeInvalid, gpu.beginTextureWrite(texture, .{ .region = .{ .size = .{ .width = 4, .height = 0 } } }));
     try std.testing.expectError(error.UploadOutOfBounds, gpu.beginTextureWrite(texture, .{ .region = .{ .size = .{ .width = 5, .height = 4 } } }));
     // Four texels of four bytes: a row is 16 bytes, and a pitch must hold one and be whole texels.
-    try std.testing.expectError(error.InvalidTextureRowPitch, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size, .bytes_per_row = 12 } }));
-    try std.testing.expectError(error.InvalidTextureRowPitch, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size, .bytes_per_row = 18 } }));
+    try std.testing.expectError(error.TextureRowPitchInvalid, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size, .bytes_per_row = 12 } }));
+    try std.testing.expectError(error.TextureRowPitchInvalid, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size, .bytes_per_row = 18 } }));
 }
 
 test "a texture in a block format is refused an upload laid out by texels" {
@@ -144,5 +144,5 @@ test "a texture in a block format is refused an upload laid out by texels" {
 
     const texture = try gpu.createTexture(.{ .size = .{ .width = 4, .height = 4 }, .format = format });
     defer gpu.destroyTexture(texture);
-    try std.testing.expectError(error.UnsupportedTextureUploadFormat, gpu.beginTextureWrite(texture, .{ .region = .{ .size = .{ .width = 4, .height = 4 } } }));
+    try std.testing.expectError(error.TextureUploadFormatUnsupported, gpu.beginTextureWrite(texture, .{ .region = .{ .size = .{ .width = 4, .height = 4 } } }));
 }

@@ -19,7 +19,7 @@ const EntityUuid = asset.EntityUuid;
 /// What building a hierarchy does with a parent that names no entity of the scene, or a chain of
 /// parents that comes back to where it started.
 pub const BrokenParent = enum {
-    /// Fail with `error.UnknownParent` or `error.ParentCycle`: a scene loaded to be played is placed
+    /// Fail with `error.ParentUnknown` or `error.ParentCycle`: a scene loaded to be played is placed
     /// as written or not at all.
     fail,
     /// Treat the entity as having no parent — for a cycle, the one whose parent closes it: a scene
@@ -65,7 +65,7 @@ pub fn Hierarchy(comptime Authored: type) type {
             children: []EntityUuid,
         };
 
-        pub const BuildError = std.mem.Allocator.Error || error{ UnknownParent, ParentCycle };
+        pub const BuildError = std.mem.Allocator.Error || error{ ParentUnknown, ParentCycle };
 
         /// The hierarchy of an empty scene: what a holder starts with before it first builds one.
         pub fn init(allocator: std.mem.Allocator) Self {
@@ -98,7 +98,7 @@ pub fn Hierarchy(comptime Authored: type) type {
                 if (self.nodes.contains(entity.parent.*) and !entity.parent.eql(entity.uuid)) {
                     self.nodes.getPtr(entity.uuid).?.parent = entity.parent.*;
                 } else switch (broken) {
-                    .fail => return if (entity.parent.eql(entity.uuid)) error.ParentCycle else error.UnknownParent,
+                    .fail => return if (entity.parent.eql(entity.uuid)) error.ParentCycle else error.ParentUnknown,
                     .as_root => try broken_list.append(allocator, entity.uuid),
                 }
             }
@@ -334,7 +334,7 @@ test "a parent naming nothing, or parents in a cycle, fail the build or are brok
     var unknown: TestScene = .init(std.testing.allocator);
     defer unknown.deinit();
     try unknown.put(testUuid(1), .{ .parent = testUuid(8) });
-    try std.testing.expectError(error.UnknownParent, TestHierarchy.build(std.testing.allocator, &unknown, .fail));
+    try std.testing.expectError(error.ParentUnknown, TestHierarchy.build(std.testing.allocator, &unknown, .fail));
 
     var own: TestScene = .init(std.testing.allocator);
     defer own.deinit();

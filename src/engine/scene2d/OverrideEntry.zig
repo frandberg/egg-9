@@ -26,16 +26,16 @@ path: Path,
 pub const Path = utils.BoundedArray(PrefabEntityUuid, max_depth);
 
 /// The rules of a file's override entries, a scene's or a prefab's: each names an entity by a path at
-/// least one prefab entity long (`error.EmptyOverridePath`), and holds only components an override may
+/// least one prefab entity long (`error.OverridePathEmpty`), and holds only components an override may
 /// replace (`scene2d.isOverridable`) — no tag, parent or prefab (`error.OverrideWithStructure`). Whether
 /// its instance and path name an entity is resolution's to find out (`Resolution.stale`).
 /// What `checkOverrides` refuses: an entry with no path, or one holding a place in the tree.
-pub const CheckError = error{ EmptyOverridePath, OverrideWithStructure };
+pub const CheckError = error{ OverridePathEmpty, OverrideWithStructure };
 
 pub fn checkOverrides(file: *const Scene2D) CheckError!void {
     var entries = file.constQuery(&.{.override_entry});
     while (entries.next()) |entry| {
-        if (entry.override_entry.path.len == 0) return error.EmptyOverridePath;
+        if (entry.override_entry.path.len == 0) return error.OverridePathEmpty;
         const whole = file.entity(entry.uuid).?;
         inline for (comptime std.enums.values(Scene2D.Component)) |component| {
             if (comptime component == .override_entry or prefab.isOverridable(component)) continue;

@@ -19,14 +19,14 @@ pub const Names = struct {
     bundle_identifier: []const u8,
 };
 
-pub const NameError = error{ InvalidName, NameTooLong, NameIsKeyword, InvalidBundleIdentifier };
+pub const NameError = error{ NameInvalid, NameTooLong, NameIsKeyword, BundleIdentifierInvalid };
 
 /// Every name the project is known by, from the name it is given and the bundle identifier, if one is.
 /// Refuses a name that makes no package Zig accepts, rather than writing a `build.zig.zon` the first
 /// build would refuse.
 pub fn deriveNames(arena: std.mem.Allocator, name: []const u8, bundle_identifier: ?[]const u8) (NameError || std.mem.Allocator.Error)!Names {
-    if (name.len == 0 or !std.ascii.isAlphabetic(name[0])) return error.InvalidName;
-    for (name) |c| if (!(std.ascii.isAlphanumeric(c) or c == '_' or c == '-')) return error.InvalidName;
+    if (name.len == 0 or !std.ascii.isAlphabetic(name[0])) return error.NameInvalid;
+    for (name) |c| if (!(std.ascii.isAlphanumeric(c) or c == '_' or c == '-')) return error.NameInvalid;
     if (name.len > max_package_name_len) return error.NameTooLong;
 
     const package = try arena.alloc(u8, name.len);
@@ -39,7 +39,7 @@ pub fn deriveNames(arena: std.mem.Allocator, name: []const u8, bundle_identifier
         for (tail, name) |*out, c| out.* = if (c == '_') '-' else std.ascii.toLower(c);
         break :blk try std.fmt.allocPrint(arena, "com.example.{s}", .{tail});
     };
-    if (!isBundleIdentifier(identifier)) return error.InvalidBundleIdentifier;
+    if (!isBundleIdentifier(identifier)) return error.BundleIdentifierInvalid;
     return .{ .name = name, .package = package, .bundle_identifier = identifier };
 }
 
@@ -74,7 +74,7 @@ pub fn makeEnginePath(arena: std.mem.Allocator, project_root: []const u8, engine
 /// A placeholder's value: `{{key}}` in a template becomes `value`.
 pub const Value = struct { key: []const u8, value: []const u8 };
 
-pub const RenderError = error{ UnknownPlaceholder, UnterminatedPlaceholder } || std.mem.Allocator.Error;
+pub const RenderError = error{ PlaceholderUnknown, PlaceholderUnterminated } || std.mem.Allocator.Error;
 
 /// `template` with every `{{key}}` replaced by its value. A placeholder with no value, or one never
 /// closed, is an error, never left in the output: a file that compiled with `{{name}}` in a string
@@ -86,11 +86,11 @@ pub fn render(allocator: std.mem.Allocator, template: []const u8, values: []cons
     while (std.mem.find(u8, rest, "{{")) |open| {
         try out.appendSlice(allocator, rest[0..open]);
         const after = rest[open + 2 ..];
-        const close = std.mem.find(u8, after, "}}") orelse return error.UnterminatedPlaceholder;
+        const close = std.mem.find(u8, after, "}}") orelse return error.PlaceholderUnterminated;
         const key = after[0..close];
         const value = for (values) |candidate| {
             if (std.mem.eql(u8, candidate.key, key)) break candidate.value;
-        } else return error.UnknownPlaceholder;
+        } else return error.PlaceholderUnknown;
         try out.appendSlice(allocator, value);
         rest = after[close + 2 ..];
     }
@@ -151,7 +151,7 @@ pub fn makeFiles(arena: std.mem.Allocator, random: std.Random, names: Names, eng
         .metadata = .{ .scene = .{} },
     }) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
-        error.DuplicateAssetName, error.DuplicateAssetUuid => unreachable,
+        error.AssetNameTaken, error.AssetUuidTaken => unreachable,
     };
     var written: std.Io.Writer.Allocating = .init(arena);
     registry.write(&written.writer) catch |err| switch (err) {
@@ -178,15 +178,15 @@ test "a name no package can have is refused" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    try std.testing.expectError(error.InvalidName, deriveNames(a, "", null));
-    try std.testing.expectError(error.InvalidName, deriveNames(a, "2fast", null));
-    try std.testing.expectError(error.InvalidName, deriveNames(a, "My Game", null));
+    try std.testing.expectError(error.NameInvalid, deriveNames(a, "", null));
+    try std.testing.expectError(error.NameInvalid, deriveNames(a, "2fast", null));
+    try std.testing.expectError(error.NameInvalid, deriveNames(a, "My Game", null));
     try std.testing.expectError(error.NameIsKeyword, deriveNames(a, "Fn", null));
     try std.testing.expectError(error.NameTooLong, deriveNames(a, "Abcdefghijklmnopqrstuvwxyz0123456", null));
     _ = try deriveNames(a, "Abcdefghijklmnopqrstuvwxyz012345", null);
-    try std.testing.expectError(error.InvalidBundleIdentifier, deriveNames(a, "Game", "game"));
-    try std.testing.expectError(error.InvalidBundleIdentifier, deriveNames(a, "Game", "com..game"));
-    try std.testing.expectError(error.InvalidBundleIdentifier, deriveNames(a, "Game", "com.my_game"));
+    try std.testing.expectError(error.BundleIdentifierInvalid, deriveNames(a, "Game", "game"));
+    try std.testing.expectError(error.BundleIdentifierInvalid, deriveNames(a, "Game", "com..game"));
+    try std.testing.expectError(error.BundleIdentifierInvalid, deriveNames(a, "Game", "com.my_game"));
 }
 
 /// Zig's own check (`Package.Fingerprint.validate`, in the compiler, which no module can import),
@@ -222,8 +222,8 @@ test "every placeholder is filled, and one with no value is refused" {
     const rendered = try render(std.testing.allocator, "x{{a}}y{{bc}}{{a}}", &values);
     defer std.testing.allocator.free(rendered);
     try std.testing.expectEqualStrings("x1y1", rendered);
-    try std.testing.expectError(error.UnknownPlaceholder, render(std.testing.allocator, "{{d}}", &values));
-    try std.testing.expectError(error.UnterminatedPlaceholder, render(std.testing.allocator, "{{a", &values));
+    try std.testing.expectError(error.PlaceholderUnknown, render(std.testing.allocator, "{{d}}", &values));
+    try std.testing.expectError(error.PlaceholderUnterminated, render(std.testing.allocator, "{{a", &values));
 }
 
 test "a new project's sources parse, its scene holds a camera and a square, and its registry names it" {

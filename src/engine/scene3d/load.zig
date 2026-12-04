@@ -19,19 +19,19 @@ const log = std.log.scoped(.engine);
 pub const LoadError = core.Assets.Error || storage.LoadError || Hierarchy.BuildError || CheckError;
 
 /// What `check` fails with.
-pub const CheckError = error{ UntaggedEntity, UntransformedEntity, UnknownCamera, SeveralDirectionalLights, RotationNotUnit, MovingMeshBody, TurningStaticBody, MasslessDynamicBody };
+pub const CheckError = error{ EntityUntagged, EntityUntransformed, CameraUnknown, DirectionalLightRepeated, RotationNotUnit, MeshBodyMoving, StaticBodyTurning, DynamicBodyMassless };
 
 /// The 3D scene asset `handle`, deserialized and checked. Nothing is spawned: what its entities become
 /// is the app's, or `engine.World3D`'s. The caller owns the result; the file is unloaded on every path.
 ///
 /// A scene that cannot be placed fails here rather than in the app: an entity without a tag
-/// (`error.UntaggedEntity`) or a transform (`error.UntransformedEntity`), a parent naming nothing
-/// (`error.UnknownParent`) or a cycle of parents (`error.ParentCycle`), a starting camera that is no
-/// camera (`error.UnknownCamera`), more than one directional light (`error.SeveralDirectionalLights` —
+/// (`error.EntityUntagged`) or a transform (`error.EntityUntransformed`), a parent naming nothing
+/// (`error.ParentUnknown`) or a cycle of parents (`error.ParentCycle`), a starting camera that is no
+/// camera (`error.CameraUnknown`), more than one directional light (`error.DirectionalLightRepeated` —
 /// a scene has one sun), a rotation that is not unit length (`error.RotationNotUnit`, which would
-/// stretch what it turns), a body whose mesh shape moves (`error.MovingMeshBody` — a surface has no
-/// inside to push), a static body that turns (`error.TurningStaticBody`) or a dynamic one with no mass
-/// (`error.MasslessDynamicBody`, a density of zero or less), a 2D scene's file
+/// stretch what it turns), a body whose mesh shape moves (`error.MeshBodyMoving` — a surface has no
+/// inside to push), a static body that turns (`error.StaticBodyTurning`) or a dynamic one with no mass
+/// (`error.DynamicBodyMassless`, a density of zero or less), a 2D scene's file
 /// (`error.SceneOfAnotherKind`), and the loader's and
 /// `Scene3D.parse`'s own errors. Each is logged with what it is about.
 pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) LoadError!Scene3D {
@@ -56,8 +56,8 @@ pub fn load(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.Sce
 /// placed, its parents naming entities of it with no cycle, its starting camera a camera, one
 /// directional light at most, and every rotation unit length.
 pub fn check(allocator: std.mem.Allocator, of: *const Scene3D) (CheckError || Hierarchy.BuildError)!void {
-    if (tags.findUntagged(Scene3D, of) != null) return error.UntaggedEntity;
-    if (hierarchy.findUntransformed(Scene3D, of) != null) return error.UntransformedEntity;
+    if (tags.findUntagged(Scene3D, of) != null) return error.EntityUntagged;
+    if (hierarchy.findUntransformed(Scene3D, of) != null) return error.EntityUntransformed;
     var placed = try Hierarchy.build(allocator, of, .fail);
     placed.deinit();
     try of.settings.check(of);
@@ -66,7 +66,7 @@ pub fn check(allocator: std.mem.Allocator, of: *const Scene3D) (CheckError || Hi
     while (lights.next()) |entity| {
         if (entity.light.kind == .directional) suns += 1;
     }
-    if (suns > 1) return error.SeveralDirectionalLights;
+    if (suns > 1) return error.DirectionalLightRepeated;
     var transforms = of.constQuery(&.{.transform});
     while (transforms.next()) |entity| {
         if (!entity.transform.rotation.isUnit()) return error.RotationNotUnit;
@@ -74,10 +74,10 @@ pub fn check(allocator: std.mem.Allocator, of: *const Scene3D) (CheckError || Hi
     var bodies = of.constQuery(&.{.body});
     while (bodies.next()) |entity| {
         const body = entity.body;
-        if (body.collider.shape == .mesh and body.kind != .static) return error.MovingMeshBody;
+        if (body.collider.shape == .mesh and body.kind != .static) return error.MeshBodyMoving;
         const spin = body.angular_velocity;
-        if (body.kind == .static and (spin.x != 0 or spin.y != 0 or spin.z != 0)) return error.TurningStaticBody;
-        if (body.kind == .dynamic and !(body.collider.density > 0)) return error.MasslessDynamicBody;
+        if (body.kind == .static and (spin.x != 0 or spin.y != 0 or spin.z != 0)) return error.StaticBodyTurning;
+        if (body.kind == .dynamic and !(body.collider.density > 0)) return error.DynamicBodyMassless;
     }
 }
 
@@ -107,17 +107,17 @@ test "a 3D scene breaking a rule is refused by name, and one keeping them all pa
     var untagged = try makeKeptScene();
     defer untagged.deinit();
     try untagged.put(testUuid(3), .{ .transform = origin });
-    try testing.expectError(error.UntaggedEntity, check(testing.allocator, &untagged));
+    try testing.expectError(error.EntityUntagged, check(testing.allocator, &untagged));
 
     var nowhere = try makeKeptScene();
     defer nowhere.deinit();
     try nowhere.put(testUuid(3), .{ .tag = try .fromText("nowhere") });
-    try testing.expectError(error.UntransformedEntity, check(testing.allocator, &nowhere));
+    try testing.expectError(error.EntityUntransformed, check(testing.allocator, &nowhere));
 
     var orphan = try makeKeptScene();
     defer orphan.deinit();
     try orphan.put(testUuid(3), .{ .tag = try .fromText("orphan"), .transform = origin, .parent = testUuid(9) });
-    try testing.expectError(error.UnknownParent, check(testing.allocator, &orphan));
+    try testing.expectError(error.ParentUnknown, check(testing.allocator, &orphan));
 
     var cycle = try makeKeptScene();
     defer cycle.deinit();
@@ -128,12 +128,12 @@ test "a 3D scene breaking a rule is refused by name, and one keeping them all pa
     var blind = try makeKeptScene();
     defer blind.deinit();
     blind.settings.camera = testUuid(1);
-    try testing.expectError(error.UnknownCamera, check(testing.allocator, &blind));
+    try testing.expectError(error.CameraUnknown, check(testing.allocator, &blind));
 
     var two_suns = try makeKeptScene();
     defer two_suns.deinit();
     try two_suns.put(testUuid(3), .{ .tag = try .fromText("moon"), .transform = origin, .light = .{ .kind = .{ .directional = .{} } } });
-    try testing.expectError(error.SeveralDirectionalLights, check(testing.allocator, &two_suns));
+    try testing.expectError(error.DirectionalLightRepeated, check(testing.allocator, &two_suns));
     // A point light beside the sun is no second sun.
     var lamp = try makeKeptScene();
     defer lamp.deinit();
@@ -148,12 +148,12 @@ test "a 3D scene breaking a rule is refused by name, and one keeping them all pa
     var moving_mesh = try makeKeptScene();
     defer moving_mesh.deinit();
     try moving_mesh.put(testUuid(3), .{ .tag = try .fromText("ground"), .transform = origin, .body = .{ .collider = .{ .shape = .{ .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_0000000000e2) } } }, .kind = .kinematic } });
-    try testing.expectError(error.MovingMeshBody, check(testing.allocator, &moving_mesh));
+    try testing.expectError(error.MeshBodyMoving, check(testing.allocator, &moving_mesh));
 
     var turning = try makeKeptScene();
     defer turning.deinit();
     try turning.put(testUuid(3), .{ .tag = try .fromText("pillar"), .transform = origin, .body = .{ .collider = .{ .shape = .{ .box = .{} } }, .angular_velocity = .{ .x = 0, .y = 1, .z = 0 } } });
-    try testing.expectError(error.TurningStaticBody, check(testing.allocator, &turning));
+    try testing.expectError(error.StaticBodyTurning, check(testing.allocator, &turning));
     // Turning while kinematic is a platform.
     turning.get(testUuid(3), .body).?.kind = .kinematic;
     try check(testing.allocator, &turning);
@@ -161,7 +161,7 @@ test "a 3D scene breaking a rule is refused by name, and one keeping them all pa
     turning.get(testUuid(3), .body).?.kind = .dynamic;
     try check(testing.allocator, &turning);
     turning.get(testUuid(3), .body).?.collider.density = 0;
-    try testing.expectError(error.MasslessDynamicBody, check(testing.allocator, &turning));
+    try testing.expectError(error.DynamicBodyMassless, check(testing.allocator, &turning));
 }
 
 test "every 3D component is written and read back as it was" {

@@ -28,7 +28,7 @@ const assert = utils.assert;
 /// What making or remaking a swapchain fails with: asking the surface what it supports, Vulkan's
 /// swapchain, images, views and semaphores, out of memory, and a surface wanting more images than a
 /// swapchain keeps.
-pub const InitError = std.mem.Allocator.Error || vk.InstanceWrapper.GetPhysicalDeviceSurfaceCapabilitiesKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfaceFormatsKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfacePresentModesKHRError || vk.DeviceWrapper.CreateSwapchainKHRError || vk.DeviceWrapper.GetSwapchainImagesKHRError || vk.DeviceWrapper.CreateImageViewError || vk.DeviceWrapper.CreateSemaphoreError || error{TooManySwapchainImages};
+pub const InitError = std.mem.Allocator.Error || vk.InstanceWrapper.GetPhysicalDeviceSurfaceCapabilitiesKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfaceFormatsKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfacePresentModesKHRError || vk.DeviceWrapper.CreateSwapchainKHRError || vk.DeviceWrapper.GetSwapchainImagesKHRError || vk.DeviceWrapper.CreateImageViewError || vk.DeviceWrapper.CreateSemaphoreError || error{SwapchainImageCountTooLarge};
 
 /// What acquiring an image fails with: waiting on its slot's last submission, Vulkan's acquire, and an
 /// image the driver does not hand over.
@@ -335,7 +335,7 @@ pub fn Swapchain(comptime frames: u32) type {
             // ones past the end would never get a view, a `render_finished` semaphore, or a layout
             // transition. An error, not an assert: ReleaseFast compiles an assert out and would leave
             // the truncated set in use.
-            if (result != .success) return error.TooManySwapchainImages;
+            if (result != .success) return error.SwapchainImageCountTooLarge;
 
             var attachments: [max_swapchain_images]Image = undefined;
             var created_views: usize = 0;

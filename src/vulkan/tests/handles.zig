@@ -14,7 +14,7 @@ test "a handle the backend never issued is refused by name" {
     try std.testing.expectError(error.TextureNotFound, gpu.textureIndex(Gpu.Texture.Handle.next()));
     try std.testing.expectError(error.SamplerNotFound, gpu.samplerIndex(Gpu.Sampler.Handle.next()));
     try std.testing.expectError(error.OffscreenTargetNotFound, gpu.offscreenTargetSize(Gpu.OffscreenTarget.Handle.next()));
-    try std.testing.expectError(error.MissingSurface, gpu.surfaceSize(Gpu.Surface.Handle.next()));
+    try std.testing.expectError(error.SurfaceMissing, gpu.surfaceSize(Gpu.Surface.Handle.next()));
     try std.testing.expectError(error.ShaderDataSetNotFound, gpu.writeShaderData(Gpu.ShaderData.SetHandle.next(), &.{}));
     try std.testing.expectError(error.PipelineLayoutNotFound, gpu.createGraphicsPipeline(.{
         .layout = Gpu.PipelineLayout.Handle.next(),
@@ -51,7 +51,7 @@ test "a recording refuses a handle the backend never issued" {
         .depth_stencil_attachment = null,
         .size = size,
     }));
-    try std.testing.expectError(error.MissingSurface, cmd.beginRenderPass(.{
+    try std.testing.expectError(error.SurfaceMissing, cmd.beginRenderPass(.{
         .color_attachments = &.{.{ .target = .{ .surface = Gpu.Surface.Handle.next() }, .clear_value = null }},
         .depth_stencil_attachment = null,
         .size = size,

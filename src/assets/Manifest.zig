@@ -85,13 +85,13 @@ pub fn fromRegistry(
 }
 
 /// Every string in the returned manifest is owned by `allocator` — pass an arena.
-/// `error.InvalidManifestEntry` for an element that is not an object or has no uuid,
-/// `DuplicateManifestUuid` for a uuid named twice.
+/// `error.ManifestEntryInvalid` for an element that is not an object or has no uuid,
+/// `AssetUuidTaken` for a uuid named twice.
 ///
 /// `ignore_unknown_fields` is what lets each element carry the `uuid` key that `Entry` does not
 /// have; it also means a stale manifest with `name`/`source_path` still parses.
 /// What `parse` fails with: the JSON, an entry that is not one, and one uuid named twice.
-pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ InvalidManifestEntry, DuplicateManifestUuid };
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ ManifestEntryInvalid, AssetUuidTaken };
 
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Manifest {
     const values = try std.json.parseFromSliceLeaky([]std.json.Value, allocator, bytes, .{});
@@ -103,9 +103,9 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Manifes
     for (values) |value| {
         const object = switch (value) {
             .object => |object| object,
-            else => return error.InvalidManifestEntry,
+            else => return error.ManifestEntryInvalid,
         };
-        const uuid_value = object.get("uuid") orelse return error.InvalidManifestEntry;
+        const uuid_value = object.get("uuid") orelse return error.ManifestEntryInvalid;
         const uuid = try handles.Uuid.jsonParseFromValue(allocator, uuid_value, .{});
 
         const entry = try std.json.parseFromValueLeaky(Entry, allocator, value, .{
@@ -116,7 +116,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Manifes
 
     // A duplicate uuid overwrote its first entry above, leaving the map shorter than the file.
     // Unreachable from a generated manifest, which is why it is an error rather than swallowed.
-    if (entries.count() != values.len) return error.DuplicateManifestUuid;
+    if (entries.count() != values.len) return error.AssetUuidTaken;
 
     return .{ .entries = entries };
 }
@@ -274,7 +274,7 @@ test "a malformed manifest is rejected rather than silently collapsed" {
     defer arena.deinit();
 
     // Two entries, one uuid: the second would overwrite the first and the count would disagree.
-    try std.testing.expectError(error.DuplicateManifestUuid, Manifest.parse(arena.allocator(),
+    try std.testing.expectError(error.AssetUuidTaken, Manifest.parse(arena.allocator(),
         \\[{"uuid": "59872d1c-8aad-4abd-8757-748038857e51", "artifact_path": "a",
         \\  "metadata": {"texture": {}}},
         \\ {"uuid": "59872d1c-8aad-4abd-8757-748038857e51", "artifact_path": "b",
@@ -282,10 +282,10 @@ test "a malformed manifest is rejected rather than silently collapsed" {
     ));
 
     // An element that is not an object, and one with no uuid at all.
-    try std.testing.expectError(error.InvalidManifestEntry, Manifest.parse(arena.allocator(),
+    try std.testing.expectError(error.ManifestEntryInvalid, Manifest.parse(arena.allocator(),
         \\["not an object"]
     ));
-    try std.testing.expectError(error.InvalidManifestEntry, Manifest.parse(arena.allocator(),
+    try std.testing.expectError(error.ManifestEntryInvalid, Manifest.parse(arena.allocator(),
         \\[{"artifact_path": "a", "metadata": {"texture": {}}}]
     ));
 }

@@ -49,7 +49,7 @@ pub fn deinit(self: *SpriteSet) void {
 
 /// `sprite` added to `group` at `placement`, its asset loaded into `assets` if it was not: an atlas
 /// sprite showing its own frame, a texture sprite the whole texture. Errors as `sprite.resolve`'s — a
-/// name the atlas lacks is `error.UnknownAtlasSprite`, logged with the name.
+/// name the atlas lacks is `error.AtlasSpriteUnknown`, logged with the name.
 /// What `add` fails with: finding the sprite (`resolve.LookupError`).
 pub const AddError = resolution.LookupError;
 

@@ -54,20 +54,20 @@ pub const Tagged = struct {
     uuid: []const u8,
 };
 
-pub const EnvelopeError = error{ NotASceneFile, SceneOfAnotherKind, UnsupportedSceneVersion, SceneMalformed };
+pub const EnvelopeError = error{ SceneFileUnrecognized, SceneOfAnotherKind, SceneVersionUnsupported, SceneMalformed };
 
 /// The entities of the scene file `root`, once its envelope is checked: an object naming `format`, a
 /// version that is the format's, and an `entities` array. The one statement of the envelope, which the
 /// build (`readEntityTags`) and `engine.scene.storage` both read through.
 ///
 /// A file naming the other kind of scene is `error.SceneOfAnotherKind`; one naming no kind of scene,
-/// or with no integer version, is not a scene file (`error.NotASceneFile`); a version that is not
-/// `format_version` is `error.UnsupportedSceneVersion`. A version is read whether the JSON was parsed
+/// or with no integer version, is not a scene file (`error.SceneFileUnrecognized`); a version that is not
+/// `format_version` is `error.SceneVersionUnsupported`. A version is read whether the JSON was parsed
 /// with numbers or with numbers as strings (`envelope.checkEnvelope`).
 pub fn checkEnvelope(root: std.json.Value, format: Format) EnvelopeError![]const std.json.Value {
     const object = envelope.checkEnvelope(root, format.name(), format_version) catch |err| return switch (err) {
-        error.OtherFormat => if (findFormat(root)) |found| (if (found != format) error.SceneOfAnotherKind else error.NotASceneFile) else error.NotASceneFile,
-        error.UnsupportedVersion => error.UnsupportedSceneVersion,
+        error.OtherFormat => if (findFormat(root)) |found| (if (found != format) error.SceneOfAnotherKind else error.SceneFileUnrecognized) else error.SceneFileUnrecognized,
+        error.VersionUnsupported => error.SceneVersionUnsupported,
     };
     const entities = object.get("entities") orelse return error.SceneMalformed;
     if (entities != .array) return error.SceneMalformed;
@@ -76,7 +76,7 @@ pub fn checkEnvelope(root: std.json.Value, format: Format) EnvelopeError![]const
 
 /// What `readFormat` fails with: bytes that are not JSON (`error.SceneMalformed`), JSON naming no kind
 /// of scene, and out of memory.
-pub const ReadFormatError = std.mem.Allocator.Error || error{ NotASceneFile, SceneMalformed };
+pub const ReadFormatError = std.mem.Allocator.Error || error{ SceneFileUnrecognized, SceneMalformed };
 
 /// The kind of scene a scene file's `bytes` say they are — what a reader of either kind asks before
 /// choosing its reader. Only the `"format"` is read; the rest of the envelope is the reader's to check.
@@ -86,7 +86,7 @@ pub fn readFormat(arena: std.mem.Allocator, bytes: []const u8) ReadFormatError!F
         error.OutOfMemory => return error.OutOfMemory,
         else => return error.SceneMalformed,
     };
-    return findFormat(root) orelse error.NotASceneFile;
+    return findFormat(root) orelse error.SceneFileUnrecognized;
 }
 
 /// The kind of scene `root` says it is, or `null` for a file naming none.
@@ -100,19 +100,19 @@ fn findFormat(root: std.json.Value) ?Format {
     return null;
 }
 
-pub const ReadError = EnvelopeError || std.mem.Allocator.Error || error{ EmptyTag, UntaggedEntity };
+pub const ReadError = EnvelopeError || std.mem.Allocator.Error || error{ TagEmpty, EntityUntagged };
 
 /// Every entity in a scene file of either kind with its tag, in file order. Reads the envelope, each
 /// entity's uuid and
 /// its `tag_component`, nothing else. Every entity of a scene has a tag — it is what code and an editor
-/// know it by — so one without is `error.UntaggedEntity`, and an empty one `error.EmptyTag`; an
+/// know it by — so one without is `error.EntityUntagged`, and an empty one `error.TagEmpty`; an
 /// override entry is not an entity and is skipped. Everything returned is in `arena`.
 pub fn readEntityTags(arena: std.mem.Allocator, bytes: []const u8) ReadError![]const Tagged {
     return readTagged(arena, bytes, .fail);
 }
 
 /// Every named entity in a prefab file, in file order: its tag is its name in the prefab. The root
-/// and override entries have none and are skipped; an empty name is `error.EmptyTag`. Which other rules
+/// and override entries have none and are skipped; an empty name is `error.TagEmpty`. Which other rules
 /// a prefab keeps is `engine.scene`'s, checked where it is read. Everything returned is in `arena`.
 pub fn readPrefabEntityNames(arena: std.mem.Allocator, bytes: []const u8) ReadError![]const Tagged {
     return readTagged(arena, bytes, .skip);
@@ -124,22 +124,22 @@ fn readTagged(arena: std.mem.Allocator, bytes: []const u8, comptime untagged: en
         else => return error.SceneMalformed,
     };
     var tagged: std.ArrayList(Tagged) = .empty;
-    for (try checkEnvelope(root, findFormat(root) orelse return error.NotASceneFile)) |entity| {
+    for (try checkEnvelope(root, findFormat(root) orelse return error.SceneFileUnrecognized)) |entity| {
         if (entity != .object) return error.SceneMalformed;
         const uuid = entity.object.get("uuid") orelse return error.SceneMalformed;
         if (uuid != .string) return error.SceneMalformed;
         const components = entity.object.get("components") orelse switch (untagged) {
-            .fail => return error.UntaggedEntity,
+            .fail => return error.EntityUntagged,
             .skip => continue,
         };
         if (components != .object) return error.SceneMalformed;
         if (components.object.get(override_component) != null) continue;
         const tag = components.object.get(tag_component) orelse switch (untagged) {
-            .fail => return error.UntaggedEntity,
+            .fail => return error.EntityUntagged,
             .skip => continue,
         };
         if (tag != .string) return error.SceneMalformed;
-        if (tag.string.len == 0) return error.EmptyTag;
+        if (tag.string.len == 0) return error.TagEmpty;
         try tagged.append(arena, .{ .tag = tag.string, .uuid = uuid.string });
     }
     return tagged.items;
@@ -177,7 +177,7 @@ test "a scene's entities are read with their tags in file order, and an untagged
         \\  {"uuid": "33333333-3333-4333-8333-333333333333", "components": {"tag": "saw"}}
         \\]}
     );
-    try std.testing.expectError(error.UntaggedEntity, readEntityTags(arena.allocator(),
+    try std.testing.expectError(error.EntityUntagged, readEntityTags(arena.allocator(),
         \\{"format": "egg9.scene2d", "version": 2, "entities": [
         \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {"tag": "player", "transform": {}}},
         \\  {"uuid": "22222222-2222-4222-8222-222222222222", "components": {"transform": {}}}
@@ -215,13 +215,13 @@ test "an override entry is no entity of a scene, and a prefab's entities are rea
 test "an empty tag is refused where it is read" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    try std.testing.expectError(error.EmptyTag, readEntityTags(arena.allocator(),
+    try std.testing.expectError(error.TagEmpty, readEntityTags(arena.allocator(),
         \\{"format": "egg9.scene2d", "version": 2, "entities": [
         \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {"tag": ""}}
         \\]}
     ));
     // A prefab entity's name is its tag, and as empty refused.
-    try std.testing.expectError(error.EmptyTag, readPrefabEntityNames(arena.allocator(),
+    try std.testing.expectError(error.TagEmpty, readPrefabEntityNames(arena.allocator(),
         \\{"format": "egg9.scene2d", "version": 2, "entities": [
         \\  {"uuid": "11111111-1111-4111-8111-111111111111", "components": {}},
         \\  {"uuid": "22222222-2222-4222-8222-222222222222", "components": {"tag": "", "parent": "11111111-1111-4111-8111-111111111111"}}
@@ -234,12 +234,12 @@ test "the envelope is checked the same whether numbers were parsed or kept as te
     defer arena.deinit();
     const cases = [_]struct { bytes: []const u8, expected: EnvelopeError!usize }{
         .{ .bytes = "{\"format\": \"egg9.scene2d\", \"version\": 2, \"entities\": [{}]}", .expected = 1 },
-        .{ .bytes = "{\"format\": \"egg9.tilemap\", \"version\": 2, \"entities\": []}", .expected = error.NotASceneFile },
-        .{ .bytes = "{\"format\": \"egg9.scene2d\", \"entities\": []}", .expected = error.NotASceneFile },
-        .{ .bytes = "{\"format\": \"egg9.scene2d\", \"version\": 2.5, \"entities\": []}", .expected = error.NotASceneFile },
-        .{ .bytes = "{\"format\": \"egg9.scene2d\", \"version\": 1, \"entities\": []}", .expected = error.UnsupportedSceneVersion },
+        .{ .bytes = "{\"format\": \"egg9.tilemap\", \"version\": 2, \"entities\": []}", .expected = error.SceneFileUnrecognized },
+        .{ .bytes = "{\"format\": \"egg9.scene2d\", \"entities\": []}", .expected = error.SceneFileUnrecognized },
+        .{ .bytes = "{\"format\": \"egg9.scene2d\", \"version\": 2.5, \"entities\": []}", .expected = error.SceneFileUnrecognized },
+        .{ .bytes = "{\"format\": \"egg9.scene2d\", \"version\": 1, \"entities\": []}", .expected = error.SceneVersionUnsupported },
         .{ .bytes = "{\"format\": \"egg9.scene2d\", \"version\": 2, \"entities\": {}}", .expected = error.SceneMalformed },
-        .{ .bytes = "[]", .expected = error.NotASceneFile },
+        .{ .bytes = "[]", .expected = error.SceneFileUnrecognized },
     };
     for (cases) |case| {
         for ([_]bool{ true, false }) |parse_numbers| {
@@ -276,7 +276,7 @@ test "a reader of one kind of scene refuses the other's file by name, and a file
     _ = try checkEnvelope(deep, .scene3d);
     try std.testing.expectError(error.SceneOfAnotherKind, checkEnvelope(deep, .scene2d));
     try std.testing.expectError(error.SceneOfAnotherKind, checkEnvelope(flat, .scene3d));
-    try std.testing.expectError(error.NotASceneFile, checkEnvelope(try parse(arena.allocator(), "{\"format\":\"egg9.tilemap\",\"version\":2}"), .scene2d));
+    try std.testing.expectError(error.SceneFileUnrecognized, checkEnvelope(try parse(arena.allocator(), "{\"format\":\"egg9.tilemap\",\"version\":2}"), .scene2d));
 }
 
 test "tags are read from a scene of either kind" {
@@ -295,7 +295,7 @@ test "a scene file's format is read from its bytes, and a file naming none is no
     defer arena.deinit();
     try std.testing.expectEqual(Format.scene2d, try readFormat(arena.allocator(), "{\"format\":\"egg9.scene2d\",\"version\":2,\"entities\":[]}"));
     try std.testing.expectEqual(Format.scene3d, try readFormat(arena.allocator(), "{\"format\":\"egg9.scene3d\",\"version\":2,\"entities\":[]}"));
-    try std.testing.expectError(error.NotASceneFile, readFormat(arena.allocator(), "{\"format\":\"egg9.tilemap\"}"));
-    try std.testing.expectError(error.NotASceneFile, readFormat(arena.allocator(), "[1, 2]"));
+    try std.testing.expectError(error.SceneFileUnrecognized, readFormat(arena.allocator(), "{\"format\":\"egg9.tilemap\"}"));
+    try std.testing.expectError(error.SceneFileUnrecognized, readFormat(arena.allocator(), "[1, 2]"));
     try std.testing.expectError(error.SceneMalformed, readFormat(arena.allocator(), "{ not json"));
 }

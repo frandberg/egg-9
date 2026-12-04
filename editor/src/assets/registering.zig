@@ -128,7 +128,7 @@ pub fn createFile(
 
 /// What `writeNewFile` fails with: a file already there, its directory made, what a scene's or an
 /// animator's save refuses, writing it, and out of memory.
-pub const WriteNewFileError = std.mem.Allocator.Error || std.Io.Dir.CreateDirPathError || utils.file.WriteAtomicallyError || error{ PathAlreadyExists, EmptyTag, InvalidUtf8, NonFiniteFloat };
+pub const WriteNewFileError = std.mem.Allocator.Error || std.Io.Dir.CreateDirPathError || utils.file.WriteAtomicallyError || error{ PathAlreadyExists, TagEmpty, InvalidUtf8, FloatNotFinite };
 
 /// `file` written at `source_path`, as `registry_index`'s registry names a source — a file that is
 /// already there is refused, never overwritten. Its directory is made if it is missing.

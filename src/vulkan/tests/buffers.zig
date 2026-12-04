@@ -21,7 +21,7 @@ test "a write of nothing, or past the buffer's end, is refused" {
     const buffer = try gpu.createStaticBuffer(.vertex, 64);
     defer gpu.destroyBuffer(buffer);
 
-    try std.testing.expectError(error.EmptyUpload, gpu.beginBufferWrite(buffer, 0, 0));
+    try std.testing.expectError(error.UploadEmpty, gpu.beginBufferWrite(buffer, 0, 0));
     try std.testing.expectError(error.UploadOutOfBounds, gpu.beginBufferWrite(buffer, 48, 32));
     try std.testing.expectError(error.UploadOutOfBounds, gpu.beginBufferWrite(buffer, 65, 1));
 }
@@ -42,7 +42,7 @@ test "a frame writes only a buffer it can map, and ends only a write it began" {
     const cmd = try frame.commandBuffer();
     // A static buffer is device-local: there is no mapping for the frame to write into.
     try std.testing.expectError(error.BufferNotHostVisible, cmd.beginBufferWrite(static, 0, 16));
-    try std.testing.expectError(error.InvalidWriteKind, cmd.endBufferWrite(staged));
+    try std.testing.expectError(error.WriteKindInvalid, cmd.endBufferWrite(staged));
 }
 
 test "a static index buffer is written on the transfer queue, then bound with 32-bit indices" {

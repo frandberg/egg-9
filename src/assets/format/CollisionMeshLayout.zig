@@ -76,17 +76,17 @@ pub const Parts = struct {
 };
 
 /// What `validate` refuses.
-pub const ValidateError = error{ CollisionMeshPageNotBeside, CollisionMeshEmpty, CollisionMeshValuesInvalid };
+pub const ValidateError = error{ CollisionMeshBufferNotBeside, CollisionMeshEmpty, CollisionMeshValuesInvalid };
 
 /// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
-pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotACollisionMeshFile, UnsupportedCollisionMeshVersion } || ValidateError;
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ CollisionMeshFileUnrecognized, CollisionMeshVersionUnsupported } || ValidateError;
 
 /// Every string is owned by `allocator` — pass an arena.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!CollisionMeshLayout {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
-        error.OtherFormat => error.NotACollisionMeshFile,
-        error.UnsupportedVersion => error.UnsupportedCollisionMeshVersion,
+        error.OtherFormat => error.CollisionMeshFileUnrecognized,
+        error.VersionUnsupported => error.CollisionMeshVersionUnsupported,
     };
     const layout = try std.json.parseFromValueLeaky(CollisionMeshLayout, allocator, root, .{ .ignore_unknown_fields = true });
     try layout.validate();
@@ -94,7 +94,7 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Collisi
 }
 
 pub fn validate(self: CollisionMeshLayout) ValidateError!void {
-    if (self.buffer.len == 0 or !pages.isBeside(self.buffer)) return error.CollisionMeshPageNotBeside;
+    if (self.buffer.len == 0 or !pages.isBeside(self.buffer)) return error.CollisionMeshBufferNotBeside;
     if (self.triangle_count == 0) return error.CollisionMeshEmpty;
     for (self.bounds.min, self.bounds.max) |low, high| {
         if (!std.math.isFinite(low) or !std.math.isFinite(high) or low > high) return error.CollisionMeshValuesInvalid;
@@ -304,14 +304,14 @@ test "a buffer written is accepted and read back in place as it was written" {
 test "a file that is not a collision mesh, or of another version, is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    try std.testing.expectError(error.NotACollisionMeshFile, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":1}"));
-    try std.testing.expectError(error.UnsupportedCollisionMeshVersion, parse(arena.allocator(), "{\"format\":\"egg9.collision_mesh\",\"version\":2}"));
+    try std.testing.expectError(error.CollisionMeshFileUnrecognized, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":1}"));
+    try std.testing.expectError(error.CollisionMeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.collision_mesh\",\"version\":2}"));
 }
 
 test "each thing a layout must keep is refused by name when it is broken" {
     var layout = test_layout;
     layout.buffer = "../quad.bin";
-    try std.testing.expectError(error.CollisionMeshPageNotBeside, layout.validate());
+    try std.testing.expectError(error.CollisionMeshBufferNotBeside, layout.validate());
     layout = test_layout;
     layout.triangle_count = 0;
     try std.testing.expectError(error.CollisionMeshEmpty, layout.validate());

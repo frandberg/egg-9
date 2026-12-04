@@ -12,7 +12,7 @@ pub const Layout = struct {
     handle: vk.DescriptorSetLayout,
     bindings: []Gpu.ShaderData.Binding,
 
-    pub fn create(allocator: std.mem.Allocator, core_handles: *const device.Handles, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ EmptyShaderDataVisibility, EmptyShaderDataBinding })!Layout {
+    pub fn create(allocator: std.mem.Allocator, core_handles: *const device.Handles, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ ShaderDataVisibilityEmpty, ShaderDataBindingEmpty })!Layout {
         const bindings = try allocator.dupe(Gpu.ShaderData.Binding, desc.bindings);
         errdefer allocator.free(bindings);
 
@@ -26,8 +26,8 @@ pub const Layout = struct {
 
         var any_bindless = false;
         for (bindings, vk_bindings, binding_flags) |shader_binding, *out_binding, *out_flags| {
-            if (!shader_binding.visibility.vertex and !shader_binding.visibility.fragment) return error.EmptyShaderDataVisibility;
-            if (shader_binding.count == 0) return error.EmptyShaderDataBinding;
+            if (!shader_binding.visibility.vertex and !shader_binding.visibility.fragment) return error.ShaderDataVisibilityEmpty;
+            if (shader_binding.count == 0) return error.ShaderDataBindingEmpty;
             out_binding.* = .{
                 .binding = shader_binding.index,
                 .descriptor_type = descriptorType(shader_binding.kind),
@@ -235,7 +235,7 @@ pub fn writeSet(
     set: *const Set,
     layout: *const Layout,
     writes: []const ResolvedWrite,
-) (std.mem.Allocator.Error || error{ ShaderDataBindingNotFound, ShaderDataBindingKindMismatch, ShaderDataArrayElementOutOfBounds })!void {
+) (std.mem.Allocator.Error || error{ ShaderDataBindingNotFound, ShaderDataBindingKindMismatch, ShaderDataArrayElementOutOfRange })!void {
     var arena_state = std.heap.ArenaAllocator.init(allocator);
     defer arena_state.deinit();
 
@@ -248,7 +248,7 @@ pub fn writeSet(
     for (writes, descriptor_writes, 0..) |write, *out_write, i| {
         const binding = layout.binding(write.binding) orelse return error.ShaderDataBindingNotFound;
         if (binding.kind != std.meta.activeTag(write.value)) return error.ShaderDataBindingKindMismatch;
-        if (write.array_element >= binding.count) return error.ShaderDataArrayElementOutOfBounds;
+        if (write.array_element >= binding.count) return error.ShaderDataArrayElementOutOfRange;
 
         out_write.* = .{
             .dst_set = set.handle,

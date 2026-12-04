@@ -243,7 +243,7 @@ test "an entity slid is placed where its body went, with what is under it, befor
     try std.testing.expectError(error.EntityWithoutBody, world.moveAndSlide(world.findByUuid(testUuid(2)).?, .{ .x = 1, .y = 0 }, 1, .{}));
     // Removed, it is no entity to slide.
     try std.testing.expect(world.remove(runner));
-    try std.testing.expectError(error.StaleEntityHandle, world.moveAndSlide(runner, .{ .x = 1, .y = 0 }, 1, .{}));
+    try std.testing.expectError(error.EntityHandleStale, world.moveAndSlide(runner, .{ .x = 1, .y = 0 }, 1, .{}));
 }
 
 test "a scene's prefab instances spawn as authored, and the map their colliders were built from is the world's" {
@@ -326,7 +326,7 @@ test "an atlas sprite its atlas lacks is refused by name, and one it has is foun
     const level = std.testing.log_level;
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
-    try std.testing.expectError(error.UnknownAtlasSprite, engine.renderer2d.sprite.lookup(&set, .{ .atlas = bumps, .name = try .fromText("missing") }));
+    try std.testing.expectError(error.AtlasSpriteUnknown, engine.renderer2d.sprite.lookup(&set, .{ .atlas = bumps, .name = try .fromText("missing") }));
 }
 
 test "waiting on an asset nothing loaded is refused by name" {
@@ -387,7 +387,7 @@ test "an atlas or a font whose layout cannot be read or used is refused by name,
         .{ .handle = .{ .atlas = bumps }, .artifact = "garbage.json", .expected = error.AtlasLayoutInvalid },
         .{ .handle = .{ .font = inter }, .artifact = "missing.json", .expected = error.FontLayoutUnreadable },
         .{ .handle = .{ .font = inter }, .artifact = "garbage.json", .expected = error.FontLayoutInvalid },
-        .{ .handle = .{ .atlas = bumps }, .artifact = "atlas/bumps.json", .expected = error.NormalPageSizeMismatch },
+        .{ .handle = .{ .atlas = bumps }, .artifact = "atlas/bumps.json", .expected = error.AtlasNormalPageSizeMismatch },
     };
     for (cases) |case| {
         var tmp = std.testing.tmpDir(.{});

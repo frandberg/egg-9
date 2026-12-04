@@ -26,7 +26,7 @@ fn withTables(comptime textures: u32, comptime samplers: u32) config.GpuConfig {
 test "a global table larger than the device binds, or empty, is refused at start" {
     try expectInitError(error.TextureTableTooLarge, comptime withTables(std.math.maxInt(u32), 64));
     try expectInitError(error.SamplerTableTooLarge, comptime withTables(64, std.math.maxInt(u32)));
-    try expectInitError(error.EmptyGlobalTable, comptime withTables(0, 64));
+    try expectInitError(error.GlobalTableEmpty, comptime withTables(0, 64));
 }
 
 test "presenting with no window system to present through is refused at start" {

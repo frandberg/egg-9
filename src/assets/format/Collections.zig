@@ -49,11 +49,11 @@ pub const Problem = struct {
 };
 
 /// The file as written, every string owned by `allocator` — pass an arena. Its envelope is checked by
-/// name (`error.NotACollectionsFile`, `error.UnsupportedCollectionsVersion`) and its shape by
+/// name (`error.CollectionsFileUnrecognized`, `error.CollectionsVersionUnsupported`) and its shape by
 /// `std.json`, but not its content: whoever reads it says what it does with a problem
 /// (`findProblem`) — the build names it and fails, an editor drops what it cannot keep.
 /// What `parse` fails with: the JSON, and a file of another format or version.
-pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotACollectionsFile, UnsupportedCollectionsVersion };
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ CollectionsFileUnrecognized, CollectionsVersionUnsupported };
 
 /// What `validate` refuses.
 pub const ValidateError = error{ CollectionNameInvalid, CollectionNameTaken, CollectionEntityNotUuid, CollectionEntityRepeated };
@@ -61,8 +61,8 @@ pub const ValidateError = error{ CollectionNameInvalid, CollectionNameTaken, Col
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Collections {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
-        error.OtherFormat => error.NotACollectionsFile,
-        error.UnsupportedVersion => error.UnsupportedCollectionsVersion,
+        error.OtherFormat => error.CollectionsFileUnrecognized,
+        error.VersionUnsupported => error.CollectionsVersionUnsupported,
     };
     const File = struct { collections: []const Collection };
     const file = try std.json.parseFromValueLeaky(File, allocator, root, .{ .ignore_unknown_fields = true });
@@ -183,6 +183,6 @@ test "each problem is found where it is: a bad or taken name, an entity not a uu
 test "another format or version is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    try std.testing.expectError(error.NotACollectionsFile, parse(arena.allocator(), "{\"format\": \"egg9.scene2d\", \"version\": 1, \"collections\": []}"));
-    try std.testing.expectError(error.UnsupportedCollectionsVersion, parse(arena.allocator(), "{\"format\": \"egg9.collections\", \"version\": 9, \"collections\": []}"));
+    try std.testing.expectError(error.CollectionsFileUnrecognized, parse(arena.allocator(), "{\"format\": \"egg9.scene2d\", \"version\": 1, \"collections\": []}"));
+    try std.testing.expectError(error.CollectionsVersionUnsupported, parse(arena.allocator(), "{\"format\": \"egg9.collections\", \"version\": 9, \"collections\": []}"));
 }

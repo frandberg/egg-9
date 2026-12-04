@@ -26,7 +26,7 @@ const rendering = core.rendering;
 const Frame = rendering.Frame;
 
 /// What `render` fails with: recording the frame, and the refusals its doc names.
-pub const RenderError = rendering.CommandBuffer.Error || error{ OutputFormatChanged, ImGuiDrawCallbackUnsupported, UnsupportedImGuiTextureFormat, InvalidImGuiTexture };
+pub const RenderError = rendering.CommandBuffer.Error || error{ OutputFormatChanged, ImGuiDrawCallbackUnsupported, ImGuiTextureFormatUnsupported, ImGuiTextureInvalid };
 
 const Renderer = @This();
 
@@ -194,8 +194,8 @@ fn sourceOf(id: ig.TextureID) !Source {
 ///
 /// `error.OutputFormatChanged` when `output` is not in the format the renderer was made for;
 /// `error.ImGuiDrawCallbackUnsupported` for a draw command with a user callback;
-/// `error.UnsupportedImGuiTextureFormat` when ImGui asks for a texture that is not RGBA32;
-/// `error.InvalidImGuiTexture` for a draw command with `ImTextureID_Invalid`.
+/// `error.ImGuiTextureFormatUnsupported` when ImGui asks for a texture that is not RGBA32;
+/// `error.ImGuiTextureInvalid` for a draw command with `ImTextureID_Invalid`.
 pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: rendering.RenderTarget) RenderError!void {
     switch (try output.getFormat(self.gpu)) {
         .color => |color| if (color != self.format) return error.OutputFormatChanged,
@@ -404,7 +404,7 @@ fn updateTexture(self: *Renderer, tex: *ig.TextureData) !void {
 /// an unfinished upload is the residency check a caller makes — ImGui makes none. Startup and the
 /// rare glyph-size change are the only times this runs.
 fn createTexture(self: *Renderer, tex: *ig.TextureData) !ig.TextureID {
-    if (tex.format != .rgba32) return error.UnsupportedImGuiTextureFormat;
+    if (tex.format != .rgba32) return error.ImGuiTextureFormatUnsupported;
     const size = math.Size2Du{ .width = @intCast(tex.width), .height = @intCast(tex.height) };
     // Unorm, not sRGB: the atlas is white glyphs with coverage in alpha, and ImGui's colors are
     // decoded in the vertex shader instead.
@@ -444,7 +444,7 @@ fn idForIndex(index: u32) ig.TextureID {
 }
 
 fn indexForId(id: ig.TextureID) !u32 {
-    if (id == invalid_texture_id) return error.InvalidImGuiTexture;
+    if (id == invalid_texture_id) return error.ImGuiTextureInvalid;
     return @intCast(id - 1);
 }
 
@@ -477,5 +477,5 @@ test "an offscreen target's id carries its handle and never reads as a texture's
 test "texture ids keep zero for ImGui's invalid id" {
     try std.testing.expectEqual(@as(ig.TextureID, 1), idForIndex(0));
     try std.testing.expectEqual(@as(u32, 41), try indexForId(idForIndex(41)));
-    try std.testing.expectError(error.InvalidImGuiTexture, indexForId(invalid_texture_id));
+    try std.testing.expectError(error.ImGuiTextureInvalid, indexForId(invalid_texture_id));
 }

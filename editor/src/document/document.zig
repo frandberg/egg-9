@@ -144,7 +144,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         pub const InitError = ViewError || std.Io.Dir.ReadFileAllocError || engine.scene.storage.LoadError;
         /// What making a prefab's file of an entity fails with: its tree, an entity with nothing to make a
         /// prefab of, and out of memory.
-        pub const PrefabFileError = Hierarchy.BuildError || engine.scene.storage.PutError || engine.scene.storage.ReplaceError || error{EmptyPrefab};
+        pub const PrefabFileError = Hierarchy.BuildError || engine.scene.storage.PutError || engine.scene.storage.ReplaceError || error{PrefabEmpty};
         /// What a gesture over the selection and its descendants fails with: their placements, and out of
         /// memory.
         pub const TreeError = Hierarchy.BuildError || engine.scene.storage.ReplaceError;
@@ -356,7 +356,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         /// place or parent, which stay the instance's; everything under it as the prefab's entities, their tags their
         /// names and their places relative as before; an instance among them a nested instance with its
         /// override entries — under fresh uuids, its parent links kept (`insertCopies`); and how many entities
-        /// under it become the prefab's (`countEntitiesUnder`). `error.EmptyPrefab` for an entity with nothing
+        /// under it become the prefab's (`countEntitiesUnder`). `error.PrefabEmpty` for an entity with nothing
         /// under it and nothing but a tag, a place and a parent, which would make a prefab of nothing. Caller
         /// owns the file.
         pub fn makePrefabFile(self: *Self, uuid: EntityUuid) PrefabFileError!struct { file: Scene, under: usize } {
@@ -365,12 +365,12 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             var fragment: Scene = .init(self.allocator);
             defer fragment.deinit();
             for (taken) |each| {
-                var entity = self.scene.entity(each) orelse return error.UnknownEntity;
+                var entity = self.scene.entity(each) orelse return error.EntityUnknown;
                 if (each.eql(uuid)) {
                     entity.tag = null;
                     entity.parent = null;
                     entity.transform = null;
-                    if (taken.len == 1 and engine.scene.storage.eql(Entity, entity, .{})) return error.EmptyPrefab;
+                    if (taken.len == 1 and engine.scene.storage.eql(Entity, entity, .{})) return error.PrefabEmpty;
                 }
                 try fragment.put(each, entity);
             }
@@ -698,7 +698,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             }
             var placed = Hierarchy.build(self.allocator, &self.scene, .fail) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
-                error.UnknownParent, error.ParentCycle => {
+                error.ParentUnknown, error.ParentCycle => {
                     self.status.set("save refused: {t}", .{err});
                     return;
                 },
@@ -1063,8 +1063,8 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             };
         }
 
-        fn readTiles(self: *Self, handle: TilemapHandle) (std.Io.Dir.ReadFileAllocError || engine.asset.Tilemap.ParseError || error{NotInRegistry})!void {
-            const entry = RegistryIndex.find(RegistryIndex.Tilemap, self.registry_index.tilemaps, handle) orelse return error.NotInRegistry;
+        fn readTiles(self: *Self, handle: TilemapHandle) (std.Io.Dir.ReadFileAllocError || engine.asset.Tilemap.ParseError || error{AssetUnregistered})!void {
+            const entry = RegistryIndex.find(RegistryIndex.Tilemap, self.registry_index.tilemaps, handle) orelse return error.AssetUnregistered;
             const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
             defer self.allocator.free(path);
             const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 << 20));
@@ -1095,8 +1095,8 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             };
         }
 
-        fn readAnimator(self: *Self, handle: engine.asset.AnimatorHandle) (std.Io.Dir.ReadFileAllocError || engine.scene2d.AnimatorParseError || error{NotInRegistry})!void {
-            const entry = RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, handle) orelse return error.NotInRegistry;
+        fn readAnimator(self: *Self, handle: engine.asset.AnimatorHandle) (std.Io.Dir.ReadFileAllocError || engine.scene2d.AnimatorParseError || error{AssetUnregistered})!void {
+            const entry = RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, handle) orelse return error.AssetUnregistered;
             const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
             defer self.allocator.free(path);
             const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(1 << 20));
@@ -1835,10 +1835,10 @@ test "an entity with nothing to make a prefab of, and a map or an animator the r
     // A tag and a place, which stay the instance's, and nothing under it.
     const bare = testUuid(2);
     try document.scene.put(bare, .{ .tag = try .fromText("bare"), .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 } } });
-    try std.testing.expectError(error.EmptyPrefab, document.makePrefabFile(bare));
+    try std.testing.expectError(error.PrefabEmpty, document.makePrefabFile(bare));
     // The fixture's registry holds two prefabs and nothing else.
-    try std.testing.expectError(error.NotInRegistry, document.readTiles(.fromInt(0x00000000_0000_4000_8000_0000000000f1)));
-    try std.testing.expectError(error.NotInRegistry, document.readAnimator(.fromInt(0x00000000_0000_4000_8000_0000000000f2)));
+    try std.testing.expectError(error.AssetUnregistered, document.readTiles(.fromInt(0x00000000_0000_4000_8000_0000000000f1)));
+    try std.testing.expectError(error.AssetUnregistered, document.readAnimator(.fromInt(0x00000000_0000_4000_8000_0000000000f2)));
 }
 
 /// A project in a temporary directory with one scene, `level` — `coin_1`, `coin_2` and `saw` — and,
@@ -2298,7 +2298,7 @@ test "a 3D save refuses what a 3D scene's load would, keeping the file and the e
     defer fixture.deinit();
     const document = &fixture.document;
     const refusals = [_]struct { name: []const u8, edit: *const fn (*Document3D) anyerror!void }{
-        .{ .name = "SeveralDirectionalLights", .edit = struct {
+        .{ .name = "DirectionalLightRepeated", .edit = struct {
             fn edit(doc: *Document3D) !void {
                 try doc.add(.{ .transform = .identity, .light = .{ .kind = .{ .directional = .{} } } }, "moon");
             }
@@ -2308,7 +2308,7 @@ test "a 3D save refuses what a 3D scene's load would, keeping the file and the e
                 doc.scene.get(Scene3DFixture.ground, .transform).?.rotation = .{ .x = 0, .y = 0, .z = 0, .w = 2 };
             }
         }.edit },
-        .{ .name = "UnknownCamera", .edit = struct {
+        .{ .name = "CameraUnknown", .edit = struct {
             fn edit(doc: *Document3D) !void {
                 doc.scene.settings.camera = Scene3DFixture.ground;
             }

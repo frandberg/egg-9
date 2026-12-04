@@ -491,10 +491,10 @@ pub fn Simulation(comptime User: type) type {
         }
 
         /// What `addFromDesc` refuses: out of memory, and a static body given an angular velocity.
-        pub const AddError = std.mem.Allocator.Error || error{TurningStaticBody};
+        pub const AddError = std.mem.Allocator.Error || error{StaticBodyTurning};
 
         /// What `moveAndSlide` refuses: out of memory, a removed body, and one not kinematic.
-        pub const SlideError = std.mem.Allocator.Error || error{ StaleBodyHandle, NotKinematic };
+        pub const SlideError = std.mem.Allocator.Error || error{ BodyHandleStale, BodyNotKinematic };
 
         pub fn add(self: *Self, body: Body) std.mem.Allocator.Error!BodyHandle {
             return self.bodies.create(body);
@@ -503,9 +503,9 @@ pub fn Simulation(comptime User: type) type {
         /// A body from its authored description, placed where its entity is and scaled as it is — the
         /// collider through `Collider.scaled`. The scale is applied here, once: a body keeps the shape
         /// it was made with, and `setTransform` moves and turns it without rescaling.
-        /// `error.TurningStaticBody` for an `angular_velocity` on a static body, which never moves.
+        /// `error.StaticBodyTurning` for an `angular_velocity` on a static body, which never moves.
         pub fn addFromDesc(self: *Self, desc: BodyDesc, position: Vec2f, rotation: f32, entity_scale: Vec2f, user: User) AddError!BodyHandle {
-            if (desc.angular_velocity != 0 and desc.kind == .static) return error.TurningStaticBody;
+            if (desc.angular_velocity != 0 and desc.kind == .static) return error.StaticBodyTurning;
             var body: Body = .{ .collider = desc.collider, .position = position, .rotation = rotation, .user = user };
             inline for (@typeInfo(BodyDesc).@"struct".field_names) |name| @field(body, name) = @field(desc, name);
             body.collider = desc.collider.scaled(entity_scale);
@@ -951,7 +951,7 @@ pub fn Simulation(comptime User: type) type {
 
         /// Move a body by `velocity · dt`, sliding along whatever blocks it — the character
         /// controller. Meant for kinematic bodies; a dynamic body is moved by `step`, and this is
-        /// `error.NotKinematic` for one.
+        /// `error.BodyNotKinematic` for one.
         ///
         /// **Sub-stepped, then pushed out.** The motion is split into steps no longer than half the
         /// body's smallest extent, so nothing — however thin — can be stepped over: the body's center
@@ -971,10 +971,10 @@ pub fn Simulation(comptime User: type) type {
         /// effect on dynamic bodies is the push hand-off above, and nothing else.
         ///
         /// Visits every body per sub-step: cheap for a level, not for a simulation of thousands.
-        /// `error.StaleBodyHandle` when `handle` names no body.
+        /// `error.BodyHandleStale` when `handle` names no body.
         pub fn moveAndSlide(self: *Self, handle: BodyHandle, velocity: Vec2f, dt: f32, options: SlideOptions) SlideError!Slide {
-            const body = self.get(handle) orelse return error.StaleBodyHandle;
-            if (body.kind != .kinematic) return error.NotKinematic;
+            const body = self.get(handle) orelse return error.BodyHandleStale;
+            if (body.kind != .kinematic) return error.BodyNotKinematic;
             self.hits.clearRetainingCapacity();
 
             const start = body.position;
@@ -1117,10 +1117,10 @@ pub fn Simulation(comptime User: type) type {
 
         /// `castShape` with a body's own shape from where it is, meeting only what the body collides
         /// with — its layer and mask both ways, as a contact needs — and never itself: how far it can
-        /// move before something stops it, a character's look before it leaps. `error.StaleBodyHandle`
+        /// move before something stops it, a character's look before it leaps. `error.BodyHandleStale`
         /// when `handle` names no body.
-        pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec2f, filter: QueryFilter) error{StaleBodyHandle}!?ShapeHit {
-            const body = self.bodies.get(handle) orelse return error.StaleBodyHandle;
+        pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec2f, filter: QueryFilter) error{BodyHandleStale}!?ShapeHit {
+            const body = self.bodies.get(handle) orelse return error.BodyHandleStale;
             const mover = body.placed();
             const found = self.findFirstHit(.init(mover, translation), filter, .{ .handle = handle, .body = body.* }) orelse return null;
             return makeShapeHit(found, body.position, translation);
@@ -1332,7 +1332,7 @@ test "a static body may not turn, and a dynamic one starts with the spin it is g
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     const collider: shapes.Collider = .{ .shape = .{ .circle = .{ .radius = 1 } } };
-    try std.testing.expectError(error.TurningStaticBody, simulation.addFromDesc(.{ .collider = collider, .angular_velocity = 1 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1));
+    try std.testing.expectError(error.StaticBodyTurning, simulation.addFromDesc(.{ .collider = collider, .angular_velocity = 1 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1));
     try std.testing.expectEqual(@as(u32, 0), simulation.count());
     const spinning = try simulation.addFromDesc(.{ .collider = collider, .kind = .dynamic, .angular_velocity = 2 }, .{ .x = 0, .y = 0 }, 0, .{ .x = 1, .y = 1 }, 1);
     simulation.gravity = .{ .x = 0, .y = 0 };

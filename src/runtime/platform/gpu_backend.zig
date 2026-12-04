@@ -55,7 +55,7 @@ pub fn GpuBackend(
 
         /// What `init` fails with: the backend's own start, what the window system says presenting
         /// needs, and an `EGG9_TRANSFER_QUEUE` that names no preference.
-        pub const InitError = VulkanBackend.InitError || integration.VulkanWsiError || error{InvalidTransferQueuePreference};
+        pub const InitError = VulkanBackend.InitError || integration.VulkanWsiError || error{TransferQueuePreferenceInvalid};
         pub const ResizeSurfaceError = VulkanBackend.ResizeSurfaceError;
         pub const WaitIdleError = VulkanBackend.WaitIdleError;
         pub const BeginRenderingError = VulkanBackend.BeginRenderingError;

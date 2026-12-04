@@ -136,10 +136,10 @@ test "without a GPU, texture, atlas, font and mesh loads fail by name and nothin
     const atlas: asset.AtlasHandle = .fromInt(0x00000000_0000_4000_8000_000000000012);
     const font: asset.FontHandle = .fromInt(0x00000000_0000_4000_8000_000000000013);
     const mesh: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000014);
-    try testing.expectError(error.NeedsGpu, assets.loadTexture(texture));
-    try testing.expectError(error.NeedsGpu, assets.loadAtlas(atlas));
-    try testing.expectError(error.NeedsGpu, assets.loadFont(font));
-    try testing.expectError(error.NeedsGpu, assets.loadMesh(mesh));
+    try testing.expectError(error.AssetNeedsGpu, assets.loadTexture(texture));
+    try testing.expectError(error.AssetNeedsGpu, assets.loadAtlas(atlas));
+    try testing.expectError(error.AssetNeedsGpu, assets.loadFont(font));
+    try testing.expectError(error.AssetNeedsGpu, assets.loadMesh(mesh));
     // Refused at once, so nothing is loaded to wait for.
     try testing.expectError(error.AssetNotLoaded, assets.wait(.{ .atlas = atlas }));
     try testing.expectError(error.AssetNotLoaded, assets.status(.{ .font = font }));
@@ -442,7 +442,7 @@ test "an artifact that is not what its kind needs is refused by name: a shader n
     defer testing.log_level = level;
     try manager.loadShader(fixtures.tint);
     defer manager.unload(.{ .shader = fixtures.tint });
-    try testing.expectError(error.InvalidShaderArtifact, manager.wait(.{ .shader = fixtures.tint }));
+    try testing.expectError(error.ShaderArtifactInvalid, manager.wait(.{ .shader = fixtures.tint }));
     try manager.loadTilemap(ground);
     defer manager.unload(.{ .tilemap = ground });
     try testing.expectError(error.TilemapInvalid, manager.wait(.{ .tilemap = ground }));

@@ -20,10 +20,10 @@ camera: ?asset.EntityUuid = null,
 gravity: math.Vec3f = .{ .x = 0, .y = -9.8, .z = 0 },
 
 /// The rules settings keep against their scene: the starting camera names an entity of it with a
-/// `camera` component (`error.UnknownCamera`). What a load checks (`scene3d.load`), and a tool before
+/// `camera` component (`error.CameraUnknown`). What a load checks (`scene3d.load`), and a tool before
 /// saving.
-pub fn check(self: Settings3D, of: *const scene.Scene3D) error{UnknownCamera}!void {
-    if (self.camera) |uuid| if (!of.has(uuid, .camera)) return error.UnknownCamera;
+pub fn check(self: Settings3D, of: *const scene.Scene3D) error{CameraUnknown}!void {
+    if (self.camera) |uuid| if (!of.has(uuid, .camera)) return error.CameraUnknown;
 }
 
 test "a 3D scene's starting camera names an entity with a camera, or nothing" {
@@ -35,5 +35,5 @@ test "a 3D scene's starting camera names an entity with a camera, or nothing" {
     try authored.put(other, .{});
     try (Settings3D{}).check(&authored);
     try (Settings3D{ .camera = view }).check(&authored);
-    try std.testing.expectError(error.UnknownCamera, (Settings3D{ .camera = other }).check(&authored));
+    try std.testing.expectError(error.CameraUnknown, (Settings3D{ .camera = other }).check(&authored));
 }

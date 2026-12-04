@@ -149,8 +149,8 @@ test "a body that is not kinematic, or is gone, is refused by name" {
     var simulation: TestSimulation = .init(testing.allocator);
     defer simulation.deinit();
     const wall = try staticBox(&simulation, .{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, .identity);
-    try testing.expectError(error.NotKinematic, simulation.moveAndSlide(wall, .{ .x = 1, .y = 0, .z = 0 }, dt, .{}));
+    try testing.expectError(error.BodyNotKinematic, simulation.moveAndSlide(wall, .{ .x = 1, .y = 0, .z = 0 }, dt, .{}));
     const walker = try addWalker(&simulation, .{ .x = 5, .y = 0, .z = 0 });
     simulation.remove(walker);
-    try testing.expectError(error.StaleBodyHandle, simulation.moveAndSlide(walker, .{ .x = 1, .y = 0, .z = 0 }, dt, .{}));
+    try testing.expectError(error.BodyHandleStale, simulation.moveAndSlide(walker, .{ .x = 1, .y = 0, .z = 0 }, dt, .{}));
 }

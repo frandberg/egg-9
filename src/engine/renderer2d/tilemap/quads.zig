@@ -26,7 +26,7 @@ pub const backdrop_sort_order: i16 = -1;
 /// `sprite.resolve`'s.
 /// What building a map's quads fails with: loading its atlas, an atlas named by no uuid, and a
 /// palette sprite the atlas lacks.
-pub const BuildError = core.Assets.Error || asset.AtlasHandle.ParseError || error{UnknownAtlasSprite};
+pub const BuildError = core.Assets.Error || asset.AtlasHandle.ParseError || error{AtlasSpriteUnknown};
 
 /// What drawing a read map loads beside it, appended to `handles`: the atlas its palette's sprites are
 /// in, as `buildQuads` loads it. A map naming its atlas by no uuid appends nothing, and `buildQuads`

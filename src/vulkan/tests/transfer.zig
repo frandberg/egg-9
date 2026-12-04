@@ -11,10 +11,10 @@ test "a staging configuration that cannot keep a page is refused" {
     const backend = try harness.device(harness.headless(3));
     const handles = backend.core.handles();
 
-    try std.testing.expectError(error.InvalidTransferConfig, TransferContext.init(std.testing.allocator, handles, .{ .default_page_size = 0 }));
-    try std.testing.expectError(error.InvalidTransferConfig, TransferContext.init(std.testing.allocator, handles, .{ .min_resident_pages = 0 }));
-    try std.testing.expectError(error.InvalidTransferConfig, TransferContext.init(std.testing.allocator, handles, .{ .default_page_size = 64 * kib, .max_resident_bytes = 32 * kib }));
-    try std.testing.expectError(error.InvalidTransferConfig, TransferContext.init(std.testing.allocator, handles, .{ .default_page_size = 64 * kib, .min_resident_pages = 3, .max_resident_bytes = 128 * kib }));
+    try std.testing.expectError(error.TransferConfigInvalid, TransferContext.init(std.testing.allocator, handles, .{ .default_page_size = 0 }));
+    try std.testing.expectError(error.TransferConfigInvalid, TransferContext.init(std.testing.allocator, handles, .{ .min_resident_pages = 0 }));
+    try std.testing.expectError(error.TransferConfigInvalid, TransferContext.init(std.testing.allocator, handles, .{ .default_page_size = 64 * kib, .max_resident_bytes = 32 * kib }));
+    try std.testing.expectError(error.TransferConfigInvalid, TransferContext.init(std.testing.allocator, handles, .{ .default_page_size = 64 * kib, .min_resident_pages = 3, .max_resident_bytes = 128 * kib }));
 }
 
 test "a write larger than the staging budget, or than what it has left, is refused" {

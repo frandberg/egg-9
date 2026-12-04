@@ -845,8 +845,15 @@ made, and add a line here with it.
     with no content (`Helper`, `Util`, `Data` or `Info` alone — `QuadData` says whose).
   - **An enum is named for the choice it makes, and its tags read as values** where they are written:
     `on_close: OnClose = .ask`, `filter: Filter = .nearest`, `return .quit`.
-  - **An error names what is wrong, as a state**: `error.EmptyTag`, `error.PrefabCycle`,
-    `error.UploadOutOfBounds` — not the step that noticed it (`error.CheckFailed`).
+  - **An error names what is wrong, as a state**: `error.TagEmpty`, `error.PrefabCycle`,
+    `error.UploadOutOfBounds` — not the step that noticed it (`error.CheckFailed`). **Its subject
+    comes first, then the state**: `AtlasLayoutInvalid`, `TagEmpty`, `HandleStale`,
+    `SceneVersionUnsupported`, `SpriteMissing`, `AssetNameTaken`, `SceneFileUnrecognized` — so a
+    subject's errors read and sort together, as `FileNotFound` does. One failure has one state word:
+    `Invalid`, `Empty`, `Missing`, `Unknown`, `Unsupported`, `Taken` (a name or uuid one thing may
+    hold), `Repeated` (a list naming one thing twice), `OutOfRange` (an index), `OutOfBounds` (a
+    region), `NotBeside` (a path leaving its layout's directory). std's and a binding's own names
+    (`OutOfMemory`, Vulkan's `FormatNotSupported`) are kept as they come.
   - **A function returning a type is named for the type it makes**, PascalCase like it:
     `Store(Components, Settings)`, `Context(declaration)`, `CanvasName(declaration)`.
 - **Avoid scene-graph complexity in the core.** Entities may have parents, and a parent is a
@@ -931,7 +938,7 @@ principles`).
     out, a sprite left standing — is tested by what it does instead.
     - **An error only the platform causes is untested**, and its doc says so and when it happens: a
       driver with no suitable device or a stalled timeline, a window minimized mid-frame, a signal
-      handler or a picker the system refuses — `NoSuitablePhysicalDevice`, `TimelineWaitTimeout`,
+      handler or a picker the system refuses — `PhysicalDeviceUnsuitable`, `TimelineWaitTimeout`,
       the swapchain's, `SignalHandlerInstallFailed`, `FolderPickerUnavailable`.
 - **Out of memory is never an absence.** A catch that goes on without something — a file, an asset,
   a value — passes `error.OutOfMemory` on wherever its function can return an error, and logs only
@@ -1117,7 +1124,7 @@ lands or a decision changes the order.
 **Residue**, for a later pass. What a pass leaves undone goes here, with why.
 
 - **Two of `GameLibrary`'s refusals have no test**: a library that is no game library
-  (`error.NotAGameLibrary`) and one built with another fingerprint (`error.FingerprintMismatch`).
+  (`error.GameLibraryUnrecognized`) and one built with another fingerprint (`error.FingerprintMismatch`).
   Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
   under another fingerprint — which no test root has yet; `tests/windows/`'s DLL is the shape it
   would take.

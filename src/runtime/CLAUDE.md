@@ -155,13 +155,13 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 - **An atlas's normal map is loaded linear whatever its atlas's `color_space` says**
   (`atlas.MetaData.normal_map`): the page beside it is color and the normal map never is, so one
   setting cannot serve both. It is mipped as deep as the page, refused if its size is not the page's
-  (`error.NormalPageSizeMismatch`, logged with both), and owned by the atlas — destroyed with it,
+  (`error.AtlasNormalPageSizeMismatch`, logged with both), and owned by the atlas — destroyed with it,
   waited for with it, and `atlas()` is `null` until both are resident.
 - **A font's page is `r8_unorm`, mipped by plain averages** (`mipmaps.Texels.distance`,
   `image_loader.loadR8`): a distance is data, not color — decoding it as sRGB would move every edge,
   the color-space trap in the other direction — and one byte a texel, since it is one number. Mipped
   as deep as its glyphs' padding allows (`asset.FontLayout.countMipLevels`), with no metadata to
-  switch it off: text is drawn at every size. Headless, a font load is `error.NeedsGpu`, as an
+  switch it off: text is drawn at every size. Headless, a font load is `error.AssetNeedsGpu`, as an
   atlas's.
 - **A mesh's pages are each read in its texture's color space** (`asset.MeshLayout.Texture`): the
   baker decided it by the page's role — sRGB for a base color or an emissive, linear for normals,

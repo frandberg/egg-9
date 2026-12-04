@@ -53,20 +53,20 @@ test "what a simulation cannot hold is refused by name, and leaves nothing behin
     defer simulation.deinit();
     var turning = box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 0);
     turning.angular_velocity = .{ .x = 1, .y = 0, .z = 0 };
-    try testing.expectError(error.TurningStaticBody, simulation.add(turning));
+    try testing.expectError(error.StaticBodyTurning, simulation.add(turning));
     var mesh: Body = .{ .collider = .{ .shape = .{ .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_000000000001) } } }, .position = .{ .x = 0, .y = 0, .z = 0 }, .user = 0 };
     try testing.expectError(error.CollisionMeshMissing, simulation.add(mesh));
     mesh.kind = .kinematic;
-    try testing.expectError(error.MovingMeshBody, simulation.add(mesh));
+    try testing.expectError(error.MeshBodyMoving, simulation.add(mesh));
     // A dynamic body with nothing to weigh: no density, or less.
     var weightless = box(.{ .x = 0, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 0);
     weightless.kind = .dynamic;
     weightless.collider.density = 0;
-    try testing.expectError(error.MasslessDynamicBody, simulation.add(weightless));
+    try testing.expectError(error.DynamicBodyMassless, simulation.add(weightless));
     weightless.collider.density = -1;
-    try testing.expectError(error.MasslessDynamicBody, simulation.add(weightless));
+    try testing.expectError(error.DynamicBodyMassless, simulation.add(weightless));
     mesh.kind = .dynamic;
-    try testing.expectError(error.MovingMeshBody, simulation.add(mesh));
+    try testing.expectError(error.MeshBodyMoving, simulation.add(mesh));
     try testing.expectEqual(@as(u32, 0), simulation.count());
 }
 
@@ -77,7 +77,7 @@ test "a removed body's handle finds nothing, and removing it again is nothing" {
     simulation.remove(handle);
     try testing.expect(simulation.get(handle) == null);
     simulation.remove(handle);
-    try testing.expectError(error.StaleBodyHandle, simulation.castBody(handle, .{ .x = 1, .y = 0, .z = 0 }, .{}));
+    try testing.expectError(error.BodyHandleStale, simulation.castBody(handle, .{ .x = 1, .y = 0, .z = 0 }, .{}));
     // Its slot reused, the old handle still misses.
     _ = try simulation.add(box(.{ .x = 5, .y = 0, .z = 0 }, .{ .x = 1, .y = 1, .z = 1 }, 1));
     try testing.expect(simulation.get(handle) == null);

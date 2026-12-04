@@ -80,9 +80,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     call it, and agree on a version kept as text. It is the scene's naming of `format/envelope.zig`,
     the one check of the `"format"`/`"version"` envelope every format of ours opens with — a scene, a
     tilemap, a baked font, and an app's own files through `asset.envelope` — each naming its failures
-    its own way (`NotATilemapFile`, …). `readEntityTags` reads the envelope and each
+    its own way (`TilemapFileUnrecognized`, …). `readEntityTags` reads the envelope and each
     entity's uuid and `tag` — nothing else — for the build to generate a constant per entity, refusing
-    an empty tag (`error.EmptyTag`) and an entity with none (`error.UntaggedEntity`): every entity of a
+    an empty tag (`error.TagEmpty`) and an entity with none (`error.EntityUntagged`): every entity of a
     scene has a tag, since it is what code and an editor know the entity by. An override entry is not
     an entity and has none (`override_component`, checked against the engine's like the tag's key).
     `readPrefabEntityNames` is the same read for a prefab. `findTagConflicts` is the one statement of the rule that a tag is
@@ -297,7 +297,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     exporter leaves it out, Aseprite's default), and `meta.frameTags` — a named run of frames, `from`
     to `to` inclusive, played `forward`, `reverse`, `pingpong` or `pingpong_reverse`, and `repeat`ed
     a number of times written **as a string**, absent or "0" for forever. Refused: a tag outside the
-    frames or back to front, a tag named twice (`AtlasDuplicateTag` — a name is what authored data
+    frames or back to front, a tag named twice (`AtlasTagRepeated` — a name is what authored data
     finds it by), a repeat that is not a number and a frame of no time.
   - **An atlas is one asset that owns its page**, not a texture plus a layout referencing it.
     `meta.image` names the page relative to the layout's own directory (the rule Spine documents),
@@ -409,7 +409,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   artifacts, so the two cannot drift. It sits in `format/` rather than here because the build needs
   it and cannot import this file.
   - **Only the basename counts, so two sources of one kind with one basename are refused**
-    (`DuplicateArtifactPath`, by `Registry.parse` and `write`): they would be one artifact, and the
+    (`ArtifactPathTaken`, by `Registry.parse` and `write`): they would be one artifact, and the
     build's merged directory keeps whichever it copied last, with nothing saying so.
     `format.isSameArtifact` asks it of the scheme itself, allocating nothing, so `write` needs no
     allocator; `findSharedArtifact` names the pair for the tool's sentence.

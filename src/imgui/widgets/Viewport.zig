@@ -112,7 +112,7 @@ pub fn show(self: *Viewport, gui: *Gui) void {
 /// size as its framebuffer's; `windowSize` is that size in ImGui's coordinates, the space `mapEvent`
 /// puts the cursor in. Its cursor requests hold while the pointer is over the image — a captured
 /// pointer is hidden, not locked, since the UI around it still needs the pointer. The canvas's
-/// `target` is `error.NoTarget` until `applyResize` has made one, and is asked for each frame, since a
+/// `target` is `error.TargetMissing` until `applyResize` has made one, and is asked for each frame, since a
 /// resize replaces it. The viewport must outlive the canvas; call `releaseCursor` when the app goes.
 pub fn asCanvas(self: *Viewport) WindowSystem.Canvas {
     return .{ .id = self.id, .ctx = self, .vtab = &canvas_vtab };
@@ -152,7 +152,7 @@ fn viewportOf(ctx: *anyopaque) *Viewport {
 }
 
 fn canvasTarget(ctx: *anyopaque) !engine.rendering.RenderTarget {
-    return viewportOf(ctx).renderTarget() orelse error.NoTarget;
+    return viewportOf(ctx).renderTarget() orelse error.TargetMissing;
 }
 
 fn canvasFramebufferSize(ctx: *anyopaque) !math.Size2Du {
@@ -284,5 +284,5 @@ test "a size the window holds is taken once it settles, and one still changing i
 
 test "a viewport is a canvas with no target until a resize has made one" {
     var viewport: Viewport = .{ .gpu = undefined, .format = .r8g8b8a8_srgb, .id = .{ .value = 77 } };
-    try std.testing.expectError(error.NoTarget, viewport.asCanvas().target());
+    try std.testing.expectError(error.TargetMissing, viewport.asCanvas().target());
 }

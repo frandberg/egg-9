@@ -37,7 +37,7 @@ Key pieces:
     stale or wrong-kind handle they log the handle and the error. An assert there is a no-op in
     ReleaseFast, and worse on the wrong-kind arms: those skip handing the staging allocation back, so
     a release build would leak staging memory silently. The write store is
-    `utils.SlotMap(.gpu_write, …)`, so a write ended or canceled twice is `error.StaleHandle`.
+    `utils.SlotMap(.gpu_write, …)`, so a write ended or canceled twice is `error.HandleStale`.
   - **Destroying resources** (`Gpu.Context`'s doc): **a destroy never waits for the device.** The
     handle is gone at once; what it named is freed once no submission can name it — Vulkan's rule,
     that anything a submitted command can refer to must outlive it, kept by the backend rather than
@@ -58,8 +58,8 @@ Key pieces:
     pass to sample. One handle stands for one image **per frame in flight**; the backend picks the
     right one, so two frames never write the same image. `Desc.format` decides depth vs color — and
     decides the *attachment usage* too, so a target named in the wrong slot of `RenderPass.Desc` is
-    `error.NotAColorAttachment`/`NotADepthStencilAttachment`.
-    - **Stencil is refused at creation, by name** (`error.StencilNotSupported` for a `.stencil` or
+    `error.TargetNotColorAttachment`/`TargetNotDepthStencilAttachment`.
+    - **Stencil is refused at creation, by name** (`error.StencilUnsupported` for a `.stencil` or
       `.depth_stencil` format). No pipeline declares a stencil format or stencil state
       (`Pipeline.GraphicsDesc.depth_format` is depth only), so a pass attaching a stencil-bearing
       target could draw nothing legal, and a sampled depth-stencil target would need a view per
@@ -155,7 +155,7 @@ Key pieces:
     read one bit of the config, and the type it made would force the config onto everything holding
     one — the asset sets, scene and tilemap loading, and so every app — making them different types
     under two configs that differ in anything, window size limits or frames in flight. Without a GPU
-    the texture, atlas, font and mesh loads fail with **`error.NeedsGpu`** and their accessors return
+    the texture, atlas, font and mesh loads fail with **`error.AssetNeedsGpu`** and their accessors return
     `null`; the manager fills those entries (`Manager.NoGpu`). A named error rather than a no-op: an
     app run by a GPU-less host has to know it is headless anyway — it creates renderers and is handed
     a device — and one that forgot would pass a no-op load and fail later in `resolve`, far from the
@@ -379,12 +379,12 @@ Key pieces:
   `findGlyph(codepoint)` resolving a glyph's page pixels to texture coordinates and its plane to a box —
   the conversion `Atlas` makes for sprites, here for the same reason. `Assets.loadFont`/`font` load
   and reach it like an atlas: the page uploads on the transfer queue, `font` is `null` until resident,
-  and a GPU-less manager fails the load with `error.NeedsGpu`.
+  and a GPU-less manager fails the load with `error.AssetNeedsGpu`.
 - `assets/Mesh.zig` — a loaded mesh: its vertices in a static storage buffer a shader reads by address,
   its indices in a static index buffer, a texture per page in its layout's order, and its
   `asset.MeshLayout`. Its buffer is checked before it reaches the device, each failure an error of its
   own (`src/runtime/CLAUDE.md`). `mesh` is `null` until every upload is done, and a GPU-less manager
-  fails the load with `error.NeedsGpu`.
+  fails the load with `error.AssetNeedsGpu`.
 - `assets/CollisionMesh.zig` — a loaded collision mesh: its corners, triangles, tree and edge bytes
   read in place from the buffer the baker wrote (`asset.CollisionMeshLayout.split`), and its layout.
   **In memory, not on the device**: physics reads it on the CPU, so it loads without a GPU, as a

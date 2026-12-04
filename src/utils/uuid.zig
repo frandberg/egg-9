@@ -48,14 +48,14 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
             return .{ .value = value };
         }
 
-        pub const ParseError = error{ InvalidUuid, InvalidUuidVersion, InvalidUuidVariant };
+        pub const ParseError = error{ UuidInvalid, UuidVersionInvalid, UuidVariantInvalid };
 
-        /// The canonical 36-character form, either case. `error.InvalidUuid` for anything else,
-        /// `InvalidUuidVersion` for a uuid of another version, `InvalidUuidVariant` for one not of the
+        /// The canonical 36-character form, either case. `error.UuidInvalid` for anything else,
+        /// `UuidVersionInvalid` for a uuid of another version, `UuidVariantInvalid` for one not of the
         /// RFC 4122 variant.
         pub fn parse(text: []const u8) ParseError!Self {
-            if (text.len != 36) return error.InvalidUuid;
-            if (text[8] != '-' or text[13] != '-' or text[18] != '-' or text[23] != '-') return error.InvalidUuid;
+            if (text.len != 36) return error.UuidInvalid;
+            if (text[8] != '-' or text[13] != '-' or text[18] != '-' or text[23] != '-') return error.UuidInvalid;
 
             var value: u128 = 0;
             var digit_count: u8 = 0;
@@ -70,13 +70,13 @@ pub fn Uuid(comptime tag: @EnumLiteral()) type {
                 digit_count += 1;
             }
 
-            if (digit_count != 32) return error.InvalidUuid;
+            if (digit_count != 32) return error.UuidInvalid;
 
             const version = (value >> 76) & 0xf;
-            if (version != 4) return error.InvalidUuidVersion;
+            if (version != 4) return error.UuidVersionInvalid;
 
             const variant = (value >> 62) & 0x3;
-            if (variant != 0x2) return error.InvalidUuidVariant;
+            if (variant != 0x2) return error.UuidVariantInvalid;
 
             return .{ .value = value };
         }
@@ -156,12 +156,12 @@ fn isV4(value: u128) bool {
     return version == 4 and variant == 0x2;
 }
 
-fn hexValue(char: u8) error{InvalidUuid}!u128 {
+fn hexValue(char: u8) error{UuidInvalid}!u128 {
     return switch (char) {
         '0'...'9' => char - '0',
         'a'...'f' => char - 'a' + 10,
         'A'...'F' => char - 'A' + 10,
-        else => error.InvalidUuid,
+        else => error.UuidInvalid,
     };
 }
 
@@ -195,13 +195,13 @@ test "uuid parses and formats canonical v4 values" {
 test "parse says what is wrong: not the form, another version, or another variant" {
     const TestId = Uuid(.uuid_test);
     // A digit that is not hex, a hyphen moved, a digit short: none is the canonical form.
-    try std.testing.expectError(error.InvalidUuid, TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61g"));
-    try std.testing.expectError(error.InvalidUuid, TestId.parse("8b8f60f79-a6e-4c7d-9122-9f2d43a3d61c"));
-    try std.testing.expectError(error.InvalidUuid, TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61"));
+    try std.testing.expectError(error.UuidInvalid, TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61g"));
+    try std.testing.expectError(error.UuidInvalid, TestId.parse("8b8f60f79-a6e-4c7d-9122-9f2d43a3d61c"));
+    try std.testing.expectError(error.UuidInvalid, TestId.parse("8b8f60f7-9a6e-4c7d-9122-9f2d43a3d61"));
     // The version digit, the 13th, is 1, not 4.
-    try std.testing.expectError(error.InvalidUuidVersion, TestId.parse("8b8f60f7-9a6e-1c7d-9122-9f2d43a3d61c"));
+    try std.testing.expectError(error.UuidVersionInvalid, TestId.parse("8b8f60f7-9a6e-1c7d-9122-9f2d43a3d61c"));
     // The variant, the 17th digit's top two bits, is 11 (c), not 10 (8 to b).
-    try std.testing.expectError(error.InvalidUuidVariant, TestId.parse("8b8f60f7-9a6e-4c7d-c122-9f2d43a3d61c"));
+    try std.testing.expectError(error.UuidVariantInvalid, TestId.parse("8b8f60f7-9a6e-4c7d-c122-9f2d43a3d61c"));
 }
 
 test "uuid round-trips through json as a canonical string" {

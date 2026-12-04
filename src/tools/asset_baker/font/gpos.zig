@@ -20,7 +20,7 @@ const Span = struct {
     bytes: []const u8,
 
     fn readU16(self: Span, at: usize) !u16 {
-        if (at + 2 > self.bytes.len) return error.MalformedGpos;
+        if (at + 2 > self.bytes.len) return error.GposMalformed;
         return std.mem.readInt(u16, self.bytes[at..][0..2], .big);
     }
 
@@ -29,12 +29,12 @@ const Span = struct {
     }
 
     fn readU32(self: Span, at: usize) !u32 {
-        if (at + 4 > self.bytes.len) return error.MalformedGpos;
+        if (at + 4 > self.bytes.len) return error.GposMalformed;
         return std.mem.readInt(u32, self.bytes[at..][0..4], .big);
     }
 
     fn from(self: Span, at: usize) !Span {
-        if (at > self.bytes.len) return error.MalformedGpos;
+        if (at > self.bytes.len) return error.GposMalformed;
         return .{ .bytes = self.bytes[at..] };
     }
 };
@@ -47,7 +47,7 @@ const x_advance_bit = 0x4;
 
 /// The indices of every lookup a `kern` feature lists, in lookup-list order — the order a shaper
 /// applies them — each once. Empty for a font whose GPOS has no `kern` feature. In `allocator`.
-pub fn findKernLookups(allocator: std.mem.Allocator, table: []const u8) (std.mem.Allocator.Error || error{MalformedGpos})![]u16 {
+pub fn findKernLookups(allocator: std.mem.Allocator, table: []const u8) (std.mem.Allocator.Error || error{GposMalformed})![]u16 {
     const gpos: Span = .{ .bytes = table };
     const features = try gpos.from(try gpos.readU16(6));
     var lookups: std.ArrayList(u16) = .empty;
@@ -56,7 +56,7 @@ pub fn findKernLookups(allocator: std.mem.Allocator, table: []const u8) (std.mem
     const feature_count = try features.readU16(0);
     for (0..feature_count) |index| {
         const record = 2 + index * 6;
-        if (record + 6 > features.bytes.len) return error.MalformedGpos;
+        if (record + 6 > features.bytes.len) return error.GposMalformed;
         if (!std.mem.eql(u8, features.bytes[record..][0..4], "kern")) continue;
         const feature = try features.from(try features.readU16(record + 4));
         const count = try feature.readU16(2);
@@ -71,13 +71,13 @@ pub fn findKernLookups(allocator: std.mem.Allocator, table: []const u8) (std.mem
 
 /// How far `right` moves after `left` beyond their advances, in font units: the sum over `lookups` of
 /// the first pair adjustment in each that covers the pair, 0 where none does.
-pub fn findPairAdjustment(table: []const u8, lookups: []const u16, left: u16, right: u16) error{MalformedGpos}!i32 {
+pub fn findPairAdjustment(table: []const u8, lookups: []const u16, left: u16, right: u16) error{GposMalformed}!i32 {
     const gpos: Span = .{ .bytes = table };
     const list = try gpos.from(try gpos.readU16(8));
     const lookup_count = try list.readU16(0);
     var total: i32 = 0;
     for (lookups) |index| {
-        if (index >= lookup_count) return error.MalformedGpos;
+        if (index >= lookup_count) return error.GposMalformed;
         const lookup = try list.from(try list.readU16(2 + @as(usize, index) * 2));
         const lookup_type = try lookup.readU16(0);
         const subtable_count = try lookup.readU16(4);
@@ -109,7 +109,7 @@ fn adjustPair(subtable: Span, left: u16, right: u16) !?i16 {
     switch (format) {
         // Pairs listed per first glyph.
         1 => {
-            if (covered >= try subtable.readU16(8)) return error.MalformedGpos;
+            if (covered >= try subtable.readU16(8)) return error.GposMalformed;
             const set = try subtable.from(try subtable.readU16(10 + @as(usize, covered) * 2));
             const count = try set.readU16(0);
             const stride = 2 + record_size;
@@ -125,7 +125,7 @@ fn adjustPair(subtable: Span, left: u16, right: u16) !?i16 {
             const second_class = try findClass(try subtable.from(try subtable.readU16(10)), right);
             const first_count = try subtable.readU16(12);
             const second_count = try subtable.readU16(14);
-            if (first_class >= first_count or second_class >= second_count) return error.MalformedGpos;
+            if (first_class >= first_count or second_class >= second_count) return error.GposMalformed;
             const record = 16 + (@as(usize, first_class) * second_count + second_class) * record_size;
             return try readXAdvance(subtable, record, first_format);
         },
@@ -163,12 +163,12 @@ fn findCoverageIndex(coverage: Span, glyph: u16) !?u16 {
                     // A range's first index plus the glyph's place in it, which a malformed table can
                     // carry past the largest index a coverage table has.
                     const index = @as(u32, try coverage.readU16(range + 4)) + (glyph - start);
-                    return std.math.cast(u16, index) orelse error.MalformedGpos;
+                    return std.math.cast(u16, index) orelse error.GposMalformed;
                 }
             }
             return null;
         },
-        else => return error.MalformedGpos,
+        else => return error.GposMalformed,
     }
 }
 
@@ -189,7 +189,7 @@ fn findClass(definition: Span, glyph: u16) !u16 {
             }
             return 0;
         },
-        else => return error.MalformedGpos,
+        else => return error.GposMalformed,
     }
 }
 
@@ -282,7 +282,7 @@ test "a table pointing past its end is refused, not read" {
     var table = testTable();
     // Lookup 0's coverage moved to 276, past a table cut off at 120.
     table.put(76, &.{ 1, 200 });
-    try std.testing.expectError(error.MalformedGpos, findPairAdjustment(table.bytes[0..120], &.{0}, 10, 20));
+    try std.testing.expectError(error.GposMalformed, findPairAdjustment(table.bytes[0..120], &.{0}, 10, 20));
 }
 
 test "a coverage range whose index passes 65535 is refused, not wrapped" {
@@ -290,10 +290,10 @@ test "a coverage range whose index passes 65535 is refused, not wrapped" {
     // The Extension lookup's coverage range, glyphs 30–31, now starting at index 65535: glyph 31's
     // index is 65536, which no coverage table has.
     table.put(248, &.{0xffff});
-    try std.testing.expectError(error.MalformedGpos, findPairAdjustment(&table.bytes, &.{2}, 31, 40));
+    try std.testing.expectError(error.GposMalformed, findPairAdjustment(&table.bytes, &.{2}, 31, 40));
 }
 
-test "any GPOS table gives kerning or MalformedGpos, never a crash" {
+test "any GPOS table gives kerning or GposMalformed, never a crash" {
     // A read past the table, an overflow or a leak on a malformed table fails here: the font is the
     // user's. The input is the hand-built table edited, so the search starts from one that kerns, and
     // the corpus's empty input is that table unedited.
@@ -310,7 +310,7 @@ fn readEditedTable(_: void, smith: *std.testing.Smith) anyerror!void {
     const bytes = table.bytes[0 .. table.bytes.len - smith.valueRangeAtMost(u32, 0, table.bytes.len)];
 
     const lookups = findKernLookups(std.testing.allocator, bytes) catch |err| switch (err) {
-        error.MalformedGpos => return,
+        error.GposMalformed => return,
         else => return err,
     };
     defer std.testing.allocator.free(lookups);
@@ -321,7 +321,7 @@ fn readEditedTable(_: void, smith: *std.testing.Smith) anyerror!void {
     const pairs = [_][2]u16{ .{ 10, 20 }, .{ 10, 21 }, .{ 31, 40 }, .{ smith.value(u16), smith.value(u16) } };
     for (pairs) |pair| {
         _ = findPairAdjustment(bytes, lookups, pair[0], pair[1]) catch |err| switch (err) {
-            error.MalformedGpos => {},
+            error.GposMalformed => {},
         };
     }
 }

@@ -35,7 +35,7 @@ const utils = @import("utils");
 
 const EntityUuid = @import("asset").EntityUuid;
 
-pub const WriteError = std.json.Stringify.Error || error{ NonFiniteFloat, InvalidUtf8 };
+pub const WriteError = std.json.Stringify.Error || error{ FloatNotFinite, InvalidUtf8 };
 
 pub const ReadError = std.json.ParseFromValueError || error{
     MissingField,
@@ -159,7 +159,7 @@ pub fn writeValue(
         .float => {
             if (!std.math.isFinite(value)) {
                 Diagnostics.note(diagnostics, path);
-                return error.NonFiniteFloat;
+                return error.FloatNotFinite;
             }
             // In the field's own width, not widened to `f64` as `Stringify.write` would: an `f32`
             // 0.1 is written `0.1`, not `0.10000000149011612`.

@@ -22,13 +22,13 @@ const env_transfer_queue = "EGG9_TRANSFER_QUEUE";
 /// gets exercised somewhere other than a machine with no choice.
 ///
 /// Read from `EGG9_TRANSFER_QUEUE`, `dedicated` when it is unset; any other value is
-/// `error.InvalidTransferQueuePreference`.
-pub fn readTransferQueuePreference(environ: *std.process.Environ.Map) error{InvalidTransferQueuePreference}!TransferQueuePreference {
+/// `error.TransferQueuePreferenceInvalid`.
+pub fn readTransferQueuePreference(environ: *std.process.Environ.Map) error{TransferQueuePreferenceInvalid}!TransferQueuePreference {
     const raw = environ.get(env_transfer_queue) orelse return .dedicated;
     const trimmed = std.mem.trim(u8, raw, " \t");
 
     return std.meta.stringToEnum(TransferQueuePreference, trimmed) orelse
-        error.InvalidTransferQueuePreference;
+        error.TransferQueuePreferenceInvalid;
 }
 
 pub const Timeline = struct {
@@ -528,5 +528,5 @@ test "a transfer queue preference is read from the environment, dedicated when u
     try environ.put(env_transfer_queue, " graphics\t");
     try std.testing.expectEqual(.graphics, try readTransferQueuePreference(&environ));
     try environ.put(env_transfer_queue, "compute");
-    try std.testing.expectError(error.InvalidTransferQueuePreference, readTransferQueuePreference(&environ));
+    try std.testing.expectError(error.TransferQueuePreferenceInvalid, readTransferQueuePreference(&environ));
 }

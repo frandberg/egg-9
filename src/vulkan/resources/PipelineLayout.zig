@@ -17,7 +17,7 @@ pub const Desc = struct {
 };
 
 /// What `create` fails with: Vulkan's, out of memory, and a constants range of no size or no stage.
-pub const CreateError = std.mem.Allocator.Error || vk.DeviceWrapper.CreatePipelineLayoutError || error{ EmptyShaderConstantsRange, EmptyShaderConstantsVisibility };
+pub const CreateError = std.mem.Allocator.Error || vk.DeviceWrapper.CreatePipelineLayoutError || error{ ShaderConstantsRangeEmpty, ShaderConstantsVisibilityEmpty };
 
 /// What `findShaderConstantStages` refuses: a range the layout lacks, or one it does not cover.
 pub const ConstantsError = error{ ShaderConstantsRangeNotFound, ShaderConstantsNotCovered };
@@ -34,8 +34,8 @@ pub fn create(
     const push_constant_ranges = try allocator.alloc(vk.PushConstantRange, desc.shader_constants.len);
     defer allocator.free(push_constant_ranges);
     for (desc.shader_constants, push_constant_ranges) |range, *out_range| {
-        if (range.size == 0) return error.EmptyShaderConstantsRange;
-        if (!range.visibility.vertex and !range.visibility.fragment) return error.EmptyShaderConstantsVisibility;
+        if (range.size == 0) return error.ShaderConstantsRangeEmpty;
+        if (!range.visibility.vertex and !range.visibility.fragment) return error.ShaderConstantsVisibilityEmpty;
         out_range.* = .{
             .stage_flags = shaderStages(range.visibility),
             .offset = range.offset,

@@ -282,7 +282,7 @@ test "a group's second directional light is refused by name, and one may be adde
     const group = try scene.renderer.createGroup();
     const first = sun(.{ .x = 0, .y = 0, .z = 1 });
     const handle = try scene.renderer.addLight(group, first[0], first[1]);
-    try std.testing.expectError(error.SecondDirectionalLight, scene.renderer.addLight(group, first[0], first[1]));
+    try std.testing.expectError(error.DirectionalLightRepeated, scene.renderer.addLight(group, first[0], first[1]));
     // Another group has its own.
     _ = try scene.renderer.addLight(try scene.renderer.createGroup(), first[0], first[1]);
     scene.renderer.remove(.{ .light = handle });
@@ -397,7 +397,7 @@ test "a frame that fails draws nothing it recorded in the next" {
     const gone = try scene.renderer.createGroup();
     scene.renderer.destroyGroup(gone);
     try scene.renderer.drawMesh(&scene.assets, .{ .mesh = mesh }, place(0, 0, 0, 1, 1));
-    try std.testing.expectError(error.StaleHandle, scene.renderAndRead(gone, front_camera, .r8g8b8a8_srgb));
+    try std.testing.expectError(error.HandleStale, scene.renderAndRead(gone, front_camera, .r8g8b8a8_srgb));
     try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{.{ .x = 32, .y = 32, .rgba = clear }});
 }
 
@@ -413,14 +413,14 @@ test "a light drawn for one frame lights it, and a sun drawn beside the group's 
     // The head-on sun of "a white dielectric square to a sun of π shows 0.97", drawn for the frame.
     const head_on = sun(.{ .x = 0, .y = 0, .z = 1 });
     try scene.renderer.drawLight(head_on[0], head_on[1]);
-    try std.testing.expectError(error.SecondDirectionalLight, scene.renderer.drawLight(head_on[0], head_on[1]));
+    try std.testing.expectError(error.DirectionalLightRepeated, scene.renderer.drawLight(head_on[0], head_on[1]));
     try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{.{ .x = 32, .y = 32, .rgba = .{ 252, 252, 252, 255 } }});
     // Gone the next frame: the ambient's black.
     try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{.{ .x = 32, .y = 32, .rgba = .{ 0, 0, 0, 255 } }});
     // Beside a sun of the group's own, refused, and nothing of the frame kept.
     _ = try scene.renderer.addLight(group, head_on[0], head_on[1]);
     try scene.renderer.drawLight(head_on[0], head_on[1]);
-    try std.testing.expectError(error.SecondDirectionalLight, scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb));
+    try std.testing.expectError(error.DirectionalLightRepeated, scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb));
     try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{.{ .x = 32, .y = 32, .rgba = .{ 252, 252, 252, 255 } }});
 }
 

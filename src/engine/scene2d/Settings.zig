@@ -38,10 +38,10 @@ pub fn listAssets(self: Settings, allocator: std.mem.Allocator, handles: *std.Ar
 }
 
 /// The rules settings keep against their scene: the starting camera names an entity of it with a
-/// `camera` component (`error.UnknownCamera`). What a load checks (`scene2d.load`), and a tool before
+/// `camera` component (`error.CameraUnknown`). What a load checks (`scene2d.load`), and a tool before
 /// saving.
-pub fn check(self: Settings, of: *const scene.Scene2D) error{UnknownCamera}!void {
-    if (self.camera) |uuid| if (!of.has(uuid, .camera)) return error.UnknownCamera;
+pub fn check(self: Settings, of: *const scene.Scene2D) error{CameraUnknown}!void {
+    if (self.camera) |uuid| if (!of.has(uuid, .camera)) return error.CameraUnknown;
 }
 
 test "a starting camera names an entity with a camera, or nothing" {
@@ -53,8 +53,8 @@ test "a starting camera names an entity with a camera, or nothing" {
     try authored.put(other, .{});
     try (Settings{}).check(&authored);
     try (Settings{ .camera = view }).check(&authored);
-    try std.testing.expectError(error.UnknownCamera, (Settings{ .camera = other }).check(&authored));
-    try std.testing.expectError(error.UnknownCamera, (Settings{ .camera = .fromInt(0x00000000_0000_4000_8000_000000000009) }).check(&authored));
+    try std.testing.expectError(error.CameraUnknown, (Settings{ .camera = other }).check(&authored));
+    try std.testing.expectError(error.CameraUnknown, (Settings{ .camera = .fromInt(0x00000000_0000_4000_8000_000000000009) }).check(&authored));
 }
 
 fn saveScene(authored: *const scene.Scene2D) ![]u8 {

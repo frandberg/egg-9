@@ -100,18 +100,18 @@ fn search(self: *const Authoring, entity: EntityUuid) usize {
 }
 
 /// What `parse` fails with: the JSON, and a file of another format or version.
-pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotAnEditorFile, UnsupportedEditorVersion };
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ EditorFileUnrecognized, EditorVersionUnsupported };
 
 /// The file `bytes` holds, its list owned by `allocator`. Its envelope is checked by name
-/// (`error.NotAnEditorFile`, `error.UnsupportedEditorVersion`) and its shape by `std.json`; an entity
+/// (`error.EditorFileUnrecognized`, `error.EditorVersionUnsupported`) and its shape by `std.json`; an entity
 /// listed twice keeps its last fit.
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Authoring {
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
     const root = try std.json.parseFromSliceLeaky(std.json.Value, arena.allocator(), bytes, .{});
     _ = asset.envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
-        error.OtherFormat => error.NotAnEditorFile,
-        error.UnsupportedVersion => error.UnsupportedEditorVersion,
+        error.OtherFormat => error.EditorFileUnrecognized,
+        error.VersionUnsupported => error.EditorVersionUnsupported,
     };
     const File = struct { fitted_bodies: []const FittedBody = &.{} };
     const file = try std.json.parseFromValueLeaky(File, arena.allocator(), root, .{ .ignore_unknown_fields = true });
@@ -176,8 +176,8 @@ test "a file of no fitted bodies writes and reads back, and another format or ve
     defer read.deinit();
     try std.testing.expect(read.isEmpty());
 
-    try std.testing.expectError(error.NotAnEditorFile, parse(std.testing.allocator, "{\"format\":\"egg9.collections\",\"version\":1}"));
-    try std.testing.expectError(error.UnsupportedEditorVersion, parse(std.testing.allocator, "{\"format\":\"egg9.editor\",\"version\":2}"));
+    try std.testing.expectError(error.EditorFileUnrecognized, parse(std.testing.allocator, "{\"format\":\"egg9.collections\",\"version\":1}"));
+    try std.testing.expectError(error.EditorVersionUnsupported, parse(std.testing.allocator, "{\"format\":\"egg9.editor\",\"version\":2}"));
 }
 
 test "a fit is changed and freed in place, a deleted entity is fitted to nothing, and a copy is fitted as its original" {

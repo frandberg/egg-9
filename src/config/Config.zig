@@ -2,7 +2,7 @@
 //! a headless build has no window system and no GPU. Subsystems with no such constraint (the asset
 //! manager, for one) are always present; where they depend on an optional system, the individual
 //! *operation* is gated instead. See `core.Assets`, whose texture, atlas and font loads fail with
-//! `error.NeedsGpu` without a GPU while scenes, prefabs, tilemaps and shaders always load.
+//! `error.AssetNeedsGpu` without a GPU while scenes, prefabs, tilemaps and shaders always load.
 
 const gpu_config = @import("gpu.zig");
 const window_system_config = @import("window_system.zig");

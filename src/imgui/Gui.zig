@@ -91,14 +91,14 @@ pub const Desc = struct {
 };
 
 /// What `create` fails with: the canvas and the device asked, and the refusals `create`'s doc names.
-pub const CreateError = WindowSystem.Canvas.Error || Gpu.Context.Error || error{ ImGuiContextAlreadyExists, UnsupportedRenderTargetFormat, ImGuiFontLoadFailed };
+pub const CreateError = WindowSystem.Canvas.Error || Gpu.Context.Error || error{ ImGuiContextAlreadyExists, RenderTargetFormatUnsupported, ImGuiFontUnreadable };
 
 /// Make ImGui's context current on `desc.canvas`, with the renderer built for the canvas target's
 /// color format and the UI scaled for its display. Free it with `destroy`.
 ///
 /// `error.ImGuiContextAlreadyExists` when an ImGui context is already current (a second `Gui`);
-/// `error.UnsupportedRenderTargetFormat` when the canvas's target is not a color format;
-/// `error.ImGuiFontLoadFailed` when ImGui cannot read `desc.font`'s bytes — in a build with
+/// `error.RenderTargetFormatUnsupported` when the canvas's target is not a color format;
+/// `error.ImGuiFontUnreadable` when ImGui cannot read `desc.font`'s bytes — in a build with
 /// assertions, ImGui's own assertion stops first, unless its error recovery is set to return.
 pub fn create(allocator: std.mem.Allocator, desc: Desc) CreateError!*Gui {
     if (ig.getCurrentContext() != null) return error.ImGuiContextAlreadyExists;
@@ -117,7 +117,7 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) CreateError!*Gui {
 
     const format = switch (try (try desc.canvas.target()).getFormat(desc.gpu)) {
         .color => |color| color,
-        else => return error.UnsupportedRenderTargetFormat,
+        else => return error.RenderTargetFormatUnsupported,
     };
     self.* = .{
         .allocator = allocator,
@@ -337,11 +337,11 @@ fn loadFont(self: *Gui, font: Desc.Font) !void {
 /// `ttf` added to ImGui's atlas, copied into ImGui's own allocation, which the atlas owns from the call
 /// on — freed by it when the font cannot be read, too: these bytes usually live in the executable, and
 /// ImGui frees what it is given.
-fn addFont(ttf: []const u8, size: f32, config: ?*const ig.FontConfig) (std.mem.Allocator.Error || error{ImGuiFontLoadFailed})!void {
+fn addFont(ttf: []const u8, size: f32, config: ?*const ig.FontConfig) (std.mem.Allocator.Error || error{ImGuiFontUnreadable})!void {
     const data = ig.memAlloc(ttf.len) orelse return error.OutOfMemory;
     @memcpy(@as([*]u8, @ptrCast(data))[0..ttf.len], ttf);
     const atlas: *ig.FontAtlas = ig.getIO().?.fonts;
-    if (atlas.addFontFromMemoryTTF(data, @intCast(ttf.len), size, config, null) == null) return error.ImGuiFontLoadFailed;
+    if (atlas.addFontFromMemoryTTF(data, @intCast(ttf.len), size, config, null) == null) return error.ImGuiFontUnreadable;
 }
 
 /// `ImFontConfig` as its C++ constructor makes it, which the bindings cannot call: zeroed, the data
@@ -376,7 +376,7 @@ test "font bytes ImGui cannot read are refused by name" {
     io.config_error_recovery_enable_debug_log = false;
     // Longer than ImGui's least font, so it is read and refused rather than asserted on.
     const not_a_font: [128]u8 = @splat('x');
-    try std.testing.expectError(error.ImGuiFontLoadFailed, addFont(&not_a_font, 13, null));
+    try std.testing.expectError(error.ImGuiFontUnreadable, addFont(&not_a_font, 13, null));
 }
 
 test "a theme set by the style hook survives a change of display scale" {

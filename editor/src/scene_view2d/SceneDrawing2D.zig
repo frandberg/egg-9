@@ -86,7 +86,7 @@ animators: std.AutoHashMapUnmanaged(engine.asset.AnimatorHandle, ?Animator) = .e
 
 /// Why a sprite draws nothing: no entity, transform, sprite or place to show it; what its atlas or
 /// texture refuses, a frame its atlas lacks; and out of memory.
-pub const SpriteError = engine.renderer2d.sprite.LookupError || std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NoSprite, NotShown };
+pub const SpriteError = engine.renderer2d.sprite.LookupError || std.mem.Allocator.Error || error{ EntityUnknown, TransformMissing, SpriteMissing, EntityNotShown };
 /// Why a tilemap draws nothing: what its map, atlas or sprites refuse.
 pub const TilesError = engine.renderer2d.tilemap.BuildError;
 /// Why a text draws nothing: what its font refuses, and a string that is no UTF-8.
@@ -290,7 +290,7 @@ pub fn draw(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, renderer: *Rend
             // The walk finds entities with a transform and the component it names, in the world here.
             const tiles = self.resolveTiles(of, assets, item.uuid) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
-                error.UnknownEntity, error.NoTransform, error.NoTilemap => unreachable,
+                error.EntityUnknown, error.TransformMissing, error.TilemapMissing => unreachable,
             };
             for (tiles.quads) |quad| try renderer.draw(quad);
         },
@@ -301,7 +301,7 @@ pub fn draw(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, renderer: *Rend
         .text => {
             const writing = self.resolveWriting(of, assets, item.uuid) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
-                error.UnknownEntity, error.NoTransform, error.NotShown, error.NoText => unreachable,
+                error.EntityUnknown, error.TransformMissing, error.EntityNotShown, error.TextMissing => unreachable,
             };
             for (writing.quads) |quad| try renderer.draw(quad);
         },
@@ -326,7 +326,7 @@ fn drawOnScreen(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, renderer: *
             // Its pixels were found, so it shows.
             const writing = self.resolveWriting(of, assets, item.uuid) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
-                error.UnknownEntity, error.NoTransform, error.NotShown, error.NoText => unreachable,
+                error.EntityUnknown, error.TransformMissing, error.EntityNotShown, error.TextMissing => unreachable,
             };
             if (writing.failure != null) return;
             const font = assets.font(writing.component.font) orelse return;
@@ -392,15 +392,15 @@ fn prune(self: *SceneDrawing2D, of: Drawn) !void {
 /// time, logged once, until its components change or `forgetBuilt`. It must have a transform and a
 /// sprite.
 pub fn resolveSprite(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) SpriteError!Renderer2D.Quad {
-    return self.resolveSpriteAt(of, assets, uuid, findPlacement(of, uuid) orelse return error.NotShown);
+    return self.resolveSpriteAt(of, assets, uuid, findPlacement(of, uuid) orelse return error.EntityNotShown);
 }
 
 /// `resolveSprite`, the sprite drawn at `transform`: where it shows, or its pixels on the screen layer.
 fn resolveSpriteAt(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid, transform: math.Transform2D) SpriteError!Renderer2D.Quad {
     const sprites = engine.renderer2d.sprite;
-    const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
-    if (entity.transform == null) return error.NoTransform;
-    const authored = entity.sprite orelse return error.NoSprite;
+    const entity = of.scene.entity(uuid) orelse return error.EntityUnknown;
+    if (entity.transform == null) return error.TransformMissing;
+    const authored = entity.sprite orelse return error.SpriteMissing;
     const placement = authored.placeAt(transform);
     const animator_revision = if (entity.animation) |animation| of.animator_edits.revision(animation.animator) else 0;
     const known = if (self.refused.get(uuid)) |refused| (if (refused.isFor(authored, entity.animation, animator_revision)) refused else null) else null;
@@ -417,7 +417,7 @@ fn resolveSpriteAt(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: En
         try self.refused.put(self.allocator, uuid, .{ .sprite = authored, .animation = entity.animation, .animator_revision = animator_revision, .failure = null });
         return sprites.resolve(assets, authored.source, placement) catch |failure| return self.refuse(of, uuid, entity, failure);
     }
-    return sprites.resolveFrame(atlas, frame.?, placement) orelse error.UnknownAtlasSprite;
+    return sprites.resolveFrame(atlas, frame.?, placement) orelse error.AtlasSpriteUnknown;
 }
 
 /// The animator `handle`: as edited, while it is, else read from its file through `assets` the first
@@ -445,11 +445,11 @@ fn refuse(self: *SceneDrawing2D, of: Drawn, uuid: EntityUuid, entity: Scene2D.En
 }
 
 /// A drawn tilemap's quads and bounds, cached. Its map is loaded into `assets` the first time.
-pub fn resolveTiles(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NoTilemap })!*const Tiles {
-    const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
-    if (entity.transform == null) return error.NoTransform;
+pub fn resolveTiles(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ EntityUnknown, TransformMissing, TilemapMissing })!*const Tiles {
+    const entity = of.scene.entity(uuid) orelse return error.EntityUnknown;
+    if (entity.transform == null) return error.TransformMissing;
     const transform = of.hierarchy.world(uuid);
-    const component = entity.tilemap orelse return error.NoTilemap;
+    const component = entity.tilemap orelse return error.TilemapMissing;
     const revision = of.edits.revision(component.map);
     const slot = try self.tiles.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
@@ -478,11 +478,11 @@ fn build(self: *SceneDrawing2D, tiles: *Tiles, assets: *AssetSet) TilesError!voi
 
 /// A text's quads and the rectangle it covers, cached as `resolveTiles` caches a map's. Its font is
 /// loaded into `assets` the first time.
-pub fn resolveWriting(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ UnknownEntity, NoTransform, NotShown, NoText })!*const Writing {
-    const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
-    if (entity.transform == null) return error.NoTransform;
-    const transform = findPlacement(of, uuid) orelse return error.NotShown;
-    const component = entity.text orelse return error.NoText;
+pub fn resolveWriting(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) (std.mem.Allocator.Error || error{ EntityUnknown, TransformMissing, EntityNotShown, TextMissing })!*const Writing {
+    const entity = of.scene.entity(uuid) orelse return error.EntityUnknown;
+    if (entity.transform == null) return error.TransformMissing;
+    const transform = findPlacement(of, uuid) orelse return error.EntityNotShown;
+    const component = entity.text orelse return error.TextMissing;
     const slot = try self.writing.getOrPut(self.allocator, uuid);
     if (slot.found_existing) {
         const cached = slot.value_ptr;
@@ -510,8 +510,8 @@ fn buildWriting(self: *SceneDrawing2D, writing: *Writing, assets: *AssetSet) Wri
 
 /// A colliding tilemap's bodies, placed, cached as `resolveTiles` caches what one draws.
 fn resolveTileBodies(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) !*const TileBodies {
-    const entity = of.scene.entity(uuid) orelse return error.UnknownEntity;
-    if (entity.transform == null) return error.NoTransform;
+    const entity = of.scene.entity(uuid) orelse return error.EntityUnknown;
+    if (entity.transform == null) return error.TransformMissing;
     const transform = of.hierarchy.world(uuid);
     const component = entity.tilemap_collider orelse return error.NoTilemapCollider;
     const revision = of.edits.revision(component.map);
@@ -909,13 +909,13 @@ test "an entity is refused by name what it lacks to be drawn, and a screen entit
     // Shown on no output: the screen layer has nowhere to be.
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = &edits, .animator_edits = &animator_edits };
 
-    try std.testing.expectError(error.NoSprite, drawing.resolveSprite(of, &owned, testUuid(1)));
-    try std.testing.expectError(error.NoTilemap, drawing.resolveTiles(of, &owned, testUuid(1)));
-    try std.testing.expectError(error.NoText, drawing.resolveWriting(of, &owned, testUuid(1)));
+    try std.testing.expectError(error.SpriteMissing, drawing.resolveSprite(of, &owned, testUuid(1)));
+    try std.testing.expectError(error.TilemapMissing, drawing.resolveTiles(of, &owned, testUuid(1)));
+    try std.testing.expectError(error.TextMissing, drawing.resolveWriting(of, &owned, testUuid(1)));
     try std.testing.expectError(error.NoTilemapCollider, drawing.resolveTileBodies(of, &owned, testUuid(1)));
-    try std.testing.expectError(error.NoTransform, drawing.resolveSprite(of, &owned, testUuid(2)));
-    try std.testing.expectError(error.NoTransform, drawing.resolveTiles(of, &owned, testUuid(2)));
-    try std.testing.expectError(error.NotShown, drawing.resolveSprite(of, &owned, testUuid(3)));
+    try std.testing.expectError(error.TransformMissing, drawing.resolveSprite(of, &owned, testUuid(2)));
+    try std.testing.expectError(error.TransformMissing, drawing.resolveTiles(of, &owned, testUuid(2)));
+    try std.testing.expectError(error.EntityNotShown, drawing.resolveSprite(of, &owned, testUuid(3)));
 }
 
 test "a sprite that cannot be resolved is asked again only once it changes or the assets are reloaded" {

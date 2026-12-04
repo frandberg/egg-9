@@ -417,7 +417,7 @@ test "moveAndSlide refuses a dynamic body" {
     var simulation = TestSimulation.init(std.testing.allocator);
     defer simulation.deinit();
     const crate = try simulation.add(box(0, 0, 1, 1, .dynamic));
-    try std.testing.expectError(error.NotKinematic, simulation.moveAndSlide(crate, .{ .x = 1, .y = 0 }, 1, .{}));
+    try std.testing.expectError(error.BodyNotKinematic, simulation.moveAndSlide(crate, .{ .x = 1, .y = 0 }, 1, .{}));
 }
 
 test "an AABB query finds the bodies whose bounds overlap it" {

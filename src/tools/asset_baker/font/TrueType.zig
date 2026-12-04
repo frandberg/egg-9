@@ -32,7 +32,7 @@ extern fn egg9_font_free_field(field: [*]u8) void;
 
 /// What `open` fails with: bytes that are no TrueType font, a file larger than stb_truetype can
 /// address, and out of memory.
-pub const OpenError = std.mem.Allocator.Error || error{ FontFileTooLarge, NotATrueTypeFont };
+pub const OpenError = std.mem.Allocator.Error || error{ FontFileTooLarge, TrueTypeFontUnrecognized };
 
 /// `bytes` must outlive the face: its tables are read in place.
 pub fn open(bytes: []const u8) OpenError!TrueType {
@@ -40,7 +40,7 @@ pub fn open(bytes: []const u8) OpenError!TrueType {
     var handle: *Font = undefined;
     return switch (egg9_font_open(bytes.ptr, size, &handle)) {
         0 => .{ .handle = handle },
-        1 => error.NotATrueTypeFont,
+        1 => error.TrueTypeFontUnrecognized,
         2 => error.OutOfMemory,
         else => unreachable,
     };
@@ -124,7 +124,7 @@ pub fn renderField(self: TrueType, glyph: Glyph, scale: f32, padding: u32, onedg
 }
 
 test "bytes that are no TrueType font, or more than stb_truetype addresses, are refused by name" {
-    try std.testing.expectError(error.NotATrueTypeFont, open("not a font file"));
+    try std.testing.expectError(error.TrueTypeFontUnrecognized, open("not a font file"));
     // Refused on its length alone, before a byte is read: no file that large is made for the test.
     const four: [4]u8 = .{ 0, 1, 0, 0 };
     const huge = @as([*]const u8, &four)[0 .. @as(usize, std.math.maxInt(c_int)) + 1];

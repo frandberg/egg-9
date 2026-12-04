@@ -54,7 +54,7 @@ test "a scissor is accepted inside a render pass and a negative origin is reject
     const cmd = try frame.commandBuffer();
 
     // Outside a pass there is no viewport to clip against.
-    try std.testing.expectError(error.NoActiveRenderPass, cmd.setScissor(.{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 4, .height = 4 } }));
+    try std.testing.expectError(error.RenderPassInactive, cmd.setScissor(.{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 4, .height = 4 } }));
 
     try cmd.beginRenderPass(.{
         .color_attachments = &.{.{ .target = .{ .offscreen = color }, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
@@ -64,7 +64,7 @@ test "a scissor is accepted inside a render pass and a negative origin is reject
     try cmd.setScissor(.{ .origin = .{ .x = 4, .y = 4 }, .size = .{ .width = 8, .height = 8 } });
     // Past the attachment's edge is legal — it clips there.
     try cmd.setScissor(.{ .origin = .{ .x = 8, .y = 8 }, .size = .{ .width = 64, .height = 64 } });
-    try std.testing.expectError(error.InvalidScissor, cmd.setScissor(.{ .origin = .{ .x = -1, .y = 0 }, .size = .{ .width = 4, .height = 4 } }));
+    try std.testing.expectError(error.ScissorInvalid, cmd.setScissor(.{ .origin = .{ .x = -1, .y = 0 }, .size = .{ .width = 4, .height = 4 } }));
     cmd.endRenderPass();
 
     try backend.endRendering();

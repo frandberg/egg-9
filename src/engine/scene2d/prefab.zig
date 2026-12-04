@@ -42,7 +42,7 @@ pub const Prefab = struct {
 
 /// A prefab file, parsed and checked (`checkPrefab`). The caller owns it.
 /// What `findPrefabRoot` refuses: a file of more than one root, or of none.
-pub const RootError = error{ SeveralPrefabRoots, PrefabWithoutRoot };
+pub const RootError = error{ PrefabRootRepeated, PrefabWithoutRoot };
 
 /// What `checkPrefab` refuses: settings, a root that is a variant, tagged or placed, an entity
 /// untagged or under a parent the file lacks or a cycle, names two entities share, the root's and the
@@ -50,12 +50,12 @@ pub const RootError = error{ SeveralPrefabRoots, PrefabWithoutRoot };
 pub const CheckError = std.mem.Allocator.Error || RootError || OverrideEntry.CheckError || error{
     PrefabWithSettings,
     PrefabVariant,
-    TaggedPrefabRoot,
-    PlacedPrefabRoot,
-    UntaggedPrefabEntity,
-    UnknownParent,
+    PrefabRootTagged,
+    PrefabRootPlaced,
+    PrefabEntityUntagged,
+    ParentUnknown,
     ParentCycle,
-    SharedPrefabEntityName,
+    PrefabEntityNameShared,
 };
 
 /// What `parsePrefab` fails with: reading the file, and `CheckError`.
@@ -66,7 +66,7 @@ pub const ParseError = storage.LoadError || CheckError;
 pub const ResolveError = Prefabs.LoadError || storage.PutError || error{ PrefabCycle, PrefabTooDeep };
 
 /// What `findInstanceEntity` refuses: an instance the scene lacks, or one of another prefab.
-pub const FindInstanceEntityError = error{ UnknownEntity, InstanceOfAnotherPrefab };
+pub const FindInstanceEntityError = error{ EntityUnknown, InstanceOfAnotherPrefab };
 
 pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics: ?*storage.Diagnostics) ParseError!Prefab {
     var file = try Scene2D.parse(allocator, bytes, diagnostics);
@@ -76,12 +76,12 @@ pub fn parsePrefab(allocator: std.mem.Allocator, bytes: []const u8, diagnostics:
 }
 
 /// A prefab file's rules, and its root (`findPrefabRoot`). The root has no tag, transform or prefab:
-/// an instance supplies its own tag and place (`error.TaggedPrefabRoot`, `error.PlacedPrefabRoot`), and
+/// an instance supplies its own tag and place (`error.PrefabRootTagged`, `error.PrefabRootPlaced`), and
 /// a root that is another prefab's instance would be a variant, which is not built
 /// (`error.PrefabVariant`). Every other entity hangs from an entity of the file without a cycle
-/// (`error.UnknownParent`, `error.ParentCycle`) and has a tag — its name in the prefab, what code finds
-/// an instance's entity by — that no other shares (`error.UntaggedPrefabEntity`,
-/// `error.SharedPrefabEntityName`, as `findTagConflicts` finds). Override entries keep their own rules
+/// (`error.ParentUnknown`, `error.ParentCycle`) and has a tag — its name in the prefab, what code finds
+/// an instance's entity by — that no other shares (`error.PrefabEntityUntagged`,
+/// `error.PrefabEntityNameShared`, as `findTagConflicts` finds). Override entries keep their own rules
 /// (`checkOverrides`). A prefab is entities, not a scene: it holds no settings
 /// (`error.PrefabWithSettings`). `allocator` is for the check alone.
 pub fn checkPrefab(allocator: std.mem.Allocator, file: *const Scene2D) CheckError!EntityUuid {
@@ -90,33 +90,33 @@ pub fn checkPrefab(allocator: std.mem.Allocator, file: *const Scene2D) CheckErro
     const root = try findPrefabRoot(file);
     const top = file.entity(root).?;
     if (top.prefab != null) return error.PrefabVariant;
-    if (top.tag != null) return error.TaggedPrefabRoot;
-    if (top.transform != null) return error.PlacedPrefabRoot;
+    if (top.tag != null) return error.PrefabRootTagged;
+    if (top.transform != null) return error.PrefabRootPlaced;
     for (file.uuids()) |uuid| {
         if (file.isOverrideEntry(uuid) or uuid.eql(root)) continue;
-        if (!file.has(uuid, .tag)) return error.UntaggedPrefabEntity;
+        if (!file.has(uuid, .tag)) return error.PrefabEntityUntagged;
         // Up through entities of the file, never more steps than there are: a cycle comes back.
         var at = uuid;
         var steps: usize = 0;
         while (file.constGet(at, .parent)) |above| : (steps += 1) {
             if (steps > file.count()) return error.ParentCycle;
-            if (!file.contains(above.*) or file.isOverrideEntry(above.*)) return error.UnknownParent;
+            if (!file.contains(above.*) or file.isOverrideEntry(above.*)) return error.ParentUnknown;
             at = above.*;
         }
     }
     var arena: std.heap.ArenaAllocator = .init(allocator);
     defer arena.deinit();
-    if ((try tags.findTagConflicts(Scene2D, arena.allocator(), file)).len > 0) return error.SharedPrefabEntityName;
+    if ((try tags.findTagConflicts(Scene2D, arena.allocator(), file)).len > 0) return error.PrefabEntityNameShared;
     return root;
 }
 
 /// A prefab file's root: its one entity with no parent that is not an override entry.
-/// `error.PrefabWithoutRoot` when it has none, `error.SeveralPrefabRoots` when more than one.
+/// `error.PrefabWithoutRoot` when it has none, `error.PrefabRootRepeated` when more than one.
 pub fn findPrefabRoot(file: *const Scene2D) RootError!EntityUuid {
     var root: ?EntityUuid = null;
     for (file.uuids()) |uuid| {
         if (file.isOverrideEntry(uuid) or file.has(uuid, .parent)) continue;
-        if (root != null) return error.SeveralPrefabRoots;
+        if (root != null) return error.PrefabRootRepeated;
         root = uuid;
     }
     return root orelse error.PrefabWithoutRoot;
@@ -141,16 +141,16 @@ pub fn deriveNestedInstanceEntity(instance: EntityUuid, path: []const PrefabEnti
 }
 
 /// The entity the prefab entity `entity` makes in the instance `instance` of the resolved scene `of`:
-/// `deriveInstanceEntity`, checked. `error.UnknownEntity` when `instance`, or the entity, is not in
+/// `deriveInstanceEntity`, checked. `error.EntityUnknown` when `instance`, or the entity, is not in
 /// `of` — a prefab that has no such entity, whatever names were generated for it — and
 /// `error.InstanceOfAnotherPrefab` when `instance` is not an instance of `entity.prefab`: a crate's
 /// uuid with a coin's glow.
 pub fn findInstanceEntity(of: *const Scene2D, instance: EntityUuid, entity: asset.PrefabEntity) FindInstanceEntityError!EntityUuid {
-    if (!of.contains(instance)) return error.UnknownEntity;
+    if (!of.contains(instance)) return error.EntityUnknown;
     const prefab = of.constGet(instance, .prefab) orelse return error.InstanceOfAnotherPrefab;
     if (!prefab.eql(entity.prefab)) return error.InstanceOfAnotherPrefab;
     const made = deriveInstanceEntity(instance, entity);
-    if (!of.contains(made)) return error.UnknownEntity;
+    if (!of.contains(made)) return error.EntityUnknown;
     return made;
 }
 
@@ -327,7 +327,7 @@ const Expansion = struct {
             };
             self.into.replace(target, override(current, file.entity(entry.uuid).?)) catch |err| switch (err) {
                 // Found just above.
-                error.UnknownEntity => unreachable,
+                error.EntityUnknown => unreachable,
                 error.OutOfMemory => |e| return e,
             };
             if (instance == null) if (self.resolution) |found| if (found.origins.getPtr(target)) |origin| {
@@ -468,15 +468,15 @@ test "a prefab file is one tree of named entities under a root with no tag, plac
     // Each rule broken alone, on a copy of the good file.
     const Case = struct { expected: anyerror, uuid: u8, entity: Entity };
     const cases = [_]Case{
-        .{ .expected = error.SeveralPrefabRoots, .uuid = 4, .entity = .{ .tag = try .fromText("loose") } },
-        .{ .expected = error.TaggedPrefabRoot, .uuid = 1, .entity = .{ .tag = try .fromText("lamp"), .shape = .{} } },
-        .{ .expected = error.PlacedPrefabRoot, .uuid = 1, .entity = .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } } },
+        .{ .expected = error.PrefabRootRepeated, .uuid = 4, .entity = .{ .tag = try .fromText("loose") } },
+        .{ .expected = error.PrefabRootTagged, .uuid = 1, .entity = .{ .tag = try .fromText("lamp"), .shape = .{} } },
+        .{ .expected = error.PrefabRootPlaced, .uuid = 1, .entity = .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } } },
         .{ .expected = error.PrefabVariant, .uuid = 1, .entity = .{ .prefab = testPrefab(9) } },
-        .{ .expected = error.UntaggedPrefabEntity, .uuid = 3, .entity = .{ .parent = testUuid(2) } },
-        .{ .expected = error.SharedPrefabEntityName, .uuid = 3, .entity = .{ .tag = try .fromText("light"), .parent = testUuid(2) } },
-        .{ .expected = error.UnknownParent, .uuid = 3, .entity = .{ .tag = try .fromText("flame"), .parent = testUuid(8) } },
+        .{ .expected = error.PrefabEntityUntagged, .uuid = 3, .entity = .{ .parent = testUuid(2) } },
+        .{ .expected = error.PrefabEntityNameShared, .uuid = 3, .entity = .{ .tag = try .fromText("light"), .parent = testUuid(2) } },
+        .{ .expected = error.ParentUnknown, .uuid = 3, .entity = .{ .tag = try .fromText("flame"), .parent = testUuid(8) } },
         .{ .expected = error.OverrideWithStructure, .uuid = 5, .entity = .{ .tag = try .fromText("entry"), .override_entry = .{ .instance = testUuid(2), .path = try .fromSlice(&.{testUuid(3).as(PrefabEntityUuid)}) } } },
-        .{ .expected = error.EmptyOverridePath, .uuid = 5, .entity = .{ .override_entry = .{ .instance = testUuid(2), .path = .{} } } },
+        .{ .expected = error.OverridePathEmpty, .uuid = 5, .entity = .{ .override_entry = .{ .instance = testUuid(2), .path = .{} } } },
     };
     for (cases) |case| {
         var broken: Scene2D = .init(std.testing.allocator);
@@ -739,9 +739,9 @@ test "an instance's entities are its prefab's entities under it, nested prefabs 
     // A torch is not a lamp, an entity of no instance is not one either, and nothing is not there.
     try std.testing.expectError(error.InstanceOfAnotherPrefab, findInstanceEntity(&whole, a_torch, LampFixture.light));
     try std.testing.expectError(error.InstanceOfAnotherPrefab, findInstanceEntity(&whole, a_light, LampFixture.light));
-    try std.testing.expectError(error.UnknownEntity, findInstanceEntity(&whole, testUuid(9), LampFixture.light));
+    try std.testing.expectError(error.EntityUnknown, findInstanceEntity(&whole, testUuid(9), LampFixture.light));
     // A lamp whose prefab has no entity by that uuid, whatever names were generated.
-    try std.testing.expectError(error.UnknownEntity, findInstanceEntity(&whole, a, .{ .prefab = LampFixture.lamp, .uuid = testUuid(0xee).as(PrefabEntityUuid) }));
+    try std.testing.expectError(error.EntityUnknown, findInstanceEntity(&whole, a, .{ .prefab = LampFixture.lamp, .uuid = testUuid(0xee).as(PrefabEntityUuid) }));
     // The other instance's are others, and the same on every resolution.
     const b_light = deriveInstanceEntity(b, LampFixture.light);
     try std.testing.expect(!b_light.eql(a_light));

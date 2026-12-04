@@ -45,10 +45,10 @@ pub fn main(init: std.process.Init) !void {
     const engine = res.args.engine orelse fail("--engine is egg-9's root, passed by `zig build new-project`", .{});
 
     const names = scaffold.deriveNames(arena, name, res.args.@"bundle-identifier") catch |err| switch (err) {
-        error.InvalidName => fail("'{s}' is not a name: letters, digits, _ and -, starting with a letter", .{name}),
+        error.NameInvalid => fail("'{s}' is not a name: letters, digits, _ and -, starting with a letter", .{name}),
         error.NameTooLong => fail("'{s}' is longer than {d} characters, the most a Zig package name holds", .{ name, scaffold.max_package_name_len }),
         error.NameIsKeyword => fail("'{s}' lowercased is a Zig keyword, which no package may be named", .{name}),
-        error.InvalidBundleIdentifier => fail("'{s}' is not a bundle identifier: letters, digits and -, in parts joined by .", .{res.args.@"bundle-identifier".?}),
+        error.BundleIdentifierInvalid => fail("'{s}' is not a bundle identifier: letters, digits and -, in parts joined by .", .{res.args.@"bundle-identifier".?}),
         error.OutOfMemory => return error.OutOfMemory,
     };
 

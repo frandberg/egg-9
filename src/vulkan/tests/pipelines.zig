@@ -9,8 +9,8 @@ test "a shader constants range of no bytes, or seen by no stage, is refused" {
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();
 
-    try std.testing.expectError(error.EmptyShaderConstantsRange, gpu.createPipelineLayout(.{ .shader_constants = &.{.{ .size = 0, .visibility = .{ .vertex = true } }} }));
-    try std.testing.expectError(error.EmptyShaderConstantsVisibility, gpu.createPipelineLayout(.{ .shader_constants = &.{.{ .size = 16, .visibility = .{} }} }));
+    try std.testing.expectError(error.ShaderConstantsRangeEmpty, gpu.createPipelineLayout(.{ .shader_constants = &.{.{ .size = 0, .visibility = .{ .vertex = true } }} }));
+    try std.testing.expectError(error.ShaderConstantsVisibilityEmpty, gpu.createPipelineLayout(.{ .shader_constants = &.{.{ .size = 16, .visibility = .{} }} }));
 }
 
 test "a pipeline missing a shader or every attachment format, or with attributes and no stride, is refused" {
@@ -31,19 +31,19 @@ test "a pipeline missing a shader or every attachment format, or with attributes
 
     var desc = complete;
     desc.vertex_shader = .{ .code = &.{} };
-    try std.testing.expectError(error.MissingVertexShaderCode, gpu.createGraphicsPipeline(desc));
+    try std.testing.expectError(error.VertexShaderCodeMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
     desc.fragment_shader = .{ .code = &.{} };
-    try std.testing.expectError(error.MissingFragmentShaderCode, gpu.createGraphicsPipeline(desc));
+    try std.testing.expectError(error.FragmentShaderCodeMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
     desc.fragment_shader = null;
-    try std.testing.expectError(error.MissingFragmentShaderCode, gpu.createGraphicsPipeline(desc));
+    try std.testing.expectError(error.FragmentShaderCodeMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
     desc.color_formats = &.{};
-    try std.testing.expectError(error.NoAttachmentFormat, gpu.createGraphicsPipeline(desc));
+    try std.testing.expectError(error.AttachmentFormatMissing, gpu.createGraphicsPipeline(desc));
     desc.fragment_shader = null;
-    try std.testing.expectError(error.NoAttachmentFormat, gpu.createGraphicsPipeline(desc));
+    try std.testing.expectError(error.AttachmentFormatMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
     desc.vertex_layout = .{ .stride = 0, .attributes = &.{.{ .location = 0, .offset = 0, .data_type = .float2 }} };
-    try std.testing.expectError(error.InvalidVertexStride, gpu.createGraphicsPipeline(desc));
+    try std.testing.expectError(error.VertexStrideInvalid, gpu.createGraphicsPipeline(desc));
 }

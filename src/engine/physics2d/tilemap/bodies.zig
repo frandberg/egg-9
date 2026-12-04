@@ -136,7 +136,7 @@ pub fn addBodies(
         errdefer for (handles[0..added]) |h| simulation.remove(h);
         handle.* = simulation.addFromDesc(body.desc, body.position, cells.placement.rotation, cells.placement.scale, user) catch |err| switch (err) {
             // A tile's body is static and given no spin (`describeBodies`).
-            error.TurningStaticBody => unreachable,
+            error.StaticBodyTurning => unreachable,
             error.OutOfMemory => return error.OutOfMemory,
         };
     }

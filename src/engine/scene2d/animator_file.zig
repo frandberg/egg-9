@@ -12,8 +12,8 @@ const Animator = @import("../animation/Animator.zig");
 const log = std.log.scoped(.engine);
 
 /// The animator file `bytes`, read. A field it leaves out takes its default; an unknown one is ignored,
-/// as a component's are. Errors: the envelope's (`error.NotAnAnimatorFile`,
-/// `error.UnsupportedAnimatorVersion`), and a value's own, with `diagnostics` saying which field.
+/// as a component's are. Errors: the envelope's (`error.AnimatorFileUnrecognized`,
+/// `error.AnimatorVersionUnsupported`), and a value's own, with `diagnostics` saying which field.
 /// What `parseAnimator` fails with: the JSON, the envelope, and a name past its capacity.
 pub const ParseError = std.json.ParseError(std.json.Scanner) || asset.animator.EnvelopeError || error{CapacityExceeded};
 
@@ -88,5 +88,5 @@ test "an animator written and read back is the same, a trigger and a condition o
 }
 
 test "another format is refused by name" {
-    try std.testing.expectError(error.NotAnAnimatorFile, parseAnimator(std.testing.allocator, "{\"format\": \"egg9.scene2d\", \"version\": 2}", null));
+    try std.testing.expectError(error.AnimatorFileUnrecognized, parseAnimator(std.testing.allocator, "{\"format\": \"egg9.scene2d\", \"version\": 2}", null));
 }

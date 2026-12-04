@@ -50,13 +50,13 @@ elapsed: f32 = 0,
 playing: bool,
 
 /// What `init` fails with: out of memory resolving a clip, and a first state the atlas lacks.
-pub const InitError = std.mem.Allocator.Error || error{UnknownAtlasAnimation};
+pub const InitError = std.mem.Allocator.Error || error{AtlasAnimationUnknown};
 
 /// What setting a parameter refuses: an index past the last, or a parameter of another kind.
-pub const ParameterError = error{ UnknownAnimationParameter, AnimationParameterKind };
+pub const ParameterError = error{ AnimationParameterUnknown, AnimationParameterKindMismatch };
 
 /// `animator` running on `atlas`, in its first state, every clip resolved in `allocator`.
-/// `error.UnknownAtlasAnimation` for a first state the atlas lacks, or no state at all, logged with the
+/// `error.AtlasAnimationUnknown` for a first state the atlas lacks, or no state at all, logged with the
 /// name. Any other state the atlas lacks, and a transition naming a state or parameter there is not, is
 /// logged and left out: the animator plays what it can.
 pub fn init(allocator: std.mem.Allocator, atlas: Atlas, animator: *const Animator, playing: bool) InitError!StateMachine {
@@ -70,7 +70,7 @@ pub fn init(allocator: std.mem.Allocator, atlas: Atlas, animator: *const Animato
     }
     if (self.states.len == 0 or self.states.constSlice()[0].clip == null) {
         log.warn("atlas has no animation named '{s}' to start in", .{if (animator.states.len > 0) animator.states.constSlice()[0].name.text() else ""});
-        return error.UnknownAtlasAnimation;
+        return error.AtlasAnimationUnknown;
     }
     for (animator.parameters.constSlice()) |parameter| {
         self.values.append(switch (parameter.value) {
@@ -99,7 +99,7 @@ fn resolve(animator: *const Animator, self: *const StateMachine, transition: Ani
         .after_finish = transition.after_finish,
     };
     for (transition.when.constSlice()) |condition| {
-        const parameter = findParameter(animator, condition.parameter.text()) orelse return error.UnknownAnimationParameter;
+        const parameter = findParameter(animator, condition.parameter.text()) orelse return error.AnimationParameterUnknown;
         resolved.when.append(.{ .parameter = parameter, .is = condition.is }) catch unreachable;
     }
     return resolved;
@@ -107,7 +107,7 @@ fn resolve(animator: *const Animator, self: *const StateMachine, transition: Ani
 
 fn findState(animator: *const Animator, self: *const StateMachine, name: []const u8) !u8 {
     for (animator.states.constSlice(), self.states.constSlice(), 0..) |state, found, index| {
-        if (std.mem.eql(u8, state.name.text(), name)) return if (found.clip != null) @intCast(index) else error.UnknownAtlasAnimation;
+        if (std.mem.eql(u8, state.name.text(), name)) return if (found.clip != null) @intCast(index) else error.AtlasAnimationUnknown;
     }
     return error.UnknownAnimationState;
 }
@@ -119,31 +119,31 @@ fn findParameter(animator: *const Animator, name: []const u8) ?u8 {
     return null;
 }
 
-/// Bool parameter `index` set to `value`, read by the next `advance`. `error.UnknownAnimationParameter`
-/// for an index the animator has no parameter at, `error.AnimationParameterKind` for one of another
+/// Bool parameter `index` set to `value`, read by the next `advance`. `error.AnimationParameterUnknown`
+/// for an index the animator has no parameter at, `error.AnimationParameterKindMismatch` for one of another
 /// kind.
 pub fn setBool(self: *StateMachine, index: u8, value: bool) ParameterError!void {
     const held = try self.findValue(index);
-    if (held.* != .bool) return error.AnimationParameterKind;
+    if (held.* != .bool) return error.AnimationParameterKindMismatch;
     held.* = .{ .bool = value };
 }
 
 /// Float parameter `index` set to `value`, as `setBool` sets a bool.
 pub fn setFloat(self: *StateMachine, index: u8, value: f32) ParameterError!void {
     const held = try self.findValue(index);
-    if (held.* != .float) return error.AnimationParameterKind;
+    if (held.* != .float) return error.AnimationParameterKindMismatch;
     held.* = .{ .float = value };
 }
 
 /// Trigger `index` set, until a transition that reads it is taken. Errors as `setBool`'s.
 pub fn fire(self: *StateMachine, index: u8) ParameterError!void {
     const held = try self.findValue(index);
-    if (held.* != .trigger) return error.AnimationParameterKind;
+    if (held.* != .trigger) return error.AnimationParameterKindMismatch;
     held.* = .{ .trigger = true };
 }
 
 fn findValue(self: *StateMachine, index: u8) !*Value {
-    if (index >= self.values.len) return error.UnknownAnimationParameter;
+    if (index >= self.values.len) return error.AnimationParameterUnknown;
     return &self.values.slice()[index];
 }
 
@@ -272,10 +272,10 @@ test "a parameter of the wrong kind, or past the last, is refused and changes no
     const animator = testing.character();
     var machine = try init(std.testing.allocator, testing.atlas(), &animator, true);
     defer machine.deinit(std.testing.allocator);
-    try std.testing.expectError(error.AnimationParameterKind, machine.setFloat(0, 1));
-    try std.testing.expectError(error.AnimationParameterKind, machine.setBool(1, true));
-    try std.testing.expectError(error.AnimationParameterKind, machine.fire(0));
-    try std.testing.expectError(error.UnknownAnimationParameter, machine.setBool(9, true));
+    try std.testing.expectError(error.AnimationParameterKindMismatch, machine.setFloat(0, 1));
+    try std.testing.expectError(error.AnimationParameterKindMismatch, machine.setBool(1, true));
+    try std.testing.expectError(error.AnimationParameterKindMismatch, machine.fire(0));
+    try std.testing.expectError(error.AnimationParameterUnknown, machine.setBool(9, true));
     try std.testing.expectEqual(Value{ .bool = true }, machine.values.constSlice()[0]);
 }
 
@@ -310,5 +310,5 @@ test "a first state the atlas lacks fails the machine by name" {
     const level = std.testing.log_level;
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
-    try std.testing.expectError(error.UnknownAtlasAnimation, init(std.testing.allocator, testing.atlas(), &first, true));
+    try std.testing.expectError(error.AtlasAnimationUnknown, init(std.testing.allocator, testing.atlas(), &first, true));
 }

@@ -42,17 +42,17 @@ entries: std.ArrayList(Entry) = .empty,
 
 /// Every string in the returned registry is owned by `allocator` and lives exactly as long as it
 /// does — pass an arena. Unknown fields are refused (`error.UnknownField`), as are a name or uuid used
-/// twice (`DuplicateAssetName`, `DuplicateAssetUuid`), two sources building to one artifact
-/// (`DuplicateArtifactPath`, `findSharedArtifact`) and metadata its kind's `validate` refuses.
+/// twice (`AssetNameTaken`, `AssetUuidTaken`), two sources building to one artifact
+/// (`ArtifactPathTaken`, `findSharedArtifact`) and metadata its kind's `validate` refuses.
 /// What a registry is refused with, read or written: an entry's metadata, and a name, uuid or artifact
 /// two entries share.
-pub const ValidateError = format.texture.ValidateError || format.AtlasLayout.MetaData.ValidateError || format.font.MetaData.ValidateError || error{ DuplicateAssetName, DuplicateAssetUuid, DuplicateArtifactPath };
+pub const ValidateError = format.texture.ValidateError || format.AtlasLayout.MetaData.ValidateError || format.font.MetaData.ValidateError || error{ AssetNameTaken, AssetUuidTaken, ArtifactPathTaken };
 
 /// What `parse` fails with: the JSON, and `ValidateError`.
 pub const ParseError = std.json.ParseError(std.json.Scanner) || ValidateError;
 
 /// What `add` refuses: a name or uuid already taken.
-pub const AddError = std.mem.Allocator.Error || error{ DuplicateAssetName, DuplicateAssetUuid };
+pub const AddError = std.mem.Allocator.Error || error{ AssetNameTaken, AssetUuidTaken };
 
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Registry {
     const parsed = try std.json.parseFromSliceLeaky([]Entry, allocator, bytes, .{});
@@ -96,8 +96,8 @@ fn findByUuid(self: *Registry, uuid: handles.Uuid) ?*Entry {
 
 /// `entry`'s strings must outlive the registry; `allocator` only grows the entry list.
 pub fn add(self: *Registry, allocator: std.mem.Allocator, entry: Entry) AddError!void {
-    if (self.find(entry.name) != null) return error.DuplicateAssetName;
-    if (self.findByUuid(entry.uuid) != null) return error.DuplicateAssetUuid;
+    if (self.find(entry.name) != null) return error.AssetNameTaken;
+    if (self.findByUuid(entry.uuid) != null) return error.AssetUuidTaken;
     try self.entries.append(allocator, entry);
 }
 
@@ -120,7 +120,7 @@ pub const SharedArtifact = struct {
 };
 
 /// The first two entries, in file order, that build to one artifact, or `null` when every entry has its
-/// own. A registry holding such a pair is refused (`error.DuplicateArtifactPath`); this names them.
+/// own. A registry holding such a pair is refused (`error.ArtifactPathTaken`); this names them.
 pub fn findSharedArtifact(self: *const Registry) ?SharedArtifact {
     for (self.entries.items, 0..) |*entry, index| {
         for (self.entries.items[index + 1 ..]) |*other| {
@@ -138,11 +138,11 @@ fn validate(self: *const Registry) !void {
             inline else => |metadata| if (comptime std.meta.hasFn(@TypeOf(metadata), "validate")) try metadata.validate(),
         }
         for (self.entries.items[index + 1 ..]) |other| {
-            if (std.mem.eql(u8, entry.name, other.name)) return error.DuplicateAssetName;
-            if (entry.uuid.eql(other.uuid)) return error.DuplicateAssetUuid;
+            if (std.mem.eql(u8, entry.name, other.name)) return error.AssetNameTaken;
+            if (entry.uuid.eql(other.uuid)) return error.AssetUuidTaken;
         }
     }
-    if (self.findSharedArtifact() != null) return error.DuplicateArtifactPath;
+    if (self.findSharedArtifact() != null) return error.ArtifactPathTaken;
 }
 
 const test_registry_json =
@@ -311,14 +311,14 @@ test "registry rejects unknown kinds, bad uuids and duplicates" {
         \\  "source_path": "textures/a.png", "metadata": {"texture": {}}}]
     ));
 
-    try std.testing.expectError(error.DuplicateAssetName, Registry.parse(arena.allocator(),
+    try std.testing.expectError(error.AssetNameTaken, Registry.parse(arena.allocator(),
         \\[{"name": "a", "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
         \\  "source_path": "textures/a.png", "metadata": {"texture": {}}},
         \\ {"name": "a", "uuid": "5c2744fa-966e-4b3f-8b59-897b7f30f16c",
         \\  "source_path": "textures/b.png", "metadata": {"texture": {}}}]
     ));
 
-    try std.testing.expectError(error.DuplicateAssetUuid, Registry.parse(arena.allocator(),
+    try std.testing.expectError(error.AssetUuidTaken, Registry.parse(arena.allocator(),
         \\[{"name": "a", "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
         \\  "source_path": "textures/a.png", "metadata": {"texture": {}}},
         \\ {"name": "b", "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
@@ -336,7 +336,7 @@ test "two sources building to one artifact are refused on read and on write, and
         \\ {"name": "old_hero", "uuid": "5c2744fa-966e-4b3f-8b59-897b7f30f16c",
         \\  "source_path": "textures/old/hero.png", "metadata": {"texture": {}}}]
     ;
-    try std.testing.expectError(error.DuplicateArtifactPath, Registry.parse(arena.allocator(), shared));
+    try std.testing.expectError(error.ArtifactPathTaken, Registry.parse(arena.allocator(), shared));
 
     // One basename of two kinds is two artifacts, in two directories.
     const apart =
@@ -355,7 +355,7 @@ test "two sources building to one artifact are refused on read and on write, and
     try std.testing.expectEqualStrings("hero_level", found.second.name);
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
-    try std.testing.expectError(error.DuplicateArtifactPath, registry.write(&out.writer));
+    try std.testing.expectError(error.ArtifactPathTaken, registry.write(&out.writer));
 }
 
 test "add and remove preserve file order" {
@@ -380,7 +380,7 @@ test "add and remove preserve file order" {
     try registry.add(arena.allocator(), added);
     try std.testing.expectEqualStrings("triangle_vert", registry.entries.items[4].name);
 
-    try std.testing.expectError(error.DuplicateAssetName, registry.add(arena.allocator(), added));
+    try std.testing.expectError(error.AssetNameTaken, registry.add(arena.allocator(), added));
 }
 
 test "a scale that is not positive is refused, on read and on write" {
@@ -391,7 +391,7 @@ test "a scale that is not positive is refused, on read and on write" {
         \\[{"name": "page", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/page.json",
         \\  "metadata": {"atlas": {"color_space": "srgb", "pixels_per_unit": 0}}}]
     ;
-    try std.testing.expectError(error.InvalidPixelsPerUnit, Registry.parse(arena.allocator(), zero));
+    try std.testing.expectError(error.PixelsPerUnitInvalid, Registry.parse(arena.allocator(), zero));
 
     const fine =
         \\[{"name": "page", "uuid": "00000000-0000-4000-8000-0000000000a1", "source_path": "atlases/page.json",
@@ -403,5 +403,5 @@ test "a scale that is not positive is refused, on read and on write" {
     registry.entries.items[0].metadata.atlas.pixels_per_unit = -16;
     var out: std.Io.Writer.Allocating = .init(allocator);
     defer out.deinit();
-    try std.testing.expectError(error.InvalidPixelsPerUnit, registry.write(&out.writer));
+    try std.testing.expectError(error.PixelsPerUnitInvalid, registry.write(&out.writer));
 }

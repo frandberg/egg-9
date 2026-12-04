@@ -4,7 +4,7 @@
 //! here.
 //!
 //! **An operation fails with an error and a sentence, never by ending the process.** Each names what
-//! is wrong as an error (`error.DuplicateAssetName`) and writes the sentence a person needs into the
+//! is wrong as an error (`error.AssetNameTaken`) and writes the sentence a person needs into the
 //! context's `Problem`; the command line prints it and exits, the editor shows it in its status line.
 //!
 //! A module of its own, with its own test step in `build.zig`: a module's tests are not collected by
@@ -78,7 +78,7 @@ pub const WriteError = std.mem.Allocator.Error || asset.Registry.ValidateError |
 pub const AddError = LoadError || WriteError || asset.Registry.AddError || error{AssetSourceMissing};
 /// What `set` fails with: loading and writing the registry, no asset of that name, a source missing,
 /// and metadata of another kind.
-pub const SetError = LoadError || WriteError || error{ UnknownAsset, AssetSourceMissing, AssetKindMismatch };
+pub const SetError = LoadError || WriteError || error{ AssetNotFound, AssetSourceMissing, AssetKindMismatch };
 
 /// Adds one asset and writes the registry back. Returns the entry so the caller can echo it.
 pub fn add(ctx: Context, spec: NewAsset) AddError!asset.Registry.Entry {
@@ -102,7 +102,7 @@ pub fn add(ctx: Context, spec: NewAsset) AddError!asset.Registry.Entry {
     };
 
     registry.add(ctx.allocator, entry) catch |err| switch (err) {
-        error.DuplicateAssetName => return ctx.report(error.DuplicateAssetName, "an asset named '{s}' is already in the registry", .{name}),
+        error.AssetNameTaken => return ctx.report(error.AssetNameTaken, "an asset named '{s}' is already in the registry", .{name}),
         else => return ctx.report(err, "unable to add '{s}': {t}", .{ name, err }),
     };
 
@@ -111,7 +111,7 @@ pub fn add(ctx: Context, spec: NewAsset) AddError!asset.Registry.Entry {
 }
 
 /// The entry named `name`, as the registry holds it.
-pub fn find(ctx: Context, name: []const u8) (LoadError || error{UnknownAsset})!asset.Registry.Entry {
+pub fn find(ctx: Context, name: []const u8) (LoadError || error{AssetNotFound})!asset.Registry.Entry {
     var registry = try load(ctx);
     const entry = registry.find(name) orelse return reportUnknown(ctx, name);
     return entry.*;
@@ -150,13 +150,13 @@ pub fn set(ctx: Context, name: []const u8, change: Change) SetError!asset.Regist
     return updated;
 }
 
-fn reportUnknown(ctx: Context, name: []const u8) error{UnknownAsset} {
-    return ctx.report(error.UnknownAsset, "no asset named '{s}' in the registry", .{name});
+fn reportUnknown(ctx: Context, name: []const u8) error{AssetNotFound} {
+    return ctx.report(error.AssetNotFound, "no asset named '{s}' in the registry", .{name});
 }
 
 /// Removes one asset by name and writes the registry back. A name that was not there is an error
 /// rather than a silent no-op — it almost always means a typo.
-pub fn remove(ctx: Context, name: []const u8) (LoadError || WriteError || error{UnknownAsset})!void {
+pub fn remove(ctx: Context, name: []const u8) (LoadError || WriteError || error{AssetNotFound})!void {
     var registry = try load(ctx);
     if (!registry.remove(name)) return reportUnknown(ctx, name);
     try write(ctx, registry);
@@ -174,7 +174,7 @@ pub fn load(ctx: Context) LoadError!asset.Registry {
 pub fn write(ctx: Context, registry: asset.Registry) WriteError!void {
     if (registry.findSharedArtifact()) |shared| {
         return ctx.report(
-            error.DuplicateArtifactPath,
+            error.ArtifactPathTaken,
             "'{s}' ({s}) and '{s}' ({s}) would be built to one file\n  two assets of a kind need sources of two file names",
             .{ shared.first.name, shared.first.source_path, shared.second.name, shared.second.source_path },
         );
@@ -308,7 +308,7 @@ test "an operation that cannot be done returns an error and says why, and writes
     try write(ctx, empty);
     const before = try readFile(ctx, ctx.registry_path);
 
-    try std.testing.expectError(error.UnknownAsset, remove(ctx, "hero"));
+    try std.testing.expectError(error.AssetNotFound, remove(ctx, "hero"));
     try std.testing.expect(std.mem.indexOf(u8, problem.text(), "'hero'") != null);
 
     try std.testing.expectError(error.AssetSourceMissing, add(ctx, .{ .source_path = "scenes/nowhere.json", .metadata = .{ .scene = .{} } }));
@@ -321,13 +321,13 @@ test "an operation that cannot be done returns an error and says why, and writes
     const added = try add(ctx, .{ .source_path = "scenes/level.json", .metadata = .{ .scene = .{} } });
     try std.testing.expectEqualStrings("level", added.name);
     try std.testing.expectEqual(@as(usize, 1), (try load(ctx)).entries.items.len);
-    try std.testing.expectError(error.DuplicateAssetName, add(ctx, .{ .source_path = "scenes/level.json", .metadata = .{ .scene = .{} } }));
+    try std.testing.expectError(error.AssetNameTaken, add(ctx, .{ .source_path = "scenes/level.json", .metadata = .{ .scene = .{} } }));
 
     // A second source of one basename would be built over the first's artifact: refused, both named.
     try tmp.dir.createDirPath(std.testing.io, "scenes/old");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/old/level.json", .data = "{}" });
     const one = try readFile(ctx, ctx.registry_path);
-    try std.testing.expectError(error.DuplicateArtifactPath, add(ctx, .{ .name = "old_level", .source_path = "scenes/old/level.json", .metadata = .{ .scene = .{} } }));
+    try std.testing.expectError(error.ArtifactPathTaken, add(ctx, .{ .name = "old_level", .source_path = "scenes/old/level.json", .metadata = .{ .scene = .{} } }));
     try std.testing.expect(std.mem.indexOf(u8, problem.text(), "'level' (scenes/level.json) and 'old_level' (scenes/old/level.json)") != null);
     try std.testing.expectEqualStrings(one, try readFile(ctx, ctx.registry_path));
 }
@@ -359,7 +359,7 @@ test "set changes an asset in place under its uuid, and refuses what add would" 
     try std.testing.expectEqual(.srgb, read_back.metadata.texture.color_space);
 
     const before = try readFile(ctx, ctx.registry_path);
-    try std.testing.expectError(error.UnknownAsset, set(ctx, "villain", .{ .source_path = "hero.png" }));
+    try std.testing.expectError(error.AssetNotFound, set(ctx, "villain", .{ .source_path = "hero.png" }));
     try std.testing.expectError(error.AssetSourceMissing, set(ctx, "hero", .{ .source_path = "nowhere.png" }));
     try std.testing.expectError(error.AssetKindMismatch, set(ctx, "hero", .{ .metadata = .{ .scene = .{} } }));
     try std.testing.expect(std.mem.indexOf(u8, problem.text(), "'hero' is a texture") != null);

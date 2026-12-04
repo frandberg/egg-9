@@ -7,8 +7,8 @@ test "a binding of no elements, or seen by no stage, is refused" {
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();
 
-    try std.testing.expectError(error.EmptyShaderDataVisibility, gpu.createShaderDataLayout(.{ .bindings = &.{.{ .index = 0, .kind = .sampler, .visibility = .{} }} }));
-    try std.testing.expectError(error.EmptyShaderDataBinding, gpu.createShaderDataLayout(.{ .bindings = &.{.{ .index = 0, .kind = .sampler, .visibility = .{ .fragment = true }, .count = 0 }} }));
+    try std.testing.expectError(error.ShaderDataVisibilityEmpty, gpu.createShaderDataLayout(.{ .bindings = &.{.{ .index = 0, .kind = .sampler, .visibility = .{} }} }));
+    try std.testing.expectError(error.ShaderDataBindingEmpty, gpu.createShaderDataLayout(.{ .bindings = &.{.{ .index = 0, .kind = .sampler, .visibility = .{ .fragment = true }, .count = 0 }} }));
 }
 
 test "a full pool, and a write to a binding the layout lacks, of another kind or past its elements, are refused" {
@@ -30,5 +30,5 @@ test "a full pool, and a write to a binding the layout lacks, of another kind or
     defer gpu.destroyTexture(texture);
     try std.testing.expectError(error.ShaderDataBindingNotFound, gpu.writeShaderData(set, &.{.{ .binding = 1, .value = .{ .sampler = sampler } }}));
     try std.testing.expectError(error.ShaderDataBindingKindMismatch, gpu.writeShaderData(set, &.{.{ .binding = 0, .value = .{ .texture = texture } }}));
-    try std.testing.expectError(error.ShaderDataArrayElementOutOfBounds, gpu.writeShaderData(set, &.{.{ .binding = 0, .array_element = 2, .value = .{ .sampler = sampler } }}));
+    try std.testing.expectError(error.ShaderDataArrayElementOutOfRange, gpu.writeShaderData(set, &.{.{ .binding = 0, .array_element = 2, .value = .{ .sampler = sampler } }}));
 }

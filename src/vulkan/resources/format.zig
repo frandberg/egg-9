@@ -18,7 +18,7 @@ pub fn toVulkanColor(format: Format.Color) vk.Format {
     return toVulkan(format);
 }
 
-pub fn fromVulkanColor(format: vk.Format) error{UnsupportedFormat}!Format.Color {
+pub fn fromVulkanColor(format: vk.Format) error{FormatUnsupported}!Format.Color {
     return try fromVulkan(Format.Color, format);
 }
 
@@ -80,10 +80,10 @@ pub fn attachmentToVulkan(format: Format) vk.Format {
     };
 }
 
-pub fn attachmentFromVulkan(format: vk.Format) error{UnsupportedFormat}!Format {
+pub fn attachmentFromVulkan(format: vk.Format) error{FormatUnsupported}!Format {
     return attachmentFromVulkanMaybe(format) orelse {
         log.warn("Unsupported Vulkan attachment format: {}", .{format});
-        return error.UnsupportedFormat;
+        return error.FormatUnsupported;
     };
 }
 
@@ -111,7 +111,7 @@ fn toVulkan(format: anytype) vk.Format {
 fn fromVulkan(comptime T: type, format: vk.Format) !T {
     return fromVulkanMaybe(T, format) orelse {
         log.warn("Vulkan format {} is not supported as {s}", .{ format, @typeName(T) });
-        return error.UnsupportedFormat;
+        return error.FormatUnsupported;
     };
 }
 
@@ -141,6 +141,6 @@ test "a Vulkan format the engine has no name for, as a color or at all, is refus
     const level = std.testing.log_level;
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
-    try std.testing.expectError(error.UnsupportedFormat, fromVulkanColor(.d32_sfloat));
-    try std.testing.expectError(error.UnsupportedFormat, attachmentFromVulkan(.undefined));
+    try std.testing.expectError(error.FormatUnsupported, fromVulkanColor(.d32_sfloat));
+    try std.testing.expectError(error.FormatUnsupported, attachmentFromVulkan(.undefined));
 }

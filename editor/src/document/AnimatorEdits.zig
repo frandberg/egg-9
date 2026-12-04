@@ -261,7 +261,7 @@ test "a source that is no animator changes nothing" {
         const log_level = std.testing.log_level;
         std.testing.log_level = .err;
         defer std.testing.log_level = log_level;
-        try std.testing.expectError(error.NotAnAnimatorFile, edits.seed(test_handle, "/nowhere/spinner.json", "{\"format\": \"egg9.scene2d\", \"version\": 2}"));
+        try std.testing.expectError(error.AnimatorFileUnrecognized, edits.seed(test_handle, "/nowhere/spinner.json", "{\"format\": \"egg9.scene2d\", \"version\": 2}"));
     }
     // The edit is still there, and still unsaved.
     try std.testing.expectEqual(@as(f32, 7), edits.get(test_handle).?.animator.states.constSlice()[0].speed);

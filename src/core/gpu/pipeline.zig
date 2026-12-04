@@ -9,11 +9,11 @@ pub const GraphicsDesc = struct {
     layout: PipelineLayout.Handle,
     vertex_shader: ShaderCode,
     /// `null` for a pipeline that writes depth alone — no color formats, a depth format — as a shadow
-    /// map is drawn; a pipeline with a color format needs one (`error.MissingFragmentShaderCode`).
+    /// map is drawn; a pipeline with a color format needs one (`error.FragmentShaderCodeMissing`).
     fragment_shader: ?ShaderCode,
     vertex_layout: VertexLayout,
     /// May be empty for a pipeline with a depth format; one with neither draws nothing anywhere
-    /// (`error.NoAttachmentFormat`).
+    /// (`error.AttachmentFormatMissing`).
     color_formats: []const Format.Color,
     /// Must match the depth attachment of every pass this pipeline is used in; `null` means the
     /// pipeline renders without one.

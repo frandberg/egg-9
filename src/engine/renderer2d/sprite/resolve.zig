@@ -22,16 +22,16 @@ pub const LoadedSprite = struct {
 
 /// `ref`'s sprite, its atlas loaded into `set` if it was not — for what needs the sprite's rects
 /// without a quad: an animation swapping the source rect of a quad it already has, a UI thumbnail.
-/// `error.UnknownAtlasSprite` for a name the atlas lacks, logged with the name, since the error alone
+/// `error.AtlasSpriteUnknown` for a name the atlas lacks, logged with the name, since the error alone
 /// cannot say which; the atlas's load errors otherwise.
 /// What finding a sprite fails with: loading its atlas or texture, and a name its atlas lacks.
-pub const LookupError = core.Assets.Error || error{UnknownAtlasSprite};
+pub const LookupError = core.Assets.Error || error{AtlasSpriteUnknown};
 
 pub fn lookup(set: *AssetSet, ref: SpriteRef) LookupError!LoadedSprite {
     const atlas = try set.loadAtlas(ref.atlas);
     const index = atlas.find(ref.name.text()) orelse {
         log.warn("atlas {f} has no sprite named '{s}'", .{ ref.atlas, ref.name.text() });
-        return error.UnknownAtlasSprite;
+        return error.AtlasSpriteUnknown;
     };
     // `find` answers only with an index the atlas has.
     return .{ .atlas = atlas, .index = index, .sprite = atlas.sprite(index) orelse unreachable };

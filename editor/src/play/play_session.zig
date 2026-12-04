@@ -37,7 +37,7 @@ const panel_size: ig.Vec2 = .{ .x = 640, .y = 360 };
 /// What `start` refuses: a step not the host's, a device or a canvas the host cannot lend, a start
 /// scene the registry lacks, what the scene's save refuses, a game that fails to start, and out of
 /// memory.
-pub const StartError = std.mem.Allocator.Error || error{ TimeStepMismatch, GameNeedsDevice, GameNeedsCanvas, SceneUnregistered, GameFailed, EmptyTag, InvalidUtf8, NonFiniteFloat };
+pub const StartError = std.mem.Allocator.Error || error{ TimeStepMismatch, GameNeedsGpu, GameNeedsCanvas, SceneUnregistered, GameFailed, TagEmpty, InvalidUtf8, FloatNotFinite };
 
 pub fn PlaySession(comptime host: application.Declaration) type {
     return struct {
@@ -123,7 +123,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             // What the game declares, against what this host has: checked here, since a loaded game is
             // known only at run time.
             if (api.time_step.toNanoseconds() != host.time_step.toNanoseconds()) return error.TimeStepMismatch;
-            if (api.gpu and !host.gpu) return error.GameNeedsDevice;
+            if (api.gpu and !host.gpu) return error.GameNeedsGpu;
             if (api.canvases.len > 0 and (host.canvases.len == 0 or primary == null)) return error.GameNeedsCanvas;
             if (api.start_scene and scene == null) return error.SceneUnregistered;
 
@@ -148,7 +148,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
 
             for (api.canvases, 0..) |name, index| {
                 // A viewport is a device's offscreen target: a host without one has only its primary.
-                const shown = if (index == 0) primary.? else if (comptime !host.gpu) return error.GameNeedsDevice else shown: {
+                const shown = if (index == 0) primary.? else if (comptime !host.gpu) return error.GameNeedsGpu else shown: {
                     const extra = try ctx.allocator.create(imgui.Viewport);
                     errdefer ctx.allocator.destroy(extra);
                     extra.* = imgui.Viewport.init(ctx.gpu(), format);
@@ -455,7 +455,7 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     // The test host is headless: no device, no canvas.
-    try std.testing.expectError(error.GameNeedsDevice, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsGpu, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.playing());

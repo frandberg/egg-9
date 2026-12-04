@@ -55,8 +55,8 @@ test "a scene breaking a scene's rules is refused by name: an entity untagged, o
     const level = testing.log_level;
     testing.log_level = .err;
     defer testing.log_level = level;
-    try testing.expectError(error.UntaggedEntity, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.demo));
-    try testing.expectError(error.UntransformedEntity, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.nowhere));
+    try testing.expectError(error.EntityUntagged, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.demo));
+    try testing.expectError(error.EntityUntransformed, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.nowhere));
     try testing.expectError(error.ScreenEntityNotDrawable, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.lit_hud));
     // Logged at `.warn`, as bad input: a 3D scene is a file a 2D load is handed by mistake.
     try testing.expectError(error.SceneOfAnotherKind, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.deep));
@@ -190,7 +190,7 @@ test "a load that fails takes no reference, so the set gives back none" {
     var set: engine.AssetSet = .init(testing.allocator, manager.assets());
     const unknown: asset.TilemapHandle = .fromInt(0x00000000_0000_4000_8000_000000000099);
     try testing.expectError(error.AssetNotFound, set.loadTilemap(unknown));
-    try testing.expectError(error.NeedsGpu, set.loadTexture(.fromInt(0x00000000_0000_4000_8000_000000000011)));
+    try testing.expectError(error.AssetNeedsGpu, set.loadTexture(.fromInt(0x00000000_0000_4000_8000_000000000011)));
     try testing.expect(!set.holds(.{ .tilemap = unknown }));
     set.deinit();
     try testing.expect(manager.tilemap(ground) != null);

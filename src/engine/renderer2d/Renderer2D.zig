@@ -129,7 +129,7 @@ pub const Options = struct {
 /// What `init` fails with: the device's errors, and a sprite capacity of no quads.
 pub const InitError = SpritePass.InitError;
 /// What adding to a group fails with: a removed or never-issued group, and out of memory.
-pub const GroupError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHandle };
+pub const GroupError = std.mem.Allocator.Error || error{ HandleInvalid, HandleStale };
 /// What `addSprite` fails with: finding the sprite in its atlas or texture.
 pub const AddSpriteError = SpriteSet.AddError;
 /// What `addText` fails with: loading the font, and a string that is not UTF-8.
@@ -140,7 +140,7 @@ pub const AddTilemapError = TilemapSet.AddError;
 pub const SetStringError = TextSet.SetStringError;
 
 /// What `render` fails with: recording, and an output in a format the post pass cannot write.
-pub const RenderError = rendering.CommandBuffer.Error || error{UnsupportedRenderTargetFormat};
+pub const RenderError = rendering.CommandBuffer.Error || error{RenderTargetFormatUnsupported};
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) InitError!Renderer2D {
     // The first pass into the scene, so it is the one that clears.
@@ -244,7 +244,7 @@ pub fn setClearColor(self: *Renderer2D, group: Group, color: math.Color) void {
 }
 
 /// `layer` behind everything in `group`, in front of the backdrops added before it.
-/// `error.StaleHandle` for a removed group.
+/// `error.HandleStale` for a removed group.
 pub fn addBackdrop(self: *Renderer2D, group: Group, layer: BackgroundLayer) GroupError!void {
     try (try self.groups.validate(group)).backdrops.append(self.allocator, layer);
 }
@@ -252,7 +252,7 @@ pub fn addBackdrop(self: *Renderer2D, group: Group, layer: BackgroundLayer) Grou
 /// `sprite` drawn in `group` at `placement` — its entity's world placement, or its placement in
 /// points from its anchor on the screen layer — its atlas or texture loaded into `assets` if it was
 /// not, which must hold it while the sprite is drawn. Shows an atlas sprite's own frame, or the whole
-/// texture. Errors as `sprite.resolve`'s: a name the atlas lacks is `error.UnknownAtlasSprite`, logged
+/// texture. Errors as `sprite.resolve`'s: a name the atlas lacks is `error.AtlasSpriteUnknown`, logged
 /// with the name.
 pub fn addSprite(self: *Renderer2D, group: Group, assets: *AssetSet, sprite: Sprite, placement: math.Mat4f, space: screen_space.Space) AddSpriteError!SpriteHandle {
     _ = try self.groups.validate(group);
@@ -342,7 +342,7 @@ pub fn setFrame(self: *Renderer2D, sprite: SpriteHandle, frame: u32) void {
 
 /// The text writing `string` from the next `render` — a score, a counter. `error.CapacityExceeded`
 /// for a string longer than a `Text` holds and `error.InvalidUtf8` for one that is not text, the old
-/// one kept either way; `error.StaleHandle` for a removed text.
+/// one kept either way; `error.HandleStale` for a removed text.
 pub fn setString(self: *Renderer2D, text: TextHandle, string: []const u8) SetStringError!void {
     try self.texts.setString(text, string);
 }
@@ -383,7 +383,7 @@ pub fn drawBackground(self: *Renderer2D, layer: BackgroundLayer) std.mem.Allocat
 /// Draw `group` — its backdrops, tiles, shapes, texts, sprites and lights, lit and tonemapped as it
 /// says — and this frame's recorded draws through `camera`, onto `output`, and the screen layer over
 /// it, its drawables placed at `content_scale` pixels to the point (`WindowSystem.Canvas.contentScale`).
-/// `error.StaleHandle` for a removed group.
+/// `error.HandleStale` for a removed group.
 ///
 /// Anything recorded into `frame` after this lands on top — command buffers are submitted in the
 /// order they were vended — which is how an overlay (a debug UI) draws to the same output.
@@ -440,7 +440,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     } else null;
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
-        else => return error.UnsupportedRenderTargetFormat,
+        else => return error.RenderTargetFormatUnsupported,
     };
     try self.post_pass.render(frame, scene, output, output_format, environment, light, bloom);
     try self.screen_pass.render(frame, screen_space.makeCamera(size).viewProjectionMatrix(size), .{

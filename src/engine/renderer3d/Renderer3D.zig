@@ -95,7 +95,7 @@ pub const Options = struct {
 /// What `init` fails with: the device's errors, out of memory among them.
 pub const InitError = Gpu.Context.Error;
 /// What adding to a group fails with: a removed or never-issued group, and out of memory.
-pub const GroupError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHandle };
+pub const GroupError = std.mem.Allocator.Error || error{ HandleInvalid, HandleStale };
 /// What `addMesh` fails with: the group, loading the mesh, and resolving its textures on the device.
 pub const AddMeshError = GroupError || MeshSet.AddError;
 /// What `addLight` fails with: the group, and a second directional light in it.
@@ -106,7 +106,7 @@ pub const DrawMeshError = MeshSet.AddError;
 pub const DrawLightError = LightSet.AddError;
 /// What `render` fails with: recording, an output in a format the post pass cannot write, and a
 /// directional light drawn for the frame beside the group's own.
-pub const RenderError = rendering.CommandBuffer.Error || error{ UnsupportedRenderTargetFormat, SecondDirectionalLight };
+pub const RenderError = rendering.CommandBuffer.Error || error{ RenderTargetFormatUnsupported, DirectionalLightRepeated };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) InitError!Renderer3D {
     var forward = try ForwardPass.init(allocator, gpu);
@@ -188,7 +188,7 @@ pub fn addMesh(self: *Renderer3D, group: Group, assets: *AssetSet, mesh: Mesh, p
 }
 
 /// `light` cast in `group` from `placement` — its entity's world placement: a directional light shines
-/// along its +z, a point light from its position. `error.SecondDirectionalLight` while `group` has a
+/// along its +z, a point light from its position. `error.DirectionalLightRepeated` while `group` has a
 /// directional light already.
 pub fn addLight(self: *Renderer3D, group: Group, light: Light, placement: math.Mat4f) AddLightError!LightHandle {
     _ = try self.groups.validate(group);
@@ -202,7 +202,7 @@ pub fn drawMesh(self: *Renderer3D, assets: *AssetSet, mesh: Mesh, placement: mat
 }
 
 /// `light` cast from `placement` by the next `render` alone. One directional light a frame:
-/// `error.SecondDirectionalLight` for another, and `render` refuses one beside its group's own.
+/// `error.DirectionalLightRepeated` for another, and `render` refuses one beside its group's own.
 pub fn drawLight(self: *Renderer3D, light: Light, placement: math.Mat4f) DrawLightError!void {
     _ = try self.lights.add(self.frame_group, light, placement);
 }
@@ -255,7 +255,7 @@ pub fn remove(self: *Renderer3D, drawable: Drawable) void {
 }
 
 /// Draw `group` through `camera` onto `output`, lit and tonemapped as its environment says, with what
-/// was drawn for this frame — forgotten after, whether or not it succeeds. `error.StaleHandle` for a
+/// was drawn for this frame — forgotten after, whether or not it succeeds. `error.HandleStale` for a
 /// removed group. Anything recorded into `frame` after this lands on top.
 pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, output: rendering.RenderTarget) RenderError!void {
     defer self.forward_pass.discard();
@@ -270,7 +270,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
 
     const kept_sun = self.lights.findSun(group);
     const frame_sun = self.lights.findSun(self.frame_group);
-    if (kept_sun != null and frame_sun != null) return error.SecondDirectionalLight;
+    if (kept_sun != null and frame_sun != null) return error.DirectionalLightRepeated;
     for ([_]Group{ group, self.frame_group }) |drawn| {
         try self.meshes.draw(drawn, &self.forward_pass.list, view_projection, .all);
         try self.lights.draw(drawn, &self.forward_pass);
@@ -303,7 +303,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     } else null;
     const output_format = switch (try output.getFormat(self.gpu)) {
         .color => |color| color,
-        else => return error.UnsupportedRenderTargetFormat,
+        else => return error.RenderTargetFormatUnsupported,
     };
     try self.post_pass.render(frame, scene, output, output_format, environment, bloom);
     try self.lines_pass.render(frame, scene, output, output_format, view_projection);

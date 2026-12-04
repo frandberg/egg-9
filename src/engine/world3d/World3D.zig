@@ -82,7 +82,7 @@ pub const InitError = Hierarchy.BuildError || Renderer3D.AddMeshError || Rendere
 /// What `update` fails with: out of memory.
 pub const UpdateError = std.mem.Allocator.Error;
 /// What `moveAndSlide` fails with: the simulation's refusals, an entity removed, and one with no body.
-pub const SlideError = Physics.SlideError || error{ StaleEntityHandle, EntityWithoutBody };
+pub const SlideError = Physics.SlideError || error{ EntityHandleStale, EntityWithoutBody };
 /// What `load` fails with: loading and checking the scene, and making its world.
 pub const LoadError = scenes.LoadError || InitError;
 /// What `render` fails with: the canvas's target, and drawing.
@@ -275,7 +275,7 @@ fn syncBodies(self: *World3D) void {
 /// the entity put where it went at once, so the rest of the frame sees it there. An app moves an entity
 /// through the world, never its body.
 pub fn moveAndSlide(self: *World3D, id: Id, velocity: math.Vec3f, dt: f32, options: Physics.SlideOptions) SlideError!Physics.Slide {
-    const entity = self.entries.get(id) orelse return error.StaleEntityHandle;
+    const entity = self.entries.get(id) orelse return error.EntityHandleStale;
     const handle = entity.instance.body orelse return error.EntityWithoutBody;
     const slide = try self.physics.moveAndSlide(handle, velocity, dt, options);
     const body = self.physics.get(handle).?;

@@ -32,10 +32,10 @@ pub const Capacity = struct {
 };
 
 /// What `init` fails with: the layout, pool and sets Vulkan makes, and a table of no entries.
-pub const InitError = vk.DeviceWrapper.CreateDescriptorSetLayoutError || vk.DeviceWrapper.CreateDescriptorPoolError || vk.DeviceWrapper.AllocateDescriptorSetsError || error{EmptyGlobalTable};
+pub const InitError = vk.DeviceWrapper.CreateDescriptorSetLayoutError || vk.DeviceWrapper.CreateDescriptorPoolError || vk.DeviceWrapper.AllocateDescriptorSetsError || error{GlobalTableEmpty};
 
 pub fn init(core_handles: *const device.Handles, capacity: Capacity) InitError!GlobalTables {
-    if (capacity.textures == 0 or capacity.samplers == 0) return error.EmptyGlobalTable;
+    if (capacity.textures == 0 or capacity.samplers == 0) return error.GlobalTableEmpty;
 
     const bindings = [_]vk.DescriptorSetLayoutBinding{
         .{

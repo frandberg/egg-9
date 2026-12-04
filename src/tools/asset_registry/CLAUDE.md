@@ -72,7 +72,7 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   too** — a scene made new, a selection saved as a prefab — through a second instance built for the
   app's target (the published `registry_ops` module; `build/CLAUDE.md` on mismatched targets).
   - **An operation fails with an error and a sentence, never by ending the process.** Each returns
-    what is wrong as an error (`error.DuplicateAssetName`, `error.UnknownAsset`,
+    what is wrong as an error (`error.AssetNameTaken`, `error.AssetNotFound`,
     `error.AssetSourceMissing`) and writes what a person needs into the context's `Problem`; the
     command line prints it and exits, and the editor shows it in its status line. Not `fail`, which
     exits — right for a build tool, and it would close an editor over a typo. `fail` is the command

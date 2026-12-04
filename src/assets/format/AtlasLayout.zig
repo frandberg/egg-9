@@ -34,13 +34,13 @@ pub const MetaData = struct {
     /// layout, as `meta.image` is, and loaded linear whatever `color_space` says: it is data.
     normal_map: ?[]const u8 = null,
 
-    pub const ValidateError = texture.ValidateError || error{ AtlasNormalMapEmpty, AtlasNormalMapEscapesLayout };
+    pub const ValidateError = texture.ValidateError || error{ AtlasNormalMapEmpty, AtlasNormalMapNotBeside };
 
     pub fn validate(self: MetaData) ValidateError!void {
         try texture.validatePixelsPerUnit(self.pixels_per_unit);
         if (self.normal_map) |path| {
             if (path.len == 0) return error.AtlasNormalMapEmpty;
-            if (!pages.isBeside(path)) return error.AtlasNormalMapEscapesLayout;
+            if (!pages.isBeside(path)) return error.AtlasNormalMapNotBeside;
         }
     }
 };
@@ -161,23 +161,23 @@ meta: Meta,
 ///
 /// What a layout that contradicts itself is refused with.
 pub const LayoutError = error{
-    AtlasMissingImage,
-    AtlasPageEscapesLayout,
-    AtlasEmptyPage,
-    AtlasEmptyFrame,
+    AtlasImageMissing,
+    AtlasPageNotBeside,
+    AtlasPageEmpty,
+    AtlasFrameEmpty,
     AtlasFrameOutOfBounds,
-    AtlasDuplicateFrame,
-    AtlasZeroDuration,
-    AtlasTagOutOfBounds,
+    AtlasFrameRepeated,
+    AtlasFrameDurationZero,
+    AtlasTagOutOfRange,
     AtlasTagRepeatInvalid,
-    AtlasDuplicateTag,
+    AtlasTagRepeated,
 };
 
 /// What `parse` fails with: the JSON, a file that is no layout or a hash export, and `LayoutError`.
-pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ InvalidAtlasLayout, AtlasFramesMustBeArray } || LayoutError;
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ AtlasLayoutInvalid, AtlasFramesNotArray } || LayoutError;
 
 /// Parsed via `std.json.Value` first so that `frames` being an object rather than an array — the
-/// `json-hash` export that Aseprite also offers — is `error.AtlasFramesMustBeArray`, naming the fix,
+/// `json-hash` export that Aseprite also offers — is `error.AtlasFramesNotArray`, naming the fix,
 /// instead of a generic type error. A layout that contradicts itself is refused by name (`Atlas…`
 /// errors): a page image unnamed or escaping the layout's directory, a page or frame of no size, a
 /// frame outside the page or named twice, a frame of no time, a tag outside the frames or named twice,
@@ -186,15 +186,15 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Layout 
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     const object = switch (root) {
         .object => |object| object,
-        else => return error.InvalidAtlasLayout,
+        else => return error.AtlasLayoutInvalid,
     };
 
-    switch (object.get("frames") orelse return error.InvalidAtlasLayout) {
+    switch (object.get("frames") orelse return error.AtlasLayoutInvalid) {
         .array => {},
         // Aseprite's "hash" export keys frames by filename instead of listing them. Both are valid
         // exports, but only the array form preserves the order the generated indices depend on.
-        .object => return error.AtlasFramesMustBeArray,
-        else => return error.InvalidAtlasLayout,
+        .object => return error.AtlasFramesNotArray,
+        else => return error.AtlasLayoutInvalid,
     }
 
     const layout = try std.json.parseFromValueLeaky(Layout, allocator, root, .{
@@ -205,14 +205,14 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Layout 
 }
 
 fn validate(self: Layout) LayoutError!void {
-    if (self.meta.image.len == 0) return error.AtlasMissingImage;
+    if (self.meta.image.len == 0) return error.AtlasImageMissing;
     // Rejected once, at parse, rather than at each join of the page onto the layout's directory.
-    if (!pages.isBeside(self.meta.image)) return error.AtlasPageEscapesLayout;
-    if (self.meta.size.w == 0 or self.meta.size.h == 0) return error.AtlasEmptyPage;
+    if (!pages.isBeside(self.meta.image)) return error.AtlasPageNotBeside;
+    if (self.meta.size.w == 0 or self.meta.size.h == 0) return error.AtlasPageEmpty;
 
     for (self.frames, 0..) |frame, index| {
         const footprint = frame.pageFootprint();
-        if (footprint.w == 0 or footprint.h == 0) return error.AtlasEmptyFrame;
+        if (footprint.w == 0 or footprint.h == 0) return error.AtlasFrameEmpty;
         if (frame.frame.x + footprint.w > self.meta.size.w) return error.AtlasFrameOutOfBounds;
         if (frame.frame.y + footprint.h > self.meta.size.h) return error.AtlasFrameOutOfBounds;
 
@@ -223,18 +223,18 @@ fn validate(self: Layout) LayoutError!void {
 
         // Duplicates would collide as generated constants: a compile error far from the cause.
         for (self.frames[0..index]) |earlier| {
-            if (std.mem.eql(u8, earlier.filename, frame.filename)) return error.AtlasDuplicateFrame;
+            if (std.mem.eql(u8, earlier.filename, frame.filename)) return error.AtlasFrameRepeated;
         }
         // A frame shown for no time would be skipped by every animation, and divides nothing well.
-        if (frame.duration == 0) return error.AtlasZeroDuration;
+        if (frame.duration == 0) return error.AtlasFrameDurationZero;
     }
 
     for (self.meta.frameTags, 0..) |tag, index| {
-        if (tag.from > tag.to or tag.to >= self.frames.len) return error.AtlasTagOutOfBounds;
+        if (tag.from > tag.to or tag.to >= self.frames.len) return error.AtlasTagOutOfRange;
         if (tag.repeat) |text| _ = std.fmt.parseInt(u32, text, 10) catch return error.AtlasTagRepeatInvalid;
         // A tag's name is what authored data and the generated constants find it by.
         for (self.meta.frameTags[0..index]) |earlier| {
-            if (std.mem.eql(u8, earlier.name, tag.name)) return error.AtlasDuplicateTag;
+            if (std.mem.eql(u8, earlier.name, tag.name)) return error.AtlasTagRepeated;
         }
     }
 }
@@ -361,19 +361,19 @@ test "a tag outside the frames, a tag named twice, a bad repeat and a frame of n
         \\"frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 4, "h": 4 } },
         \\            { "filename": "b", "frame": { "x": 4, "y": 0, "w": 4, "h": 4 } } ],
     ;
-    try std.testing.expectError(error.AtlasTagOutOfBounds, parse(allocator, "{" ++ frames ++
+    try std.testing.expectError(error.AtlasTagOutOfRange, parse(allocator, "{" ++ frames ++
         \\ "meta": { "image": "p.png", "size": { "w": 8, "h": 4 }, "frameTags": [ { "name": "t", "from": 1, "to": 2 } ] } }
     ));
-    try std.testing.expectError(error.AtlasTagOutOfBounds, parse(allocator, "{" ++ frames ++
+    try std.testing.expectError(error.AtlasTagOutOfRange, parse(allocator, "{" ++ frames ++
         \\ "meta": { "image": "p.png", "size": { "w": 8, "h": 4 }, "frameTags": [ { "name": "t", "from": 1, "to": 0 } ] } }
     ));
-    try std.testing.expectError(error.AtlasDuplicateTag, parse(allocator, "{" ++ frames ++
+    try std.testing.expectError(error.AtlasTagRepeated, parse(allocator, "{" ++ frames ++
         \\ "meta": { "image": "p.png", "size": { "w": 8, "h": 4 }, "frameTags": [ { "name": "t", "from": 0, "to": 0 }, { "name": "t", "from": 1, "to": 1 } ] } }
     ));
     try std.testing.expectError(error.AtlasTagRepeatInvalid, parse(allocator, "{" ++ frames ++
         \\ "meta": { "image": "p.png", "size": { "w": 8, "h": 4 }, "frameTags": [ { "name": "t", "from": 0, "to": 1, "repeat": "twice" } ] } }
     ));
-    try std.testing.expectError(error.AtlasZeroDuration, parse(allocator,
+    try std.testing.expectError(error.AtlasFrameDurationZero, parse(allocator,
         \\{ "frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 4, "h": 4 }, "duration": 0 } ],
         \\  "meta": { "image": "p.png", "size": { "w": 4, "h": 4 } } }
     ));
@@ -415,7 +415,7 @@ test "the hash export is rejected by name rather than as a type error" {
         \\{ "frames": { "a": { "frame": { "x": 0, "y": 0, "w": 1, "h": 1 } } },
         \\  "meta": { "image": "p.png", "size": { "w": 1, "h": 1 } } }
     ;
-    try std.testing.expectError(error.AtlasFramesMustBeArray, parse(arena.allocator(), hashed));
+    try std.testing.expectError(error.AtlasFramesNotArray, parse(arena.allocator(), hashed));
 }
 
 test "a page image that escapes the layout's directory is rejected" {
@@ -430,7 +430,7 @@ test "a page image that escapes the layout's directory is rejected" {
         \\ "meta": {"image": "../../escape.png", "size": {"w": 1, "h": 1}}}
     ;
     try std.testing.expectError(
-        error.AtlasPageEscapesLayout,
+        error.AtlasPageNotBeside,
         Layout.parse(arena.allocator(), escaping),
     );
 
@@ -442,7 +442,7 @@ test "a page image that escapes the layout's directory is rejected" {
         \\ "meta": {"image": "/etc/passwd", "size": {"w": 1, "h": 1}}}
     ;
     try std.testing.expectError(
-        error.AtlasPageEscapesLayout,
+        error.AtlasPageNotBeside,
         Layout.parse(arena.allocator(), absolute),
     );
 }
@@ -450,8 +450,8 @@ test "a page image that escapes the layout's directory is rejected" {
 test "a normal map is named beside its layout, or not at all" {
     try (MetaData{}).validate();
     try (MetaData{ .normal_map = "page_n.png" }).validate();
-    try std.testing.expectError(error.AtlasNormalMapEscapesLayout, (MetaData{ .normal_map = "../page_n.png" }).validate());
-    try std.testing.expectError(error.AtlasNormalMapEscapesLayout, (MetaData{ .normal_map = "/page_n.png" }).validate());
+    try std.testing.expectError(error.AtlasNormalMapNotBeside, (MetaData{ .normal_map = "../page_n.png" }).validate());
+    try std.testing.expectError(error.AtlasNormalMapNotBeside, (MetaData{ .normal_map = "/page_n.png" }).validate());
     try std.testing.expectError(error.AtlasNormalMapEmpty, (MetaData{ .normal_map = "" }).validate());
 }
 
@@ -478,27 +478,27 @@ test "layouts that are internally inconsistent are rejected" {
         \\              { "filename": "a", "frame": { "x": 2, "y": 0, "w": 1, "h": 1 } } ],
         \\  "meta": { "image": "p.png", "size": { "w": 64, "h": 64 } } }
     ;
-    try std.testing.expectError(error.AtlasDuplicateFrame, parse(arena.allocator(), duplicate));
+    try std.testing.expectError(error.AtlasFrameRepeated, parse(arena.allocator(), duplicate));
 
     const no_image =
         \\{ "frames": [], "meta": { "image": "", "size": { "w": 1, "h": 1 } } }
     ;
-    try std.testing.expectError(error.AtlasMissingImage, parse(arena.allocator(), no_image));
+    try std.testing.expectError(error.AtlasImageMissing, parse(arena.allocator(), no_image));
 
     const empty_page =
         \\{ "frames": [], "meta": { "image": "p.png", "size": { "w": 0, "h": 64 } } }
     ;
-    try std.testing.expectError(error.AtlasEmptyPage, parse(arena.allocator(), empty_page));
+    try std.testing.expectError(error.AtlasPageEmpty, parse(arena.allocator(), empty_page));
 
     const empty_frame =
         \\{ "frames": [ { "filename": "a", "frame": { "x": 0, "y": 0, "w": 4, "h": 0 } } ],
         \\  "meta": { "image": "p.png", "size": { "w": 64, "h": 64 } } }
     ;
-    try std.testing.expectError(error.AtlasEmptyFrame, parse(arena.allocator(), empty_frame));
+    try std.testing.expectError(error.AtlasFrameEmpty, parse(arena.allocator(), empty_frame));
 
     // Not a layout at all: no object, or one with no frames.
-    try std.testing.expectError(error.InvalidAtlasLayout, parse(arena.allocator(), "[]"));
-    try std.testing.expectError(error.InvalidAtlasLayout, parse(arena.allocator(),
+    try std.testing.expectError(error.AtlasLayoutInvalid, parse(arena.allocator(), "[]"));
+    try std.testing.expectError(error.AtlasLayoutInvalid, parse(arena.allocator(),
         \\{ "meta": { "image": "p.png", "size": { "w": 64, "h": 64 } } }
     ));
 }

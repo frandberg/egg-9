@@ -553,7 +553,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     that no handle outside reaches (`frame_group`), drawn with whichever group `render` draws and
     emptied by it on every path — so a mesh for one frame is resolved, culled, shadowed and lit by the
     same code as a kept one, not a second path beside it. One sun a frame: a frame's beside its group's
-    is `error.SecondDirectionalLight` at `render`, since the forward pass shades by one.
+    is `error.DirectionalLightRepeated` at `render`, since the forward pass shades by one.
   - **Lines for one frame are drawn over the finished frame** (`drawLines`, `LinesPass`): after the post
     pass, onto the output, tested against the scene's depth and never writing it — hidden behind what is
     nearer, their color as given whatever the exposure and tonemap, a constant number of pixels wide
@@ -600,7 +600,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     with an exposure to match, which a scene would set by a camera's numbers no game has.
   - **The `Light` component is one with a kind**, as the 2D one is: `directional` — along its
     entity's +z, the sun — or `point`, its range scaled by its entity's larger axis. **One directional
-    light to a group** (`error.SecondDirectionalLight`): the forward pass shades by one sun, which the
+    light to a group** (`error.DirectionalLightRepeated`): the forward pass shades by one sun, which the
     shadow pass maps, and a second would be ignored without saying so.
   - **Lights reach the shader through the frame record**: the sun in it, the point lights in a buffer
     of their own it holds the address of, every point light shaded at every fragment. Not clustered or
@@ -871,7 +871,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   - `makeQuad` and `makeTextureQuad` are the pure parts and are what the unit tests drive, with a
     hand-built `Atlas.Sprite` or `Assets.Texture`;
     `lookup` and `resolve` need a loaded atlas and so a device; an unknown name is bad input, logged
-    at `.warn` and refused as `error.UnknownAtlasSprite`.
+    at `.warn` and refused as `error.AtlasSpriteUnknown`.
 - **`engine.renderer2d.background` turns a texture asset into a background layer**, as `sprite` does
   a named sprite into a quad: `resolve(set, texture, placement)` loads the texture through the set
   and is `makeLayer`, which takes the tile's size (`Texture.worldSize`) and its filter from the
@@ -1038,7 +1038,7 @@ carries and never looks inside.
   `FloatParameter`, `Trigger`, each its animator and an index (`asset_names.<animator>_parameters`) —
   through `AnimatorSet.setBool`, `setFloat` and `fire`. Typed, so a float is never set on a bool, as an
   asset handle's kind keeps a texture from being taken for an atlas; carrying the animator, so one
-  animator's id set on another's machine is refused (`error.ForeignParameter`). Not names at run
+  animator's id set on another's machine is refused (`error.ParameterOfAnotherAnimator`). Not names at run
   time, which would be strings compared each set and a typo found only when it ran; not a struct of
   the app's (`anytype`), whose signature says nothing.
 - **A trigger is a one-shot**: set by `fire`, spent by the transition that reads it (`fired`) — a
@@ -1124,7 +1124,7 @@ carries and never looks inside.
     instruction, applied each sub-step — a saw, a turning platform. A contact measures each body's
     velocity where they meet, spin included, so what stands on a turning platform is carried round
     with it (`"what stands on a turning platform is carried round by it"`). A static body never turns,
-    so `addFromDesc` refuses one with an angular velocity (`error.TurningStaticBody`); a dynamic one
+    so `addFromDesc` refuses one with an angular velocity (`error.StaticBodyTurning`); a dynamic one
     starts with its own.
   - **Contacts are still detected once per step.** Each point is kept as an anchor from each body's
     center of mass at detection, and each sub-step's separation there is the detected one plus how
@@ -1728,7 +1728,7 @@ of which imports it — `scene/` names the systems' components. "Entities" here 
 - **A store is of one kind of scene** (`Store(Components, Settings, format)`, `asset.scene.Format`): it
   writes its kind's `"format"` and refuses the other kind's file by name (`error.SceneOfAnotherKind`).
 - **Format version 2**: `{"uuid": …, "components": {"transform": {…}, "sprite": {…}}}`. A version-1
-  file — a fat struct under `"data"` — is rejected with `UnsupportedSceneVersion`; it is not read as
+  file — a fat struct under `"data"` — is rejected with `SceneVersionUnsupported`; it is not read as
   components.
 - **Entities are written sorted by uuid, and each entity's components in `Components`' declaration
   order**, so an unchanged scene saves to the same bytes whatever order things were added in, and a
@@ -1850,7 +1850,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
   prefab is entities, not a scene: it holds none (`error.PrefabWithSettings`).
   - **Cameras are entities** (`camera`, `camera.SceneCamera`): placed by their transform, as many as a
     scene wants, the settings naming the one it starts with (`Settings.camera`, `Settings.check`,
-    `error.UnknownCamera` at load). How a camera moves is the app's, through the camera API, never
+    `error.CameraUnknown` at load). How a camera moves is the app's, through the camera API, never
     scene data.
   - **No format version marks the block** while the engine is in development: a file older than it
     reads with default settings, and a component key the set no longer has — `environment` — is
@@ -1873,18 +1873,18 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
     scene the build would refuse — through `asset.scene.findTagConflicts`, the one statement of it,
     which the build applies to the file; **`findTagOwner`** is whose a tag is, for a tool about to give
     it to another entity. An empty tag is refused where text becomes a tag and back: `storage.Store`
-    reads and writes the tag key (`asset.scene.tag_component`) and fails with `error.EmptyTag` there.
+    reads and writes the tag key (`asset.scene.tag_component`) and fails with `error.TagEmpty` there.
     A compile-time check in `scene/tags.zig` pins that key to the `Tag` component, so the
     build reads tags under the right key.
   - **Every entity has one, and the tag is its name.** Not a separate display name beside it: that is
     two names for one entity, one of which code cannot find it by. A scene with an untagged entity
-    fails the build (`asset.scene.readEntityTags`, `error.UntaggedEntity`) and `scene2d.load`, and
+    fails the build (`asset.scene.readEntityTags`, `error.EntityUntagged`) and `scene2d.load`, and
     `findUntagged` is what a tool checks before saving. A prefab's root has none — its instances have
     their own — and an override entry, being no entity of its own, none either.
 - **Every entity of a scene has a transform**, as it has a tag: every entity is somewhere, and an
   entity without one draws nothing while a sprite or a light on it can say only that it has no
   transform. `findUntransformed` is the rule; `scene2d.load` refuses a scene breaking it
-  (`error.UntransformedEntity`) and a tool checks before saving. A prefab's root has none — each
+  (`error.EntityUntransformed`) and a tool checks before saving. A prefab's root has none — each
   instance supplies its place — and `Hierarchy` still places a transformless entity at its parent's
   origin rather than failing, for a scene not yet checked.
 - **An entity may have a parent (`parent`, an `EntityUuid`), and its `transform` is then relative to
@@ -1905,7 +1905,7 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
     parent, or a child turned by a multiple of a quarter. Otherwise the skew is dropped, the same
     limit a quad's `Transform2D` has. Turns add, so a child turned past a circle stays so.
   - **A parent naming nothing, or a cycle, is `BrokenParent`'s to decide**: `.fail` for a load
-    (`error.UnknownParent`, `error.ParentCycle`), `.as_root` for an editor drawing a scene whatever
+    (`error.ParentUnknown`, `error.ParentCycle`), `.as_root` for an editor drawing a scene whatever
     else is wrong, with each such entity listed in `broken`. `scene2d.load` checks it, so a game's load
     fails on a bad file rather than placing it wrongly.
   - **Bodies: a body is placed at its entity's world placement when it is added.** A dynamic body is

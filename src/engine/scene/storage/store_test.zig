@@ -121,8 +121,8 @@ test "one component of each type: add refuses a second, set replaces, remove tak
     // The entity outlives its last component.
     try testing.expect(authored.contains(uuid(1)));
 
-    try testing.expectError(error.UnknownEntity, authored.add(uuid(9), .health, .{ .hp = 1 }));
-    try testing.expectError(error.UnknownEntity, authored.set(uuid(9), .health, .{ .hp = 1 }));
+    try testing.expectError(error.EntityUnknown, authored.add(uuid(9), .health, .{ .hp = 1 }));
+    try testing.expectError(error.EntityUnknown, authored.set(uuid(9), .health, .{ .hp = 1 }));
 }
 
 test "create mints a uuid, put refuses a duplicate, and destroy takes every component with it" {
@@ -131,7 +131,7 @@ test "create mints a uuid, put refuses a duplicate, and destroy takes every comp
     defer authored.deinit();
 
     const made = try authored.create(prng.random(), .{ .health = .{ .hp = 1 }, .mode = .idle, .tag = try .fromText("a") });
-    try testing.expectError(error.DuplicateEntityUuid, authored.put(made, .{ .health = .{ .hp = 2 } }));
+    try testing.expectError(error.EntityUuidTaken, authored.put(made, .{ .health = .{ .hp = 2 } }));
     try testing.expectEqual(@as(u8, 1), authored.get(made, .health).?.hp);
 
     try testing.expect(authored.destroy(made));
@@ -161,7 +161,7 @@ test "a whole entity reads out and writes back as one value" {
     try testing.expectEqual(@as(u8, 9), authored.get(uuid(1), .health).?.hp);
     try testing.expect(!authored.has(uuid(1), .mode));
     try testing.expectEqualStrings("x", authored.get(uuid(1), .tag).?.text());
-    try testing.expectError(error.UnknownEntity, authored.replace(uuid(2), .{}));
+    try testing.expectError(error.EntityUnknown, authored.replace(uuid(2), .{}));
 }
 
 test "a query yields exactly the entities with every wanted component" {
@@ -435,7 +435,7 @@ test "diagnostics print only what they know" {
 }
 
 test "a uuid that appears twice in a file fails" {
-    try testing.expectError(error.DuplicateEntityUuid, loadFromString(Evolving,
+    try testing.expectError(error.EntityUuidTaken, loadFromString(Evolving,
         \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{}},
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{}}
@@ -444,10 +444,10 @@ test "a uuid that appears twice in a file fails" {
 }
 
 test "something that is not a scene file of this version is rejected by name" {
-    try testing.expectError(error.NotASceneFile, loadFromString(Evolving, "{\"format\":\"egg9.registry\",\"version\":2,\"entities\":[]}"));
-    try testing.expectError(error.NotASceneFile, loadFromString(Evolving, "[]"));
+    try testing.expectError(error.SceneFileUnrecognized, loadFromString(Evolving, "{\"format\":\"egg9.registry\",\"version\":2,\"entities\":[]}"));
+    try testing.expectError(error.SceneFileUnrecognized, loadFromString(Evolving, "[]"));
     // A version-1 file holds a fat struct per entity under `"data"`; it is not read as components.
-    try testing.expectError(error.UnsupportedSceneVersion, loadFromString(Evolving, "{\"format\":\"egg9.scene2d\",\"version\":1,\"entities\":[]}"));
+    try testing.expectError(error.SceneVersionUnsupported, loadFromString(Evolving, "{\"format\":\"egg9.scene2d\",\"version\":1,\"entities\":[]}"));
     try testing.expectError(error.MissingField, loadFromString(Evolving,
         \\{"format":"egg9.scene2d","version":2,"entities":[{"uuid":"00000000-0000-4000-8000-000000000001","data":{}}]}
     ));
@@ -556,7 +556,7 @@ test "an empty tag is refused as a file is read and as one is written, and says 
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"tag":""}}
         \\]}
     );
-    try testing.expectError(error.EmptyTag, storage.Store(Tagged, void, .scene2d).load(testing.allocator, &reader, &diagnostics));
+    try testing.expectError(error.TagEmpty, storage.Store(Tagged, void, .scene2d).load(testing.allocator, &reader, &diagnostics));
     try testing.expectEqualStrings("components.tag", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(1)));
 
@@ -566,7 +566,7 @@ test "an empty tag is refused as a file is read and as one is written, and says 
     diagnostics = .{};
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
-    try testing.expectError(error.EmptyTag, authored.save(&out.writer, &diagnostics));
+    try testing.expectError(error.TagEmpty, authored.save(&out.writer, &diagnostics));
     try testing.expectEqualStrings("components.tag", diagnostics.path);
     try testing.expect(diagnostics.entity.?.eql(uuid(2)));
 }
@@ -596,7 +596,7 @@ test "a value of the wrong shape fails the load by name: a tag or variant the ty
         \\{"format":"egg9.scene2d","version":2,"entities":[
         \\  {"uuid":"00000000-0000-4000-8000-000000000001","components":{"pair":{"values":[1,2,3]}}}]}
     ));
-    try testing.expectError(error.InvalidEntityUuid, loadFromString(Shaped,
+    try testing.expectError(error.EntityUuidInvalid, loadFromString(Shaped,
         \\{"format":"egg9.scene2d","version":2,"entities":[{"uuid":"not-a-uuid","components":{}}]}
     ));
 }
@@ -607,7 +607,7 @@ test "a float that is not finite is refused as it is saved: no JSON number holds
     try authored.put(uuid(1), .{ .health = .{ .hp = 1, .speed = std.math.nan(f32) } });
     var out: std.Io.Writer.Allocating = .init(testing.allocator);
     defer out.deinit();
-    try testing.expectError(error.NonFiniteFloat, authored.save(&out.writer, null));
+    try testing.expectError(error.FloatNotFinite, authored.save(&out.writer, null));
 }
 
 test "a store writes its own kind of scene, and refuses the other kind's file by name" {

@@ -13,7 +13,7 @@ pub const Handle = utils.DistinctInt(.offscreen_target, u32);
 ///
 /// **Stencil is not supported.** No pipeline declares a stencil format or stencil state
 /// (`Pipeline.GraphicsDesc.depth_format` is depth only), so a `.stencil` or `.depth_stencil` format is
-/// `error.StencilNotSupported` at creation rather than a target nothing could draw into.
+/// `error.StencilUnsupported` at creation rather than a target nothing could draw into.
 ///
 /// One handle stands for one image *per frame in flight*; the backend picks the right one for the
 /// frame recording into it. So no descriptor can name one: a target created `sampled` holds one

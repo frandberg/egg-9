@@ -112,7 +112,7 @@ pub const InitError = Hierarchy.BuildError || Renderer2D.GroupError || Renderer2
 pub const LoadError = scenes.LoadError || InitError;
 
 /// What `moveAndSlide` refuses: an entity removed, one with no body, and the slide's own.
-pub const SlideError = Physics.SlideError || error{ StaleEntityHandle, EntityWithoutBody };
+pub const SlideError = Physics.SlideError || error{ EntityHandleStale, EntityWithoutBody };
 
 /// What `render` fails with: the canvas's target, and the renderer's.
 pub const RenderError = core.WindowSystem.Canvas.Error || Renderer2D.RenderError;
@@ -212,7 +212,7 @@ fn instantiate(self: *World2D, components: Scene2D.Entity, transform: math.Trans
         instance.sprite = try renderer.addSprite(self.group, &self.assets, sprite, placement, space);
         if (components.animation) |animation| {
             instance.animator = self.addAnimator(sprite, animation, instance.sprite.?) catch |err| switch (err) {
-                error.UnknownAtlasAnimation => null,
+                error.AtlasAnimationUnknown => null,
                 error.AnimatedTextureSprite => animated: {
                     log.warn("{s}: an animator plays an atlas's frames, and its sprite is a whole texture; it stands still", .{if (components.tag) |tag| tag.text() else "an entity"});
                     break :animated null;
@@ -324,10 +324,10 @@ fn placeChildren(self: *World2D, parent: Id) void {
 /// `id`'s body slid by `velocity` for `dt` seconds (`Simulation.moveAndSlide`: where it can go, what
 /// blocks it, whether it landed), then the entity placed where its body went, with everything under
 /// it — so what it draws is there at once, and its transform is current for the rest of the frame.
-/// The body must be kinematic. Errors: `error.StaleEntityHandle` for an entity removed,
+/// The body must be kinematic. Errors: `error.EntityHandleStale` for an entity removed,
 /// `error.EntityWithoutBody`, and the slide's own.
 pub fn moveAndSlide(self: *World2D, id: Id, velocity: math.Vec2f, dt: f32, options: Physics.SlideOptions) SlideError!Physics.Slide {
-    const entity = self.entries.get(id) orelse return error.StaleEntityHandle;
+    const entity = self.entries.get(id) orelse return error.EntityHandleStale;
     const handle = entity.instance.body orelse return error.EntityWithoutBody;
     const slide = try self.physics.moveAndSlide(handle, velocity, dt, options);
     const body = self.physics.get(handle).?;

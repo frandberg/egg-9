@@ -106,26 +106,26 @@ pub fn isProject(io: std.Io, directory: []const u8) bool {
 }
 
 /// The project in `directory`: its `project.zon` read, and where its build puts the game worked out.
-/// `error.NotAProject` when it is none (`isProject`); `error.InvalidProjectFile` when its `project.zon`
+/// `error.ProjectUnrecognized` when it is none (`isProject`); `error.ProjectFileInvalid` when its `project.zon`
 /// does not parse, the reason logged.
-pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) (asset.Project.Error || error{NotAProject})!Opened {
+pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) (asset.Project.Error || error{ProjectUnrecognized})!Opened {
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena_state.deinit();
     const arena = arena_state.allocator();
     const cwd = std.Io.Dir.cwd();
-    if (!isProject(io, directory)) return error.NotAProject;
+    if (!isProject(io, directory)) return error.ProjectUnrecognized;
     const root = cwd.realPathFileAlloc(io, directory, arena) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
-        else => return error.NotAProject,
+        else => return error.ProjectUnrecognized,
     };
     const file = try std.fs.path.join(arena, &.{ root, asset.Project.file_name });
     const source = cwd.readFileAllocOptions(io, file, arena, .limited(1 << 20), .of(u8), 0) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
-        else => return error.NotAProject,
+        else => return error.ProjectUnrecognized,
     };
     var diagnostics: std.zon.parse.Diagnostics = undefined;
     const description = asset.Project.parse(allocator, arena, source, &diagnostics) catch |err| {
-        if (err == error.InvalidProjectFile) for (diagnostics.errors) |problem| log.warn("{s}: {s}", .{ file, problem.msg });
+        if (err == error.ProjectFileInvalid) for (diagnostics.errors) |problem| log.warn("{s}: {s}", .{ file, problem.msg });
         return err;
     };
     const installed = try asset.Project.findInstalled(arena, description.name, builtin.os.tag);
@@ -543,7 +543,7 @@ test "a project is a directory with its build and a project.zon: its name, and w
     const directory = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
     defer std.testing.allocator.free(directory);
     // A `project.zon` alone is not a project: the editor builds it.
-    try std.testing.expectError(error.NotAProject, read(std.testing.allocator, std.testing.io, directory));
+    try std.testing.expectError(error.ProjectUnrecognized, read(std.testing.allocator, std.testing.io, directory));
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "build.zig", .data = "" });
     var opened = try read(std.testing.allocator, std.testing.io, directory);
     defer opened.deinit();
@@ -559,5 +559,5 @@ test "a project is a directory with its build and a project.zon: its name, and w
     try std.testing.expectEqualStrings(sep ++ "zig-out" ++ sep ++ "Resources/Game/Assets", paths.assets_root[paths.build_root.len..]);
     try std.testing.expectEqualStrings("install-Game", paths.game_install_step);
     try std.testing.expectEqualStrings("install-Game-assets", paths.assets_install_step);
-    try std.testing.expectError(error.NotAProject, read(std.testing.allocator, std.testing.io, "/nowhere/at/all"));
+    try std.testing.expectError(error.ProjectUnrecognized, read(std.testing.allocator, std.testing.io, "/nowhere/at/all"));
 }

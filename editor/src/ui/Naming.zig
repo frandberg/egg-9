@@ -26,7 +26,7 @@ pub fn begin(self: *Naming, purpose: Purpose, suggested: []const u8) void {
     _ = imgui.c_string.terminate(&self.text, suggested);
 }
 
-pub fn show(self: *Naming, app: *Application) (Application.OpenSceneError || error{EmptyPrefab})!void {
+pub fn show(self: *Naming, app: *Application) (Application.OpenSceneError || error{PrefabEmpty})!void {
     const purpose = self.purpose orelse return;
     if (!ig.isPopupOpen(title, .{})) _ = ig.openPopup(title, .{});
     if (!ig.beginPopupModal(title, null, .{ .always_auto_resize = true, .no_saved_settings = true })) return;

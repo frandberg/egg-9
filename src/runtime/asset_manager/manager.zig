@@ -144,12 +144,12 @@ pub fn Manager(comptime config: Config) type {
         /// What a load fails with once started, as `wait` and `status` report it: reading the artifact
         /// (whole, or a shader's words), a handle the manifest lacks, a shader or a tilemap that is
         /// malformed — and with a device, uploading and decoding an image, an atlas's, a font's or a
-        /// mesh's layout and pages, and a mesh's buffer; without one, `NeedsGpu` for what must be
+        /// mesh's layout and pages, and a mesh's buffer; without one, `AssetNeedsGpu` for what must be
         /// uploaded.
-        pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, InvalidShaderArtifact, TilemapInvalid } || (if (config.hasGpu())
-            Gpu.Context.Error || image_loader.LoadError || asset.MeshLayout.BufferError || error{ AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, MeshLayoutInvalid, MeshLayoutUnreadable, NormalPageSizeMismatch }
+        pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, ShaderArtifactInvalid, TilemapInvalid } || (if (config.hasGpu())
+            Gpu.Context.Error || image_loader.LoadError || asset.MeshLayout.BufferError || error{ AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, MeshLayoutInvalid, MeshLayoutUnreadable, AtlasNormalPageSizeMismatch }
         else
-            error{NeedsGpu}) || asset.CollisionMeshLayout.BufferError || error{ CollisionMeshLayoutInvalid, CollisionMeshLayoutUnreadable };
+            error{AssetNeedsGpu}) || asset.CollisionMeshLayout.BufferError || error{ CollisionMeshLayoutInvalid, CollisionMeshLayoutUnreadable };
         /// What `wait` and `status` fail with: the load's own error, the device's while it waits for
         /// an upload, and an asset not loaded.
         pub const WaitError = LoadError || error{AssetNotLoaded};
@@ -497,10 +497,10 @@ pub fn Manager(comptime config: Config) type {
             return switch (job.handle) {
                 .texture => if (comptime config.hasGpu()) .{
                     .texture = try prepareImage(allocator, io, job.path, .{ .color = job.metadata.texture.color_space }, if (job.metadata.texture.mipmaps) .full else .none),
-                } else error.NeedsGpu,
-                .atlas => if (comptime config.hasGpu()) try prepareAtlas(allocator, io, job) else error.NeedsGpu,
-                .font => if (comptime config.hasGpu()) try prepareFont(allocator, io, job) else error.NeedsGpu,
-                .mesh => if (comptime config.hasGpu()) try prepareMesh(allocator, io, job) else error.NeedsGpu,
+                } else error.AssetNeedsGpu,
+                .atlas => if (comptime config.hasGpu()) try prepareAtlas(allocator, io, job) else error.AssetNeedsGpu,
+                .font => if (comptime config.hasGpu()) try prepareFont(allocator, io, job) else error.AssetNeedsGpu,
+                .mesh => if (comptime config.hasGpu()) try prepareMesh(allocator, io, job) else error.AssetNeedsGpu,
                 .shader => .{ .ready = .{ .shader = try readShader(allocator, io, job) } },
                 .scene => .{ .ready = .{ .scene = try readSceneFile(allocator, io, job) } },
                 .prefab => .{ .ready = .{ .prefab = try readSceneFile(allocator, io, job) } },
@@ -700,7 +700,7 @@ pub fn Manager(comptime config: Config) type {
                 if (!normals.image.size.eql(page.image.size)) {
                     normals.deinit(allocator);
                     log.warn("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ job.path, normals.image.size.width, normals.image.size.height, page.image.size.width, page.image.size.height });
-                    return error.NormalPageSizeMismatch;
+                    return error.AtlasNormalPageSizeMismatch;
                 }
                 break :made normals;
             } else null;
@@ -970,7 +970,7 @@ pub fn Manager(comptime config: Config) type {
             defer file.close(io);
 
             const size = try file.length(io);
-            if (size == 0 or size % @sizeOf(u32) != 0 or size > max_shader_bytes) return error.InvalidShaderArtifact;
+            if (size == 0 or size % @sizeOf(u32) != 0 or size > max_shader_bytes) return error.ShaderArtifactInvalid;
 
             const code = try allocator.alloc(u32, size / @sizeOf(u32));
             errdefer allocator.free(code);
@@ -1475,29 +1475,29 @@ pub fn Manager(comptime config: Config) type {
             }
         };
 
-        /// What a manager without a GPU answers for the kinds that need one: `error.NeedsGpu` at the
+        /// What a manager without a GPU answers for the kinds that need one: `error.AssetNeedsGpu` at the
         /// load, and nothing resident.
         const NoGpu = struct {
             fn loadTexture(_: *anyopaque, _: asset.TextureHandle) !void {
-                return error.NeedsGpu;
+                return error.AssetNeedsGpu;
             }
             fn texture(_: *anyopaque, _: asset.TextureHandle) ?core.Assets.Texture {
                 return null;
             }
             fn loadAtlas(_: *anyopaque, _: asset.AtlasHandle) !void {
-                return error.NeedsGpu;
+                return error.AssetNeedsGpu;
             }
             fn atlas(_: *anyopaque, _: asset.AtlasHandle) ?core.Assets.Atlas {
                 return null;
             }
             fn loadFont(_: *anyopaque, _: asset.FontHandle) !void {
-                return error.NeedsGpu;
+                return error.AssetNeedsGpu;
             }
             fn font(_: *anyopaque, _: asset.FontHandle) ?core.Assets.Font {
                 return null;
             }
             fn loadMesh(_: *anyopaque, _: asset.MeshHandle) !void {
-                return error.NeedsGpu;
+                return error.AssetNeedsGpu;
             }
             fn mesh(_: *anyopaque, _: asset.MeshHandle) ?core.Assets.Mesh {
                 return null;

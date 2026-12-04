@@ -31,11 +31,11 @@ const log = std.log.scoped(.vulkan);
 /// per-frame types: buffers, swapchains and offscreen targets each carry one entry per frame slot.
 /// Nothing else here depends on the pacing depth.
 /// What acquiring a surface's image fails with: the swapchain's acquire, and a surface not made.
-pub const AcquireSurfaceImageError = swapchain_file.AcquireError || error{MissingSurface};
+pub const AcquireSurfaceImageError = swapchain_file.AcquireError || error{SurfaceMissing};
 /// What creating a buffer fails with: allocating it, and out of memory.
 pub const CreateBufferError = std.mem.Allocator.Error || vma.Error;
 /// What a frame-scoped write's handle refuses: one never issued, one spent, or one of another kind.
-pub const WriteHandleError = error{ InvalidHandle, StaleHandle, InvalidWriteKind };
+pub const WriteHandleError = error{ HandleInvalid, HandleStale, WriteKindInvalid };
 /// The submissions a destroyed resource waits for, and what the queues have reached.
 pub const Retire = destruction_queue.Retire;
 pub const Completed = destruction_queue.Completed;
@@ -316,7 +316,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// `frame_index` names the slot to write. Null means "not inside a frame", which is legal only for
         /// a buffer with a single slot — a per-frame buffer rejects it rather than defaulting to slot 0.
         pub fn beginBufferWrite(self: *Self, transfer_ctx: *TransferContext, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: ?usize) (TransferContext.BeginBufferWriteError || error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound })!Gpu.Buffer.WriteDesc {
-            if (size == 0) return error.EmptyUpload;
+            if (size == 0) return error.UploadEmpty;
 
             const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
             const offset_usize: usize = @intCast(offset);
@@ -357,7 +357,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                     const buffer = (try self.getBuffer(staged.buffer_handle, null)) orelse return error.BufferNotFound;
                     try transfer_ctx.endBufferWrite(buffer, staged.offset, staged.allocation);
                 },
-                .staged_texture => return error.InvalidWriteKind,
+                .staged_texture => return error.WriteKindInvalid,
             }
 
             _ = try self.active_writes.take(write.handle);
@@ -382,8 +382,8 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// Dynamic buffers are host-visible and VMA keeps them mapped, so this is a plain memcpy target:
         /// no staging, no transfer queue, and hence no `TransferContext` and no upload lock. A buffer that
         /// would need staging is device-local, which makes it static — those go through `beginBufferWrite`.
-        pub fn beginFrameBufferWrite(self: *Self, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: usize) (std.mem.Allocator.Error || error{ EmptyUpload, UploadOutOfBounds, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotHostVisible })!Gpu.Buffer.WriteDesc {
-            if (size == 0) return error.EmptyUpload;
+        pub fn beginFrameBufferWrite(self: *Self, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: usize) (std.mem.Allocator.Error || error{ UploadEmpty, UploadOutOfBounds, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotHostVisible })!Gpu.Buffer.WriteDesc {
+            if (size == 0) return error.UploadEmpty;
 
             const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
             const offset_usize: usize = @intCast(offset);
@@ -402,7 +402,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn endFrameBufferWrite(self: *Self, write: Gpu.Buffer.WriteDesc) WriteHandleError!void {
             switch ((try self.active_writes.validate(write.handle)).*) {
                 .mapped_buffer => {},
-                .staged_buffer, .staged_texture => return error.InvalidWriteKind,
+                .staged_buffer, .staged_texture => return error.WriteKindInvalid,
             }
             _ = try self.active_writes.take(write.handle);
         }
@@ -483,7 +483,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const active_write = (try self.active_writes.validate(write.handle)).*;
 
             switch (active_write) {
-                .mapped_buffer, .staged_buffer => return error.InvalidWriteKind,
+                .mapped_buffer, .staged_buffer => return error.WriteKindInvalid,
                 .staged_texture => |staged| {
                     const texture = self.getTexture(staged.texture_handle) orelse return error.TextureNotFound;
                     try transfer_ctx.endTextureWrite(texture, staged.write);
@@ -538,7 +538,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             self.retired.push(.{ .sampler = sampler }, retire);
         }
 
-        pub fn createShaderDataLayout(self: *Self, layout_handle: Gpu.ShaderData.LayoutHandle, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ EmptyShaderDataVisibility, EmptyShaderDataBinding })!void {
+        pub fn createShaderDataLayout(self: *Self, layout_handle: Gpu.ShaderData.LayoutHandle, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ ShaderDataVisibilityEmpty, ShaderDataBindingEmpty })!void {
             assert(!self.shader_data_layouts.contains(layout_handle), "a new shader data layout handle is already in use", .{});
 
             const layout = try ShaderData.Layout.create(self.allocator, &self.core_handles, desc);
@@ -612,7 +612,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             self: *Self,
             set_handle: Gpu.ShaderData.SetHandle,
             writes: []const Gpu.ShaderData.Write,
-        ) (std.mem.Allocator.Error || vk.DeviceWrapper.DeviceWaitIdleError || error{ ShaderDataBindingNotFound, ShaderDataBindingKindMismatch, ShaderDataArrayElementOutOfBounds, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, TextureNotFound, SamplerNotFound, ShaderDataLayoutNotFound, ShaderDataSetNotFound })!void {
+        ) (std.mem.Allocator.Error || vk.DeviceWrapper.DeviceWaitIdleError || error{ ShaderDataBindingNotFound, ShaderDataBindingKindMismatch, ShaderDataArrayElementOutOfRange, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, TextureNotFound, SamplerNotFound, ShaderDataLayoutNotFound, ShaderDataSetNotFound })!void {
             const set = self.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
             const layout = self.getShaderDataLayout(set.layout_handle) orelse return error.ShaderDataLayoutNotFound;
 
@@ -856,23 +856,23 @@ pub fn ResourceManager(comptime frames: u32) type {
             swapchain.deinit(&self.core_handles);
         }
 
-        pub fn surfaceSize(self: *Self, surface_handle: Gpu.Surface.Handle) error{MissingSurface}!math.Size2Du {
-            const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
+        pub fn surfaceSize(self: *Self, surface_handle: Gpu.Surface.Handle) error{SurfaceMissing}!math.Size2Du {
+            const swapchain = self.getSwapchain(surface_handle) orelse return error.SurfaceMissing;
             return swapchain.size;
         }
 
-        pub fn surfaceFormat(self: *Self, surface_handle: Gpu.Surface.Handle) error{ UnsupportedFormat, MissingSurface }!Gpu.Format.Color {
-            const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
+        pub fn surfaceFormat(self: *Self, surface_handle: Gpu.Surface.Handle) error{ FormatUnsupported, SurfaceMissing }!Gpu.Format.Color {
+            const swapchain = self.getSwapchain(surface_handle) orelse return error.SurfaceMissing;
             return try format.fromVulkanColor(swapchain.format);
         }
 
-        pub fn resizeSurface(self: *Self, surface_handle: Gpu.Surface.Handle, size: math.Size2Du) error{MissingSurface}!void {
-            const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
+        pub fn resizeSurface(self: *Self, surface_handle: Gpu.Surface.Handle, size: math.Size2Du) error{SurfaceMissing}!void {
+            const swapchain = self.getSwapchain(surface_handle) orelse return error.SurfaceMissing;
             swapchain.resize(size);
         }
 
         pub fn acquireSurfaceImage(self: *Self, surface_handle: Gpu.Surface.Handle) AcquireSurfaceImageError!?*Image {
-            const swapchain = self.getSwapchain(surface_handle) orelse return error.MissingSurface;
+            const swapchain = self.getSwapchain(surface_handle) orelse return error.SurfaceMissing;
             return try swapchain.getAttachment(&self.core_handles);
         }
 

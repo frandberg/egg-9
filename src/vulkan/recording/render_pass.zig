@@ -22,7 +22,7 @@ pub const AcquiredAttachment = struct {
 /// sampled, a target that does not exist, acquiring a surface's image, and a surface with no image to
 /// hand over (`error.AttachmentUnavailable` — its window minimized or mid-resize, which only a window
 /// causes).
-pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, NotAColorAttachment, NotADepthStencilAttachment, InvalidRenderPassSize };
+pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, TargetNotColorAttachment, TargetNotDepthStencilAttachment, RenderPassSizeInvalid };
 
 /// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) solely because it holds a
 /// `*const ResourceManager`, which is itself generic. Nothing here indexes a frame slot by that
@@ -61,16 +61,16 @@ pub fn RenderPass(comptime frames: u32) type {
                 // not this pass goes ahead. An offscreen image keeps its layout, and the next pass that
                 // touches it emits the barrier from `last_usage`.
                 if (acquired.final_usage != .undefined) try frame.addTarget(acquired.image, acquired.final_usage);
-                if (acquired.attachment_usage != .color_attachment) return error.NotAColorAttachment;
-                if (!acquired.image.size.eql(desc.size)) return error.InvalidRenderPassSize;
+                if (acquired.attachment_usage != .color_attachment) return error.TargetNotColorAttachment;
+                if (!acquired.image.size.eql(desc.size)) return error.RenderPassSizeInvalid;
                 image.* = acquired.image;
             }
 
             const depth_image: ?*Image = if (desc.depth_stencil_attachment) |attachment| blk: {
                 const acquired = (try acquireAttachment(resource_manager, attachment.target, frame_index)) orelse
                     return error.AttachmentUnavailable;
-                if (acquired.attachment_usage != .depth_attachment) return error.NotADepthStencilAttachment;
-                if (!acquired.image.size.eql(desc.size)) return error.InvalidRenderPassSize;
+                if (acquired.attachment_usage != .depth_attachment) return error.TargetNotDepthStencilAttachment;
+                if (!acquired.image.size.eql(desc.size)) return error.RenderPassSizeInvalid;
                 break :blk acquired.image;
             } else null;
 
@@ -184,8 +184,8 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, slot, &.{set.handle}, &.{});
         }
 
-        pub fn setScissor(self: *const Self, rect: math.Recti) error{InvalidScissor}!void {
-            if (rect.origin.x < 0 or rect.origin.y < 0) return error.InvalidScissor;
+        pub fn setScissor(self: *const Self, rect: math.Recti) error{ScissorInvalid}!void {
+            if (rect.origin.x < 0 or rect.origin.y < 0) return error.ScissorInvalid;
             self.cmd_buffer.setScissor(0, &.{vk.Rect2D{
                 .offset = .{ .x = rect.origin.x, .y = rect.origin.y },
                 .extent = .{ .width = rect.size.width, .height = rect.size.height },

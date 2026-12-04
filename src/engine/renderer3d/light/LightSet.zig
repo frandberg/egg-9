@@ -33,14 +33,14 @@ pub fn deinit(self: *LightSet) void {
 }
 
 /// What `add` fails with: out of memory, and a second directional light in a group.
-pub const AddError = std.mem.Allocator.Error || error{SecondDirectionalLight};
+pub const AddError = std.mem.Allocator.Error || error{DirectionalLightRepeated};
 
 /// `light` added to `group` at `placement`. A group has one directional light, its sun:
-/// `error.SecondDirectionalLight` for another while it has one, shown or hidden.
+/// `error.DirectionalLightRepeated` for another while it has one, shown or hidden.
 pub fn add(self: *LightSet, group: Renderer3D.Group, light: Light, placement: math.Mat4f) AddError!Handle {
     if (light.kind == .directional) {
         var it = self.entries.constIterator();
-        while (it.next()) |entry| if (entry.value.group.eql(group) and entry.value.light.kind == .directional) return error.SecondDirectionalLight;
+        while (it.next()) |entry| if (entry.value.group.eql(group) and entry.value.light.kind == .directional) return error.DirectionalLightRepeated;
     }
     return self.entries.create(.{ .group = group, .light = light, .placement = placement });
 }

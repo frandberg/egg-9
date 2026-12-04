@@ -15,11 +15,11 @@ pub const Filter = enum {
 };
 
 /// What a texture's metadata is refused with.
-pub const ValidateError = error{InvalidPixelsPerUnit};
+pub const ValidateError = error{PixelsPerUnitInvalid};
 
 /// A scale is positive and finite: a zero would size everything to nothing, a negative mirror it.
 pub fn validatePixelsPerUnit(pixels_per_unit: f32) ValidateError!void {
-    if (!(pixels_per_unit > 0) or !std.math.isFinite(pixels_per_unit)) return error.InvalidPixelsPerUnit;
+    if (!(pixels_per_unit > 0) or !std.math.isFinite(pixels_per_unit)) return error.PixelsPerUnitInvalid;
 }
 
 /// What `registry.json` stores for a texture. Plain data: field names are the JSON keys and

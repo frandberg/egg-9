@@ -62,7 +62,7 @@ pub const FileError = Files.ReadError || error{ModelFileNotBeside};
 
 /// What `open` fails with: bytes that are no glTF, a model cgltf finds invalid — an accessor past its
 /// buffer, an index past its vertices — and what reading a file it names fails with.
-pub const OpenError = FileError || error{ NotAGltfModel, ModelInvalid };
+pub const OpenError = FileError || error{ GltfModelUnrecognized, ModelInvalid };
 
 /// The state the read thunk carries through C: the files, and the first error reading them.
 const Reader = struct {
@@ -88,7 +88,7 @@ pub fn open(bytes: []const u8, files: Files) OpenError!Gltf {
     var handle: *Model = undefined;
     return switch (egg9_gltf_open(bytes.ptr, bytes.len, Reader.read, &reader, &handle)) {
         0 => .{ .handle = handle },
-        1 => error.NotAGltfModel,
+        1 => error.GltfModelUnrecognized,
         2 => reader.failed orelse error.OutOfMemory,
         3 => error.ModelInvalid,
         4 => reader.failed orelse error.ModelFileUnreadable,

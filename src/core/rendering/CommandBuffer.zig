@@ -17,14 +17,14 @@ pub const Error = Gpu.Context.Error || error{
     AttachmentUnavailable,
     SwapchainImageUnavailable,
     FrameAlreadyActive,
-    NoActiveFrame,
-    InvalidRenderPassSize,
-    InvalidScissor,
-    NoActiveRenderPass,
+    FrameInactive,
+    RenderPassSizeInvalid,
+    ScissorInvalid,
+    RenderPassInactive,
     RenderPassAlreadyActive,
     RenderPassStillActive,
-    NotAColorAttachment,
-    NotADepthStencilAttachment,
+    TargetNotColorAttachment,
+    TargetNotDepthStencilAttachment,
     TargetIsBothAttachmentAndSampled,
     OffscreenTargetNeverRendered,
     OffscreenTargetNotReadable,
@@ -129,7 +129,7 @@ pub fn copyOffscreenTargetToBuffer(self: CommandBuffer, target: Gpu.OffscreenTar
 /// that never calls this draws everywhere.
 ///
 /// What a UI clips with: every ImGui draw command carries a clip rectangle. Negative origins are
-/// `error.InvalidScissor` rather than clamped — a caller computing one has a bug worth seeing — but
+/// `error.ScissorInvalid` rather than clamped — a caller computing one has a bug worth seeing — but
 /// a rect extending past the attachment is legal and simply clips there.
 pub fn setScissor(self: CommandBuffer, rect: math.Recti) Error!void {
     self.vtab.setScissor(self.ctx, rect) catch |err| return boundary.receive(Error, err);

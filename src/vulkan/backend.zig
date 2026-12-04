@@ -63,7 +63,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         /// What adopting a surface fails with: its swapchain, out of memory, and a handle taken.
         pub const AdoptSurfaceError = std.mem.Allocator.Error || swapchain.InitError || error{SurfaceAlreadyExists};
         /// What `resizeSurface` fails with: no surface by that handle.
-        pub const ResizeSurfaceError = error{MissingSurface};
+        pub const ResizeSurfaceError = error{SurfaceMissing};
         /// What `flushUploads` fails with: ending and submitting the upload batch.
         pub const FlushUploadsError = TransferContext.SubmitError;
         /// What `beginRendering` fails with: waiting for the frame slot, resetting its pool, and a
@@ -74,7 +74,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         pub const EndRenderingError = render_context.EndError;
         /// What `submit` fails with: gathering the frame, asking the transfer queue, submitting, and no
         /// frame begun.
-        pub const SubmitError = std.mem.Allocator.Error || vk.DeviceWrapper.GetSemaphoreCounterValueError || vk.DeviceWrapper.QueueSubmit2Error || error{NoActiveFrame};
+        pub const SubmitError = std.mem.Allocator.Error || vk.DeviceWrapper.GetSemaphoreCounterValueError || vk.DeviceWrapper.QueueSubmit2Error || error{FrameInactive};
         /// What `present` fails with: presenting, remaking a swapchain a resize left behind, and waiting
         /// for the queue before remaking it.
         pub const PresentError = swapchain.PresentError || swapchain.InitError || vk.DeviceWrapper.QueueWaitIdleError;
@@ -181,7 +181,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
             // The frame submission has a fixed shape: the command buffers recorded this frame, one
             // wait/signal pair per swapchain being presented, and the upload dependency below.
-            const arena = self.renderContext().frameAllocator() orelse return error.NoActiveFrame;
+            const arena = self.renderContext().frameAllocator() orelse return error.FrameInactive;
 
             var command_buffers: std.ArrayList(vk.CommandBuffer) = .empty;
             var wait_binary: std.ArrayList(Queue.BinaryWait) = .empty;

@@ -32,7 +32,7 @@ fn measureSpacing(distance_range: u32) u32 {
 
 /// What `bake` fails with: metadata it cannot bake, a face it cannot open, glyphs no page holds, a GPOS
 /// table it cannot read, a layout that fails its own checks, and out of memory.
-pub const BakeError = asset.font.MetaData.ValidateError || TrueType.OpenError || error{ PageTooSmall, MalformedGpos } || FontLayout.ValidateError;
+pub const BakeError = asset.font.MetaData.ValidateError || TrueType.OpenError || error{ PageTooSmall, GposMalformed } || FontLayout.ValidateError;
 
 pub const Baked = struct {
     layout: FontLayout,

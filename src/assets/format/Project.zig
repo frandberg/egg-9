@@ -25,7 +25,7 @@ pub const file_name = "project.zon";
 pub const Error = error{
     OutOfMemory,
     /// Not ZON, or not a project's: `diagnostics` says where.
-    InvalidProjectFile,
+    ProjectFileInvalid,
 };
 
 /// `source`, a `project.zon`, parsed: its strings in `arena`, and what is wrong with it, if anything,
@@ -33,7 +33,7 @@ pub const Error = error{
 pub fn parse(gpa: std.mem.Allocator, arena: std.mem.Allocator, source: [:0]const u8, diagnostics: *std.zon.parse.Diagnostics) Error!Project {
     return std.zon.parse.fromSlice(Project, .{ .gpa = gpa, .arena = arena, .source = source, .diagnostics = diagnostics }) catch |err| switch (err) {
         error.OutOfMemory => error.OutOfMemory,
-        error.ParseZon => error.InvalidProjectFile,
+        error.ParseZon => error.ProjectFileInvalid,
     };
 }
 
@@ -106,7 +106,7 @@ test "a file that is not a project's is refused, and says where" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     var diagnostics: std.zon.parse.Diagnostics = undefined;
-    try std.testing.expectError(error.InvalidProjectFile, parse(std.testing.allocator, arena_state.allocator(), ".{ .bundle_identifier = \"x\" }", &diagnostics));
+    try std.testing.expectError(error.ProjectFileInvalid, parse(std.testing.allocator, arena_state.allocator(), ".{ .bundle_identifier = \"x\" }", &diagnostics));
     try std.testing.expect(diagnostics.errors.len > 0);
     try std.testing.expect(std.mem.indexOf(u8, diagnostics.errors[0].msg, "name") != null);
 }

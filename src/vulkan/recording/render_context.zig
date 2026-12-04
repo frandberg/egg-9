@@ -22,10 +22,10 @@ const log = std.log.scoped(.vulkan);
 pub const BeginError = @import("../device/Queue.zig").WaitError || vk.DeviceWrapper.ResetCommandPoolError || error{FrameAlreadyActive};
 
 /// What vending a command buffer fails with: out of memory, Vulkan's, and no frame begun.
-pub const CommandBufferError = std.mem.Allocator.Error || vk.DeviceWrapper.AllocateCommandBuffersError || vk.DeviceWrapper.BeginCommandBufferError || error{NoActiveFrame};
+pub const CommandBufferError = std.mem.Allocator.Error || vk.DeviceWrapper.AllocateCommandBuffersError || vk.DeviceWrapper.BeginCommandBufferError || error{FrameInactive};
 
 /// What ending a frame refuses: Vulkan's, no frame begun, and a render pass still open.
-pub const EndError = vk.DeviceWrapper.EndCommandBufferError || error{ NoActiveFrame, RenderPassStillActive };
+pub const EndError = vk.DeviceWrapper.EndCommandBufferError || error{ FrameInactive, RenderPassStillActive };
 
 pub fn RenderContext(comptime frames: u32) type {
     return struct {
@@ -146,7 +146,7 @@ pub fn RenderContext(comptime frames: u32) type {
             self: *Self,
             resource_manager: *ResourceManager(frames),
         ) CommandBufferError!rendering.CommandBuffer {
-            const frame_ctx_idx = self.frame_ctx_idx orelse return error.NoActiveFrame;
+            const frame_ctx_idx = self.frame_ctx_idx orelse return error.FrameInactive;
             const frame_ctx = &self.frame_ctxs[frame_ctx_idx];
 
             const cmd_buffer = try self.command_pool.acquire(self.allocator, &self.core_handles, frame_ctx_idx);
@@ -166,7 +166,7 @@ pub fn RenderContext(comptime frames: u32) type {
         }
 
         pub fn end(self: *Self) EndError!void {
-            const frame_context = self.currentFrameContext() orelse return error.NoActiveFrame;
+            const frame_context = self.currentFrameContext() orelse return error.FrameInactive;
 
             for (self.recorders.items) |recorder| {
                 if (recorder.render_pass != null) return error.RenderPassStillActive;
@@ -239,7 +239,7 @@ pub fn RenderContext(comptime frames: u32) type {
         /// Every recording call goes through here, so this is the one place "outside a render pass"
         /// becomes an error rather than an abort.
         fn activeRenderPass(ctx: *anyopaque) !*RenderPass(frames) {
-            return recorderFrom(ctx).activeRenderPass() orelse error.NoActiveRenderPass;
+            return recorderFrom(ctx).activeRenderPass() orelse error.RenderPassInactive;
         }
 
         fn bindPipeline(ctx: *anyopaque, pipeline_handle: Gpu.Pipeline.Handle) !void {

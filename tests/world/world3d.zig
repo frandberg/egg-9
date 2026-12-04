@@ -232,7 +232,7 @@ test "a world's bodies move in its simulation: a platform carries its child, a w
     // An entity with no body cannot be slid; a removed one is gone.
     try std.testing.expectError(error.EntityWithoutBody, world.moveAndSlide(world.findByUuid(testUuid(3)).?, .{ .x = 1, .y = 0, .z = 0 }, 1.0 / 60.0, .{}));
     _ = world.remove(walker);
-    try std.testing.expectError(error.StaleEntityHandle, world.moveAndSlide(walker, .{ .x = 1, .y = 0, .z = 0 }, 1.0 / 60.0, .{}));
+    try std.testing.expectError(error.EntityHandleStale, world.moveAndSlide(walker, .{ .x = 1, .y = 0, .z = 0 }, 1.0 / 60.0, .{}));
     try std.testing.expectEqual(@as(u32, 2), world.physics.count());
 }
 

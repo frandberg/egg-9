@@ -10,7 +10,7 @@ const EntityUuid = engine.asset.EntityUuid;
 const Scene2D = engine.scene2d.Scene2D;
 
 /// What `writeFragment` fails with: an entity listed twice, and what a scene's save refuses.
-pub const WriteError = engine.scene.storage.PutError || error{ NonFiniteFloat, InvalidUtf8, EmptyTag };
+pub const WriteError = engine.scene.storage.PutError || error{ FloatNotFinite, InvalidUtf8, TagEmpty };
 
 /// The entities `uuids` of `scene` as a scene file, zero-terminated for the system clipboard. Caller
 /// owns it.
@@ -84,7 +84,7 @@ test "text that is not a scene is refused, and changes nothing" {
     var scene = Scene2D.init(gpa);
     defer scene.deinit();
     var prng = std.Random.DefaultPrng.init(9);
-    try std.testing.expectError(error.NotASceneFile, paste(Scene2D, &scene, prng.random(), "{\"hello\":1}", null));
+    try std.testing.expectError(error.SceneFileUnrecognized, paste(Scene2D, &scene, prng.random(), "{\"hello\":1}", null));
     try std.testing.expectEqual(@as(usize, 0), scene.count());
 }
 

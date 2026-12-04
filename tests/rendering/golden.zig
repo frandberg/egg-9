@@ -488,7 +488,7 @@ test "a frame that fails draws nothing it recorded in the next" {
     {
         const frame = try backend.beginRendering();
         errdefer vulkan.testing.abandonFrame(backend);
-        try std.testing.expectError(error.UnsupportedRenderTargetFormat, renderer.render(frame, group, camera, .{ .offscreen = depth_output }, 1));
+        try std.testing.expectError(error.RenderTargetFormatUnsupported, renderer.render(frame, group, camera, .{ .offscreen = depth_output }, 1));
     }
     try backend.endRendering();
     try backend.submit();

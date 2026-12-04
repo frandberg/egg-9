@@ -153,7 +153,7 @@ pub fn Simulation(comptime User: type) type {
 
         /// What `add` refuses: a static body that turns, a mesh on a body that moves or with no
         /// triangles given, and a dynamic body with no mass — a density of zero or less.
-        pub const AddError = std.mem.Allocator.Error || error{ TurningStaticBody, MovingMeshBody, CollisionMeshMissing, MasslessDynamicBody };
+        pub const AddError = std.mem.Allocator.Error || error{ StaticBodyTurning, MeshBodyMoving, CollisionMeshMissing, DynamicBodyMassless };
 
         allocator: std.mem.Allocator,
         bodies: Bodies,
@@ -359,13 +359,13 @@ pub fn Simulation(comptime User: type) type {
         pub fn add(self: *Self, body: Body) AddError!BodyHandle {
             switch (body.collider.shape) {
                 .mesh => {
-                    if (body.kind != .static) return error.MovingMeshBody;
+                    if (body.kind != .static) return error.MeshBodyMoving;
                     if (body.mesh == null) return error.CollisionMeshMissing;
                 },
                 else => {},
             }
-            if (body.kind == .static and Vector.length(body.angular_velocity) != 0) return error.TurningStaticBody;
-            if (body.kind == .dynamic and !(body.collider.density > 0)) return error.MasslessDynamicBody;
+            if (body.kind == .static and Vector.length(body.angular_velocity) != 0) return error.StaticBodyTurning;
+            if (body.kind == .dynamic and !(body.collider.density > 0)) return error.DynamicBodyMassless;
             const handle = try self.bodies.create(.{ .body = body, .proxy = undefined });
             errdefer self.bodies.destroy(handle);
             const entry = self.bodies.get(handle).?;
@@ -986,7 +986,7 @@ pub fn Simulation(comptime User: type) type {
         };
 
         /// What `moveAndSlide` refuses: a handle to no body, and a body that is not kinematic.
-        pub const SlideError = std.mem.Allocator.Error || error{ StaleBodyHandle, NotKinematic };
+        pub const SlideError = std.mem.Allocator.Error || error{ BodyHandleStale, BodyNotKinematic };
 
         /// Moves the kinematic body `handle` by `velocity` for `dt` seconds, sliding along what it meets
         /// rather than stopping — the character controller. The motion is cut into steps no longer than
@@ -996,9 +996,9 @@ pub fn Simulation(comptime User: type) type {
         /// when no higher than `step_height`; walking down, the body stays on a floor within
         /// `snap_distance`. The body's own velocity is left at zero, so `step` does not move it again.
         pub fn moveAndSlide(self: *Self, handle: BodyHandle, velocity: Vec3f, dt: f32, options: SlideOptions) SlideError!Slide {
-            const entry = self.bodies.get(handle) orelse return error.StaleBodyHandle;
+            const entry = self.bodies.get(handle) orelse return error.BodyHandleStale;
             const body = &entry.body;
-            if (body.kind != .kinematic) return error.NotKinematic;
+            if (body.kind != .kinematic) return error.BodyNotKinematic;
             self.slide_hits.clearRetainingCapacity();
             const start = body.position;
             const floor_cos = @cos(options.floor_max_angle);
@@ -1238,8 +1238,8 @@ pub fn Simulation(comptime User: type) type {
 
         /// Where the body `handle` first meets another it collides with — its layer and mask both ways,
         /// never itself — moving by `translation`.
-        pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec3f, filter: QueryFilter) error{StaleBodyHandle}!?ShapeHit {
-            const entry = self.bodies.get(handle) orelse return error.StaleBodyHandle;
+        pub fn castBody(self: *const Self, handle: BodyHandle, translation: Vec3f, filter: QueryFilter) error{BodyHandleStale}!?ShapeHit {
+            const entry = self.bodies.get(handle) orelse return error.BodyHandleStale;
             var own = filter;
             own.exclude = handle;
             return self.castPlaced(entry.body.placed(), entry.body.position, translation, own, &entry.body);

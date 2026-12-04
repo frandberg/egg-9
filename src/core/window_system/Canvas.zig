@@ -17,7 +17,7 @@ const Canvas = @This();
 
 /// What a canvas's calls can fail with: no target yet, or a window gone. One set, so an error crosses
 /// a binary boundary by name (`core.boundary`).
-pub const Error = error{ NoTarget, WindowNotFound, OutOfMemory, Unexpected };
+pub const Error = error{ TargetMissing, WindowNotFound, OutOfMemory, Unexpected };
 
 /// What this canvas's events name: an event whose `window` is this belongs to it. Unique per canvas
 /// for as long as it lives — the runtime's window handle, or one its host minted.
@@ -25,7 +25,7 @@ id: window.Handle,
 ctx: *anyopaque,
 vtab: *const VTab,
 
-/// What to render into this frame. `error.NoTarget` while the host has none to give — the editor's
+/// What to render into this frame. `error.TargetMissing` while the host has none to give — the editor's
 /// panel before it has had a size — so a host calls an app's `onRender` only when every canvas it
 /// declared has one.
 pub fn target(self: Canvas) Error!RenderTarget {

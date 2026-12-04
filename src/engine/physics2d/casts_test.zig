@@ -136,7 +136,7 @@ test "a body cast as itself meets what it collides with, never itself" {
     try std.testing.expectEqual(@as(u32, 2), free.user);
 
     simulation.remove(handle);
-    try std.testing.expectError(error.StaleBodyHandle, simulation.castBody(handle, .{ .x = 0, .y = -1 }, .{}));
+    try std.testing.expectError(error.BodyHandleStale, simulation.castBody(handle, .{ .x = 0, .y = -1 }, .{}));
 }
 
 test "a shape cast agrees with moving it along its path and asking the narrow phase" {

@@ -364,14 +364,14 @@ const PushConstants = extern struct {
 };
 
 /// What `init` fails with: the device's errors, and a capacity of no quads.
-pub const InitError = Gpu.Context.Error || error{EmptyBatchCapacity};
+pub const InitError = Gpu.Context.Error || error{BatchCapacityZero};
 
 pub fn init(
     allocator: std.mem.Allocator,
     gpu: Gpu.Context,
     desc: Desc,
 ) InitError!SpritePass {
-    if (desc.max_quads == 0) return error.EmptyBatchCapacity;
+    if (desc.max_quads == 0) return error.BatchCapacityZero;
 
     const quads = try RecordBuffer(GpuQuad).init(gpu, desc.max_quads);
     errdefer quads.deinit(gpu);
@@ -709,7 +709,7 @@ var test_frame_ctx: u8 = 0;
 const test_frame_vtab = rendering.Frame.VTab{
     .commandBuffer = &struct {
         fn commandBuffer(_: *anyopaque) Frame.Error!CommandBuffer {
-            return error.NoActiveFrame;
+            return error.FrameInactive;
         }
     }.commandBuffer,
 };
@@ -893,7 +893,7 @@ test "draws do not survive a frame that failed" {
     // Through `render` itself, on its error path: catches a discard that is not a `defer`, which
     // would let a failed frame's draws be drawn again by the next.
     try std.testing.expectError(
-        error.NoActiveFrame,
+        error.FrameInactive,
         renderer.render(testFrame(), unit_view, test_target),
     );
 
@@ -1021,5 +1021,5 @@ test "a rotated source sets the top bit of the texture word and leaves the index
 }
 
 test "a pass with room for no quads is refused before the device is asked" {
-    try std.testing.expectError(error.EmptyBatchCapacity, init(std.testing.allocator, undefined, .{ .max_quads = 0, .clear_color = null }));
+    try std.testing.expectError(error.BatchCapacityZero, init(std.testing.allocator, undefined, .{ .max_quads = 0, .clear_color = null }));
 }

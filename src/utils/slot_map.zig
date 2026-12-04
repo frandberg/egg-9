@@ -103,7 +103,7 @@ pub fn SlotMap(comptime tag: @EnumLiteral(), comptime T: type) type {
         }
 
         /// Remove a value and hand it back. The handle is stale afterwards, as after `destroy`.
-        pub fn take(self: *Self, handle: Handle) error{ InvalidHandle, StaleHandle }!T {
+        pub fn take(self: *Self, handle: Handle) error{ HandleInvalid, HandleStale }!T {
             const value = (try self.validate(handle)).*;
             self.retire(handle.index);
             return value;
@@ -122,14 +122,14 @@ pub fn SlotMap(comptime tag: @EnumLiteral(), comptime T: type) type {
             return self.validate(handle) catch null;
         }
 
-        /// The value a handle names, or why not: `StaleHandle` for one whose value was removed, which
-        /// is a use after free in the caller; `InvalidHandle` for one this map never issued.
-        pub fn validate(self: *const Self, handle: Handle) error{ InvalidHandle, StaleHandle }!*T {
-            if (handle.index >= self.slots.items.len) return error.InvalidHandle;
+        /// The value a handle names, or why not: `HandleStale` for one whose value was removed, which
+        /// is a use after free in the caller; `HandleInvalid` for one this map never issued.
+        pub fn validate(self: *const Self, handle: Handle) error{ HandleInvalid, HandleStale }!*T {
+            if (handle.index >= self.slots.items.len) return error.HandleInvalid;
             const slot = &self.slots.items[handle.index];
-            if (slot.generation != handle.generation) return error.StaleHandle;
+            if (slot.generation != handle.generation) return error.HandleStale;
             // A free slot still at the handle's generation: a handle made up rather than issued.
-            if (!slot.alive) return error.InvalidHandle;
+            if (!slot.alive) return error.HandleInvalid;
             return &slot.value;
         }
 
@@ -274,10 +274,10 @@ test "take hands the value back and leaves the handle stale" {
     const handle = try map.create(7);
     try std.testing.expectEqual(@as(u32, 7), try map.take(handle));
     try std.testing.expectEqual(@as(u32, 0), map.count());
-    try std.testing.expectError(error.StaleHandle, map.take(handle));
+    try std.testing.expectError(error.HandleStale, map.take(handle));
     // Still stale once the slot holds something else.
     _ = try map.create(8);
-    try std.testing.expectError(error.StaleHandle, map.validate(handle));
+    try std.testing.expectError(error.HandleStale, map.validate(handle));
 }
 
 test "validate tells a handle never issued from one whose value is gone" {
@@ -285,10 +285,10 @@ test "validate tells a handle never issued from one whose value is gone" {
     defer map.deinit();
 
     const handle = try map.create(1);
-    try std.testing.expectError(error.InvalidHandle, map.validate(.{ .index = 5, .generation = 0 }));
-    try std.testing.expectError(error.StaleHandle, map.validate(.{ .index = handle.index, .generation = handle.generation + 1 }));
+    try std.testing.expectError(error.HandleInvalid, map.validate(.{ .index = 5, .generation = 0 }));
+    try std.testing.expectError(error.HandleStale, map.validate(.{ .index = handle.index, .generation = handle.generation + 1 }));
     _ = try map.take(handle);
     // The freed slot is at generation 1 now: a handle claiming it is a made-up one, not a stale one.
-    try std.testing.expectError(error.InvalidHandle, map.validate(.{ .index = handle.index, .generation = 1 }));
-    try std.testing.expectError(error.StaleHandle, map.validate(handle));
+    try std.testing.expectError(error.HandleInvalid, map.validate(.{ .index = handle.index, .generation = 1 }));
+    try std.testing.expectError(error.HandleStale, map.validate(handle));
 }

@@ -69,10 +69,10 @@ pub fn remove(self: *AnimatorSet, handle: Handle) void {
 
 /// What setting a parameter refuses: a removed or never-issued handle, a parameter of another
 /// animator, and `StateMachine.ParameterError`.
-pub const ParameterError = error{ StaleHandle, InvalidHandle, ForeignParameter } || StateMachine.ParameterError;
+pub const ParameterError = error{ HandleStale, HandleInvalid, ParameterOfAnotherAnimator } || StateMachine.ParameterError;
 
 /// The bool parameter `parameter` of the animated sprite `handle` set to `value`, read by the next
-/// `update`. `error.StaleHandle` for a removed one, `error.ForeignParameter` for a parameter of
+/// `update`. `error.HandleStale` for a removed one, `error.ParameterOfAnotherAnimator` for a parameter of
 /// another animator, and `StateMachine.setBool`'s.
 pub fn setBool(self: *AnimatorSet, handle: Handle, parameter: asset.BoolParameter, value: bool) ParameterError!void {
     try (try self.findMachine(handle, parameter.animator)).setBool(parameter.index, value);
@@ -90,7 +90,7 @@ pub fn fire(self: *AnimatorSet, handle: Handle, trigger: asset.Trigger) Paramete
 
 fn findMachine(self: *AnimatorSet, handle: Handle, animator: asset.AnimatorHandle) !*StateMachine {
     const entry = try self.entries.validate(handle);
-    if (!entry.animator.eql(animator)) return error.ForeignParameter;
+    if (!entry.animator.eql(animator)) return error.ParameterOfAnotherAnimator;
     return &entry.machine;
 }
 
@@ -137,7 +137,7 @@ test "a frame is reported when it changes, and a parameter of another animator i
     try std.testing.expectEqualSlices(FrameChange, &.{.{ .sprite = sprite, .frame = 1 }}, try set.update(0.05));
 
     try set.setBool(handle, .{ .animator = own, .index = 0 }, true);
-    try std.testing.expectError(error.ForeignParameter, set.setBool(handle, .{ .animator = other, .index = 0 }, true));
+    try std.testing.expectError(error.ParameterOfAnotherAnimator, set.setBool(handle, .{ .animator = other, .index = 0 }, true));
     set.remove(handle);
-    try std.testing.expectError(error.StaleHandle, set.setBool(handle, .{ .animator = own, .index = 0 }, true));
+    try std.testing.expectError(error.HandleStale, set.setBool(handle, .{ .animator = own, .index = 0 }, true));
 }

@@ -49,8 +49,8 @@ pub fn isRunning(self: *const Process) bool {
 }
 
 /// Start `argv` in `cwd`, watched. Refuses while one is running: one program of each kind at a time.
-pub fn start(self: *Process, io: std.Io, argv: []const []const u8, cwd: []const u8) (std.process.SpawnError || std.Thread.SpawnError || error{AlreadyRunning})!void {
-    if (self.isRunning()) return error.AlreadyRunning;
+pub fn start(self: *Process, io: std.Io, argv: []const []const u8, cwd: []const u8) (std.process.SpawnError || std.Thread.SpawnError || error{ProcessAlreadyRunning})!void {
+    if (self.isRunning()) return error.ProcessAlreadyRunning;
     self.child = try std.process.spawn(io, .{
         .argv = argv,
         .cwd = .{ .path = cwd },
@@ -171,5 +171,5 @@ test "a second program is refused while one runs" {
     var process: Process = .{ .source = .build };
     try process.start(io, &.{ "/bin/sh", "-c", "sleep 2" }, ".");
     defer process.stop();
-    try std.testing.expectError(error.AlreadyRunning, process.start(io, &.{ "/bin/sh", "-c", "true" }, "."));
+    try std.testing.expectError(error.ProcessAlreadyRunning, process.start(io, &.{ "/bin/sh", "-c", "true" }, "."));
 }

@@ -523,7 +523,7 @@ test "what the baker cannot show as the model means is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    try std.testing.expectError(error.NotAGltfModel, bake(a, "not a model", .none, "model"));
+    try std.testing.expectError(error.GltfModelUnrecognized, bake(a, "not a model", .none, "model"));
     try std.testing.expectError(error.ModelInvalid, bakeModel(TestModel{ .indices = &.{ 0, 1, 4 } }, a));
     try std.testing.expectError(error.ModelInvalid, bakeModel(TestModel{ .indices = &.{ 0, 1, 2, 3 } }, a));
     // 32-bit indices two bytes past a multiple of four, which cgltf would read in place.

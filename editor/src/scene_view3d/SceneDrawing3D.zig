@@ -78,7 +78,7 @@ pub fn draw(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet, renderer
     var lights = of.scene.constQuery(&.{.light});
     while (lights.next()) |item| renderer.drawLight(item.light.*, of.hierarchy.world(item.uuid).mat4()) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
-        error.SecondDirectionalLight => {},
+        error.DirectionalLightRepeated => {},
     };
 }
 

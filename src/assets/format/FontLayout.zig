@@ -63,25 +63,25 @@ kerning: []const Pair = &.{},
 /// Every string and slice is owned by `allocator` — pass an arena.
 /// What `validate` refuses.
 pub const ValidateError = error{
-    FontMissingPage,
-    FontPageEscapesLayout,
-    FontEmptyPage,
+    FontPageMissing,
+    FontPageNotBeside,
+    FontPageEmpty,
     FontBakeInvalid,
     FontMetricsInvalid,
     FontGlyphsUnsorted,
-    FontEmptyGlyph,
+    FontGlyphEmpty,
     FontGlyphOutOfBounds,
     FontKerningUnsorted,
 };
 
 /// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
-pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotAFontFile, UnsupportedFontVersion } || ValidateError;
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ FontFileUnrecognized, FontVersionUnsupported } || ValidateError;
 
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!FontLayout {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
-        error.OtherFormat => error.NotAFontFile,
-        error.UnsupportedVersion => error.UnsupportedFontVersion,
+        error.OtherFormat => error.FontFileUnrecognized,
+        error.VersionUnsupported => error.FontVersionUnsupported,
     };
 
     const layout = try std.json.parseFromValueLeaky(FontLayout, allocator, root, .{ .ignore_unknown_fields = true });
@@ -90,9 +90,9 @@ pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!FontLay
 }
 
 pub fn validate(self: FontLayout) ValidateError!void {
-    if (self.page.len == 0) return error.FontMissingPage;
-    if (!pages.isBeside(self.page)) return error.FontPageEscapesLayout;
-    if (self.page_size.w == 0 or self.page_size.h == 0) return error.FontEmptyPage;
+    if (self.page.len == 0) return error.FontPageMissing;
+    if (!pages.isBeside(self.page)) return error.FontPageNotBeside;
+    if (self.page_size.w == 0 or self.page_size.h == 0) return error.FontPageEmpty;
     if (self.bake_size == 0 or self.distance_range == 0) return error.FontBakeInvalid;
     if (!std.math.isFinite(self.ascent) or !std.math.isFinite(self.descent) or !(self.line_height > 0) or !std.math.isFinite(self.line_height)) return error.FontMetricsInvalid;
 
@@ -103,7 +103,7 @@ pub fn validate(self: FontLayout) ValidateError!void {
         const plane = ink.plane;
         if (!std.math.isFinite(plane.left) or !std.math.isFinite(plane.bottom) or !std.math.isFinite(plane.right) or !std.math.isFinite(plane.top)) return error.FontMetricsInvalid;
         if (!(plane.left < plane.right) or !(plane.bottom < plane.top)) return error.FontMetricsInvalid;
-        if (ink.rect.w == 0 or ink.rect.h == 0) return error.FontEmptyGlyph;
+        if (ink.rect.w == 0 or ink.rect.h == 0) return error.FontGlyphEmpty;
         if (ink.rect.x + ink.rect.w > self.page_size.w or ink.rect.y + ink.rect.h > self.page_size.h) return error.FontGlyphOutOfBounds;
     }
     for (self.kerning, 0..) |pair, index| {
@@ -221,8 +221,8 @@ test "a font layout writes and parses back the same" {
 test "a file that is not a font, or of another version, is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    try std.testing.expectError(error.NotAFontFile, parse(arena.allocator(), "{\"format\":\"egg9.tilemap\",\"version\":1}"));
-    try std.testing.expectError(error.UnsupportedFontVersion, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":2}"));
+    try std.testing.expectError(error.FontFileUnrecognized, parse(arena.allocator(), "{\"format\":\"egg9.tilemap\",\"version\":1}"));
+    try std.testing.expectError(error.FontVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":2}"));
 }
 
 test "glyphs and pairs are found by binary search, and an absent pair kerns nothing" {
@@ -245,7 +245,7 @@ test "an inconsistent font layout is refused" {
 
     var escaping = testLayout();
     escaping.page = "../test.png";
-    try std.testing.expectError(error.FontPageEscapesLayout, escaping.validate());
+    try std.testing.expectError(error.FontPageNotBeside, escaping.validate());
 
     var kerned_twice = testLayout();
     kerned_twice.kerning = &.{ .{ .left = 'A', .right = 'V', .advance = -0.08 }, .{ .left = 'A', .right = 'V', .advance = -0.08 } };
@@ -253,11 +253,11 @@ test "an inconsistent font layout is refused" {
 
     var no_page = testLayout();
     no_page.page = "";
-    try std.testing.expectError(error.FontMissingPage, no_page.validate());
+    try std.testing.expectError(error.FontPageMissing, no_page.validate());
 
     var empty_page = testLayout();
     empty_page.page_size = .{ .w = 64, .h = 0 };
-    try std.testing.expectError(error.FontEmptyPage, empty_page.validate());
+    try std.testing.expectError(error.FontPageEmpty, empty_page.validate());
 
     var unbaked = testLayout();
     unbaked.distance_range = 0;
@@ -271,7 +271,7 @@ test "an inconsistent font layout is refused" {
     var glyphs = testLayout().glyphs[0..3].*;
     glyphs[1].ink.?.rect.w = 0;
     empty_glyph.glyphs = &glyphs;
-    try std.testing.expectError(error.FontEmptyGlyph, empty_glyph.validate());
+    try std.testing.expectError(error.FontGlyphEmpty, empty_glyph.validate());
 }
 
 test "a font page is mipped as deep as its glyphs' edges are apart, padding included" {

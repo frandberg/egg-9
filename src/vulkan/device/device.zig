@@ -72,7 +72,7 @@ const log = std.log.scoped(.vulkan);
 /// What bringing a device up fails with, whatever it presents to: the instance, the device and VMA,
 /// out of memory, and a device that has no entry point or none suitable. A device that presents adds a
 /// refusal of its own (`Core.InitError`).
-pub const BaseInitError = std.mem.Allocator.Error || vma.Error || vk.BaseWrapper.CreateInstanceError || vk.InstanceWrapper.CreateDeviceError || error{ DeviceProcAddrNotFound, NoSuitablePhysicalDevice };
+pub const BaseInitError = std.mem.Allocator.Error || vma.Error || vk.BaseWrapper.CreateInstanceError || vk.InstanceWrapper.CreateDeviceError || error{ DeviceProcAddrNotFound, PhysicalDeviceUnsuitable };
 
 pub fn Core(comptime gpu_config: GpuConfig) type {
     const cfg = gpu_config.backend.vulkan;
@@ -500,7 +500,7 @@ fn pickPhysicalDevice(
             .device_info = best_info.?,
         };
     } else {
-        return error.NoSuitablePhysicalDevice;
+        return error.PhysicalDeviceUnsuitable;
     }
 }
 

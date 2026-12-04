@@ -424,5 +424,5 @@ test "an ImGui texture in a format the renderer cannot upload is refused by name
 
     const frame = try backend.beginRendering();
     defer vulkan.testing.abandonFrame(backend);
-    try std.testing.expectError(error.UnsupportedImGuiTextureFormat, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = output }));
+    try std.testing.expectError(error.ImGuiTextureFormatUnsupported, renderer.render(frame, ig.getDrawData().?, .{ .offscreen = output }));
 }

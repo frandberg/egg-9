@@ -9,7 +9,7 @@ const utils = @import("utils");
 /// chose.
 ///
 /// Stored under `asset.scene.tag_component`, where the build reads it without the engine, so a
-/// `Store` refuses an empty one there as it reads or writes a file (`error.EmptyTag`). The rules
+/// `Store` refuses an empty one there as it reads or writes a file (`error.TagEmpty`). The rules
 /// about a whole scene — no two entities sharing one, none untagged — are `engine.scene`'s
 /// (`findTagConflicts`, `findUntagged`).
 pub const Tag = utils.BoundedString(32);

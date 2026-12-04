@@ -26,12 +26,12 @@ const log = std.log.scoped(.engine);
 /// scene keeps nothing pointing into them.
 ///
 /// A scene that cannot be placed fails here rather than in the app: an entity without a tag
-/// (`error.UntaggedEntity`) or a transform (`error.UntransformedEntity`), a parent naming nothing
-/// (`error.UnknownParent`) or a cycle of parents (`error.ParentCycle`), an entity on the screen layer
+/// (`error.EntityUntagged`) or a transform (`error.EntityUntransformed`), a parent naming nothing
+/// (`error.ParentUnknown`) or a cycle of parents (`error.ParentCycle`), an entity on the screen layer
 /// with a body, light, tilemap or camera, or a screen anchor under a parent
 /// (`error.ScreenEntityNotDrawable`), an override entry with a tag,
 /// parent or prefab of its own (`checkOverrides`), a starting camera that is no camera
-/// (`error.UnknownCamera`), a prefab that cannot be loaded or parsed, includes itself
+/// (`error.CameraUnknown`), a prefab that cannot be loaded or parsed, includes itself
 /// (`error.PrefabCycle`) or nests too deep (`error.PrefabTooDeep`), and the loader's and
 /// `Scene2D.parse`'s own errors. Each is logged with what it is about — the field and entity, or the
 /// prefab and where in it. An override entry that names no entity of its instance is skipped with a
@@ -40,11 +40,11 @@ const log = std.log.scoped(.engine);
 /// placed nowhere, an override entry, a parent or a starting camera naming nothing, a screen entity
 /// with what only the world has — and resolving its prefab instances.
 pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveError || Hierarchy.BuildError || error{
-    UntaggedEntity,
-    UntransformedEntity,
-    EmptyOverridePath,
+    EntityUntagged,
+    EntityUntransformed,
+    OverridePathEmpty,
     OverrideWithStructure,
-    UnknownCamera,
+    CameraUnknown,
     ScreenEntityNotDrawable,
 };
 
@@ -70,11 +70,11 @@ pub fn resolveFile(allocator: std.mem.Allocator, prefabs: *Prefabs, handle: asse
     defer authored.deinit();
     if (tags.findUntagged(Scene2D, &authored)) |uuid| {
         log.warn("scene {f}: entity {f} has no tag; every entity of a scene has one", .{ handle, uuid });
-        return error.UntaggedEntity;
+        return error.EntityUntagged;
     }
     if (hierarchy.findUntransformed(Scene2D, &authored)) |uuid| {
         log.warn("scene {f}: entity {f} has no transform; every entity of a scene has one", .{ handle, uuid });
-        return error.UntransformedEntity;
+        return error.EntityUntransformed;
     }
     scene.checkOverrides(&authored) catch |err| {
         log.warn("scene {f}: {t}: an override entry names no prefab entity, or has a tag, parent or prefab of its own", .{ handle, err });

@@ -102,8 +102,8 @@ pub fn findPaletteIndex(self: Tilemap, x: u32, y: u32) ?usize {
 }
 
 /// Every string is owned by `allocator` — pass an arena. Parsed through `std.json.Value` first, so
-/// the envelope is checked by name before the body's types are: `error.NotATilemapFile` for another
-/// format, `UnsupportedTilemapVersion` for another version, then `validate`'s errors.
+/// the envelope is checked by name before the body's types are: `error.TilemapFileUnrecognized` for another
+/// format, `TilemapVersionUnsupported` for another version, then `validate`'s errors.
 /// What `validate` refuses.
 pub const ValidateError = error{
     TilemapAtlasNotUuid,
@@ -119,13 +119,13 @@ pub const ValidateError = error{
 };
 
 /// What `parse` fails with: the JSON, a file of another format or version, and `ValidateError`.
-pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ NotATilemapFile, UnsupportedTilemapVersion } || ValidateError;
+pub const ParseError = std.json.ParseError(std.json.Scanner) || std.json.ParseFromValueError || error{ TilemapFileUnrecognized, TilemapVersionUnsupported } || ValidateError;
 
 pub fn parse(allocator: std.mem.Allocator, bytes: []const u8) ParseError!Tilemap {
     const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, bytes, .{});
     _ = envelope.checkEnvelope(root, format_name, format_version) catch |err| return switch (err) {
-        error.OtherFormat => error.NotATilemapFile,
-        error.UnsupportedVersion => error.UnsupportedTilemapVersion,
+        error.OtherFormat => error.TilemapFileUnrecognized,
+        error.VersionUnsupported => error.TilemapVersionUnsupported,
     };
 
     const File = struct {
@@ -319,9 +319,9 @@ test "a tilemap leaving out one_way, inset and cell_size reads them as whole sol
 test "a malformed tilemap is rejected by name" {
     const atlas = "\"atlas\":\"00000000-0000-4000-8000-0000000000a1\"";
     const palette = "\"palette\":[{\"sprite\":\"a\"}]";
-    try expectRejected(error.NotATilemapFile, "[]");
-    try expectRejected(error.NotATilemapFile, "{\"format\":\"egg9.scene2d\",\"version\":1}");
-    try expectRejected(error.UnsupportedTilemapVersion, "{\"format\":\"egg9.tilemap\",\"version\":2}");
+    try expectRejected(error.TilemapFileUnrecognized, "[]");
+    try expectRejected(error.TilemapFileUnrecognized, "{\"format\":\"egg9.scene2d\",\"version\":1}");
+    try expectRejected(error.TilemapVersionUnsupported, "{\"format\":\"egg9.tilemap\",\"version\":2}");
     try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"tiles\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");
     // Well-formed hex, but version 1, then the wrong variant: what `Uuid.parse` refuses.
     try expectRejected(error.TilemapAtlasNotUuid, "{\"format\":\"egg9.tilemap\",\"version\":1,\"atlas\":\"00000000-0000-1000-8000-0000000000a1\",\"width\":1,\"height\":1," ++ palette ++ ",\"cells\":[1]}");

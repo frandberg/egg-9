@@ -24,7 +24,7 @@
 //! again.
 //!
 //! **Textures, atlases, fonts and meshes need a GPU.** Without one their loads fail with
-//! `error.NeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, prefabs, animators
+//! `error.AssetNeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, prefabs, animators
 //! and collision meshes load without one.
 //!
 //! **Every kind is found and kept here, and decoded here when its types are below the engine.** A
@@ -65,13 +65,13 @@ pub const Status = enum { loading, ready };
 pub const Error = Gpu.Context.Error || error{
     AssetNotFound,
     AssetNotLoaded,
-    NeedsGpu,
+    AssetNeedsGpu,
     /// `openRoot` while an asset is loaded.
     AssetsStillLoaded,
     /// `openRoot` on a root whose manifest cannot be read, or is not a manifest.
     AssetManifestUnreadable,
     AssetManifestInvalid,
-    InvalidShaderArtifact,
+    ShaderArtifactInvalid,
     AtlasLayoutInvalid,
     AtlasLayoutUnreadable,
     FontLayoutInvalid,
@@ -88,7 +88,7 @@ pub const Error = Gpu.Context.Error || error{
     CollisionMeshTreeMalformed,
     CollisionMeshBoundsInvalid,
     TilemapInvalid,
-    NormalPageSizeMismatch,
+    AtlasNormalPageSizeMismatch,
     FileNotFound,
     AccessDenied,
     PermissionDenied,
@@ -116,7 +116,7 @@ vtab: *const VTab,
 /// which is what callers substitute a placeholder for.
 ///
 /// Use `wait` where blocking is acceptable (startup, a level load), or poll `status` or `texture`
-/// every frame where it is not. `error.NeedsGpu` in an app without a GPU.
+/// every frame where it is not. `error.AssetNeedsGpu` in an app without a GPU.
 pub fn loadTexture(self: Assets, handle: TextureHandle) Error!void {
     return self.vtab.loadTexture(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
@@ -142,7 +142,7 @@ pub fn status(self: Assets, handle: Handle) Error!Status {
 /// An atlas owns its page rather than referencing a separate texture asset, so this is the
 /// only call needed — and the page is subject to the same residency rule as any texture:
 /// `atlas` keeps returning `null` until the transfer queue has finished the copy.
-/// `error.NeedsGpu` in an app without a GPU.
+/// `error.AssetNeedsGpu` in an app without a GPU.
 pub fn loadAtlas(self: Assets, handle: AtlasHandle) Error!void {
     return self.vtab.loadAtlas(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
@@ -157,7 +157,7 @@ pub fn atlas(self: Assets, handle: AtlasHandle) ?Atlas {
 
 /// Starts reading a font's layout and uploading its distance-field page. Counted, like `loadTexture`; the page
 /// is subject to the same residency rule, so `font` returns `null` until its copy is done. A font owns
-/// its page, as an atlas does. `error.NeedsGpu` in an app without a GPU.
+/// its page, as an atlas does. `error.AssetNeedsGpu` in an app without a GPU.
 pub fn loadFont(self: Assets, handle: asset.FontHandle) Error!void {
     return self.vtab.loadFont(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
@@ -284,7 +284,7 @@ pub fn unload(self: Assets, handle: Handle) void {
 /// buffer and its pages, as a font owns its page. The buffer is checked before it reaches the device —
 /// its size against the layout's counts, every index against its vertices — and refused by name
 /// (`error.MeshBufferSizeMismatch`, `error.MeshIndexOutOfRange`), since nothing on the device reports
-/// a vertex pulled past the end. `error.NeedsGpu` in an app without a GPU.
+/// a vertex pulled past the end. `error.AssetNeedsGpu` in an app without a GPU.
 pub fn loadMesh(self: Assets, handle: asset.MeshHandle) Error!void {
     return self.vtab.loadMesh(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }
@@ -312,7 +312,7 @@ pub fn collisionMesh(self: Assets, handle: asset.CollisionMeshHandle) ?Collision
 }
 
 pub const VTab = struct {
-    /// Without a GPU the implementation fills these with functions failing `error.NeedsGpu`
+    /// Without a GPU the implementation fills these with functions failing `error.AssetNeedsGpu`
     /// (the loads) or returning `null` (the accessors).
     loadTexture: *const fn (*anyopaque, TextureHandle) Error!void,
     texture: *const fn (*anyopaque, TextureHandle) ?Texture,

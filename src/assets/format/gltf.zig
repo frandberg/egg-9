@@ -12,7 +12,7 @@ const pages = @import("pages.zig");
 pub const max_model_bytes = 1 << 30;
 
 /// What `findExternalFiles` refuses: a file that is no glTF, and one reaching a file not beside it.
-pub const FindError = std.mem.Allocator.Error || error{ NotAGltfFile, GltfFileNotBeside };
+pub const FindError = std.mem.Allocator.Error || error{ GltfFileUnrecognized, GltfFileNotBeside };
 
 /// Every file `bytes`, a `.gltf` or `.glb` file, names by a `uri` — each buffer and image not embedded —
 /// relative to its directory, percent-decoded, in the order the file names them; each once. All in
@@ -21,17 +21,17 @@ pub fn findExternalFiles(arena: std.mem.Allocator, bytes: []const u8) FindError!
     const json = try findJson(bytes);
     const root = std.json.parseFromSliceLeaky(std.json.Value, arena, json, .{}) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
-        else => return error.NotAGltfFile,
+        else => return error.GltfFileUnrecognized,
     };
-    if (root != .object or root.object.get("asset") == null) return error.NotAGltfFile;
+    if (root != .object or root.object.get("asset") == null) return error.GltfFileUnrecognized;
     var found: std.ArrayList([]const u8) = .empty;
     for ([_][]const u8{ "buffers", "images" }) |key| {
         const list = root.object.get(key) orelse continue;
-        if (list != .array) return error.NotAGltfFile;
+        if (list != .array) return error.GltfFileUnrecognized;
         for (list.array.items) |item| {
-            if (item != .object) return error.NotAGltfFile;
+            if (item != .object) return error.GltfFileUnrecognized;
             const uri = item.object.get("uri") orelse continue;
-            if (uri != .string) return error.NotAGltfFile;
+            if (uri != .string) return error.GltfFileUnrecognized;
             if (std.mem.startsWith(u8, uri.string, "data:")) continue;
             const path = try decodeUri(arena, uri.string);
             if (!isFileBeside(path)) return error.GltfFileNotBeside;
@@ -51,13 +51,13 @@ pub fn isFileBeside(path: []const u8) bool {
 
 /// The JSON of a `.gltf` file — the file — or of a `.glb` file: its first chunk, by the binary
 /// container's header.
-fn findJson(bytes: []const u8) error{NotAGltfFile}![]const u8 {
+fn findJson(bytes: []const u8) error{GltfFileUnrecognized}![]const u8 {
     if (bytes.len < 4 or !std.mem.eql(u8, bytes[0..4], "glTF")) return bytes;
     // Header: magic, version, length; then the chunk's length and type, `JSON`.
-    if (bytes.len < 20) return error.NotAGltfFile;
-    if (std.mem.readInt(u32, bytes[4..8], .little) != 2) return error.NotAGltfFile;
+    if (bytes.len < 20) return error.GltfFileUnrecognized;
+    if (std.mem.readInt(u32, bytes[4..8], .little) != 2) return error.GltfFileUnrecognized;
     const length = std.mem.readInt(u32, bytes[12..16], .little);
-    if (!std.mem.eql(u8, bytes[16..20], "JSON") or length > bytes.len - 20) return error.NotAGltfFile;
+    if (!std.mem.eql(u8, bytes[16..20], "JSON") or length > bytes.len - 20) return error.GltfFileUnrecognized;
     return bytes[20..][0..length];
 }
 
@@ -122,10 +122,10 @@ test "a URI decodes only a percent and two hex digits" {
 test "a file that is no glTF, or reaches outside its directory, is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
-    try std.testing.expectError(error.NotAGltfFile, findExternalFiles(arena.allocator(), "not json"));
-    try std.testing.expectError(error.NotAGltfFile, findExternalFiles(arena.allocator(), "{\"buffers\":[]}"));
+    try std.testing.expectError(error.GltfFileUnrecognized, findExternalFiles(arena.allocator(), "not json"));
+    try std.testing.expectError(error.GltfFileUnrecognized, findExternalFiles(arena.allocator(), "{\"buffers\":[]}"));
     try std.testing.expectError(error.GltfFileNotBeside, findExternalFiles(arena.allocator(), "{\"asset\":{},\"images\":[{\"uri\":\"../secret.png\"}]}"));
     try std.testing.expectError(error.GltfFileNotBeside, findExternalFiles(arena.allocator(), "{\"asset\":{},\"buffers\":[{\"uri\":\"/etc/passwd\"}]}"));
     try std.testing.expectError(error.GltfFileNotBeside, findExternalFiles(arena.allocator(), "{\"asset\":{},\"images\":[{\"uri\":\"https://example.com/t.png\"}]}"));
-    try std.testing.expectError(error.NotAGltfFile, findExternalFiles(arena.allocator(), "glTF\x01\x00\x00\x00"));
+    try std.testing.expectError(error.GltfFileUnrecognized, findExternalFiles(arena.allocator(), "glTF\x01\x00\x00\x00"));
 }

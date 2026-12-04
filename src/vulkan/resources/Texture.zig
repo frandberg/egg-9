@@ -17,11 +17,11 @@ table_index: u32 = undefined,
 
 /// What `create` fails with: allocating the image and its view, and a size or a mip chain the
 /// texture cannot be.
-pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ InvalidTextureSize, InvalidMipLevels };
+pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ TextureSizeInvalid, MipLevelsInvalid };
 
 pub fn create(core_handles: *const device.Handles, desc: Gpu.Texture.Desc) CreateError!Texture {
-    if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidTextureSize;
-    if (desc.mip_levels == 0 or desc.mip_levels > Gpu.Texture.countLevels(desc.size)) return error.InvalidMipLevels;
+    if (desc.size.width == 0 or desc.size.height == 0) return error.TextureSizeInvalid;
+    if (desc.mip_levels == 0 or desc.mip_levels > Gpu.Texture.countLevels(desc.size)) return error.MipLevelsInvalid;
 
     const format = vk_format.toVulkanColor(desc.format);
     const sharing = core_handles.sharingWithTransfer();

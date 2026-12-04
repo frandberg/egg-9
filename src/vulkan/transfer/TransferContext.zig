@@ -18,7 +18,7 @@ const Gpu = core.Gpu;
 const log = std.log.scoped(.vulkan);
 
 /// Batches open or submitted and not yet retired; past this a write is
-/// `error.NoAvailableTransferBatchSlot`.
+/// `error.TransferBatchSlotsFull`.
 const max_batches_in_flight = 4;
 
 allocator: std.mem.Allocator,
@@ -44,19 +44,19 @@ pub const Config = struct {
 pub const StagingError = std.mem.Allocator.Error || vma.Error || error{ UploadTooLarge, StagingMemoryBudgetExceeded };
 
 /// What `init` fails with: `StagingError`, and a configuration it cannot keep.
-pub const InitError = StagingError || error{InvalidTransferConfig};
+pub const InitError = StagingError || error{TransferConfigInvalid};
 
 /// What `beginBufferWrite` refuses: `StagingError`, and an upload of nothing or past the buffer's end.
-pub const BeginBufferWriteError = StagingError || error{ EmptyUpload, UploadOutOfBounds };
+pub const BeginBufferWriteError = StagingError || error{ UploadEmpty, UploadOutOfBounds };
 
 /// What `beginTextureWrite` refuses: `StagingError`, and an upload of nothing, past the texture, of a
 /// mip level it lacks, or in a size, format or row pitch it cannot take.
-pub const BeginTextureWriteError = StagingError || error{ InvalidMipLevels, EmptyUpload, UploadOutOfBounds, InvalidTextureUploadSize, UnsupportedTextureUploadFormat, InvalidTextureRowPitch, CapacityExceeded };
+pub const BeginTextureWriteError = StagingError || error{ MipLevelsInvalid, UploadEmpty, UploadOutOfBounds, TextureUploadSizeInvalid, TextureUploadFormatUnsupported, TextureRowPitchInvalid, CapacityExceeded };
 
 /// What ending a write fails with: out of memory, asking the queue, and every batch slot still on the
-/// device (`error.NoAvailableTransferBatchSlot` — the transfer queue that far behind, which only its
+/// device (`error.TransferBatchSlotsFull` — the transfer queue that far behind, which only its
 /// timing causes).
-pub const EndWriteError = std.mem.Allocator.Error || vk.DeviceWrapper.GetSemaphoreCounterValueError || error{NoAvailableTransferBatchSlot};
+pub const EndWriteError = std.mem.Allocator.Error || vk.DeviceWrapper.GetSemaphoreCounterValueError || error{TransferBatchSlotsFull};
 
 /// What `submit` fails with: ending the batch's command buffer and submitting it.
 pub const SubmitError = std.mem.Allocator.Error || vk.DeviceWrapper.EndCommandBufferError || vk.DeviceWrapper.QueueSubmit2Error;
@@ -127,7 +127,7 @@ pub fn deinit(self: *Self) void {
 }
 
 pub fn beginBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, size: usize) BeginBufferWriteError!StagingAllocation {
-    if (size == 0) return error.EmptyUpload;
+    if (size == 0) return error.UploadEmpty;
 
     const size_u64: u64 = @intCast(size);
     if (dst_offset > dst.size or size_u64 > dst.size - dst_offset) return error.UploadOutOfBounds;
@@ -191,11 +191,11 @@ pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDes
         .region => |region| .{ region.size, 1, region.bytes_per_row },
         .chain => |chain| .{ dst.image.size, chain.levels, null },
     };
-    if (size.width == 0 or size.height == 0) return error.InvalidTextureUploadSize;
+    if (size.width == 0 or size.height == 0) return error.TextureUploadSizeInvalid;
     if (size.width > dst.image.size.width or size.height > dst.image.size.height) return error.UploadOutOfBounds;
-    if (level_count == 0 or level_count > dst.image.mip_levels) return error.InvalidMipLevels;
+    if (level_count == 0 or level_count > dst.image.mip_levels) return error.MipLevelsInvalid;
 
-    const texel_size = dst.format.texelSize() orelse return error.UnsupportedTextureUploadFormat;
+    const texel_size = dst.format.texelSize() orelse return error.TextureUploadFormatUnsupported;
     const alignment = computeCopyAlignment(texel_size);
     var write: TextureWrite = .{ .allocation = undefined, .levels = .{}, .texel_size = texel_size };
     var upload_size: usize = 0;
@@ -203,13 +203,13 @@ pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDes
         const level_size = Gpu.Texture.computeLevelSize(size, @intCast(level));
         const row_size = @as(usize, level_size.width) * texel_size;
         const row_pitch = pitch orelse row_size;
-        if (row_pitch < row_size) return error.InvalidTextureRowPitch;
-        if (row_pitch % texel_size != 0) return error.InvalidTextureRowPitch;
+        if (row_pitch < row_size) return error.TextureRowPitchInvalid;
+        if (row_pitch % texel_size != 0) return error.TextureRowPitchInvalid;
         upload_size = std.mem.alignForward(usize, upload_size, alignment);
         try write.levels.append(.{ .offset = upload_size, .row_pitch = row_pitch, .size = level_size });
         upload_size += row_pitch * @as(usize, level_size.height);
     }
-    if (upload_size == 0) return error.EmptyUpload;
+    if (upload_size == 0) return error.UploadEmpty;
 
     write.allocation = try self.allocateStaging(upload_size, alignment);
     return write;
@@ -324,7 +324,7 @@ fn getBatchSlotIndex(self: *Self) !usize {
 }
 
 fn beginBatch(self: *Self) !usize {
-    const slot_index = self.findAvailableBatchSlot() orelse return error.NoAvailableTransferBatchSlot;
+    const slot_index = self.findAvailableBatchSlot() orelse return error.TransferBatchSlotsFull;
     const slot = &self.batch_slots[slot_index];
 
     try slot.cmd_buffer.resetCommandBuffer(.{});
@@ -423,7 +423,7 @@ const StagingPool = struct {
     /// `size` bytes at an offset that is a multiple of `alignment` within its page — a page's own
     /// start is aligned far beyond any texel.
     fn allocate(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const device.Handles, size: usize, alignment: usize) !StagingAllocation {
-        if (size == 0) return error.EmptyUpload;
+        if (size == 0) return error.UploadEmpty;
         if (size > self.config.max_resident_bytes) return error.UploadTooLarge;
 
         if (self.findWritablePage(size, alignment)) |page_index| {
@@ -588,10 +588,10 @@ const StagingPage = struct {
 };
 
 fn validateConfig(config: Config) !void {
-    if (config.default_page_size == 0) return error.InvalidTransferConfig;
-    if (config.min_resident_pages == 0) return error.InvalidTransferConfig;
-    if (config.max_resident_bytes < config.default_page_size) return error.InvalidTransferConfig;
-    if (config.min_resident_pages > config.max_resident_bytes / config.default_page_size) return error.InvalidTransferConfig;
+    if (config.default_page_size == 0) return error.TransferConfigInvalid;
+    if (config.min_resident_pages == 0) return error.TransferConfigInvalid;
+    if (config.max_resident_bytes < config.default_page_size) return error.TransferConfigInvalid;
+    if (config.min_resident_pages > config.max_resident_bytes / config.default_page_size) return error.TransferConfigInvalid;
 }
 
 fn computePageSize(config: Config, size: usize) usize {

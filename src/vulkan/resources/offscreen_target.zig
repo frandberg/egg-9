@@ -19,7 +19,7 @@ const assert = utils.assert;
 /// `VulkanConfig.max_frames_in_flight` long.
 /// What `create` fails with: allocating each slot's image and view, and a size of no area, a stencil
 /// format, or a readback of a format that cannot be read.
-pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ InvalidOffscreenTargetSize, StencilNotSupported, ReadbackFormatUnsupported };
+pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ OffscreenTargetSizeInvalid, StencilUnsupported, ReadbackFormatUnsupported };
 
 pub fn OffscreenTarget(comptime frames: u32) type {
     return struct {
@@ -36,12 +36,12 @@ pub fn OffscreenTarget(comptime frames: u32) type {
         const Self = @This();
 
         pub fn create(core_handles: *const device.Handles, desc: Gpu.OffscreenTarget.Desc) CreateError!Self {
-            if (desc.size.width == 0 or desc.size.height == 0) return error.InvalidOffscreenTargetSize;
+            if (desc.size.width == 0 or desc.size.height == 0) return error.OffscreenTargetSizeInvalid;
             switch (desc.format) {
                 .color, .depth => {},
                 // No pipeline declares a stencil format or stencil state, so nothing could draw into
                 // a pass attaching one, and a sampled one would need a view per aspect.
-                .stencil, .depth_stencil => return error.StencilNotSupported,
+                .stencil, .depth_stencil => return error.StencilUnsupported,
             }
             // Checked here, at creation, rather than at the copy: a target that can never be read
             // back should not be creatable as one.

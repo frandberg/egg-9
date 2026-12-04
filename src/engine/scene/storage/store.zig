@@ -18,20 +18,20 @@ const format_version = asset.scene.format_version;
 const tag_component = asset.scene.tag_component;
 const override_component = asset.scene.override_component;
 
-pub const SaveError = serialize.WriteError || error{EmptyTag};
+pub const SaveError = serialize.WriteError || error{TagEmpty};
 
 /// What adding an entity fails with: out of memory, and a uuid already taken.
-pub const PutError = std.mem.Allocator.Error || error{DuplicateEntityUuid};
+pub const PutError = std.mem.Allocator.Error || error{EntityUuidTaken};
 
 /// What changing an entity fails with: out of memory, and a uuid that names none.
-pub const ReplaceError = std.mem.Allocator.Error || error{UnknownEntity};
+pub const ReplaceError = std.mem.Allocator.Error || error{EntityUnknown};
 
 /// What `add` fails with: `ReplaceError`, and a component the entity has already.
 pub const AddError = ReplaceError || error{ComponentExists};
 
 /// What reading a scene file fails with: the JSON, the envelope, a value's own parse errors, and an
 /// entity whose uuid is malformed, taken, or whose tag is empty.
-pub const LoadError = std.json.ParseError(std.json.Reader) || asset.scene.EnvelopeError || serialize.ReadError || error{ InvalidEntityUuid, DuplicateEntityUuid, EmptyTag };
+pub const LoadError = std.json.ParseError(std.json.Reader) || asset.scene.EnvelopeError || serialize.ReadError || error{ EntityUuidInvalid, EntityUuidTaken, TagEmpty };
 
 /// Authored entities: a set of uuids, and one sparse map per component type keyed by uuid.
 ///
@@ -49,7 +49,7 @@ pub const LoadError = std.json.ParseError(std.json.Reader) || asset.scene.Envelo
 /// with none. `format` is the kind of scene its file is (`asset.scene.Format`), which it writes and
 /// which it refuses the other kind's file for.
 ///
-/// Errors: `error.UnknownEntity` for a uuid the store does not hold, `error.DuplicateEntityUuid` for
+/// Errors: `error.EntityUnknown` for a uuid the store does not hold, `error.EntityUuidTaken` for
 /// one it already does, `error.ComponentExists` for a second component of one type, and out of
 /// memory.
 pub fn Store(comptime Components: type, comptime Settings: type, comptime format: asset.scene.Format) type {
@@ -146,7 +146,7 @@ pub fn Store(comptime Components: type, comptime Settings: type, comptime format
         /// All or nothing: a failure part-way leaves no trace of it.
         pub fn put(self: *Self, uuid: EntityUuid, entity_value: Entity) PutError!void {
             const entry = try self.entity_set.getOrPut(self.allocator, uuid);
-            if (entry.found_existing) return error.DuplicateEntityUuid;
+            if (entry.found_existing) return error.EntityUuidTaken;
             keepSorted(&self.entity_set);
             errdefer _ = self.destroy(uuid);
             inline for (names) |name| {
@@ -176,7 +176,7 @@ pub fn Store(comptime Components: type, comptime Settings: type, comptime format
         /// Make an existing entity exactly `entity_value`: components it holds are set, the others
         /// removed — restoring a snapshot taken with `entity`.
         pub fn replace(self: *Self, uuid: EntityUuid, entity_value: Entity) ReplaceError!void {
-            if (!self.contains(uuid)) return error.UnknownEntity;
+            if (!self.contains(uuid)) return error.EntityUnknown;
             inline for (names) |name| {
                 if (@field(entity_value, name)) |value| {
                     try @field(self.maps, name).put(self.allocator, uuid, value);
@@ -212,7 +212,7 @@ pub fn Store(comptime Components: type, comptime Settings: type, comptime format
         /// Give an entity a component it does not have. One of each type per entity, so a second is
         /// `error.ComponentExists` — `set` is the call that means "add or replace".
         pub fn add(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) AddError!void {
-            if (!self.contains(uuid)) return error.UnknownEntity;
+            if (!self.contains(uuid)) return error.EntityUnknown;
             const entry = try self.map(component).getOrPut(self.allocator, uuid);
             if (entry.found_existing) return error.ComponentExists;
             entry.value_ptr.* = value;
@@ -221,7 +221,7 @@ pub fn Store(comptime Components: type, comptime Settings: type, comptime format
 
         /// Give an entity `component`, replacing the one it has.
         pub fn set(self: *Self, uuid: EntityUuid, comptime component: Component, value: Type(component)) ReplaceError!void {
-            if (!self.contains(uuid)) return error.UnknownEntity;
+            if (!self.contains(uuid)) return error.EntityUnknown;
             try self.map(component).put(self.allocator, uuid, value);
             keepSorted(self.map(component));
         }
@@ -412,15 +412,15 @@ pub fn Store(comptime Components: type, comptime Settings: type, comptime format
             return fresh;
         }
 
-        /// `error.EmptyTag` when `value` is the component stored under `tag_component` and empty: where
+        /// `error.TagEmpty` when `value` is the component stored under `tag_component` and empty: where
         /// text becomes a tag, as a file is read, and where a tag becomes text, as one is written.
-        fn refuseEmptyTag(comptime name: []const u8, value: anytype, diagnostics: ?*Diagnostics) error{EmptyTag}!void {
+        fn refuseEmptyTag(comptime name: []const u8, value: anytype, diagnostics: ?*Diagnostics) error{TagEmpty}!void {
             if (comptime !std.mem.eql(u8, name, tag_component)) return;
             if (value.text().len != 0) return;
             if (diagnostics) |d| if (d.path.len == 0) {
                 d.path = "components." ++ name;
             };
-            return error.EmptyTag;
+            return error.TagEmpty;
         }
 
         /// `load` over bytes already in memory — a scene asset's `Assets.sceneBytes`. The result
@@ -437,10 +437,10 @@ pub fn Store(comptime Components: type, comptime Settings: type, comptime format
         /// A component key `Components` does not have is ignored, as an unknown field is, so removing a
         /// component type does not turn every file into a migration.
         ///
-        /// Errors: the envelope's (`error.NotASceneFile`, `error.SceneOfAnotherKind` for a file of the
-        /// other kind of scene, `error.UnsupportedSceneVersion`),
-        /// `error.SceneMalformed`, `error.MissingField`, `error.InvalidEntityUuid`,
-        /// `error.DuplicateEntityUuid`, `error.EmptyTag`, and a value's own parse errors.
+        /// Errors: the envelope's (`error.SceneFileUnrecognized`, `error.SceneOfAnotherKind` for a file of the
+        /// other kind of scene, `error.SceneVersionUnsupported`),
+        /// `error.SceneMalformed`, `error.MissingField`, `error.EntityUuidInvalid`,
+        /// `error.EntityUuidTaken`, `error.TagEmpty`, and a value's own parse errors.
         pub fn load(allocator: std.mem.Allocator, reader: *std.Io.Reader, diagnostics: ?*Diagnostics) LoadError!Self {
             var arena_state = std.heap.ArenaAllocator.init(allocator);
             defer arena_state.deinit();
@@ -463,8 +463,8 @@ pub fn Store(comptime Components: type, comptime Settings: type, comptime format
             for (items) |item| {
                 if (item != .object) return error.SceneMalformed;
                 const uuid_json = item.object.get("uuid") orelse return error.MissingField;
-                if (uuid_json != .string) return error.InvalidEntityUuid;
-                const uuid = EntityUuid.parse(uuid_json.string) catch return error.InvalidEntityUuid;
+                if (uuid_json != .string) return error.EntityUuidInvalid;
+                const uuid = EntityUuid.parse(uuid_json.string) catch return error.EntityUuidInvalid;
                 if (diagnostics) |d| d.entity = uuid;
                 const components = switch (item.object.get("components") orelse return error.MissingField) {
                     .object => |object| object,

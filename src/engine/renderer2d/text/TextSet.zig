@@ -56,7 +56,7 @@ pub const AddError = core.Assets.Error || error{InvalidUtf8};
 
 /// What `setString` fails with: a removed or never-issued text, a string past the text's capacity or
 /// not UTF-8, and out of memory laying it out.
-pub const SetStringError = std.mem.Allocator.Error || error{ InvalidHandle, StaleHandle, CapacityExceeded, InvalidUtf8 };
+pub const SetStringError = std.mem.Allocator.Error || error{ HandleInvalid, HandleStale, CapacityExceeded, InvalidUtf8 };
 
 pub fn add(self: *TextSet, assets: *AssetSet, group: Renderer2D.Group, text: Text, placement: math.Mat4f, space: screen.Space) AddError!Handle {
     var entry: Entry = .{ .group = group, .font = try assets.loadFont(text.font), .text = text, .space = space, .placement = placement, .local = &.{}, .placed = &.{} };
@@ -94,7 +94,7 @@ pub fn setTransform(self: *TextSet, handle: Handle, placement: math.Mat4f) void 
 
 /// The text writing `string` from the next frame — a score, a counter — laid out again in its font.
 /// `error.CapacityExceeded` for a string longer than a `Text` holds and `error.InvalidUtf8` for one
-/// that is not text, the old one kept either way; `error.StaleHandle` for a removed text.
+/// that is not text, the old one kept either way; `error.HandleStale` for a removed text.
 pub fn setString(self: *TextSet, handle: Handle, string: []const u8) SetStringError!void {
     const entry = try self.entries.validate(handle);
     var changed = entry.*;
@@ -201,5 +201,5 @@ test "a string too long for a text is refused, the old one kept" {
     try std.testing.expectError(error.CapacityExceeded, set.setString(handle, &long));
     try std.testing.expectEqualStrings("Coins 1/5", set.entries.get(handle).?.text.string.text());
     set.remove(handle);
-    try std.testing.expectError(error.StaleHandle, set.setString(handle, "Coins 2/5"));
+    try std.testing.expectError(error.HandleStale, set.setString(handle, "Coins 2/5"));
 }
