@@ -1119,9 +1119,9 @@ live`).
 
 ## Next
 
-The roadmap is the README's (`README.md`, Roadmap): what comes next, in the order the pieces unblock
-each other, and per subsystem what waits for a need. Plan from it, and keep it current when work
-lands or a decision changes the order.
+The roadmap is the README's (`README.md`, Roadmap): per area, what waits for a need, and — when
+pieces must come in an order — that order. Plan from it, and keep it current when work lands or a
+decision changes it.
 
 **Residue**, for a later pass. What a pass leaves undone goes here, with why.
 

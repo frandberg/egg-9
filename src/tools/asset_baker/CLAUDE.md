@@ -22,7 +22,7 @@ it.
   hand-made models the bakes' tests build; `mesh/` bakes a mesh drawn (`mesh.zig`), and `collision_mesh/` a
   collision mesh (`collision_mesh.zig`, its tree in `tree.zig`). Not `collision_mesh/` reaching into `mesh/`:
   reading a model is neither bake's. **A directory per kind it bakes, not files at its root**: the
-  baker is to take sounds too (root `CLAUDE.md`, audio), so it is a module of several concerns, not one
+  baker is to take sounds too (`README.md`, Roadmap: audio), so it is a module of several concerns, not one
   small concern as `asset_registry` is.
 - **stb_truetype, behind a shim.** A plain source package pinned by commit (`build.zig.zon`'s `stb`,
   public domain), compiled with `truetype_shim.c` into a library of its own (`truetype`) that the

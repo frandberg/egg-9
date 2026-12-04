@@ -160,13 +160,10 @@ program for every project: it opens, makes and switches projects itself.
 
 ## Roadmap
 
-In the order the pieces unblock each other:
+Per area, as a game needs them:
 
-1. **Audio** — an audio interface beside the GPU's, a platform backend behind it, sound assets, and
-   one-shots, music and positioned sound for games.
-
-Then, per area, as a game needs them:
-
+- **Audio**: an audio interface beside the GPU's, a platform backend behind it, sound assets, and
+  one-shots, music and positioned sound for games.
 - **The live world**: configured at compile time — which systems a world has — where `World2D` and
   `World3D` are two types today (a system that only reads a placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
   in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from
