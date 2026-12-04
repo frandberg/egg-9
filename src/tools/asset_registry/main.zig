@@ -138,7 +138,7 @@ fn printHelp(io: std.Io, comptime command: Command, params: []const clap.Param(c
 }
 
 /// Collects an asset from the parsed flags and hands it to `ops.add`. The per-kind `inline for`
-/// lives here because `metaDataFor` is generic over the kind; `ops.add` takes the built union.
+/// lives here because `makeMetaData` is generic over the kind; `ops.add` takes the built union.
 fn addAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
     const chosen = args_mod.chooseKind(parsed);
 
@@ -146,7 +146,7 @@ fn addAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
         inline else => |asset_kind| @unionInit(
             asset.MetaData,
             @tagName(asset_kind),
-            try args_mod.metaDataFor(asset_kind, ctx.allocator, parsed),
+            try args_mod.makeMetaData(asset_kind, ctx.allocator, parsed),
         ),
     };
 
@@ -159,11 +159,11 @@ fn addAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
 }
 
 /// Collects a change from the parsed flags and hands it to `ops.set`. Fields whose flags are absent
-/// keep their current values rather than reverting to defaults (`args.metaDataPatch`), so the patch is
+/// keep their current values rather than reverting to defaults (`args.makeMetaDataPatch`), so the patch is
 /// made against the entry as it is; the per-kind `inline for` lives here, as `addAsset`'s does.
 fn setAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
     const name = parsed.name orelse return fail("set needs --name", .{});
-    if (!args_mod.anyChangeGiven(parsed)) {
+    if (!args_mod.hasChange(parsed)) {
         return fail("set needs something to change; one of {s}", .{comptime args_mod.changeFlagList()});
     }
 
@@ -172,7 +172,7 @@ fn setAsset(ctx: Context, out: *std.Io.Writer, parsed: anytype) !void {
         inline else => |values, kind| @unionInit(
             asset.MetaData,
             @tagName(kind),
-            try args_mod.metaDataPatch(kind, ctx.allocator, parsed, values),
+            try args_mod.makeMetaDataPatch(kind, ctx.allocator, parsed, values),
         ),
     };
     const updated = try ops.set(ctx, name, .{ .source_path = parsed.@"source-path", .metadata = metadata });

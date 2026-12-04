@@ -9,4 +9,4 @@
 const vk = @import("vulkan");
 
 instance_extensions: []const [*:0]const u8,
-presentationSupport: *const fn (instance: vk.Instance, physical_device: vk.PhysicalDevice, queue_family: u32) bool,
+supportsPresentation: *const fn (instance: vk.Instance, physical_device: vk.PhysicalDevice, queue_family: u32) bool,

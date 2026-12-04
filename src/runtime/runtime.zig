@@ -148,7 +148,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             errdefer shutdown.uninstall(&runtime.shutdown, &runtime.is_running);
 
             {
-                const asset_root = try install_root.rootPath(allocator, io);
+                const asset_root = try install_root.findInstallRoot(allocator, io);
                 defer allocator.free(asset_root);
                 runtime.asset_manager = try AssetManager(config).init(
                     allocator,
@@ -287,7 +287,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// finished, so an unwind (`destroyWindows`) takes exactly the ones made — a window whose
         /// surface failed is destroyed here, being not yet counted.
         fn makeWindows(self: *Self) !void {
-            const window_system = self.window_system.context();
+            const window_system = self.window_system.windowSystemContext();
             inline for (comptime std.enums.values(CanvasName)) |name| {
                 const window = try window_system.createWindow(comptime desc.findWindow(@tagName(name)));
                 errdefer window_system.destroyWindow(window);
@@ -306,7 +306,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 self.windows_made -= 1;
                 const made = self.windows.get(names[self.windows_made]);
                 self.gpu.destroySurface(made.surface);
-                self.window_system.context().destroyWindow(made.window);
+                self.window_system.windowSystemContext().destroyWindow(made.window);
             }
         }
 
@@ -358,7 +358,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 .device = if (comptime declaration.gpu) self.gpu.gpuContext() else null,
                 // The first canvas's window: some platforms tie the clipboard to one, and any will do.
                 .system_clipboard = if (comptime has_canvases) .{
-                    .window_system = self.window_system.context(),
+                    .window_system = self.window_system.windowSystemContext(),
                     .window = self.windows.getPtr(names[0]).window,
                 } else null,
                 .canvases = views,

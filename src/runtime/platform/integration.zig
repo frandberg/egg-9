@@ -47,7 +47,7 @@ pub fn createSurface(
     window: core.WindowSystem.WindowHandle,
     surface_handle: core.Gpu.Surface.Handle,
 ) CreateSurfaceError(gpu_config)!void {
-    const size = try window_system.context().framebufferSize(window);
+    const size = try window_system.windowSystemContext().framebufferSize(window);
     switch (window_system.*) {
         .glfw => |*glfw_backend| switch (gpu.*) {
             .vulkan => |*vulkan_backend| {

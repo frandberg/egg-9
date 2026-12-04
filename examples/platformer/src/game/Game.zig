@@ -203,8 +203,8 @@ fn movePlayer(self: *Game, input: engine.Input, dt: f32) !void {
     const motion = &player.motion;
 
     var direction: f32 = 0;
-    if (input.anyDown(&.{ .left, .a })) direction -= 1;
-    if (input.anyDown(&.{ .right, .d })) direction += 1;
+    if (input.isAnyDown(&.{ .left, .a })) direction -= 1;
+    if (input.isAnyDown(&.{ .right, .d })) direction += 1;
     if (direction != 0) motion.facing = direction;
     const acceleration = if (motion.on_floor) ground_acceleration else air_acceleration;
     motion.velocity.x = approach(motion.velocity.x, direction * run_speed, acceleration * dt);
@@ -212,10 +212,10 @@ fn movePlayer(self: *Game, input: engine.Input, dt: f32) !void {
     // Both timers count down from the last moment the thing was true, so each grants a few frames of
     // grace in its own direction: a jump slightly after leaving the ground, or slightly before landing.
     motion.coyote = if (motion.on_floor) coyote_time else @max(motion.coyote - dt, 0);
-    motion.jump_buffer = if (input.anyPressed(&jump_keys)) jump_buffer_time else @max(motion.jump_buffer - dt, 0);
+    motion.jump_buffer = if (input.wasAnyPressed(&jump_keys)) jump_buffer_time else @max(motion.jump_buffer - dt, 0);
     motion.drop = @max(motion.drop - dt, 0);
 
-    if (motion.jump_buffer > 0 and motion.on_floor and input.anyDown(&.{ .down, .s })) {
+    if (motion.jump_buffer > 0 and motion.on_floor and input.isAnyDown(&.{ .down, .s })) {
         motion.drop = drop_time;
         motion.jump_buffer = 0;
     } else if (motion.jump_buffer > 0 and motion.coyote > 0) {
@@ -223,7 +223,7 @@ fn movePlayer(self: *Game, input: engine.Input, dt: f32) !void {
         motion.jump_buffer = 0;
         motion.coyote = 0;
     }
-    if (input.anyReleased(&jump_keys) and motion.velocity.y > 0) motion.velocity.y *= jump_cut;
+    if (input.wasAnyReleased(&jump_keys) and motion.velocity.y > 0) motion.velocity.y *= jump_cut;
 
     // Gravity is the game's to apply, the level's: the player is kinematic, so `step` does not move it.
     motion.velocity.y = @max(motion.velocity.y + self.world.physics.gravity.y * dt, -max_fall_speed);

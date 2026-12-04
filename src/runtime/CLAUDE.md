@@ -103,7 +103,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   needs no runtime around it: a headless test holding a manager hands an engine helper (`AssetSet`)
   the real interface, with no fake of every entry. **The runtime owns the manager because *where
   assets live on disk* is a packaging concern**, decided by the install layout rather than the app:
-  `install_root.rootPath` resolves `install_options.assets_subpath` against the executable's own
+  `install_root.findInstallRoot` resolves `install_options.assets_subpath` against the executable's own
   directory, so an install keeps working after it is copied. Loading is explicit and cached; texture
   format comes from `texture.MetaData.color_space`. The manager is constructed **after**
   `runtime.* = …`, since `gpuContext()` is a fat pointer into `runtime.gpu`.

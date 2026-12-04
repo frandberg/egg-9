@@ -9,7 +9,7 @@ pub const Rect = struct { x: u32, y: u32, w: u32, h: u32 };
 pub const Size = struct { w: u32, h: u32 };
 
 /// Whether a page named relative to its layout stays beside it: not absolute and no `..` component.
-/// The name is joined onto the layout's directory (`artifact_path.pagePath`) and used as a real path
+/// The name is joined onto the layout's directory (`artifact_path.makePagePath`) and used as a real path
 /// by the build and the loader, so an escape would reach outside the artifact root.
 pub fn isBeside(page: []const u8) bool {
     if (std.fs.path.isAbsolute(page)) return false;

@@ -135,7 +135,7 @@ fn kindList() []const u8 {
 /// A field with no default and no flag is an error naming the flag — which is what makes `--stage`
 /// required for a shader without a line of per-kind code. A flag belonging to a *different* kind is
 /// also an error, since silently ignoring it would let `--stage=vertex` on a texture look accepted.
-pub fn metaDataFor(
+pub fn makeMetaData(
     comptime kind: Kind,
     allocator: std.mem.Allocator,
     parsed: anytype,
@@ -146,7 +146,7 @@ pub fn metaDataFor(
 /// Whether any flag `set` can act on was given. Without this, `set --name=x` validates the name,
 /// patches nothing, rewrites the file and reports `updated` — claiming a change it did not make.
 /// `add`'s equivalent (no kind flag) is an error, so this matches it.
-pub fn anyChangeGiven(parsed: anytype) bool {
+pub fn hasChange(parsed: anytype) bool {
     if (parsed.@"source-path" != null) return true;
     inline for (comptime std.meta.tags(Kind)) |kind| {
         inline for (comptime std.meta.fieldNames(MetaDataFor(kind))) |field_name| {
@@ -177,7 +177,7 @@ pub fn changeFlagList() []const u8 {
 /// That distinction is the whole point of `set`. Rebuilding the metadata from defaults would mean
 /// `set --name=post --stage=fragment` silently resetting the shader's `entry_point` to `"main"`, the
 /// same kind of trap as an unstated `color_space` — which the tool spends effort surfacing elsewhere.
-pub fn metaDataPatch(
+pub fn makeMetaDataPatch(
     comptime kind: Kind,
     allocator: std.mem.Allocator,
     parsed: anytype,
@@ -323,7 +323,7 @@ test "a defaulted field left out keeps its default" {
         .collections = @as(?[]const u8, null),
     };
 
-    const metadata = try metaDataFor(.texture, std.testing.allocator, parsed);
+    const metadata = try makeMetaData(.texture, std.testing.allocator, parsed);
     try std.testing.expectEqual(asset.texture.ColorSpace.linear, metadata.color_space);
 }
 
@@ -343,7 +343,7 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
         .collections = @as(?[]const u8, null),
     };
 
-    const metadata = try metaDataFor(.shader, allocator, parsed);
+    const metadata = try makeMetaData(.shader, allocator, parsed);
     defer allocator.free(metadata.entry_point);
 
     try std.testing.expectEqual(asset.shader.Stage.fragment, metadata.stage);
@@ -367,7 +367,7 @@ test "a number flag is parsed as a float" {
         .collections = @as(?[]const u8, null),
     };
 
-    const metadata = try metaDataFor(.atlas, std.testing.allocator, parsed);
+    const metadata = try makeMetaData(.atlas, std.testing.allocator, parsed);
     try std.testing.expectEqual(@as(f32, 12.5), metadata.pixels_per_unit);
 }
 
@@ -386,7 +386,7 @@ test "a font's integer and enum flags are converted, and the rest keep their def
         .collections = @as(?[]const u8, null),
     };
 
-    const metadata = try metaDataFor(.font, std.testing.allocator, parsed);
+    const metadata = try makeMetaData(.font, std.testing.allocator, parsed);
     try std.testing.expectEqual(@as(u32, 64), metadata.bake_size);
     try std.testing.expectEqual(asset.font.Charset.latin1, metadata.charset);
     try std.testing.expectEqual((asset.font.MetaData{}).distance_range, metadata.distance_range);
@@ -406,11 +406,11 @@ test "an optional flag takes its child's value, or none to leave it unset" {
         @"normal-map": ?[]const u8 = null,
         collections: ?[]const u8 = null,
     };
-    const given = try metaDataFor(.atlas, std.testing.allocator, Parsed{ .@"normal-map" = "platformer_n.png" });
+    const given = try makeMetaData(.atlas, std.testing.allocator, Parsed{ .@"normal-map" = "platformer_n.png" });
     try std.testing.expectEqualStrings("platformer_n.png", given.normal_map.?);
 
     // Left out, it is unset; `none` unsets one that was set, and leaving it out of a patch keeps it.
-    try std.testing.expectEqual(@as(?[]const u8, null), (try metaDataFor(.atlas, std.testing.allocator, Parsed{})).normal_map);
-    try std.testing.expectEqual(@as(?[]const u8, null), (try metaDataPatch(.atlas, std.testing.allocator, Parsed{ .@"normal-map" = "none" }, given)).normal_map);
-    try std.testing.expectEqualStrings("platformer_n.png", (try metaDataPatch(.atlas, std.testing.allocator, Parsed{}, given)).normal_map.?);
+    try std.testing.expectEqual(@as(?[]const u8, null), (try makeMetaData(.atlas, std.testing.allocator, Parsed{})).normal_map);
+    try std.testing.expectEqual(@as(?[]const u8, null), (try makeMetaDataPatch(.atlas, std.testing.allocator, Parsed{ .@"normal-map" = "none" }, given)).normal_map);
+    try std.testing.expectEqualStrings("platformer_n.png", (try makeMetaDataPatch(.atlas, std.testing.allocator, Parsed{}, given)).normal_map.?);
 }

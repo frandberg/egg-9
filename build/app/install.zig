@@ -85,7 +85,7 @@ pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
 pub fn addInstallOptions(info: InstallInfo) void {
     const install_options = info.b.addOptions();
     install_options.addOption(InstallationKind, "kind", info.kind);
-    // Resolved against the executable's own directory at startup (`runtime/asset_manager/install_root.zig:rootPath`),
+    // Resolved against the executable's own directory at startup (`runtime/asset_manager/install_root.zig:findInstallRoot`),
     // so the layout is defined only here and a copied install still finds its assets. Not an absolute
     // path, which would point into this machine's build cache.
     install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info));

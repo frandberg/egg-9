@@ -2,7 +2,7 @@
 //! `createManifest` (`build/internal/modules.zig`), and the result read back the way the runtime reads
 //! it.
 //!
-//! The build cannot check this itself: `createArtifacts` names each artifact by `format.artifactPath`
+//! The build cannot check this itself: `createArtifacts` names each artifact by `format.makeArtifactPath`
 //! and `asset_registry manifest` writes the same function's answer into the manifest, but nothing in
 //! the build compares the two outcomes — a manifest naming a file the artifact directory does not hold
 //! fails only when an app asks for that asset. So every entry is opened, and each kind's bytes are
@@ -93,7 +93,7 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
 /// and placed by its two nodes as the drawn mesh is.
 fn expectBakedCollisionMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8) !void {
     const layout = try asset.CollisionMeshLayout.parse(arena, bytes);
-    const read = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, try asset.pagePath(arena, layout_path, layout.buffer), arena, .limited(1 << 20));
+    const read = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, try asset.makePagePath(arena, layout_path, layout.buffer), arena, .limited(1 << 20));
     const buffer = try arena.alignedAlloc(u8, .@"4", read.len);
     @memcpy(buffer, read);
     try layout.validateBuffer(buffer);
@@ -123,7 +123,7 @@ fn expectBakedCollisionMesh(arena: std.mem.Allocator, layout_path: []const u8, b
 fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8) !void {
     const io = std.testing.io;
     const layout = try asset.MeshLayout.parse(arena, bytes);
-    const buffer = try std.Io.Dir.cwd().readFileAlloc(io, try asset.pagePath(arena, layout_path, layout.buffer), arena, .limited(1 << 20));
+    const buffer = try std.Io.Dir.cwd().readFileAlloc(io, try asset.makePagePath(arena, layout_path, layout.buffer), arena, .limited(1 << 20));
     try layout.validateBuffer(buffer);
     const Vertex = asset.MeshLayout.Vertex;
     var reader: std.Io.Reader = .fixed(buffer);
@@ -161,7 +161,7 @@ fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
     const spaces = [_]asset.texture.ColorSpace{ .srgb, .linear };
     for (layout.textures, sources, spaces) |texture, source_name, space| {
         try std.testing.expectEqual(space, texture.color_space);
-        const page = try std.Io.Dir.cwd().readFileAlloc(io, try asset.pagePath(arena, layout_path, texture.page), arena, .limited(1 << 20));
+        const page = try std.Io.Dir.cwd().readFileAlloc(io, try asset.makePagePath(arena, layout_path, texture.page), arena, .limited(1 << 20));
         const source = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ fixtures.source_root, "meshes", source_name }), arena, .limited(1 << 20));
         try std.testing.expectEqualSlices(u8, source, page);
     }
@@ -179,7 +179,7 @@ fn expectAtlasPages(arena: std.mem.Allocator, layout_path: []const u8, bytes: []
     try std.testing.expectEqual(@as(usize, 2), layout.frames.len);
     const normal_map = metadata.normal_map orelse return error.TestExpectedNormalMap;
     for ([_][]const u8{ layout.meta.image, normal_map }) |name| {
-        const page_path = try asset.pagePath(arena, layout_path, name);
+        const page_path = try asset.makePagePath(arena, layout_path, name);
         var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
         var page = try zigimg.Image.fromFilePath(arena, std.testing.io, page_path, &read_buffer);
         defer page.deinit(arena);
@@ -208,7 +208,7 @@ fn expectBakedFont(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
     try std.testing.expectEqual(@as(u32, 5), layout.countMipLevels(10));
 
     // The page sits beside the layout, at the size the layout says, one byte a texel.
-    const page_path = try asset.pagePath(arena, layout_path, layout.page);
+    const page_path = try asset.makePagePath(arena, layout_path, layout.page);
     var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
     var page = try zigimg.Image.fromFilePath(arena, std.testing.io, page_path, &read_buffer);
     defer page.deinit(arena);

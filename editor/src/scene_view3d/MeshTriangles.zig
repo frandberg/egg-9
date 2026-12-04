@@ -1,11 +1,12 @@
 //! The triangles of each mesh the 3D view picks against, read on the CPU from the mesh's baked buffer —
 //! what the device holds is the GPU's alone — found as the asset manager finds them: through the
 //! project's installed manifest (`asset.Manifest`) to the mesh's layout (`asset.MeshLayout`), and the
-//! buffer beside it (`asset.pagePath`), checked as a load checks it (`validateBuffer`). Each is read the
+//! buffer beside it (`asset.makePagePath`), checked as a load checks it (`validateBuffer`). Each is read the
 //! first time it is picked against and kept; one that cannot be read is said once and not tried again,
 //! until the assets reload (`forgetAll`).
 
 const std = @import("std");
+const builtin = @import("builtin");
 const engine = @import("egg-9");
 const asset = @import("asset");
 
@@ -101,7 +102,7 @@ fn readTriangles(allocator: std.mem.Allocator, io: std.Io, root: []const u8, han
     const layout = try asset.MeshLayout.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, layout_path, arena, .limited(asset.max_source_bytes)));
     const Vertex = asset.MeshLayout.Vertex;
     const expected = @as(usize, layout.vertex_count) * @sizeOf(Vertex) + @as(usize, layout.index_count) * @sizeOf(u32);
-    const buffer = try std.Io.Dir.cwd().readFileAlloc(io, try asset.pagePath(arena, layout_path, layout.buffer), arena, .limited(expected + 1));
+    const buffer = try std.Io.Dir.cwd().readFileAlloc(io, try asset.makePagePath(arena, layout_path, layout.buffer), arena, .limited(expected + 1));
     try layout.validateBuffer(buffer);
 
     // Copied out of the file's bytes, which promise no alignment; little-endian, as the device reads it.
@@ -126,7 +127,7 @@ fn toBox(bounds: asset.MeshLayout.Bounds) math.AABB3f {
 }
 
 /// An artifact root made in a test: a manifest and meshes written as a build installs them.
-pub const testing = struct {
+pub const testing = if (builtin.is_test) struct {
     /// A square one unit a side in the plane z = 0, facing -z.
     pub const quad: []const math.Vec3f = &.{ .{ .x = -0.5, .y = -0.5, .z = 0 }, .{ .x = 0.5, .y = -0.5, .z = 0 }, .{ .x = 0.5, .y = 0.5, .z = 0 }, .{ .x = -0.5, .y = 0.5, .z = 0 } };
     pub const quad_indices: []const u32 = &.{ 0, 1, 2, 2, 3, 0 };
@@ -188,7 +189,7 @@ pub const testing = struct {
             try self.tmp.dir.writeFile(io, .{ .sub_path = asset.manifest_file_name, .data = manifest.written() });
         }
     };
-};
+} else @compileError("MeshTriangles.testing is for test builds");
 
 test "a mesh's triangles are read from its artifacts once, and one the manifest lacks is said once" {
     var root: testing.Root = try .init();

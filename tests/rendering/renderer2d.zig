@@ -739,7 +739,7 @@ test "text is written in a baked font, each glyph where the layout puts it" {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
-    // `artifactPath`'s font scheme, which the pipeline test checks against the manifest.
+    // `makeArtifactPath`'s font scheme, which the pipeline test checks against the manifest.
     const layout_path = pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.json";
     const layout_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, layout_path, arena, .limited(1 << 20));
     const layout = try engine.asset.FontLayout.parse(arena, layout_bytes);

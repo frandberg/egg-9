@@ -243,7 +243,7 @@ pub fn hasEveryRole(indices: FamilyIndices, required: Roles) bool {
     return true;
 }
 
-pub fn uniqueFamilyIndices(indices: FamilyIndices, required: Roles, allocator: std.mem.Allocator) std.mem.Allocator.Error![]const u32 {
+pub fn collectUniqueFamilyIndices(indices: FamilyIndices, required: Roles, allocator: std.mem.Allocator) std.mem.Allocator.Error![]const u32 {
     var set: std.array_hash_map.Auto(u32, void) = .empty;
     defer set.deinit(allocator);
 
@@ -259,7 +259,7 @@ pub fn uniqueFamilyIndices(indices: FamilyIndices, required: Roles, allocator: s
     return indices_slice;
 }
 
-pub fn getQueueHandles(
+pub fn collectQueueHandles(
     comptime roles: Roles,
     device: Device,
     vk_allocator: ?*const vk.AllocationCallbacks,
@@ -460,7 +460,7 @@ fn findFamilyCapabilities(
             // Graphics and compute families implicitly support transfer even without the bit set.
             .transfer = flags.transfer or flags.graphics or flags.compute,
             .present = if (wsi) |window_system|
-                window_system.presentationSupport(instance.handle, physical_device, @intCast(index))
+                window_system.supportsPresentation(instance.handle, physical_device, @intCast(index))
             else
                 false,
         };

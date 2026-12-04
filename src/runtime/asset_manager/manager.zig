@@ -683,7 +683,7 @@ pub fn Manager(comptime config: Config) type {
             // `meta.image` is relative to the directory holding the layout, which is the rule this family
             // of formats documents — so the page artifact sits beside the layout artifact. The build copies
             // it there using this same function, which is why it is shared rather than written out twice.
-            const page_path = try asset.pagePath(allocator, job.path, layout.meta.image);
+            const page_path = try asset.makePagePath(allocator, job.path, layout.meta.image);
             defer allocator.free(page_path);
 
             const mips: Mips = if (metadata.mipmaps) .{ .atlas = layout } else .none;
@@ -694,7 +694,7 @@ pub fn Manager(comptime config: Config) type {
             // normal's bytes would be decoded as light and every surface would face the wrong way
             // (`src/runtime/CLAUDE.md`). Mipped as deep as the page, since the sprites sit alike in it.
             const normal_page: ?PreparedImage = if (metadata.normal_map) |normal_map| made: {
-                const normal_path = try asset.pagePath(allocator, job.path, normal_map);
+                const normal_path = try asset.makePagePath(allocator, job.path, normal_map);
                 defer allocator.free(normal_path);
                 var normals = try prepareImage(allocator, io, normal_path, .{ .color = .linear }, mips);
                 if (!normals.image.size.eql(page.image.size)) {
@@ -758,8 +758,8 @@ pub fn Manager(comptime config: Config) type {
                 },
             };
 
-            // Beside the layout, as the build put it (`pagePath`).
-            const page_path = try asset.pagePath(allocator, job.path, layout.page);
+            // Beside the layout, as the build put it (`makePagePath`).
+            const page_path = try asset.makePagePath(allocator, job.path, layout.page);
             defer allocator.free(page_path);
             const page = try prepareImage(allocator, io, page_path, .distance, .{ .font = layout });
             return .{ .font = .{ .arena = arena, .layout = layout, .page = page } };
@@ -807,9 +807,9 @@ pub fn Manager(comptime config: Config) type {
                 },
             };
 
-            // Beside the layout, as the build put it (`pagePath`); read one byte past the size its
+            // Beside the layout, as the build put it (`makePagePath`); read one byte past the size its
             // counts make, so a longer file is told apart from one of the right size.
-            const buffer_path = try asset.pagePath(allocator, job.path, layout.buffer);
+            const buffer_path = try asset.makePagePath(allocator, job.path, layout.buffer);
             defer allocator.free(buffer_path);
             const expected = @as(usize, layout.vertex_count) * @sizeOf(asset.MeshLayout.Vertex) + @as(usize, layout.index_count) * @sizeOf(u32);
             const buffer = std.Io.Dir.cwd().readFileAlloc(io, buffer_path, allocator, .limited(expected + 1)) catch |err| switch (err) {
@@ -833,7 +833,7 @@ pub fn Manager(comptime config: Config) type {
                 allocator.free(pages);
             }
             for (layout.textures) |texture_page| {
-                const page_path = try asset.pagePath(allocator, job.path, texture_page.page);
+                const page_path = try asset.makePagePath(allocator, job.path, texture_page.page);
                 defer allocator.free(page_path);
                 pages[made] = try prepareImage(allocator, io, page_path, .{ .color = texture_page.color_space }, if (texture_page.mipmaps) .full else .none);
                 made += 1;
@@ -1059,7 +1059,7 @@ pub fn Manager(comptime config: Config) type {
             };
             // Beside the layout, as the build put it; read one byte past the size its counts make, so a
             // longer file is told apart from one of the right size.
-            const buffer_path = try asset.pagePath(allocator, path, layout.buffer);
+            const buffer_path = try asset.makePagePath(allocator, path, layout.buffer);
             defer allocator.free(buffer_path);
             const expected = @as(usize, layout.vertex_count) * 12 + @as(usize, layout.triangle_count) * 13 + @as(usize, layout.node_count) * @sizeOf(asset.CollisionMeshLayout.Node);
             const buffer = std.Io.Dir.cwd().readFileAllocOptions(io, buffer_path, allocator, .limited(expected + 1), .@"4", null) catch |err| switch (err) {
@@ -1317,9 +1317,9 @@ pub fn Manager(comptime config: Config) type {
         }
 
         fn isSamePage(self: *Self, old: *const asset.Manifest.Entry, new: *const asset.Manifest.Entry, page: []const u8) !bool {
-            const old_page = try asset.pagePath(self.allocator, old.artifact_path, page);
+            const old_page = try asset.makePagePath(self.allocator, old.artifact_path, page);
             defer self.allocator.free(old_page);
-            const new_page = try asset.pagePath(self.allocator, new.artifact_path, page);
+            const new_page = try asset.makePagePath(self.allocator, new.artifact_path, page);
             defer self.allocator.free(new_page);
             return self.isSameFile(old_page, new_page);
         }

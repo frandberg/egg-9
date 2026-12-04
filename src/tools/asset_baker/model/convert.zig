@@ -12,6 +12,7 @@
 //! stay in front, and its tangents' `w` follows the mirror.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const asset = @import("asset");
 
 const Vertex = asset.MeshLayout.Vertex;
@@ -188,7 +189,8 @@ fn add(a: [3]f32, b: [3]f32) [3]f32 {
     return .{ a[0] + b[0], a[1] + b[1], a[2] + b[2] };
 }
 
-fn subtract(a: [3]f32, b: [3]f32) [3]f32 {
+/// `a - b`, component by component.
+pub fn subtract(a: [3]f32, b: [3]f32) [3]f32 {
     return .{ a[0] - b[0], a[1] - b[1], a[2] - b[2] };
 }
 
@@ -196,11 +198,13 @@ fn scale(a: [3]f32, factor: f32) [3]f32 {
     return .{ a[0] * factor, a[1] * factor, a[2] * factor };
 }
 
-fn dot(a: [3]f32, b: [3]f32) f32 {
+/// The dot product of `a` and `b`.
+pub fn dot(a: [3]f32, b: [3]f32) f32 {
     return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
-fn cross(a: [3]f32, b: [3]f32) [3]f32 {
+/// The cross product `a × b`.
+pub fn cross(a: [3]f32, b: [3]f32) [3]f32 {
     return .{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
 }
 
@@ -225,7 +229,7 @@ const quad: Primitive = .{
 };
 
 /// What the bake's tests check its output by.
-pub const testing = struct {
+pub const testing = if (builtin.is_test) struct {
     /// What the format promises of every triangle and vertex: `cross(b - a, c - a)` against the normal,
     /// and `cross(normal, tangent) * w` along `up`, where the image's up lands in the world.
     pub fn expectFormatInvariants(vertices: []const Vertex, indices: []const u32, up: [3]f32) !void {
@@ -241,7 +245,7 @@ pub const testing = struct {
             for (green, up) |got, want| try std.testing.expectApproxEqAbs(want, got, 1e-6);
         }
     }
-};
+} else @compileError("convert.testing is for test builds");
 
 test "a quad keeps its winding, faces -z, and its green points up the image" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);

@@ -84,7 +84,7 @@ pub fn Swapchain(comptime frames: u32) type {
             (&old_swapchain).destroySwapchainResources(core_handles);
         }
 
-        pub fn getAttachment(self: *Self, core_handles: *const device.Handles) AcquireError!?*Image {
+        pub fn findAttachment(self: *Self, core_handles: *const device.Handles) AcquireError!?*Image {
             if (self.dirty) {
                 return null;
             }
@@ -136,7 +136,7 @@ pub fn Swapchain(comptime frames: u32) type {
             signals: *std.ArrayList(vk.Semaphore),
         ) std.mem.Allocator.Error!void {
             // No wait on this slot's previous submission here: an image is only acquired after
-            // `getAttachment` has already waited for it and cleared the slot this same frame.
+            // `findAttachment` has already waited for it and cleared the slot this same frame.
             const image_index = self.acquired_image orelse return;
 
             try waits.append(allocator, .{

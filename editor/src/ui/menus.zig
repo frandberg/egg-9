@@ -97,7 +97,7 @@ pub fn showMenuBar(self: *Application) Application.OpenSceneError!void {
             },
             .panels => if (ig.beginMenu("Panels")) {
                 defer ig.endMenu();
-                if (panels.menu(&self.settings.open)) self.settings.save(self.ctx.allocator, self.ctx.io);
+                if (panels.showMenu(&self.settings.open)) self.settings.save(self.ctx.allocator, self.ctx.io);
             },
         };
     }
@@ -106,14 +106,14 @@ pub fn showMenuBar(self: *Application) Application.OpenSceneError!void {
 /// File → Open scene, every scene the registry lists, and File → Recent, the project's scenes opened
 /// last but the one open. Off while the game plays, and while a prefab is edited over the scene.
 fn showSceneMenus(self: *Application) !void {
-    const offered = !self.play.playing() and self.prefab_document == null;
+    const offered = !self.play.isPlaying() and self.prefab_document == null;
     if (ig.beginMenuEx(icons.scene ++ "  Open scene", offered)) {
         defer ig.endMenu();
         if (self.registry_index.scenes.len == 0) ig.textDisabled("The registry lists no scenes.");
         for (self.registry_index.scenes) |entry| {
             const current = self.registry_index.findBySource(RegistryIndex.Scene, self.ctx.allocator, &.{entry}, self.scenePath()) catch null;
             if (ig.menuItemEx(entry.name, entry.source_path.ptr, current != null, true)) {
-                const path = try self.registry_index.sourcePath(self.ctx.allocator, entry.source_path);
+                const path = try self.registry_index.makeSourcePath(self.ctx.allocator, entry.source_path);
                 defer self.ctx.allocator.free(path);
                 try self.openScene(path, false);
             }
@@ -144,7 +144,7 @@ fn showSceneMenus(self: *Application) !void {
 
 /// File → Recent projects: the projects opened last but this one. Off while the game plays.
 fn showRecentProjectsMenu(self: *Application) !void {
-    if (!ig.beginMenuEx("Recent projects", !self.play.playing() and self.prefab_document == null)) return;
+    if (!ig.beginMenuEx("Recent projects", !self.play.isPlaying() and self.prefab_document == null)) return;
     defer ig.endMenu();
     var listed = false;
     for (self.recent_projects.projects.paths.items) |project| {
@@ -402,7 +402,7 @@ pub fn showStatusBar(self: *Application) void {
         };
         ig.textDisabled("%d %s", @as(c_int, @intCast(count)), Status.pluralize(count, "entity", "entities").ptr);
     }
-    if (self.play.playing()) {
+    if (self.play.isPlaying()) {
         const state: [*:0]const u8 = if (self.play.paused) icons.pause ++ "  paused" else icons.play ++ "  playing";
         ig.textColored(theme.playing, "%s", state);
     }

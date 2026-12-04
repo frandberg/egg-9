@@ -55,7 +55,7 @@ pub fn fromRegistry(
     try entries.ensureTotalCapacity(allocator, @intCast(registry.entries.items.len));
 
     for (registry.entries.items) |entry| {
-        const relative = try format.artifactPath(allocator, entry.kind(), entry.source_path);
+        const relative = try format.makeArtifactPath(allocator, entry.kind(), entry.source_path);
         var metadata = entry.metadata;
         // A scene's collections file is authoring data, a source path the build and an editor read:
         // it stays in the registry.

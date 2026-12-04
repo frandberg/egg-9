@@ -52,7 +52,7 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   `asset_names.zig` for a one-field fix. `ops.set` is find, overwrite, write, through `Registry.find`'s
   `?*Entry`; `main.zig` makes the patch against the entry `ops.find` returns.
   - **A field whose flag is absent keeps its current value**, rather than reverting to the struct
-    default — `args.metaDataPatch` versus `metaDataFor`, which differ only in whether they start
+    default — `args.makeMetaDataPatch` versus `makeMetaData`, which differ only in whether they start
     from the existing metadata or from defaults. Rebuilding from defaults would make
     `set --name=post --stage=fragment` silently reset `entry_point` to `"main"`, which is the
     exact trap the `add` echo exists to surface. Both are one `metaDataWith` with an optional `current`,
@@ -129,7 +129,7 @@ writes; `build/CLAUDE.md` holds the build steps that run it.
   per-field special case. Not `--color-space` required for the color kinds, which would put one
   exception into an otherwise fully reflective flag rule.
 - A **default asset name** is derived from the source path when `--name` is omitted
-  (`format/spec.zig:nameFromSourcePath`): for a shader the basename with dots replaced, because
+  (`format/spec.zig:makeDefaultName`): for a shader the basename with dots replaced, because
   `triangle.vert` and `triangle.frag` differ only by extension; for anything else the basename
   minus its extension. `--name` gives any other.
 - **`zig-clap` does the tokenizing**, as a host-tool dependency only — nothing at runtime uses it.

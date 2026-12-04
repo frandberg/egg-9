@@ -864,7 +864,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                 self.status.set("cannot apply: the registry has no prefab {f}", .{target.prefab});
                 return;
             };
-            const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
+            const path = try self.registry_index.makeSourcePath(self.allocator, entry.source_path);
             defer self.allocator.free(path);
             var file = readScene(self.allocator, self.io, path) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
@@ -1085,7 +1085,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
 
         fn readTiles(self: *Self, handle: TilemapHandle) (std.Io.Dir.ReadFileAllocError || engine.asset.Tilemap.ParseError || error{AssetUnregistered})!void {
             const entry = RegistryIndex.find(RegistryIndex.Tilemap, self.registry_index.tilemaps, handle) orelse return error.AssetUnregistered;
-            const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
+            const path = try self.registry_index.makeSourcePath(self.allocator, entry.source_path);
             defer self.allocator.free(path);
             const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(16 << 20));
             defer self.allocator.free(bytes);
@@ -1117,7 +1117,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
 
         fn readAnimator(self: *Self, handle: engine.asset.AnimatorHandle) (std.Io.Dir.ReadFileAllocError || engine.scene2d.AnimatorParseError || error{AssetUnregistered})!void {
             const entry = RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, handle) orelse return error.AssetUnregistered;
-            const path = try self.registry_index.sourcePath(self.allocator, entry.source_path);
+            const path = try self.registry_index.makeSourcePath(self.allocator, entry.source_path);
             defer self.allocator.free(path);
             const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(1 << 20));
             defer self.allocator.free(bytes);
@@ -1155,7 +1155,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         fn readCollections(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, scene_path: []const u8, scene: *const Scene) !Collections {
             const entry = (try registry_index.findBySource(RegistryIndex.Scene, allocator, registry_index.scenes, scene_path)) orelse return .init(allocator);
             const relative = entry.collections orelse return .init(allocator);
-            const path = try registry_index.sourcePath(allocator, relative);
+            const path = try registry_index.makeSourcePath(allocator, relative);
             defer allocator.free(path);
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(16 << 20)) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
@@ -1194,7 +1194,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                 self.status.set("save failed: the collections' file name for {s} is too long", .{entry.source_path});
                 return false;
             };
-            const path = try self.registry_index.sourcePath(self.allocator, relative);
+            const path = try self.registry_index.makeSourcePath(self.allocator, relative);
             defer self.allocator.free(path);
             var out: std.Io.Writer.Allocating = .init(self.allocator);
             defer out.deinit();

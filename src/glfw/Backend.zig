@@ -78,7 +78,7 @@ pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) std.mem.Allocato
 /// The GLFW window behind a handle, for what must call GLFW itself — making a Vulkan surface.
 /// `error.WindowNotFound` for a handle no window of this backend has.
 pub fn nativeWindow(self: *const Backend, window_handle: WindowHandle) error{WindowNotFound}!*glfw.Window {
-    return self.window_manager.getWindow(window_handle) orelse error.WindowNotFound;
+    return self.window_manager.findWindow(window_handle) orelse error.WindowNotFound;
 }
 
 fn createWindow(ctx: *anyopaque, spec: WindowSpec) !WindowHandle {
@@ -86,7 +86,7 @@ fn createWindow(ctx: *anyopaque, spec: WindowSpec) !WindowHandle {
     const handle = WindowHandle.next();
     try self.window_manager.createWindow(handle, spec);
 
-    const window = self.window_manager.getWindow(handle).?;
+    const window = self.window_manager.findWindow(handle).?;
     window.setUserPointer(self);
     EventCallbacks.setUp(window);
     return handle;
@@ -99,7 +99,7 @@ fn destroyWindow(ctx: *anyopaque, handle: WindowHandle) void {
 
 fn setCursorMode(ctx: *anyopaque, handle: WindowHandle, mode: WindowSystem.CursorMode) !void {
     const self: *Backend = @ptrCast(@alignCast(ctx));
-    const window = self.window_manager.getWindow(handle) orelse return error.WindowNotFound;
+    const window = self.window_manager.findWindow(handle) orelse return error.WindowNotFound;
 
     // GLFW's `disabled` is the one that hides the cursor *and* frees it from the window edges,
     // which is what mouse-look needs. Its `captured` merely confines a visible cursor.
@@ -112,25 +112,25 @@ fn setCursorMode(ctx: *anyopaque, handle: WindowHandle, mode: WindowSystem.Curso
 
 fn framebufferSize(ctx: *anyopaque, handle: WindowHandle) !math.Size2Du {
     const self: *Backend = @ptrCast(@alignCast(ctx));
-    const size = (self.window_manager.getWindow(handle) orelse return error.WindowNotFound).getFramebufferSize();
+    const size = (self.window_manager.findWindow(handle) orelse return error.WindowNotFound).getFramebufferSize();
     return .{ .width = @intCast(@max(size[0], 0)), .height = @intCast(@max(size[1], 0)) };
 }
 
 fn windowSize(ctx: *anyopaque, handle: WindowHandle) !math.Size2Du {
     const self: *Backend = @ptrCast(@alignCast(ctx));
-    const size = (self.window_manager.getWindow(handle) orelse return error.WindowNotFound).getSize();
+    const size = (self.window_manager.findWindow(handle) orelse return error.WindowNotFound).getSize();
     return .{ .width = @intCast(@max(size[0], 0)), .height = @intCast(@max(size[1], 0)) };
 }
 
 fn contentScale(ctx: *anyopaque, handle: WindowHandle) !math.Vec2f {
     const self: *Backend = @ptrCast(@alignCast(ctx));
-    const scale = (self.window_manager.getWindow(handle) orelse return error.WindowNotFound).getContentScale();
+    const scale = (self.window_manager.findWindow(handle) orelse return error.WindowNotFound).getContentScale();
     return .{ .x = scale[0], .y = scale[1] };
 }
 
 fn setCursorShape(ctx: *anyopaque, handle: WindowHandle, shape: WindowSystem.CursorShape) !void {
     const self: *Backend = @ptrCast(@alignCast(ctx));
-    const window = self.window_manager.getWindow(handle) orelse return error.WindowNotFound;
+    const window = self.window_manager.findWindow(handle) orelse return error.WindowNotFound;
     const slot = self.cursors.getPtr(shape);
     if (slot.* == null) slot.* = try glfw.createStandardCursor(switch (shape) {
         .arrow => .arrow,
@@ -149,13 +149,13 @@ fn setCursorShape(ctx: *anyopaque, handle: WindowHandle, shape: WindowSystem.Cur
 
 fn clipboardText(ctx: *anyopaque, handle: WindowHandle) ?[:0]const u8 {
     const self: *Backend = @ptrCast(@alignCast(ctx));
-    const window = self.window_manager.getWindow(handle) orelse return null;
+    const window = self.window_manager.findWindow(handle) orelse return null;
     return glfw.getClipboardString(window);
 }
 
 fn setClipboardText(ctx: *anyopaque, handle: WindowHandle, text: [:0]const u8) void {
     const self: *Backend = @ptrCast(@alignCast(ctx));
-    const window = self.window_manager.getWindow(handle) orelse {
+    const window = self.window_manager.findWindow(handle) orelse {
         log.err("clipboard write for unknown window {f}", .{handle});
         return;
     };
@@ -177,7 +177,7 @@ const EventCallbacks = struct {
 
     fn pushContentScale(window: *glfw.Window, x: f32, y: f32) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
-        const handle = self.window_manager.handleForWindow(window) orelse return;
+        const handle = self.window_manager.findHandle(window) orelse return;
         self.event_queue.push(Event{ .window_content_scale_changed = .{
             .window = handle,
             .scale = .{ .x = x, .y = y },
@@ -186,7 +186,7 @@ const EventCallbacks = struct {
 
     fn pushFocus(window: *glfw.Window, focused: glfw.Bool) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
-        const handle = self.window_manager.handleForWindow(window) orelse return;
+        const handle = self.window_manager.findHandle(window) orelse return;
         self.event_queue.push(Event{ .window_focus_changed = .{
             .window = handle,
             .focused = focused == glfw.TRUE,
@@ -198,7 +198,7 @@ const EventCallbacks = struct {
         // what this engine exposes.
         _ = scancode;
         const self: *Backend = window.getUserPointer(Backend).?;
-        const handle = self.window_manager.handleForWindow(window) orelse return;
+        const handle = self.window_manager.findHandle(window) orelse return;
         self.event_queue.push(Event{ .key = .{
             .window = handle,
             .key = keyFromGlfw(key),
@@ -209,7 +209,7 @@ const EventCallbacks = struct {
 
     fn pushChar(window: *glfw.Window, codepoint: u32) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
-        const handle = self.window_manager.handleForWindow(window) orelse return;
+        const handle = self.window_manager.findHandle(window) orelse return;
         // GLFW only ever reports scalar values, but the cast has to be total.
         const scalar = std.math.cast(u21, codepoint) orelse return;
         self.event_queue.push(Event{ .char_input = .{ .window = handle, .codepoint = scalar } });
@@ -217,7 +217,7 @@ const EventCallbacks = struct {
 
     fn pushMouseButton(window: *glfw.Window, button: glfw.MouseButton, action: glfw.Action, mods: glfw.Mods) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
-        const handle = self.window_manager.handleForWindow(window) orelse return;
+        const handle = self.window_manager.findHandle(window) orelse return;
         self.event_queue.push(Event{ .mouse_button = .{
             .window = handle,
             .button = buttonFromGlfw(button),
@@ -228,7 +228,7 @@ const EventCallbacks = struct {
 
     fn pushCursorPos(window: *glfw.Window, x: f64, y: f64) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
-        const handle = self.window_manager.handleForWindow(window) orelse return;
+        const handle = self.window_manager.findHandle(window) orelse return;
         self.event_queue.push(Event{ .cursor_moved = .{
             .window = handle,
             .position = .{ .x = @floatCast(x), .y = @floatCast(y) },
@@ -237,7 +237,7 @@ const EventCallbacks = struct {
 
     fn pushScroll(window: *glfw.Window, x: f64, y: f64) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
-        const handle = self.window_manager.handleForWindow(window) orelse return;
+        const handle = self.window_manager.findHandle(window) orelse return;
         self.event_queue.push(Event{ .scrolled = .{
             .window = handle,
             .delta = .{ .x = @floatCast(x), .y = @floatCast(y) },
@@ -251,7 +251,7 @@ const EventCallbacks = struct {
 
     fn pushFramebufferResize(window: *glfw.Window, width: c_int, height: c_int) callconv(.c) void {
         const self: *Backend = window.getUserPointer(Backend).?;
-        const handle = self.window_manager.handleForWindow(window) orelse return;
+        const handle = self.window_manager.findHandle(window) orelse return;
         self.event_queue.push(Event{ .window_resized = .{
             .window = handle,
             .size = .{

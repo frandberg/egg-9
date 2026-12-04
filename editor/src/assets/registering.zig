@@ -133,7 +133,7 @@ pub const WriteNewFileError = std.mem.Allocator.Error || std.Io.Dir.CreateDirPat
 /// `file` written at `source_path`, as `registry_index`'s registry names a source — a file that is
 /// already there is refused, never overwritten. Its directory is made if it is missing.
 pub fn writeNewFile(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, source_path: []const u8, file: File) WriteNewFileError!void {
-    const path = try registry_index.sourcePath(allocator, source_path);
+    const path = try registry_index.makeSourcePath(allocator, source_path);
     defer allocator.free(path);
     if (std.Io.Dir.cwd().access(io, path, .{})) |_| return error.PathAlreadyExists else |_| {}
     if (std.fs.path.dirname(path)) |parent| try std.Io.Dir.cwd().createDirPath(io, parent);

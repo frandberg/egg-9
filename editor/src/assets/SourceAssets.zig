@@ -57,7 +57,7 @@ fn findSource(self: *const SourceAssets, handle: engine.asset.Handle) !?[]u8 {
         .animator => |animator| if (RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, animator)) |entry| entry.source_path else return null,
         else => return null,
     };
-    return try self.registry_index.sourcePath(self.allocator, source);
+    return try self.registry_index.makeSourcePath(self.allocator, source);
 }
 
 /// A load of `handle`: `false` when it is not served here and the inner one must answer.

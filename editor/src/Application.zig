@@ -474,7 +474,7 @@ pub fn createScene(self: *Application, name: []const u8, format: asset_module.sc
     var source_buffer: [96]u8 = undefined;
     const made = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, file, name) orelse return;
     try self.reloadRegistry();
-    const path = try self.registry_index.sourcePath(self.ctx.allocator, made.source);
+    const path = try self.registry_index.makeSourcePath(self.ctx.allocator, made.source);
     defer self.ctx.allocator.free(path);
     try self.openScene(path, false);
 }
@@ -557,7 +557,7 @@ fn watchAssets(self: *Application) void {
     self.view2d.forgetBuilt();
     self.view3d.forgetBuilt();
     if (self.scene2d()) |document| document.prefabs.forgetAll();
-    if (self.play.playing()) {
+    if (self.play.isPlaying()) {
         self.stopPlay("the assets changed; playing again", .{});
         self.play.pending = .play;
     } else self.status.set("the assets changed; drawn again", .{});
@@ -591,7 +591,7 @@ fn watchGame(self: *Application) void {
     const fresh = self.loadBuilt() orelse return;
     var old = self.game;
     self.game = fresh;
-    if (!self.play.playing()) {
+    if (!self.play.isPlaying()) {
         if (old) |*library| library.unload(self.ctx.allocator, self.ctx.io);
         self.status.set("the game was rebuilt; reloaded", .{});
         return;
@@ -643,7 +643,7 @@ fn readRegistryTime(self: *Application, registry_path: []const u8) ?std.Io.Times
 /// Edit the scene at `path` — asking first while there are unsaved edits, unless that was `asked` —
 /// framed afresh and remembered. Not while the game plays, which may be playing this scene.
 pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneError!void {
-    if (self.play.playing()) {
+    if (self.play.isPlaying()) {
         self.status.set("stop the game to open another scene", .{});
         return;
     }
@@ -704,7 +704,7 @@ fn replaceDocument(self: *Application, made: Opened) void {
 /// Edit the project in `directory` instead, in this editor — built first if it never was — asking
 /// first while there are unsaved edits, unless that was `asked`. Not while the game plays.
 pub fn openProject(self: *Application, directory: []const u8, asked: bool) std.mem.Allocator.Error!void {
-    if (self.isOpen() and self.play.playing()) return self.status.set("stop the game to open another project", .{});
+    if (self.isOpen() and self.play.isPlaying()) return self.status.set("stop the game to open another project", .{});
     if (!Project.isProject(self.ctx.io, directory)) return self.refuseNotAProject(directory);
     if (self.isOpen() and self.isSceneDirty() and !asked) {
         self.clearConfirm();
@@ -828,7 +828,7 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
         }
     }
 
-    if (self.play.playing()) {
+    if (self.play.isPlaying()) {
         const request = self.play.tick(time_step) catch |err| {
             const why = self.failureOf(err);
             log.err("game update failed: {s}", .{why});
@@ -942,7 +942,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
         inline else => |document| try document.commitEdit(),
     };
 
-    if (self.play.playing()) {
+    if (self.play.isPlaying()) {
         // The game draws itself, through its own camera, into its canvases — the viewport and any panels.
         // The authored scene and its overlays wait until play stops.
         self.play.render(frame) catch |err| {
@@ -972,7 +972,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         },
         .assets => if (try self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.commands, &self.owned, self.gui, open)) |request| switch (request) {
             .open_scene => |scene| {
-                const path = try self.registry_index.sourcePath(self.ctx.allocator, scene.source_path);
+                const path = try self.registry_index.makeSourcePath(self.ctx.allocator, scene.source_path);
                 defer self.ctx.allocator.free(path);
                 try self.openScene(path, false);
             },
@@ -985,8 +985,8 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         },
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => switch (self.editing()) {
-            .scene2d => |document| try self.view2d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.playing()),
-            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.paths().assets_root, self.dt, self.play.playing()),
+            .scene2d => |document| try self.view2d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.isPlaying()),
+            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.paths().assets_root, self.dt, self.play.isPlaying()),
         },
     }
 }
@@ -1028,7 +1028,7 @@ fn prefabRandom(self: *Application) std.Random {
 /// Edit the prefab `handle` over the scene — asking first while a prefab open has unsaved edits, unless
 /// that was `asked`. Not while the game plays, whose view the viewport is.
 pub fn openPrefab(self: *Application, handle: engine.asset.PrefabHandle, asked: bool) void {
-    if (self.play.playing()) return self.status.set("stop the game to edit a prefab", .{});
+    if (self.play.isPlaying()) return self.status.set("stop the game to edit a prefab", .{});
     // A prefab is a 2D scene's, edited over one.
     if (self.scene2d() == null) return self.status.set("a prefab is edited over a 2D scene", .{});
     if (self.prefab_document) |*open| {
@@ -1082,7 +1082,7 @@ fn openPrefabNow(self: *Application, handle: engine.asset.PrefabHandle) void {
         self.restoreSceneCamera();
         return self.status.set("cannot edit prefab {f}: the registry does not name it", .{handle});
     };
-    const path = self.registry_index.sourcePath(self.ctx.allocator, entry.source_path) catch |err| {
+    const path = self.registry_index.makeSourcePath(self.ctx.allocator, entry.source_path) catch |err| {
         self.restoreSceneCamera();
         return self.status.set("cannot edit {s}: {t}", .{ entry.name, err });
     };
@@ -1144,7 +1144,7 @@ fn failureOf(self: *Application, err: anyerror) []const u8 {
 }
 
 fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void {
-    if (!self.play.playing()) return;
+    if (!self.play.isPlaying()) return;
     self.play.stop(self.ctx.allocator);
     self.releaseRetired();
     self.status.set(format, args);
@@ -1152,11 +1152,11 @@ fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void
 
 /// Play or stop, at the next `onUpdate` (`PlaySession.pending`).
 pub fn togglePlay(self: *Application) void {
-    self.play.pending = if (self.play.playing()) .stop else .play;
+    self.play.pending = if (self.play.isPlaying()) .stop else .play;
 }
 
 /// Stop and play again at the next `onUpdate`: the game's state from its start, on its current code —
 /// for when a code reload kept a state the new code no longer means the same way.
 pub fn restartPlay(self: *Application) void {
-    if (self.play.playing()) self.play.pending = .restart;
+    if (self.play.isPlaying()) self.play.pending = .restart;
 }

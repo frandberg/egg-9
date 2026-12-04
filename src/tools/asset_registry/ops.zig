@@ -86,7 +86,7 @@ pub fn add(ctx: Context, spec: NewAsset) AddError!asset.Registry.Entry {
 
     const kind = std.meta.activeTag(spec.metadata);
     const name = spec.name orelse
-        try asset.nameFromSourcePath(ctx.allocator, kind, spec.source_path);
+        try asset.makeDefaultName(ctx.allocator, kind, spec.source_path);
 
     var registry = try load(ctx);
 

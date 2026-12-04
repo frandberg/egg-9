@@ -273,7 +273,9 @@ test "a node deep in the tree is halved once the levels left are only what halvi
     try std.testing.expectEqual(@as(u32, max_depth), deepest);
 }
 
-fn measureDepth(nodes: []const Node, at: u32, depth: u32, deepest: *u32) void {
+/// The depth of the deepest leaf under `at`, at `depth`, into `deepest`: what a test of a tree's shape
+/// checks.
+pub fn measureDepth(nodes: []const Node, at: u32, depth: u32, deepest: *u32) void {
     deepest.* = @max(deepest.*, depth);
     if (nodes[at].isLeaf()) return;
     measureDepth(nodes, at + 1, depth + 1, deepest);

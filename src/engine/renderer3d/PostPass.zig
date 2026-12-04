@@ -60,7 +60,7 @@ pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, outpu
         .color_attachments = &.{.{ .target = output, .clear_value = .{ .float = .{ 0, 0, 0, 1 } } }},
         .depth_stencil_attachment = null,
         .sampled_targets = if (bloom) |added| &.{ scene.color, added.image } else &.{scene.color},
-        .size = try output.getSize(self.gpu),
+        .size = try output.findSize(self.gpu),
     }) catch |err| switch (err) {
         // A swapchain out of date mid-resize rebuilds itself; the next frame draws.
         error.AttachmentUnavailable => return,

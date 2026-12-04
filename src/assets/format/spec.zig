@@ -28,7 +28,7 @@ pub const AssetSpec = struct {
 ///
 /// Nothing is sanitized beyond that: `Registry.Entry.name` is free-form, and the generated
 /// `asset_names.zig` quotes whatever is not already a bare identifier.
-pub fn nameFromSourcePath(
+pub fn makeDefaultName(
     allocator: std.mem.Allocator,
     asset_kind: kind.Kind,
     source_path: []const u8,
@@ -53,24 +53,24 @@ test "the default name reproduces the registry's own naming" {
     const allocator = std.testing.allocator;
 
     // A shader keeps its extension, because it is what distinguishes the stages.
-    const vert = try nameFromSourcePath(allocator, .shader, "shaders/triangle.vert");
+    const vert = try makeDefaultName(allocator, .shader, "shaders/triangle.vert");
     defer allocator.free(vert);
     try std.testing.expectEqualStrings("triangle_vert", vert);
 
-    const frag = try nameFromSourcePath(allocator, .shader, "shaders/triangle.frag");
+    const frag = try makeDefaultName(allocator, .shader, "shaders/triangle.frag");
     defer allocator.free(frag);
     try std.testing.expectEqualStrings("triangle_frag", frag);
 
     // A texture, an atlas and a scene drop theirs.
-    const texture = try nameFromSourcePath(allocator, .texture, "textures/test_texture.png");
+    const texture = try makeDefaultName(allocator, .texture, "textures/test_texture.png");
     defer allocator.free(texture);
     try std.testing.expectEqualStrings("test_texture", texture);
 
-    const atlas = try nameFromSourcePath(allocator, .atlas, "atlases/test_atlas.json");
+    const atlas = try makeDefaultName(allocator, .atlas, "atlases/test_atlas.json");
     defer allocator.free(atlas);
     try std.testing.expectEqualStrings("test_atlas", atlas);
 
-    const scene = try nameFromSourcePath(allocator, .scene, "scenes/demo.json");
+    const scene = try makeDefaultName(allocator, .scene, "scenes/demo.json");
     defer allocator.free(scene);
     try std.testing.expectEqualStrings("demo", scene);
 }
@@ -78,11 +78,11 @@ test "the default name reproduces the registry's own naming" {
 test "a name with no extension or no directory still works" {
     const allocator = std.testing.allocator;
 
-    const bare = try nameFromSourcePath(allocator, .texture, "hero");
+    const bare = try makeDefaultName(allocator, .texture, "hero");
     defer allocator.free(bare);
     try std.testing.expectEqualStrings("hero", bare);
 
-    const flat = try nameFromSourcePath(allocator, .shader, "post.vert");
+    const flat = try makeDefaultName(allocator, .shader, "post.vert");
     defer allocator.free(flat);
     try std.testing.expectEqualStrings("post_vert", flat);
 }

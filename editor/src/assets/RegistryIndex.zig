@@ -43,7 +43,7 @@ pub const Mesh = Named(engine.asset.MeshHandle);
 pub const CollisionMesh = Named(engine.asset.CollisionMeshHandle);
 
 arena: std.heap.ArenaAllocator,
-/// The registry's directory, which every entry's `source_path` is relative to (`sourcePath`).
+/// The registry's directory, which every entry's `source_path` is relative to (`makeSourcePath`).
 directory: []const u8 = ".",
 /// By name, so a picker lists them in an order a person can scan: what a backdrop's texture is picked
 /// from.
@@ -208,7 +208,7 @@ pub fn find(comptime Entry: type, entries: []const Entry, handle: @FieldType(Ent
 
 /// Where an entry's source is, as a path from the working directory: its `source_path` read from the
 /// registry's directory, as the registry means it. Caller owns the path.
-pub fn sourcePath(self: *const RegistryIndex, allocator: std.mem.Allocator, source_path: []const u8) std.mem.Allocator.Error![]u8 {
+pub fn makeSourcePath(self: *const RegistryIndex, allocator: std.mem.Allocator, source_path: []const u8) std.mem.Allocator.Error![]u8 {
     return std.fs.path.join(allocator, &.{ self.directory, source_path });
 }
 
@@ -242,7 +242,7 @@ test "a registry that cannot be read names nothing, and its sources are still be
     var registry_index = try read(std.testing.allocator, std.testing.io, "/nowhere/game/assets/registry.json");
     defer registry_index.deinit();
     try std.testing.expectEqual(@as(usize, 0), registry_index.scenes.len);
-    const path = try registry_index.sourcePath(std.testing.allocator, "scenes/new.json");
+    const path = try registry_index.makeSourcePath(std.testing.allocator, "scenes/new.json");
     defer std.testing.allocator.free(path);
     const expected = try std.fs.path.join(std.testing.allocator, &.{ "/nowhere/game/assets", "scenes/new.json" });
     defer std.testing.allocator.free(expected);
@@ -261,7 +261,7 @@ test "a scene is found by its source file, however the path is spelled" {
     const found = (try registry_index.findBySource(Scene, std.testing.allocator, registry_index.scenes, "/game/assets/x/../scenes/level.json")).?;
     try std.testing.expectEqualStrings("level", found.name);
     try std.testing.expect(try registry_index.findBySource(Scene, std.testing.allocator, registry_index.scenes, "/elsewhere/scenes/level.json") == null);
-    const source = try registry_index.sourcePath(std.testing.allocator, found.source_path);
+    const source = try registry_index.makeSourcePath(std.testing.allocator, found.source_path);
     defer std.testing.allocator.free(source);
     try std.testing.expectEqualStrings("/game/assets/scenes/level.json", source);
 }

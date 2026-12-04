@@ -173,7 +173,7 @@ fn addArtifacts(
     for (specs) |spec| {
         // The same function `asset_registry` writes these paths into manifest.json with, so the two
         // can't drift.
-        const artifact_path = format.artifactPath(b.allocator, std.meta.activeTag(spec.metadata), spec.source_path) catch @panic("OOM");
+        const artifact_path = format.makeArtifactPath(b.allocator, std.meta.activeTag(spec.metadata), spec.source_path) catch @panic("OOM");
         const source = b.path(b.pathJoin(&.{ anchor(registry_path), spec.source_path }));
 
         switch (spec.metadata) {
@@ -211,22 +211,22 @@ fn addArtifacts(
                 _ = merged.addCopyFile(source, artifact_path);
 
                 const layout = readAtlasLayout(b, registry_path, spec.source_path);
-                // `pagePath` is the one definition of "the page sits beside its layout" — the
+                // `makePagePath` is the one definition of "the page sits beside its layout" — the
                 // runtime loader derives the page the same way, from the same function.
                 const pages = [_]?[]const u8{ layout.meta.image, atlas_metadata.normal_map };
                 for (pages) |maybe_page| {
                     const page = maybe_page orelse continue;
-                    const page_source = format.pagePath(b.allocator, spec.source_path, page) catch @panic("OOM");
-                    const page_artifact = format.pagePath(b.allocator, artifact_path, page) catch @panic("OOM");
+                    const page_source = format.makePagePath(b.allocator, spec.source_path, page) catch @panic("OOM");
+                    const page_artifact = format.makePagePath(b.allocator, artifact_path, page) catch @panic("OOM");
                     _ = merged.addCopyFile(b.path(b.pathJoin(&.{ anchor(registry_path), page_source })), page_artifact);
                 }
             },
             // Baked, not copied: the TrueType face becomes a layout and the page it names, both
             // outputs of one cached `Run`, so editing the face or its metadata re-bakes that font
             // alone. The build names the page and tells the baker, so the layout and the file beside
-            // it agree by construction (`fontPageName`, `pagePath`).
+            // it agree by construction (`makeFontPageName`, `makePagePath`).
             .font => |font_metadata| {
-                const page_name = format.fontPageName(b.allocator, spec.source_path) catch @panic("OOM");
+                const page_name = format.makeFontPageName(b.allocator, spec.source_path) catch @panic("OOM");
                 const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker ({s})", .{spec.source_path}));
                 bake.addFileArg(asset_baker);
                 bake.addArg("font");
@@ -238,7 +238,7 @@ fn addArtifacts(
                 const layout = bake.addPrefixedOutputFileArg("--layout=", std.fs.path.basename(artifact_path));
                 const page = bake.addPrefixedOutputFileArg("--page=", page_name);
                 _ = merged.addCopyFile(layout, artifact_path);
-                _ = merged.addCopyFile(page, format.pagePath(b.allocator, artifact_path, page_name) catch @panic("OOM"));
+                _ = merged.addCopyFile(page, format.makePagePath(b.allocator, artifact_path, page_name) catch @panic("OOM"));
             },
             // Baked, not copied: the model becomes a layout, its buffer and its pages, which the baker
             // names after the source's stem (`meshName`) and writes into a directory of the `Run`'s own,

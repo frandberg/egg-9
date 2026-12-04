@@ -21,11 +21,11 @@ pub fn initLoader(get_instance_proc_addr: vk.PfnGetInstanceProcAddr) void {
 pub fn wsi() Error!vulkan.Wsi {
     return .{
         .instance_extensions = try glfw.getRequiredInstanceExtensions(),
-        .presentationSupport = &presentationSupport,
+        .supportsPresentation = &supportsPresentation,
     };
 }
 
-fn presentationSupport(instance: vk.Instance, physical_device: vk.PhysicalDevice, queue_family: u32) bool {
+fn supportsPresentation(instance: vk.Instance, physical_device: vk.PhysicalDevice, queue_family: u32) bool {
     return glfw.getPhysicalDevicePresentationSupport(instance, physical_device, queue_family) catch false;
 }
 

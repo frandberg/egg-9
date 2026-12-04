@@ -348,7 +348,7 @@ Key pieces:
     (`WindowSystem.Canvas.setCursorMode`), which its host answers.
   - Level *and* edge queries — `isKeyDown` for movement, `wasKeyPressed` for one-shot action,
     since a jump should fire once rather than every frame the key is held — and each over a set of
-    keys (`anyDown`, `anyPressed`, `anyReleased`), for one action on several keys, which every app
+    keys (`isAnyDown`, `wasAnyPressed`, `wasAnyReleased`), for one action on several keys, which every app
     with arrows *and* WASD would otherwise loop over itself.
   - **`Input` is a view of an `InputState`, not an interface.** A vtable with one implementation,
     kept for a replay's sake, would put thunks between an app and an array index for nothing: a

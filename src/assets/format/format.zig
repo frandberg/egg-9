@@ -56,13 +56,13 @@ pub const Kind = kind.Kind;
 pub const MetaData = kind.MetaData;
 
 pub const AssetSpec = spec.AssetSpec;
-pub const nameFromSourcePath = spec.nameFromSourcePath;
+pub const makeDefaultName = spec.makeDefaultName;
 
 /// Where a source asset's artifact lives, relative to the artifact root. See `artifact_path.zig`.
-pub const artifactPath = artifact_path.artifactPath;
+pub const makeArtifactPath = artifact_path.makeArtifactPath;
 pub const isSameArtifact = artifact_path.isSameArtifact;
-pub const pagePath = artifact_path.pagePath;
-pub const fontPageName = artifact_path.fontPageName;
+pub const makePagePath = artifact_path.makePagePath;
+pub const makeFontPageName = artifact_path.makeFontPageName;
 pub const meshName = artifact_path.meshName;
 
 // Every file, named: a `pub const` re-export does not make a file's tests collected (root `CLAUDE.md`).

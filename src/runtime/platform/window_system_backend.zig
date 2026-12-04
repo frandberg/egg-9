@@ -26,7 +26,7 @@ pub const WindowSystemBackend = union(config.WindowSystemApi) {
         };
     }
 
-    pub fn context(self: *WindowSystemBackend) WindowSystem.Context {
+    pub fn windowSystemContext(self: *WindowSystemBackend) WindowSystem.Context {
         return switch (self.*) {
             .glfw => |*glfw_backend| {
                 return glfw_backend.windowSystemContext();

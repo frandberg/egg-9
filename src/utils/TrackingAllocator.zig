@@ -68,12 +68,12 @@ const vtable: Allocator.VTable = .{
     .free = free,
 };
 
-fn from(context: *anyopaque) *TrackingAllocator {
-    return @ptrCast(@alignCast(context));
+fn from(ctx: *anyopaque) *TrackingAllocator {
+    return @ptrCast(@alignCast(ctx));
 }
 
-fn alloc(context: *anyopaque, len: usize, alignment: Alignment, return_address: usize) ?[*]u8 {
-    const self = from(context);
+fn alloc(ctx: *anyopaque, len: usize, alignment: Alignment, return_address: usize) ?[*]u8 {
+    const self = from(ctx);
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
     // Room for the entry first, so an allocation is never handed out untracked.
@@ -84,8 +84,8 @@ fn alloc(context: *anyopaque, len: usize, alignment: Alignment, return_address: 
     return memory;
 }
 
-fn resize(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) bool {
-    const self = from(context);
+fn resize(ctx: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) bool {
+    const self = from(ctx);
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
     if (!self.backing.rawResize(memory, alignment, new_len, return_address)) return false;
@@ -93,8 +93,8 @@ fn resize(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usiz
     return true;
 }
 
-fn remap(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) ?[*]u8 {
-    const self = from(context);
+fn remap(ctx: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) ?[*]u8 {
+    const self = from(ctx);
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
     // A remap may move the allocation: room for its new entry first, as `alloc` makes.
@@ -104,8 +104,8 @@ fn remap(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize
     return moved;
 }
 
-fn free(context: *anyopaque, memory: []u8, alignment: Alignment, return_address: usize) void {
-    const self = from(context);
+fn free(ctx: *anyopaque, memory: []u8, alignment: Alignment, return_address: usize) void {
+    const self = from(ctx);
     self.mutex.lockUncancelable(self.io);
     defer self.mutex.unlock(self.io);
     const removed = self.live.fetchRemove(@intFromPtr(memory.ptr)) orelse unreachable; // not ours

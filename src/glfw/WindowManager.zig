@@ -72,10 +72,10 @@ pub fn destroyWindow(self: *Manager, handle: WindowHandle) void {
     assert(self.handles.swapRemove(window.value), "No window with handle {} to remove\n", .{handle});
 }
 
-pub fn getWindow(self: *const Manager, handle: WindowHandle) ?*glfw.Window {
+pub fn findWindow(self: *const Manager, handle: WindowHandle) ?*glfw.Window {
     return self.windows.get(handle);
 }
 
-pub fn handleForWindow(self: *const Manager, window: *glfw.Window) ?WindowHandle {
+pub fn findHandle(self: *const Manager, window: *glfw.Window) ?WindowHandle {
     return self.handles.get(window);
 }

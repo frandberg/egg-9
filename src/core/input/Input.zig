@@ -36,19 +36,19 @@ pub fn wasKeyReleased(self: Input, key: Key) bool {
 }
 
 /// Whether any of `keys` is held — one action bound to several keys, arrows and WASD alike.
-pub fn anyDown(self: Input, keys: []const Key) bool {
+pub fn isAnyDown(self: Input, keys: []const Key) bool {
     for (keys) |key| if (self.isKeyDown(key)) return true;
     return false;
 }
 
 /// Whether any of `keys` went down this frame.
-pub fn anyPressed(self: Input, keys: []const Key) bool {
+pub fn wasAnyPressed(self: Input, keys: []const Key) bool {
     for (keys) |key| if (self.wasKeyPressed(key)) return true;
     return false;
 }
 
 /// Whether any of `keys` came up this frame.
-pub fn anyReleased(self: Input, keys: []const Key) bool {
+pub fn wasAnyReleased(self: Input, keys: []const Key) bool {
     for (keys) |key| if (self.wasKeyReleased(key)) return true;
     return false;
 }

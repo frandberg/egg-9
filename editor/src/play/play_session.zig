@@ -89,7 +89,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// What the last play's game left allocated when it stopped — freed with it, and logged.
         leaked: engine.utils.TrackingAllocator.Count = .{},
 
-        pub fn playing(self: *const Self) bool {
+        pub fn isPlaying(self: *const Self) bool {
             return self.current != null;
         }
 
@@ -399,7 +399,7 @@ test "a scene that cannot be saved does not play, and says where" {
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     try std.testing.expectError(error.InvalidUtf8, session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
-    try std.testing.expect(!session.playing());
+    try std.testing.expect(!session.isPlaying());
     try std.testing.expectEqualStrings("components.tag", diagnostics.path);
 }
 
@@ -458,7 +458,7 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
     try std.testing.expectError(error.GameNeedsGpu, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
-    try std.testing.expect(!session.playing());
+    try std.testing.expect(!session.isPlaying());
     try std.testing.expectEqualStrings("LevelMissing", session.failure.?.text());
 }
 
@@ -487,7 +487,7 @@ test "a game starting on a scene starts on the one being edited, and is refused 
     const api = application.library.Library(Starting, test_fingerprint).entry();
     started_on = null;
     try std.testing.expectError(error.SceneUnregistered, session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
-    try std.testing.expect(!session.playing());
+    try std.testing.expect(!session.isPlaying());
     try std.testing.expectEqual(null, started_on);
 
     const edited: engine.asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b1);

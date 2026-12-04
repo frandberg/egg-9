@@ -873,7 +873,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         pub fn acquireSurfaceImage(self: *Self, surface_handle: Gpu.Surface.Handle) AcquireSurfaceImageError!?*Image {
             const swapchain = self.getSwapchain(surface_handle) orelse return error.SurfaceMissing;
-            return try swapchain.getAttachment(&self.core_handles);
+            return try swapchain.findAttachment(&self.core_handles);
         }
 
         /// Gather presentation sync for every swapchain with an acquired image. Paired with

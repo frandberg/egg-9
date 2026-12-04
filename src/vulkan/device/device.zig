@@ -175,7 +175,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             errdefer device.destroyDevice(vk_allocator);
             log.info("Logical device created", .{});
 
-            var queues = try Queue.getQueueHandles(deriveQueueRoles(gpu_config), device, vk_allocator, device_info.queue_family_indices);
+            var queues = try Queue.collectQueueHandles(deriveQueueRoles(gpu_config), device, vk_allocator, device_info.queue_family_indices);
             errdefer queues.deinit(device, vk_allocator);
 
             log.info("queue families: graphics={}, transfer={} ({s})", .{
@@ -567,7 +567,7 @@ fn createLogicalDevice(
     requirements: DeviceRequirements,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) !Device {
-    const indices = try Queue.uniqueFamilyIndices(info.queue_family_indices, requirements.queue_roles, allocator);
+    const indices = try Queue.collectUniqueFamilyIndices(info.queue_family_indices, requirements.queue_roles, allocator);
     defer allocator.free(indices);
 
     // Up to three families: graphics, a separate present family, and a dedicated transfer family.

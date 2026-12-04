@@ -21,7 +21,7 @@ pub fn free(comptime Scene: type, scene: *const Scene, wanted: []const u8, self:
     const tag = if (wanted.len == 0) "entity" else wanted;
     // A name longer than a tag is cut before it is numbered: numbered only when the cut is taken.
     const fitted = cut(tag, Tag.capacity);
-    if (!taken(Scene, scene, fitted, self)) {
+    if (!isTaken(Scene, scene, fitted, self)) {
         if (Tag.fromText(fitted)) |fits| return fits else |_| {}
     }
     const base = stem(tag);
@@ -32,7 +32,7 @@ pub fn free(comptime Scene: type, scene: *const Scene, wanted: []const u8, self:
         const tail = std.fmt.bufPrint(&digits, "_{d}", .{number}) catch unreachable;
         const head = cut(base, buffer.len - tail.len);
         const candidate = std.fmt.bufPrint(&buffer, "{s}{s}", .{ head, tail }) catch unreachable;
-        if (!taken(Scene, scene, candidate, self)) return Tag.fromText(candidate) catch unreachable;
+        if (!isTaken(Scene, scene, candidate, self)) return Tag.fromText(candidate) catch unreachable;
     }
 }
 
@@ -42,12 +42,12 @@ pub fn free(comptime Scene: type, scene: *const Scene, wanted: []const u8, self:
 pub fn freeCopies(comptime Scene: type, scene: *Scene, copies: []const EntityUuid) void {
     for (copies) |uuid| {
         const tag = scene.get(uuid, .tag) orelse continue;
-        if (!taken(Scene, scene, tag.text(), uuid)) continue;
+        if (!isTaken(Scene, scene, tag.text(), uuid)) continue;
         tag.* = free(Scene, scene, tag.text(), uuid);
     }
 }
 
-fn taken(comptime Scene: type, scene: *const Scene, tag: []const u8, self: ?EntityUuid) bool {
+fn isTaken(comptime Scene: type, scene: *const Scene, tag: []const u8, self: ?EntityUuid) bool {
     return engine.scene.findTagOwner(Scene, scene, tag, self) != null;
 }
 

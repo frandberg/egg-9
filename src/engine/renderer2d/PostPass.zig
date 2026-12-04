@@ -143,7 +143,7 @@ fn beginRenderPass(gpu: Gpu.Context, cmd_buffer: CommandBuffer, source: SceneIma
         // Naming the sources moves them to `shader_read` before rendering opens, the only legal
         // point: dynamic rendering forbids transitions between begin and end.
         .sampled_targets = sampled[0..count],
-        .size = try output.getSize(gpu),
+        .size = try output.findSize(gpu),
     });
 }
 

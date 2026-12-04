@@ -197,7 +197,7 @@ fn sourceOf(id: ig.TextureID) !Source {
 /// `error.ImGuiTextureFormatUnsupported` when ImGui asks for a texture that is not RGBA32;
 /// `error.ImGuiTextureInvalid` for a draw command with `ImTextureID_Invalid`.
 pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: rendering.RenderTarget) RenderError!void {
-    switch (try output.getFormat(self.gpu)) {
+    switch (try output.findFormat(self.gpu)) {
         .color => |color| if (color != self.format) return error.OutputFormatChanged,
         else => return error.OutputFormatChanged,
     }
@@ -258,7 +258,7 @@ pub fn render(self: *Renderer, frame: Frame, draw_data: *ig.DrawData, output: re
         }
     };
 
-    const size = try output.getSize(self.gpu);
+    const size = try output.findSize(self.gpu);
     cmd.beginRenderPass(.{
         // A `null` clear loads: the UI draws over what the output already holds.
         .color_attachments = &.{.{ .target = output, .clear_value = self.clear_color }},
@@ -321,7 +321,7 @@ fn clearOnly(self: *Renderer, frame: Frame, output: rendering.RenderTarget) !voi
     cmd.beginRenderPass(.{
         .color_attachments = &.{.{ .target = output, .clear_value = self.clear_color }},
         .depth_stencil_attachment = null,
-        .size = try output.getSize(self.gpu),
+        .size = try output.findSize(self.gpu),
     }) catch |err| switch (err) {
         error.AttachmentUnavailable => return,
         else => return err,

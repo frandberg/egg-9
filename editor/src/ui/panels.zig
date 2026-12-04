@@ -60,7 +60,7 @@ pub const layout_version: u32 = version: {
 };
 
 /// The View menu's Panels: a check per closable panel, toggling it. Returns whether one changed.
-pub fn menu(open: *Open) bool {
+pub fn showMenu(open: *Open) bool {
     var changed = false;
     for (std.enums.values(Id)) |id| {
         const declared = panel(id);

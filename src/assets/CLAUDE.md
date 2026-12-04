@@ -229,7 +229,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     glyphs' padding (`FontLayout.countMipLevels`): a glyph's padding holds its own distances, fading to
     nothing where its rect ends.
   - **The artifact is not the source**: `fonts/<stem>.json` and `fonts/<stem>.png`
-    (`artifact_path.zig`, `fontPageName`), where every other kind keeps its source's name.
+    (`artifact_path.zig`, `makeFontPageName`), where every other kind keeps its source's name.
 
 ## Meshes
 
@@ -404,7 +404,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
   and never hand-authored. The `shaders/<name>.spv` / `textures/<name>` / `atlases/<name>` /
   `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `fonts/<stem>.json` / `meshes/<stem>.json` scheme lives in
-  `format/artifact_path.zig` (`artifactPath`), beside `manifest_file_name` — **the single
+  `format/artifact_path.zig` (`makeArtifactPath`), beside `manifest_file_name` — **the single
   definition**, called both when writing `manifest.json` and when deciding where the build writes
   artifacts, so the two cannot drift. It sits in `format/` rather than here because the build needs
   it and cannot import this file.
@@ -413,14 +413,14 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     build's merged directory keeps whichever it copied last, with nothing saying so.
     `format.isSameArtifact` asks it of the scheme itself, allocating nothing, so `write` needs no
     allocator; `findSharedArtifact` names the pair for the tool's sentence.
-  - `pagePath` (an atlas's or a font's page) is in the same file for the same reason, and because the
+  - `makePagePath` (an atlas's or a font's page) is in the same file for the same reason, and because the
     rule it encodes — the page image sits beside its layout, named by `meta.image` — has three callers
     that must agree: the build copying the page beside the layout artifact, the build resolving the
     page's *source*, and the asset manager deriving the page from `Entry.artifact_path` at load time.
   - **`fromRegistry` takes an `artifact_root: ?[]const u8`**, and that is what lets a default
     build install `manifest.json` without the artifacts beside it: `null` leaves paths relative
     for a packaged build, a root makes them absolute into the build cache. The join lives here
-    rather than in `asset_registry` so path construction stays beside `artifactPath` where it is
+    rather than in `asset_registry` so path construction stays beside `makeArtifactPath` where it is
     tested, and the tool contributes no path code of its own.
 - **The manifest must never carry authoring identity**, and `test "the manifest carries nothing
   the runtime does not read"` pins the three that matter. `Entry` is `{ artifact_path, metadata }` —

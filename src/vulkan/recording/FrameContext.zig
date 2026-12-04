@@ -16,9 +16,9 @@ const AcquiredTarget = struct {
     final_usage: Image.Usage,
 };
 
-pub fn init(gpa: std.mem.Allocator) FrameContext {
+pub fn init(backing: std.mem.Allocator) FrameContext {
     return .{
-        .arena = std.heap.ArenaAllocator.init(gpa),
+        .arena = std.heap.ArenaAllocator.init(backing),
         .acquired_targets = .empty,
     };
 }

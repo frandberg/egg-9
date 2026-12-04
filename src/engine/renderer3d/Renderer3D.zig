@@ -263,7 +263,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     // Every path, early returns and errors included: a draw left over is drawn again next frame.
     defer self.discardFrame();
     const look = try self.groups.validate(group);
-    const size = try output.getSize(self.gpu);
+    const size = try output.findSize(self.gpu);
     if (size.width == 0 or size.height == 0) return;
     const scene = try self.fitScene(size);
     const view_projection = camera.viewProjectionMatrix(size);
@@ -298,7 +298,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     }, shadow, .{ .scene = scene, .clear_color = look.clear_color });
     // Bloom reads the lit scene; the post pass adds it before exposure.
     const bloom = if (environment.bloom) |settings| try self.bloom_pass.render(frame, scene.color, scene.size, settings, null) else null;
-    const output_format = switch (try output.getFormat(self.gpu)) {
+    const output_format = switch (try output.findFormat(self.gpu)) {
         .color => |color| color,
         else => return error.RenderTargetFormatUnsupported,
     };

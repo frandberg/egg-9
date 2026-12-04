@@ -396,7 +396,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     defer self.discard();
 
     const look = try self.groups.validate(group);
-    const size = try output.getSize(self.gpu);
+    const size = try output.findSize(self.gpu);
     if (size.width == 0 or size.height == 0) return;
     const scene = try self.fitScene(size);
     // What the passes need of the camera, asked once: whatever its kind, a matrix to draw and cull
@@ -435,7 +435,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
     } else null;
     // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.
     const bloom = if (environment.bloom) |settings| try self.bloom_pass.render(frame, scene.color, scene.size, settings, if (light) |lit| .{ lit, scene.mask } else null) else null;
-    const output_format = switch (try output.getFormat(self.gpu)) {
+    const output_format = switch (try output.findFormat(self.gpu)) {
         .color => |color| color,
         else => return error.RenderTargetFormatUnsupported,
     };

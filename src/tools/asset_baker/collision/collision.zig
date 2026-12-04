@@ -12,6 +12,10 @@ const Gltf = @import("../model/Gltf.zig");
 const convert = @import("../model/convert.zig");
 const tree = @import("tree.zig");
 
+const subtract = convert.subtract;
+const dot = convert.dot;
+const cross = convert.cross;
+
 const Layout = asset.CollisionMeshLayout;
 
 /// What `bake` fails with, beside what opening the model and reading its files do.
@@ -222,18 +226,6 @@ fn outwardNormal(positions: []const [3]f32, triangle: [3]u32) [3]f32 {
     return .{ normal[0] / length, normal[1] / length, normal[2] / length };
 }
 
-fn subtract(a: [3]f32, b: [3]f32) [3]f32 {
-    return .{ a[0] - b[0], a[1] - b[1], a[2] - b[2] };
-}
-
-fn dot(a: [3]f32, b: [3]f32) f32 {
-    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-fn cross(a: [3]f32, b: [3]f32) [3]f32 {
-    return .{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
-}
-
 const test_model = @import("../model/test_model.zig");
 
 /// The edge of `parts`' triangle whose corners are at `a` and `b`, whichever triangle has it first:
@@ -380,17 +372,10 @@ test "the tree holds every triangle once inside its boxes, leaves of at most fou
     for (built.parts.nodes) |node| try std.testing.expect(node.count <= tree.max_leaf);
     // Not a list: an even scatter gives a tree about as deep as halving would.
     var deepest: u32 = 0;
-    try measureDepth(built.parts.nodes, 0, 1, &deepest);
+    tree.measureDepth(built.parts.nodes, 0, 1, &deepest);
     try std.testing.expect(deepest <= 16);
     const again = try build(a, soup.positions, soup.triangles);
     try std.testing.expectEqualSlices(u8, bytes, try expectAccepted(a, again.parts));
-}
-
-fn measureDepth(nodes: []const Layout.Node, at: u32, depth: u32, deepest: *u32) !void {
-    deepest.* = @max(deepest.*, depth);
-    if (nodes[at].isLeaf()) return;
-    try measureDepth(nodes, at + 1, depth + 1, deepest);
-    try measureDepth(nodes, nodes[at].first, depth + 1, deepest);
 }
 
 /// `model` built and baked, named `model`.

@@ -192,7 +192,7 @@ pub fn refresh(self: *Commands, app: *Application) void {
     self.asked.len = 0;
     for (std.enums.values(Id)) |id| {
         var state = find(app, id);
-        state.enabled = isOffered(spec(id), state.enabled, app.play.playing(), app.prefab_document != null, app.editing() == .scene3d);
+        state.enabled = isOffered(spec(id), state.enabled, app.play.isPlaying(), app.prefab_document != null, app.editing() == .scene3d);
         self.states.set(id, state);
     }
 }
@@ -263,7 +263,7 @@ pub fn iconButton(self: *Commands, id: Id) void {
 /// Ask for every command whose key was pressed, under the rules (above). Routed globally, so a key
 /// works whichever panel has the focus.
 pub fn readKeys(self: *Commands, app: *Application) void {
-    const playing = app.play.playing();
+    const playing = app.play.isPlaying();
     const typing = ig.getIO().?.want_text_input;
     // While the 3D view is flown, its keys — W, A, S, D, Q, E — move it: only a chord with Ctrl (Cmd)
     // reaches a command.
@@ -310,7 +310,7 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
     const selected = document.selection.count() > 0;
     const made = document.hasInstanceEntitySelected();
     const root = document.hasPrefabRootSelected();
-    const playing = app.play.playing();
+    const playing = app.play.isPlaying();
     const label = spec(id).label;
     return switch (id) {
         .revert => .{ .enabled = document.history.isDirty(), .label = label },

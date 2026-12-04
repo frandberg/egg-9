@@ -115,7 +115,7 @@ pub fn create(allocator: std.mem.Allocator, desc: Desc) CreateError!*Gui {
     io.config_flags.nav_enable_keyboard = true;
     io.config_flags.docking_enable = desc.docking;
 
-    const format = switch (try (try desc.canvas.target()).getFormat(desc.gpu)) {
+    const format = switch (try (try desc.canvas.target()).findFormat(desc.gpu)) {
         .color => |color| color,
         else => return error.RenderTargetFormatUnsupported,
     };

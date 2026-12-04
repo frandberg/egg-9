@@ -139,7 +139,7 @@ by relative path.
 
 The build-graph side, and the payoff for the pure-`std` invariant in `src/assets/CLAUDE.md`:
 `assets.zig` `@import`s `../../src/assets/format/format.zig` by relative path and uses
-`Kind`/`MetaData`/`AssetSpec`/`artifactPath` directly. It holds no copy of the entry shape and no
+`Kind`/`MetaData`/`AssetSpec`/`makeArtifactPath` directly. It holds no copy of the entry shape and no
 second artifact-path scheme. Only the *formats* are shared this way: `Registry` and `Manifest` import
 `utils` for the uuid, which build.zig's own compilation cannot see, so the build drives them through
 the `asset_registry` executable — one definition of every format, not a second, untyped one written

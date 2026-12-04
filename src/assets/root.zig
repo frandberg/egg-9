@@ -53,11 +53,11 @@ pub const max_source_bytes = format.max_source_bytes;
 
 pub const Kind = format.Kind;
 pub const MetaData = format.MetaData;
-pub const nameFromSourcePath = format.nameFromSourcePath;
+pub const makeDefaultName = format.makeDefaultName;
 
-/// Where an atlas's or a font's page sits, given its layout's artifact path. (`artifactPath` is not
+/// Where an atlas's or a font's page sits, given its layout's artifact path. (`makeArtifactPath` is not
 /// exported here: `Manifest` and the build call it from `format/` directly.)
-pub const pagePath = format.pagePath;
+pub const makePagePath = format.makePagePath;
 
 pub const Handle = handle.Handle;
 pub const TextureHandle = handle.TextureHandle;

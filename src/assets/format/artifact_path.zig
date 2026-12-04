@@ -17,14 +17,14 @@ pub const manifest_file_name = "manifest.json";
 /// gaining `.spv` unless it has it, and a font and a mesh named for their stem, `.json`. Only the basename counts, so
 /// two sources of one kind with one basename build to one file — which `Registry` refuses
 /// (`isSameArtifact`). The caller owns the result.
-pub fn artifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) std.mem.Allocator.Error![]u8 {
+pub fn makeArtifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) std.mem.Allocator.Error![]u8 {
     const name = artifactName(asset_kind, source_path);
     const file_name = try std.mem.concat(allocator, u8, &.{ name.base, name.suffix });
     defer allocator.free(file_name);
     return std.fs.path.join(allocator, &.{ kindDirectory(asset_kind), file_name });
 }
 
-/// Whether `a` and `b`, two sources of `asset_kind`, build to the same artifact (`artifactPath`).
+/// Whether `a` and `b`, two sources of `asset_kind`, build to the same artifact (`makeArtifactPath`).
 /// Sources of two kinds never do: each kind has a directory of its own.
 pub fn isSameArtifact(asset_kind: kind.Kind, a: []const u8, b: []const u8) bool {
     return artifactName(asset_kind, a).eql(artifactName(asset_kind, b));
@@ -58,7 +58,7 @@ fn artifactName(asset_kind: kind.Kind, source_path: []const u8) ArtifactName {
         // An already-compiled shader keeps its name rather than gaining a second `.spv`.
         .shader => .{ .base = basename, .suffix = if (std.mem.endsWith(u8, basename, ".spv")) "" else ".spv" },
         // The *layout* the baker writes: the artifact is not the TrueType file but what was baked from
-        // it. The page sits beside it, named by `fontPageName`.
+        // it. The page sits beside it, named by `makeFontPageName`.
         .font => .{ .base = std.fs.path.stem(basename), .suffix = ".json" },
         // The layout the baker writes, under the name its buffer and pages are named after too.
         .mesh => .{ .base = meshName(source_path), .suffix = ".json" },
@@ -98,7 +98,7 @@ pub fn meshName(source_path: []const u8) []const u8 {
 /// The page image a font's source bakes to, as its layout names it: the source's stem, as a PNG. The
 /// build passes it to the baker, which writes it into the layout, so the layout and the file beside it
 /// agree by construction.
-pub fn fontPageName(allocator: std.mem.Allocator, source_path: []const u8) std.mem.Allocator.Error![]u8 {
+pub fn makeFontPageName(allocator: std.mem.Allocator, source_path: []const u8) std.mem.Allocator.Error![]u8 {
     return std.fmt.allocPrint(allocator, "{s}.png", .{std.fs.path.stem(source_path)});
 }
 
@@ -109,7 +109,7 @@ pub fn fontPageName(allocator: std.mem.Allocator, source_path: []const u8) std.m
 /// because the rule has several callers that must agree: the build, which copies an atlas's page
 /// beside its layout artifact and resolves the page's *source*, and puts a baked font's page beside
 /// its layout; and the runtime loader, which derives either page from `Manifest.Entry.artifact_path`.
-pub fn pagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []const u8) std.mem.Allocator.Error![]u8 {
+pub fn makePagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []const u8) std.mem.Allocator.Error![]u8 {
     const dir = std.fs.path.dirname(layout_path) orelse "";
     return std.fs.path.join(allocator, &.{ dir, image });
 }
@@ -117,50 +117,50 @@ pub fn pagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []
 test "artifact paths follow the per-kind scheme" {
     const allocator = std.testing.allocator;
 
-    const shader = try artifactPath(allocator, .shader, "shaders/triangle.vert");
+    const shader = try makeArtifactPath(allocator, .shader, "shaders/triangle.vert");
     defer allocator.free(shader);
     try std.testing.expectEqualStrings("shaders/triangle.vert.spv", shader);
 
-    const texture = try artifactPath(allocator, .texture, "textures/test.png");
+    const texture = try makeArtifactPath(allocator, .texture, "textures/test.png");
     defer allocator.free(texture);
     try std.testing.expectEqualStrings("textures/test.png", texture);
 
-    const atlas = try artifactPath(allocator, .atlas, "atlases/test_atlas.json");
+    const atlas = try makeArtifactPath(allocator, .atlas, "atlases/test_atlas.json");
     defer allocator.free(atlas);
     try std.testing.expectEqualStrings("atlases/test_atlas.json", atlas);
 
-    const scene = try artifactPath(allocator, .scene, "scenes/demo.json");
+    const scene = try makeArtifactPath(allocator, .scene, "scenes/demo.json");
     defer allocator.free(scene);
     try std.testing.expectEqualStrings("scenes/demo.json", scene);
 
-    const tilemap = try artifactPath(allocator, .tilemap, "tilemaps/ground.json");
+    const tilemap = try makeArtifactPath(allocator, .tilemap, "tilemaps/ground.json");
     defer allocator.free(tilemap);
     try std.testing.expectEqualStrings("tilemaps/ground.json", tilemap);
 
-    const prefab = try artifactPath(allocator, .prefab, "prefabs/coin.json");
+    const prefab = try makeArtifactPath(allocator, .prefab, "prefabs/coin.json");
     defer allocator.free(prefab);
     try std.testing.expectEqualStrings("prefabs/coin.json", prefab);
 
     // A font's artifact is what was baked from it, named for the source's stem.
-    const font = try artifactPath(allocator, .font, "fonts/Inter-Regular.ttf");
+    const font = try makeArtifactPath(allocator, .font, "fonts/Inter-Regular.ttf");
     defer allocator.free(font);
     try std.testing.expectEqualStrings("fonts/Inter-Regular.json", font);
     // A mesh's is its layout, named for the source's stem, as its buffer and pages are.
-    const mesh = try artifactPath(allocator, .mesh, "models/crate.glb");
+    const mesh = try makeArtifactPath(allocator, .mesh, "models/crate.glb");
     defer allocator.free(mesh);
     try std.testing.expectEqualStrings("meshes/crate.json", mesh);
     try std.testing.expectEqualStrings("crate", meshName("models/crate.glb"));
     // A collision mesh's too, apart from the mesh of the same model.
-    const collision = try artifactPath(allocator, .collision_mesh, "models/crate.glb");
+    const collision = try makeArtifactPath(allocator, .collision_mesh, "models/crate.glb");
     defer allocator.free(collision);
     try std.testing.expectEqualStrings("collision/crate.json", collision);
 
-    const font_page = try fontPageName(allocator, "fonts/Inter-Regular.ttf");
+    const font_page = try makeFontPageName(allocator, "fonts/Inter-Regular.ttf");
     defer allocator.free(font_page);
     try std.testing.expectEqualStrings("Inter-Regular.png", font_page);
 
     // Only the basename matters — nested source dirs collapse.
-    const nested = try artifactPath(allocator, .texture, "a/b/c/deep.png");
+    const nested = try makeArtifactPath(allocator, .texture, "a/b/c/deep.png");
     defer allocator.free(nested);
     try std.testing.expectEqualStrings("textures/deep.png", nested);
 }
@@ -183,9 +183,9 @@ test "two sources build to one artifact exactly when their artifact paths are eq
         .{ .collision_mesh, "models/crate.gltf", "props/crate.glb", true },
     };
     for (cases) |case| {
-        const a = try artifactPath(allocator, case[0], case[1]);
+        const a = try makeArtifactPath(allocator, case[0], case[1]);
         defer allocator.free(a);
-        const b = try artifactPath(allocator, case[0], case[2]);
+        const b = try makeArtifactPath(allocator, case[0], case[2]);
         defer allocator.free(b);
         try std.testing.expectEqual(std.mem.eql(u8, a, b), case[3]);
         try std.testing.expectEqual(case[3], isSameArtifact(case[0], case[1], case[2]));
@@ -195,7 +195,7 @@ test "two sources build to one artifact exactly when their artifact paths are eq
 test "an already-compiled shader keeps its .spv name rather than gaining a second one" {
     const allocator = std.testing.allocator;
 
-    const path = try artifactPath(allocator, .shader, "shaders/prebuilt.spv");
+    const path = try makeArtifactPath(allocator, .shader, "shaders/prebuilt.spv");
     defer allocator.free(path);
     try std.testing.expectEqualStrings("shaders/prebuilt.spv", path);
 }
@@ -203,12 +203,12 @@ test "an already-compiled shader keeps its .spv name rather than gaining a secon
 test "a page resolves beside its layout" {
     const allocator = std.testing.allocator;
 
-    const nested = try pagePath(allocator, "atlases/test_atlas.json", "test_atlas.png");
+    const nested = try makePagePath(allocator, "atlases/test_atlas.json", "test_atlas.png");
     defer allocator.free(nested);
     try std.testing.expectEqualStrings("atlases/test_atlas.png", nested);
 
     // A layout with no directory component must not produce a leading separator.
-    const flat = try pagePath(allocator, "test_atlas.json", "test_atlas.png");
+    const flat = try makePagePath(allocator, "test_atlas.json", "test_atlas.png");
     defer allocator.free(flat);
     try std.testing.expectEqualStrings("test_atlas.png", flat);
 }

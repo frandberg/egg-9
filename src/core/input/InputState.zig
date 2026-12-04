@@ -210,16 +210,16 @@ test "a key set is down, pressed or released when any one of its keys is" {
 
     state.beginFrame();
     state.apply(keyEvent(.up, .press));
-    try std.testing.expect(in.anyPressed(&jump));
-    try std.testing.expect(in.anyDown(&jump));
-    try std.testing.expect(!in.anyReleased(&jump));
-    try std.testing.expect(!in.anyDown(&.{ .left, .a }));
+    try std.testing.expect(in.wasAnyPressed(&jump));
+    try std.testing.expect(in.isAnyDown(&jump));
+    try std.testing.expect(!in.wasAnyReleased(&jump));
+    try std.testing.expect(!in.isAnyDown(&.{ .left, .a }));
 
     state.beginFrame();
     state.apply(keyEvent(.up, .release));
-    try std.testing.expect(in.anyReleased(&jump));
-    try std.testing.expect(!in.anyPressed(&jump));
-    try std.testing.expect(!in.anyDown(&jump));
+    try std.testing.expect(in.wasAnyReleased(&jump));
+    try std.testing.expect(!in.wasAnyPressed(&jump));
+    try std.testing.expect(!in.isAnyDown(&jump));
 }
 
 test "the first cursor event sets the position without a delta" {
