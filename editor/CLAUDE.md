@@ -158,7 +158,7 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   drops what was built from assets — the drawing's map and text quads and map bodies
   (`SceneDrawing2D.forgetBuilt`), the parsed prefabs (`Prefabs.forgetAll`) — and, if the game plays,
   stops and starts it, since a game builds its quads when it starts.
-- **Every build of a project runs the editor's build tools** (`project/tools.zig`): the four
+- **Every build of a project runs the editor's build tools** (`project/tools.zig`): the five
   installed beside the editor, found from where its executable is at startup (`Project.findTools`)
   and passed to each build as `-D<tool>=<path>` after its compile flags — the watcher's, Run's,
   Export's and opening's alike; New project runs at egg-9's root and needs none. A project's build

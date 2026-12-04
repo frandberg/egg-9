@@ -1,0 +1,177 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T, size_t Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+    
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+    
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+    
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+    
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct Quads;
+struct Quad_1;
+
+struct Quad
+{
+    float4 axes;
+    float3 origin;
+    uint texture_and_flags;
+    float4 source;
+    float4 tint;
+    uint normal_index;
+    float field_range;
+    float ellipse_hole;
+};
+
+struct PushConstants
+{
+    float4x4 view_projection;
+    device Quads* quads;
+    uint linear_sampler;
+    uint nearest_sampler;
+};
+
+struct Quad_1
+{
+    float4 axes;
+    packed_float3 origin;
+    uint texture_and_flags;
+    float4 source;
+    float4 tint;
+    uint normal_index;
+    float field_range;
+    float ellipse_hole;
+    char _m0_final_padding[4];
+};
+
+struct Quads
+{
+    Quad_1 quads[1];
+};
+
+constant spvUnsafeArray<uint, 6> _36 = spvUnsafeArray<uint, 6>({ 0u, 1u, 2u, 2u, 3u, 0u });
+constant spvUnsafeArray<float2, 4> _104 = spvUnsafeArray<float2, 4>({ float2(-0.5), float2(0.5, -0.5), float2(0.5), float2(-0.5, 0.5) });
+constant spvUnsafeArray<float2, 4> _164 = spvUnsafeArray<float2, 4>({ float2(0.0, 1.0), float2(1.0), float2(1.0, 0.0), float2(0.0) });
+
+struct main0_out
+{
+    float2 out_texcoord [[user(locn0)]];
+    uint out_texture_index [[user(locn1)]];
+    float4 out_color [[user(locn2)]];
+    uint out_flags [[user(locn3)]];
+    uint out_normal_index [[user(locn4)]];
+    float4 out_axes [[user(locn5)]];
+    float out_field_range [[user(locn6)]];
+    float2 out_local [[user(locn7)]];
+    float out_ellipse_hole [[user(locn8)]];
+    float4 gl_Position [[position]];
+};
+
+static inline __attribute__((always_inline))
+uint findQuadOfVertex(thread uint& gl_VertexIndex)
+{
+    return uint(int(gl_VertexIndex)) / 6u;
+}
+
+static inline __attribute__((always_inline))
+uint findCornerOfVertex(thread uint& gl_VertexIndex)
+{
+    return _36[uint(int(gl_VertexIndex)) % 6u];
+}
+
+static inline __attribute__((always_inline))
+float2 normalizeOrZero(thread const float2& v)
+{
+    float length_squared = dot(v, v);
+    float2 _56;
+    if (length_squared > 0.0)
+    {
+        _56 = v * rsqrt(length_squared);
+    }
+    else
+    {
+        _56 = float2(0.0);
+    }
+    return _56;
+}
+
+vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uint gl_VertexIndex [[vertex_id]])
+{
+    main0_out out = {};
+    uint quad_index = findQuadOfVertex(gl_VertexIndex);
+    uint corner = findCornerOfVertex(gl_VertexIndex);
+    Quad _94;
+    _94.axes = push_constants.quads->quads[quad_index].axes;
+    _94.origin = float3(push_constants.quads->quads[quad_index].origin);
+    _94.texture_and_flags = push_constants.quads->quads[quad_index].texture_and_flags;
+    _94.source = push_constants.quads->quads[quad_index].source;
+    _94.tint = push_constants.quads->quads[quad_index].tint;
+    _94.normal_index = push_constants.quads->quads[quad_index].normal_index;
+    _94.field_range = push_constants.quads->quads[quad_index].field_range;
+    _94.ellipse_hole = push_constants.quads->quads[quad_index].ellipse_hole;
+    Quad quad = _94;
+    float2 local = _104[corner];
+    float3 world = float3((quad.axes.xy * local.x) + (quad.axes.zw * local.y), 0.0) + quad.origin;
+    bool rotated = (quad.texture_and_flags & 2147483648u) != 0u;
+    uint _142;
+    if (rotated)
+    {
+        _142 = (corner + 3u) % 4u;
+    }
+    else
+    {
+        _142 = corner;
+    }
+    uint sample_corner = _142;
+    out.out_texcoord = quad.source.xy + (quad.source.zw * _164[sample_corner]);
+    out.out_texture_index = quad.texture_and_flags & 67108863u;
+    out.out_flags = quad.texture_and_flags & 4227858432u;
+    out.out_normal_index = quad.normal_index;
+    float2 param = quad.axes.xy;
+    float2 param_1 = quad.axes.zw;
+    out.out_axes = float4(normalizeOrZero(param), normalizeOrZero(param_1));
+    out.out_color = quad.tint;
+    out.out_field_range = quad.field_range;
+    out.out_local = local;
+    out.out_ellipse_hole = quad.ellipse_hole;
+    out.gl_Position = push_constants.view_projection * float4(world, 1.0);
+    out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
+    return out;
+}
+

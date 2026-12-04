@@ -136,8 +136,8 @@ At the root:
     file refused by it by name, a scene
     requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
     poll by name — and drawn bounds against the real manager;
-  - **`tests/shaders/`**: the engine's committed shaders, each mode's variant, byte for byte what
-    their sources compile to;
+  - **`tests/shaders/`**: the engine's committed shaders, SPIR-V and MSL, each mode's variant, byte
+    for byte what their sources compile and convert to;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
     mapping, the style scaled only by what a window's coordinates do not carry, viewports' mapping, drag payloads, a texture's thumbnail fit, the gizmo's matrices, a color split into a picker's
     sRGB color and its intensity in stops and joined back, a body drawn with its collider read-only,
@@ -277,7 +277,8 @@ At the root:
   `application`, into `zig-out/docs/`. Autodoc loads wasm, so serve it to read it:
   `python3 -m http.server -d zig-out/docs`. Never part of the default build.
 - `zig build engine-shaders` — recompile the engine's own shaders (the renderer's and
-  `imgui_integration`'s) into the SPIR-V committed beside them, each mode's variant; what an edit to
+  `imgui_integration`'s) into the SPIR-V committed beside them and convert that to the MSL committed
+  beside it, each mode's variant; what an edit to
   one needs, since a build embeds the committed files and `test` fails on a stale one
   (`build/CLAUDE.md`). Writes committed sources; never part of the default build.
 - `zig build imgui-bindings` — regenerate Dear ImGui's C wrapper and its description from the pinned
@@ -710,6 +711,10 @@ made, and add a line here with it.
   - `build/internal/shaders.zig:compileShader` is the **single** place shader flags are decided
     (`--target Vulkan-1.3`, SPIR-V 1.6), and every caller goes through it — the engine's shaders, the
     assets' and ImGui's — so no shader silently gets a compiler's Vulkan 1.0 default.
+  - **SPIRV-Cross** (a pinned URL dep, built from source as `spirv_cross`) is the one converter from
+    SPIR-V to the Metal Shading Language, a build tool carried beside the editor as `mr_glsl` is;
+    `shaders.zig:convertShader` is the single place its options are decided. GLSL stays every
+    shader's one source.
   - It has to stay a separate executable. build.zig's own binary is linked before `build()` runs,
     so no restructuring lets a linked-in compiler be called from a build script or from a custom
     `Step`'s `make`.

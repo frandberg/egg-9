@@ -47,6 +47,13 @@
             .hash = "mr_glsl-1.2.0-TvZVkHO9AAA9V1FlIo9-nHlmx7HkvcIC62JQmPZ9aCHt",
             .lazy = true,
         },
+        // The converter from SPIR-V to the Metal Shading Language, a build tool as `mr_glsl` is, so
+        // lazy too (`build/internal/spirv_cross.zig`).
+        .spirv_cross = .{
+            .url = "https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-1.4.309.0.tar.gz",
+            .hash = "N-V-__8AAM1LrwCDfyj8iT04xFfF4wg1jE0Gn0kNMwxysZrd",
+            .lazy = true,
+        },
         .zglfw = .{
             .url = "git+https://github.com/frandberg/zglfw#b36fc41b8bcff827a19d257139bf6f0cf0611730",
             .hash = "zglfw-0.10.0-dev-zgVDNFC9IQDpTlJL56Ss2ZIyUHrPtbweDcDsu3R328u6",

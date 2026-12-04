@@ -41,11 +41,12 @@ test "each tool is passed as its option, its executable's full path in the direc
     const flags = try makeFlags(std.testing.allocator, "/e/bin", ".exe");
     defer freeFlags(std.testing.allocator, &flags);
     const sep = std.fs.path.sep_str;
-    try std.testing.expectEqual(4, flags.len);
+    try std.testing.expectEqual(5, flags.len);
     try std.testing.expectEqualStrings("-Dmr_glsl=/e/bin" ++ sep ++ "mr_glsl.exe", flags[0]);
-    try std.testing.expectEqualStrings("-Dasset_registry=/e/bin" ++ sep ++ "asset_registry.exe", flags[1]);
-    try std.testing.expectEqualStrings("-Dasset_baker=/e/bin" ++ sep ++ "asset_baker.exe", flags[2]);
-    try std.testing.expectEqualStrings("-Dfingerprint=/e/bin" ++ sep ++ "fingerprint.exe", flags[3]);
+    try std.testing.expectEqualStrings("-Dspirv_cross=/e/bin" ++ sep ++ "spirv_cross.exe", flags[1]);
+    try std.testing.expectEqualStrings("-Dasset_registry=/e/bin" ++ sep ++ "asset_registry.exe", flags[2]);
+    try std.testing.expectEqualStrings("-Dasset_baker=/e/bin" ++ sep ++ "asset_baker.exe", flags[3]);
+    try std.testing.expectEqualStrings("-Dfingerprint=/e/bin" ++ sep ++ "fingerprint.exe", flags[4]);
 }
 
 test "making the options frees what it made when memory runs out" {

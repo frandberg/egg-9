@@ -50,10 +50,46 @@ pub fn compileShader(
     return compile_shader.addOutputFileArg(output_name);
 }
 
+/// The Metal Shading Language version every converted shader targets: MSL 3, which the Metal backend's
+/// argument buffers of resource ids and GPU addresses need.
+const msl_version = "30000";
+
+/// Converts one shader's SPIR-V to the Metal Shading Language and returns the result, its entry point
+/// `format.shader.msl_entry_point`.
+///
+/// The single place the conversion's options are decided, for the engine's shaders and registry
+/// assets alike: each global table (`src/core/gpu/bindless.glsl`) an argument buffer of its own in device
+/// memory, sets 0 and 1 at buffers 0 and 1 and the push constants after them; y flipped at the end of a
+/// vertex shader, since Metal's clip space is y up where the interface's target pixels are y down
+/// (`src/core/CLAUDE.md`).
+pub fn convertShader(
+    b: *std.Build,
+    /// The shader converter's executable.
+    converter: std.Build.LazyPath,
+    spirv: std.Build.LazyPath,
+    stage: format.shader.Stage,
+    /// The SPIR-V's entry point, renamed in the MSL.
+    entry_point: []const u8,
+    output_name: []const u8,
+) std.Build.LazyPath {
+    const convert = std.Build.Step.Run.create(b, b.fmt("run spirv_cross ({s})", .{output_name}));
+    convert.addFileArg(converter);
+    convert.addFileArg(spirv);
+    convert.addArgs(&.{ "--msl", "--msl-version", msl_version });
+    // Each global table an argument buffer of its own, in device memory since its length is unknown.
+    convert.addArgs(&.{ "--msl-argument-buffers", "--msl-argument-buffer-tier", "1" });
+    convert.addArgs(&.{ "--msl-device-argument-buffer", "0", "--msl-device-argument-buffer", "1" });
+    convert.addArg("--flip-vert-y");
+    convert.addArgs(&.{ "--rename-entry-point", entry_point, format.shader.msl_entry_point, stageArg(stage) });
+    convert.addArg("--output");
+    return convert.addOutputFileArg(output_name);
+}
+
 /// One of the engine's own shaders: the renderer's and `imgui_integration`'s, which their modules
-/// `@embedFile`. They are compiled once and committed beside their sources, a variant per mode
-/// (`Variant`), so a build embeds them without running a shader compiler; `zig build engine-shaders`
-/// rewrites them and `zig build test` checks them against their sources (`build/CLAUDE.md`).
+/// `@embedFile`. They are compiled once and committed beside their sources, in each form a backend reads
+/// (`Form`) and a variant per mode (`Variant`), so a build embeds them without running a shader compiler;
+/// `zig build engine-shaders` rewrites them and `zig build test` checks them against their sources
+/// (`build/CLAUDE.md`).
 pub const Internal = struct {
     /// The GLSL source, relative to egg-9's root.
     source: []const u8,
@@ -65,16 +101,24 @@ pub const Internal = struct {
 
     pub const Module = enum { engine, imgui };
 
-    /// Where its compiled `variant` is committed, relative to egg-9's root: `spirv/<variant>/` beside
-    /// its source.
-    pub fn committedPath(shader: Internal, b: *std.Build, variant: Variant) []const u8 {
+    /// Where its `form` as `variant` is committed, relative to egg-9's root: `spirv/<variant>/` or
+    /// `msl/<variant>/` beside its source.
+    pub fn committedPath(shader: Internal, b: *std.Build, form: Form, variant: Variant) []const u8 {
         const dir = std.fs.path.dirname(shader.source).?;
-        return b.fmt("{s}/spirv/{t}/{s}.spv", .{ dir, variant, std.fs.path.basename(shader.source) });
+        return b.fmt("{s}/{t}/{t}/{s}{s}", .{ dir, form, variant, std.fs.path.basename(shader.source), form.extension() });
     }
 
-    /// Its source compiled as `variant`, by `compiler`. `b` is egg-9's own builder, whose root its
-    /// paths are relative to.
-    pub fn compile(shader: Internal, b: *std.Build, compiler: std.Build.LazyPath, variant: Variant) std.Build.LazyPath {
+    /// Its `form` as `variant`, made from its source by the build's tools. `b` is egg-9's own builder,
+    /// whose root its paths are relative to.
+    pub fn make(shader: Internal, b: *std.Build, tools: InternalTools, form: Form, variant: Variant) std.Build.LazyPath {
+        const spirv = shader.compile(b, tools.compiler, variant);
+        return switch (form) {
+            .spirv => spirv,
+            .msl => convertShader(b, tools.converter, spirv, shader.stage, "main", b.fmt("{s}.metal", .{std.fs.path.basename(shader.source)})),
+        };
+    }
+
+    fn compile(shader: Internal, b: *std.Build, compiler: std.Build.LazyPath, variant: Variant) std.Build.LazyPath {
         // `bindless.glsl`, the global tables' declaration, lives beside the interface it describes; what
         // every renderer's shaders include (`color.glsl`) beside the parts they share, and what one
         // renderer's include (`quad.glsl`, …) beside its shaders. The directories are one namespace, so
@@ -85,6 +129,26 @@ pub const Internal = struct {
         };
         const output_name = b.fmt("{s}.spv", .{std.fs.path.basename(shader.source)});
         return compileShader(b, compiler, variant.mode(), b.path(shader.source), shader.stage, output_name, include_dirs);
+    }
+};
+
+/// The tools that make an internal shader's forms: the compiler and the converter.
+pub const InternalTools = struct {
+    compiler: std.Build.LazyPath,
+    converter: std.Build.LazyPath,
+};
+
+/// What a backend reads a shader as: SPIR-V (Vulkan's) or the Metal Shading Language (Metal's), made
+/// from it.
+pub const Form = enum {
+    spirv,
+    msl,
+
+    fn extension(form: Form) []const u8 {
+        return switch (form) {
+            .spirv => ".spv",
+            .msl => ".metal",
+        };
     }
 };
 
@@ -137,16 +201,18 @@ pub const internal = [_]Internal{
 pub fn embedInternal(b: *std.Build, module: *std.Build.Module, owner: Internal.Module, optimize: std.builtin.OptimizeMode) void {
     for (internal) |shader| {
         if (shader.module != owner) continue;
-        module.addAnonymousImport(shader.import_name, .{ .root_source_file = b.path(shader.committedPath(b, .of(optimize))) });
+        module.addAnonymousImport(shader.import_name, .{ .root_source_file = b.path(shader.committedPath(b, .spirv, .of(optimize))) });
     }
 }
 
-/// What `zig build engine-shaders` runs: each of the engine's shaders compiled as each variant, copied
-/// over its committed file.
-pub fn addInternalUpdate(b: *std.Build, compiler: std.Build.LazyPath) *std.Build.Step {
+/// What `zig build engine-shaders` runs: each of the engine's shaders made in each form as each
+/// variant, copied over its committed file.
+pub fn addInternalUpdate(b: *std.Build, tools: InternalTools) *std.Build.Step {
     const update = b.addUpdateSourceFiles();
     for (internal) |shader| {
-        for (std.enums.values(Variant)) |variant| update.addCopyFileToSource(shader.compile(b, compiler, variant), shader.committedPath(b, variant));
+        for (std.enums.values(Form)) |form| for (std.enums.values(Variant)) |variant| {
+            update.addCopyFileToSource(shader.make(b, tools, form, variant), shader.committedPath(b, form, variant));
+        };
     }
     return &update.step;
 }

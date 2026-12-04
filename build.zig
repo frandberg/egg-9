@@ -50,10 +50,12 @@ pub fn build(b: *std.Build) void {
     // last, else its welcome.
     const editor = editor_build.add(b, repository.tools);
     // Every program of ours checked whole by `test`: the editor, `egg9` and the tools it carries, and the
-    // project generator. Not `mr_glsl`, a dependency's.
+    // project generator. Not `mr_glsl` and `spirv_cross`, dependencies' programs.
     addProgramCheck(b, test_step, editor.exe);
     for (editor.helpers) |helper| {
-        if (!std.mem.eql(u8, helper.name, repository.tools.shader_compiler.name)) addProgramCheck(b, test_step, helper);
+        const ours = !std.mem.eql(u8, helper.name, repository.tools.shader_compiler.name) and
+            !std.mem.eql(u8, helper.name, repository.tools.shader_converter.name);
+        if (ours) addProgramCheck(b, test_step, helper);
     }
     addProgramCheck(b, test_step, repository.project_init);
     const editor_install = editor.install();
@@ -68,7 +70,10 @@ pub fn build(b: *std.Build) void {
     // Root-only and opt-in: it writes committed sources (`build/internal/imgui.zig`).
     // Root-only and opt-in, as `imgui-bindings` below: it writes the engine's committed shaders
     // (`build/internal/shaders.zig`).
-    b.step("engine-shaders", "Recompile the engine's own shaders into their committed SPIR-V, each mode's variant").dependOn(shaders.addInternalUpdate(b, repository.tools.shader_compiler.getEmittedBin()));
+    b.step("engine-shaders", "Recompile the engine's own shaders into their committed SPIR-V and MSL, each mode's variant").dependOn(shaders.addInternalUpdate(b, .{
+        .compiler = repository.tools.shader_compiler.getEmittedBin(),
+        .converter = repository.tools.shader_converter.getEmittedBin(),
+    }));
     const imgui_bindings = b.step("imgui-bindings", "Regenerate Dear ImGui's C wrapper and its description from the pinned ImGui (needs python3 with ply 3.11)");
     if (imgui_build.addBindingsUpdate(b)) |update| imgui_bindings.dependOn(update);
 }

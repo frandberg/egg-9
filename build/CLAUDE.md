@@ -86,7 +86,8 @@ by relative path.
   consumer would, and so is the published `registry_ops` (the registry's operations for the app's
   target, which the editor writes through), which `editor/build.zig` resolves by name the same way.
   Besides the modules an app links (`engine`, `application`, `asset`, `utils`, `core`, `imgui`), it
-  holds the build tools (`Tools`: `shader_compiler`, `asset_registry`, `asset_baker`, `fingerprint`)
+  holds the build tools (`Tools`: `shader_compiler`, `shader_converter`, `asset_registry`, `asset_baker`,
+  `fingerprint`)
   built for the host, the `project_init` generator, the host instance of the registry's operations and `math`, each only for
   a test step of its own, and `tests` — `TestRoots`, every test and benchmark root, which need
   `createModules`' private imports: `runtime`, `asset_pipeline`, `asset_set`, `windows_debug_info`,
@@ -280,17 +281,30 @@ in `std.json.Value` calls.
     would be one of two, chosen by the order of a list.
 - **The engine's own shaders are committed SPIR-V** (`shaders.internal`, one table read by all
   three below): the renderer's and `imgui_integration`'s, compiled into `spirv/<variant>/` beside
-  each source, a `debug` variant — unoptimized, with the debug information a shader debugger reads,
+  each source and that SPIR-V converted into `msl/<variant>/` beside it (`Form`) — the form each
+  backend reads — a `debug` variant — unoptimized, with the debug information a shader debugger reads,
   the source text included — embedded by a debug build and a `release` one by any other
-  (`Variant.of`). So a build of the engine runs no shader compiler for them.
+  (`Variant.of`). So a build of the engine runs no shader compiler or converter for them.
   - **`zig build engine-shaders` rewrites them** (`addInternalUpdate`, `addUpdateSourceFiles`), at
     egg-9's root, opt-in like `imgui-bindings`. Run at the root, the source path the debug variant
     records is relative to it (`./src/…`), so the bytes are the same in every checkout.
-  - **`zig build test` checks them** (`tests/shaders/committed.zig`): each variant compiled by the
-    test step's build beside the committed file, compared byte for byte, naming each stale file. A
+  - **`zig build test` checks them** (`tests/shaders/committed.zig`): each form and variant made by
+    the test step's build beside the committed file, compared byte for byte, naming each stale file. A
     source edited without the step fails it — a comment too, since the debug variant carries the text.
   - **`ReleaseSmall` embeds the `release` variant**, compiled `--optimize-perf` without
     `--optimize-size`: the size pass on a dozen small shaders is not worth a third variant.
+- **The conversion to MSL is SPIRV-Cross's command line** (`internal/spirv_cross.zig`, a plain source
+  package pinned by the Vulkan SDK tag of the glslang `mr_glsl` builds, lazy like it), its options in
+  one place (`convertShader`):
+  - **Each global table an argument buffer of its own**, in device memory: a table's length is unknown,
+    and SPIRV-Cross refuses an array of unknown length in a constant-memory argument buffer, or two
+    of them in one (`src/core/gpu/bindless.glsl`, a set each). Sets 0 and 1 are buffers 0 and 1; the
+    push constants follow at 2.
+  - **y flipped at the end of every vertex shader**: Metal's clip space is y up, where the interface's
+    target pixels count down (`src/core/CLAUDE.md`), so the Metal backend winds its fronts the other
+    way to match.
+  - **Every entry point renamed `main0`** (`asset.shader.msl_entry_point`), since MSL reserves `main`:
+    one name a backend asks for, whatever the SPIR-V's is.
 - **With includes, it asks `mr_glsl` for a dependency file** (`--write-deps` +
   `addDepFileOutputArg`). A directory argument hashes its path, not its contents (see the hazard
   above), so without it an edit to `bindless.glsl` would recompile nothing.
@@ -399,7 +413,7 @@ compile error: each is an invariant a copied line silently violates.
   bundle wrapped around a Linux executable. Read through the exe, `install.zig`'s configure-time
   platform check and `vulkan/device/Loader.zig`'s compile-time `builtin.os.tag` are the same value by
   construction.
-- **Build tools a build runs must be host-targeted.** `mr_glsl`, `asset_registry`, `asset_baker`, `project_init`,
+- **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,
   `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg`, stb_truetype, cgltf and MikkTSpace) and vulkan-zig's
   generator are built with `b.graph.host`, not the app's `target`. They *run* during the build, so
   targeting the app's platform makes every cross-compile fail with "unable to execute binaries from

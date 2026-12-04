@@ -24,6 +24,7 @@ const AssetSpec = format.AssetSpec;
 /// told by its build (`editor/build.zig`) — so the three cannot disagree.
 pub const artifact_names = struct {
     pub const shader_compiler = "mr_glsl";
+    pub const shader_converter = "spirv_cross";
     pub const asset_registry = "asset_registry";
     pub const asset_baker = "asset_baker";
     pub const fingerprint = "fingerprint";
@@ -37,6 +38,8 @@ pub const manifest_file_name = format.manifest_file_name;
 /// runs. Each function below takes only the tools it uses, not this bundle.
 pub const Tools = struct {
     shader_compiler: std.Build.LazyPath,
+    /// SPIR-V into the Metal Shading Language: each shader's MSL beside its SPIR-V.
+    shader_converter: std.Build.LazyPath,
     /// Everything in the pipeline that needs an asset's uuid: editing `registry.json`, rendering
     /// `manifest.json`, generating the asset-name constants.
     asset_registry: std.Build.LazyPath,

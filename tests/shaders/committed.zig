@@ -1,6 +1,6 @@
 //! The engine's committed shaders (`build/internal/shaders.zig`, `Internal`) against their sources:
-//! each variant compiled here by the build, beside the file a build embeds. A shader edited without
-//! `zig build engine-shaders` would otherwise ship its old SPIR-V with nothing noticing.
+//! each form and variant made here by the build, beside the file a build embeds. A shader edited
+//! without `zig build engine-shaders` would otherwise ship its old SPIR-V or MSL with nothing noticing.
 
 const std = @import("std");
 const paths = @import("shaders").paths;

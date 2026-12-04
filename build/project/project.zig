@@ -191,6 +191,7 @@ fn findEditorTools(b: *std.Build, project_name: []const u8) struct {
 } {
     const names = [_][]const u8{
         asset_pipeline.artifact_names.shader_compiler,
+        asset_pipeline.artifact_names.shader_converter,
         asset_pipeline.artifact_names.asset_registry,
         asset_pipeline.artifact_names.asset_baker,
         asset_pipeline.artifact_names.fingerprint,
@@ -217,7 +218,7 @@ fn findEditorTools(b: *std.Build, project_name: []const u8) struct {
         path.* = maybe.?;
     }
     return .{
-        .assets = .{ .shader_compiler = paths[0], .asset_registry = paths[1], .asset_baker = paths[2] },
-        .fingerprint = paths[3],
+        .assets = .{ .shader_compiler = paths[0], .shader_converter = paths[1], .asset_registry = paths[2], .asset_baker = paths[3] },
+        .fingerprint = paths[4],
     };
 }

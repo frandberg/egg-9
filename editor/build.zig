@@ -69,6 +69,7 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
         .assets = .{
             .tools = .{
                 .shader_compiler = host_tools.shader_compiler.getEmittedBin(),
+                .shader_converter = host_tools.shader_converter.getEmittedBin(),
                 .asset_registry = host_tools.asset_registry.getEmittedBin(),
                 .asset_baker = host_tools.asset_baker.getEmittedBin(),
             },
@@ -132,6 +133,7 @@ const tool_names = @typeInfo(modules.Tools).@"struct".field_names;
 /// (`asset_pipeline.artifact_names`), in the order of `modules.Tools`.
 const tool_options = [_][]const u8{
     asset_pipeline.artifact_names.shader_compiler,
+    asset_pipeline.artifact_names.shader_converter,
     asset_pipeline.artifact_names.asset_registry,
     asset_pipeline.artifact_names.asset_baker,
     asset_pipeline.artifact_names.fingerprint,

@@ -4,6 +4,7 @@ const std = @import("std");
 const shaders = @import("shaders.zig");
 const imgui_build = @import("imgui.zig");
 const file_dialog_build = @import("file_dialog.zig");
+const spirv_cross_build = @import("spirv_cross.zig");
 const asset_pipeline = @import("../assets/assets.zig");
 
 /// The mode every tool the build runs is built in, whatever the app's: the shader compiler, vulkan-zig's
@@ -101,6 +102,9 @@ pub const Tools = struct {
     /// The one GLSL compiler, `mr_glsl`: registry shaders, and the engine's own where they are committed
     /// and checked (`shaders.Internal`).
     shader_compiler: *std.Build.Step.Compile,
+    /// The one converter from SPIR-V to the Metal Shading Language, SPIRV-Cross's command line: the
+    /// engine's committed shaders and registry shaders alike (`shaders.convertShader`).
+    shader_converter: *std.Build.Step.Compile,
     /// Everything that touches `registry.json`, plus the two generators that need an asset's uuid.
     asset_registry: *std.Build.Step.Compile,
     /// The baker: a source into an artifact of another shape, run per entry (`build/assets/assets.zig`).
@@ -116,6 +120,7 @@ pub fn createTools(b: *std.Build, target: std.Build.ResolvedTarget) Tools {
     const tool_modules = createToolModules(b, target);
     return .{
         .shader_compiler = createShaderCompiler(b, target),
+        .shader_converter = spirv_cross_build.createConverter(b, target, tool_optimize),
         .asset_registry = createAssetRegistry(b, tool_modules).tool,
         .asset_baker = createAssetBaker(b, tool_modules),
         .fingerprint = createFingerprint(b, target),
@@ -127,8 +132,9 @@ pub fn createTools(b: *std.Build, target: std.Build.ResolvedTarget) Tools {
 /// first, and configure runs again once they are.
 pub fn fetchToolPackages(b: *std.Build) bool {
     const shader_compiler = b.lazyDependency("mr_glsl", .{ .target = b.graph.host, .optimize = tool_optimize });
+    const shader_converter = b.lazyDependency("spirv_cross", .{});
     const clap = b.lazyDependency("clap", .{ .target = b.graph.host, .optimize = tool_optimize });
-    return shader_compiler != null and clap != null;
+    return shader_compiler != null and shader_converter != null and clap != null;
 }
 
 /// The engine's modules, and — `is_root`, this repository's own build, its tool packages fetched
@@ -303,6 +309,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         const registry_tool = createAssetRegistry(b, host_modules);
         const tools: Tools = .{
             .shader_compiler = createShaderCompiler(b, b.graph.host),
+            .shader_converter = spirv_cross_build.createConverter(b, b.graph.host, tool_optimize),
             .asset_registry = registry_tool.tool,
             .asset_baker = createAssetBaker(b, host_modules),
             .fingerprint = createFingerprint(b, b.graph.host),
@@ -382,22 +389,26 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         });
         windows_debug_info_tests.addAnonymousImport("windows_dll_fixture", .{ .root_source_file = windows_dll.getEmittedBin() });
 
-        // Each of the engine's shaders compiled as each variant, beside its committed file, under
-        // `compiled_<i>` and `committed_<i>`, with the committed paths as `paths[i]`.
+        // Each of the engine's shaders made in each form as each variant, beside its committed file,
+        // under `compiled_<i>` and `committed_<i>`, with the committed paths as `paths[i]`.
         const committed_shaders_tests = b.createModule(.{
             .root_source_file = b.path("tests/shaders/committed.zig"),
             .target = target,
             .optimize = optimize,
         });
         var committed_paths: std.ArrayList([]const u8) = .empty;
+        const shader_tools: shaders.InternalTools = .{
+            .compiler = tools.shader_compiler.getEmittedBin(),
+            .converter = tools.shader_converter.getEmittedBin(),
+        };
         for (shaders.internal) |shader| {
-            for (std.enums.values(shaders.Variant)) |variant| {
+            for (std.enums.values(shaders.Form)) |form| for (std.enums.values(shaders.Variant)) |variant| {
                 const index = committed_paths.items.len;
-                const path = shader.committedPath(b, variant);
+                const path = shader.committedPath(b, form, variant);
                 committed_paths.append(b.allocator, path) catch @panic("OOM");
-                committed_shaders_tests.addAnonymousImport(b.fmt("compiled_{d}", .{index}), .{ .root_source_file = shader.compile(b, tools.shader_compiler.getEmittedBin(), variant) });
+                committed_shaders_tests.addAnonymousImport(b.fmt("compiled_{d}", .{index}), .{ .root_source_file = shader.make(b, shader_tools, form, variant) });
                 committed_shaders_tests.addAnonymousImport(b.fmt("committed_{d}", .{index}), .{ .root_source_file = b.path(path) });
-            }
+            };
         }
         const committed_shaders_options = b.addOptions();
         committed_shaders_options.addOption([]const []const u8, "paths", committed_paths.items);
