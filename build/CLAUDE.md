@@ -61,6 +61,18 @@ project (`examples/platformer/project.zon` for the platformer).
   (`has_side_effects`) and the project's own build decides what is stale. It also runs plain
   `zig build install` in the generated project and expects the refusal. The generated project fetches
   into its own `zig-pkg/`, as Zig 0.17 does for every package.
+  - **The generated project's build keeps one cache, `.zig-cache/test-project/`** (`--cache-dir`), not
+    its own `.zig-cache` beside its sources. The project lands in a new directory each time the
+    generator changes, and with a cache of its own each one started cold — a minute and a gigabyte or
+    two left behind per directory. Kept inside this build's cache, deleting `.zig-cache` deletes it too.
+- **The local cache grows by design, and is deleted whole.** Zig keeps each output under a hash of its
+  inputs and prunes nothing, so every edit built leaves a copy of each binary it touched: about twenty
+  debug test binaries and the editor, each with the object file a macOS debugger reads its debug
+  information from — some 250 MB a build. **Deleting `.zig-cache` is always safe**; the next build is
+  cold, about a minute for `install`, most of it glslang and SPIRV-Tools. **Never only part of it**: the
+  cache keeps no record of which outputs belong to which step, so a directory deleted from `o/` leaves
+  a record in `h/` naming an output that is gone. Nor a `clean` step: a build runs from its own cache,
+  and Zig 0.17 has no step that deletes a directory.
 
 The root `CLAUDE.md` holds the build commands, the root `build.zig`'s own public-API rules, and the
 `mr_glsl` shader-compilation rationale. `src/assets/CLAUDE.md` holds the formats this graph shares

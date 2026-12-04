@@ -1130,8 +1130,3 @@ decision changes it.
   Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
   under another fingerprint — which no test root has yet; `tests/windows/`'s DLL is the shape it
   would take.
-- **The local build cache grows without bound.** Zig keeps every output it has built in
-  `.zig-cache/` and prunes nothing: debug binaries of tens of megabytes a change, and
-  `test-project`'s generated projects at 2–3 GB each, into the hundreds of gigabytes until deleted by hand. A
-  long-term answer — where `test-project` builds, pruning, what the debug binaries carry — is still
-  to be decided.

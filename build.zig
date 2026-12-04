@@ -125,7 +125,11 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile, editor_
     const project_root = generate.addOutputDirectoryArg("project");
     generate.addArgs(&.{ "--name=TestProject", "--bundle-identifier=dev.egg9.test-project" });
     generate.addArg(engine_flag);
-    test_project.dependOn(buildWithEgg9(b, egg9, editor_install, project_root));
+    // The generated project lands in a directory of its own each time the generator changes; its build
+    // keeps one cache for every run, inside this build's, so a new directory does not start cold and
+    // leave a cache behind it, and deleting `.zig-cache` deletes it too.
+    const project_cache = b.root.joinString(b.allocator, ".zig-cache/test-project") catch @panic("OOM");
+    test_project.dependOn(buildWithEgg9(b, egg9, editor_install, project_root, project_cache));
 
     // Without the editor's tools, the project's build refuses, saying where they come from.
     const refused = b.addSystemCommand(&.{ b.graph.zig_exe, "build", "install" });
@@ -137,16 +141,17 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile, editor_
 
     // Each example, built the same way: a project like the generated one, depending on this checkout by
     // path, with content of its own.
-    for (examples) |example| test_project.dependOn(buildWithEgg9(b, egg9, editor_install, b.path(example)));
+    for (examples) |example| test_project.dependOn(buildWithEgg9(b, egg9, editor_install, b.path(example), null));
 }
 
 /// The project in `directory` built through the editor's installed `egg9` — its game, its export and its
-/// game as a library, into a prefix of its own.
-fn buildWithEgg9(b: *std.Build, egg9: std.Build.LazyPath, editor_install: *std.Build.Step, directory: std.Build.LazyPath) *std.Build.Step {
+/// game as a library, into a prefix of its own — with its cache in `cache_dir`, or its own `.zig-cache`.
+fn buildWithEgg9(b: *std.Build, egg9: std.Build.LazyPath, editor_install: *std.Build.Step, directory: std.Build.LazyPath, cache_dir: ?[]const u8) *std.Build.Step {
     const build_project = std.Build.Step.Run.create(b, "egg9 build");
     build_project.addFileArg(egg9);
     build_project.addArgs(&.{ "build", ".", "install", "export", "game-library", "--prefix" });
     _ = build_project.addOutputDirectoryArg("zig-out");
+    if (cache_dir) |dir| build_project.addArgs(&.{ "--cache-dir", dir });
     // In the project, so the prefix is written relative to where its build runs.
     build_project.setCwd(directory);
     build_project.step.dependOn(editor_install);
