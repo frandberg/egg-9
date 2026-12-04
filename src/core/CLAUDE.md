@@ -77,7 +77,7 @@ Key pieces:
       `VkPhysicalDeviceDescriptorIndexingProperties`, **not** `VkPhysicalDeviceLimits`. A bindless
       binding is bounded by the *update-after-bind* sampled-image limit — 1,000,000 on an M4 Pro,
       where the ordinary `maxPerStageDescriptorSampledImages` beside it is 256. The backend checks
-      `VulkanConfig.max_textures` against it when it starts (and `max_samplers` against
+      `GpuConfig.max_textures` against it when it starts (and `max_samplers` against
       `max_bindless_samplers`). A `p_next` chain that is wired wrong reads 0, so a value of 1,000,000
       coming back is also the check that the query works (`src/vulkan/tests/limits.zig`).
   - **A clear value is an optional, not a union with a `none` arm.** A `ClearValue{none, color,

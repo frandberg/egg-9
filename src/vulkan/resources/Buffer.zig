@@ -72,7 +72,7 @@ const State = struct {
 ///
 /// A union, so "a static buffer keeps a single allocation" is a property of the type and `forFrame`'s
 /// error falls out of the tag (`src/vulkan/CLAUDE.md`). `frames` is
-/// `VulkanConfig.max_frames_in_flight`, passed straight through by `ResourceManager`.
+/// `GpuConfig.max_frames_in_flight`, passed straight through by `ResourceManager`.
 pub fn Slots(comptime frames: u32) type {
     return union(enum) {
         /// One allocation every frame shares: nothing rewrites a static buffer per frame.

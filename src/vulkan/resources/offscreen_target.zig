@@ -16,7 +16,7 @@ const assert = utils.assert;
 /// One target is `frames` images, one per frame in flight, so two frames never write the same image.
 /// The caller sees a single handle and never indexes this; `RenderPass.begin` picks the image for the
 /// frame recording into it. A slot is an `Image` plus its allocation, and the arrays are exactly
-/// `VulkanConfig.max_frames_in_flight` long.
+/// `GpuConfig.max_frames_in_flight` long.
 /// What `create` fails with: allocating each slot's image and view, and a size of no area, a stencil
 /// format, or a readback of a format that cannot be read.
 pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ OffscreenTargetSizeInvalid, StencilUnsupported, ReadbackFormatUnsupported };

@@ -31,18 +31,17 @@ const Gpu = core.Gpu;
 const config = @import("config");
 const GpuConfig = config.GpuConfig;
 
-/// The Vulkan backend for `gpu_config`: its capabilities from the config's flags, its tuning from
-/// `gpu_config.backend.vulkan`.
+/// The Vulkan backend for `gpu_config`: its capabilities, frame depth and tables from the config, its
+/// own tuning from `gpu_config.backend.vulkan`.
 pub fn Backend(comptime gpu_config: GpuConfig) type {
     if (!gpu_config.rendering and gpu_config.presentation) {
         @compileError("Vulkan presentation requires rendering to be enabled. Set config.gpu.rendering = true.");
     }
-    const cfg = gpu_config.backend.vulkan;
     // Every slot is real GPU memory (`src/vulkan/CLAUDE.md`, frame pacing).
-    if (cfg.max_frames_in_flight < 1 or cfg.max_frames_in_flight > 8) {
-        @compileError("VulkanConfig.max_frames_in_flight must be between 1 and 8.");
+    if (gpu_config.max_frames_in_flight < 1 or gpu_config.max_frames_in_flight > 8) {
+        @compileError("GpuConfig.max_frames_in_flight must be between 1 and 8.");
     }
-    const frames = cfg.max_frames_in_flight;
+    const frames = gpu_config.max_frames_in_flight;
     const VulkanCore = device.Core(gpu_config);
 
     return struct {
@@ -100,11 +99,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             // asking for more would otherwise fail inside descriptor-set-layout creation, where the
             // numbers no longer appear.
             const device_limits = vulkan_core.limits();
-            if (cfg.max_textures > device_limits.max_bindless_textures) return error.TextureTableTooLarge;
-            if (cfg.max_samplers > device_limits.max_bindless_samplers) return error.SamplerTableTooLarge;
+            if (gpu_config.max_textures > device_limits.max_bindless_textures) return error.TextureTableTooLarge;
+            if (gpu_config.max_samplers > device_limits.max_bindless_samplers) return error.SamplerTableTooLarge;
             var resource_manager = try ResourceManager(frames).init(allocator, core_handles, .{
-                .textures = cfg.max_textures,
-                .samplers = cfg.max_samplers,
+                .textures = gpu_config.max_textures,
+                .samplers = gpu_config.max_samplers,
             });
             errdefer resource_manager.deinit();
 

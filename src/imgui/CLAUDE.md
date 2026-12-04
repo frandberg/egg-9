@@ -216,7 +216,7 @@ any app may import it.
   frame reads is known only while recording. `Renderer.render` resolves it there through
   `CommandBuffer.offscreenTextureIndex`, and lists every target the frame shows in the pass's
   `sampled_targets`, which moves it out of its attachment layout before the pass begins — the only
-  point dynamic rendering allows. A texture id never reaches the tag bit (`VulkanConfig.max_textures`
+  point dynamic rendering allows. A texture id never reaches the tag bit (`GpuConfig.max_textures`
   is far below it), so the two cannot collide.
   - **The target must be in the output's color encoding** (`Gui.canvasFormat`): `imgui.frag` passes
     samples through, so a unorm target holding display values shown on an sRGB output is encoded

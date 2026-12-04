@@ -26,7 +26,7 @@ const assert = utils.assert;
 const log = std.log.scoped(.vulkan);
 /// Owns the lifetime of every GPU resource behind an engine handle.
 ///
-/// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) only because three of its maps hold
+/// Generic over `frames` (`GpuConfig.max_frames_in_flight`) only because three of its maps hold
 /// per-frame types: buffers, swapchains and offscreen targets each carry one entry per frame slot.
 /// Nothing else here depends on the pacing depth.
 /// What acquiring a surface's image fails with: the swapchain's acquire, and a surface not made.

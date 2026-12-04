@@ -43,10 +43,10 @@ instance extensions and a presentation-support query) and surfaces arrive made (
 
 ## Decisions
 
-- **Frame pacing is `VulkanConfig.max_frames_in_flight`, comptime, default 3.** The program declares
-  it in its platform (`application.Desc.platform`, under `gpu.backend.vulkan`) — the Vulkan tuning,
-  apart from the backend-neutral `rendering` and `presentation` flags on `GpuConfig` —
-  `Backend(gpu_config)` binds `const frames = cfg.max_frames_in_flight`, and every per-frame type
+- **Frame pacing is `GpuConfig.max_frames_in_flight`, comptime, default 3.** The program declares
+  it in its platform (`application.Desc.platform`, under `gpu`) — what every backend means alike, as
+  the table sizes are; only Vulkan's own tuning sits under `gpu.backend.vulkan` —
+  `Backend(gpu_config)` binds `const frames = gpu_config.max_frames_in_flight`, and every per-frame type
   takes it as `comptime frames: u32` and sizes its arrays `[frames]` exactly. There is no ceiling and
   no runtime slot count, and `core.Handles` carries no pacing policy: a resource that needs the depth
   is parameterized on it.
@@ -54,7 +54,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     `Backend` takes its `GpuConfig` at comptime — that is what lets it be an array length.
     Writing `comptime max_frames_in_flight: u32 = 3` would pin it to the default and no app could
     choose 1, 2 or 4, which is the whole point of the field. Do not "tidy" the keyword in.
-  - Parameterized on `comptime frames: u32`, not on `VulkanConfig`: one number is all any of them
+  - Parameterized on `comptime frames: u32`, not on `GpuConfig`: one number is all any of them
     needs, and it matches `Queue.Queues(comptime roles: Queue.Roles)` taking only the roles
     `deriveQueueRoles` reads off the config — the same roles device selection requires. Seven types carry
     it —
@@ -281,7 +281,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   a sampler array at binding 0 and a texture array at binding 1, both partially bound,
   update-after-bind and update-unused-while-pending, at set 0 of every pipeline layout
   (`ResourceManager.createPipelineLayout` prepends the layout; `RenderPass.bindPipeline` binds the
-  set). Sized by `VulkanConfig.max_textures`/`max_samplers`, checked against the update-after-bind
+  set). Sized by `GpuConfig.max_textures`/`max_samplers`, checked against the update-after-bind
   limits at `Backend.init`.
   - **One table for the device, not one per render system.** A set per system — its own layout,
     pool, sampler and slot map — gives the same texture a different number in each. Here a texture

@@ -75,7 +75,7 @@ pub fn headless(comptime frames: u32) config.GpuConfig {
     return .{
         .rendering = true,
         .presentation = false,
-        .backend = .{ .vulkan = .{ .max_frames_in_flight = frames } },
+        .max_frames_in_flight = frames,
     };
 }
 

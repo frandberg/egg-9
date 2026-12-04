@@ -21,7 +21,7 @@ const assert = utils.assert;
 
 /// A surface's swapchain, its images, and the sync objects pacing presentation.
 ///
-/// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) because the *pacing* arrays are one
+/// Generic over `frames` (`GpuConfig.max_frames_in_flight`) because the *pacing* arrays are one
 /// entry per frame slot. `max_swapchain_images` is a different thing and a ceiling on purpose: the
 /// driver chooses the image count, so `attachments` and `Semaphores.render_finished` are per *image*
 /// with a live `image_count` behind them.

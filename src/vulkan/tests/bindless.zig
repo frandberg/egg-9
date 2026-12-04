@@ -12,7 +12,7 @@ const Gpu = @import("core").Gpu;
 /// within a handful of creations.
 fn smallTable(comptime frames: u32, comptime textures: u32) @import("config").GpuConfig {
     var cfg = harness.headless(frames);
-    cfg.backend.vulkan.max_textures = textures;
+    cfg.max_textures = textures;
     return cfg;
 }
 
@@ -187,7 +187,7 @@ test "only a sampled offscreen target has a table index" {
 test "a sampler past the table's end is refused" {
     const cfg = comptime cfg: {
         var cfg = harness.headless(3);
-        cfg.backend.vulkan.max_samplers = 2;
+        cfg.max_samplers = 2;
         break :cfg cfg;
     };
     const backend = try harness.device(cfg);

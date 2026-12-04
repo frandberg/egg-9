@@ -18,8 +18,8 @@ fn expectInitError(expected: anyerror, comptime cfg: config.GpuConfig) !void {
 
 fn withTables(comptime textures: u32, comptime samplers: u32) config.GpuConfig {
     var cfg = harness.headless(3);
-    cfg.backend.vulkan.max_textures = textures;
-    cfg.backend.vulkan.max_samplers = samplers;
+    cfg.max_textures = textures;
+    cfg.max_samplers = samplers;
     return cfg;
 }
 

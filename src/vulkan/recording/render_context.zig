@@ -17,7 +17,7 @@ const assert = utils.assert;
 const log = std.log.scoped(.vulkan);
 
 /// Owns the frame loop's per-slot state: one `FrameContext` and one command pool per frame in
-/// flight, exactly `VulkanConfig.max_frames_in_flight` of each.
+/// flight, exactly `GpuConfig.max_frames_in_flight` of each.
 /// What starting a frame refuses: waiting on its slot, resetting its pool, and a frame already begun.
 pub const BeginError = @import("../device/Queue.zig").WaitError || vk.DeviceWrapper.ResetCommandPoolError || error{FrameAlreadyActive};
 

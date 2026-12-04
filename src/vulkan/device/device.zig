@@ -238,7 +238,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
         }
 
         /// `Handles` deliberately carries no frame-pacing depth: that is comptime policy from
-        /// `VulkanConfig`, and every per-frame type takes it as a comptime parameter instead.
+        /// `GpuConfig`, and every per-frame type takes it as a comptime parameter instead.
         pub fn handles(self: *const VulkanCore) Handles {
             return .{
                 .vk_allocator = self.vk_allocator,

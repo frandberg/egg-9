@@ -24,7 +24,7 @@ pub const AcquiredAttachment = struct {
 /// causes).
 pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, TargetNotColorAttachment, TargetNotDepthStencilAttachment, RenderPassSizeInvalid };
 
-/// Generic over `frames` (`VulkanConfig.max_frames_in_flight`) solely because it holds a
+/// Generic over `frames` (`GpuConfig.max_frames_in_flight`) solely because it holds a
 /// `*const ResourceManager`, which is itself generic. Nothing here indexes a frame slot by that
 /// bound — `frame_index` is passed in.
 pub fn RenderPass(comptime frames: u32) type {

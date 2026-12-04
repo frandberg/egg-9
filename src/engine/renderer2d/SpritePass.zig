@@ -68,7 +68,7 @@ pub const Desc = struct {
     /// The quad buffer's starting capacity, in quads; `render` doubles it when a frame needs more.
     ///
     /// A quad costs 80 B (`@sizeOf(GpuQuad)`), and the buffer is one allocation per frame slot
-    /// (`VulkanConfig.max_frames_in_flight`): 1024 quads is 240 KB at the default depth of 3, 100k
+    /// (`GpuConfig.max_frames_in_flight`): 1024 quads is 240 KB at the default depth of 3, 100k
     /// quads 24 MB.
     max_quads: u32,
     /// What the color attachment is cleared to, or `null` to keep what an earlier pass drew there —
