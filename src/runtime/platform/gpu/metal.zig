@@ -1,13 +1,24 @@
 //! The Metal backend in the runtime: started with nothing opened first — the framework is linked — and
-//! where it meets each window system, through the `*_integration` module for the pair
-//! (`metal_glfw_integration`).
+//! where it meets the window system, through the `*_integration` module for the pair
+//! (`metal_glfw_integration`, `metal_cocoa_integration`).
 
 const std = @import("std");
 const core = @import("core");
 const config = @import("config");
 const metal = @import("metal_api");
-const metal_glfw = @import("metal_glfw_integration");
-const WindowSystemBackend = @import("../window_system_backend.zig").WindowSystemBackend;
+const install_options = @import("install_options");
+const WindowSystemBackend = @import("../window_system.zig").Backend;
+
+/// Where Metal meets the window system: a layer on a window's view, and where its drawables come from
+/// — the layer when asked, or a display link that hands each frame one.
+const integration = switch (install_options.window_system) {
+    .glfw => @import("metal_glfw_integration"),
+    .cocoa => @import("metal_cocoa_integration"),
+};
+const drawables: metal.DrawableSource = switch (install_options.window_system) {
+    .glfw => .acquired,
+    .cocoa => .handed,
+};
 
 /// Nothing: Metal is a framework the program links, with no library to open before the window system.
 pub const Bootstrap = struct {
@@ -46,12 +57,12 @@ pub fn start(
 }
 
 /// Nothing to hand over: the window system finds no library of the backend's.
-pub fn connectWindowSystem(_: *const Bootstrap, _: config.WindowSystemApi) void {}
+pub fn connectWindowSystem(_: *const Bootstrap) void {}
 
 /// What `createSurface` fails with: the window's size and native window, its view, and the backend
 /// adopting its layer.
 pub fn CreateSurfaceError(comptime gpu_config: config.GpuConfig) type {
-    return core.WindowSystem.Context.Error || error{WindowNotFound} || metal_glfw.Error || Backend(gpu_config).AdoptSurfaceError;
+    return core.WindowSystem.Context.Error || error{WindowNotFound} || integration.Error || Backend(gpu_config).AdoptSurfaceError;
 }
 
 /// A surface for `window`, at its framebuffer size, owned by `gpu` as `surface_handle`: a layer on the
@@ -64,12 +75,8 @@ pub fn createSurface(
     surface_handle: core.Gpu.Surface.Handle,
 ) CreateSurfaceError(gpu_config)!void {
     const size = try window_system.windowSystemContext().framebufferSize(window);
-    switch (window_system.*) {
-        .glfw => |*glfw_backend| {
-            const layer = try metal_glfw.attachLayer(try glfw_backend.nativeWindow(window));
-            // The backend keeps its own reference; the view keeps the layer for the window's life.
-            defer layer.release();
-            try gpu.adoptSurface(layer, size, surface_handle);
-        },
-    }
+    const layer = try integration.attachLayer(try window_system.nativeWindow(window));
+    // The backend keeps its own reference; the view keeps the layer for the window's life.
+    defer layer.release();
+    try gpu.adoptSurface(layer, size, surface_handle, drawables);
 }

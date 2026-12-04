@@ -58,12 +58,16 @@ pub fn build(b: *std.Build) void {
         if (ours) addProgramCheck(b, test_step, helper);
     }
     addProgramCheck(b, test_step, repository.project_init);
-    // And the editor on each other GPU backend its target has, so every backend's part of the runtime
-    // is compiled whatever `-Dgpu` says.
-    for (std.enums.values(App.GpuApi)) |gpu| {
-        if (gpu == editor.gpu or (gpu == .metal and target.result.os.tag != .macos)) continue;
-        addProgramCheck(b, test_step, editor_build.create(b, repository.tools, editor.installation_kind, gpu).exe);
-    }
+    // And the editor on each other GPU backend and window system its target has, so every part of the
+    // runtime is compiled whatever `-Dgpu` and `-Dwindow-system` say: Vulkan on GLFW, and on macOS
+    // Metal on GLFW and on Cocoa.
+    for (std.enums.values(App.GpuApi)) |gpu| for (std.enums.values(App.WindowSystemApi)) |window_system| {
+        if (gpu == editor.gpu and window_system == editor.window_system) continue;
+        const macos_only = gpu == .metal or window_system == .cocoa;
+        if (macos_only and target.result.os.tag != .macos) continue;
+        if (gpu == .vulkan and window_system == .cocoa) continue;
+        addProgramCheck(b, test_step, editor_build.create(b, repository.tools, editor.installation_kind, gpu, window_system).exe);
+    };
     const editor_install = editor.install();
     b.getInstallStep().dependOn(editor_install);
     const run_editor = b.addRunArtifact(editor.exe);
@@ -229,6 +233,8 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // `gpu_parts`: the destruction queue's rules and the global tables' allocator, which every backend
     // is built from and none needs a device to test.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_parts })).step);
+    // Cocoa, on macOS: a key's code, the modifiers and which characters are text, which need no window.
+    if (engine_modules.cocoa) |cocoa| test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cocoa })).step);
     // `application`: `Hosted` and `check`, events mapped to canvases, steps in hertz, a game behind its
     // library api and its state layout, and each platform's settings directory.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.application })).step);

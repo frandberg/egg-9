@@ -8,9 +8,10 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   (the frame) and `tests.zig` — and each service it provides has a directory: `asset_manager/` (the
   loader, and `install_root.zig`, where an install keeps its artifacts), `presentation/`
   (`CanvasWindow`: the window and surface it makes for each of an app's canvases, as the canvas),
-  `pacing/` (`FixedStep`: the app's step against the clock) and `platform/` (the window system's
-  backend, the GPU's — each GPU backend's part in `gpu/` — the driver that calls the frames, `loop.zig`,
-  and `shutdown.zig`, the signals the process gets from its platform).
+  `pacing/` (`FixedStep`: the app's step against the clock) and `platform/` (the window system's part —
+  each one's in `window_system/`, its backend and driver — the GPU backend's, each one's in `gpu/`, the
+  loop a program on no run loop is driven by, `loop.zig`, and `shutdown.zig`, the signals the process
+  gets from its platform).
 
 ## The program (`main.zig`)
 
@@ -38,7 +39,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   `deinit`. Where the platform leaves the loop to the program — headless, and GLFW, whose events are
   polled — the driver is a loop of its own (`platform/loop.zig`), waiting after each frame until the
   next step is owed (`nextStepTime`). A platform whose run loop calls the program (Cocoa's, UIKit's,
-  a browser's) drives it from that loop's callbacks instead. The driver owns the whole lifecycle, `init`
+  a browser's) drives it from that loop's callbacks instead — Cocoa's below. The driver owns the whole lifecycle, `init`
   included, because on such a platform the program may only start inside a callback (UIKit's launch).
   - **Not a loop the runtime owns, with a callback platform made to fit**: a loop can be written as
     frames called again and again, but a run loop cannot be written as a loop without a second thread,
@@ -51,6 +52,21 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   again. Uploads are flushed every frame either way. **At most 100 ms is carried** (`max_lag`): a frame
   further behind drops the rest and the app's time runs slow through the hitch, since catching up in a
   burst of steps makes the next frame later still.
+- **Cocoa's driver** (`platform/window_system/cocoa.zig`) is AppKit's run loop calling back
+  (`src/cocoa/CLAUDE.md`):
+  - **The program starts once the application has launched** and is stopped and freed after the run
+    loop returns; a failure on the way stops the run loop and is returned after it.
+  - **A display link per canvas** (`metal_cocoa_integration`'s, asking for the app's step rate) hands
+    its surface each frame's drawable; **the first canvas's runs the frame**. What the frame does not
+    draw is released after it (`Backend.dropHandedDrawables`): a drawable kept leaves its layer one
+    short, and with the rest in flight the layer has none to give and its link stops calling.
+  - **A timer every step** stops the run loop once the program no longer runs — a signal flips
+    `is_running` and cannot call AppKit itself — and runs a frame itself when no link has called for
+    four steps: a link stops while its window is off screen, or the screen is locked, and the app's
+    time must go on. Such a frame owes several steps and draws nothing on a surface handed no drawable.
+  - **No frame runs inside another**: the app's update may open a modal panel, whose run loop calls the
+    link and the timer again (`in_frame`).
+  - **The menu's Quit is the window system's `window_quit`**, decided as closing a window is.
 - **It starts the app on the program's `desc.start_scene`** when the app declares one: a handle,
   passed to `onInit` through `Hosted.start` and nothing more — the app loads it
   (`src/application/CLAUDE.md`).
@@ -115,7 +131,10 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   declarations, and the runtime holds the backend's own type, never a union of every backend: a union
   names every backend's types, so a program would compile and link every backend, their libraries
   included. `App.create` gives the runtime the chosen backend's modules alone (`build/CLAUDE.md`).
-  `platform/window_system_backend.zig` wraps the window system the program's `Desc` names.
+  **The window system is chosen the same way** (`-Dwindow-system`, `install_options.window_system`):
+  `platform/window_system.zig` selects its part (`platform/window_system/glfw.zig`,
+  `platform/window_system/cocoa.zig`) — its backend and the driver that runs the program on it — and
+  a program's `Desc` says only that it has one (`.window_system = .{}`).
 - **`platform/shutdown.zig` installs a signal handler** so `SIGINT` or `SIGTERM` (on Windows, Ctrl-C
   or the console closing) flips `is_running`, which the driver reads after each frame — what the
   smoke test under `### Verifying changes` in the root `CLAUDE.md` relies on.

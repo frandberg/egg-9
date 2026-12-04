@@ -20,6 +20,10 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
 - **A frame's command buffers are committed in the order they were vended, never enqueued when
   vended**: a command buffer enqueued and never committed — a canceled frame's — stalls every command
   buffer after it on the queue, for good. Commit order is the queue's order.
+- **A surface's drawables come from its layer or from a display link** (`DrawableSource`): asked of the
+  layer at a frame's first pass on it (GLFW), or handed over before the frame (`handDrawable`, Cocoa's
+  `CAMetalDisplayLink`) — a frame handed none draws nothing there and never asks the layer, and one
+  handed and not drawn is released after the frame (`dropHandedDrawables`).
 - **Uploads stage through a shared buffer per write**, copied by one blit batch on the transfer queue
   (`transfer/TransferContext.zig`) and freed when its value passes, under Vulkan's staging budget and
   its refusals. Static buffers and textures are private; dynamic and readback buffers shared, written

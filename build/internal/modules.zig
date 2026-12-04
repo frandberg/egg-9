@@ -31,6 +31,8 @@ pub const Modules = struct {
     math: *std.Build.Module,
     /// Exported for its test step, as `math` is: the backends merely import it.
     gpu_parts: *std.Build.Module,
+    /// The Cocoa window system, on a macOS target, exported for its test step: what needs no window.
+    cocoa: ?*std.Build.Module,
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui built by `imgui.zig`. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
@@ -291,7 +293,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         const darwin_zig = b.lazyDependency("darwin_zig", .{
             .target = target,
             .optimize = optimize,
-            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit" }),
+            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics" }),
             .@"clang-target" = b.fmt("{s}-apple-macos15.0", .{if (target.result.cpu.arch == .aarch64) "arm64" else @tagName(target.result.cpu.arch)}),
         }) orelse break :darwin null;
         break :darwin darwin_zig.module("darwin");
@@ -311,7 +313,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const glfw_lib = zglfw_dep.artifact("glfw");
     glfw_api.linkLibrary(glfw_lib);
-    const glfw_api_import = std.Build.Module.Import{ .name = "glfw_api", .module = glfw_api };
 
     // Where the two backends meet — the loader hint, the WSI extensions, surfaces from windows — so
     // neither imports the other. The runtime of a Vulkan app, which holds one of each, is the only
@@ -330,8 +331,23 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ .{ .name = "darwin", .module = darwin_module }, zglfw_import },
     });
 
-    // `asset` for the manifest/handle types, `zigimg` for `asset_manager/image_loader.zig`. No GPU
-    // backend: `App.create` adds the one the app is built on.
+    // Cocoa, macOS's own window system, on darwin-zig's AppKit; and where it meets Metal — a layer on a
+    // window's view and the display link that calls the program's frames.
+    const cocoa_api: ?*std.Build.Module = if (darwin) |darwin_module| b.addModule("cocoa_api", .{
+        .root_source_file = b.path("src/cocoa/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "darwin", .module = darwin_module }, core_import, math_import, utils_import },
+    }) else null;
+    if (darwin) |darwin_module| _ = b.addModule("metal_cocoa_integration", .{
+        .root_source_file = b.path("src/metal_cocoa/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ .{ .name = "darwin", .module = darwin_module }, .{ .name = "cocoa_api", .module = cocoa_api.? } },
+    });
+
+    // `asset` for the manifest/handle types, `zigimg` for `asset_manager/image_loader.zig`. No window
+    // system or GPU backend: `App.create` adds the ones the app is built on.
     //
     // A *template*, not a module anything is built from: `App.create` resolves it by name through
     // `engine_builder.modules.get("runtime")` — the path a downstream consumer has too — and clones
@@ -340,7 +356,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/runtime/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ glfw_api_import, core_import, math_import, asset_import, zigimg_import, application_import, config_import },
+        .imports = &.{ core_import, math_import, asset_import, zigimg_import, application_import, config_import },
     });
 
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import);
@@ -537,6 +553,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .core = core,
         .math = math,
         .gpu_parts = gpu_parts,
+        .cocoa = cocoa_api,
         .repository = repository,
     };
 }

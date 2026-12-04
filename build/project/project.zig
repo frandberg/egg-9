@@ -17,7 +17,7 @@
 //! - the export — `export`, the app packaged to ship (`-Dexport-kind`, `dist` on macOS, where a
 //!   Vulkan game bundles MoltenVK, `portable` elsewhere) under `--prefix`, the game compiled in;
 //! - `-Dgpu` choosing the backend all of them are built on, Metal on macOS and Vulkan elsewhere unless
-//!   it says otherwise;
+//!   it says otherwise, and `-Dwindow-system` the window system, GLFW unless it says Cocoa;
 //! - `asset-reg -- …`, the registry tool on the project's registry;
 //! - `game-library` — the game as a dynamic library, for an editor to load and reload as its
 //!   code changes (`application.library`); never what `run`, `install` or `export` ship.
@@ -114,8 +114,9 @@ pub fn add(b: *std.Build, options: Options) Added {
     const asset_info: App.AssetInfo = .{ .tools = tools, .registry_path = registry };
 
     const kind = b.option(App.InstallationKind, "kind", "How to install the game: default, portable or dist") orelse .default;
-    // The game and its export alike: the backend is how the program is built, not how it ships.
-    const gpu = b.option(App.GpuApi, "gpu", "The GPU backend the game is built on: metal (macOS's default) or vulkan") orelse App.defaultGpu(target.result);
+    // The game and its export alike: the backend and the window system are how the program is built,
+    // not how it ships.
+    const gpu, const window_system = App.readPlatformOptions(b, target.result, "the game");
     const app = App.create(b, .{
         .name = description.name,
         .engine_builder = engine.builder,
@@ -123,6 +124,7 @@ pub fn add(b: *std.Build, options: Options) Added {
         .app_module = program,
         .assets = asset_info,
         .gpu = gpu,
+        .window_system = window_system,
         .macos_info_plist = .{ .generated = bundle },
     });
     const install_step = app.install();
@@ -144,6 +146,7 @@ pub fn add(b: *std.Build, options: Options) Added {
         .app_module = program,
         .assets = asset_info,
         .gpu = gpu,
+        .window_system = window_system,
         .macos_info_plist = .{ .generated = bundle },
     });
     b.step("export", b.fmt("Package {s} to ship, under --prefix", .{description.name})).dependOn(exported.install());

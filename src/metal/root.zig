@@ -3,6 +3,7 @@
 
 const backend = @import("backend.zig");
 pub const Backend = backend.Backend;
+pub const DrawableSource = backend.DrawableSource;
 pub const default_log_scope_level = backend.default_log_scope_level;
 /// The headless device harness, for tests outside this module. Test builds only: anything else that
 /// names it is a compile error, so it can never reach an app.

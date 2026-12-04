@@ -11,7 +11,7 @@ pub const std_options: std.Options = .{ .logFn = log.logFn };
 pub const app_desc: application.Desc = .{
     .app = Application,
     .platform = .{
-        .window_system = .{ .glfw = .{} },
+        .window_system = .{},
         .gpu = .{ .rendering = true, .presentation = true },
     },
     .windows = &.{

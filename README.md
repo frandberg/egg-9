@@ -18,6 +18,8 @@ there is to learn here.
   else and on macOS through MoltenVK. Bindless textures and samplers, buffers reached by address,
   uploads on a queue of their own, nothing freed while the GPU may use it. A program is built on one,
   chosen by `-Dgpu`; shaders are written once, in GLSL, and converted for Metal at build time.
+- **Windows** — through GLFW, or on macOS through Cocoa (`-Dwindow-system=cocoa`), whose run loop calls
+  the game's frames as the display is ready for them.
 - **Rendering** — depth-sorted sprites, each a named sprite of an atlas or a whole texture, with
   per-quad filtering, view culling and growing capacity;
   tiled parallax backgrounds; tilemaps; lines; rectangles and circles, filled or outlined, their

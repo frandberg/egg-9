@@ -9,7 +9,7 @@ const asset_names = @import("asset_names");
 pub const app_desc: application.Desc = .{
     .app = game.Game,
     .platform = .{
-        .window_system = .{ .glfw = .{} },
+        .window_system = .{},
         .gpu = .{ .rendering = true, .presentation = true },
     },
     .windows = &.{

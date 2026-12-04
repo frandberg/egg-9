@@ -2,7 +2,6 @@ const std = @import("std");
 const core = @import("core");
 const config_module = @import("config");
 const application = @import("application");
-const window_system_backend = @import("platform/window_system_backend.zig");
 const gpu_backend = @import("platform/gpu_backend.zig");
 const install_root = @import("asset_manager/install_root.zig");
 const AssetManager = @import("asset_manager/manager.zig").Manager;
@@ -10,7 +9,7 @@ const shutdown = @import("platform/shutdown.zig");
 const CanvasWindow = @import("presentation/CanvasWindow.zig");
 const FixedStep = @import("pacing/FixedStep.zig");
 
-const WindowSystemBackend = window_system_backend.WindowSystemBackend;
+const WindowSystemBackend = @import("platform/window_system.zig").Backend;
 const log = std.log.scoped(.runtime);
 
 /// The program: `desc.app` run on `desc.platform`, each canvas it declared a window of `desc.windows`,
@@ -77,6 +76,9 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
         const Self = @This();
 
+        /// How long one of the app's steps is: what a driver paces its calls by.
+        pub const time_step: std.Io.Duration = declaration.time_step;
+
         /// What `init` fails with: memory, the signal handler, the executable's path, the asset
         /// manifest and the app's `onInit` — and each service the platform configures starting: the
         /// GPU library and backend, the window system, and a window and surface per canvas.
@@ -99,8 +101,6 @@ pub fn Runtime(comptime desc: application.Desc) type {
             // (`src/runtime/CLAUDE.md`).
             const runtime = try allocator.create(Self);
             errdefer allocator.destroy(runtime);
-
-            const window_system_api: ?config_module.WindowSystemApi = if (config.window_system) |ws| std.meta.activeTag(ws) else null;
 
             // Everything that owns nothing yet, so the fields below can be filled in place — and
             // `is_running` holds its initial value before `shutdown.install` takes its address.
@@ -130,11 +130,11 @@ pub fn Runtime(comptime desc: application.Desc) type {
             errdefer if (comptime config.hasGpu()) runtime.gpu_bootstrap.deinit();
 
             if (comptime config.hasGpu() and config.hasWindowSystem()) {
-                gpu_backend.connectWindowSystem(&runtime.gpu_bootstrap, window_system_api.?);
+                gpu_backend.connectWindowSystem(&runtime.gpu_bootstrap);
             }
 
-            if (window_system_api) |api| {
-                runtime.window_system = try WindowSystemBackend.init(allocator, api);
+            if (comptime config.hasWindowSystem()) {
+                runtime.window_system = try WindowSystemBackend.init(allocator);
             }
             errdefer if (comptime config.hasWindowSystem()) runtime.window_system.deinit();
 
@@ -222,7 +222,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             for (0..steps) |_| {
                 if (self.quit_requested) break;
                 if (comptime declaration.reload_assets) self.watchAssets();
-                self.updateApplication(declaration.time_step);
+                self.updateApplication();
             }
             if (config.gpu != null) {
                 // Backstop, not a dependency: uploads submit on their own schedule, but without
@@ -339,7 +339,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             self.hosted = null;
         }
 
-        fn updateApplication(self: *Self, time_step: std.Io.Duration) void {
+        fn updateApplication(self: *Self) void {
             const hosted = self.hosted orelse return;
             const request = hosted.tick(time_step) catch |err| {
                 log.err("application update failed: {}", .{err});

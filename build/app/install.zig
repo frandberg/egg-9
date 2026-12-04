@@ -33,6 +33,8 @@ pub const MacOSInfoPlist = union(enum) {
 
 /// The GPU backends an app can be built on: the runtime's names for them, read by relative path.
 pub const GpuApi = @import("../../src/config/gpu.zig").GpuApi;
+/// The window systems an app can be built on, as the runtime names them.
+pub const WindowSystemApi = @import("../../src/config/window_system.zig").WindowSystemApi;
 
 /// `default` is a development install: the executable and its manifest, which names the artifacts
 /// where they sit in the build cache. `portable` and `dist` package the app with its artifacts, and
@@ -60,6 +62,7 @@ pub const InstallInfo = struct {
     helpers: []const *std.Build.Step.Compile = &.{},
     /// The GPU backend it is built on, which decides what has to be bundled alongside it.
     gpu: GpuApi,
+    window_system: WindowSystemApi,
     macos_info_plist: ?MacOSInfoPlist,
 };
 
@@ -81,9 +84,10 @@ pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
 }
 
 /// The `install_options` module the runtime reads: where the assets sit relative to the executable,
-/// whether the Vulkan library comes from a bundle, and the GPU backend it is built on. Attached when the executable is created
-/// (`App.create`), not when it is installed: the runtime does not compile without it, so an exe built
-/// by any other step — a test, a consumer's own run step — must already have it.
+/// whether the Vulkan library comes from a bundle, and the GPU backend and window system it is built
+/// on. Attached when the executable is created (`App.create`), not when it is installed: the runtime
+/// does not compile without it, so an exe built by any other step — a test, a consumer's own run step
+/// — must already have it.
 pub fn addInstallOptions(info: InstallInfo) void {
     const install_options = info.b.addOptions();
     install_options.addOption(InstallationKind, "kind", info.kind);
@@ -92,6 +96,7 @@ pub fn addInstallOptions(info: InstallInfo) void {
     // path, which would point into this machine's build cache.
     install_options.addOption([]const u8, "assets_subpath", assetsSubpath(info));
     install_options.addOption(GpuApi, "gpu", info.gpu);
+    install_options.addOption(WindowSystemApi, "window_system", info.window_system);
     info.exe.root_module.addOptions("install_options", install_options);
 }
 

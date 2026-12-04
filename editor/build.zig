@@ -21,14 +21,13 @@ pub const name = "egg-9 Editor";
 /// names.
 pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
-    const gpu = b.option(App.GpuApi, "gpu", "The GPU backend the editor is built on: metal (macOS's default) or vulkan") orelse
-        App.defaultGpu(engineModule(b, "egg-9").resolved_target.?.result);
-    return create(b, host_tools, installation_kind, gpu);
+    const gpu, const window_system = App.readPlatformOptions(b, engineModule(b, "egg-9").resolved_target.?.result, "the editor");
+    return create(b, host_tools, installation_kind, gpu, window_system);
 }
 
 /// The editor as `add` makes it, installed as `installation_kind` says and built on `gpu`, whatever
 /// the build's options: for a check of the editor on each backend.
-pub fn create(b: *std.Build, host_tools: modules.Tools, installation_kind: App.InstallationKind, gpu: App.GpuApi) App {
+pub fn create(b: *std.Build, host_tools: modules.Tools, installation_kind: App.InstallationKind, gpu: App.GpuApi, window_system: App.WindowSystemApi) App {
     const engine = engineModule(b, "egg-9");
 
     // Its name, and what it runs builds with — egg-9's root, for New project, and the `zig` that built
@@ -86,6 +85,7 @@ pub fn create(b: *std.Build, host_tools: modules.Tools, installation_kind: App.I
         },
         .helpers = helpers,
         .gpu = gpu,
+        .window_system = window_system,
         .macos_info_plist = .{ .generated = .{ .bundle_identifier = "dev.egg9.editor", .bundle_name = name } },
     });
 }

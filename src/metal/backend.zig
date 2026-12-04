@@ -15,6 +15,9 @@ const rendering = core.rendering;
 const GpuConfig = config.GpuConfig;
 const log = std.log.scoped(.metal);
 
+/// Where a surface's drawables come from: its layer, or a display link.
+pub const DrawableSource = resource_manager_file.DrawableSource;
+
 /// How much the backend logs unless a program says otherwise: warnings and errors. Every line the
 /// backend logs is under the `metal` scope, so a program's root shows more with
 /// `.log_scope_levels = &.{.{ .scope = .metal, .level = .info }}` in its `std_options`.
@@ -122,10 +125,30 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         }
 
         /// Take `layer`, a window's, as `surface_handle`, `size` pixels large: its drawables are what a
-        /// pass on the surface draws into.
-        pub fn adoptSurface(self: *MetalBackend, layer: *quartzcore.MetalLayer, size: math.Size2Du, surface_handle: Gpu.Surface.Handle) AdoptSurfaceError!void {
+        /// pass on the surface draws into, acquired from the layer or handed over by a display link
+        /// (`handDrawable`), as `drawables` says.
+        pub fn adoptSurface(self: *MetalBackend, layer: *quartzcore.MetalLayer, size: math.Size2Du, surface_handle: Gpu.Surface.Handle, drawables: DrawableSource) AdoptSurfaceError!void {
             if (!gpu_config.presentation) @compileError("Surface creation requires presentation to be enabled in the GPU config.");
-            try self.resources.createSurface(surface_handle, layer, size);
+            try self.resources.createSurface(surface_handle, layer, size, drawables);
+        }
+
+        /// What `handDrawable` fails with: no surface by that handle.
+        pub const HandDrawableError = error{SurfaceMissing};
+
+        /// Take `drawable`, from a display link, as what the next frame draws `surface_handle` into — a
+        /// surface adopted with `.handed` — in place of one handed before and not yet drawn. Between
+        /// frames.
+        pub fn handDrawable(self: *MetalBackend, surface_handle: Gpu.Surface.Handle, drawable: *quartzcore.MetalDrawable) HandDrawableError!void {
+            std.debug.assert(!self.render_ctx.isRecording());
+            try self.resources.handDrawable(surface_handle, drawable);
+        }
+
+        /// Release every drawable handed over and not drawn, after the frame it was for: one kept keeps
+        /// its layer a drawable short, and a display link stops calling once its layer has none to
+        /// give. Between frames.
+        pub fn dropHandedDrawables(self: *MetalBackend) void {
+            std.debug.assert(!self.render_ctx.isRecording());
+            self.resources.dropDrawables();
         }
 
         /// Not on `Gpu.Context`: a surface is the presentation service's, which the runtime owns.

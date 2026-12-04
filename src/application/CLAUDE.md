@@ -19,7 +19,7 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   app imports it to be one — the platformer's game, the editor. Not in `core`: `core` is the
   vocabulary engine code programs against, and the engine never names this.
 - **Not in `runtime`.** Every app would then import the runtime module to name its context — and with
-  it the concrete backends, Vulkan and GLFW, and their link libraries, into the editor's test binary
+  it the concrete backends — a GPU backend and a window system — and their link libraries, into the editor's test binary
   among others. A contract module both sides import is the usual shape for exactly that reason.
   `Assets` stays an interface either way, and needs to: the editor serves its game an `Assets` over
   the runtime's.

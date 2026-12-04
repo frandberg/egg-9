@@ -1,5 +1,6 @@
 //! The Vulkan backend in the runtime: its loader opened first, the backend started on it, and where it
-//! meets each window system, through the `*_integration` module for the pair (`vulkan_glfw_integration`).
+//! meets the window system, through the `*_integration` module for the pair (`vulkan_glfw_integration`):
+//! Vulkan presents through GLFW alone (`App.create` refuses Cocoa).
 
 const std = @import("std");
 const core = @import("core");
@@ -7,7 +8,7 @@ const config = @import("config");
 const vulkan = @import("vulkan_api");
 const vulkan_glfw = @import("vulkan_glfw_integration");
 const install_options = @import("install_options");
-const WindowSystemBackend = @import("../window_system_backend.zig").WindowSystemBackend;
+const WindowSystemBackend = @import("../window_system.zig").Backend;
 
 /// The Vulkan loader: the library every entry point is resolved from, so it outlives the backend.
 pub const Bootstrap = vulkan.Loader;
@@ -48,18 +49,14 @@ pub fn start(
     window_system: ?*WindowSystemBackend,
     environ: *std.process.Environ.Map,
 ) StartError(gpu_config)!Backend(gpu_config) {
-    const wsi: ?vulkan.Wsi = if (window_system) |ws| switch (ws.*) {
-        .glfw => try vulkan_glfw.wsi(),
-    } else null;
+    const wsi: ?vulkan.Wsi = if (window_system != null) try vulkan_glfw.wsi() else null;
     return Backend(gpu_config).init(allocator, bootstrap, wsi, try vulkan.readTransferQueuePreference(environ));
 }
 
 /// Hands the window system the library the runtime opened. **Before the window system starts**: GLFW
 /// reads the loader as an init hint, and ignores it afterwards.
-pub fn connectWindowSystem(bootstrap: *const Bootstrap, window_system_api: config.WindowSystemApi) void {
-    switch (window_system_api) {
-        .glfw => vulkan_glfw.initLoader(bootstrap.getInstanceProcAddr),
-    }
+pub fn connectWindowSystem(bootstrap: *const Bootstrap) void {
+    vulkan_glfw.initLoader(bootstrap.getInstanceProcAddr);
 }
 
 /// What `createSurface` fails with: the window's size and native window, the window system making the
@@ -77,10 +74,6 @@ pub fn createSurface(
     surface_handle: core.Gpu.Surface.Handle,
 ) CreateSurfaceError(gpu_config)!void {
     const size = try window_system.windowSystemContext().framebufferSize(window);
-    switch (window_system.*) {
-        .glfw => |*glfw_backend| {
-            const surface = try vulkan_glfw.createSurface(try glfw_backend.nativeWindow(window), gpu.instance());
-            try gpu.adoptSurface(surface, size, surface_handle);
-        },
-    }
+    const surface = try vulkan_glfw.createSurface(try window_system.nativeWindow(window), gpu.instance());
+    try gpu.adoptSurface(surface, size, surface_handle);
 }

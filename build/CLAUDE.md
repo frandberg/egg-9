@@ -104,13 +104,16 @@ by relative path.
   saying the two were coupled. Holding `name` as a field is what stops the executable name,
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
-  - **The GPU backend is the build's `-Dgpu`** (`App.Options.gpu`, read by `project.add` for the game
-    and its export and by `editor/build.zig` for the editor), Metal on macOS and Vulkan elsewhere unless
-    it says otherwise — one answer, `App.defaultGpu` — and `create` adds that backend's modules
-    alone to the runtime's clone (`vulkan_api` and `vulkan_glfw_integration`, or `metal_api` and
-    `metal_glfw_integration`): a module imported is a module whose libraries are linked, used or not.
-    Metal's are made for a macOS target alone, so `-Dgpu=metal` for another is a configure-time panic
-    naming it. **One instance of darwin-zig's bindings serves both** (`createModules`): two would be two
+  - **The GPU backend is the build's `-Dgpu` and the window system its `-Dwindow-system`**
+    (`App.Options.gpu` and `window_system`, read by `App.readPlatformOptions` for `project.add`'s game
+    and export and for `editor/build.zig`'s editor), Metal on macOS and Vulkan elsewhere, and GLFW,
+    unless they say otherwise — one answer, `App.defaultGpu` and `default_window_system` — and `create`
+    adds the window system's module, the backend's and the one where the two meet alone to the
+    runtime's clone (`glfw_api` or `cocoa_api`; `vulkan_api` or `metal_api`; `vulkan_glfw_integration`,
+    `metal_glfw_integration` or `metal_cocoa_integration`): a module imported is a module whose
+    libraries are linked, used or not. Metal's and Cocoa's are made for a macOS target alone, so either
+    for another is a configure-time panic naming it, and so is Cocoa with Vulkan. `zig build test`
+    compiles the editor on each pair its target has. **One instance of darwin-zig's bindings serves both** (`createModules`): two would be two
     sets of types for one class, and the layer one makes would not be the layer the other takes. A
     program names no backend; `GpuApi` is `src/config/gpu.zig`'s, which the build reads by relative
     path. **A Metal install bundles no Vulkan library**, portable or dist: MoltenVK and the SDK's

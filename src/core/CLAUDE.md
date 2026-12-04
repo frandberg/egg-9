@@ -340,10 +340,10 @@ Key pieces:
     `char_input`. Both exist for that reason; do not collapse them.
   - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honor it
     while a one-shot action ignores it.
-  - The `Key` enum and the GLFW mapping in `glfw/Backend.zig` are **hand-written**, mirroring the
-    binding's enum. The mapping switch has no `else`, so a GLFW key missing from the mapping is a
-    compile error — but a key added to `core`'s enum alone compiles fine and is simply never
-    produced. Add to both together.
+  - The `Key` enum, the GLFW mapping in `glfw/Backend.zig` and Cocoa's code table in `cocoa/keys.zig`
+    are **hand-written**, the first two mirroring the binding's enum. The GLFW mapping switch has no
+    `else`, so a GLFW key missing from the mapping is a compile error — but a key added to `core`'s
+    enum alone compiles fine and is simply never produced. Add to all three together.
   - It is a **fold over the event stream**, not a query: the zglfw binding exposes no `getKey` or
     `getMouseButton`, so held state cannot be asked for, only accumulated. `InputState` does the
     accumulating, and `InputState.input()` is the `Input` over it.
