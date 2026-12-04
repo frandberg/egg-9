@@ -170,9 +170,6 @@ pub const Then = union(enum) {
     open: Opened,
 };
 
-/// How an exported game is packaged: portable, or on macOS `dist`, with MoltenVK in the bundle.
-pub const ExportKind = enum { portable, dist };
-
 /// Something the application acts on, from `poll`.
 pub const Event = union(enum) {
     /// A project built and ready to open, in the editor's place: the application's from here.
@@ -331,13 +328,12 @@ pub fn runGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status:
 }
 
 /// Package the open project's game to ship into `folder`.
-pub fn exportGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8, kind: ExportKind) std.mem.Allocator.Error!void {
+pub fn exportGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8) std.mem.Allocator.Error!void {
     const paths = (self.open orelse return).paths;
     var argv: [max_argv][]const u8 = undefined;
     var flags: [max_flags][]const u8 = undefined;
-    var kind_flag: [32]u8 = undefined;
     const owned = try allocator.dupe(u8, folder);
-    self.startBuild(allocator, io, status, exportCommand(self.zig, self.collectFlags(&flags), &argv, folder, kind, &kind_flag), paths.build_root, .{ .exported = owned }, "exporting");
+    self.startBuild(allocator, io, status, exportCommand(self.zig, self.collectFlags(&flags), &argv, folder), paths.build_root, .{ .exported = owned }, "exporting");
 }
 
 /// Make a project named `name` in `folder`, build it, and open it in the editor's place: three steps,
@@ -458,12 +454,12 @@ fn runCommand(zig: []const u8, paths: Paths, flags: []const []const u8, argv: *[
     return argv[0 .. 5 + flags.len];
 }
 
-/// `zig build export --prefix <folder> -Dexport-kind=<kind>`, its flags after.
-fn exportCommand(zig: []const u8, flags: []const []const u8, argv: *[max_argv][]const u8, folder: []const u8, kind: ExportKind, flag: *[32]u8) []const []const u8 {
-    const kind_flag = std.fmt.bufPrint(flag, "-Dexport-kind={t}", .{kind}) catch unreachable;
-    argv[0..6].* = .{ zig, "build", "export", "--prefix", folder, kind_flag };
-    @memcpy(argv[6..][0..flags.len], flags);
-    return argv[0 .. 6 + flags.len];
+/// `zig build export --prefix <folder>`, its flags after: packaged as the project's build packages an
+/// export by default, on the GPU backend its build defaults to.
+fn exportCommand(zig: []const u8, flags: []const []const u8, argv: *[max_argv][]const u8, folder: []const u8) []const []const u8 {
+    argv[0..5].* = .{ zig, "build", "export", "--prefix", folder };
+    @memcpy(argv[5..][0..flags.len], flags);
+    return argv[0 .. 5 + flags.len];
 }
 
 /// `zig build new-project -- <folder> --name=<name>`, run in egg-9's root.
@@ -509,11 +505,10 @@ test "a build to run is the game's install step alone, into the project's own zi
     try expectArgv(&.{ "/z/zig", "build", "install-Game", "--prefix", "/p/zig-out", "-fincremental" }, runCommand("/z/zig", test_paths, &.{"-fincremental"}, &argv));
 }
 
-test "an export names its folder and its kind, its flags after" {
+test "an export names its folder, its flags after" {
     var argv: [max_argv][]const u8 = undefined;
-    var flag: [32]u8 = undefined;
-    try expectArgv(&.{ "/z/zig", "build", "export", "--prefix", "/out", "-Dexport-kind=dist" }, exportCommand("/z/zig", &.{}, &argv, "/out", .dist, &flag));
-    try expectArgv(&.{ "/z/zig", "build", "export", "--prefix", "/out", "-Dexport-kind=dist", "-Dmr_glsl=/e/mr_glsl" }, exportCommand("/z/zig", &.{"-Dmr_glsl=/e/mr_glsl"}, &argv, "/out", .dist, &flag));
+    try expectArgv(&.{ "/z/zig", "build", "export", "--prefix", "/out" }, exportCommand("/z/zig", &.{}, &argv, "/out"));
+    try expectArgv(&.{ "/z/zig", "build", "export", "--prefix", "/out", "-Dmr_glsl=/e/mr_glsl" }, exportCommand("/z/zig", &.{"-Dmr_glsl=/e/mr_glsl"}, &argv, "/out"));
 }
 
 test "every build of a project passes the tools' options, after the compile flags" {

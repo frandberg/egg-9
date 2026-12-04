@@ -32,8 +32,9 @@ At the root:
 
 - `zig build test` — every test that needs no device, by module, `zig fmt --check` over every
   source egg-9 owns (each example's fetched and built directories left out), and every program of
-  ours — the editor, `egg9`, the asset tools, the generator, the benchmark — compiled whole, its `main`
-  and everything it reaches, with no binary made (`build.zig`'s `addProgramCheck`). **A test binary
+  ours — the editor, on each GPU backend its target has, `egg9`, the asset tools, the generator, the
+  benchmark — compiled whole, its `main` and everything it reaches, with no binary made (`build.zig`'s
+  `addProgramCheck`). **A test binary
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
@@ -303,12 +304,14 @@ is installed beside the editor, `zig-out/bin/egg9` at egg-9's root:
   build cache and the manifest names them absolutely. For `portable`/`dist` the artifacts are installed
   beside it. Asset *sources* are not installed for any kind, and there is no separate "build the
   assets" step — installing is what produces them.
-- `-Dkind=portable|dist` — how the game is installed. The two differ **only on macOS**, where `dist`
-  bundles MoltenVK and `portable` links against a local Vulkan SDK install; on Windows and Linux they
-  produce identical output. `-Deditor-kind=` is the same choice for the editor, at egg-9's root.
-- `-Dgpu=vulkan|metal` — the GPU backend the game and its export are built on, the program compiled
-  with that backend alone; at egg-9's root, the editor's. A program names none. Metal is macOS's
-  alone, and a Metal install carries no Vulkan library of any kind.
+- `-Dkind=portable|dist` — how the game is installed. The two differ **only for Vulkan on macOS**,
+  where `dist` bundles MoltenVK and `portable` links against a local Vulkan SDK install; elsewhere,
+  and on Metal, they produce identical output. `-Deditor-kind=` is the same choice for the editor, at egg-9's root.
+- `-Dgpu=metal|vulkan` — the GPU backend the game and its export are built on, the program compiled
+  with that backend alone; at egg-9's root, the editor's. A program names none. Metal on macOS and
+  Vulkan elsewhere unless it says otherwise (`App.defaultGpu`); Metal is macOS's alone, and a Metal
+  install carries no Vulkan library of any kind. Vulkan on macOS is there to test it on, through
+  MoltenVK.
 - `export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
   `portable` elsewhere), compiled into the runtime.
 - `game-library` — the game as a dynamic library, which the editor loads and reloads.

@@ -21,7 +21,8 @@ pub const name = "egg-9 Editor";
 /// names.
 pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
-    const gpu = b.option(App.GpuApi, "gpu", "The GPU backend the editor is built on") orelse .vulkan;
+    const gpu = b.option(App.GpuApi, "gpu", "The GPU backend the editor is built on: metal (macOS's default) or vulkan") orelse
+        App.defaultGpu(engineModule(b, "egg-9").resolved_target.?.result);
     return create(b, host_tools, installation_kind, gpu);
 }
 

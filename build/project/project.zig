@@ -14,8 +14,10 @@
 //! It makes, from the description alone:
 //! - the game (`game`, its `asset_names`), the program around it, and the app — `run`, `install`,
 //!   `-Dkind` choosing how it is installed;
-//! - the export — `export`, the app packaged to ship (`-Dexport-kind`, `dist` on macOS,
-//!   where MoltenVK is bundled, `portable` elsewhere) under `--prefix`, the game compiled in;
+//! - the export — `export`, the app packaged to ship (`-Dexport-kind`, `dist` on macOS, where a
+//!   Vulkan game bundles MoltenVK, `portable` elsewhere) under `--prefix`, the game compiled in;
+//! - `-Dgpu` choosing the backend all of them are built on, Metal on macOS and Vulkan elsewhere unless
+//!   it says otherwise;
 //! - `asset-reg -- …`, the registry tool on the project's registry;
 //! - `game-library` — the game as a dynamic library, for an editor to load and reload as its
 //!   code changes (`application.library`); never what `run`, `install` or `export` ship.
@@ -113,7 +115,7 @@ pub fn add(b: *std.Build, options: Options) Added {
 
     const kind = b.option(App.InstallationKind, "kind", "How to install the game: default, portable or dist") orelse .default;
     // The game and its export alike: the backend is how the program is built, not how it ships.
-    const gpu = b.option(App.GpuApi, "gpu", "The GPU backend the game is built on") orelse .vulkan;
+    const gpu = b.option(App.GpuApi, "gpu", "The GPU backend the game is built on: metal (macOS's default) or vulkan") orelse App.defaultGpu(target.result);
     const app = App.create(b, .{
         .name = description.name,
         .engine_builder = engine.builder,

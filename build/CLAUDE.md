@@ -105,7 +105,8 @@ by relative path.
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
   - **The GPU backend is the build's `-Dgpu`** (`App.Options.gpu`, read by `project.add` for the game
-    and its export and by `editor/build.zig` for the editor), and `create` adds that backend's modules
+    and its export and by `editor/build.zig` for the editor), Metal on macOS and Vulkan elsewhere unless
+    it says otherwise — one answer, `App.defaultGpu` — and `create` adds that backend's modules
     alone to the runtime's clone (`vulkan_api` and `vulkan_glfw_integration`, or `metal_api` and
     `metal_glfw_integration`): a module imported is a module whose libraries are linked, used or not.
     Metal's are made for a macOS target alone, so `-Dgpu=metal` for another is a configure-time panic
@@ -427,9 +428,9 @@ compile error: each is an invariant a copied line silently violates.
 - **darwin-zig is the Metal backend's one dependency, asked for by a macOS target alone**
   (`createModules`): a lazy package, so a build for another platform never fetches it, and its bindings
   — Foundation, Metal, QuartzCore and AppKit — are generated only when something importing `metal_api`
-  or `metal_glfw_integration` is compiled: a Vulkan program never runs its generator. It generates from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or
-  its command line tools; `clang-target` is the target's architecture at macOS 15, the backend's
-  floor (`src/metal/CLAUDE.md`).
+  or `metal_glfw_integration` is compiled: a Vulkan program never runs its generator. It generates
+  from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or its command line tools;
+  `clang-target` is the target's architecture at macOS 15, the backend's floor (`src/metal/CLAUDE.md`).
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,
   `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg`, stb_truetype, cgltf and MikkTSpace) and vulkan-zig's
   generator are built with `b.graph.host`, not the app's `target`. They *run* during the build, so

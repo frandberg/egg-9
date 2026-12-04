@@ -54,6 +54,12 @@ pub const MacOSInfoPlist = installation.MacOSInfoPlist;
 pub const AssetInfo = installation.AssetInfo;
 pub const GpuApi = installation.GpuApi;
 
+/// The GPU backend a program for `target` is built on unless its build's `-Dgpu` says otherwise: Metal
+/// on macOS, Vulkan elsewhere.
+pub fn defaultGpu(target: std.Target) GpuApi {
+    return if (target.os.tag == .macos) .metal else .vulkan;
+}
+
 pub fn create(b: *std.Build, options: Options) App {
     // The engine's `runtime` module is the executable's root, and a template: each app roots its own
     // clone, since binding `"app"` onto the shared module would rebind it for every app in the graph.

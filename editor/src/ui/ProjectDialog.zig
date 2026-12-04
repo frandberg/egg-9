@@ -1,15 +1,13 @@
-//! The dialog that asks where before the project is exported or a new one made: a folder, and the
-//! export's kind or the new project's name. OK starts it; Escape or Cancel starts nothing.
+//! The dialog that asks where before the project is exported or a new one made: a folder, and the new
+//! project's name. OK starts it; Escape or Cancel starts nothing.
 //!
 //! The folder is picked with the platform's own picker (Browse…, `file_dialog`) or typed — a
 //! path pasted. It starts filled with a place that works — `export` beside the project, a new project
 //! beside this one.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const imgui = @import("imgui_integration");
 const Application = @import("../Application.zig");
-const Project = @import("../project/Project.zig");
 const icons = @import("icons.zig");
 
 const ig = imgui.ig;
@@ -20,13 +18,8 @@ const ProjectDialog = @This();
 purpose: ?Purpose = null,
 folder: [512:0]u8 = @splat(0),
 name: [64:0]u8 = @splat(0),
-kind: Project.ExportKind = default_kind,
 
 pub const Purpose = enum { export_game, new_project };
-
-/// `dist` where it differs — macOS, MoltenVK in the bundle — and `portable` elsewhere, where the two
-/// are the same.
-const default_kind: Project.ExportKind = if (builtin.os.tag == .macos) .dist else .portable;
 
 /// One id, whatever the title says.
 fn title(purpose: Purpose) [:0]const u8 {
@@ -86,17 +79,6 @@ pub fn show(self: *ProjectDialog, app: *Application) std.mem.Allocator.Error!voi
         .export_game => {
             ig.text(icons.export_game ++ "  The game packaged to ship, into a folder");
             showFolder("Folder", &self.folder, null, width, app);
-            // Only where the kinds differ.
-            if (builtin.os.tag == .macos) {
-                ig.setNextItemWidth(width / 3);
-                if (ig.beginCombo("Kind", @tagName(self.kind), .{})) {
-                    defer ig.endCombo();
-                    for (std.enums.values(Project.ExportKind)) |kind| {
-                        if (ig.selectableEx(@tagName(kind), kind == self.kind, .{}, .{ .x = 0, .y = 0 })) self.kind = kind;
-                    }
-                }
-                ig.setItemTooltip("dist bundles MoltenVK; portable needs a Vulkan SDK where it runs");
-            }
         },
         .new_project => {
             ig.text(icons.new_project ++ "  A new project, made, built and opened in this editor");
@@ -118,7 +100,7 @@ pub fn show(self: *ProjectDialog, app: *Application) std.mem.Allocator.Error!voi
     const folder = std.mem.sliceTo(&self.folder, 0);
     const allocator = app.ctx.allocator;
     switch (purpose) {
-        .export_game => try app.project.exportGame(allocator, app.ctx.io, &app.status, folder, self.kind),
+        .export_game => try app.project.exportGame(allocator, app.ctx.io, &app.status, folder),
         .new_project => {
             const name = std.mem.sliceTo(&self.name, 0);
             if (name.len == 0) return app.status.set("a project needs a name", .{});
