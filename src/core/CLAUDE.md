@@ -9,13 +9,18 @@ not here: it is the `application` module (`src/application/CLAUDE.md`).
 Key pieces:
 
 - `gpu/` — `Gpu.Context` (the backend-agnostic GPU abstraction: buffers, textures,
-  pipelines, samplers, shader data, offscreen render targets).
+  pipelines, samplers, offscreen render targets).
+  - **The interface says what any backend can do, never one API's model of doing it.** A concept a
+    backend would have to fake and nothing calls leaves it; a convention it states — target pixels
+    from the top-left, y down, front faces in those pixels — every backend adapts to. So a shader
+    reaches textures and samplers through the global tables and buffers through their addresses, and
+    there are no descriptor sets: they are Vulkan's binding model, a second way to say the same, and
+    Metal would have had to fake them for no caller.
   - **There is no `CommandPool` handle, and `Frame.commandBuffer` takes no pool.** A command pool has
     nothing to differ by — one queue family, one set of flags — and a resource type with nothing to
     differ by, that every consumer creates exactly one of, is a service wearing a handle. Contrast
-    `createShaderDataSetPool`, which takes capacities and a bindless flag and so is genuinely owned.
-    Per-system pools would also buy nothing they appear to: Vulkan pools are **externally
-    synchronized**, so the granularity that matters is one per (thread × frame slot). Two systems on
+    `createOffscreenTarget`, which takes a size and a format and so is genuinely owned. Per-system
+    pools would also buy nothing they appear to: Vulkan pools are **externally synchronized**, so the granularity that matters is one per (thread × frame slot). Two systems on
     one thread would waste a pool, one system recording from two threads would race, and each would
     cost a `vkResetCommandPool` per frame. The backend's `RenderContext` owns the one pool. A compute
     or transfer family arrives as an explicit overload beside `commandBuffer`, not by giving it a
@@ -43,12 +48,11 @@ Key pieces:
     that anything a submitted command can refer to must outlive it, kept by the backend rather than
     by every caller (`src/vulkan/CLAUDE.md`). So a resource may be destroyed whenever its owner is
     done with it — a level unloaded as the game plays, a buffer grown mid-frame — with no frame
-    boundary to wait for and no stall. Pipelines, samplers, set pools and sets are deferred too, though
+    boundary to wait for and no stall. Pipelines and samplers are deferred too, though
     nothing *reads through* them after recording: their commands name them, and on MoltenVK
     destroying a pipeline under a pending frame loses the device. Layouts are consumed at recording,
-    so `destroyPipelineLayout`/`destroyShaderDataLayout` free at once. What still waits for the
-    device: `writeShaderData` on a binding that is not `bindless`, `readbackBytes`, and the runtime's
-    destruction of a surface.
+    so `destroyPipelineLayout` frees at once. What still waits for the device: `readbackBytes`, and
+    the runtime's destruction of a surface.
     - **Not a destroy that waits for the frames in flight**, which stalls the caller — a game's
       update — for up to the frame depth each time; the point is that a destroy costs nothing.
     - **Until it is freed a resource still holds its memory and its table element**, so a creation
@@ -139,8 +143,6 @@ Key pieces:
     vtable's `create*` entries return the handle, as the window system's `create_window` does. The
     runtime mints a surface's handle, and a viewport its canvas id: both are made by the host, never
     by a loaded game.
-  - **`allocateShaderDataSet` returns `error.ShaderDataSetPoolFull`, not an absence.** An optional
-    whose every consumer converts it to an error is an error.
   - **`Format.Color.isSrgb` reads the tag's name, not an enumerated list**: the enum mirrors Vulkan's
     naming and the backend maps it by reflection, so a list would be a second thing to keep in step.
     It matches `srgb` as a whole segment, not a suffix, for `a8b8g8r8_srgb_pack32` — a legal surface
@@ -279,7 +281,7 @@ Key pieces:
   - `RenderPass.Desc.sampled_targets` names the offscreen targets a pass reads. They are
     transitioned to `shader_read` *before* `beginRendering`, which is the only legal point —
     dynamic rendering forbids layout transitions between begin and end, so inferring the
-    transition at `bindShaderData` time cannot work.
+    transition when a shader first samples a target cannot work.
   - `RenderTarget` is the attachment *reference* (`.surface` or `.offscreen`), not a resource. A
     surface is as much a target as an offscreen image, which is why neither variant is `.target`.
 - `window_system/` — `WindowSystem.Context`, windows, events, sizes, the cursor's shape and mode
@@ -311,7 +313,7 @@ Key pieces:
     (`src/application/CLAUDE.md`). The runtime implements it over a window and its surface
     (`src/runtime/presentation/CanvasWindow.zig`); a host showing an app inside its own UI implements
     it over a panel. That is a second real implementation, as the editor's `Assets` overlay is, not
-    the test fake `Gpu.Context` must never have — and six entries, not thirty-nine. **Each entry takes only
+    the test fake `Gpu.Context` must never have — and six entries, not thirty-two. **Each entry takes only
     its context**, which is the canvas: a window handle beside it would be ignored by a host with a
     context per canvas and looked up by one with a single context for every window. `imgui.Gui` draws
     on one, so the UI works on whatever it is handed.

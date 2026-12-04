@@ -36,7 +36,6 @@ test {
     _ = @import("gpu/pipeline_layout.zig");
     _ = @import("gpu/sampler.zig");
     _ = @import("gpu/shader_constants.zig");
-    _ = @import("gpu/shader_data.zig");
     _ = @import("gpu/surface.zig");
     _ = @import("gpu/write.zig");
     _ = @import("input/Input.zig");

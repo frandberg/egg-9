@@ -502,53 +502,6 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.destroyRetiring(sampler_handle, ResourceManager(frames).destroySampler);
         }
 
-        fn createShaderDataLayout(ctx: *anyopaque, desc: Gpu.ShaderData.LayoutDesc) !Gpu.ShaderData.LayoutHandle {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            const layout_handle = Gpu.ShaderData.LayoutHandle.next();
-            try self.resource_manager.createShaderDataLayout(layout_handle, desc);
-            return layout_handle;
-        }
-
-        fn destroyShaderDataLayout(ctx: *anyopaque, layout_handle: Gpu.ShaderData.LayoutHandle) void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.resource_manager.destroyShaderDataLayout(layout_handle);
-        }
-
-        fn createShaderDataSetPool(ctx: *anyopaque, desc: Gpu.ShaderData.SetPoolDesc) !Gpu.ShaderData.SetPoolHandle {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            const pool_handle = Gpu.ShaderData.SetPoolHandle.next();
-            try self.resource_manager.createShaderDataSetPool(pool_handle, desc);
-            return pool_handle;
-        }
-
-        fn destroyShaderDataSetPool(ctx: *anyopaque, pool_handle: Gpu.ShaderData.SetPoolHandle) void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.destroyRetiring(pool_handle, ResourceManager(frames).destroyShaderDataSetPool);
-        }
-
-        fn allocateShaderDataSet(ctx: *anyopaque, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) !Gpu.ShaderData.SetHandle {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            const set_handle = Gpu.ShaderData.SetHandle.next();
-            self.resource_manager.allocateShaderDataSet(set_handle, pool_handle, layout_handle) catch |err| switch (err) {
-                error.ShaderDataSetPoolFull => {
-                    if (!try self.waitForRetired(.shader_data_sets)) return err;
-                    try self.resource_manager.allocateShaderDataSet(set_handle, pool_handle, layout_handle);
-                },
-                else => return err,
-            };
-            return set_handle;
-        }
-
-        fn writeShaderData(ctx: *anyopaque, set_handle: Gpu.ShaderData.SetHandle, writes: []const Gpu.ShaderData.Write) !void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            try self.resource_manager.writeShaderData(set_handle, writes);
-        }
-
-        fn freeShaderDataSet(ctx: *anyopaque, set_handle: Gpu.ShaderData.SetHandle) void {
-            const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
-            self.destroyRetiring(set_handle, ResourceManager(frames).freeShaderDataSet);
-        }
-
         fn createPipelineLayout(ctx: *anyopaque, desc: Gpu.PipelineLayout.Desc) !Gpu.PipelineLayout.Handle {
             const self: *VulkanBackend = @ptrCast(@alignCast(ctx));
             const layout_handle = Gpu.PipelineLayout.Handle.next();
@@ -649,13 +602,6 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             .createSampler = &createSampler,
             .samplerIndex = &samplerIndex,
             .destroySampler = &destroySampler,
-            .createShaderDataLayout = &createShaderDataLayout,
-            .destroyShaderDataLayout = &destroyShaderDataLayout,
-            .createShaderDataSetPool = &createShaderDataSetPool,
-            .destroyShaderDataSetPool = &destroyShaderDataSetPool,
-            .allocateShaderDataSet = &allocateShaderDataSet,
-            .writeShaderData = &writeShaderData,
-            .freeShaderDataSet = &freeShaderDataSet,
             .createPipelineLayout = &createPipelineLayout,
             .destroyPipelineLayout = &destroyPipelineLayout,
             .createGraphicsPipeline = &createGraphicsPipeline,

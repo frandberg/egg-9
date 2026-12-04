@@ -1,4 +1,4 @@
-//! The GPU device: buffers, textures, samplers, shader data, pipelines and offscreen targets, uploads
+//! The GPU device: buffers, textures, samplers, pipelines and offscreen targets, uploads
 //! on the transfer queue and readback. Everything here is independent of frames; what needs the
 //! frame being recorded is on `rendering.CommandBuffer`.
 //!
@@ -11,13 +11,7 @@
 //! unloading as a game plays costs no stall. Until then it still holds its memory, and a texture or
 //! sampler its element of the global table: a creation that finds the table full waits for the
 //! destroyed resources holding elements, and fails only when they are waiting for the frame being
-//! recorded, as `allocateShaderDataSet` does for sets given back to a full pool.
-//! `destroyPipelineLayout` and `destroyShaderDataLayout` free at once: a layout is consumed when
-//! commands are recorded.
-//!
-//! `writeShaderData` waits for the device when it writes a binding that is not `bindless`, which must
-//! not change under a submitted frame binding its set; it cannot cover the frame still being
-//! recorded, so a set that frame has bound is not written until it is submitted.
+//! recorded. `destroyPipelineLayout` frees at once: a layout is consumed when commands are recorded.
 //!
 //! None of them fail. A resource that was never created, or was already destroyed, is logged as an
 //! error and ignored. Handles are never reused, so a stale one misses rather than aliasing something
@@ -38,7 +32,6 @@ const OffscreenTarget = @import("offscreen_target.zig");
 const Pipeline = @import("pipeline.zig");
 const Texture = @import("texture.zig");
 const Sampler = @import("sampler.zig");
-const ShaderData = @import("shader_data.zig");
 const Limits = @import("Limits.zig");
 const fmt = @import("format.zig");
 const Format = fmt.Format;
@@ -81,15 +74,6 @@ pub const Error = error{
     FormatNotSupported,
     SamplerNotFound,
     SamplerTableFull,
-    ShaderDataLayoutNotFound,
-    ShaderDataSetPoolFull,
-    ShaderDataSetPoolNotFound,
-    ShaderDataSetNotFound,
-    ShaderDataArrayElementOutOfRange,
-    ShaderDataBindingKindMismatch,
-    ShaderDataBindingNotFound,
-    ShaderDataBindingEmpty,
-    ShaderDataVisibilityEmpty,
     ShaderConstantsRangeEmpty,
     ShaderConstantsVisibilityEmpty,
     PipelineLayoutNotFound,
@@ -249,39 +233,6 @@ pub fn destroySampler(self: Context, sampler_handle: Sampler.Handle) void {
     self.vtab.destroySampler(self.ctx, sampler_handle);
 }
 
-pub fn createShaderDataLayout(self: Context, desc: ShaderData.LayoutDesc) Error!ShaderData.LayoutHandle {
-    return self.vtab.createShaderDataLayout(self.ctx, desc) catch |err| return boundary.receive(Error, err);
-}
-
-pub fn destroyShaderDataLayout(self: Context, layout_handle: ShaderData.LayoutHandle) void {
-    self.vtab.destroyShaderDataLayout(self.ctx, layout_handle);
-}
-
-pub fn createShaderDataSetPool(self: Context, desc: ShaderData.SetPoolDesc) Error!ShaderData.SetPoolHandle {
-    return self.vtab.createShaderDataSetPool(self.ctx, desc) catch |err| return boundary.receive(Error, err);
-}
-
-pub fn destroyShaderDataSetPool(self: Context, pool_handle: ShaderData.SetPoolHandle) void {
-    self.vtab.destroyShaderDataSetPool(self.ctx, pool_handle);
-}
-
-/// Fails with `error.ShaderDataSetPoolFull` when the pool has no room left for this layout.
-pub fn allocateShaderDataSet(self: Context, pool_handle: ShaderData.SetPoolHandle, layout_handle: ShaderData.LayoutHandle) Error!ShaderData.SetHandle {
-    return self.vtab.allocateShaderDataSet(self.ctx, pool_handle, layout_handle) catch |err| return boundary.receive(Error, err);
-}
-
-/// Write `writes` into a set. **Waits for the device to go idle** when any of them names a binding
-/// that is not `bindless` (see Destroying resources); a bindless element may be written while frames
-/// use the set, as long as none of them samples that element.
-pub fn writeShaderData(self: Context, set_handle: ShaderData.SetHandle, writes: []const ShaderData.Write) Error!void {
-    self.vtab.writeShaderData(self.ctx, set_handle, writes) catch |err| return boundary.receive(Error, err);
-}
-
-/// Give a set back to its pool, once no submitted work can still bind it (Destroying resources).
-pub fn freeShaderDataSet(self: Context, set_handle: ShaderData.SetHandle) void {
-    self.vtab.freeShaderDataSet(self.ctx, set_handle);
-}
-
 pub fn createPipelineLayout(self: Context, desc: PipelineLayout.Desc) Error!PipelineLayout.Handle {
     return self.vtab.createPipelineLayout(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
@@ -370,13 +321,6 @@ pub const VTab = struct {
     createSampler: *const fn (*anyopaque, Sampler.Desc) Error!Sampler.Handle,
     samplerIndex: *const fn (*anyopaque, Sampler.Handle) Error!u32,
     destroySampler: *const fn (*anyopaque, Sampler.Handle) void,
-    createShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutDesc) Error!ShaderData.LayoutHandle,
-    destroyShaderDataLayout: *const fn (*anyopaque, ShaderData.LayoutHandle) void,
-    createShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolDesc) Error!ShaderData.SetPoolHandle,
-    destroyShaderDataSetPool: *const fn (*anyopaque, ShaderData.SetPoolHandle) void,
-    allocateShaderDataSet: *const fn (*anyopaque, ShaderData.SetPoolHandle, ShaderData.LayoutHandle) Error!ShaderData.SetHandle,
-    writeShaderData: *const fn (*anyopaque, ShaderData.SetHandle, []const ShaderData.Write) Error!void,
-    freeShaderDataSet: *const fn (*anyopaque, ShaderData.SetHandle) void,
     createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Desc) Error!PipelineLayout.Handle,
     destroyPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle) void,
     createGraphicsPipeline: *const fn (*anyopaque, Pipeline.GraphicsDesc) Error!Pipeline.Handle,

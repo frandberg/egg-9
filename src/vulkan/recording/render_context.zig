@@ -254,10 +254,6 @@ pub fn RenderContext(comptime frames: u32) type {
             try (try activeRenderPass(ctx)).bindIndexBuffer(buffer_handle, offset, index_type);
         }
 
-        fn bindShaderData(ctx: *anyopaque, layout_handle: Gpu.PipelineLayout.Handle, slot: u32, set_handle: Gpu.ShaderData.SetHandle) !void {
-            try (try activeRenderPass(ctx)).bindShaderData(layout_handle, set_handle, slot);
-        }
-
         /// The table element naming this offscreen target's image for the frame being recorded.
         ///
         /// Lives on the recorder because only it knows the frame. The addition happens in the
@@ -314,7 +310,6 @@ pub fn RenderContext(comptime frames: u32) type {
             .bindPipeline = &bindPipeline,
             .bindVertexBuffer = &bindVertexBuffer,
             .bindIndexBuffer = &bindIndexBuffer,
-            .bindShaderData = &bindShaderData,
             .offscreenTextureIndex = &offscreenTextureIndex,
             .gpuAddress = &gpuAddress,
             .beginBufferWrite = &beginBufferWrite,

@@ -2,7 +2,6 @@ const std = @import("std");
 const vk = @import("vulkan");
 
 const core = @import("core");
-const shaderStages = @import("shader_data.zig").shaderStages;
 
 const Gpu = core.Gpu;
 
@@ -12,7 +11,8 @@ shader_constants: []const Gpu.ShaderConstants.Range,
 const PipelineLayout = @This();
 
 pub const Desc = struct {
-    shader_data_layouts: []const vk.DescriptorSetLayout = &.{},
+    /// The global tables' layout: set 0, and the layout's only set.
+    global_tables: vk.DescriptorSetLayout,
     shader_constants: []const Gpu.ShaderConstants.Range = &.{},
 };
 
@@ -44,8 +44,8 @@ pub fn create(
     }
 
     const create_info = vk.PipelineLayoutCreateInfo{
-        .set_layout_count = @intCast(desc.shader_data_layouts.len),
-        .p_set_layouts = if (desc.shader_data_layouts.len == 0) null else desc.shader_data_layouts.ptr,
+        .set_layout_count = 1,
+        .p_set_layouts = @ptrCast(&desc.global_tables),
         .push_constant_range_count = @intCast(push_constant_ranges.len),
         .p_push_constant_ranges = if (push_constant_ranges.len == 0) null else push_constant_ranges.ptr,
     };
@@ -73,7 +73,7 @@ pub fn findShaderConstantStages(self: *const PipelineLayout, offset: u32, size: 
 fn findStages(ranges: []const Gpu.ShaderConstants.Range, offset: u32, size: u32) !vk.ShaderStageFlags {
     const start: u64 = offset;
     const end: u64 = start + size;
-    var visibility: Gpu.ShaderData.Visibility = .{};
+    var visibility: Gpu.ShaderConstants.Visibility = .{};
     for (ranges) |range| {
         const range_end = @as(u64, range.offset) + range.size;
         if (range.offset >= end or range_end <= start) continue;
@@ -88,7 +88,7 @@ fn findStages(ranges: []const Gpu.ShaderConstants.Range, offset: u32, size: u32)
 }
 
 /// Whether the ranges visible to `stage` cover every byte of `[start, end)` between them.
-fn isCovered(ranges: []const Gpu.ShaderConstants.Range, comptime stage: std.meta.FieldEnum(Gpu.ShaderData.Visibility), start: u64, end: u64) bool {
+fn isCovered(ranges: []const Gpu.ShaderConstants.Range, comptime stage: std.meta.FieldEnum(Gpu.ShaderConstants.Visibility), start: u64, end: u64) bool {
     var covered_to = start;
     while (covered_to < end) {
         var reach = covered_to;
@@ -104,9 +104,9 @@ fn isCovered(ranges: []const Gpu.ShaderConstants.Range, comptime stage: std.meta
 }
 
 test "a push names every stage it overlaps, and each of those stages must cover all of it" {
-    const vertex: Gpu.ShaderData.Visibility = .{ .vertex = true };
-    const fragment: Gpu.ShaderData.Visibility = .{ .fragment = true };
-    const both: Gpu.ShaderData.Visibility = .{ .vertex = true, .fragment = true };
+    const vertex: Gpu.ShaderConstants.Visibility = .{ .vertex = true };
+    const fragment: Gpu.ShaderConstants.Visibility = .{ .fragment = true };
+    const both: Gpu.ShaderConstants.Visibility = .{ .vertex = true, .fragment = true };
 
     // Inside one range: its stages.
     const one = [_]Gpu.ShaderConstants.Range{.{ .offset = 0, .size = 16, .visibility = vertex }};
@@ -131,4 +131,12 @@ test "a push names every stage it overlaps, and each of those stages must cover 
     // Past the last range, and outside every one.
     try std.testing.expectError(error.ShaderConstantsNotCovered, findStages(&one, 8, 16));
     try std.testing.expectError(error.ShaderConstantsRangeNotFound, findStages(&one, 16, 4));
+}
+
+/// The Vulkan stages a range of constants is read by.
+fn shaderStages(visibility: Gpu.ShaderConstants.Visibility) vk.ShaderStageFlags {
+    return .{
+        .vertex = visibility.vertex,
+        .fragment = visibility.fragment,
+    };
 }

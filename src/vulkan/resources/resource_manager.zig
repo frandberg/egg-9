@@ -11,7 +11,6 @@ const PipelineLayout = @import("PipelineLayout.zig");
 const Pipeline = @import("Pipeline.zig");
 const Texture = @import("Texture.zig");
 const Sampler = @import("Sampler.zig");
-const ShaderData = @import("shader_data.zig");
 const Target = @import("offscreen_target.zig");
 const GlobalTables = @import("GlobalTables.zig");
 const Queue = @import("../device/Queue.zig");
@@ -40,7 +39,7 @@ pub const WriteHandleError = error{ HandleInvalid, HandleStale, WriteKindInvalid
 pub const Retire = destruction_queue.Retire;
 pub const Completed = destruction_queue.Completed;
 /// What a creation that found no room may wait for the destroyed resources holding.
-pub const Holding = enum { texture_elements, sampler_elements, shader_data_sets };
+pub const Holding = enum { texture_elements, sampler_elements };
 
 pub fn ResourceManager(comptime frames: u32) type {
     return struct {
@@ -51,9 +50,6 @@ pub fn ResourceManager(comptime frames: u32) type {
         const PipelineMap = std.AutoHashMapUnmanaged(Gpu.Pipeline.Handle, Pipeline);
         const TextureMap = std.AutoHashMapUnmanaged(Gpu.Texture.Handle, Texture);
         const SamplerMap = std.AutoHashMapUnmanaged(Gpu.Sampler.Handle, Sampler);
-        const ShaderDataLayoutMap = std.AutoHashMapUnmanaged(Gpu.ShaderData.LayoutHandle, ShaderData.Layout);
-        const ShaderDataSetPoolMap = std.AutoHashMapUnmanaged(Gpu.ShaderData.SetPoolHandle, ShaderData.SetPool);
-        const ShaderDataSetMap = std.AutoArrayHashMapUnmanaged(Gpu.ShaderData.SetHandle, ShaderData.Set);
         const SwapchainMap = std.AutoHashMapUnmanaged(Gpu.Surface.Handle, Swapchain(frames));
         const OffscreenTargetMap = std.AutoHashMapUnmanaged(Gpu.OffscreenTarget.Handle, Target.OffscreenTarget(frames));
 
@@ -65,9 +61,6 @@ pub fn ResourceManager(comptime frames: u32) type {
         buffers: BufferMap = .empty,
         textures: TextureMap = .empty,
         samplers: SamplerMap = .empty,
-        shader_data_layouts: ShaderDataLayoutMap = .empty,
-        shader_data_set_pools: ShaderDataSetPoolMap = .empty,
-        shader_data_sets: ShaderDataSetMap = .empty,
         swapchains: SwapchainMap = .empty,
         /// The writes begun and not yet ended or canceled, behind the handles a `WriteDesc` carries.
         active_writes: ActiveWriteStore,
@@ -119,20 +112,6 @@ pub fn ResourceManager(comptime frames: u32) type {
                 kv.value_ptr.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
             }
             self.pipeline_layouts.deinit(self.allocator);
-
-            self.shader_data_sets.deinit(self.allocator);
-
-            var shader_data_set_pool_it = self.shader_data_set_pools.iterator();
-            while (shader_data_set_pool_it.next()) |kv| {
-                kv.value_ptr.destroy(&self.core_handles);
-            }
-            self.shader_data_set_pools.deinit(self.allocator);
-
-            var shader_data_layout_it = self.shader_data_layouts.iterator();
-            while (shader_data_layout_it.next()) |kv| {
-                kv.value_ptr.destroy(self.allocator, &self.core_handles);
-            }
-            self.shader_data_layouts.deinit(self.allocator);
 
             var sampler_it = self.samplers.iterator();
             while (sampler_it.next()) |kv| {
@@ -538,109 +517,6 @@ pub fn ResourceManager(comptime frames: u32) type {
             self.retired.push(.{ .sampler = sampler }, retire);
         }
 
-        pub fn createShaderDataLayout(self: *Self, layout_handle: Gpu.ShaderData.LayoutHandle, desc: Gpu.ShaderData.LayoutDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorSetLayoutError || error{ ShaderDataVisibilityEmpty, ShaderDataBindingEmpty })!void {
-            assert(!self.shader_data_layouts.contains(layout_handle), "a new shader data layout handle is already in use", .{});
-
-            const layout = try ShaderData.Layout.create(self.allocator, &self.core_handles, desc);
-            errdefer layout.destroy(self.allocator, &self.core_handles);
-
-            try self.shader_data_layouts.put(self.allocator, layout_handle, layout);
-        }
-
-        pub fn getShaderDataLayout(self: *const Self, layout_handle: Gpu.ShaderData.LayoutHandle) ?*const ShaderData.Layout {
-            return self.shader_data_layouts.getPtr(layout_handle);
-        }
-
-        pub fn destroyShaderDataLayout(self: *Self, layout_handle: Gpu.ShaderData.LayoutHandle) void {
-            const layout = if (self.shader_data_layouts.fetchRemove(layout_handle)) |kv| kv.value else {
-                log.err("Trying to destroy non-existent shader data layout: {f}", .{layout_handle});
-                return;
-            };
-
-            layout.destroy(self.allocator, &self.core_handles);
-        }
-
-        pub fn createShaderDataSetPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle, desc: Gpu.ShaderData.SetPoolDesc) (std.mem.Allocator.Error || vk.DeviceWrapper.CreateDescriptorPoolError)!void {
-            assert(!self.shader_data_set_pools.contains(pool_handle), "a new shader data set pool handle is already in use", .{});
-
-            const pool = try ShaderData.SetPool.create(self.allocator, &self.core_handles, desc.capacity, desc.bindless);
-            errdefer pool.destroy(&self.core_handles);
-
-            try self.reserveRetirement();
-            try self.shader_data_set_pools.put(self.allocator, pool_handle, pool);
-        }
-
-        pub fn destroyShaderDataSetPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle, retire: Retire) void {
-            const pool = if (self.shader_data_set_pools.fetchRemove(pool_handle)) |kv| kv.value else {
-                log.err("Trying to destroy non-existent shader data set pool: {f}", .{pool_handle});
-                return;
-            };
-
-            // Its sets may be bound by a submitted frame (`VUID-vkDestroyDescriptorPool-descriptorPool-00303`).
-            self.removeShaderDataSetsForPool(pool_handle);
-            self.retired.push(.{ .shader_data_set_pool = pool }, retire);
-        }
-
-        pub fn allocateShaderDataSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle, pool_handle: Gpu.ShaderData.SetPoolHandle, layout_handle: Gpu.ShaderData.LayoutHandle) (std.mem.Allocator.Error || vk.DeviceWrapper.AllocateDescriptorSetsError || error{ ShaderDataSetPoolFull, ShaderDataLayoutNotFound, ShaderDataSetPoolNotFound })!void {
-            assert(!self.shader_data_sets.contains(set_handle), "a new shader data set handle is already in use", .{});
-            const layout = self.getShaderDataLayout(layout_handle) orelse return error.ShaderDataLayoutNotFound;
-            const pool = self.shader_data_set_pools.getPtr(pool_handle) orelse return error.ShaderDataSetPoolNotFound;
-            const cost = ShaderData.computeLayoutCost(layout);
-
-            const descriptor_set = try pool.allocate(&self.core_handles, layout, cost);
-            errdefer pool.free(&self.core_handles, descriptor_set, cost);
-
-            try self.reserveRetirement();
-            try self.shader_data_sets.put(self.allocator, set_handle, .{
-                .handle = descriptor_set,
-                .layout_handle = layout_handle,
-                .pool_handle = pool_handle,
-                .cost = cost,
-            });
-        }
-
-        pub fn getShaderDataSet(self: *const Self, set_handle: Gpu.ShaderData.SetHandle) ?*const ShaderData.Set {
-            return self.shader_data_sets.getPtr(set_handle);
-        }
-
-        /// Frame-independent: a write names textures, samplers and static buffers, never an offscreen
-        /// target or a dynamic buffer. Each of those is one resource per frame slot, which a single
-        /// descriptor cannot stand for; a shader reaches a target through its global table run
-        /// (`offscreenTextureIndex`) and a dynamic buffer through its address (`gpuAddress`). A
-        /// dynamic buffer named here is `error.DynamicBufferNeedsFrameScopedWrite`.
-        pub fn writeShaderData(
-            self: *Self,
-            set_handle: Gpu.ShaderData.SetHandle,
-            writes: []const Gpu.ShaderData.Write,
-        ) (std.mem.Allocator.Error || vk.DeviceWrapper.DeviceWaitIdleError || error{ ShaderDataBindingNotFound, ShaderDataBindingKindMismatch, ShaderDataArrayElementOutOfRange, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, TextureNotFound, SamplerNotFound, ShaderDataLayoutNotFound, ShaderDataSetNotFound })!void {
-            const set = self.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
-            const layout = self.getShaderDataLayout(set.layout_handle) orelse return error.ShaderDataLayoutNotFound;
-
-            var arena_state = std.heap.ArenaAllocator.init(self.allocator);
-            defer arena_state.deinit();
-            const arena = arena_state.allocator();
-
-            var resolved: std.ArrayList(ShaderData.ResolvedWrite) = .empty;
-            try resolved.ensureUnusedCapacity(arena, writes.len);
-
-            for (writes) |write| {
-                try resolved.append(arena, .{
-                    .binding = write.binding,
-                    .array_element = write.array_element,
-                    .value = try self.resolveShaderDataValue(write.value),
-                });
-            }
-
-            // A binding that is not bindless must not change while a submitted frame may bind the set.
-            for (writes) |write| {
-                const binding = layout.binding(write.binding) orelse continue; // `writeSet` refuses it.
-                if (binding.bindless) continue;
-                try self.core_handles.device.deviceWaitIdle();
-                break;
-            }
-            try ShaderData.writeSet(self.allocator, &self.core_handles, set, layout, resolved.items);
-        }
-
         /// The global table element naming `target`'s image for the frame recording in slot
         /// `frame_index`: the run's base plus the slot.
         ///
@@ -651,68 +527,6 @@ pub fn ResourceManager(comptime frames: u32) type {
             const target = self.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
             const base = target.table_base orelse return error.OffscreenTargetNotSampled;
             return base + @as(u32, @intCast(frame_index));
-        }
-
-        /// The one place a sampled-image binding becomes a view.
-        ///
-        /// An offscreen target cannot be named here: it is one image per frame slot, and a descriptor
-        /// write is not frame-scoped. Shaders reach one through its global table run instead
-        /// (`offscreenTextureIndex`).
-        fn resolveTextureSourceView(self: *Self, texture_handle: Gpu.Texture.Handle) !vk.ImageView {
-            const texture = self.textures.getPtr(texture_handle) orelse return error.TextureNotFound;
-            return texture.image.view;
-        }
-
-        fn resolveShaderDataValue(self: *Self, value: Gpu.ShaderData.Value) !ShaderData.ResolvedValue {
-            return switch (value) {
-                .uniform_buffer => |range| blk: {
-                    // A *dynamic* buffer is one allocation per frame slot, so a descriptor naming one
-                    // would have to name a slot, which a descriptor write does not. `getBuffer` with a
-                    // null frame rejects it on purpose: a shader reaches one through its address.
-                    const buffer = (try self.getBuffer(range.buffer, null)) orelse return error.BufferNotFound;
-                    break :blk .{ .uniform_buffer = .{
-                        .buffer = buffer.handle,
-                        .offset = range.offset,
-                        .size = range.size,
-                    } };
-                },
-                .storage_buffer => |range| blk: {
-                    // Same rule as the uniform buffer above.
-                    const buffer = (try self.getBuffer(range.buffer, null)) orelse return error.BufferNotFound;
-                    break :blk .{ .storage_buffer = .{
-                        .buffer = buffer.handle,
-                        .offset = range.offset,
-                        .size = range.size,
-                    } };
-                },
-                .texture => |source| blk: {
-                    break :blk .{ .texture = .{
-                        .image_view = try self.resolveTextureSourceView(source),
-                    } };
-                },
-                .sampler => |sampler_handle| blk: {
-                    const sampler = self.samplers.getPtr(sampler_handle) orelse return error.SamplerNotFound;
-                    break :blk .{ .sampler = sampler.handle };
-                },
-                .texture_sampler => |pair| blk: {
-                    const sampler = self.samplers.getPtr(pair.sampler) orelse return error.SamplerNotFound;
-                    break :blk .{ .texture_sampler = .{
-                        .image_view = try self.resolveTextureSourceView(pair.texture),
-                        .sampler = sampler.handle,
-                    } };
-                },
-            };
-        }
-
-        pub fn freeShaderDataSet(self: *Self, set_handle: Gpu.ShaderData.SetHandle, retire: Retire) void {
-            const set = self.shader_data_sets.get(set_handle) orelse {
-                log.err("Trying to destroy non-existent shader data set: {f}", .{set_handle});
-                return;
-            };
-            _ = self.shader_data_sets.swapRemove(set_handle);
-
-            // A submitted frame may still bind it (`VUID-vkFreeDescriptorSets-pDescriptorSets-00309`).
-            self.retired.push(.{ .shader_data_set = set }, retire);
         }
 
         pub fn createOffscreenTarget(self: *Self, target_handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) (std.mem.Allocator.Error || @import("offscreen_target.zig").CreateError || error{TextureTableFull})!void {
@@ -770,31 +584,12 @@ pub fn ResourceManager(comptime frames: u32) type {
             while (swapchains.next()) |swapchain| for (swapchain.attachments[0..swapchain.image_count]) |*image| apply(image);
         }
 
-        /// Drop every set the pool owned.
-        fn removeShaderDataSetsForPool(self: *Self, pool_handle: Gpu.ShaderData.SetPoolHandle) void {
-            var index = self.shader_data_sets.count();
-            while (index > 0) {
-                index -= 1;
-                if (!self.shader_data_sets.values()[index].pool_handle.eql(pool_handle)) continue;
-
-                self.shader_data_sets.swapRemoveAt(index);
-            }
-        }
-
-        pub fn createPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) (PipelineLayout.CreateError || error{ShaderDataLayoutNotFound})!void {
+        pub fn createPipelineLayout(self: *Self, layout_handle: Gpu.PipelineLayout.Handle, desc: Gpu.PipelineLayout.Desc) PipelineLayout.CreateError!void {
             assert(!self.pipeline_layouts.contains(layout_handle), "a new pipeline layout handle is already in use", .{});
 
-            // The global tables are set 0 of every layout, and the caller's sets follow them.
-            const shader_data_layouts = try self.allocator.alloc(vk.DescriptorSetLayout, 1 + desc.shader_data_layouts.len);
-            defer self.allocator.free(shader_data_layouts);
-            shader_data_layouts[0] = self.global_tables.layout;
-            for (desc.shader_data_layouts, shader_data_layouts[1..]) |shader_data_layout_handle, *out_layout| {
-                const layout = self.getShaderDataLayout(shader_data_layout_handle) orelse return error.ShaderDataLayoutNotFound;
-                out_layout.* = layout.handle;
-            }
-
+            // The global tables are the one set of every layout.
             const pipeline_layout = try PipelineLayout.create(self.allocator, self.core_handles.device, .{
-                .shader_data_layouts = shader_data_layouts,
+                .global_tables = self.global_tables.layout,
                 .shader_constants = desc.shader_constants,
             }, self.core_handles.vk_allocator);
             errdefer pipeline_layout.destroy(self.allocator, self.core_handles.device, self.core_handles.vk_allocator);
@@ -972,8 +767,6 @@ pub fn ResourceManager(comptime frames: u32) type {
             buffer: Buffer.Slots(frames),
             texture: Texture,
             sampler: Sampler,
-            shader_data_set_pool: ShaderData.SetPool,
-            shader_data_set: ShaderData.Set,
             offscreen_target: Target.OffscreenTarget(frames),
             pipeline: Pipeline,
 
@@ -988,17 +781,12 @@ pub fn ResourceManager(comptime frames: u32) type {
             fn holdsSamplerElement(self: *const Retired) bool {
                 return self.* == .sampler;
             }
-
-            fn isShaderDataSet(self: *const Retired) bool {
-                return self.* == .shader_data_set;
-            }
         };
 
         /// Room in `retired` for every resource alive and the one being made, so that no destroy
         /// allocates (`DestructionQueue.reserve`).
         fn reserveRetirement(self: *Self) std.mem.Allocator.Error!void {
             const live = self.buffers.count() + self.textures.count() + self.samplers.count() +
-                self.shader_data_set_pools.count() + self.shader_data_sets.count() +
                 self.offscreen_targets.count() + self.pipelines.count();
             try self.retired.reserve(self.allocator, live + 1);
         }
@@ -1022,7 +810,6 @@ pub fn ResourceManager(comptime frames: u32) type {
             return self.retired.findNewestSubmitted(switch (holding) {
                 .texture_elements => &Retired.holdsTextureElements,
                 .sampler_elements => &Retired.holdsSamplerElement,
-                .shader_data_sets => &Retired.isShaderDataSet,
             });
         }
 
@@ -1044,12 +831,6 @@ pub fn ResourceManager(comptime frames: u32) type {
                         log.err("sampler table element {} not reclaimed: {}", .{ sampler.table_index, err });
                     };
                     sampler.destroy(&self.core_handles);
-                },
-                .shader_data_set_pool => |pool| pool.destroy(&self.core_handles),
-                .shader_data_set => |set| {
-                    // A pool destroyed since freed the set with itself.
-                    const pool = self.shader_data_set_pools.getPtr(set.pool_handle) orelse return;
-                    pool.free(&self.core_handles, set.handle, set.cost);
                 },
                 .offscreen_target => |target| {
                     // Handed back as a texture's element is. A resized scene target recreates its

@@ -4,7 +4,6 @@ const Gpu = @import("../gpu/gpu.zig");
 const Buffer = Gpu.Buffer;
 const Pipeline = Gpu.Pipeline;
 const PipelineLayout = Gpu.PipelineLayout;
-const ShaderData = Gpu.ShaderData;
 const RenderPass = @import("render_pass.zig");
 
 const boundary = @import("../boundary/boundary.zig");
@@ -34,7 +33,6 @@ pub const Error = Gpu.Context.Error || error{
     ShaderConstantsNotCovered,
     BufferNotHostVisible,
     PipelineNotFound,
-    SetZeroIsTheGlobalTables,
 };
 
 ctx: *anyopaque,
@@ -58,14 +56,6 @@ pub fn bindVertexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64)
 
 pub fn bindIndexBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, index_type: IndexType) Error!void {
     self.vtab.bindIndexBuffer(self.ctx, buffer, offset, index_type) catch |err| return boundary.receive(Error, err);
-}
-
-/// Bind one of the pipeline layout's own sets. `slot` is its set number: 1 for the first of
-/// `PipelineLayout.Desc.shader_data_layouts`, since set 0 is always the device's global tables and
-/// comes with the pipeline.
-pub fn bindShaderData(self: CommandBuffer, layout: PipelineLayout.Handle, slot: u32, set: ShaderData.SetHandle) Error!void {
-    if (slot == 0) return error.SetZeroIsTheGlobalTables;
-    self.vtab.bindShaderData(self.ctx, layout, slot, set) catch |err| return boundary.receive(Error, err);
 }
 
 /// The bindless table element naming `target`'s image for the frame being recorded.
@@ -159,7 +149,6 @@ pub const VTab = struct {
     bindPipeline: *const fn (*anyopaque, Pipeline.Handle) Error!void,
     bindVertexBuffer: *const fn (*anyopaque, Buffer.Handle, u64) Error!void,
     bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) Error!void,
-    bindShaderData: *const fn (*anyopaque, PipelineLayout.Handle, u32, ShaderData.SetHandle) Error!void,
     offscreenTextureIndex: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle) Error!u32,
     gpuAddress: *const fn (*anyopaque, Buffer.Handle) Error!u64,
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) Error!Buffer.WriteDesc,
@@ -176,9 +165,3 @@ pub const IndexType = enum {
     u16,
     u32,
 };
-
-test "set 0 is refused before any backend is asked: it is the device's global tables" {
-    // No backend behind it: the refusal must come before the table is reached.
-    const recorder: CommandBuffer = .{ .ctx = undefined, .vtab = undefined };
-    try @import("std").testing.expectError(error.SetZeroIsTheGlobalTables, recorder.bindShaderData(undefined, 0, undefined));
-}

@@ -8,7 +8,6 @@ pub const Format = fmt.Format;
 pub const Buffer = @import("buffer.zig");
 pub const Texture = @import("texture.zig");
 pub const Sampler = @import("sampler.zig");
-pub const ShaderData = @import("shader_data.zig");
 pub const ShaderConstants = @import("shader_constants.zig");
 pub const Limits = @import("Limits.zig");
 /// The kind-neutral handle a staged write — a buffer's or a texture's — is tracked by: one handle type,

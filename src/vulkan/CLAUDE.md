@@ -112,11 +112,10 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   default 3). Sizing one for a worst-case batch pays that price once per frame slot.
   `Buffer.Slots.static` keeps a single allocation — nothing rewrites it per frame.
   - Writing one needs the frame's slot, so `beginBufferWrite`/`endBufferWrite`/`cancelBufferWrite`
-    exist on **`CommandBuffer`**, for exactly the reason `writeShaderData` does. The `Context`
+    exist on **`CommandBuffer`**, for exactly the reason `offscreenTextureIndex` does. The `Context`
     forms remain because `uploadBufferSlice` is built on them for static buffers, but they reject a
     per-frame buffer with `error.DynamicBufferNeedsFrameScopedWrite` rather than silently writing
-    slot 0. Descriptor writes naming a dynamic uniform or storage buffer are frame-scoped for the
-    same reason, and are rejected.
+    slot 0.
   - **A shader reaches a dynamic buffer through its address instead.** Every `.storage` buffer is
     created with `shader_device_address_bit` and its address is read once, at creation, into
     `Buffer.device_address` — one per slot for a dynamic buffer, since each slot is its own
@@ -205,7 +204,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     make device writes visible to the host.
 - **Destroying a resource queues it; it is freed once no submission can name it**
   (`resources/destruction_queue.zig`). Every `destroy*` that frees what a command may name — buffer,
-  texture, sampler, set pool, set, offscreen target, pipeline — takes the handle out of its map at once
+  texture, sampler, offscreen target, pipeline — takes the handle out of its map at once
   and queues the resource with what it waits for: the newest submission on the graphics queue's
   timeline and on the transfer queue's. The backend destroys what has passed when a frame begins, after
   each destroy and in `waitIdle`, oldest first.
@@ -225,9 +224,8 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     under a frame.
   - **A full table waits for what holds its elements.** A texture's or sampler's element, and a
     sampled target's run, are handed back when the resource is freed, so a `createTexture`,
-    `createSampler` or `createOffscreenTarget` that finds the table full, and an
-    `allocateShaderDataSet` whose pool is full, wait for the destroyed resources holding room whose
-    frames were submitted, and try once more. Never for the frame being recorded, which only its own
+    `createSampler` or `createOffscreenTarget` that finds the table full waits for the destroyed
+    resources holding room whose frames were submitted, and tries once more. Never for the frame being recorded, which only its own
     submission moves on: that is the error. `tests/bindless.zig` covers the recording frame, a
     canceled one and the full table.
   - **The surface's destruction still waits for the device** (`ResourceManager.destroySurface`): a

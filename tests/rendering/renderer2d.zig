@@ -974,7 +974,7 @@ fn expectScene(comptime frames: u32, output_format: Gpu.Format.Color) !void {
 
     {
         // Torn down at the end of this block, straight after the last submit with nothing stalling
-        // in between, so a `destroyPipeline`, `destroySampler` or `destroyShaderDataSetPool` that does
+        // in between, so a `destroyPipeline` or `destroySampler` that does
         // not wait for the frame that used it is caught here. Keep the scoping.
         //
         // Defaults throughout: depth, linear fp16, and the same 0.1 gray clear the probes expect.

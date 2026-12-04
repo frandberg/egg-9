@@ -216,7 +216,7 @@ At the root:
   and 3, a static index buffer written and bound with 32-bit indices, a sampler asking more anisotropy than
   the device allows held to it, stencil targets refused at creation, and the driver asked for the messages the log
   shows; each error the backend returns itself, by name — a handle it never issued, a description it
-  refuses, a second frame or pass, a full table or pool, a staging budget exceeded, a device that
+  refuses, a second frame or pass, a full table, a staging budget exceeded, a device that
   cannot start as configured; and the engine's live world on that device (`tests/world/`), since it draws through a
   renderer — its scene's settings taken, its entities spawned into its systems with their ids, a
   turning body turning what is under it and a bodied grandchild moving once, a dynamic body under a
@@ -359,7 +359,7 @@ and input have no automated coverage; those are verified by building and smoke-t
 
 The rules that come with it:
 
-- **Don't fake `Gpu.Context` or `CommandBuffer`.** They are 39 and 16 non-optional vtable
+- **Don't fake `Gpu.Context` or `CommandBuffer`.** They are 32 and 15 non-optional vtable
   entries, so a fake is a compile error after every interface change; a fake must mint and keep
   handles the way the backend does before a second call means anything; and the subtle parts — when a destroyed resource may be freed, which writes need a frame slot — are
   invisible to a fake by construction. A fake verifies agreement with the fake. The real device is
@@ -803,7 +803,7 @@ made, and add a line here with it.
   genuinely backend-specific, `*_integration` for modules bridging two concrete implementations.
   `root.zig` is reserved for the root of an actual build module, not just a directory's re-export file.
   - **`Gpu`, not `Graphics`, because the interface is the device, not its rendering.** Buffers,
-    textures, samplers, shader data, uploads, limits and readback are device-wide, and compute is to
+    textures, samplers, pipelines, uploads, limits and readback are device-wide, and compute is to
     go through the same context, because it shares those resources. Vulkan, Metal and WebGPU all draw
     the line the same way: one device, several kinds of work.
   - **"Graphics" means one thing: the graphics *kind* of pipeline or queue**, as opposed to compute

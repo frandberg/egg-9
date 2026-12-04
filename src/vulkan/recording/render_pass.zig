@@ -177,13 +177,6 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, 0, &.{self.resources.global_tables.set}, &.{});
         }
 
-        pub fn bindShaderData(self: *const Self, layout_handle: Gpu.PipelineLayout.Handle, set_handle: Gpu.ShaderData.SetHandle, slot: u32) error{ ShaderDataSetNotFound, PipelineLayoutNotFound }!void {
-            const layout = self.resources.getPipelineLayout(layout_handle) orelse return error.PipelineLayoutNotFound;
-            const set = self.resources.getShaderDataSet(set_handle) orelse return error.ShaderDataSetNotFound;
-
-            self.cmd_buffer.bindDescriptorSets(.graphics, layout.handle, slot, &.{set.handle}, &.{});
-        }
-
         pub fn setScissor(self: *const Self, rect: math.Recti) error{ScissorInvalid}!void {
             if (rect.origin.x < 0 or rect.origin.y < 0) return error.ScissorInvalid;
             self.cmd_buffer.setScissor(0, &.{vk.Rect2D{

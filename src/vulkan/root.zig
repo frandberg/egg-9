@@ -37,7 +37,6 @@ test {
     _ = @import("resources/Pipeline.zig");
     _ = @import("resources/PipelineLayout.zig");
     _ = @import("resources/Sampler.zig");
-    _ = @import("resources/shader_data.zig");
     _ = @import("resources/swapchain.zig");
     _ = @import("resources/offscreen_target.zig");
     _ = @import("resources/Texture.zig");
@@ -52,7 +51,6 @@ test {
     _ = @import("tests/limits.zig");
     _ = @import("tests/pipelines.zig");
     _ = @import("tests/readback.zig");
-    _ = @import("tests/shader_data.zig");
     _ = @import("tests/startup.zig");
     _ = @import("tests/targets.zig");
     _ = @import("tests/textures.zig");

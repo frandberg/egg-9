@@ -15,7 +15,6 @@ test "a handle the backend never issued is refused by name" {
     try std.testing.expectError(error.SamplerNotFound, gpu.samplerIndex(Gpu.Sampler.Handle.next()));
     try std.testing.expectError(error.OffscreenTargetNotFound, gpu.offscreenTargetSize(Gpu.OffscreenTarget.Handle.next()));
     try std.testing.expectError(error.SurfaceMissing, gpu.surfaceSize(Gpu.Surface.Handle.next()));
-    try std.testing.expectError(error.ShaderDataSetNotFound, gpu.writeShaderData(Gpu.ShaderData.SetHandle.next(), &.{}));
     try std.testing.expectError(error.PipelineLayoutNotFound, gpu.createGraphicsPipeline(.{
         .layout = Gpu.PipelineLayout.Handle.next(),
         .vertex_shader = .{ .code = &.{0} },
@@ -23,13 +22,6 @@ test "a handle the backend never issued is refused by name" {
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .color_formats = &.{.r8g8b8a8_unorm},
     }));
-
-    const layout = try gpu.createShaderDataLayout(.{ .bindings = &.{.{ .index = 0, .kind = .sampler, .visibility = .{ .fragment = true } }} });
-    defer gpu.destroyShaderDataLayout(layout);
-    const pool = try gpu.createShaderDataSetPool(.{ .capacity = .{ .sets = 1, .samplers = 1 } });
-    defer gpu.destroyShaderDataSetPool(pool);
-    try std.testing.expectError(error.ShaderDataLayoutNotFound, gpu.allocateShaderDataSet(pool, Gpu.ShaderData.LayoutHandle.next()));
-    try std.testing.expectError(error.ShaderDataSetPoolNotFound, gpu.allocateShaderDataSet(Gpu.ShaderData.SetPoolHandle.next(), layout));
 }
 
 test "a recording refuses a handle the backend never issued" {
@@ -64,7 +56,5 @@ test "a recording refuses a handle the backend never issued" {
     });
     try std.testing.expectError(error.PipelineNotFound, cmd.bindPipeline(Gpu.Pipeline.Handle.next()));
     try std.testing.expectError(error.BufferNotFound, cmd.bindVertexBuffer(Gpu.Buffer.Handle.next(), 0));
-    try std.testing.expectError(error.PipelineLayoutNotFound, cmd.bindShaderData(Gpu.PipelineLayout.Handle.next(), 1, Gpu.ShaderData.SetHandle.next()));
-    try std.testing.expectError(error.ShaderDataSetNotFound, cmd.bindShaderData(pipeline_layout, 1, Gpu.ShaderData.SetHandle.next()));
     cmd.endRenderPass();
 }
