@@ -4,8 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-egg-9 is a small Zig game/graphics engine with a Vulkan backend and GLFW windowing, built around
-explicit rendering control rather than a scene-graph engine, with a scene editor. `examples/` holds
+egg-9 is a small Zig game/graphics engine with Metal and Vulkan backends and GLFW windowing, built
+around explicit rendering control rather than a scene-graph engine, with a scene editor. `examples/` holds
 projects made with it: `examples/platformer/`, a small platformer, is the one the engine and editor
 are exercised on, and `examples/courtyard/`, a 3D scene to walk around, the 3D renderer and 3D physics. Zig `0.17.0` is required (see `build.zig.zon`).
 
@@ -1051,8 +1051,9 @@ live`).
   last unload, residency per resource, mip chains made on the CPU at load. A
   host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
-- **The GPU** (`src/core/CLAUDE.md`, `src/vulkan/CLAUDE.md`): `Gpu.Context` and the frame-scoped
-  `Frame`/`CommandBuffer`, implemented on Vulkan with VMA: offscreen and depth targets, a transfer
+- **The GPU** (`src/core/CLAUDE.md`, `src/vulkan/CLAUDE.md`, `src/metal/CLAUDE.md`): `Gpu.Context` and
+  the frame-scoped `Frame`/`CommandBuffer`, implemented on Metal — the macOS default — and on Vulkan
+  with VMA, a program built on one (`-Dgpu`), each shader's SPIR-V converted to MSL at build time: offscreen and depth targets, a transfer
   queue apart from frames, resources freed once no submission names them, never with a stall, per-frame dynamic buffers reached by GPU address, one global bindless table
   of textures and samplers, mip chains, readback.
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — its drawables kept in groups,

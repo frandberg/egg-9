@@ -4,7 +4,7 @@ A personal project: I'm building a game engine from the ground up to learn how o
 GPU backend, the renderer, physics, assets, an editor, and how they fit together — and to make games
 with it along the way.
 
-It's written in Zig, on Vulkan and GLFW. A game is an app: it declares the window it draws to,
+It's written in Zig, on Metal or Vulkan and GLFW. A game is an app: it declares the window it draws to,
 gets callbacks, and builds its world from scenes of components laid out in the editor. Rendering is
 explicit rather than a scene graph: a game draws what it wants each frame.
 
@@ -14,6 +14,10 @@ there is to learn here.
 
 ## What's in it
 
+- **The GPU** — one interface, two backends: Metal, the default on macOS, and Vulkan, everywhere
+  else and on macOS through MoltenVK. Bindless textures and samplers, buffers reached by address,
+  uploads on a queue of their own, nothing freed while the GPU may use it. A program is built on one,
+  chosen by `-Dgpu`; shaders are written once, in GLSL, and converted for Metal at build time.
 - **Rendering** — depth-sorted sprites, each a named sprite of an atlas or a whole texture, with
   per-quad filtering, view culling and growing capacity;
   tiled parallax backgrounds; tilemaps; lines; rectangles and circles, filled or outlined, their
@@ -67,11 +71,13 @@ there is to learn here.
 ## Requirements
 
 - **Zig 0.17.0.**
-- **A Vulkan driver.** On macOS, the [LunarG Vulkan SDK](https://vulkan.lunarg.com/) with
-  `VULKAN_SDK` set, for development builds and the validation layers. An exported macOS app bundles
-  MoltenVK and needs nothing installed. On Windows and Linux, the system's Vulkan loader.
+- **On macOS, macOS 15 and an Apple-silicon Mac** for Metal, and Xcode or its command line tools,
+  which the Metal bindings are generated from. An exported app needs nothing installed.
+- **On Windows and Linux, a Vulkan driver** and the system's Vulkan loader. To run Vulkan on macOS
+  (`-Dgpu=vulkan`), the [LunarG Vulkan SDK](https://vulkan.lunarg.com/) with `VULKAN_SDK` set, for
+  development builds and the validation layers; a Vulkan export bundles MoltenVK.
 
-Shaders are compiled by a GLSL compiler built from source, so no shader tools need installing.
+Shaders are compiled and converted by tools built from source, so no shader tools need installing.
 
 ## Start a game
 
@@ -109,7 +115,7 @@ tool — which the editor installs beside itself and passes to every build it ru
 | Command | |
 |---|---|
 | `egg9 build <project> run` | build and run the game |
-| `egg9 build <project> export --prefix <dir>` | package the game to ship (a `.app` with MoltenVK on macOS) |
+| `egg9 build <project> export --prefix <dir>` | package the game to ship (a `.app` on macOS) |
 | `egg9 build <project> asset-reg -- add --texture=textures/hero.png --color-space=srgb` | register an asset (`list`, `set`, `remove` too) |
 | `egg9 build <project> game-library` | build the game as a library, which the editor reloads |
 
@@ -152,8 +158,8 @@ program for every project: it opens, makes and switches projects itself.
 |---|---|
 | `zig build test` | every test that needs no GPU, and the sources' formatting |
 | `zig build test --fuzz=1M --release=safe` | the same, with the fuzz tests' inputs searched for a failure |
-| `zig build test-gpu` | the Vulkan backend against a real headless device |
-| `zig build test-golden` | rendering compared against reference images |
+| `zig build test-gpu` | each GPU backend against a real headless device |
+| `zig build test-golden` | rendering on each backend compared against reference images |
 | `zig build editor -- examples/platformer` | the editor, built from your checkout, on a project |
 | `zig build test-project` | a generated project and every example, built against this checkout |
 | `zig build bench-physics --release=fast` | the physics benchmark |
