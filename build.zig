@@ -292,6 +292,15 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     addProgramCheck(b, test_step, bench_physics);
     const bench_physics_step = b.step("bench-physics", "Time 2D and 3D physics: detection on still and moving simulations, a step at 1, 4 and 8 sub-steps, rays and shape casts (use --release=fast)");
     bench_physics_step.dependOn(&b.addRunArtifact(bench_physics).step);
+    const bench_render_step = b.step("bench-render", "Time the 3D renderer on a heavy scene: each pass on the GPU and render on the CPU, at 0 to 1024 point lights (use --release=fast; Metal)");
+    if (roots.bench_render3d) |root| {
+        const bench_render = b.addExecutable(.{ .name = "bench-render", .root_module = root });
+        addProgramCheck(b, test_step, bench_render);
+        const run = b.addRunArtifact(bench_render);
+        // Its artifact root is written under `.zig-cache`, beside this build's.
+        run.setCwd(b.path("."));
+        bench_render_step.dependOn(&run.step);
+    } else bench_render_step.dependOn(&b.addFail("bench-render runs on Metal alone: Vulkan does not time a pass yet").step);
 
     return test_step;
 }

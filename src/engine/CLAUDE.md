@@ -634,7 +634,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     shadow pass maps, and a second would be ignored without saying so.
   - **Lights reach the shader through the frame record**: the sun in it, the point lights in a buffer
     of their own it holds the address of, every point light shaded at every fragment. Not clustered or
-    tiled: a scene of a few lights needs neither.
+    tiled yet, and it shows: on an M4 Pro at 1920×1080 and four samples, `bench-render`'s city takes the
+    forward pass from 0.17 ms with no point lights to 1.4 ms at 64, 5.4 at 256 and 21 at 1024 — about
+    21 µs a light — while its shadow, bloom and post passes stay under 0.15 ms each and `render` takes
+    0.45 ms of the CPU for 2 700 submeshes drawn and 1 400 culled.
   - **MoltenVK reads nothing through a buffer address copied out of a buffer within a struct** — the
     frame record copied into a local, its light list's address read from the copy — though the copy's
     other members arrive. The lights are read through the push constants' chain, which the shader's

@@ -265,6 +265,12 @@ At the root:
   way — detection still and drifting, a step at 1, 4 and 8 sub-steps and asleep, rays, box casts and a
   frame of ground rays (`bench/physics.zig`). Refuses to run in a debug build. Benchmarks live
   in `bench/`, beside `tests/`; never part of `test`.
+- `zig build bench-render --release=fast` — times `Renderer3D` on Metal (`bench/render3d.zig`): a city
+  of 4096 boxes, one in eight masked, under a shadowed sun and bloom, at 0, 64, 256 and 1024 point
+  lights, and a small scene of 64 boxes, drawn at 1920×1080 and four samples one frame at a time —
+  each pass's time on the GPU (median and 95th percentile), `render`'s on the CPU, and what was drawn,
+  culled and bound. Refuses a debug build; on a target without Metal the step fails, saying Vulkan
+  does not time a pass yet.
 - `zig build test-golden` — on each GPU backend, against one set of references: one fixed scene
   through `Renderer2D` → readback, compared against `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
   through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a text's shadow under it on the screen layer; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling

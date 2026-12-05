@@ -81,6 +81,9 @@ pub const TestRoots = struct {
     committed_shaders: *std.Build.Module,
     /// `bench/physics.zig`, the physics benchmark's root.
     bench_physics: *std.Build.Module,
+    /// `bench/render3d.zig`, the 3D renderer's benchmark's root, on Metal: `null` for a target without
+    /// it, whose renderer cannot time its passes yet.
+    bench_render3d: ?*std.Build.Module,
     /// The device-backed test steps' roots, once per GPU backend the target has: Vulkan's, then
     /// Metal's on macOS.
     gpu: []const DeviceRoots,
@@ -466,6 +469,15 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .imports = &.{engine_import},
         });
 
+        // The renderer on a real device, over the real asset manager, timed by its own passes' times —
+        // which only Metal records yet.
+        const bench_render3d: ?*std.Build.Module = if (metal_api) |metal| b.createModule(.{
+            .root_source_file = b.path("bench/render3d.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ engine_import, .{ .name = "gpu_backend", .module = metal }, asset_manager_tests_import, asset_import, config_import },
+        }) else null;
+
         // Each device-backed root once per backend, the backend imported as `gpu_backend`.
         const backends = [_]struct { []const u8, ?*std.Build.Module }{ .{ "vulkan", vulkan_api }, .{ "metal", metal_api } };
         var device_roots: std.ArrayList(DeviceRoots) = .empty;
@@ -526,6 +538,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .windows_debug_info = windows_debug_info_tests,
             .committed_shaders = committed_shaders_tests,
             .bench_physics = bench_physics,
+            .bench_render3d = bench_render3d,
             .gpu = device_roots.items,
         };
         break :repository .{
