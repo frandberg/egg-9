@@ -234,7 +234,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 ## Meshes
 
 - **A mesh is a model baked at build time into a layout, a binary buffer and texture pages beside it**
-  (`format/MeshLayout.zig`): `{"format":"egg9.mesh","version":1,"buffer","vertex_count","index_count",
+  (`format/MeshLayout.zig`): `{"format":"egg9.mesh","version":2,"buffer","vertex_count","index_count",
   "bounds","submeshes","materials","textures"}`. The source is glTF 2.0, read by the baker through
   cgltf (`src/tools/asset_baker/CLAUDE.md`); what comes out is ours, so the runtime parses no model
   file and a second source format would be a second reader writing the same layout.
@@ -244,6 +244,11 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     position and u, normal and v, tangent), then `u32` indices — read by address in a shader, uploaded
     as it is. **`validateBuffer` checks every index against the vertex count before upload**: a shader
     pulling past the end reads outside the buffer, which nothing on the device reports.
+  - **A submesh is its levels of detail** (`Submesh.levels`): runs of the same buffer's indices over
+    the same vertices — the full surface first, each after it with fewer triangles and straying from it
+    no less (`deviation`, in the mesh's own units, which a renderer projects to pixels to choose by). A
+    simpler level costs its indices alone. One spelling for where a submesh's triangles are: the full
+    surface is `levels[0]`, not a range beside the levels.
   - **Materials are glTF's metallic-roughness model**, factors times textures, alpha `opaque` or `mask`.
     No `blend`: a translucent material is refused by the baker by name rather than drawn opaque.
   - **A mesh owns its buffer and pages**, named beside the layout and checked so (`pages.isBeside`), as a

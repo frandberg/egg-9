@@ -140,7 +140,7 @@ fn writeMeshes(allocator: std.mem.Allocator, io: std.Io) !Meshes {
             .vertex_count = vertices.len,
             .index_count = indices.len,
             .bounds = bounds,
-            .submeshes = &.{.{ .first_index = 0, .index_count = indices.len, .material = 0, .bounds = bounds }},
+            .submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = indices.len }}, .material = 0, .bounds = bounds }},
             .materials = &.{material},
             .textures = &.{},
         };

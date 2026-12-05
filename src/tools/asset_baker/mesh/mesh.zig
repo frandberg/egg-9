@@ -167,8 +167,7 @@ const Baking = struct {
         var bounds = pointBounds(self.mesh.vertices.items[added[0]].position);
         for (added[1..]) |vertex| bounds = merge(bounds, pointBounds(self.mesh.vertices.items[vertex].position));
         try self.submeshes.append(arena, .{
-            .first_index = @intCast(first_index),
-            .index_count = @intCast(added.len),
+            .levels = try arena.dupe(MeshLayout.Level, &.{.{ .first_index = @intCast(first_index), .index_count = @intCast(added.len) }}),
             .material = material,
             .bounds = bounds,
         });
@@ -258,7 +257,7 @@ const Baking = struct {
 fn orderForGpu(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indices: []u32, submeshes: []const MeshLayout.Submesh) std.mem.Allocator.Error![]const MeshLayout.Vertex {
     const scratch = try arena.alloc(u32, indices.len);
     for (submeshes) |submesh| {
-        const run = indices[submesh.first_index..][0..submesh.index_count];
+        const run = indices[submesh.levels[0].first_index..][0..submesh.levels[0].index_count];
         const cached = scratch[0..run.len];
         meshopt.optimizeVertexCache(cached, run, vertices.len);
         // Up to 5% of the cache's hits given for overdraw: its library's suggestion.

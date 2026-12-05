@@ -1,6 +1,6 @@
 //! A mesh baked from a model file: its vertices and indices in one binary buffer beside this file, the
-//! submeshes that index ranges of it, each drawn in one of its materials, and the texture pages those
-//! name, beside it too. What `asset_baker mesh` writes and the loader reads — the one definition both go
+//! submeshes that index ranges of it — each a run per level of detail, all over its vertices — each drawn
+//! in one of its materials, and the texture pages those name, beside it too. What `asset_baker mesh` writes and the loader reads — the one definition both go
 //! through, as `FontLayout.zig` is for fonts.
 //!
 //! **In egg-9's space**: left-handed, +x right, +y up, +z forward, in meters, the model's nodes' placements
@@ -17,7 +17,7 @@ const pages = @import("pages.zig");
 const texture = @import("texture.zig");
 
 pub const format_name = "egg9.mesh";
-pub const format_version = 1;
+pub const format_version = 2;
 
 const MeshLayout = @This();
 
@@ -59,12 +59,24 @@ pub const Bounds = struct {
 };
 
 pub const Submesh = struct {
-    /// Its first index's place among the indices, and how many it has: a multiple of three.
-    first_index: u32,
-    index_count: u32,
+    /// Its triangles at each level of detail, the full surface first, each with fewer triangles than the
+    /// one before and straying from the full surface no less. At least one. All index the same
+    /// vertices, so a simpler level costs its indices alone.
+    levels: []const Level,
     /// Which of `materials` it is drawn in.
     material: u32,
     bounds: Bounds,
+};
+
+/// A submesh's triangles at one level of detail.
+pub const Level = struct {
+    /// Its first index's place among the indices, and how many it has: a multiple of three, more than
+    /// none.
+    first_index: u32,
+    index_count: u32,
+    /// How far at most its surface strays from the full one, in the mesh's own units: 0 for the full
+    /// surface, the first level. What a renderer measures on screen to choose a level by.
+    deviation: f32 = 0,
 };
 
 /// How a surface reflects light: glTF's metallic-roughness model, each factor multiplied by its
@@ -126,6 +138,8 @@ pub const ValidateError = error{
     MeshWithoutSubmeshes,
     MeshIndexCountNotTriangles,
     MeshSubmeshOutOfRange,
+    MeshLevelsEmpty,
+    MeshLevelsInvalid,
     MeshMaterialOutOfRange,
     MeshTextureOutOfRange,
     MeshValuesInvalid,
@@ -153,8 +167,16 @@ pub fn validate(self: MeshLayout) ValidateError!void {
     if (self.index_count % 3 != 0) return error.MeshIndexCountNotTriangles;
     if (!isBounds(self.bounds)) return error.MeshValuesInvalid;
     for (self.submeshes) |submesh| {
-        if (submesh.index_count == 0 or submesh.index_count % 3 != 0) return error.MeshIndexCountNotTriangles;
-        if (submesh.first_index > self.index_count or submesh.index_count > self.index_count - submesh.first_index) return error.MeshSubmeshOutOfRange;
+        if (submesh.levels.len == 0) return error.MeshLevelsEmpty;
+        for (submesh.levels, 0..) |level, index| {
+            if (level.index_count == 0 or level.index_count % 3 != 0) return error.MeshIndexCountNotTriangles;
+            if (level.first_index > self.index_count or level.index_count > self.index_count - level.first_index) return error.MeshSubmeshOutOfRange;
+            if (!std.math.isFinite(level.deviation)) return error.MeshValuesInvalid;
+            // The full surface, then each simpler and straying no less.
+            const before = if (index == 0) null else submesh.levels[index - 1];
+            const ordered = if (before) |finer| level.index_count < finer.index_count and level.deviation >= finer.deviation else level.deviation == 0;
+            if (!ordered) return error.MeshLevelsInvalid;
+        }
         if (submesh.material >= self.materials.len) return error.MeshMaterialOutOfRange;
         if (!isBounds(submesh.bounds)) return error.MeshValuesInvalid;
     }
@@ -226,9 +248,10 @@ fn testLayout() MeshLayout {
     return .{
         .buffer = "quad.bin",
         .vertex_count = 4,
-        .index_count = 6,
+        .index_count = 9,
         .bounds = unit_bounds,
-        .submeshes = &.{.{ .first_index = 0, .index_count = 6, .material = 0, .bounds = unit_bounds }},
+        // The quad, then one of its triangles: a level of detail.
+        .submeshes = &.{.{ .levels = &.{ .{ .first_index = 0, .index_count = 6 }, .{ .first_index = 6, .index_count = 3, .deviation = 0.5 } }, .material = 0, .bounds = unit_bounds }},
         .materials = &.{.{ .base_color = .{ 1, 0.5, 0.25, 1 }, .metallic = 0, .roughness = 0.75, .base_color_texture = 0, .normal_texture = 1, .alpha = .mask }},
         .textures = &.{
             .{ .page = "quad_color.png", .color_space = .srgb },
@@ -237,9 +260,9 @@ fn testLayout() MeshLayout {
     };
 }
 
-/// A buffer for `testLayout`: four vertices, then the six indices.
-fn testBuffer(indices: [6]u32) [4 * @sizeOf(Vertex) + 6 * 4]u8 {
-    var bytes: [4 * @sizeOf(Vertex) + 6 * 4]u8 = @splat(0);
+/// A buffer for `testLayout`: four vertices, then the nine indices.
+fn testBuffer(indices: [9]u32) [4 * @sizeOf(Vertex) + 9 * 4]u8 {
+    var bytes: [4 * @sizeOf(Vertex) + 9 * 4]u8 = @splat(0);
     for (indices, 0..) |index, at| std.mem.writeInt(u32, bytes[4 * @sizeOf(Vertex) + at * 4 ..][0..4], index, .little);
     return bytes;
 }
@@ -264,7 +287,8 @@ test "a file that is not a mesh, or of another version, is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     try std.testing.expectError(error.MeshFileUnrecognized, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":1}"));
-    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":2}"));
+    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":1}"));
+    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":3}"));
 }
 
 test "each thing a layout must keep is refused by name when it is broken" {
@@ -281,10 +305,30 @@ test "each thing a layout must keep is refused by name when it is broken" {
     layout.index_count = 7;
     try std.testing.expectError(error.MeshIndexCountNotTriangles, layout.validate());
     layout = testLayout();
-    layout.submeshes = &.{.{ .first_index = 3, .index_count = 6, .material = 0, .bounds = unit_bounds }};
+    layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 6, .index_count = 6 }}, .material = 0, .bounds = unit_bounds }};
     try std.testing.expectError(error.MeshSubmeshOutOfRange, layout.validate());
     layout = testLayout();
-    layout.submeshes = &.{.{ .first_index = 0, .index_count = 6, .material = 1, .bounds = unit_bounds }};
+    layout.submeshes = &.{.{ .levels = &.{ .{ .first_index = 0, .index_count = 6 }, .{ .first_index = 6, .index_count = 6, .deviation = 0.5 } }, .material = 0, .bounds = unit_bounds }};
+    try std.testing.expectError(error.MeshSubmeshOutOfRange, layout.validate());
+    layout = testLayout();
+    layout.submeshes = &.{.{ .levels = &.{}, .material = 0, .bounds = unit_bounds }};
+    try std.testing.expectError(error.MeshLevelsEmpty, layout.validate());
+    // A first level that strays, a simpler one of as many triangles, and one straying less than the
+    // finer one before it.
+    for ([_][2]Level{
+        .{ .{ .first_index = 0, .index_count = 6, .deviation = 0.1 }, .{ .first_index = 6, .index_count = 3, .deviation = 0.5 } },
+        .{ .{ .first_index = 0, .index_count = 3 }, .{ .first_index = 6, .index_count = 3, .deviation = 0.5 } },
+        .{ .{ .first_index = 0, .index_count = 6 }, .{ .first_index = 6, .index_count = 3, .deviation = -0.5 } },
+    }) |levels| {
+        layout = testLayout();
+        layout.submeshes = &.{.{ .levels = &levels, .material = 0, .bounds = unit_bounds }};
+        try std.testing.expectError(error.MeshLevelsInvalid, layout.validate());
+    }
+    layout = testLayout();
+    layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = 6, .deviation = std.math.inf(f32) }}, .material = 0, .bounds = unit_bounds }};
+    try std.testing.expectError(error.MeshValuesInvalid, layout.validate());
+    layout = testLayout();
+    layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = 6 }}, .material = 1, .bounds = unit_bounds }};
     try std.testing.expectError(error.MeshMaterialOutOfRange, layout.validate());
     layout = testLayout();
     layout.materials = &.{.{ .occlusion_texture = 2 }};
@@ -299,10 +343,10 @@ test "each thing a layout must keep is refused by name when it is broken" {
 
 test "a buffer is the size its counts make, and every index names a vertex" {
     const layout = testLayout();
-    try layout.validateBuffer(&testBuffer(.{ 0, 1, 2, 2, 3, 0 }));
+    try layout.validateBuffer(&testBuffer(.{ 0, 1, 2, 2, 3, 0, 0, 1, 2 }));
     // The last vertex is 3: an index of 4 names none.
-    try std.testing.expectError(error.MeshIndexOutOfRange, layout.validateBuffer(&testBuffer(.{ 0, 1, 2, 2, 4, 0 })));
-    const whole = testBuffer(.{ 0, 1, 2, 2, 3, 0 });
+    try std.testing.expectError(error.MeshIndexOutOfRange, layout.validateBuffer(&testBuffer(.{ 0, 1, 2, 2, 4, 0, 0, 1, 2 })));
+    const whole = testBuffer(.{ 0, 1, 2, 2, 3, 0, 0, 1, 2 });
     try std.testing.expectError(error.MeshBufferSizeMismatch, layout.validateBuffer(whole[0 .. whole.len - 4]));
 }
 
@@ -328,7 +372,8 @@ fn parseEditedLayout(_: void, smith: *std.testing.Smith) anyerror!void {
     defer arena.deinit();
     const layout = parse(arena.allocator(), edited) catch return;
     for (layout.submeshes) |submesh| {
-        try std.testing.expect(submesh.first_index + submesh.index_count <= layout.index_count);
+        try std.testing.expect(submesh.levels.len > 0);
+        for (submesh.levels) |level| try std.testing.expect(level.first_index + level.index_count <= layout.index_count);
         try std.testing.expect(submesh.material < layout.materials.len);
     }
 }
@@ -338,7 +383,7 @@ test "any buffer accepted names a vertex with every index" {
 }
 
 fn validateEditedBuffer(_: void, smith: *std.testing.Smith) anyerror!void {
-    var indices: [6]u32 = .{ 0, 1, 2, 2, 3, 0 };
+    var indices: [9]u32 = .{ 0, 1, 2, 2, 3, 0, 0, 1, 2 };
     for (&indices) |*index| if (smith.value(bool)) {
         index.* = smith.value(u32);
     };

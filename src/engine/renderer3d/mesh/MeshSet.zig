@@ -171,8 +171,8 @@ pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view
                 .variant = .{ .mask = material.alpha == .mask, .double_sided = material.double_sided, .mirrored = entry.placed.mirrored },
                 .vertices = entry.mesh.vertices,
                 .indices = entry.mesh.indices,
-                .first_index = submesh.first_index,
-                .index_count = submesh.index_count,
+                .first_index = submesh.levels[0].first_index,
+                .index_count = submesh.levels[0].index_count,
             }, .{ .model = @bitCast(model), .normal_matrix = entry.placed.normal_matrix, .material = entry.materials[submesh.material] });
         }
     }

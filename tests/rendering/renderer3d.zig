@@ -791,7 +791,7 @@ const Stage = struct {
             .vertex_count = vertices.len,
             .index_count = indices.len,
             .bounds = bounds,
-            .submeshes = &.{.{ .first_index = 0, .index_count = indices.len, .material = 0, .bounds = bounds }},
+            .submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = indices.len }}, .material = 0, .bounds = bounds }},
             .materials = &.{model.material},
             .textures = textures,
         };

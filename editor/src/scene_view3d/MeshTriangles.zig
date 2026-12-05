@@ -115,7 +115,8 @@ fn readTriangles(allocator: std.mem.Allocator, io: std.Io, root: []const u8, han
     errdefer allocator.free(indices);
     @memcpy(std.mem.sliceAsBytes(indices), buffer[vertices.len * @sizeOf(Vertex) ..][0 .. indices.len * @sizeOf(u32)]);
     const submeshes = try allocator.alloc(Triangles.Submesh, layout.submeshes.len);
-    for (submeshes, layout.submeshes) |*out, submesh| out.* = .{ .first_index = submesh.first_index, .index_count = submesh.index_count, .bounds = toBox(submesh.bounds) };
+    // The full surface, as it is drawn up close: a click picks what it meets there.
+    for (submeshes, layout.submeshes) |*out, submesh| out.* = .{ .first_index = submesh.levels[0].first_index, .index_count = submesh.levels[0].index_count, .bounds = toBox(submesh.bounds) };
     return .{ .positions = positions, .indices = indices, .submeshes = submeshes, .bounds = toBox(layout.bounds) };
 }
 
@@ -175,7 +176,7 @@ pub const testing = if (builtin.is_test) struct {
                 .vertex_count = @intCast(positions.len),
                 .index_count = @intCast(indices.len),
                 .bounds = bounds,
-                .submeshes = &.{.{ .first_index = 0, .index_count = @intCast(indices.len), .material = 0, .bounds = bounds }},
+                .submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = @intCast(indices.len) }}, .material = 0, .bounds = bounds }},
                 .materials = &.{.{}},
                 .textures = &.{},
             };
