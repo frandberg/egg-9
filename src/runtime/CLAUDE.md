@@ -230,10 +230,14 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   texture says not, as a texture is.
 - **A mesh's buffer is checked before anything reaches the device** (`MeshLayout.validateBuffer`):
   read one byte past the size its counts make, so a longer file is told from one of the right size,
-  then every index against its vertices — the size refused as `error.MeshBufferSizeMismatch`, an
-  index as `error.MeshIndexOutOfRange`, logged with the file. Its vertices go into a static storage
-  buffer and its indices into a static index buffer, staged with its pages; the ticket read after the
-  last write covers every one, so one ticket says the whole mesh is resident.
+  then every index against its vertices and every cluster against the indices — the size refused as
+  `error.MeshBufferSizeMismatch`, an index as `error.MeshIndexOutOfRange`, a cluster as
+  `error.MeshClusterInvalid`, logged with the file. Its vertices go into a static storage buffer, its
+  levels' indices into a static index buffer, and its clusters with the indices they name — from the
+  lowest any names — into a static storage buffer of their own, staged with its pages; the ticket read
+  after the last write covers every one, so one ticket says the whole mesh is resident. **Not the
+  indices whole in both**: a cluster's triangles are read by address, which an index buffer has not
+  got, and a level's by the index buffer, so each holds what is read from it.
 - **A collision mesh is read into memory and checked whole** (`CollisionMeshLayout.validateBuffer`),
   read one byte past the size its counts make as a mesh's buffer is, into an allocation aligned for the
   numbers it is read as in place (`readFileAllocOptions`), and handed out as its parts. No device: it

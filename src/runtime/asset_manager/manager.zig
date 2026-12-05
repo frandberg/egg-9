@@ -66,6 +66,7 @@ const LoadedFont = struct {
 const LoadedMesh = struct {
     vertices: Gpu.Buffer.Handle,
     indices: Gpu.Buffer.Handle,
+    clusters: ?core.Assets.Mesh.Clusters,
     /// One per `layout.textures`, in the arena.
     textures: []Gpu.Texture.Handle,
     /// Its layout's and its texture list's backing store.
@@ -346,6 +347,7 @@ pub fn Manager(comptime config: Config) type {
                     if (comptime config.hasGpu()) {
                         self.gpu.destroyBuffer(loaded_mesh.vertices);
                         self.gpu.destroyBuffer(loaded_mesh.indices);
+                        if (loaded_mesh.clusters) |clusters| self.gpu.destroyBuffer(clusters.buffer);
                         for (loaded_mesh.textures) |handle| self.gpu.destroyTexture(handle);
                     }
                     var arena = loaded_mesh.arena;
@@ -808,10 +810,10 @@ pub fn Manager(comptime config: Config) type {
             // counts make, so a longer file is told apart from one of the right size.
             const buffer_path = try asset.makePagePath(allocator, job.path, layout.buffer);
             defer allocator.free(buffer_path);
-            const expected = @as(usize, layout.vertex_count) * @sizeOf(asset.MeshLayout.Vertex) + @as(usize, layout.index_count) * @sizeOf(u32);
+            const expected = @as(usize, layout.vertex_count) * @sizeOf(asset.MeshLayout.Vertex) + @as(usize, layout.index_count) * @sizeOf(u32) + @as(usize, layout.cluster_count) * @sizeOf(asset.MeshLayout.Cluster);
             const buffer = std.Io.Dir.cwd().readFileAlloc(io, buffer_path, allocator, .limited(expected + 1)) catch |err| switch (err) {
                 error.StreamTooLong => {
-                    log.warn("mesh '{s}': its buffer is longer than its {d} vertices and {d} indices", .{ job.path, layout.vertex_count, layout.index_count });
+                    log.warn("mesh '{s}': its buffer is longer than its {d} vertices, {d} indices and {d} clusters", .{ job.path, layout.vertex_count, layout.index_count, layout.cluster_count });
                     return error.MeshBufferSizeMismatch;
                 },
                 else => |e| return e,
@@ -839,18 +841,42 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Create a mesh's buffers and textures and stage every upload: its vertices into a storage
-        /// buffer, its indices into an index buffer, its pages into textures.
-        /// `arena` stays the caller's on an error.
+        /// buffer, its levels' indices into an index buffer, its clusters and the indices they name into
+        /// a storage buffer, its pages into textures. `arena` stays the caller's on an error.
         fn uploadMesh(self: *Self, arena: *std.heap.ArenaAllocator, layout: *asset.MeshLayout, buffer: []const u8, pages: []const PreparedImage) !LoadedMesh {
             const vertex_bytes = buffer[0 .. @as(usize, layout.vertex_count) * @sizeOf(asset.MeshLayout.Vertex)];
-            const index_bytes = buffer[vertex_bytes.len..];
+            const index_bytes = buffer[vertex_bytes.len..][0 .. @as(usize, layout.index_count) * @sizeOf(u32)];
+            const cluster_bytes = buffer[vertex_bytes.len + index_bytes.len ..];
 
             const vertices = try self.gpu.createStaticBuffer(.storage, vertex_bytes.len);
             errdefer self.gpu.destroyBuffer(vertices);
             try self.gpu.uploadBufferSlice(u8, vertices, 0, vertex_bytes);
-            const indices = try self.gpu.createStaticBuffer(.index, index_bytes.len);
+            // The levels' indices alone: a cluster's are read by address, from the clusters' buffer.
+            var levels_end: usize = 0;
+            for (layout.submeshes) |submesh| for (submesh.levels) |level| {
+                levels_end = @max(levels_end, @as(usize, level.first_index) + level.index_count);
+            };
+            const indices = try self.gpu.createStaticBuffer(.index, levels_end * @sizeOf(u32));
             errdefer self.gpu.destroyBuffer(indices);
-            try self.gpu.uploadBufferSlice(u8, indices, 0, index_bytes);
+            try self.gpu.uploadBufferSlice(u8, indices, 0, index_bytes[0 .. levels_end * @sizeOf(u32)]);
+
+            var clusters: ?core.Assets.Mesh.Clusters = null;
+            if (cluster_bytes.len > 0) {
+                var indices_from: u32 = layout.index_count;
+                var at: usize = 0;
+                while (at < cluster_bytes.len) : (at += @sizeOf(asset.MeshLayout.Cluster)) {
+                    var cluster: asset.MeshLayout.Cluster = undefined;
+                    @memcpy(std.mem.asBytes(&cluster), cluster_bytes[at..][0..@sizeOf(asset.MeshLayout.Cluster)]);
+                    indices_from = @min(indices_from, cluster.first_index);
+                }
+                const named = index_bytes[@as(usize, indices_from) * @sizeOf(u32) ..];
+                const handle = try self.gpu.createStaticBuffer(.storage, cluster_bytes.len + named.len);
+                errdefer self.gpu.destroyBuffer(handle);
+                try self.gpu.uploadBufferSlice(u8, handle, 0, cluster_bytes);
+                try self.gpu.uploadBufferSlice(u8, handle, cluster_bytes.len, named);
+                clusters = .{ .buffer = handle, .indices_from = indices_from };
+            }
+            errdefer if (clusters) |made| self.gpu.destroyBuffer(made.buffer);
 
             const textures = try arena.allocator().alloc(Gpu.Texture.Handle, pages.len);
             var made: usize = 0;
@@ -860,7 +886,7 @@ pub fn Manager(comptime config: Config) type {
                 made += 1;
             }
             // Read after the last write: the batch it names holds every write before it too.
-            return .{ .vertices = vertices, .indices = indices, .textures = textures, .arena = arena.*, .layout = layout, .upload_ticket = self.gpu.pendingUploadTicket() };
+            return .{ .vertices = vertices, .indices = indices, .clusters = clusters, .textures = textures, .arena = arena.*, .layout = layout, .upload_ticket = self.gpu.pendingUploadTicket() };
         }
 
         /// The loaded mesh, or `null` until its buffers and textures are resident. Never loads and
@@ -872,7 +898,7 @@ pub fn Manager(comptime config: Config) type {
             const loaded = self.findResource(.{ .mesh = handle }) orelse return null;
             const completed = self.gpu.completedUploads() catch return null;
             if (loaded.mesh.upload_ticket > completed) return null;
-            return .{ .vertices = loaded.mesh.vertices, .indices = loaded.mesh.indices, .textures = loaded.mesh.textures, .layout = loaded.mesh.layout };
+            return .{ .vertices = loaded.mesh.vertices, .indices = loaded.mesh.indices, .clusters = loaded.mesh.clusters, .textures = loaded.mesh.textures, .layout = loaded.mesh.layout };
         }
 
         /// The GPU texture, or `null` while it is not yet resident.

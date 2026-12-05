@@ -457,7 +457,7 @@ test "a 3D body fitted to a mesh the editor holds is refitted to its box" {
         fn loadMesh(_: *anyopaque, _: engine.asset.MeshHandle) anyerror!void {}
         fn wait(_: *anyopaque, _: engine.asset.Handle) anyerror!void {}
         fn get(_: *anyopaque, _: engine.asset.MeshHandle) ?engine.Assets.Mesh {
-            return .{ .vertices = .next(), .indices = .next(), .textures = &.{}, .layout = &layout };
+            return .{ .vertices = .next(), .indices = .next(), .clusters = null, .textures = &.{}, .layout = &layout };
         }
         fn unload(_: *anyopaque, _: engine.asset.Handle) void {}
     };

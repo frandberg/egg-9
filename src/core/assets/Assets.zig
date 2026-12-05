@@ -74,6 +74,7 @@ pub const Error = Gpu.Context.Error || error{
     MeshLayoutUnreadable,
     MeshBufferSizeMismatch,
     MeshIndexOutOfRange,
+    MeshClusterInvalid,
     CollisionMeshLayoutInvalid,
     CollisionMeshLayoutUnreadable,
     CollisionMeshBufferSizeMismatch,
@@ -276,9 +277,10 @@ pub fn unload(self: Assets, handle: asset.Handle) void {
 /// Starts reading a mesh's layout and buffer and uploading them, with the texture pages its materials
 /// name. Counted, like `loadTexture`; `mesh` returns `null` until every upload is done. A mesh owns its
 /// buffer and its pages, as a font owns its page. The buffer is checked before it reaches the device —
-/// its size against the layout's counts, every index against its vertices — and refused by name
-/// (`error.MeshBufferSizeMismatch`, `error.MeshIndexOutOfRange`), since nothing on the device reports
-/// a vertex pulled past the end. `error.AssetNeedsGpu` in an app without a GPU.
+/// its size against the layout's counts, every index against its vertices, every cluster's triangles
+/// against the indices — and refused by name (`error.MeshBufferSizeMismatch`,
+/// `error.MeshIndexOutOfRange`, `error.MeshClusterInvalid`), since nothing on the device reports a
+/// vertex pulled past the end. `error.AssetNeedsGpu` in an app without a GPU.
 pub fn loadMesh(self: Assets, handle: asset.MeshHandle) Error!void {
     return self.vtab.loadMesh(self.ctx, handle) catch |err| return boundary.receive(Error, err);
 }

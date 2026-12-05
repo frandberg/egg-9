@@ -500,6 +500,83 @@ test "a mesh is ready once waited for, its buffers and textures on the device, a
     for (textures) |texture| try std.testing.expectError(error.TextureNotFound, gpu.textureIndex(texture));
 }
 
+/// The fixture quad given a cluster: six more indices — its two triangles again — and one cluster over
+/// them, its layout and buffer written into `dir` beside its pages. `straying` makes the cluster stray
+/// more than its parent, which the format refuses.
+fn writeClusteredQuad(arena: std.mem.Allocator, dir: std.Io.Dir, straying: bool) !void {
+    const io = std.testing.io;
+    const built = std.fs.path.dirname(try findFixtureArtifact(arena, .{ .mesh = quad })).?;
+    try dir.createDirPath(io, "mesh");
+    for ([_][]const u8{ "quad_0.png", "quad_1.png" }) |name| {
+        const bytes = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, name }), arena, .limited(1 << 20));
+        try dir.writeFile(io, .{ .sub_path = try std.fs.path.join(arena, &.{ "mesh", name }), .data = bytes });
+    }
+    const json = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, "quad.json" }), arena, .limited(1 << 20));
+    var layout = try asset.MeshLayout.parse(arena, json);
+    const whole = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, "quad.bin" }), arena, .limited(1 << 20));
+    const vertex_bytes = layout.vertex_count * @sizeOf(asset.MeshLayout.Vertex);
+    const triangles = whole[vertex_bytes..][0 .. layout.index_count * 4];
+    const cluster: asset.MeshLayout.Cluster = .{
+        .bounds = .{ 0, 0, 0, 2 },
+        .sphere = .{ 0, 0, 0, 2 },
+        .parent_sphere = .{ 0, 0, 0, 2 },
+        .deviation = if (straying) 1 else 0,
+        .parent_deviation = if (straying) 0.5 else std.math.floatMax(f32),
+        .first_index = layout.index_count,
+        .triangle_count = layout.index_count / 3,
+    };
+    const submeshes = try arena.dupe(asset.MeshLayout.Submesh, layout.submeshes);
+    submeshes[0].clusters = .{ .first = 0, .count = 1 };
+    layout.submeshes = submeshes;
+    layout.cluster_count = 1;
+    layout.index_count *= 2;
+    try dir.writeFile(io, .{ .sub_path = "mesh/quad.bin", .data = try std.mem.concat(arena, u8, &.{ whole, triangles, std.mem.asBytes(&cluster) }) });
+    var out: std.Io.Writer.Allocating = .init(arena);
+    try layout.write(&out.writer);
+    try dir.writeFile(io, .{ .sub_path = "mesh/quad.json", .data = out.written() });
+}
+
+// Counted short, a mesh with clusters is refused as longer than it says; uploaded into the index buffer,
+// its clusters would be read as indices.
+test "a mesh's clusters load into a buffer of their own, beside the indices they name" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    try writeClusteredQuad(arena_state.allocator(), tmp.dir, false);
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
+    defer manager.deinit();
+
+    try manager.loadMesh(quad);
+    try manager.wait(.{ .mesh = quad });
+    const mesh = manager.mesh(quad).?;
+    const clusters = mesh.clusters.?;
+    // The quad's six indices come first, the cluster's six after them.
+    try std.testing.expectEqual(@as(u32, 6), clusters.indices_from);
+    _ = try gpu.gpuAddress(clusters.buffer);
+    manager.unload(.{ .mesh = quad });
+    try std.testing.expectError(error.BufferNotFound, gpu.gpuAddress(clusters.buffer));
+}
+
+test "a mesh whose cluster strays more than its parent is refused by name" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
+    try writeClusteredQuad(arena_state.allocator(), tmp.dir, true);
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
+    defer manager.deinit();
+    try manager.loadMesh(quad);
+    defer manager.unload(.{ .mesh = quad });
+    try std.testing.expectError(error.MeshClusterInvalid, manager.wait(.{ .mesh = quad }));
+}
+
 test "an atlas or a font whose layout cannot be read or used is refused by name, and a normal map not its page's size" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();

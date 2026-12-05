@@ -258,8 +258,9 @@ At the root:
   scene refused by name, its bodies — a kinematic platform carrying its child, a walker slid onto a
   collision mesh, a dynamic crate landing on one and left where it landed when its parent moves, the
   physics drawn into its renderer's lines — and a mesh ready once waited for — its vertices
-  addressable, a texture per page — and freed by its unload, a mesh whose layout cannot be read or
-  used or whose buffer is short, long or indexes past its vertices each refused by name, a wait on an
+  addressable, a texture per page — and freed by its unload, a mesh's clusters loaded into a buffer of their own beside the indices
+  they name, a mesh whose layout cannot be read or used, whose buffer is short, long or indexes past
+  its vertices, or whose cluster strays more than its parent each refused by name, a wait on an
   asset nothing loaded refused, and a world made from a scene requested without blocking loading
   nothing the load did not list. The worlds run on each backend. Always run, never cached: the device
   and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot see. Never part of `test`. See `### Testing`

@@ -428,7 +428,8 @@ Key pieces:
   and reach it like an atlas: the page uploads on the transfer queue, `font` is `null` until resident,
   and a GPU-less manager fails the load with `error.AssetNeedsGpu`.
 - `assets/Mesh.zig` — a loaded mesh: its vertices in a static storage buffer a shader reads by address,
-  its indices in a static index buffer, a texture per page in its layout's order, and its
+  its levels' indices in a static index buffer, its clusters and the indices they name in a static
+  storage buffer of their own (`Mesh.Clusters`), a texture per page in its layout's order, and its
   `asset.MeshLayout`. Its buffer is checked before it reaches the device, each failure an error of its
   own (`src/runtime/CLAUDE.md`). `mesh` is `null` until every upload is done, and a GPU-less manager
   fails the load with `error.AssetNeedsGpu`.
