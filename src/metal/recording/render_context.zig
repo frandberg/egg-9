@@ -239,6 +239,7 @@ pub fn RenderContext(comptime frames: u32) type {
                 break :depth .{ acquired, resolve };
             } else .{ null, null };
             const timed = try findTimed(recorder, desc.timed);
+            for (desc.read_buffers) |handle| _ = try (resources.getBuffer(handle) orelse return error.BufferNotFound).forFrame(recorder.frame_index);
 
             const pool = objc.autoreleasePoolPush();
             defer objc.autoreleasePoolPop(pool);
@@ -287,6 +288,12 @@ pub fn RenderContext(comptime frames: u32) type {
             }
             const encoder = objc.retainObject(recorder.command_buffer.renderCommandEncoderWithDescriptor(descriptor) orelse return error.OutOfDeviceMemory);
             if (timed) |set| markTimed(recorder, set, desc.timed.?.index);
+            // What its shaders read by address that a pass before it wrote, named as a compute pass's
+            // reads are.
+            for (desc.read_buffers) |handle| {
+                const allocation = try resources.getBuffer(handle).?.forFrame(recorder.frame_index);
+                encoder.useResourceUsageStages(allocation, .{ .read = true }, .{ .vertex = true, .fragment = true });
+            }
 
             // What the pass samples through the table, Metal cannot see: named here, so it orders the
             // pass after the one that drew it.
@@ -636,6 +643,7 @@ pub fn RenderContext(comptime frames: u32) type {
         fn copyOffscreenTargetToBuffer(ctx: *anyopaque, target_handle: Gpu.OffscreenTarget.Handle, buffer_handle: Gpu.Buffer.Handle) !void {
             const recorder = recorderFrom(ctx);
             if (recorder.pass != null) return error.RenderPassStillActive;
+            if (recorder.compute != null) return error.ComputePassStillActive;
             const resources = recorder.resources;
             const target = resources.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
             if (!target.readable) return error.OffscreenTargetNotReadable;
@@ -666,6 +674,43 @@ pub fn RenderContext(comptime frames: u32) type {
             encoder.endEncoding();
         }
 
+        /// The allocation of `handle` that indirect arguments of `size` bytes are read from at `offset`.
+        fn findIndirect(recorder: *Recorder, handle: Gpu.Buffer.Handle, offset: u64, size: usize) !*metal.Buffer {
+            const buffer = recorder.resources.getBuffer(handle) orelse return error.BufferNotFound;
+            if (buffer.binding != .storage or offset > buffer.size or size > buffer.size - offset) return error.IndirectBufferInvalid;
+            return buffer.forFrame(recorder.frame_index);
+        }
+
+        fn drawIndirect(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64) !void {
+            const recorder = recorderFrom(ctx);
+            const pass = try activePass(ctx);
+            const arguments = try findIndirect(recorder, handle, offset, @sizeOf(rendering.CommandBuffer.DrawIndirectArgs));
+            pass.encoder.drawPrimitivesIndirectBufferIndirectBufferOffset(.triangle, arguments, @intCast(offset));
+        }
+
+        fn drawIndexedIndirect(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64) !void {
+            const recorder = recorderFrom(ctx);
+            const pass = try activePass(ctx);
+            const index_buffer = pass.index_buffer orelse return error.BufferNotFound;
+            const arguments = try findIndirect(recorder, handle, offset, @sizeOf(rendering.CommandBuffer.DrawIndexedIndirectArgs));
+            pass.encoder.drawIndexedPrimitivesIndexTypeIndexBufferIndexBufferOffsetIndirectBufferIndirectBufferOffset(.triangle, index_buffer.index_type, index_buffer.buffer, index_buffer.offset, arguments, @intCast(offset));
+        }
+
+        fn clearBuffer(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64, size: u64) !void {
+            const recorder = recorderFrom(ctx);
+            if (recorder.pass != null) return error.RenderPassStillActive;
+            if (recorder.compute != null) return error.ComputePassStillActive;
+            const buffer = recorder.resources.getBuffer(handle) orelse return error.BufferNotFound;
+            if (offset > buffer.size or size > buffer.size - offset) return error.BufferRangeOutOfBounds;
+            const allocation = try buffer.forFrame(recorder.frame_index);
+            if (size == 0) return;
+            const pool = objc.autoreleasePoolPush();
+            defer objc.autoreleasePoolPop(pool);
+            const encoder = recorder.command_buffer.blitCommandEncoder() orelse return error.OutOfDeviceMemory;
+            encoder.fillBuffer(allocation, .{ .location = @intCast(offset), .length = @intCast(size) }, 0);
+            encoder.endEncoding();
+        }
+
         const command_buffer_vtab = core.boundary.implement(rendering.CommandBuffer.VTab, .{
             .beginRenderPass = &beginRenderPass,
             .endRenderPass = &endRenderPass,
@@ -685,6 +730,9 @@ pub fn RenderContext(comptime frames: u32) type {
             .beginComputePass = &beginComputePass,
             .endComputePass = &endComputePass,
             .dispatch = &dispatch,
+            .drawIndirect = &drawIndirect,
+            .drawIndexedIndirect = &drawIndexedIndirect,
+            .clearBuffer = &clearBuffer,
         });
     };
 }

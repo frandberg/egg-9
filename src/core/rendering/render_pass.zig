@@ -49,6 +49,10 @@ pub const Desc = struct {
     /// transitions between begin and end. A target listed here must not also be an attachment
     /// (`error.TargetIsBothAttachmentAndSampled`).
     sampled_targets: []const Gpu.OffscreenTarget.Handle = &.{},
+    /// Buffers this pass's shaders read by address that a pass before it in the frame writes — a compute
+    /// pass's lists — so the pass is ordered after it, as a compute pass's reads are
+    /// (`ComputePass.Desc.reads`). A buffer an indirect draw reads its arguments from need not be named.
+    read_buffers: []const Gpu.Buffer.Handle = &.{},
     viewport: ?math.Viewport = null,
     size: math.Size2Du,
     /// The slot this pass's time on the GPU is recorded into (`Gpu.Context.createPassTimes`), read

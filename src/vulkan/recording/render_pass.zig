@@ -24,7 +24,7 @@ pub const AcquiredAttachment = struct {
 /// samples, a target that does not exist, acquiring a surface's image, and a surface with no image to
 /// hand over (`error.AttachmentUnavailable` — its window minimized or mid-resize, which only a window
 /// causes).
-pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, TargetNotColorAttachment, TargetNotDepthStencilAttachment, RenderPassSizeInvalid, RenderPassSamplesInvalid, ResolveTargetInvalid, PassTimesNotFound };
+pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, TargetNotColorAttachment, TargetNotDepthStencilAttachment, RenderPassSizeInvalid, RenderPassSamplesInvalid, ResolveTargetInvalid, PassTimesNotFound, BufferNotFound, DynamicBufferNeedsFrameScopedWrite };
 
 /// Generic over `frames` (`GpuConfig.max_frames_in_flight`) solely because it holds a
 /// `*const ResourceManager`, which is itself generic. Nothing here indexes a frame slot by that
@@ -52,6 +52,9 @@ pub fn RenderPass(comptime frames: u32) type {
             // leaves the targets it named as they were.
             // No set of pass times is ever made here (`Limits.pass_times`), so none can be named.
             if (desc.timed != null) return error.PassTimesNotFound;
+            // Nothing here writes a buffer a pass reads but the transfer queue, whose writes are ordered
+            // already, so a buffer a pass names needs no barrier: only to be one.
+            for (desc.read_buffers) |handle| if (try resource_manager.getBuffer(handle, frame_index) == null) return error.BufferNotFound;
             for (desc.sampled_targets) |target_handle| {
                 if (isAttachment(desc, target_handle)) return error.TargetIsBothAttachmentAndSampled;
                 if (resource_manager.getOffscreenTarget(target_handle) == null) return error.OffscreenTargetNotFound;

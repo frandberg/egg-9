@@ -39,6 +39,9 @@ pub const Error = Gpu.Context.Error || error{
     PassTimesSlotOutOfRange,
     ComputePassInactive,
     ComputePassAlreadyActive,
+    ComputePassStillActive,
+    IndirectBufferInvalid,
+    BufferRangeOutOfBounds,
     PipelineKindInvalid,
     PassTimesSlotRepeated,
 };
@@ -166,6 +169,46 @@ pub fn draw(self: CommandBuffer, vertex_count: u32, instance_count: u32, first_v
     self.vtab.draw(self.ctx, vertex_count, instance_count, first_vertex, first_instance) catch |err| return boundary.receive(Error, err);
 }
 
+/// What `drawIndirect` reads at its offset in its buffer: Vulkan's `VkDrawIndirectCommand` and Metal's
+/// `MTLDrawPrimitivesIndirectArguments` alike.
+pub const DrawIndirectArgs = extern struct {
+    vertex_count: u32,
+    instance_count: u32,
+    first_vertex: u32,
+    first_instance: u32,
+};
+
+/// What `drawIndexedIndirect` reads: Vulkan's `VkDrawIndexedIndirectCommand` and Metal's
+/// `MTLDrawIndexedPrimitivesIndirectArguments` alike.
+pub const DrawIndexedIndirectArgs = extern struct {
+    index_count: u32,
+    instance_count: u32,
+    first_index: u32,
+    vertex_offset: i32,
+    first_instance: u32,
+};
+
+/// A draw whose arguments are read from `buffer` at `offset` when it runs (`DrawIndirectArgs`): what a
+/// pass before it wrote, a compute pass's count among them. `buffer` is a `.storage` one holding the
+/// arguments at `offset` (`error.IndirectBufferInvalid`); its recording frame's slot for a dynamic one.
+/// `error.ComputeUnsupported` where `Gpu.Limits.compute` is `false`.
+pub fn drawIndirect(self: CommandBuffer, buffer: Buffer.Handle, offset: u64) Error!void {
+    self.vtab.drawIndirect(self.ctx, buffer, offset) catch |err| return boundary.receive(Error, err);
+}
+
+/// `drawIndirect` with the bound index buffer (`DrawIndexedIndirectArgs`).
+pub fn drawIndexedIndirect(self: CommandBuffer, buffer: Buffer.Handle, offset: u64) Error!void {
+    self.vtab.drawIndexedIndirect(self.ctx, buffer, offset) catch |err| return boundary.receive(Error, err);
+}
+
+/// `size` bytes of `buffer` from `offset` set to zero when the frame runs, before what is recorded
+/// after it — a counter a dispatch adds to, cleared each frame. Outside any pass
+/// (`error.RenderPassStillActive`, `error.ComputePassStillActive`); the range inside the buffer
+/// (`error.BufferRangeOutOfBounds`). `error.ComputeUnsupported` where `Gpu.Limits.compute` is `false`.
+pub fn clearBuffer(self: CommandBuffer, buffer: Buffer.Handle, offset: u64, size: u64) Error!void {
+    self.vtab.clearBuffer(self.ctx, buffer, offset, size) catch |err| return boundary.receive(Error, err);
+}
+
 pub fn drawIndexed(self: CommandBuffer, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) Error!void {
     self.vtab.drawIndexed(self.ctx, index_count, instance_count, first_index, vertex_offset, first_instance) catch |err| return boundary.receive(Error, err);
 }
@@ -189,6 +232,9 @@ pub const VTab = struct {
     beginComputePass: *const fn (*anyopaque, ComputePass.Desc) Error!void,
     endComputePass: *const fn (*anyopaque) void,
     dispatch: *const fn (*anyopaque, u32, u32, u32) Error!void,
+    drawIndirect: *const fn (*anyopaque, Buffer.Handle, u64) Error!void,
+    drawIndexedIndirect: *const fn (*anyopaque, Buffer.Handle, u64) Error!void,
+    clearBuffer: *const fn (*anyopaque, Buffer.Handle, u64, u64) Error!void,
 };
 
 pub const IndexType = enum {

@@ -317,6 +317,19 @@ pub fn RenderContext(comptime frames: u32) type {
             return error.ComputePassInactive;
         }
 
+        /// Indirect draws and buffer clears come with compute, which nothing here writes yet.
+        fn drawIndirect(_: *anyopaque, _: Gpu.Buffer.Handle, _: u64) !void {
+            return error.ComputeUnsupported;
+        }
+
+        fn drawIndexedIndirect(_: *anyopaque, _: Gpu.Buffer.Handle, _: u64) !void {
+            return error.ComputeUnsupported;
+        }
+
+        fn clearBuffer(_: *anyopaque, _: Gpu.Buffer.Handle, _: u64, _: u64) !void {
+            return error.ComputeUnsupported;
+        }
+
         const command_buffer_vtab = core.boundary.implement(rendering.CommandBuffer.VTab, .{
             .beginRenderPass = &beginRenderPass,
             .endRenderPass = &endRenderPass,
@@ -336,6 +349,9 @@ pub fn RenderContext(comptime frames: u32) type {
             .beginComputePass = &beginComputePass,
             .endComputePass = &endComputePass,
             .dispatch = &dispatch,
+            .drawIndirect = &drawIndirect,
+            .drawIndexedIndirect = &drawIndexedIndirect,
+            .clearBuffer = &clearBuffer,
         });
     };
 }

@@ -312,6 +312,14 @@ Key pieces:
     pipeline's group size is its shader's** (`local_size`), read from its SPIR-V — never also given in
     the description, which could disagree with it. Metal first: a backend without compute says so
     (`Limits.compute`) and refuses by name.
+  - **A draw may read its arguments from a buffer a pass before it wrote** (`drawIndirect`,
+    `drawIndexedIndirect`, `DrawIndirectArgs` — Vulkan's and Metal's layouts, which agree), from a
+    `.storage` buffer, so a compute pass writes them by address. **One draw an offset, its count of
+    instances the GPU's, never a count of draws**: Metal has no draw whose count the GPU writes short of
+    indirect command buffers, so a GPU-driven pass draws one indirect draw per pipeline, its instances
+    the GPU's work. **`clearBuffer` zeroes a counter between passes**, outside any pass: zero is what
+    both APIs clear a buffer to alike. A render pass names the buffers its shaders read that a pass
+    before it wrote (`RenderPass.Desc.read_buffers`), as a compute pass names its reads.
   - **A pass's time on the GPU is recorded into a slot it names** (`RenderPass.Desc.timed`, a slot of a
     `Gpu.PassTimes` set) and read once its frame has finished (`Context.readPassTimes`). **Per pass,
     not a timestamp anywhere in a command buffer**: an Apple GPU samples its clock only where a pass's
