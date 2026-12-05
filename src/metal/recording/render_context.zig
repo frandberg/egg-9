@@ -199,26 +199,37 @@ pub fn RenderContext(comptime frames: u32) type {
                 if (isAttachment(desc, target)) return error.TargetIsBothAttachmentAndSampled;
                 if (resources.getOffscreenTarget(target) == null) return error.OffscreenTargetNotFound;
             }
+            // Every attachment has the samples of the first.
+            var samples: ?Gpu.Samples = null;
             const colors = try recorder.arena.alloc(Attachment, desc.color_attachments.len);
-            for (desc.color_attachments, colors) |attachment, *color| {
+            const color_resolves = try recorder.arena.alloc(?Attachment, desc.color_attachments.len);
+            for (desc.color_attachments, colors, color_resolves) |attachment, *color, *resolve| {
                 color.* = try acquire(recorder, attachment.target) orelse return error.AttachmentUnavailable;
                 if (color.kind != .color) return error.TargetNotColorAttachment;
                 if (!color.size.eql(desc.size)) return error.RenderPassSizeInvalid;
+                try checkSamples(&samples, color.samples);
+                resolve.* = if (attachment.resolve) |target| try acquireResolve(recorder, color.*, target) else null;
             }
-            const depth: ?Attachment = if (desc.depth_stencil_attachment) |attachment| depth: {
+            const depth: ?Attachment, const depth_resolve: ?Attachment = if (desc.depth_stencil_attachment) |attachment| depth: {
                 const acquired = try acquire(recorder, attachment.target) orelse return error.AttachmentUnavailable;
                 if (acquired.kind != .depth) return error.TargetNotDepthStencilAttachment;
                 if (!acquired.size.eql(desc.size)) return error.RenderPassSizeInvalid;
-                break :depth acquired;
-            } else null;
+                try checkSamples(&samples, acquired.samples);
+                const resolve = if (attachment.resolve) |target| try acquireResolve(recorder, acquired, target) else null;
+                break :depth .{ acquired, resolve };
+            } else .{ null, null };
 
             const pool = objc.autoreleasePoolPush();
             defer objc.autoreleasePoolPop(pool);
             const descriptor = metal.RenderPassDescriptor.renderPassDescriptor();
-            for (desc.color_attachments, colors, 0..) |attachment, color, index| {
+            for (desc.color_attachments, colors, color_resolves, 0..) |attachment, color, resolve, index| {
                 const slot = descriptor.colorAttachments().objectAtIndexedSubscript(index);
                 slot.setTexture(color.texture);
-                slot.setStoreAction(.store);
+                // A resolved attachment's samples are not kept: on a tiled GPU, never written out.
+                if (resolve) |target| {
+                    slot.setResolveTexture(target.texture);
+                    slot.setStoreAction(.multisample_resolve);
+                } else slot.setStoreAction(.store);
                 if (attachment.clear_value) |clear| {
                     slot.setLoadAction(.clear);
                     slot.setClearColor(switch (clear) {
@@ -231,7 +242,12 @@ pub fn RenderContext(comptime frames: u32) type {
             if (depth) |attachment| {
                 const slot = descriptor.depthAttachment();
                 slot.setTexture(attachment.texture);
-                slot.setStoreAction(.store);
+                if (depth_resolve) |target| {
+                    slot.setResolveTexture(target.texture);
+                    // Sample zero: the one depth resolve every device has.
+                    slot.setDepthResolveFilter(.sample0);
+                    slot.setStoreAction(.multisample_resolve);
+                } else slot.setStoreAction(.store);
                 if (desc.depth_stencil_attachment.?.clear_value) |clear| {
                     slot.setLoadAction(.clear);
                     slot.setClearDepth(clear.depth);
@@ -245,10 +261,16 @@ pub fn RenderContext(comptime frames: u32) type {
                 const texture = resources.getOffscreenTarget(target).?.textures[recorder.frame_index];
                 encoder.useResourceUsageStages(texture, .{ .read = true }, .{ .vertex = true, .fragment = true });
             }
-            for (colors) |color| if (color.target) |target| {
+            for (colors, color_resolves) |color, resolve| {
+                if (color.target) |target| target.rendered[recorder.frame_index] = true;
+                if (resolve) |resolved| if (resolved.target) |target| {
+                    target.rendered[recorder.frame_index] = true;
+                };
+            }
+            if (depth) |attachment| if (attachment.target) |target| {
                 target.rendered[recorder.frame_index] = true;
             };
-            if (depth) |attachment| if (attachment.target) |target| {
+            if (depth_resolve) |resolved| if (resolved.target) |target| {
                 target.rendered[recorder.frame_index] = true;
             };
 
@@ -272,6 +294,7 @@ pub fn RenderContext(comptime frames: u32) type {
             texture: *metal.Texture,
             size: math.Size2Du,
             kind: enum { color, depth },
+            samples: Gpu.Samples,
             /// The offscreen target it is a slot of, `null` for a surface's drawable.
             target: ?*resource_manager.OffscreenTarget(frames),
         };
@@ -280,7 +303,7 @@ pub fn RenderContext(comptime frames: u32) type {
             switch (target) {
                 .surface => |surface_handle| {
                     const texture = try recorder.resources.acquireSurfaceTexture(surface_handle) orelse return null;
-                    return .{ .texture = texture, .size = recorder.resources.getSurface(surface_handle).?.size, .kind = .color, .target = null };
+                    return .{ .texture = texture, .size = recorder.resources.getSurface(surface_handle).?.size, .kind = .color, .samples = .one, .target = null };
                 },
                 .offscreen => |target_handle| {
                     const offscreen = recorder.resources.getOffscreenTarget(target_handle) orelse return error.OffscreenTargetNotFound;
@@ -288,20 +311,41 @@ pub fn RenderContext(comptime frames: u32) type {
                         .texture = offscreen.textures[recorder.frame_index],
                         .size = offscreen.size,
                         .kind = if (offscreen.format == .color) .color else .depth,
+                        .samples = offscreen.samples,
                         .target = offscreen,
                     };
                 },
             }
         }
 
+        /// `target`, as what `attachment` resolves into: one sample, where `attachment` has four, of its
+        /// kind, format and size.
+        fn acquireResolve(recorder: *Recorder, attachment: Attachment, target: rendering.RenderTarget) !Attachment {
+            const resolve = try acquire(recorder, target) orelse return error.AttachmentUnavailable;
+            if (attachment.samples == .one or resolve.samples != .one) return error.ResolveTargetInvalid;
+            if (resolve.kind != attachment.kind or !resolve.size.eql(attachment.size)) return error.ResolveTargetInvalid;
+            if (resolve.texture.pixelFormat() != attachment.texture.pixelFormat()) return error.ResolveTargetInvalid;
+            return resolve;
+        }
+
+        fn checkSamples(pass: *?Gpu.Samples, samples: Gpu.Samples) error{RenderPassSamplesInvalid}!void {
+            if (pass.*) |first| {
+                if (first != samples) return error.RenderPassSamplesInvalid;
+            } else pass.* = samples;
+        }
+
         fn isAttachment(desc: rendering.RenderPass.Desc, target: Gpu.OffscreenTarget.Handle) bool {
             for (desc.color_attachments) |attachment| {
-                if (attachment.target == .offscreen and attachment.target.offscreen.eql(target)) return true;
+                if (names(attachment.target, target) or (attachment.resolve != null and names(attachment.resolve.?, target))) return true;
             }
             if (desc.depth_stencil_attachment) |attachment| {
-                if (attachment.target == .offscreen and attachment.target.offscreen.eql(target)) return true;
+                if (names(attachment.target, target) or (attachment.resolve != null and names(attachment.resolve.?, target))) return true;
             }
             return false;
+        }
+
+        fn names(target: rendering.RenderTarget, handle: Gpu.OffscreenTarget.Handle) bool {
+            return target == .offscreen and target.offscreen.eql(handle);
         }
 
         /// Tolerant of there being no pass, so a caller reaching it on an unusual path ends nothing.

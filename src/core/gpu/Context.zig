@@ -84,6 +84,7 @@ pub const Error = error{
     OffscreenTargetNotFound,
     OffscreenTargetSizeInvalid,
     StencilUnsupported,
+    MultisampledReadUnsupported,
     ReadbackFormatUnsupported,
     SurfaceMissing,
     Unexpected,

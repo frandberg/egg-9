@@ -18,8 +18,8 @@ const assert = utils.assert;
 /// frame recording into it. A slot is an `Image` plus its allocation, and the arrays are exactly
 /// `GpuConfig.max_frames_in_flight` long.
 /// What `create` fails with: allocating each slot's image and view, and a size of no area, a stencil
-/// format, or a readback of a format that cannot be read.
-pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ OffscreenTargetSizeInvalid, StencilUnsupported, ReadbackFormatUnsupported };
+/// format, a readback of a format that cannot be read, and a multisampled target sampled or read.
+pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ OffscreenTargetSizeInvalid, StencilUnsupported, ReadbackFormatUnsupported, MultisampledReadUnsupported };
 
 pub fn OffscreenTarget(comptime frames: u32) type {
     return struct {
@@ -29,6 +29,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
         size: math.Size2Du,
         sampled: bool,
         readable: bool,
+        samples: Gpu.Samples,
         /// The first of `frames` consecutive elements in the global texture table, one per frame
         /// slot, when `sampled`. Set by `ResourceManager` once written.
         table_base: ?u32 = null,
@@ -43,6 +44,8 @@ pub fn OffscreenTarget(comptime frames: u32) type {
                 // a pass attaching one, and a sampled one would need a view per aspect.
                 .stencil, .depth_stencil => return error.StencilUnsupported,
             }
+            // No table element can name a multisampled image, and a copy reads one sample.
+            if (desc.samples != .one and (desc.sampled or desc.readable)) return error.MultisampledReadUnsupported;
             // Checked here, at creation, rather than at the copy: a target that can never be read
             // back should not be creatable as one.
             if (desc.readable and Gpu.OffscreenTarget.computeReadbackSize(desc.size, desc.format) == null) {
@@ -71,6 +74,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
                 .size = desc.size,
                 .sampled = desc.sampled,
                 .readable = desc.readable,
+                .samples = desc.samples,
             };
         }
 
@@ -113,7 +117,7 @@ fn createImage(core_handles: *const device.Handles, desc: Gpu.OffscreenTarget.De
         .extent = .{ .width = desc.size.width, .height = desc.size.height, .depth = 1 },
         .mip_levels = 1,
         .array_layers = 1,
-        .samples = .{ .@"1" = true },
+        .samples = vk_format.samplesToVulkan(desc.samples),
         .tiling = .optimal,
         .usage = usage,
         .sharing_mode = .exclusive,

@@ -100,11 +100,11 @@ pub fn createGraphics(
     };
 
     const multisample_state = vk.PipelineMultisampleStateCreateInfo{
-        .rasterization_samples = .{ .@"1" = true },
+        .rasterization_samples = vk_format.samplesToVulkan(desc.samples),
         .sample_shading_enable = .false,
         .min_sample_shading = 0,
         .p_sample_mask = null,
-        .alpha_to_coverage_enable = .false,
+        .alpha_to_coverage_enable = if (desc.alpha_to_coverage) .true else .false,
         .alpha_to_one_enable = .false,
     };
 

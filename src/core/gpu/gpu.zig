@@ -14,6 +14,7 @@ pub const Limits = @import("Limits.zig");
 /// because the backend's write store is generic over both.
 pub const Write = @import("write.zig");
 pub const OffscreenTarget = @import("offscreen_target.zig");
+pub const Samples = @import("samples.zig").Samples;
 
 pub const PipelineLayout = @import("pipeline_layout.zig");
 pub const Pipeline = @import("pipeline.zig");

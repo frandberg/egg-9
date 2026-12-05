@@ -26,6 +26,9 @@ pub const Usage = enum {
 
     color_attachment,
     depth_attachment,
+    /// What a pass's depth resolve writes into. Its layout is a depth attachment's, but a resolve —
+    /// color's or depth's — writes in the color output stage, so the next barrier waits for that.
+    depth_resolve,
 
     transfer_src,
     transfer_dst,
@@ -196,6 +199,15 @@ fn stateFromUsage(usage: Usage) State {
                 .depth_stencil_attachment_write = true,
             },
             .stage = .{ .early_fragment_tests = true, .late_fragment_tests = true },
+        },
+        .depth_resolve => .{
+            .layout = .depth_stencil_attachment_optimal,
+            .access = .{
+                .color_attachment_write = true,
+                .depth_stencil_attachment_read = true,
+                .depth_stencil_attachment_write = true,
+            },
+            .stage = .{ .color_attachment_output = true, .early_fragment_tests = true, .late_fragment_tests = true },
         },
         .transfer_src => .{
             .layout = .transfer_src_optimal,

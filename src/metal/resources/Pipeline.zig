@@ -78,6 +78,8 @@ pub fn create(device: *metal.Device, desc: Gpu.Pipeline.GraphicsDesc) CreateErro
             attachment.setAlphaBlendOperation(toMetalBlendOperation(blend.alpha_op));
         }
     }
+    descriptor.setRasterSampleCount(desc.samples.count());
+    descriptor.setAlphaToCoverageEnabled(desc.alpha_to_coverage);
     if (desc.depth_format) |depth_format| {
         descriptor.setDepthAttachmentPixelFormat(format.toMetalDepth(depth_format) orelse return error.FormatNotSupported);
     }

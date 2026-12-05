@@ -2,6 +2,7 @@ const math = @import("math");
 const utils = @import("utils");
 const fmt = @import("format.zig");
 const Format = fmt.Format;
+const Samples = @import("samples.zig").Samples;
 
 pub const Handle = utils.DistinctInt(.offscreen_target, u32);
 
@@ -29,6 +30,10 @@ pub const Desc = struct {
     /// CPU — a screenshot, or a golden-image test. Color formats only, and only those
     /// `computeReadbackSize` knows.
     readable: bool = false,
+    /// Samples a pixel holds. A target of four is an attachment alone, resolved into a target of one
+    /// at the end of the pass that draws it (`RenderPass.ColorAttachment.resolve`): it cannot be
+    /// `sampled` or `readable` (`error.MultisampledReadUnsupported`).
+    samples: Samples = .one,
 };
 
 /// Bytes `CommandBuffer.copyOffscreenTargetToBuffer` writes for a target of this size and format:

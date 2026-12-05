@@ -26,6 +26,13 @@ pub fn toVulkanDepth(format: Format.Depth) vk.Format {
     return toVulkan(format);
 }
 
+pub fn samplesToVulkan(samples: core.Gpu.Samples) vk.SampleCountFlags {
+    return switch (samples) {
+        .one => .{ .@"1" = true },
+        .four => .{ .@"4" = true },
+    };
+}
+
 pub fn vertexDataTypeToFormat(data_type: VertexDataType) vk.Format {
     return switch (data_type) {
         .float => .r32_sfloat,

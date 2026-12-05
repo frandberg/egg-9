@@ -10,12 +10,22 @@ pub const ColorAttachment = struct {
     /// `null` loads what is already there instead of clearing. No default: a pass that does not say
     /// is more likely to have forgotten than to have meant either one.
     clear_value: ?ColorClearValue,
+    /// A target of one sample, of the same format and size, that a multisampled `target` is resolved
+    /// into at the end of the pass, each pixel its samples' average. The samples themselves are not
+    /// kept: a later pass loading `target` reads what is undefined. `null` keeps them, unresolved.
+    /// Refused unless `target` has four samples and this one (`error.ResolveTargetInvalid`).
+    resolve: ?RenderTarget = null,
 };
 
 pub const DepthStencilAttachment = struct {
     target: RenderTarget,
     /// `null` loads the existing depth, for a second pass adding to what a first one wrote.
     clear_value: ?DepthStencilClearValue = .{ .depth = 1.0, .stencil = 0 },
+    /// A target of one sample, of the same format and size, that a multisampled `target` is resolved
+    /// into at the end of the pass, each pixel its first sample's depth — the one resolve every device
+    /// has. As for color, the samples are not kept, and a resolve is refused unless `target` has four
+    /// samples and this one (`error.ResolveTargetInvalid`).
+    resolve: ?RenderTarget = null,
 };
 
 pub const ColorClearValue = union(enum) {
@@ -29,6 +39,8 @@ pub const DepthStencilClearValue = struct {
     stencil: u32,
 };
 
+/// A render pass: what it draws into and what it reads. Every attachment has the same number of
+/// samples (`error.RenderPassSamplesInvalid`), the number the pass's pipelines are built for.
 pub const Desc = struct {
     color_attachments: []const ColorAttachment,
     depth_stencil_attachment: ?DepthStencilAttachment,

@@ -74,6 +74,21 @@ Key pieces:
       target could draw nothing legal, and a sampled depth-stencil target would need a view per
       aspect. Supporting stencil is those three together — a format and state on `GraphicsDesc`, the
       stencil attachment, an aspect-specific view — not any one of them.
+    - **A target has one sample or four** (`Gpu.Samples`, `Desc.samples`), and nothing between: both
+      are what every device has for depth and for every color format a target can be — Vulkan's
+      floor for `framebufferColorSampleCounts` and `framebufferDepthSampleCounts` is 1 and 4, and every
+      Metal 3 device has 4 — so neither needs a `Limits` field. Two and eight come with one, the day a
+      caller wants them.
+    - **A multisampled target is an attachment, never read**, and is refused `sampled` or `readable` at
+      creation (`error.MultisampledReadUnsupported`): no table element can name a multisampled image
+      and a copy reads one sample. What reads it is its **resolve** (`ColorAttachment.resolve`,
+      `DepthStencilAttachment.resolve`), a target of one sample the pass writes at its end — color
+      averaged, depth by sample zero, the one depth resolve both APIs always have.
+    - **A resolved attachment's samples are not kept.** On a tiled GPU four samples of HDR color are
+      the largest write a frame makes, and a resolve that discards them never writes them out; a later
+      pass loading them reads what is undefined. Keeping them is a resolve-less pass's choice.
+    - **A pipeline's `samples` is the pass's to match**, as its formats are: the backend checks neither
+      at a bind, and Vulkan's validation layer reports a mismatch.
   - **`Limits` holds only what a consumer could act on, not a transcription of
     `VkPhysicalDeviceLimits`.** Vulkan's `_per_stage`/`_per_pipeline_layout`/`_per_shader_set` triple
     per descriptor type is its own accounting split and translates to nothing on a Metal argument

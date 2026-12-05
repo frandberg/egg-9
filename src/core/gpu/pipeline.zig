@@ -3,6 +3,7 @@ const asset = @import("asset");
 const fmt = @import("format.zig");
 const Format = fmt.Format;
 const PipelineLayout = @import("pipeline_layout.zig");
+const Samples = @import("samples.zig").Samples;
 
 pub const Handle = utils.DistinctInt(.pipeline, u32);
 
@@ -34,6 +35,13 @@ pub const GraphicsDesc = struct {
     /// A depth offset added to every fragment, in the depth attachment's own terms: what keeps a
     /// surface from shadowing itself in a shadow map. `null` adds none.
     depth_bias: ?DepthBias = null,
+    /// Samples each pixel rasterizes. Must match the attachments of every pass this pipeline is used in,
+    /// as the formats must.
+    samples: Samples = .one,
+    /// The first color output's alpha taken as the share of a pixel's samples a fragment covers, so an
+    /// edge cut by alpha is smoothed as a triangle's edge is. Only meaningful at four `samples`; at one,
+    /// whether the one sample is kept is the device's choice.
+    alpha_to_coverage: bool = false,
 };
 
 pub const CullMode = enum {

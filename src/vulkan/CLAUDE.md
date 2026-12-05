@@ -81,6 +81,11 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   holds it to the display's rate. Not mailbox: it never blocks, so the frames it replaces are drawn
   for nothing and a loop with nothing else pacing it spins. `present` says whether it showed
   anything, so a loop whose windows are all minimized waits for its next step instead.
+- **A resolve writes in the color output stage, a depth resolve too** (`Image.Usage.depth_resolve`):
+  a pass's resolve into a depth target leaves it in a depth layout, written by
+  `COLOR_ATTACHMENT_OUTPUT` with `COLOR_ATTACHMENT_WRITE`, so the barrier out of it has to wait on
+  those, which a barrier out of `depth_attachment` does not. A resolve also takes its view only when it
+  resolves: MoltenVK resolves into any view it is handed, whatever the mode says.
 - **A canceled frame takes back its transitions.** An image's `last_usage` is what the frame being
   recorded leaves it in; `submitted_usage` is what the last submitted frame does. `Backend.submit`
   commits one to the other for every offscreen and swapchain image (`ResourceManager.commitFrameUsages`),

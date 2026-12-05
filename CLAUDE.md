@@ -225,7 +225,9 @@ At the root:
   offscreen frames, a canceled frame and a refused render pass leaving their targets' layouts as
   they were, a depth target written by a pass with no color and sampled by the next at frame depths 1
   and 3, a static index buffer written and bound with 32-bit indices, a sampler asking more anisotropy than
-  the device allows held to it, stencil targets refused at creation, and the driver asked for the messages the log
+  the device allows held to it, stencil targets refused at creation, a target of four samples resolved
+  into one — its color and its depth, the depth then attached — and refused a read, a pass mixing
+  sample counts and a resolve that cannot take its samples, and the driver asked for the messages the log
   shows; each error the backend returns itself, by name — a handle it never issued, a description it
   refuses, a second frame or pass, a full table, a staging budget exceeded, a device that
   cannot start as configured; and the engine's live world on that device (`tests/world/`), since it draws through a

@@ -97,6 +97,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
         size: math.Size2Du,
         sampled: bool,
         readable: bool,
+        samples: Gpu.Samples,
         /// The first of `frames` consecutive elements of the texture table, one per slot, when sampled.
         table_base: ?u32 = null,
         /// Whether each slot's texture has been drawn into, by the frame recording and by those
@@ -497,7 +498,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         //############ Offscreen targets ##########################################################
 
-        pub const CreateTargetError = std.mem.Allocator.Error || error{ OffscreenTargetSizeInvalid, StencilUnsupported, ReadbackFormatUnsupported, FormatNotSupported, OutOfDeviceMemory, TextureTableFull };
+        pub const CreateTargetError = std.mem.Allocator.Error || error{ OffscreenTargetSizeInvalid, StencilUnsupported, ReadbackFormatUnsupported, MultisampledReadUnsupported, FormatNotSupported, OutOfDeviceMemory, TextureTableFull };
 
         pub fn createOffscreenTarget(self: *Self, handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) CreateTargetError!void {
             std.debug.assert(!self.offscreen_targets.contains(handle));
@@ -508,6 +509,8 @@ pub fn ResourceManager(comptime frames: u32) type {
                 .stencil, .depth_stencil => return error.StencilUnsupported,
             }
             if (desc.readable and Gpu.OffscreenTarget.computeReadbackSize(desc.size, desc.format) == null) return error.ReadbackFormatUnsupported;
+            // No table element can name a multisampled texture, and a copy reads one sample.
+            if (desc.samples != .one and (desc.sampled or desc.readable)) return error.MultisampledReadUnsupported;
             const pixel_format = format.toMetalAttachment(desc.format) orelse return error.FormatNotSupported;
 
             const descriptor = metal.TextureDescriptor.new();
@@ -515,6 +518,10 @@ pub fn ResourceManager(comptime frames: u32) type {
             descriptor.setPixelFormat(pixel_format);
             descriptor.setWidth(desc.size.width);
             descriptor.setHeight(desc.size.height);
+            if (desc.samples != .one) {
+                descriptor.setTextureType(.type_2d_multisample);
+                descriptor.setSampleCount(desc.samples.count());
+            }
             descriptor.setUsage(.{ .render_target = true, .shader_read = desc.sampled });
             descriptor.setStorageMode(.private);
             var textures: [frames]*metal.Texture = undefined;
@@ -529,7 +536,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             // `offscreenTextureIndex` adds the slot to a base.
             try self.reserveRetirement();
             try self.offscreen_targets.ensureUnusedCapacity(self.allocator, 1);
-            var target: OffscreenTarget(frames) = .{ .textures = textures, .format = desc.format, .size = desc.size, .sampled = desc.sampled, .readable = desc.readable };
+            var target: OffscreenTarget(frames) = .{ .textures = textures, .format = desc.format, .size = desc.size, .sampled = desc.sampled, .readable = desc.readable, .samples = desc.samples };
             if (desc.sampled) {
                 const base = self.global_tables.textures.take(frames) catch return error.TextureTableFull;
                 self.global_tables.writeTextures(base, &textures);

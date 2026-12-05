@@ -16,13 +16,15 @@ pub const AcquiredAttachment = struct {
     /// which attachment slot it was named in, so a target named in the wrong slot is refused by name.
     attachment_usage: Image.Usage,
     final_usage: Image.Usage,
+    samples: Gpu.Samples,
 };
 
 /// What `begin` refuses: out of memory, an attachment that is not of its kind, of another size or also
-/// sampled, a target that does not exist, acquiring a surface's image, and a surface with no image to
+/// sampled, attachments of different sample counts, a resolve target that cannot take its attachment's
+/// samples, a target that does not exist, acquiring a surface's image, and a surface with no image to
 /// hand over (`error.AttachmentUnavailable` — its window minimized or mid-resize, which only a window
 /// causes).
-pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, TargetNotColorAttachment, TargetNotDepthStencilAttachment, RenderPassSizeInvalid };
+pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, TargetNotColorAttachment, TargetNotDepthStencilAttachment, RenderPassSizeInvalid, RenderPassSamplesInvalid, ResolveTargetInvalid };
 
 /// Generic over `frames` (`GpuConfig.max_frames_in_flight`) solely because it holds a
 /// `*const ResourceManager`, which is itself generic. Nothing here indexes a frame slot by that
@@ -53,26 +55,28 @@ pub fn RenderPass(comptime frames: u32) type {
                 if (resource_manager.getOffscreenTarget(target_handle) == null) return error.OffscreenTargetNotFound;
             }
 
+            // Every attachment has the samples of the first.
+            var samples: ?Gpu.Samples = null;
+
             const color_images = try allocator.alloc(*Image, desc.color_attachments.len);
-            for (desc.color_attachments, color_images) |attachment, *image| {
-                const acquired = (try acquireAttachment(resource_manager, attachment.target, frame_index)) orelse
-                    return error.AttachmentUnavailable;
-                // An acquired swapchain image is owed back in its present layout at frame end, whether or
-                // not this pass goes ahead. An offscreen image keeps its layout, and the next pass that
-                // touches it emits the barrier from `last_usage`.
-                if (acquired.final_usage != .undefined) try frame.addTarget(acquired.image, acquired.final_usage);
+            const color_resolves = try allocator.alloc(?*Image, desc.color_attachments.len);
+            for (desc.color_attachments, color_images, color_resolves) |attachment, *image, *resolve| {
+                const acquired = try acquireOwed(resource_manager, frame, attachment.target, frame_index);
                 if (acquired.attachment_usage != .color_attachment) return error.TargetNotColorAttachment;
                 if (!acquired.image.size.eql(desc.size)) return error.RenderPassSizeInvalid;
+                try checkSamples(&samples, acquired.samples);
                 image.* = acquired.image;
+                resolve.* = if (attachment.resolve) |target| try acquireResolve(resource_manager, frame, acquired, target, frame_index) else null;
             }
 
-            const depth_image: ?*Image = if (desc.depth_stencil_attachment) |attachment| blk: {
-                const acquired = (try acquireAttachment(resource_manager, attachment.target, frame_index)) orelse
-                    return error.AttachmentUnavailable;
+            const depth_image: ?*Image, const depth_resolve: ?*Image = if (desc.depth_stencil_attachment) |attachment| blk: {
+                const acquired = try acquireOwed(resource_manager, frame, attachment.target, frame_index);
                 if (acquired.attachment_usage != .depth_attachment) return error.TargetNotDepthStencilAttachment;
                 if (!acquired.image.size.eql(desc.size)) return error.RenderPassSizeInvalid;
-                break :blk acquired.image;
-            } else null;
+                try checkSamples(&samples, acquired.samples);
+                const resolve = if (attachment.resolve) |target| try acquireResolve(resource_manager, frame, acquired, target, frame_index) else null;
+                break :blk .{ acquired.image, resolve };
+            } else .{ null, null };
 
             // Targets this pass samples must reach `shader_read` before rendering opens: dynamic rendering
             // forbids layout transitions between `beginRendering` and `endRendering`.
@@ -81,15 +85,18 @@ pub fn RenderPass(comptime frames: u32) type {
             }
 
             const color_attachments = try allocator.alloc(vk.RenderingAttachmentInfo, desc.color_attachments.len);
-            for (desc.color_attachments, color_images, color_attachments) |attachment, image, *info| {
+            for (desc.color_attachments, color_images, color_resolves, color_attachments) |attachment, image, resolve, *info| {
                 image.transition(cmd_buffer, .color_attachment);
+                if (resolve) |target| target.transition(cmd_buffer, .color_attachment);
                 info.* = .{
                     .image_view = image.view,
                     .image_layout = .color_attachment_optimal,
-                    .resolve_mode = .{},
-                    .resolve_image_layout = .undefined,
+                    .resolve_mode = if (resolve != null) .{ .average = true } else .{},
+                    .resolve_image_view = if (resolve) |target| target.view else .null_handle,
+                    .resolve_image_layout = if (resolve != null) .color_attachment_optimal else .undefined,
                     .load_op = loadOpFor(attachment.clear_value),
-                    .store_op = .store,
+                    // A resolved attachment's samples are not kept: on a tiled GPU, never written out.
+                    .store_op = if (resolve != null) .dont_care else .store,
                     .clear_value = colorClearValueToVk(attachment.clear_value),
                 };
             }
@@ -97,15 +104,18 @@ pub fn RenderPass(comptime frames: u32) type {
             var depth_aspects: vk.ImageAspectFlags = .{};
             const depth_attachment: ?vk.RenderingAttachmentInfo = if (depth_image) |image| blk: {
                 image.transition(cmd_buffer, .depth_attachment);
+                if (depth_resolve) |target| target.transition(cmd_buffer, .depth_resolve);
                 // Which attachment slots it fills.
                 depth_aspects = vk_format.aspectMask(image.format);
                 break :blk .{
                     .image_view = image.view,
                     .image_layout = .depth_stencil_attachment_optimal,
-                    .resolve_mode = .{},
-                    .resolve_image_layout = .undefined,
+                    // Sample zero: the one depth resolve every device has.
+                    .resolve_mode = if (depth_resolve != null) .{ .sample_zero = true } else .{},
+                    .resolve_image_view = if (depth_resolve) |target| target.view else .null_handle,
+                    .resolve_image_layout = if (depth_resolve != null) .depth_stencil_attachment_optimal else .undefined,
                     .load_op = loadOpFor(desc.depth_stencil_attachment.?.clear_value),
-                    .store_op = .store,
+                    .store_op = if (depth_resolve != null) .dont_care else .store,
                     .clear_value = depthStencilClearValueToVk(desc.depth_stencil_attachment.?.clear_value),
                 };
             } else null;
@@ -217,6 +227,44 @@ pub fn RenderPass(comptime frames: u32) type {
             self.cmd_buffer.drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
         }
 
+        /// `target` acquired, refused when there is nothing to draw into. An acquired swapchain image is
+        /// owed back in its present layout at frame end, whether or not the pass goes ahead; an
+        /// offscreen image keeps its layout, and the next pass that touches it emits the barrier from
+        /// `last_usage`.
+        fn acquireOwed(
+            resource_manager: *ResourceManager(frames),
+            frame: *FrameContext,
+            target: rendering.RenderTarget,
+            frame_index: usize,
+        ) !AcquiredAttachment {
+            const acquired = (try acquireAttachment(resource_manager, target, frame_index)) orelse
+                return error.AttachmentUnavailable;
+            if (acquired.final_usage != .undefined) try frame.addTarget(acquired.image, acquired.final_usage);
+            return acquired;
+        }
+
+        /// `target`, as what `attachment` resolves into: one sample, where `attachment` has four, of its
+        /// kind, format and size.
+        fn acquireResolve(
+            resource_manager: *ResourceManager(frames),
+            frame: *FrameContext,
+            attachment: AcquiredAttachment,
+            target: rendering.RenderTarget,
+            frame_index: usize,
+        ) !*Image {
+            const resolve = try acquireOwed(resource_manager, frame, target, frame_index);
+            if (attachment.samples == .one or resolve.samples != .one) return error.ResolveTargetInvalid;
+            if (resolve.attachment_usage != attachment.attachment_usage) return error.ResolveTargetInvalid;
+            if (resolve.image.format != attachment.image.format or !resolve.image.size.eql(attachment.image.size)) return error.ResolveTargetInvalid;
+            return resolve.image;
+        }
+
+        fn checkSamples(pass: *?Gpu.Samples, samples: Gpu.Samples) error{RenderPassSamplesInvalid}!void {
+            if (pass.*) |first| {
+                if (first != samples) return error.RenderPassSamplesInvalid;
+            } else pass.* = samples;
+        }
+
         fn acquireAttachment(
             resource_manager: *ResourceManager(frames),
             target: rendering.RenderTarget,
@@ -233,6 +281,7 @@ pub fn RenderPass(comptime frames: u32) type {
                         .image = offscreen.imageForFrame(frame_index),
                         .attachment_usage = offscreen.attachmentUsage(),
                         .final_usage = .undefined,
+                        .samples = offscreen.samples,
                     };
                 },
             };
@@ -240,12 +289,16 @@ pub fn RenderPass(comptime frames: u32) type {
 
         fn isAttachment(desc: rendering.RenderPass.Desc, target_handle: Gpu.OffscreenTarget.Handle) bool {
             for (desc.color_attachments) |attachment| {
-                if (attachment.target == .offscreen and attachment.target.offscreen.eql(target_handle)) return true;
+                if (names(attachment.target, target_handle) or (attachment.resolve != null and names(attachment.resolve.?, target_handle))) return true;
             }
             if (desc.depth_stencil_attachment) |attachment| {
-                if (attachment.target == .offscreen and attachment.target.offscreen.eql(target_handle)) return true;
+                if (names(attachment.target, target_handle) or (attachment.resolve != null and names(attachment.resolve.?, target_handle))) return true;
             }
             return false;
+        }
+
+        fn names(target: rendering.RenderTarget, handle: Gpu.OffscreenTarget.Handle) bool {
+            return target == .offscreen and target.offscreen.eql(handle);
         }
 
         fn acquireSurfaceAttachment(
@@ -254,7 +307,7 @@ pub fn RenderPass(comptime frames: u32) type {
         ) @import("../resources/resource_manager.zig").AcquireSurfaceImageError!?AcquiredAttachment {
             const image = try resource_manager.acquireSurfaceImage(surface_handle) orelse return null;
             // A swapchain image is always color, and is owed back in `present` layout at frame end.
-            return .{ .image = image, .attachment_usage = .color_attachment, .final_usage = .present };
+            return .{ .image = image, .attachment_usage = .color_attachment, .final_usage = .present, .samples = .one };
         }
 
         fn loadOpFor(clear_value: anytype) vk.AttachmentLoadOp {

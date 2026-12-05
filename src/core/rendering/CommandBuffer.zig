@@ -18,6 +18,8 @@ pub const Error = Gpu.Context.Error || error{
     FrameAlreadyActive,
     FrameInactive,
     RenderPassSizeInvalid,
+    RenderPassSamplesInvalid,
+    ResolveTargetInvalid,
     ScissorInvalid,
     RenderPassInactive,
     RenderPassAlreadyActive,
