@@ -69,11 +69,6 @@
             .url = "git+https://github.com/zigimg/zigimg#083d0304840a3f5fd547c2e2005148a18886c401",
             .hash = "zigimg-0.1.0-8_eo2j1pGAA3ArMKhXcipNR-tdjmeWmByLJhOff2A_X4",
         },
-        .moltenvk = .{
-            .url = "https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar",
-            .hash = "N-V-__8AAE_YiwPIE_JJGNssqD-hldlwyTTI7tQDZMXFtb9m",
-            .lazy = true,
-        },
         .vma = .{
             .url = "git+https://github.com/frandberg/vma#04bd9a9b05e1ae55fabe58761dfc8a9a4088f6d8",
             .hash = "vma-0.0.0-Mdy0h9DoAABJvSMfYIPc0IVNmEua7dSSs7xtqJmHIE8A",

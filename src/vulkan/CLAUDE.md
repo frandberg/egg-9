@@ -28,12 +28,10 @@ The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root
 
 `Backend(gpu_config)` implements `core.Gpu.Context` and owns real GPU resources; `resources/` owns
 lifetime and tracking for buffers, images, pipelines, swapchains and the rest. `device/Loader.zig`
-opens `libvulkan`/MoltenVK and resolves `vkGetInstanceProcAddr` at *run time*; the runtime
-constructs it (`gpu_backend.Bootstrap.init`, `src/runtime/platform/gpu_backend.zig`).
-`Loader.has_loader` records whether a Khronos loader was opened or an ICD directly (a macOS dist
-build bundles only MoltenVK): layers and `VK_KHR_portability_enumeration` are *loader* features, so
-both are dropped when it is false — requesting either against a bare ICD fails instance creation
-outright. The `vki`/`vkd` dispatch tables are heap-allocated on purpose (`device/device.zig`,
+opens the Khronos loader and resolves `vkGetInstanceProcAddr` at *run time*; the runtime
+constructs it (`gpu_backend.Bootstrap.init`, `src/runtime/platform/gpu_backend.zig`). It is always
+the loader, never an ICD opened directly: layers and `VK_KHR_portability_enumeration` are *loader*
+features, which a bare MoltenVK would refuse at instance creation. The `vki`/`vkd` dispatch tables are heap-allocated on purpose (`device/device.zig`,
 `Core.vki`): the proxies hold a pointer to their table and the core is copied by value, so an inline
 table leaves them pointing at a dead stack slot, which Debug survives and Release does not.
 
@@ -248,8 +246,8 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     tests check the queue's timing through table elements, whose reuse they can see, and the queue's
     own unit tests check its rules.
 - **Loader resolution is platform-shaped, and the shape is not obvious.** macOS is the only
-  platform that resolves the library from `$VULKAN_SDK` or an app bundle, because it is the only
-  one with no system Vulkan. On Windows `vulkan-1.dll` lives in System32 courtesy of the driver's
+  platform that resolves the library from `$VULKAN_SDK`, because it is the only one with no system
+  Vulkan — and there only the device tests open it, a program for macOS being built on Metal. On Windows `vulkan-1.dll` lives in System32 courtesy of the driver's
   Vulkan Runtime, and on Linux `libvulkan.so.1` comes from the distro's vulkan-loader — both are
   opened by bare name and `VULKAN_SDK` is deliberately ignored. The SDK ships no loader on Windows
   (only the `vulkan-1.lib` import library), so there is nothing to point at. Opening by bare name is

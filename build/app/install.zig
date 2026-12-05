@@ -1,5 +1,5 @@
 //! Installing an app: the executable and its assets, plainly or packaged (a macOS `.app` bundle with
-//! its Info.plist and Vulkan library, or a directory for Windows and Linux). Imports only `std`,
+//! its Info.plist, or a directory for Windows and Linux). Imports only `std`,
 //! `assets.zig` and the GPU backends' names (`src/config/gpu.zig`, pure `std`) — never `App.zig`, which
 //! imports this.
 
@@ -11,8 +11,6 @@ const paths = struct {
     const resources = "Resources";
     const assets = resources ++ "/Assets";
     const mac_os = "MacOS";
-    const frameworks = "Frameworks";
-    const frameworks_rpath = "@executable_path/../Frameworks";
 };
 
 pub const MacOSBundleConfig = struct {
@@ -37,20 +35,16 @@ pub const GpuApi = @import("../../src/config/gpu.zig").GpuApi;
 pub const WindowSystemApi = @import("../../src/config/window_system.zig").WindowSystemApi;
 
 /// `default` is a development install: the executable and its manifest, which names the artifacts
-/// where they sit in the build cache. `portable` and `dist` package the app with its artifacts, and
-/// differ only on macOS, where `dist` bundles MoltenVK and `portable` the local Vulkan SDK's libraries.
+/// where they sit in the build cache. `portable` packages the app with its artifacts, to run anywhere
+/// its platform does: a macOS `.app` bundle, or a directory on Windows and Linux. No Vulkan library is
+/// bundled: Windows' and Linux's are the system's, and macOS's programs are Metal's.
 pub const InstallationKind = enum {
     default,
     portable,
-    dist,
 };
 
 pub const InstallInfo = struct {
     b: *std.Build,
-    /// The builder that owns the engine's own dependencies. Engine-owned packages (MoltenVK) must
-    /// be resolved against it rather than `b`: when a consumer builds, `b` is *theirs* and their
-    /// `build.zig.zon` knows nothing about them.
-    engine_builder: *std.Build,
     exe: *std.Build.Step.Compile,
     app_name: []const u8,
     /// The top-level step installing it: `install-<app_name>` unless the app says otherwise — a second
@@ -60,7 +54,6 @@ pub const InstallInfo = struct {
     assets: AssetInfo,
     /// Executables installed beside `exe` (`App.Options.helpers`).
     helpers: []const *std.Build.Step.Compile = &.{},
-    /// The GPU backend it is built on, which decides what has to be bundled alongside it.
     gpu: GpuApi,
     window_system: WindowSystemApi,
     macos_info_plist: ?MacOSInfoPlist,
@@ -78,19 +71,17 @@ pub fn addInstallApp(info: InstallInfo) *std.Build.Step {
 
     switch (info.kind) {
         .default => installDefaultApp(step, info),
-        .portable, .dist => installPortableApp(step, info),
+        .portable => installPortableApp(step, info),
     }
     return step;
 }
 
 /// The `install_options` module the runtime reads: where the assets sit relative to the executable,
-/// whether the Vulkan library comes from a bundle, and the GPU backend and window system it is built
-/// on. Attached when the executable is created (`App.create`), not when it is installed: the runtime
+/// and the GPU backend and window system it is built on. Attached when the executable is created (`App.create`), not when it is installed: the runtime
 /// does not compile without it, so an exe built by any other step — a test, a consumer's own run step
 /// — must already have it.
 pub fn addInstallOptions(info: InstallInfo) void {
     const install_options = info.b.addOptions();
-    install_options.addOption(InstallationKind, "kind", info.kind);
     // Resolved against the executable's own directory at startup (`runtime/asset_manager/install_root.zig:findInstallRoot`),
     // so the layout is defined only here and a copied install still finds its assets. Not an absolute
     // path, which would point into this machine's build cache.
@@ -115,7 +106,7 @@ fn assetsSubpath(info: InstallInfo) []const u8 {
         // `zig-out/bin/<exe>` against `zig-out/Resources/<app>/Assets`.
         .default => info.b.fmt("../{s}", .{assetsDir(info)}),
         // macOS puts the exe in `Contents/MacOS/`; Linux/Windows put it at the install root.
-        .portable, .dist => if (targetOs(info) == .macos) "../" ++ paths.assets else paths.assets,
+        .portable => if (targetOs(info) == .macos) "../" ++ paths.assets else paths.assets,
     };
 }
 
@@ -127,7 +118,7 @@ fn assetsSubpath(info: InstallInfo) []const u8 {
 fn assetsDir(info: InstallInfo) []const u8 {
     return switch (info.kind) {
         .default => info.b.fmt("{s}/{s}/Assets", .{ paths.resources, info.app_name }),
-        .portable, .dist => paths.assets,
+        .portable => paths.assets,
     };
 }
 
@@ -162,14 +153,11 @@ fn installPortableApp(step: *std.Build.Step, info: InstallInfo) void {
 }
 
 fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, macos_info_plist: MacOSInfoPlist) void {
-    const is_dist = info.kind == .dist;
     const b = info.b;
     const app_name = appNameFromInfoPlist(info, macos_info_plist);
     const install_root = std.Build.InstallDir{
         .custom = b.fmt("{s}.app/Contents", .{app_name}),
     };
-
-    info.exe.root_module.addRPathSpecial(paths.frameworks_rpath);
 
     const install_exe = b.addInstallArtifact(info.exe, .{
         .dest_dir = .{ .override = install_root },
@@ -183,45 +171,10 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, macos_info_pl
     installAssetTree(step, b, install_root, artifacts);
 
     installInfoPlist(step, b, info, install_root, macos_info_plist);
-
-    if (info.gpu == .vulkan) {
-        if (is_dist) {
-            installMoltenVkMacOS(step, b, info.engine_builder, install_root);
-        } else {
-            info.exe.root_module.addRPathSpecial("@executable_path/../lib");
-            installVulkanSdkMacOS(step, b, install_root);
-        }
-    }
-}
-
-fn installVulkanSdkMacOS(step: *std.Build.Step, b: *std.Build, install_root: std.Build.InstallDir) void {
-    // An environment read the configure cache cannot track, so the cached configuration must not be
-    // reused: a changed `VULKAN_SDK` has to re-run configure. Only portable macOS installs pay this.
-    b.graph.poisonCache();
-    const vulkan_sdk = b.graph.environ_map.get("VULKAN_SDK") orelse @panic("VULKAN_SDK must be set for non-dist macOS Vulkan app installs");
-    if (vulkan_sdk.len == 0) {
-        @panic("VULKAN_SDK must not be empty for non-dist macOS Vulkan app installs");
-    }
-
-    const sdk_root = std.Build.LazyPath{ .cwd_relative = vulkan_sdk };
-
-    installSdkFile(step, b, sdk_root, "lib/libvulkan.1.dylib", install_root, b.pathJoin(&.{ "lib", "libvulkan.1.dylib" }));
-    installSdkFile(step, b, sdk_root, "lib/libMoltenVK.dylib", install_root, b.pathJoin(&.{ "lib", "libMoltenVK.dylib" }));
-    installSdkFile(step, b, sdk_root, "lib/libVkLayer_khronos_validation.dylib", install_root, b.pathJoin(&.{ "lib", "libVkLayer_khronos_validation.dylib" }));
-    installSdkFile(step, b, sdk_root, "share/vulkan/icd.d/MoltenVK_icd.json", install_root, b.pathJoin(&.{ paths.resources, "vulkan", "icd.d", "MoltenVK_icd.json" }));
-    installSdkFile(step, b, sdk_root, "share/vulkan/explicit_layer.d/VkLayer_khronos_validation.json", install_root, b.pathJoin(&.{ paths.resources, "vulkan", "explicit_layer.d", "VkLayer_khronos_validation.json" }));
-}
-
-fn installSdkFile(step: *std.Build.Step, b: *std.Build, sdk_root: std.Build.LazyPath, source_path: []const u8, install_root: std.Build.InstallDir, dest_rel_path: []const u8) void {
-    const install_file = b.addInstallFileWithDir(sdk_root.path(b, source_path), install_root, dest_rel_path);
-    step.dependOn(&install_file.step);
 }
 
 /// Bundles no Vulkan library at all: on Windows the driver's runtime puts `vulkan-1.dll` in
 /// System32, and on Linux the distro provides `libvulkan.so.1`.
-///
-/// `.portable` and `.dist` produce identical output on these platforms. They differ only on macOS,
-/// where `.dist` chooses MoltenVK over the local Vulkan SDK.
 fn installPortableAppWindowsLinux(step: *std.Build.Step, info: InstallInfo) void {
     const b = info.b;
     const install_root = std.Build.InstallDir{ .custom = info.app_name };
@@ -246,20 +199,6 @@ fn installHelpers(step: *std.Build.Step, info: InstallInfo, dest_dir: std.Build.
             .dest_sub_path = if (sub_dir) |dir| info.b.pathJoin(&.{ dir, helper.out_filename }) else null,
         });
         step.dependOn(&install_helper.step);
-    }
-}
-
-fn installMoltenVkMacOS(step: *std.Build.Step, b: *std.Build, engine_builder: *std.Build, install_root: std.Build.InstallDir) void {
-    // Resolved against the engine's builder, not `b` — `moltenvk` is declared in egg-9's
-    // build.zig.zon, and a consumer's has no reason to know it exists.
-    if (engine_builder.lazyDependency("moltenvk", .{})) |moltenvk| {
-        const dylib = moltenvk.path("MoltenVK/dylib/macOS/libMoltenVK.dylib");
-        const install_dylib = b.addInstallFileWithDir(
-            dylib,
-            install_root,
-            b.pathJoin(&.{ paths.frameworks, "libMoltenVK.dylib" }),
-        );
-        step.dependOn(&install_dylib.step);
     }
 }
 

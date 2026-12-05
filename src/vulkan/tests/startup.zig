@@ -11,7 +11,7 @@ const Loader = @import("../device/Loader.zig");
 fn expectInitError(expected: anyerror, comptime cfg: config.GpuConfig) !void {
     var environ = try std.testing.environ.createMap(std.testing.allocator);
     defer environ.deinit();
-    var loader = Loader.init(.default, std.testing.allocator, environ.get("VULKAN_SDK")) catch return error.SkipZigTest;
+    var loader = Loader.init(std.testing.allocator, environ.get("VULKAN_SDK")) catch return error.SkipZigTest;
     defer loader.deinit();
     try std.testing.expectError(expected, Backend(cfg).init(std.testing.allocator, loader, null, .dedicated));
 }

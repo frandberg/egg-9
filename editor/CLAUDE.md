@@ -147,9 +147,7 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   the watcher's steps once. **Run** is the game as its own program: `install-<name>`, then its
   executable started directly — never `zig build run`, so Stop's interrupt reaches the game, which
   shuts down as it does under a terminal's Ctrl+C. **Export** asks for a folder, then runs
-  `zig build export --prefix <folder>`: packaged as the project's build packages an export by default,
-  on the GPU backend it defaults to. No kind is asked: the two differ only for a Vulkan game on macOS,
-  where Metal is the default.
+  `zig build export --prefix <folder>`: packaged as the project's build packages every export.
 - **The watcher, Run and opening a project pass `-fincremental` on x86_64 Linux alone**
   (`Project.compile_flags`): Zig's incremental compilation, which recompiles only what a change
   touches. On macOS Zig 0.17's compiler panics with it ("TODO(MachO2): load archive", its Mach-O

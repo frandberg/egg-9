@@ -120,13 +120,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
             const vk_allocator: ?*const vk.AllocationCallbacks = null;
             const requirements = deriveRequirements(gpu_config);
 
-            // Validation layers are loaded by the Khronos loader; a dist build talks to MoltenVK
-            // directly, so requesting them there fails instance creation with `LayerNotPresent`
-            // rather than degrading. Drop them instead of shipping the layer.
-            const enable_debug_messenger = cfg.enable_validation_layers and loader.has_loader;
-            if (cfg.enable_validation_layers and !loader.has_loader) {
-                log.warn("validation layers requested but no Vulkan loader is present; continuing without them", .{});
-            }
+            const enable_debug_messenger = cfg.enable_validation_layers;
 
             const instance = try createInstance(
                 wsi,
@@ -134,7 +128,6 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
                 vki,
                 "egg-9",
                 enable_debug_messenger,
-                loader.has_loader,
                 vk_allocator,
             );
             errdefer instance.destroyInstance(vk_allocator);
@@ -186,7 +179,7 @@ pub fn Core(comptime gpu_config: GpuConfig) type {
 
             // After the device, destroyed before it. VMA resolves its own entry points from these
             // two, so nothing has to be linked statically — which is the whole reason this works
-            // against a dlopened loader or a bare MoltenVK.
+            // against a dlopened loader.
             const memory_allocator = try vma.Allocator.create(.{
                 .instance = instance.handle,
                 .physical_device = physical_device,
@@ -326,7 +319,6 @@ fn createInstance(
     vki: *vk.InstanceWrapper,
     app_name: [*:0]const u8,
     enable_debug_messenger: bool,
-    has_loader: bool,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) !Instance {
     var extensions_buffer: [16][*:0]const u8 = undefined;
@@ -338,11 +330,9 @@ fn createInstance(
     if (enable_debug_messenger) {
         try extensions.appendBounded(vk.extensions.ext_debug_utils.name);
     }
-    // Portability *enumeration* is how the loader is told to report non-conformant drivers. With
-    // MoltenVK opened directly there is no enumeration step and the extension does not exist, so
-    // asking for it fails with `ExtensionNotPresent`. (Portability *subset*, the device extension
-    // enabled further down, is MoltenVK's own and is unaffected.)
-    const enumerate_portability = builtin.os.tag == .macos and has_loader;
+    // Portability *enumeration* is how the loader is told to report non-conformant drivers — MoltenVK,
+    // on macOS. (Portability *subset*, the device extension enabled further down, is MoltenVK's own.)
+    const enumerate_portability = builtin.os.tag == .macos;
     if (enumerate_portability) {
         try extensions.appendBounded(vk.extensions.khr_portability_enumeration.name);
     }

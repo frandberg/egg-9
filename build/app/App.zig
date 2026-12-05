@@ -128,7 +128,6 @@ pub fn install(self: App) *std.Build.Step {
 fn installInfo(self: App) installation.InstallInfo {
     return .{
         .b = self.b,
-        .engine_builder = self.engine_builder,
         .exe = self.exe,
         .app_name = self.name,
         .step_name = self.install_step_name,

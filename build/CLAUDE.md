@@ -5,8 +5,8 @@ project (`examples/platformer/project.zon` for the platformer).
 
 - **`project/project.zig` — a project, and everything built from it.** `project.add(b, .{ .engine,
   .description = @import("project.zon") })` makes the game module and its `asset_names`, the program,
-  the app (`run`, `install`, `-Dkind`), the export (`export`, a second app of the same program under
-  `-Dexport-kind`, its install step `export-<name>` since `install-<name>` is the game's — `App`'s
+  the app (`run`, `install`, `-Dkind`), the export (`export`, a second app of the same program,
+  installed `portable`, its install step `export-<name>` since `install-<name>` is the game's — `App`'s
   `install_step_name`), `editor` — egg-9's one editor (`editor/build.zig`), built in the project and run
   on it — and `asset-reg`. Every example under
   `examples/` is built through it exactly as any project is, by `Engine.fromDependency` on this
@@ -116,8 +116,8 @@ by relative path.
     **One instance of darwin-zig's bindings serves both** (`createModules`): two would be two
     sets of types for one class, and the layer one makes would not be the layer the other takes. A
     program names no backend; `GpuApi` is `src/config/gpu.zig`'s, which the build reads by relative
-    path. **A Metal install bundles no Vulkan library**, portable or dist: MoltenVK and the SDK's
-    loader are Vulkan's (`install.zig`).
+    path. **No install bundles a Vulkan library**: Windows' and Linux's loader is the system's, and a
+    program for macOS is Metal's (`install.zig`).
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader` and the
   engine's own shaders (below); `internal/fingerprint.zig` — the fingerprint (above);
   `internal/imgui.zig` — Dear ImGui's C build and its bindings, and `internal/file_dialog.zig` — the
@@ -125,7 +125,7 @@ by relative path.
   holds what a downstream consumer would never call directly (`createModules` isn't even
   cross-package callable: its `b.path("src/…")` would resolve against the *consumer's* tree).
 - `app/install.zig` — the packaging implementation (plain install, portable, macOS `.app` bundle
-  with Info.plist generation and Vulkan SDK/MoltenVK bundling). Imports only `std` and
+  with Info.plist generation). Imports only `std` and
   `assets.zig`; it must **not** import `App.zig`, or the two become an import cycle.
 - **Every install kind installs `manifest.json`; only the packaged kinds install the artifacts.**
   A `.default` build leaves them in the build cache and names them by absolute path inside the

@@ -11,7 +11,7 @@ pub const Error = glfw.Error;
 /// Hand GLFW the `vkGetInstanceProcAddr` of the Vulkan library the runtime opened.
 ///
 /// **Before `glfw.init`.** GLFW reads this as an init hint: set afterwards it is ignored, and GLFW
-/// opens `libvulkan` itself — which a macOS dist bundle, carrying only MoltenVK, does not have.
+/// opens the loader by name itself, which need not be the library the runtime opened.
 pub fn initLoader(get_instance_proc_addr: vk.PfnGetInstanceProcAddr) void {
     glfw.initVulkanLoader(get_instance_proc_addr);
 }

@@ -9,8 +9,7 @@
 //! **Validation errors fail the test without anything here asking.** The debug messenger logs them
 //! at `.err` under `std.log.scoped(.vulkan)`, and Zig's test runner fails any test that logs at
 //! `.err`. Warnings do not fail. So a test that makes legal calls and finishes has also been checked
-//! by the validation layer — provided one loaded, which needs a Khronos loader rather than a bare ICD
-//! (`Loader.has_loader`). `device` prints a line when it did not.
+//! by the validation layer — provided one is installed where the loader finds it.
 
 const std = @import("std");
 const config = @import("config");
@@ -40,7 +39,7 @@ pub fn device(comptime cfg: config.GpuConfig) !*Backend(cfg) {
 
     state.environ = try std.testing.environ.createMap(allocator);
 
-    state.loader = Loader.init(.default, allocator, state.environ.get("VULKAN_SDK")) catch |err| {
+    state.loader = Loader.init(allocator, state.environ.get("VULKAN_SDK")) catch |err| {
         Holder.failed = true;
         std.debug.print(
             "\nSKIPPING device tests: could not open a Vulkan library ({t}). On macOS, set VULKAN_SDK to an SDK carrying lib/libvulkan.1.dylib.\n",
@@ -48,9 +47,6 @@ pub fn device(comptime cfg: config.GpuConfig) !*Backend(cfg) {
         );
         return error.SkipZigTest;
     };
-    if (!state.loader.has_loader) {
-        std.debug.print("\nNOTE: no Khronos loader, so no validation layer — device tests will not catch validation errors.\n", .{});
-    }
 
     state.backend = try Backend(cfg).init(allocator, state.loader, null, try Queue.readTransferQueuePreference(&state.environ));
     Holder.state = state;

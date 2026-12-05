@@ -315,18 +315,17 @@ is installed beside the editor, `zig-out/bin/egg9` at egg-9's root:
   `<install-root>/Resources/<app>/Assets/` for a `.default` build (per app, so two apps in one
   `zig-out` do not overwrite each other's manifest) and `Resources/Assets/` inside a packaged one. For
   a `.default` build that is `manifest.json` alone in that directory; the artifacts stay in the
-  build cache and the manifest names them absolutely. For `portable`/`dist` the artifacts are installed
+  build cache and the manifest names them absolutely. For `portable` the artifacts are installed
   beside it. Asset *sources* are not installed for any kind, and there is no separate "build the
   assets" step — installing is what produces them.
-- `-Dkind=portable|dist` — how the game is installed. The two differ **only for Vulkan on macOS**,
-  where `dist` bundles MoltenVK and `portable` links against a local Vulkan SDK install; elsewhere,
-  and on Metal, they produce identical output. `-Deditor-kind=` is the same choice for the editor, at egg-9's root.
+- `-Dkind=default|portable` — how the game is installed: for development, or packaged to run
+  anywhere its platform does — a `.app` on macOS, a directory elsewhere. No Vulkan library is bundled:
+  Windows' and Linux's are the system's. `-Deditor-kind=` is the same choice for the editor, at egg-9's root.
 - **The GPU backend and the window system are the target's**, never an option: Metal on Cocoa on
   macOS, Vulkan on GLFW on Linux and Windows (`build/CLAUDE.md`). A program names neither
   (`.window_system = .{}`). Cocoa is driven by AppKit's run loop (`src/cocoa/CLAUDE.md`). Vulkan on
   macOS is its device tests' alone, through MoltenVK.
-- `export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
-  `portable` elsewhere), compiled into the runtime.
+- `export --prefix <dir>` — the game packaged to ship, installed `portable`, compiled into the runtime.
 - `game-library` — the game as a dynamic library, which the editor loads and reloads.
 - `asset-reg -- <command>` — edit the project's `assets/registry.json` through `asset_registry`:
 
@@ -397,8 +396,7 @@ The rules that come with it:
 - **Validation errors fail device tests for free.** The debug messenger logs them at `.err`, and
   Zig's test runner fails any test that logs at `.err` — no `std_options` needed (and none is
   possible: the runner is the root and declares its own). So a device test that makes legal calls
-  has also been checked by the validation layer. Two caveats: warnings do not fail, and a bare ICD
-  (MoltenVK with no Khronos loader) loads no layer at all, which `harness.device` prints.
+  has also been checked by the validation layer. One caveat: warnings do not fail.
 - **An error-path test must not hit a `log.err` on the way.** The same runner rule fails it. The
   error returns in `ResourceManager` do not log; a `void` cleanup path does (`src/core/CLAUDE.md`), so
   a test that destroys something twice will fail for the log, not the behavior.
@@ -739,10 +737,10 @@ made, and add a line here with it.
     `dep.artifact("mr_glsl")`.
   - **The `b` you are handed is the caller's.** An exported function that does `b.path("src/…")` or
     `b.dependency("…")` resolves against the *consumer's* tree and `build.zig.zon`. Engine-owned
-    packages must be resolved through the engine's own builder instead — which is why `App` carries
-    an `engine_builder: *std.Build` (`dep.builder` for a consumer) and `installMoltenVkMacOS` resolves
-    MoltenVK against it; resolved against the caller's, a dist build panics with *"no dependency named
-    'moltenvk'"* in the project's `build.zig.zon`. It is also why `createModules` stays in
+    packages and paths must be resolved through the engine's own builder instead — which is why `App`
+    carries an `engine_builder: *std.Build` (`dep.builder` for a consumer), whose modules `App.create`
+    clones the runtime from, and why `makeFingerprint` hashes that builder's `src/`, not the caller's.
+    It is also why `createModules` stays in
     `internal/`: its `b.path("src/…")` calls make it uncallable cross-package by construction.
 
 - **Shader compilation** — `mr_glsl` (a pinned URL dep) is the one GLSL→SPIR-V compiler, used by

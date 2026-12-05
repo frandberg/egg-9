@@ -19,7 +19,7 @@ pub const name = "egg-9 Editor";
 /// own manifest only has to exist — and the fingerprint it compares a game library's with
 /// (`build/internal/fingerprint.zig`). Installed as `-Deditor-kind` says.
 pub fn add(b: *std.Build, host_tools: modules.Tools) App {
-    const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, portable or dist") orelse .default;
+    const installation_kind = b.option(App.InstallationKind, "editor-kind", "How to install the editor: default, or portable to run anywhere") orelse .default;
     const engine = engineModule(b, "egg-9");
 
     // Its name, and what it runs builds with — egg-9's root, for New project, and the `zig` that built

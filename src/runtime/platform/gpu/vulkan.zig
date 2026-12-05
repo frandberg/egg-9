@@ -7,7 +7,6 @@ const core = @import("core");
 const config = @import("config");
 const vulkan = @import("vulkan_api");
 const vulkan_glfw = @import("vulkan_glfw_integration");
-const install_options = @import("install_options");
 const WindowSystemBackend = @import("../window_system.zig").Backend;
 
 /// The Vulkan loader: the library every entry point is resolved from, so it outlives the backend.
@@ -16,14 +15,9 @@ pub const Bootstrap = vulkan.Loader;
 /// What `open` fails with: the Vulkan library not found or not usable.
 pub const OpenError = vulkan.Loader.InitError;
 
-/// Opens the Vulkan library as the install found it: bundled, beside a local SDK, or the system's.
+/// Opens the system's Vulkan loader.
 pub fn open(allocator: std.mem.Allocator, environ: *std.process.Environ.Map) OpenError!Bootstrap {
-    const installation: vulkan.Loader.InstallationKind = switch (install_options.kind) {
-        .default => .default,
-        .portable => .portable,
-        .dist => .dist,
-    };
-    return vulkan.Loader.init(installation, allocator, environ.get("VULKAN_SDK"));
+    return vulkan.Loader.init(allocator, environ.get("VULKAN_SDK"));
 }
 
 /// How much the backend logs unless the program's `std_options` says otherwise, as

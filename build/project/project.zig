@@ -14,8 +14,7 @@
 //! It makes, from the description alone:
 //! - the game (`game`, its `asset_names`), the program around it, and the app — `run`, `install`,
 //!   `-Dkind` choosing how it is installed;
-//! - the export — `export`, the app packaged to ship (`-Dexport-kind`, `dist` on macOS, where a
-//!   Vulkan game bundles MoltenVK, `portable` elsewhere) under `--prefix`, the game compiled in;
+//! - the export — `export`, the app installed `portable` under `--prefix`, the game compiled in;
 //! - each on the GPU backend and window system its target has: Metal on Cocoa on macOS, Vulkan on
 //!   GLFW elsewhere;
 //! - `asset-reg -- …`, the registry tool on the project's registry;
@@ -113,7 +112,7 @@ pub fn add(b: *std.Build, options: Options) Added {
     const bundle: App.MacOSBundleConfig = .{ .bundle_identifier = description.bundle_identifier, .bundle_name = description.name };
     const asset_info: App.AssetInfo = .{ .tools = tools, .registry_path = registry };
 
-    const kind = b.option(App.InstallationKind, "kind", "How to install the game: default, portable or dist") orelse .default;
+    const kind = b.option(App.InstallationKind, "kind", "How to install the game: default, or portable to run anywhere") orelse .default;
     const app = App.create(b, .{
         .name = description.name,
         .engine_builder = engine.builder,
@@ -129,14 +128,12 @@ pub fn add(b: *std.Build, options: Options) Added {
     run.addPassthruArgs();
     b.step("run", b.fmt("Run {s}", .{description.name})).dependOn(&run.step);
 
-    // The export: the same program, packaged to ship. Its own executable, since the kind is compiled
-    // in (`install_options`); built only when `export` is asked for.
-    const default_export: App.InstallationKind = if (target.result.os.tag == .macos) .dist else .portable;
-    const export_kind = b.option(App.InstallationKind, "export-kind", "How `export` packages the game: portable or dist") orelse default_export;
+    // The export: the same program, packaged to ship. Its own executable, since where its assets sit is
+    // compiled in (`install_options`); built only when `export` is asked for.
     const exported = App.create(b, .{
         .name = description.name,
         .engine_builder = engine.builder,
-        .installation_kind = export_kind,
+        .installation_kind = .portable,
         .install_step_name = b.fmt("export-{s}", .{description.name}),
         .app_module = program,
         .assets = asset_info,
