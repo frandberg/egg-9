@@ -52,6 +52,21 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Po
   PointLight lights[];
 };
 
+// Each cluster's run of the light list: its offset and its count. `LightClusters.Cell`.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ClusterCells {
+  uvec2 cells[];
+};
+
+// The lights of every cluster, by their index in `PointLights`, each cluster's in a run.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer ClusterLights {
+  uint indices[];
+};
+
+// The clusters' grid (`LightClusters.zig`).
+const uint cluster_tiles_x = 16u;
+const uint cluster_tiles_y = 9u;
+const uint cluster_slices = 24u;
+
 // What every draw of a frame shares. `ForwardPass.FrameData`.
 struct FrameData {
   // The light everything gets before any light adds to it, linear.
@@ -71,6 +86,17 @@ struct FrameData {
   uint shadow_sampler;
   // Non-zero at four samples, where a masked edge is written as the share of a pixel it covers.
   uint alpha_to_coverage;
+  // The point lights by cluster: each cluster's run, and the runs.
+  ClusterCells cluster_cells;
+  ClusterLights cluster_lights;
+  // A point's depth ahead of the eye: dot(xyz, world) + w.
+  vec4 depth_axis;
+  // A tile's side in pixels; a fragment's slice is floor(x * scale - bias), x its depth or, when
+  // `cluster_logarithmic`, the depth's logarithm.
+  vec2 cluster_tile;
+  float cluster_slice_scale;
+  float cluster_slice_bias;
+  uint cluster_logarithmic;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Frames {

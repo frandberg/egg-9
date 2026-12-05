@@ -67,6 +67,8 @@ struct Vertices;
 struct Draws;
 struct Frames;
 struct PointLights;
+struct ClusterCells;
+struct ClusterLights;
 struct Draw_1;
 
 struct Draw
@@ -134,6 +136,13 @@ struct FrameData
     float shadow_distance;
     uint shadow_sampler;
     uint alpha_to_coverage;
+    device ClusterCells* cluster_cells;
+    device ClusterLights* cluster_lights;
+    float4 depth_axis;
+    float2 cluster_tile;
+    float cluster_slice_scale;
+    float cluster_slice_bias;
+    uint cluster_logarithmic;
 };
 
 struct PointLight
@@ -145,6 +154,16 @@ struct PointLight
 struct PointLights
 {
     PointLight lights[1];
+};
+
+struct ClusterCells
+{
+    uint2 cells[1];
+};
+
+struct ClusterLights
+{
+    uint indices[1];
 };
 
 struct Frames
@@ -173,25 +192,25 @@ fragment void main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffe
     spvDescriptorArray<texture2d<float>> u_textures {spvDescriptorSet0.u_textures};
     spvDescriptorArray<sampler> u_samplers {spvDescriptorSet1.u_samplers};
 
-    Draw _50;
-    _50.model = push_constants.draws->draws[in.in_draw].model;
-    _50.normal_matrix[0] = push_constants.draws->draws[in.in_draw].normal_matrix[0];
-    _50.normal_matrix[1] = push_constants.draws->draws[in.in_draw].normal_matrix[1];
-    _50.normal_matrix[2] = push_constants.draws->draws[in.in_draw].normal_matrix[2];
-    _50.base_color = push_constants.draws->draws[in.in_draw].base_color;
-    _50.emissive_cutoff = push_constants.draws->draws[in.in_draw].emissive_cutoff;
-    _50.factors = push_constants.draws->draws[in.in_draw].factors;
-    _50.textures = push_constants.draws->draws[in.in_draw].textures;
-    _50.more_textures = push_constants.draws->draws[in.in_draw].more_textures;
-    _50.samplers = push_constants.draws->draws[in.in_draw].samplers;
-    _50.more_samplers = push_constants.draws->draws[in.in_draw].more_samplers;
-    Draw draw = _50;
+    Draw _58;
+    _58.model = push_constants.draws->draws[in.in_draw].model;
+    _58.normal_matrix[0] = push_constants.draws->draws[in.in_draw].normal_matrix[0];
+    _58.normal_matrix[1] = push_constants.draws->draws[in.in_draw].normal_matrix[1];
+    _58.normal_matrix[2] = push_constants.draws->draws[in.in_draw].normal_matrix[2];
+    _58.base_color = push_constants.draws->draws[in.in_draw].base_color;
+    _58.emissive_cutoff = push_constants.draws->draws[in.in_draw].emissive_cutoff;
+    _58.factors = push_constants.draws->draws[in.in_draw].factors;
+    _58.textures = push_constants.draws->draws[in.in_draw].textures;
+    _58.more_textures = push_constants.draws->draws[in.in_draw].more_textures;
+    _58.samplers = push_constants.draws->draws[in.in_draw].samplers;
+    _58.more_samplers = push_constants.draws->draws[in.in_draw].more_samplers;
+    Draw draw = _58;
     float alpha = draw.base_color.w;
     if (draw.textures.x != 4294967295u)
     {
-        uint _71 = draw.textures.x;
-        uint _82 = draw.samplers.x;
-        alpha *= u_textures[_71].sample(u_samplers[_82], in.in_texcoord).w;
+        uint _79 = draw.textures.x;
+        uint _90 = draw.samplers.x;
+        alpha *= u_textures[_79].sample(u_samplers[_90], in.in_texcoord).w;
     }
     if (alpha < draw.emissive_cutoff.w)
     {

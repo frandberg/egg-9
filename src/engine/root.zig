@@ -182,6 +182,7 @@ test {
     _ = @import("renderer2d/shape/shapes.zig");
     _ = @import("renderer3d/Renderer3D.zig");
     _ = @import("renderer3d/ForwardPass.zig");
+    _ = @import("renderer3d/LightClusters.zig");
     _ = @import("renderer3d/ShadowPass.zig");
     _ = @import("renderer3d/DrawList.zig");
     _ = @import("renderer3d/PostPass.zig");

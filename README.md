@@ -37,8 +37,8 @@ there is to learn here.
   needs them, ordered for the GPU's caches and simplified into levels of detail by meshoptimizer; a
   forward renderer with glTF's metallic-roughness materials, normal and occlusion maps,
   a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
-  culled by its box and drawn at the coarsest level of detail that strays no more than a pixel; each
-  pass timed on the GPU (Metal); drawn at four samples, a masked material's edge smoothed by its coverage, and
+  culled by its box and drawn at the coarsest level of detail that strays no more than a pixel; point
+  lights culled to clusters of the view, so a scene holds hundreds; each pass timed on the GPU (Metal); drawn at four samples, a masked material's edge smoothed by its coverage, and
   lines over it smooth at their edges; 3D scenes of meshes, lights, cameras and bodies, loaded into a live 3D world; a
   fly camera; edited in the editor's 3D view.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
@@ -219,9 +219,9 @@ Per area, as a game needs them:
 - **Light in 3D**, in this order — what costs least for what it shows first, measured on a heavy
   scene — each effect with a raster path that runs everywhere and, where the device can trace rays, a
   traced one over it, the shader reading the effect the same either way:
-  1. measured, and the cost that grows with a scene cut: the GPU's time per pass, a benchmark of a heavy
-     scene, a depth prepass so a pixel is shaded once whatever lies behind it, and lights culled to
-     clusters of the view so a scene can hold hundreds;
+  1. a depth prepass, so a pixel is shaded once whatever lies behind it, on a GPU that shades as it
+     rasterizes — measured there first: an Apple GPU already shades a pixel once, and gains nothing (the
+     GPU's time per pass, `bench-render`, and lights culled to clusters are in);
   2. light that reads as real for little: an ambient from the sky and the ground, image-based light
      from an environment prefiltered when it is baked, and ambient occlusion in screen space;
   3. compute pipelines and passes, storage images, and layered and cube targets in the GPU interface;

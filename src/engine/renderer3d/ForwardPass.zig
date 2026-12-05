@@ -14,6 +14,7 @@ const CommandBuffer = rendering.CommandBuffer;
 const SceneImages = @import("SceneImages.zig");
 const DrawList = @import("DrawList.zig");
 const PipelineCache = @import("../render_parts/pipeline_cache.zig").PipelineCache;
+const LightClusters = @import("LightClusters.zig");
 const RecordBuffer = @import("../render_parts/record_buffer.zig").RecordBuffer;
 
 const ForwardPass = @This();
@@ -38,11 +39,24 @@ const FrameData = extern struct {
     /// Non-zero at four samples, where a masked material's edge is written as the share of a pixel it
     /// covers rather than cut.
     alpha_to_coverage: u32,
+    /// The point lights by cluster (`LightClusters`): each cluster's run, and the runs.
+    cluster_cells: u64,
+    cluster_lights: u64,
+    /// A point's depth ahead of the eye: `dot(xyz, world) + w`.
+    depth_axis: [4]f32,
+    cluster_tile: [2]f32,
+    cluster_slice_scale: f32,
+    cluster_slice_bias: f32,
+    cluster_logarithmic: u32,
+    _: [3]u32 = @splat(0),
 
     comptime {
         std.debug.assert(@offsetOf(FrameData, "lights") == 64);
         std.debug.assert(@offsetOf(FrameData, "shadow_view_projection") == 80);
-        std.debug.assert(@sizeOf(FrameData) == 160);
+        std.debug.assert(@offsetOf(FrameData, "cluster_cells") == 160);
+        std.debug.assert(@offsetOf(FrameData, "depth_axis") == 176);
+        std.debug.assert(@offsetOf(FrameData, "cluster_logarithmic") == 208);
+        std.debug.assert(@sizeOf(FrameData) == 224);
     }
 };
 
@@ -72,6 +86,9 @@ pub const Shadow = struct {
 
 /// What lights a frame beside its lights: the camera, and the ambient.
 pub const View = struct {
+    /// The camera's view and projection, and their product.
+    view: math.Mat4f,
+    projection: math.Mat4f,
     view_projection: math.Mat4f,
     camera_position: math.Vec3f,
     ambient: math.Color,
@@ -92,6 +109,13 @@ pipelines: PipelineCache(DrawList.Variant) = .{},
 list: DrawList,
 frames: RecordBuffer(FrameData),
 lights: RecordBuffer(PointLight),
+/// The point lights by cluster, made each frame (`LightClusters`).
+cluster_cells: RecordBuffer(LightClusters.Cell),
+cluster_lights: RecordBuffer(u32),
+cells: [LightClusters.cell_count]LightClusters.Cell = undefined,
+cluster_indices: std.ArrayList(u32) = .empty,
+cluster_pairs: std.ArrayList([2]u32) = .empty,
+view_spheres: std.ArrayList(LightClusters.Sphere) = .empty,
 /// This frame's lights: its sun, if its group has one, and its point lights.
 sun: ?Sun = null,
 point_lights: std.ArrayList(PointLight) = .empty,
@@ -103,11 +127,20 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, samples: Gpu.Samples
     errdefer list.deinit(gpu);
     var frames: RecordBuffer(FrameData) = try .init(gpu, 1);
     errdefer frames.deinit(gpu);
-    const lights: RecordBuffer(PointLight) = try .init(gpu, 16);
-    return .{ .allocator = allocator, .gpu = gpu, .pipeline_layout = pipeline_layout, .samples = samples, .list = list, .frames = frames, .lights = lights };
+    var lights: RecordBuffer(PointLight) = try .init(gpu, 16);
+    errdefer lights.deinit(gpu);
+    var cluster_cells: RecordBuffer(LightClusters.Cell) = try .init(gpu, LightClusters.cell_count);
+    errdefer cluster_cells.deinit(gpu);
+    const cluster_lights: RecordBuffer(u32) = try .init(gpu, 256);
+    return .{ .allocator = allocator, .gpu = gpu, .pipeline_layout = pipeline_layout, .samples = samples, .list = list, .frames = frames, .lights = lights, .cluster_cells = cluster_cells, .cluster_lights = cluster_lights };
 }
 
 pub fn deinit(self: *ForwardPass) void {
+    self.view_spheres.deinit(self.allocator);
+    self.cluster_pairs.deinit(self.allocator);
+    self.cluster_indices.deinit(self.allocator);
+    self.cluster_lights.deinit(self.gpu);
+    self.cluster_cells.deinit(self.gpu);
     self.point_lights.deinit(self.allocator);
     self.lights.deinit(self.gpu);
     self.frames.deinit(self.gpu);
@@ -140,6 +173,22 @@ pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?S
     var push = DrawList.pushView(view.view_projection);
     push.draws = try self.list.write(self.gpu, cmd_buffer);
     if (light_count > 0) try DrawList.writeBytes(cmd_buffer, self.lights.handle, std.mem.sliceAsBytes(self.point_lights.items));
+    // Each point light listed in the clusters its reach touches.
+    try self.view_spheres.resize(self.allocator, light_count);
+    for (self.view_spheres.items, self.point_lights.items) |*sphere, light| {
+        const p = light.position_range;
+        const at = view.view[0] * @as(@Vector(4, f32), @splat(p[0])) + view.view[1] * @as(@Vector(4, f32), @splat(p[1])) + view.view[2] * @as(@Vector(4, f32), @splat(p[2])) + view.view[3];
+        sphere.* = .{ .center = .{ .x = at[0], .y = at[1], .z = at[2] }, .radius = p[3] };
+    }
+    const grid: LightClusters.Grid = .init(view.view, view.projection, target.scene.size, self.view_spheres.items);
+    if (light_count > 0) {
+        try LightClusters.assign(self.allocator, grid, self.view_spheres.items, &self.cells, &self.cluster_indices, &self.cluster_pairs);
+        try DrawList.writeBytes(cmd_buffer, self.cluster_cells.handle, std.mem.sliceAsBytes(&self.cells));
+        const listed: u32 = @intCast(self.cluster_indices.items.len);
+        try self.cluster_lights.reserve(self.gpu, @max(listed, 1));
+        if (listed > 0) try DrawList.writeBytes(cmd_buffer, self.cluster_lights.handle, std.mem.sliceAsBytes(self.cluster_indices.items));
+    }
+    const slice_scale, const slice_bias = grid.sliceScaleBias();
     const eye = view.camera_position;
     const frame_data: FrameData = .{
         .ambient = view.ambient.toArray(),
@@ -155,6 +204,13 @@ pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?S
         .shadow_distance = if (shadow) |made| made.distance else 0,
         .shadow_sampler = if (shadow) |made| try self.gpu.samplerIndex(made.sampler) else 0,
         .alpha_to_coverage = @intFromBool(self.samples != .one),
+        .cluster_cells = try cmd_buffer.gpuAddress(self.cluster_cells.handle),
+        .cluster_lights = try cmd_buffer.gpuAddress(self.cluster_lights.handle),
+        .depth_axis = .{ view.view[0][2], view.view[1][2], view.view[2][2], view.view[3][2] },
+        .cluster_tile = grid.tileSize(),
+        .cluster_slice_scale = slice_scale,
+        .cluster_slice_bias = slice_bias,
+        .cluster_logarithmic = @intFromBool(grid.logarithmic),
     };
     try DrawList.writeBytes(cmd_buffer, self.frames.handle, std.mem.asBytes(&frame_data));
     push.frames = try cmd_buffer.gpuAddress(self.frames.handle);

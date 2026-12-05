@@ -292,7 +292,10 @@ At the root:
   bloom spreading a bright quad's light, less with distance, and none without it; a measured frame
   timed in each pass it ran and in none it did not, counting what it drew, culled and bound; an edge inside a
   pixel covering its share of the pixel's four samples and the pixel whole at one, a mesh near the camera
-  drawn whole and far away at its simpler level, its shadow at the same, and a masked
+  drawn whole and far away at its simpler level, its shadow at the same, point lights by cluster —
+  sixty-four at one place drawing as one of their whole intensity, one round a corner of four tiles on
+  a slice boundary lighting all four quarters, a fragment finding its own slice's lights however far
+  the slices reach — and a masked
   material's cut edge between at four and cut whole at one; and lines for one
   frame — as wide as asked and their color exact through either output, an edge inside a pixel
   covering its share of it, hidden behind a quad and shown

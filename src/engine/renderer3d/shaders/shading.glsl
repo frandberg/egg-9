@@ -125,9 +125,19 @@ void main() {
     float sun = findSunLight(frame, in_world, surface);
     color += shade(n, v, frame.sun_direction.xyz, frame.sun_radiance.rgb * sun, base.rgb, metallic, a);
   }
-  for (uint index = 0u; index < frame.light_count; index++) {
+  // The lights of this fragment's cluster alone: its tile of the target, and its slice of depth.
+  uvec2 cell = uvec2(0u);
+  if (frame.light_count > 0u) {
+    uvec2 tile = min(uvec2(gl_FragCoord.xy / frame.cluster_tile), uvec2(cluster_tiles_x - 1u, cluster_tiles_y - 1u));
+    float depth = dot(frame.depth_axis.xyz, in_world) + frame.depth_axis.w;
+    float x = frame.cluster_logarithmic != 0u ? log(max(depth, 1e-6)) : depth;
+    uint slice = uint(clamp(floor(x * frame.cluster_slice_scale - frame.cluster_slice_bias), 0.0, float(cluster_slices - 1u)));
     // Through the push constants, not the copy above: a buffer address copied out of a buffer within a
     // struct reads nothing on MoltenVK, though the struct's other members arrive.
+    cell = push_constants.frames.frame.cluster_cells.cells[(slice * cluster_tiles_y + tile.y) * cluster_tiles_x + tile.x];
+  }
+  for (uint at = 0u; at < cell.y; at++) {
+    uint index = push_constants.frames.frame.cluster_lights.indices[cell.x + at];
     PointLight light = push_constants.frames.frame.lights.lights[index];
     vec3 to_light = light.position_range.xyz - in_world;
     float distance_squared = max(dot(to_light, to_light), 1e-4);

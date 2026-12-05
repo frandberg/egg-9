@@ -123,6 +123,9 @@ pub const Counts = struct {
     shadow: Draws = .{},
     /// The point lights shading the scene.
     point_lights: u32 = 0,
+    /// The point lights listed across the view's clusters: how many a fragment shades, summed over
+    /// the clusters.
+    cluster_lights: u32 = 0,
 
     pub const Draws = struct {
         drawn: u32 = 0,
@@ -369,11 +372,14 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     } else null;
     const environment = look.environment;
     try self.forward_pass.render(frame, .{
+        .view = camera.viewMatrix(),
+        .projection = camera.projectionMatrix(size),
         .view_projection = view_projection,
         .camera_position = camera.transform().position,
         .ambient = environment.ambient,
     }, shadow, .{ .scene = scene, .clear_color = look.clear_color }, self.findSlot(.forward));
     self.counts.forward.pipelines_bound = self.forward_pass.list.bound.pipelines;
+    self.counts.cluster_lights = @intCast(self.forward_pass.cluster_indices.items.len);
     self.counts.forward.meshes_bound = self.forward_pass.list.bound.meshes;
     // Bloom reads the lit scene; the post pass adds it before exposure.
     const bloom_timed: ?BloomPass.Timed = if (self.pass_times) |times| .{ .times = times, .first = pass_slots.get(.bloom) } else null;

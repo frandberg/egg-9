@@ -65,8 +65,10 @@ struct spvDescriptorArray
 
 struct _22;
 struct _26;
-struct _32;
-struct _31;
+struct _40;
+struct _34;
+struct _37;
+struct _39;
 struct _24;
 
 struct _13
@@ -87,7 +89,7 @@ struct _19
     float4x4 _m0;
     device _22* _m1;
     device _26* _m2;
-    device _32* _m3;
+    device _40* _m3;
 };
 
 struct _20
@@ -120,13 +122,13 @@ struct _26
     _24 _m0[1];
 };
 
-struct _28
+struct _31
 {
     float4 _m0;
     float4 _m1;
     float4 _m2;
     float4 _m3;
-    device _31* _m4;
+    device _34* _m4;
     uint _m5;
     uint _m6;
     float4x4 _m7;
@@ -134,69 +136,86 @@ struct _28
     float _m9;
     uint _m10;
     uint _m11;
+    device _37* _m12;
+    device _39* _m13;
+    float4 _m14;
+    float2 _m15;
+    float _m16;
+    float _m17;
+    uint _m18;
 };
 
-struct _29
+struct _32
 {
     float4 _m0;
     float4 _m1;
 };
 
-struct _31
+struct _34
 {
-    _29 _m0[1];
+    _32 _m0[1];
 };
 
-struct _32
+struct _37
 {
-    _28 _m0;
+    uint2 _m0[1];
+};
+
+struct _39
+{
+    uint _m0[1];
+};
+
+struct _40
+{
+    _31 _m0;
 };
 
 struct spvDescriptorSetBuffer0
 {
-    spvDescriptor<texture2d<float>> m_65 [[id(0)]][1] /* unsized array hack */;
+    spvDescriptor<texture2d<float>> m_73 [[id(0)]][1] /* unsized array hack */;
 };
 
 struct spvDescriptorSetBuffer1
 {
-    spvDescriptor<sampler> m_75 [[id(0)]][1] /* unsized array hack */;
+    spvDescriptor<sampler> m_83 [[id(0)]][1] /* unsized array hack */;
 };
 
 struct main0_in
 {
-    float2 m_87 [[user(locn0)]];
-    uint m_42 [[user(locn1)]];
+    float2 m_94 [[user(locn0)]];
+    uint m_50 [[user(locn1)]];
 };
 
-fragment void main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], const device spvDescriptorSetBuffer1& spvDescriptorSet1 [[buffer(1)]], constant _19& _34 [[buffer(2)]])
+fragment void main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffer0& spvDescriptorSet0 [[buffer(0)]], const device spvDescriptorSetBuffer1& spvDescriptorSet1 [[buffer(1)]], constant _19& _42 [[buffer(2)]])
 {
-    spvDescriptorArray<texture2d<float>> _65 {spvDescriptorSet0.m_65};
-    spvDescriptorArray<sampler> _75 {spvDescriptorSet1.m_75};
+    spvDescriptorArray<texture2d<float>> _73 {spvDescriptorSet0.m_73};
+    spvDescriptorArray<sampler> _83 {spvDescriptorSet1.m_83};
 
-    _13 _47;
-    _47._m0 = _34._m2->_m0[in.m_42]._m0;
-    _47._m1[0] = _34._m2->_m0[in.m_42]._m1[0];
-    _47._m1[1] = _34._m2->_m0[in.m_42]._m1[1];
-    _47._m1[2] = _34._m2->_m0[in.m_42]._m1[2];
-    _47._m2 = _34._m2->_m0[in.m_42]._m2;
-    _47._m3 = _34._m2->_m0[in.m_42]._m3;
-    _47._m4 = _34._m2->_m0[in.m_42]._m4;
-    _47._m5 = _34._m2->_m0[in.m_42]._m5;
-    _47._m6 = _34._m2->_m0[in.m_42]._m6;
-    _47._m7 = _34._m2->_m0[in.m_42]._m7;
-    _47._m8 = _34._m2->_m0[in.m_42]._m8;
-    float _126;
-    if (_47._m5.x != 4294967295u)
+    _13 _55;
+    _55._m0 = _42._m2->_m0[in.m_50]._m0;
+    _55._m1[0] = _42._m2->_m0[in.m_50]._m1[0];
+    _55._m1[1] = _42._m2->_m0[in.m_50]._m1[1];
+    _55._m1[2] = _42._m2->_m0[in.m_50]._m1[2];
+    _55._m2 = _42._m2->_m0[in.m_50]._m2;
+    _55._m3 = _42._m2->_m0[in.m_50]._m3;
+    _55._m4 = _42._m2->_m0[in.m_50]._m4;
+    _55._m5 = _42._m2->_m0[in.m_50]._m5;
+    _55._m6 = _42._m2->_m0[in.m_50]._m6;
+    _55._m7 = _42._m2->_m0[in.m_50]._m7;
+    _55._m8 = _42._m2->_m0[in.m_50]._m8;
+    float _136;
+    if (_55._m5.x != 4294967295u)
     {
-        uint _68 = _47._m5.x;
-        uint _79 = _47._m7.x;
-        _126 = _47._m2.w * _65[_68].sample(_75[_79], in.m_87).w;
+        uint _76 = _55._m5.x;
+        uint _87 = _55._m7.x;
+        _136 = _55._m2.w * _73[_76].sample(_83[_87], in.m_94).w;
     }
     else
     {
-        _126 = _47._m2.w;
+        _136 = _55._m2.w;
     }
-    if (_126 < _47._m3.w)
+    if (_136 < _55._m3.w)
     {
         discard_fragment();
     }

@@ -644,11 +644,25 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     light to a group** (`error.DirectionalLightRepeated`): the forward pass shades by one sun, which the
     shadow pass maps, and a second would be ignored without saying so.
   - **Lights reach the shader through the frame record**: the sun in it, the point lights in a buffer
-    of their own it holds the address of, every point light shaded at every fragment. Not clustered or
-    tiled yet, and it shows: on an M4 Pro at 1920×1080 and four samples, `bench-render`'s city takes the
-    forward pass from 0.17 ms with no point lights to 1.4 ms at 64, 5.4 at 256 and 21 at 1024 — about
-    21 µs a light — while its shadow, bloom and post passes stay under 0.15 ms each and `render` takes
-    0.45 ms of the CPU for 2 700 submeshes drawn and 1 400 culled.
+    of their own it holds the address of.
+  - **Point lights are culled to clusters** (`LightClusters.zig`): the view cut into 16 × 9 tiles by 24
+    slices of depth — evenly in the logarithm of depth through a perspective view, so a cluster is
+    about as deep as it is wide, evenly in depth through an orthographic one — reaching as far as the
+    farthest light does; each cluster lists, by index, the lights whose spheres touch its box, and a
+    fragment finds its cluster from its pixel and its depth and shades those alone. **From the view and
+    projection matrices alone**, as levels of detail are chosen, so any camera clusters alike.
+    **Built on the CPU each frame**: each light's candidate clusters are the tiles under its sphere's
+    box between the slices its depth reaches, each tested exactly, then a counting sort by cluster —
+    no compute, which the GPU interface has not got yet; the shader reads the same records whoever
+    builds them. A cluster's box is the box round its slice of a pyramid, so it pokes out past its tile:
+    a light may be listed where it reaches none of the cluster, never left out where it does.
+  - **What it bought** (`bench-render`, M4 Pro, 1920×1080, four samples): the city's forward pass from
+    1.4 ms at 64 point lights, 5.4 at 256 and 21 at 1024 — every light at every fragment — to 0.20,
+    0.24 and 0.42 ms; `render` on the CPU from 0.46 to 1.09 ms at 1024, the lists' making.
+  - **Not a depth prepass**: on an Apple GPU, which shades only the nearest of what covers a pixel
+    once its tile is sorted, a prepass changed the city's forward pass not at all (5.39 ms against
+    5.41 at 256 lights) and added its own pass and 0.16 ms of the CPU's recording. A GPU that shades as
+    it rasterizes would gain from one; measure there before adding it.
   - **MoltenVK reads nothing through a buffer address copied out of a buffer within a struct** — the
     frame record copied into a local, its light list's address read from the copy — though the copy's
     other members arrive. The lights are read through the push constants' chain, which the shader's

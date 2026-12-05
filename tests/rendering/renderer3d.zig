@@ -338,6 +338,84 @@ test "a point light falls off with the square of its distance, to nothing at its
 
 /// A normal texture whose every texel leans (0.6, 0, 0.8): toward +u, which is +x on the quad.
 /// Encoded (n + 1) / 2: (204, 128, 230), linear.
+/// A white rough quad over the whole view, dark but for `lights`, each at `placement` — read back.
+fn renderLights(stage: *Stage, lights: []const struct { engine.renderer3d.light.Light, math.Mat4f }) ![]const u8 {
+    const mesh = try stage.addMesh("lit", .{ .material = white_rough, .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0, .g = 0, .b = 0, .a = 1 } });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh }, place(0, 0, 0, 2, 2));
+    for (lights) |light| _ = try scene.renderer.addLight(group, light[0], light[1]);
+    return std.testing.allocator.dupe(u8, try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb));
+}
+
+// Each fragment shades the lights its cluster lists: a light dropped from a list, or a list read short,
+// draws less than the sum. Sixty-four lights at one place sum to one of their whole intensity.
+test "sixty-four point lights at one place draw as one of their whole intensity" {
+    var one_stage: Stage = try .init();
+    defer one_stage.deinit();
+    const near = (math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = -2 } }).mat4();
+    const one = try renderLights(&one_stage, &.{.{ .{ .intensity = 4 * std.math.pi, .kind = .{ .point = .{ .range = 100 } } }, near }});
+    defer std.testing.allocator.free(one);
+    var many_stage: Stage = try .init();
+    defer many_stage.deinit();
+    var lights: [64]struct { engine.renderer3d.light.Light, math.Mat4f } = undefined;
+    for (&lights) |*light| light.* = .{ .{ .intensity = std.math.pi / 16.0, .kind = .{ .point = .{ .range = 100 } } }, near };
+    const many = try renderLights(&many_stage, &lights);
+    defer std.testing.allocator.free(many);
+    // The center as the single light's test derives it: 252.
+    try expectColor(.{ 252, 252, 252, 255 }, many[(32 * size.width + 32) * 4 ..][0..4].*);
+    for (0..size.width * size.height) |pixel| try expectColor(one[pixel * 4 ..][0..4].*, many[pixel * 4 ..][0..4].*);
+}
+
+// A light whose reach is centered on a corner of four tiles, the quad it lights on the boundary of two
+// slices, is listed in every cluster round it: a cluster without it would leave its quarter of the
+// light's circle black. Tiles are 4 pixels wide and 64 / 9 tall; the light, over pixel (32, 28.44) —
+// world (0, 0.111), 0.0826 in front of the quad — reaches it in a circle of about 9 pixels. An
+// orthographic view slices depth evenly from 0 to where the light reaches, 5.2174 — 24 slices of
+// 0.2174 — so the quad, 5 from the eye, is on the boundary between the 23rd and the 24th. Pixels 29 and
+// 34 are 2.5 either side of the corner's column, so each row's two read alike; rows 25 and 31 are
+// either side of its row, so both are lit.
+test "a light centered on a corner of four tiles and on a slice boundary lights all four quarters round it" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const at = (math.Transform3D{ .position = .{ .x = 0, .y = 1.0 - 28.444 / 32.0, .z = -0.0826 } }).mat4();
+    const pixels = try renderLights(&stage, &.{.{ .{ .intensity = 0.05, .kind = .{ .point = .{ .range = 0.3 } } }, at }});
+    defer std.testing.allocator.free(pixels);
+    for ([_]usize{ 25, 31 }) |row| {
+        const left = pixels[(row * size.width + 29) * 4 ..][0..4].*;
+        if (left[0] < 32) {
+            std.debug.print("row {d} is {any}, not lit\n", .{ row, left });
+            return error.TestUnexpectedPixel;
+        }
+        try expectColor(left, pixels[(row * size.width + 34) * 4 ..][0..4].*);
+    }
+    // Past its reach, the dark.
+    try expectColor(.{ 0, 0, 0, 255 }, pixels[(28 * size.width + 46) * 4 ..][0..4].*);
+}
+
+// A fragment looks its lights up in its own slice of depth: one a slice off lists other lights. A light
+// far behind the quad, reaching nowhere near it, stretches the slices to 21 from the eye — 0.875 each —
+// so the quad, at 5, is in the sixth, and the light in front of it reaches that slice alone. The quad is
+// lit by it as it is without the far light.
+test "a fragment finds the lights of its own slice when the slices reach far past it" {
+    const front = (math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = -0.1 } }).mat4();
+    const behind = (math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = 15 } }).mat4();
+    const near_light: struct { engine.renderer3d.light.Light, math.Mat4f } = .{ .{ .intensity = 0.05, .kind = .{ .point = .{ .range = 0.3 } } }, front };
+    var alone_stage: Stage = try .init();
+    defer alone_stage.deinit();
+    const alone = try renderLights(&alone_stage, &.{near_light});
+    defer std.testing.allocator.free(alone);
+    var stretched_stage: Stage = try .init();
+    defer stretched_stage.deinit();
+    const stretched = try renderLights(&stretched_stage, &.{ near_light, .{ .{ .intensity = 1, .kind = .{ .point = .{ .range = 1 } } }, behind } });
+    defer std.testing.allocator.free(stretched);
+    const center = (32 * size.width + 32) * 4;
+    if (stretched[center] < 32) return error.TestUnexpectedPixel;
+    for (0..size.width * size.height) |pixel| try expectColor(alone[pixel * 4 ..][0..4].*, stretched[pixel * 4 ..][0..4].*);
+}
+
 const leaning_normals: Model.Texture = .{ .texels = @splat(.{ 204, 128, 230, 255 }), .color_space = .linear };
 
 test "a normal-mapped quad is lit by the normal its texture gives, from either side" {
@@ -726,6 +804,8 @@ test "a measured frame times each pass it ran, none it did not, and counts what 
     const draws: Renderer3D.Counts.Draws = .{ .drawn = 3, .culled = 1, .triangles = 6, .pipelines_bound = 2, .meshes_bound = 2 };
     try std.testing.expectEqual(draws, stats.counts.forward);
     try std.testing.expectEqual(1, stats.counts.point_lights);
+    // Its reach, 2 round a point 1 in front of the quads, lands in some clusters, not all.
+    try std.testing.expect(stats.counts.cluster_lights > 0 and stats.counts.cluster_lights < 16 * 9 * 24);
     // The sun looks along +z, as the camera does: the shadow's view holds what the camera's does.
     try std.testing.expectEqual(draws, stats.counts.shadow);
 }
