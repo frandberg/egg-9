@@ -106,16 +106,16 @@ fn Driver(comptime Program: type) type {
         }
 
         /// A link has its layer's next drawable: the surface's for the next frame, which the first
-        /// link's call runs. What that frame does not draw is released after it: a drawable kept would
+        /// link's call runs, advanced to when the display shows it. What that frame does not draw is released after it: a drawable kept would
         /// leave its layer short, and its link silent.
-        fn ready(context: *anyopaque, drawable: *metal_cocoa.DisplayLink.Drawable) void {
+        fn ready(context: *anyopaque, drawable: *metal_cocoa.DisplayLink.Drawable, shown_in: std.Io.Duration) void {
             const link: *Link = @ptrCast(@alignCast(context));
             const self = link.driver;
             if (self.in_frame or self.stopping) return;
             const program = self.program orelse return;
             program.gpu.handDrawable(link.surface, drawable) catch unreachable;
             if (!link.drives) return;
-            self.runFrame();
+            self.runFrame(std.Io.Timestamp.now(self.io, .awake).addDuration(shown_in));
             program.gpu.dropHandedDrawables();
         }
 
@@ -127,15 +127,15 @@ fn Driver(comptime Program: type) type {
             if (!program.isRunning()) return self.stop();
             const now = std.Io.Timestamp.now(self.io, .awake);
             const silence: std.Io.Duration = .fromNanoseconds(link_silence_steps * Program.time_step.toNanoseconds());
-            if (self.last_frame == null or self.last_frame.?.durationTo(now).nanoseconds > silence.nanoseconds) self.runFrame();
+            if (self.last_frame == null or self.last_frame.?.durationTo(now).nanoseconds > silence.nanoseconds) self.runFrame(now);
         }
 
-        fn runFrame(self: *Self) void {
+        fn runFrame(self: *Self, shown_at: std.Io.Timestamp) void {
             if (self.in_frame or self.stopping) return;
             const program = self.program orelse return;
             self.in_frame = true;
             defer self.in_frame = false;
-            _ = program.runFrame() catch |err| return self.fail(err);
+            _ = program.runFrame(shown_at) catch |err| return self.fail(err);
             self.last_frame = std.Io.Timestamp.now(self.io, .awake);
             if (!program.isRunning()) self.stop();
         }

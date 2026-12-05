@@ -15,6 +15,9 @@ Module `metal_cocoa_integration`: Metal presenting through Cocoa — where the t
   - **It runs at the display's own rate**, no range asked for: a frame is drawn between steps at the
     fraction of a step it is past the last (`src/runtime/CLAUDE.md`), so a 60 Hz game on a 120 Hz
     display is drawn twice a step, each frame where it is shown.
+  - **It says how long until its frame is shown** (`Callback.ready`'s `shown_in`): the update's
+    `targetPresentationTimestamp` less Core Animation's clock now, so a caller adds it to a clock of
+    its own — Core Animation's need not be the program's `Io`'s.
   - **It stops while its layer is off screen** — a window minimized or hidden — which is why the driver
     keeps a timer as well.
 - Nothing here has unit tests: it needs a window and a display, which only the smoke tests have.

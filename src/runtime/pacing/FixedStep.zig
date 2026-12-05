@@ -14,7 +14,7 @@ const FixedStep = @This();
 step: Duration,
 /// Time passed and not yet stepped: under one step once `advance` has returned.
 lag: Duration = .zero,
-/// When `advance` last looked; `null` before the first frame, which owes one step.
+/// The latest time `advance` was handed; `null` before the first frame, which owes one step.
 last: ?Timestamp = null,
 
 /// The most time a frame carries: one further behind — a hitch, a stop in a debugger — drops the rest,
@@ -27,14 +27,16 @@ pub fn init(step: Duration) FixedStep {
     return .{ .step = step };
 }
 
-/// The steps owed at `now`, the time since the last call added to what was carried. The first call owes
-/// one, so a program's first frame updates its app before drawing it. `now` never precedes the last
-/// call's: it is read from a monotonic clock.
+/// The steps owed at `now` — when the frame is shown — the time since the latest call added to what was
+/// carried. The first call owes one, so a program's first frame updates its app before drawing it. A
+/// time before the latest owes nothing and changes nothing: a frame timed by when the display shows it
+/// lies ahead of the clock, and one timed by the clock after it comes earlier.
 pub fn advance(self: *FixedStep, now: Timestamp) u32 {
     const last = self.last orelse {
         self.last = now;
         return 1;
     };
+    if (now.nanoseconds < last.nanoseconds) return 0;
     self.last = now;
     const carried = @max(max_lag.nanoseconds, self.step.nanoseconds);
     const lag = @min(self.lag.nanoseconds + last.durationTo(now).nanoseconds, carried);
@@ -122,4 +124,30 @@ test "after a stall the fraction is what was kept, not what was dropped" {
     // 5 s behind: 100 ms kept, three steps and a third, the rest dropped.
     try testing.expectEqual(3, clock.advance(at(5000)));
     try testing.expectApproxEqAbs(@as(f32, 1.0 / 3.0), clock.fraction(), 1e-6);
+}
+
+test "a time before the latest owes nothing and changes nothing, and the next counts from the latest" {
+    var clock: FixedStep = .init(ms(10));
+    _ = clock.advance(at(0));
+    // A frame shown at 24 ms, then one timed by the clock at 20 ms: no step, the fraction kept.
+    try testing.expectEqual(2, clock.advance(at(24)));
+    try testing.expectApproxEqAbs(@as(f32, 0.4), clock.fraction(), 1e-6);
+    try testing.expectEqual(0, clock.advance(at(20)));
+    try testing.expectApproxEqAbs(@as(f32, 0.4), clock.fraction(), 1e-6);
+    // The next frame counts from 24 ms, not from 20.
+    try testing.expectEqual(1, clock.advance(at(30)));
+    try testing.expectEqual(0, clock.fraction());
+}
+
+test "frames shown at a display's pace step evenly, each at its own fraction" {
+    // 120 Hz frames on a 60 Hz step, each timed by when it is shown: every other frame owes a step,
+    // and those between are exactly halfway.
+    var clock: FixedStep = .init(.fromNanoseconds(std.time.ns_per_s / 60));
+    const frame = std.time.ns_per_s / 120;
+    _ = clock.advance(.fromNanoseconds(0));
+    for (1..9) |index| {
+        const owed = clock.advance(.fromNanoseconds(@as(i96, @intCast(index)) * frame));
+        try testing.expectEqual(@as(u32, if (index % 2 == 0) 1 else 0), owed);
+        try testing.expectApproxEqAbs(@as(f32, if (index % 2 == 0) 0 else 0.5), clock.fraction(), 1e-6);
+    }
 }

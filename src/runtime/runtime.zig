@@ -206,10 +206,12 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
         /// One frame, as the program's driver calls it: the window system's events, the loads finished
         /// since the last, every step the clock owes the app (`FixedStep`), uploads flushed — then the
-        /// app drawn at the fraction of a step the frame is past the last, submitted and presented.
+        /// app drawn at the fraction of a step the frame is past the last, submitted and presented. The
+        /// clock is advanced to `shown_at`, on the `awake` clock: when the frame is shown, where the
+        /// driver knows it, else when it starts.
         /// Whether a window showed it: a frame drawn to no window — none has one, every one is
         /// minimized — shows nothing, and the driver paces by the steps instead.
-        pub fn runFrame(self: *Self) FrameError!bool {
+        pub fn runFrame(self: *Self, shown_at: std.Io.Timestamp) FrameError!bool {
             _ = self.frame_arena.reset(.retain_capacity);
 
             if (config.window_system != null) {
@@ -219,7 +221,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             // so the update sees them ready.
             _ = self.asset_manager.finishLoads();
 
-            const steps = self.fixed_step.advance(std.Io.Timestamp.now(self.io, .awake));
+            const steps = self.fixed_step.advance(shown_at);
             for (0..steps) |_| {
                 if (self.quit_requested) break;
                 if (comptime declaration.reload_assets) self.watchAssets();

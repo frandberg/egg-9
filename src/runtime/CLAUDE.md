@@ -53,7 +53,14 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   draws, at the fraction of a step it is past the last** (`FixedStep.fraction`, handed to `onRender`):
   a display faster than the step shows frames between steps, each the last step blended that far from
   the one before — up to a step behind the newest state, never a guess ahead of it, which a collision
-  or a stop would make wrong. Uploads are flushed every frame. **At most 100 ms is carried** (`max_lag`): a frame
+  or a stop would make wrong. Uploads are flushed every frame.
+  - **A frame is advanced to when it is shown** (`runFrame`'s `shown_at`), where its driver knows it:
+    Cocoa's display link says when the display shows its frame, and frames timed by it step evenly,
+    where frames timed by when they start would carry the callback's lateness into the fraction as a
+    fine stutter. The loop driver passes a frame's start: a window system it polls has no time its frame
+    is shown (Vulkan's `VK_GOOGLE_display_timing` and `present_wait` are rare, and MoltenVK has neither).
+    A frame timed before the latest — a timer frame after a link's, which lies ahead of the clock — owes
+    nothing and changes nothing, so the app's time never runs backward. **At most 100 ms is carried** (`max_lag`): a frame
   further behind drops the rest and the app's time runs slow through the hitch, since catching up in a
   burst of steps makes the next frame later still.
 - **Cocoa's driver** (`platform/window_system/cocoa.zig`) is AppKit's run loop calling back

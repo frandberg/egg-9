@@ -18,6 +18,7 @@ pub fn run(
     defer program.deinit();
 
     while (program.isRunning()) {
-        if (!try program.runFrame()) try program.nextStepTime().wait(io);
+        // Advanced to its start: a window system polled has no time its frame is shown.
+        if (!try program.runFrame(std.Io.Timestamp.now(io, .awake))) try program.nextStepTime().wait(io);
     }
 }

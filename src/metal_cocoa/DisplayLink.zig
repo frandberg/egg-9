@@ -20,8 +20,9 @@ pub const Drawable = quartzcore.MetalDrawable;
 /// What the link calls, with `context`, for each frame.
 pub const Callback = struct {
     context: *anyopaque,
-    /// The drawable the frame draws the layer into, which the callback keeps only by retaining it.
-    ready: *const fn (*anyopaque, *Drawable) void,
+    /// The drawable the frame draws the layer into, which the callback keeps only by retaining it, and
+    /// how long from the call until the display shows it.
+    ready: *const fn (*anyopaque, *Drawable, shown_in: std.Io.Duration) void,
 };
 
 /// A link on `layer`, calling `callback` — which must stay where it is until `deinit` — from the current
@@ -44,5 +45,8 @@ pub fn deinit(self: *DisplayLink) void {
 }
 
 fn needsUpdate(callback: *Callback, _: *quartzcore.MetalDisplayLink, update: *quartzcore.MetalDisplayLinkUpdate) void {
-    callback.ready(callback.context, update.drawable());
+    // The update's time is on Core Animation's clock, which a caller's clock need not share: the time
+    // left until it is passed on instead, measured on Core Animation's.
+    const shown_in = update.targetPresentationTimestamp() - quartzcore.currentMediaTime();
+    callback.ready(callback.context, update.drawable(), .fromNanoseconds(@intFromFloat(shown_in * std.time.ns_per_s)));
 }
