@@ -10,7 +10,7 @@ it.
   shader (`build/assets/assets.zig`, `addArtifacts`' `.font` arm). Its outputs are both of the entry's
   artifacts, so editing the face or its metadata re-bakes that font alone. Installed beside the
   editor, as the registry tool is, which passes it to a project's build (`build/CLAUDE.md`).
-- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, cgltf, MikkTSpace), which
+- **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, cgltf, MikkTSpace, meshoptimizer), which
   the registry tool has no reason to carry, and turns sources into artifacts; that one edits the
   registry and generates what is read from it. It is also where other build-time processing goes
   when it comes — baked mips, compressed textures.
@@ -63,6 +63,14 @@ it.
 
 ## Meshes
 
+- **meshoptimizer orders every mesh for the GPU** (`mesh/mesh.zig`'s `orderForGpu`): each submesh's
+  triangles so a vertex just transformed is used again while the GPU has it, then so nearer ones tend
+  to come first — giving up to 5% of the cache's hits for it — and the vertices as the indices first use
+  them, those none uses dropped. A plain source package pinned by tag (`meshoptimizer`, MIT), compiled
+  whole into a library of its own (`meshopt`, C++ without exceptions), its plain C interface declared
+  by hand in `mesh/meshopt.zig` with **no shim**: nothing of its crosses but pointers, counts and
+  floats. It is the one simplifier and clusterizer every engine of note uses, and what a mesh's levels
+  of detail are made with.
 - **cgltf and MikkTSpace, behind one shim.** Plain source packages pinned by commit (`build.zig.zon`'s
   `cgltf`, MIT, and `mikktspace`, zlib), compiled with `model/gltf_shim.c` into a library of their own
   (`gltf`), as stb is. The shim keeps `cgltf_data` on its side and fills structs of its own that

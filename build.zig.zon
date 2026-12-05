@@ -111,6 +111,10 @@
             .url = "git+https://github.com/mmikk/MikkTSpace#3e895b49d05ea07e4c2133156cfa94369e19e409",
             .hash = "N-V-__8AAAwBAQDNy8anEIwqbQMqPR7dvVhSt6sgV7Gol6ls",
         },
+        .meshoptimizer = .{
+            .url = "git+https://github.com/zeux/meshoptimizer?ref=v1.3#a225a5772c29aef9fc8c182791dcaba048817cf9",
+            .hash = "N-V-__8AAKXXJgAXx0obOw6VrZIzgVAjHQpHi_odAUKdc9vK",
+        },
     },
     .paths = .{
         "build.zig",

@@ -11,6 +11,7 @@ const asset = @import("asset");
 
 const Gltf = @import("../model/Gltf.zig");
 const convert = @import("../model/convert.zig");
+const meshopt = @import("meshopt.zig");
 const test_model = @import("../model/test_model.zig");
 
 const MeshLayout = asset.MeshLayout;
@@ -68,8 +69,8 @@ pub fn bake(arena: std.mem.Allocator, source: []const u8, files: Gltf.Files, nam
 
     var bounds = baking.submeshes.items[0].bounds;
     for (baking.submeshes.items[1..]) |submesh| bounds = merge(bounds, submesh.bounds);
-    const vertices = baking.mesh.vertices.items;
     const indices = baking.mesh.indices.items;
+    const vertices = try orderForGpu(arena, baking.mesh.vertices.items, indices, baking.submeshes.items);
     const buffer = try arena.alloc(u8, vertices.len * @sizeOf(MeshLayout.Vertex) + indices.len * @sizeOf(u32));
     var writer: std.Io.Writer = .fixed(buffer);
     for (vertices) |*vertex| {
@@ -250,6 +251,22 @@ const Baking = struct {
         return name;
     }
 };
+
+/// Each submesh's triangles ordered so the GPU reuses a vertex it has just transformed, then so nearer
+/// ones tend to come first, and the vertices then ordered as the indices first use them, the unused
+/// dropped (meshoptimizer's): the vertices to write, `indices` remapped to them in place.
+fn orderForGpu(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indices: []u32, submeshes: []const MeshLayout.Submesh) std.mem.Allocator.Error![]const MeshLayout.Vertex {
+    const scratch = try arena.alloc(u32, indices.len);
+    for (submeshes) |submesh| {
+        const run = indices[submesh.first_index..][0..submesh.index_count];
+        const cached = scratch[0..run.len];
+        meshopt.optimizeVertexCache(cached, run, vertices.len);
+        // Up to 5% of the cache's hits given for overdraw: its library's suggestion.
+        meshopt.optimizeOverdraw(run, cached, vertices, 1.05);
+    }
+    const ordered = try arena.alloc(MeshLayout.Vertex, vertices.len);
+    return ordered[0..meshopt.optimizeVertexFetch(ordered, indices, vertices)];
+}
 
 const texture_slots = .{ "base_color_texture", "metallic_roughness_texture", "normal_texture", "occlusion_texture", "emissive_texture" };
 
@@ -481,6 +498,65 @@ test "a normal-mapped cube with no tangents gets MikkTSpace's, whatever its sort
         .extra = ",\"textures\":[{\"source\":0}]" ++ test_images,
     }, arena.allocator());
     _ = try readBuffer(arena.allocator(), baked);
+}
+
+// A run of a submesh reordered at the wrong place scrambles its triangles, and a vertex left where it was
+// while its indices are remapped draws another; either shows here as a triangle the model lacks.
+test "a mesh is ordered for the GPU: every triangle kept, the vertices as the indices first use them, an unused one dropped" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    // An 8×8 grid of quads facing +z, its triangles listed last first, and a vertex nothing uses.
+    const side = 8;
+    var positions: [(side + 1) * (side + 1) + 1][3]f32 = undefined;
+    const normals: [positions.len][3]f32 = @splat(.{ 0, 0, 1 });
+    var texcoords: [positions.len][2]f32 = undefined;
+    for (0..side + 1) |y| for (0..side + 1) |x| {
+        positions[y * (side + 1) + x] = .{ @floatFromInt(x), @floatFromInt(y), 0 };
+        texcoords[y * (side + 1) + x] = .{ @floatFromInt(x), @floatFromInt(y) };
+    };
+    positions[positions.len - 1] = .{ 100, 100, 0 };
+    texcoords[positions.len - 1] = .{ 0, 0 };
+    var indices: [side * side * 6]u32 = undefined;
+    for (0..side) |y| for (0..side) |x| {
+        const corner: u32 = @intCast(y * (side + 1) + x);
+        const quad = [6]u32{ corner, corner + 1, corner + side + 2, corner + side + 2, corner + side + 1, corner };
+        const at = indices.len - (y * side + x + 1) * 6;
+        indices[at..][0..6].* = quad;
+    };
+    const baked = try bakeModel(TestModel{ .positions = &positions, .normals = &normals, .texcoords = &texcoords, .indices = &indices }, arena.allocator());
+    const read = try readBuffer(arena.allocator(), baked);
+    try std.testing.expectEqual((side + 1) * (side + 1), read.vertices.len);
+    var next: u32 = 0;
+    for (read.indices) |index| {
+        try std.testing.expect(index <= next);
+        if (index == next) next += 1;
+    }
+
+    const Triangle = [3][3]f32;
+    const lessThan = struct {
+        fn corner(_: void, a: [3]f32, b: [3]f32) bool {
+            return std.mem.lessThan(f32, &a, &b);
+        }
+        fn triangle(_: void, a: Triangle, b: Triangle) bool {
+            return std.mem.lessThan(f32, @as(*const [9]f32, @ptrCast(&a)), @as(*const [9]f32, @ptrCast(&b)));
+        }
+    };
+    const sortTriangles = struct {
+        fn of(arena_allocator: std.mem.Allocator, points: []const [3]f32, list: []const u32) ![]Triangle {
+            const triangles = try arena_allocator.alloc(Triangle, list.len / 3);
+            for (triangles, 0..) |*triangle, at| {
+                for (triangle, list[at * 3 ..][0..3]) |*corner, index| corner.* = points[index];
+                std.mem.sort([3]f32, triangle, {}, lessThan.corner);
+            }
+            std.mem.sort(Triangle, triangles, {}, lessThan.triangle);
+            return triangles;
+        }
+    };
+    const baked_points = try arena.allocator().alloc([3]f32, read.vertices.len);
+    // egg-9's space mirrors glTF's z, which is 0 throughout.
+    for (baked_points, read.vertices) |*point, vertex| point.* = .{ vertex.position[0], vertex.position[1], -vertex.position[2] };
+    try std.testing.expectEqualSlices(Triangle, try sortTriangles.of(arena.allocator(), &positions, &indices), try sortTriangles.of(arena.allocator(), baked_points, read.indices));
+    try convert.testing.expectFormatInvariants(read.vertices, read.indices, .{ 0, 1, 0 });
 }
 
 test "a glb's own buffer is read as an embedded one is, wherever its bytes sit in memory" {

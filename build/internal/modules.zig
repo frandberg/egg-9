@@ -645,7 +645,8 @@ fn createShaderCompiler(b: *std.Build, target: std.Build.ResolvedTarget) *std.Bu
 /// face into a distance-field page and its layout, a glTF model into a mesh or a collision mesh. Built for `tools.target`
 /// as the registry tool is, and apart from it because it links C, each a plain source package pinned
 /// by commit and compiled with a shim the Zig side declares by hand: stb_truetype (public domain) with
-/// `font/truetype_shim.c`, and cgltf (MIT) and MikkTSpace (zlib) with `model/gltf_shim.c`.
+/// `font/truetype_shim.c`, and cgltf (MIT) and MikkTSpace (zlib) with `model/gltf_shim.c`; and
+/// meshoptimizer (MIT), pinned by tag, whose plain C interface `mesh/meshopt.zig` declares with no shim.
 fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     const stb = b.dependency("stb", .{});
     // A library of its own, as ImGuizmo is: C compiled into the tested module fails `--fuzz`'s link
@@ -666,6 +667,14 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     gltf.root_module.addIncludePath(mikktspace.path(""));
     gltf.root_module.addCSourceFile(.{ .file = patchMikkTSpace(b, mikktspace) });
     gltf.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/model/gltf_shim.c") });
+    const meshoptimizer = b.dependency("meshoptimizer", .{});
+    const meshopt = b.addLibrary(.{
+        .name = "meshopt",
+        .root_module = b.createModule(.{ .target = tools.target, .optimize = tool_optimize, .link_libc = true, .link_libcpp = true }),
+    });
+    // Every source, as its own CMake build compiles them: what one function needs of another is the
+    // library's to know.
+    meshopt.root_module.addCSourceFiles(.{ .root = meshoptimizer.path("src"), .files = &meshoptimizer_sources, .flags = &.{ "-fno-exceptions", "-fno-rtti" } });
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_baker/main.zig"),
         .target = tools.target,
@@ -679,11 +688,21 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     });
     root_module.linkLibrary(truetype);
     root_module.linkLibrary(gltf);
+    root_module.linkLibrary(meshopt);
     return b.addExecutable(.{
         .name = asset_pipeline.artifact_names.asset_baker,
         .root_module = root_module,
     });
 }
+
+/// meshoptimizer's sources, as its `src/` holds them at the pinned tag.
+const meshoptimizer_sources = [_][]const u8{
+    "allocator.cpp",       "clusterizer.cpp",  "indexanalyzer.cpp",   "indexcodec.cpp",        "indexgenerator.cpp",
+    "meshletcodec.cpp",    "meshletutils.cpp", "opacitymap.cpp",      "overdrawoptimizer.cpp", "partition.cpp",
+    "quantization.cpp",    "rasterizer.cpp",   "remesher.cpp",        "simplifier.cpp",        "spatialorder.cpp",
+    "stripifier.cpp",      "tangentspace.cpp", "vcacheoptimizer.cpp", "vertexcodec.cpp",       "vertexfilter.cpp",
+    "vfetchoptimizer.cpp",
+};
 
 /// MikkTSpace's source as pinned, but for one fix: its quicksorts rotate their seed by
 /// `seed >> (32 - t)`, a shift by 32 when `t` is 0 — undefined in C, and a trap under the sanitizer on
