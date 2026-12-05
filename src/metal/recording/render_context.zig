@@ -218,10 +218,29 @@ pub fn RenderContext(comptime frames: u32) type {
                 const resolve = if (attachment.resolve) |target| try acquireResolve(recorder, acquired, target) else null;
                 break :depth .{ acquired, resolve };
             } else .{ null, null };
+            const timed: ?*resource_manager.PassTimes(frames) = if (desc.timed) |slot| timed: {
+                const set = resources.getPassTimes(slot.times) orelse return error.PassTimesNotFound;
+                if (slot.index >= set.count) return error.PassTimesSlotOutOfRange;
+                // Named by an earlier pass of this frame; what an earlier frame on the slot named is
+                // forgotten when this frame first names one.
+                if (set.recording[recorder.frame_index] and set.namedIn(recorder.frame_index)[slot.index]) return error.PassTimesSlotRepeated;
+                break :timed set;
+            } else null;
 
             const pool = objc.autoreleasePoolPush();
             defer objc.autoreleasePoolPop(pool);
             const descriptor = metal.RenderPassDescriptor.renderPassDescriptor();
+            if (timed) |set| {
+                // Where the pass's first stage starts and its last ends: the stage boundaries every Apple
+                // GPU samples at.
+                const index = desc.timed.?.index;
+                const attachment = descriptor.sampleBufferAttachments().objectAtIndexedSubscript(0);
+                attachment.setSampleBuffer(set.samples[recorder.frame_index]);
+                attachment.setStartOfVertexSampleIndex(index * 2);
+                attachment.setEndOfVertexSampleIndex(resource_manager.counter_dont_sample);
+                attachment.setStartOfFragmentSampleIndex(resource_manager.counter_dont_sample);
+                attachment.setEndOfFragmentSampleIndex(index * 2 + 1);
+            }
             for (desc.color_attachments, colors, color_resolves, 0..) |attachment, color, resolve, index| {
                 const slot = descriptor.colorAttachments().objectAtIndexedSubscript(index);
                 slot.setTexture(color.texture);
@@ -254,6 +273,15 @@ pub fn RenderContext(comptime frames: u32) type {
                 } else slot.setLoadAction(.load);
             }
             const encoder = objc.retainObject(recorder.command_buffer.renderCommandEncoderWithDescriptor(descriptor) orelse return error.OutOfDeviceMemory);
+            if (timed) |set| {
+                const named = set.namedIn(recorder.frame_index);
+                if (!set.recording[recorder.frame_index]) {
+                    set.recording[recorder.frame_index] = true;
+                    set.submitted[recorder.frame_index] = null;
+                    @memset(named, false);
+                }
+                named[desc.timed.?.index] = true;
+            }
 
             // What the pass samples through the table, Metal cannot see: named here, so it orders the
             // pass after the one that drew it.

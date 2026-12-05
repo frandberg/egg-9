@@ -59,9 +59,17 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   at start otherwise: macOS 15 for residency sets — one holding every live resource, made resident
   for each command buffer — Metal 3 for resource ids and GPU addresses written straight into argument
   buffers, and tier 2 for the global tables' arrays of textures and samplers. Every Apple-silicon Mac
-  has the device; an Intel Mac's GPU does not, and runs on Vulkan.
+  has the device; an Intel Mac's GPU does not, and no program for macOS runs on it.
 - **`Gpu.Limits` is mostly Metal's feature tables**, the same for every Metal 3 device, since Metal
   reports few limits; what the device does report — its sampler count, its largest buffer — is read
   from it.
+- **A pass is timed through a counter sample buffer** (`resources/resource_manager.zig`'s `PassTimes`): one
+  per frame slot of the device's timestamp counter set, two samples a slot — the pass's first stage
+  starting and its last ending, sampled at stage boundaries, the one place every Apple GPU samples
+  (`Device.timestamps`, `null` on a device that cannot). Which slots a frame named is kept per frame
+  slot and committed with the frame (`commitFrameUsages`), so a canceled frame's samples, never
+  written, are never read. The samples are the GPU's ticks; they are made nanoseconds by the ratio of
+  the two clocks between the device's start and the read (`Device.ticksToNanoseconds`, from
+  `sampleTimestamps`).
 - **The backend logs under `metal`**, at `warn` unless a program's root says otherwise
   (`default_log_scope_level`), as Vulkan's does under `vulkan`.

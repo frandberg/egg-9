@@ -298,6 +298,8 @@ fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice, enabled: 
         .min_storage_buffer_offset_alignment = l.min_storage_buffer_offset_alignment,
         .max_uniform_buffer_range = l.max_uniform_buffer_range,
         .max_storage_buffer_range = l.max_storage_buffer_range,
+        // Timestamp queries, which this backend does not record yet (`src/vulkan/CLAUDE.md`).
+        .pass_times = false,
     };
 }
 

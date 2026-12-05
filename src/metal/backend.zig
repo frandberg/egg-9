@@ -10,6 +10,8 @@ const TransferContext = @import("transfer/TransferContext.zig");
 const render_context = @import("recording/render_context.zig");
 
 const quartzcore = darwin.quartzcore;
+const metal = darwin.metal;
+const objc = darwin.objc;
 const Gpu = core.Gpu;
 const rendering = core.rendering;
 const GpuConfig = config.GpuConfig;
@@ -171,7 +173,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
         pub fn submit(self: *MetalBackend) SubmitError!void {
             errdefer self.cancelFrame();
             const ticket = try self.render_ctx.submit(&self.graphics, &self.resources);
-            self.resources.commitFrameUsages();
+            self.resources.commitFrameUsages(ticket, self.render_ctx.frames_submitted - 1);
             self.resources.resolveRetiredFrame(ticket);
         }
 
@@ -461,6 +463,48 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return from(ctx).transfer.completedValue();
         }
 
+        fn createPassTimes(ctx: *anyopaque, desc: Gpu.PassTimes.Desc) !Gpu.PassTimes.Handle {
+            const self = from(ctx);
+            const counters = self.device.timestamps orelse return error.PassTimesUnsupported;
+            const handle = Gpu.PassTimes.Handle.next();
+            try self.resources.createPassTimes(handle, desc, counters);
+            return handle;
+        }
+
+        fn destroyPassTimes(ctx: *anyopaque, handle: Gpu.PassTimes.Handle) void {
+            from(ctx).destroyRetiring(handle, ResourceManager.destroyPassTimes);
+        }
+
+        /// The newest submitted frame that named a slot and has finished: its samples resolved, each
+        /// slot's end less its start in the GPU's ticks, made nanoseconds against the CPU's clock.
+        fn readPassTimes(ctx: *anyopaque, handle: Gpu.PassTimes.Handle, out: []?std.Io.Duration) !?u64 {
+            const self = from(ctx);
+            const set = self.resources.getPassTimes(handle) orelse return error.PassTimesNotFound;
+            if (out.len != set.count) return error.PassTimesOutputInvalid;
+            const completed = self.graphics.completedValue();
+            var newest: ?usize = null;
+            for (set.submitted, 0..) |submitted, frame_index| {
+                const done = submitted orelse continue;
+                if (done.ticket > completed) continue;
+                if (newest == null or done.frame > set.submitted[newest.?].?.frame) newest = frame_index;
+            }
+            const frame_index = newest orelse return null;
+
+            const pool = objc.autoreleasePoolPush();
+            defer objc.autoreleasePoolPop(pool);
+            const data = set.samples[frame_index].resolveCounterRange(.{ .location = 0, .length = set.count * 2 }) orelse return error.Unexpected;
+            const samples: [*]const metal.CounterResultTimestamp = @ptrCast(@alignCast(data.bytes()));
+            if (data.length() < set.count * 2 * @sizeOf(metal.CounterResultTimestamp)) return error.Unexpected;
+            const now = self.device.sampleClocks();
+            for (out, set.namedIn(frame_index), 0..) |*time, named, slot| {
+                const start = samples[slot * 2].timestamp;
+                const end = samples[slot * 2 + 1].timestamp;
+                const taken = named and start != resource_manager_file.counter_error_value and end != resource_manager_file.counter_error_value and end >= start;
+                time.* = if (taken) .fromNanoseconds(self.device.ticksToNanoseconds(end - start, now)) else null;
+            }
+            return set.submitted[frame_index].?.frame;
+        }
+
         //############ Frame interface ############################################################
 
         fn frameCommandBuffer(ctx: *anyopaque) !rendering.CommandBuffer {
@@ -501,6 +545,9 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             .flushUploads = &flushUploadsFn,
             .pendingUploadTicket = &pendingUploadTicket,
             .completedUploads = &completedUploads,
+            .createPassTimes = &createPassTimes,
+            .destroyPassTimes = &destroyPassTimes,
+            .readPassTimes = &readPassTimes,
         });
 
         const frame_vtab = core.boundary.implement(rendering.Frame.VTab, .{

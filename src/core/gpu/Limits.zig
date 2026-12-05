@@ -27,3 +27,6 @@ min_storage_buffer_offset_alignment: u64,
 max_uniform_buffer_range: u64,
 /// Largest range one storage buffer binding may cover.
 max_storage_buffer_range: u64,
+/// Whether a render pass can be timed (`Context.createPassTimes`): `false` refuses a set with
+/// `error.PassTimesUnsupported`.
+pass_times: bool,

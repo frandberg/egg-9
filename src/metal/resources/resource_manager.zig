@@ -107,6 +107,42 @@ pub fn OffscreenTarget(comptime frames: u32) type {
     };
 }
 
+/// A set of pass times (`Gpu.PassTimes`): a sample buffer per frame slot, two samples a slot — where its
+/// pass's first stage starts and its last ends — and what each frame slot's frame named.
+pub fn PassTimes(comptime frames: u32) type {
+    return struct {
+        count: u32,
+        samples: [frames]*metal.CounterSampleBuffer,
+        /// Per frame slot, `count` each: which slots the frame recorded or submitted there named.
+        named: []bool,
+        /// Per frame slot: whether the frame recording names a slot.
+        recording: [frames]bool = @splat(false),
+        /// Per frame slot: the submitted frame that named a slot there, once it was submitted.
+        submitted: [frames]?Submitted = @splat(null),
+
+        pub const Submitted = struct {
+            /// The graphics queue's value its submission signals.
+            ticket: u64,
+            /// The frame's number.
+            frame: u64,
+        };
+
+        fn release(self: *const @This(), allocator: std.mem.Allocator) void {
+            for (self.samples) |buffer| buffer.release();
+            allocator.free(self.named);
+        }
+
+        pub fn namedIn(self: *const @This(), frame_index: usize) []bool {
+            return self.named[frame_index * self.count ..][0..self.count];
+        }
+    };
+}
+
+/// What sampling a pass's time marks as not sampled (`MTLCounterDontSample`), and a sample the device
+/// could not take reads as (`MTLCounterErrorValue`).
+pub const counter_dont_sample: usize = std.math.maxInt(usize);
+pub const counter_error_value: u64 = std.math.maxInt(u64);
+
 /// A window's surface: the layer its drawables come from, and the one the next frame draws into,
 /// handed over before it by a display link (`Backend.handDrawable`). A frame handed none draws nothing
 /// on the surface, and the layer is never asked.
@@ -130,6 +166,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pipelines: std.AutoHashMapUnmanaged(Gpu.Pipeline.Handle, Pipeline) = .empty,
         offscreen_targets: std.AutoHashMapUnmanaged(Gpu.OffscreenTarget.Handle, OffscreenTarget(frames)) = .empty,
         surfaces: std.AutoHashMapUnmanaged(Gpu.Surface.Handle, Surface) = .empty,
+        pass_times: std.AutoHashMapUnmanaged(Gpu.PassTimes.Handle, PassTimes(frames)) = .empty,
         /// The writes begun and not yet ended or canceled, behind the handles a `WriteDesc` carries.
         active_writes: ActiveWriteStore,
         global_tables: GlobalTables,
@@ -167,6 +204,9 @@ pub fn ResourceManager(comptime frames: u32) type {
             var surfaces = self.surfaces.valueIterator();
             while (surfaces.next()) |surface| releaseSurface(surface);
             self.surfaces.deinit(self.allocator);
+            var times = self.pass_times.valueIterator();
+            while (times.next()) |set| set.release(self.allocator);
+            self.pass_times.deinit(self.allocator);
             var targets = self.offscreen_targets.valueIterator();
             while (targets.next()) |target| for (target.textures) |texture| texture.release();
             self.offscreen_targets.deinit(self.allocator);
@@ -556,16 +596,66 @@ pub fn ResourceManager(comptime frames: u32) type {
             self.retired.push(.{ .offscreen_target = target }, retire);
         }
 
-        /// The frame recording was submitted: what its passes drew into stays drawn.
-        pub fn commitFrameUsages(self: *Self) void {
+        /// The frame recording was submitted, signaling `ticket` as frame number `frame`: what its passes
+        /// drew into stays drawn, and the times its passes named are that frame's.
+        pub fn commitFrameUsages(self: *Self, ticket: u64, frame: u64) void {
             var targets = self.offscreen_targets.valueIterator();
             while (targets.next()) |target| target.submitted_rendered = target.rendered;
+            var times = self.pass_times.valueIterator();
+            while (times.next()) |set| for (&set.recording, &set.submitted) |*recording, *submitted| {
+                if (!recording.*) continue;
+                submitted.* = .{ .ticket = ticket, .frame = frame };
+                recording.* = false;
+            };
         }
 
-        /// The frame recording was canceled: its passes never ran.
+        /// The frame recording was canceled: its passes never ran, and timed nothing.
         pub fn restoreFrameUsages(self: *Self) void {
             var targets = self.offscreen_targets.valueIterator();
             while (targets.next()) |target| target.rendered = target.submitted_rendered;
+            var times = self.pass_times.valueIterator();
+            while (times.next()) |set| set.recording = @splat(false);
+        }
+
+        //############ Pass times #################################################################
+
+        /// A set of `desc.count` slots, sampled from `counters`, the device's timestamps.
+        pub fn createPassTimes(self: *Self, handle: Gpu.PassTimes.Handle, desc: Gpu.PassTimes.Desc, counters: *metal.CounterSet) (std.mem.Allocator.Error || error{ PassTimesCountInvalid, Unexpected })!void {
+            std.debug.assert(!self.pass_times.contains(handle));
+            if (desc.count == 0) return error.PassTimesCountInvalid;
+            const named = try self.allocator.alloc(bool, desc.count * frames);
+            errdefer self.allocator.free(named);
+            @memset(named, false);
+
+            const descriptor = metal.CounterSampleBufferDescriptor.new();
+            defer descriptor.release();
+            descriptor.setCounterSet(counters);
+            descriptor.setStorageMode(.shared);
+            descriptor.setSampleCount(desc.count * 2);
+            var samples: [frames]*metal.CounterSampleBuffer = undefined;
+            var made: usize = 0;
+            errdefer for (samples[0..made]) |buffer| buffer.release();
+            for (&samples) |*buffer| {
+                buffer.* = self.device.newCounterSampleBufferWithDescriptor(descriptor) catch {
+                    log.warn("a counter sample buffer of {} samples was not made", .{desc.count * 2});
+                    return error.Unexpected;
+                };
+                made += 1;
+            }
+            try self.reserveRetirement();
+            try self.pass_times.put(self.allocator, handle, .{ .count = desc.count, .samples = samples, .named = named });
+        }
+
+        pub fn getPassTimes(self: *const Self, handle: Gpu.PassTimes.Handle) ?*PassTimes(frames) {
+            return self.pass_times.getPtr(handle);
+        }
+
+        pub fn destroyPassTimes(self: *Self, handle: Gpu.PassTimes.Handle, retire: Retire) void {
+            const set = if (self.pass_times.fetchRemove(handle)) |entry| entry.value else {
+                log.err("Trying to destroy non-existent pass times: {f}", .{handle});
+                return;
+            };
+            self.retired.push(.{ .pass_times = set }, retire);
         }
 
         //############ Pipelines ##################################################################
@@ -704,6 +794,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             sampler: Sampler,
             offscreen_target: OffscreenTarget(frames),
             pipeline: Pipeline,
+            pass_times: PassTimes(frames),
 
             fn holdsTextureElements(self: *const Retired) bool {
                 return switch (self.*) {
@@ -721,7 +812,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// Room in `retired` for every resource alive and the one being made, so no destroy allocates.
         fn reserveRetirement(self: *Self) std.mem.Allocator.Error!void {
             const live = self.buffers.count() + self.textures.count() + self.samplers.count() +
-                self.offscreen_targets.count() + self.pipelines.count();
+                self.offscreen_targets.count() + self.pipelines.count() + self.pass_times.count();
             try self.retired.reserve(self.allocator, live + 1);
         }
 
@@ -779,6 +870,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                     }
                 },
                 .pipeline => |pipeline| pipeline.destroy(),
+                .pass_times => |set| set.release(self.allocator),
             }
         }
 

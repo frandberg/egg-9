@@ -572,6 +572,19 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return target.format;
         }
 
+        /// Timestamp queries are not recorded yet (`Limits.pass_times`).
+        fn createPassTimes(_: *anyopaque, _: Gpu.PassTimes.Desc) !Gpu.PassTimes.Handle {
+            return error.PassTimesUnsupported;
+        }
+
+        fn destroyPassTimes(_: *anyopaque, times_handle: Gpu.PassTimes.Handle) void {
+            log.err("Trying to destroy non-existent pass times: {f}", .{times_handle});
+        }
+
+        fn readPassTimes(_: *anyopaque, _: Gpu.PassTimes.Handle, _: []?std.Io.Duration) !?u64 {
+            return error.PassTimesNotFound;
+        }
+
         //############################### Frame Interface ############################################################
 
         fn frameCommandBuffer(ctx: *anyopaque) !rendering.CommandBuffer {
@@ -614,6 +627,9 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             .flushUploads = &flushUploadsFn,
             .pendingUploadTicket = &pendingUploadTicket,
             .completedUploads = &completedUploads,
+            .createPassTimes = &createPassTimes,
+            .destroyPassTimes = &destroyPassTimes,
+            .readPassTimes = &readPassTimes,
         });
 
         const frame_vtab = core.boundary.implement(rendering.Frame.VTab, .{

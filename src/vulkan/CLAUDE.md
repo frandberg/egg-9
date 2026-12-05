@@ -42,6 +42,12 @@ instance extensions and a presentation-support query) and surfaces arrive made (
 
 ## Decisions
 
+- **Pass times are not recorded yet** (`Gpu.PassTimes`): `Limits.pass_times` is `false`, a set is
+  refused with `error.PassTimesUnsupported`, and a pass naming a slot with `error.PassTimesNotFound`.
+  Metal timed passes first, by the rule that a new part of the GPU interface is explored on Metal
+  before Vulkan; here it is timestamp queries at a pass's start and end, read a frame late, made
+  nanoseconds by `timestampPeriod`.
+
 - **Frame pacing is `GpuConfig.max_frames_in_flight`, comptime, default 3.** The program declares
   it in its platform (`application.Desc.platform`, under `gpu`) — what every backend means alike, as
   the table sizes are; only Vulkan's own tuning sits under `gpu.backend.vulkan` —

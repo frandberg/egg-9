@@ -304,6 +304,13 @@ Key pieces:
     transitioned to `shader_read` *before* `beginRendering`, which is the only legal point —
     dynamic rendering forbids layout transitions between begin and end, so inferring the
     transition when a shader first samples a target cannot work.
+  - **A pass's time on the GPU is recorded into a slot it names** (`RenderPass.Desc.timed`, a slot of a
+    `Gpu.PassTimes` set) and read once its frame has finished (`Context.readPassTimes`). **Per pass,
+    not a timestamp anywhere in a command buffer**: an Apple GPU samples its clock only where a pass's
+    stages begin and end, never between draws, so a pass is what every device can time. **Read a frame
+    late, never waited for**: a set holds its slots once per frame in flight, like every per-frame
+    resource, and a read gives the newest finished frame that named one, with its number. A backend
+    that cannot time a pass says so (`Limits.pass_times`) and refuses a set by name.
   - `RenderTarget` is the attachment *reference* (`.surface` or `.offscreen`), not a resource. A
     surface is as much a target as an offscreen image, which is why neither variant is `.target`.
 - `window_system/` — `WindowSystem.Context`, windows, events, sizes, the cursor's shape and mode

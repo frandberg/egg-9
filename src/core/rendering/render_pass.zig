@@ -51,4 +51,8 @@ pub const Desc = struct {
     sampled_targets: []const Gpu.OffscreenTarget.Handle = &.{},
     viewport: ?math.Viewport = null,
     size: math.Size2Du,
+    /// The slot this pass's time on the GPU is recorded into (`Gpu.Context.createPassTimes`), read
+    /// back with `readPassTimes`. A slot past its set's count is `error.PassTimesSlotOutOfRange`, one
+    /// a pass of the same frame already named `error.PassTimesSlotRepeated`.
+    timed: ?Gpu.PassTimes.Slot = null,
 };

@@ -27,6 +27,7 @@ test {
     _ = @import("tests/frames.zig");
     _ = @import("tests/handles.zig");
     _ = @import("tests/multisample.zig");
+    _ = @import("tests/pass_times.zig");
     _ = @import("tests/pipelines.zig");
     _ = @import("tests/readback.zig");
     _ = @import("tests/startup.zig");

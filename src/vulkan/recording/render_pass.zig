@@ -24,7 +24,7 @@ pub const AcquiredAttachment = struct {
 /// samples, a target that does not exist, acquiring a surface's image, and a surface with no image to
 /// hand over (`error.AttachmentUnavailable` — its window minimized or mid-resize, which only a window
 /// causes).
-pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, TargetNotColorAttachment, TargetNotDepthStencilAttachment, RenderPassSizeInvalid, RenderPassSamplesInvalid, ResolveTargetInvalid };
+pub const BeginError = std.mem.Allocator.Error || @import("../resources/resource_manager.zig").AcquireSurfaceImageError || error{ TargetIsBothAttachmentAndSampled, OffscreenTargetNotFound, AttachmentUnavailable, TargetNotColorAttachment, TargetNotDepthStencilAttachment, RenderPassSizeInvalid, RenderPassSamplesInvalid, ResolveTargetInvalid, PassTimesNotFound };
 
 /// Generic over `frames` (`GpuConfig.max_frames_in_flight`) solely because it holds a
 /// `*const ResourceManager`, which is itself generic. Nothing here indexes a frame slot by that
@@ -50,6 +50,8 @@ pub fn RenderPass(comptime frames: u32) type {
 
             // Every reason to refuse the pass is checked before anything is recorded, so a refused pass
             // leaves the targets it named as they were.
+            // No set of pass times is ever made here (`Limits.pass_times`), so none can be named.
+            if (desc.timed != null) return error.PassTimesNotFound;
             for (desc.sampled_targets) |target_handle| {
                 if (isAttachment(desc, target_handle)) return error.TargetIsBothAttachmentAndSampled;
                 if (resource_manager.getOffscreenTarget(target_handle) == null) return error.OffscreenTargetNotFound;

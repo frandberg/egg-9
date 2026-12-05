@@ -243,6 +243,7 @@ Per area, as a game needs them:
 
 - Only run on macOS so far.
 - No audio yet.
+- The GPU's time per pass is measured on Metal alone: Vulkan refuses it by name.
 - Reloading the game's code keeps a playing game's state only while the state's layout is unchanged;
   a field added or retyped starts play again.
 

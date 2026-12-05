@@ -33,6 +33,7 @@ const Pipeline = @import("pipeline.zig");
 const Texture = @import("texture.zig");
 const Sampler = @import("sampler.zig");
 const Limits = @import("Limits.zig");
+const PassTimes = @import("pass_times.zig");
 const fmt = @import("format.zig");
 const Format = fmt.Format;
 
@@ -85,6 +86,10 @@ pub const Error = error{
     OffscreenTargetSizeInvalid,
     StencilUnsupported,
     MultisampledReadUnsupported,
+    PassTimesUnsupported,
+    PassTimesCountInvalid,
+    PassTimesNotFound,
+    PassTimesOutputInvalid,
     ReadbackFormatUnsupported,
     SurfaceMissing,
     Unexpected,
@@ -300,6 +305,28 @@ pub fn offscreenTargetFormat(self: Context, target_handle: OffscreenTarget.Handl
     return self.vtab.offscreenTargetFormat(self.ctx, target_handle) catch |err| return boundary.receive(Error, err);
 }
 
+/// A set of `desc.count` slots a frame's render passes record their time on the GPU into, one per
+/// pass that names it (`RenderPass.Desc.timed`). It keeps one set of slots per frame in flight, so
+/// recording never waits for a frame before it to be read. `error.PassTimesUnsupported` where
+/// `Limits.pass_times` is `false`; `error.PassTimesCountInvalid` for a count of 0.
+pub fn createPassTimes(self: Context, desc: PassTimes.Desc) Error!PassTimes.Handle {
+    return self.vtab.createPassTimes(self.ctx, desc) catch |err| return boundary.receive(Error, err);
+}
+
+pub fn destroyPassTimes(self: Context, times_handle: PassTimes.Handle) void {
+    self.vtab.destroyPassTimes(self.ctx, times_handle);
+}
+
+/// Each slot's time in the newest frame whose submission has finished, into `out`, one element per
+/// slot (`error.PassTimesOutputInvalid` for another length): how long its pass ran on the GPU, from
+/// its first stage starting to its last ending, or `null` for a slot no pass of that frame named.
+/// Returns that frame's number, counted from the device's first; `null`, and `out` untouched, while
+/// no frame that named a slot of `times` has finished. Never waits: a frame is read a frame or more
+/// after it was recorded.
+pub fn readPassTimes(self: Context, times_handle: PassTimes.Handle, out: []?std.Io.Duration) Error!?u64 {
+    return self.vtab.readPassTimes(self.ctx, times_handle, out) catch |err| return boundary.receive(Error, err);
+}
+
 pub const VTab = struct {
     limits: *const fn (*anyopaque) Limits,
     surfaceSize: *const fn (*anyopaque, Surface.Handle) Error!math.Size2Du,
@@ -333,4 +360,7 @@ pub const VTab = struct {
     flushUploads: *const fn (*anyopaque) Error!void,
     pendingUploadTicket: *const fn (*anyopaque) u64,
     completedUploads: *const fn (*anyopaque) Error!u64,
+    createPassTimes: *const fn (*anyopaque, PassTimes.Desc) Error!PassTimes.Handle,
+    destroyPassTimes: *const fn (*anyopaque, PassTimes.Handle) void,
+    readPassTimes: *const fn (*anyopaque, PassTimes.Handle, []?std.Io.Duration) Error!?u64,
 };

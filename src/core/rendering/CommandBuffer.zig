@@ -35,6 +35,8 @@ pub const Error = Gpu.Context.Error || error{
     ShaderConstantsNotCovered,
     BufferNotHostVisible,
     PipelineNotFound,
+    PassTimesSlotOutOfRange,
+    PassTimesSlotRepeated,
 };
 
 ctx: *anyopaque,
