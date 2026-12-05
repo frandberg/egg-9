@@ -209,21 +209,30 @@ Per area, as a game needs them:
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
 - **3D**: prefabs in 3D scenes; skeletal animation; translucent materials, which the baker
-  refuses by name today; a screen layer in the 3D renderer; instancing a mesh drawn many times.
-- **Light in 3D**, in this order, each effect with a raster path that runs everywhere and, where the
-  device can trace rays, a traced one over it — the shader reading the effect the same either way:
-  1. compute pipelines and passes, storage images, and layered and cube targets in the GPU interface;
-  2. TAA — a jittered camera, motion vectors and a history — for what four samples leave: a
-     highlight's shimmer, an edge brighter than white, a shadow's stairs;
-  3. spot lights, and lights culled to clusters so a scene can hold hundreds;
-  4. shadows for every light: cascades for the sun, an atlas for spot and point lights under a
-     per-frame budget, static casters' maps kept;
-  5. image-based light from an environment, and reflection probes captured at run time, with
-     reflections traced in screen space over them;
-  6. ray tracing where the device has it — acceleration structures, a mesh's built at its load and a
+  refuses by name today; a screen layer in the 3D renderer; instancing a mesh drawn many times; levels of
+  detail made when a model is baked; culling on the GPU and draws it issues itself, once compute exists.
+- **Light in 3D**, in this order — what costs least for what it shows first, measured on a heavy
+  scene — each effect with a raster path that runs everywhere and, where the device can trace rays, a
+  traced one over it, the shader reading the effect the same either way:
+  1. measured, and the cost that grows with a scene cut: the GPU's time per pass, a benchmark of a heavy
+     scene, a depth prepass so a pixel is shaded once whatever lies behind it, and lights culled to
+     clusters of the view so a scene can hold hundreds;
+  2. light that reads as real for little: an ambient from the sky and the ground, image-based light
+     from an environment prefiltered when it is baked, and ambient occlusion in screen space;
+  3. compute pipelines and passes, storage images, and layered and cube targets in the GPU interface;
+  4. TAA — a jittered camera, motion vectors and a history — for what four samples leave: a
+     highlight's shimmer, an edge brighter than white, a shadow's stairs; and with it a frame drawn at
+     part of the output's size and brought up to it (MetalFX's upscaling on Metal);
+  5. spot lights, and the clusters' lists made on the GPU;
+  6. shadows for every light: cascades for the sun, the far ones drawn every few frames, an atlas for
+     spot and point lights under a per-frame budget, static casters' maps kept, and contact shadows in
+     screen space for what the maps are too coarse to hold;
+  7. reflection probes captured at run time, with reflections traced in screen space over them;
+  8. indirect light from a volume of probes, a few relit from cube captures each frame;
+  9. ray tracing where the device has it — acceleration structures, a mesh's built at its load and a
      group's each frame, and ray queries from GLSL — Vulkan's extensions and Metal's own, not MoltenVK;
-  7. traced shadows, reflections and indirect light from a volume of probes — each falling back to
-     the stages above, the probes relit from cube captures where rays are not to be had.
+  10. traced shadows, reflections and indirect light, each over the raster path above it, under a
+     budget of rays a frame.
 - **Testing**: the other formats fuzzed as they earn it — the font layout, collections, the
   registry, and a scene's round trip, which needs values made from the components' types.
 - **Platforms**: Windows and Linux run and fixed; CI. iOS, after the app contract learns its
