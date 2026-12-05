@@ -8,7 +8,11 @@
 //!   over the roofs so that boxes stand behind boxes: what a pixel shaded more than once costs. Run
 //!   with 0, 64, 256 and 1 024 point lights scattered at street level: what a light costs every pixel;
 //! - **small** — 64 boxes and 4 point lights under the same sun: what a scene of a courtyard's size
-//!   pays.
+//!   pays;
+//! - **dense** — 256 spheres of 65 536 triangles each on a ground, under the same sun, drawn whole
+//!   (`detail_pixels` 0) and at the coarsest level within a pixel (1): what levels of detail save. The
+//!   sphere's levels are made here, not baked — every other ring and segment of the same vertices, each
+//!   level's deviation the most a flat quad of it strays from the sphere.
 //!
 //! Each run draws 60 frames to warm up, then 300 measured, **one at a time**: a pass's time runs from its
 //! start to its end, so a frame before it still running beside it on the GPU — as frames in flight do —
@@ -39,19 +43,29 @@ const measured_frames = 300;
 const root = ".zig-cache/bench-render";
 
 const Run = struct {
-    name: []const u8,
-    /// Boxes along each side of the grid.
+    scene: Scene,
+    /// What stands along each side of the grid.
     side: u32,
-    lights: u32,
+    lights: u32 = 0,
+    detail_pixels: f32 = 1,
+
+    const Scene = enum { city, small, dense };
 };
 
 const runs = [_]Run{
-    .{ .name = "city", .side = 64, .lights = 0 },
-    .{ .name = "city", .side = 64, .lights = 64 },
-    .{ .name = "city", .side = 64, .lights = 256 },
-    .{ .name = "city", .side = 64, .lights = 1024 },
-    .{ .name = "small", .side = 8, .lights = 4 },
+    .{ .scene = .city, .side = 64 },
+    .{ .scene = .city, .side = 64, .lights = 64 },
+    .{ .scene = .city, .side = 64, .lights = 256 },
+    .{ .scene = .city, .side = 64, .lights = 1024 },
+    .{ .scene = .small, .side = 8, .lights = 4 },
+    .{ .scene = .dense, .side = 16, .detail_pixels = 0 },
+    .{ .scene = .dense, .side = 16 },
 };
+
+/// The sphere's segments round it at its finest; half as many rings from pole to pole.
+const sphere_segments = 256;
+/// Its levels: each with half the segments and rings of the one before.
+const sphere_levels = 5;
 
 /// Grid cells apart, in world units.
 const spacing: f32 = 3;
@@ -85,14 +99,14 @@ pub fn main(init: std.process.Init) !void {
     const meshes = try writeMeshes(allocator, io);
 
     try out.print("{d}x{d}, four samples, {d} frames measured after {d}; GPU times in ms, median / 95th percentile\n\n", .{ output_size.width, output_size.height, measured_frames, warm_up_frames });
-    try out.writeAll("scene   lights   shadow        forward       bloom         post          total         CPU render  drawn  culled  casters  pipelines\n");
+    try out.writeAll("scene   lights  detail   shadow        forward       bloom         post          total         CPU render  drawn  culled  casters  triangles\n");
     for (runs) |run| {
         try out.flush();
         try measure(allocator, io, backend, meshes, run, out);
     }
 }
 
-const Meshes = struct { box: asset.MeshHandle, masked: asset.MeshHandle };
+const Meshes = struct { box: asset.MeshHandle, masked: asset.MeshHandle, sphere: asset.MeshHandle };
 
 /// The unit box twice — a plain white material and a masked one — and the manifest naming both.
 fn writeMeshes(allocator: std.mem.Allocator, io: std.Io) !Meshes {
@@ -151,10 +165,86 @@ fn writeMeshes(allocator: std.mem.Allocator, io: std.Io) !Meshes {
         handle.* = .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, count));
         try manifest.entries.put(arena, .{ .mesh = handle.* }, .{ .artifact_path = path, .metadata = .{ .mesh = .{} } });
     }
+    const sphere: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000000 | 3);
+    try writeSphere(arena, io, dir);
+    try manifest.entries.put(arena, .{ .mesh = sphere }, .{ .artifact_path = "sphere.json", .metadata = .{ .mesh = .{} } });
     var written: std.Io.Writer.Allocating = .init(arena);
     try manifest.write(&written.writer);
     try dir.writeFile(io, .{ .sub_path = asset.manifest_file_name, .data = written.written() });
-    return .{ .box = handles[0], .masked = handles[1] };
+    return .{ .box = handles[0], .masked = handles[1], .sphere = sphere };
+}
+
+/// A unit-radius sphere of `sphere_segments` segments and half as many rings, and its simpler levels over
+/// the same vertices: every second, fourth, … ring and segment.
+fn writeSphere(arena: std.mem.Allocator, io: std.Io, dir: std.Io.Dir) !void {
+    const Vertex = MeshLayout.Vertex;
+    const segments = sphere_segments;
+    const rings = sphere_segments / 2;
+    const vertices = try arena.alloc(Vertex, (segments + 1) * (rings + 1));
+    for (0..rings + 1) |ring| for (0..segments + 1) |segment| {
+        const theta = std.math.pi * @as(f32, @floatFromInt(ring)) / rings;
+        const phi = 2 * std.math.pi * @as(f32, @floatFromInt(segment)) / segments;
+        const normal = [3]f32{ @sin(theta) * @cos(phi), @cos(theta), @sin(theta) * @sin(phi) };
+        vertices[ring * (segments + 1) + segment] = .{
+            .position = normal,
+            .u = @as(f32, @floatFromInt(segment)) / segments,
+            .normal = normal,
+            .v = @as(f32, @floatFromInt(ring)) / rings,
+            .tangent = .{ -@sin(phi), 0, @cos(phi), 1 },
+        };
+    };
+    var indices: std.ArrayList(u32) = .empty;
+    var levels: [sphere_levels]MeshLayout.Level = undefined;
+    for (&levels, 0..) |*level, index| {
+        const step: usize = @as(usize, 1) << @intCast(index);
+        const first = indices.items.len;
+        var ring: usize = 0;
+        while (ring < rings) : (ring += step) {
+            var segment: usize = 0;
+            while (segment < segments) : (segment += step) {
+                const a: u32 = @intCast(ring * (segments + 1) + segment);
+                const b: u32 = @intCast(ring * (segments + 1) + segment + step);
+                const c: u32 = @intCast((ring + step) * (segments + 1) + segment + step);
+                const d: u32 = @intCast((ring + step) * (segments + 1) + segment);
+                for ([_][3]u32{ .{ a, b, c }, .{ c, d, a } }) |triangle| try appendFacing(arena, &indices, vertices, triangle);
+            }
+        }
+        // A flat quad of the level spans 2π / n across and π / (n / 2) down, n its segments: its middle
+        // is cos² of half of that nearer the center than the sphere.
+        const half_span = std.math.pi / @as(f32, @floatFromInt(segments / step));
+        level.* = .{
+            .first_index = @intCast(first),
+            .index_count = @intCast(indices.items.len - first),
+            .deviation = if (index == 0) 0 else 1 - @cos(half_span) * @cos(half_span),
+        };
+    }
+    const bounds: MeshLayout.Bounds = .{ .min = .{ -1, -1, -1 }, .max = .{ 1, 1, 1 } };
+    const layout: MeshLayout = .{
+        .buffer = "sphere.bin",
+        .vertex_count = @intCast(vertices.len),
+        .index_count = @intCast(indices.items.len),
+        .bounds = bounds,
+        .submeshes = &.{.{ .levels = &levels, .material = 0, .bounds = bounds }},
+        .materials = &.{.{ .metallic = 0, .roughness = 0.4, .base_color = .{ 0.8, 0.5, 0.3, 1 } }},
+        .textures = &.{},
+    };
+    var written: std.Io.Writer.Allocating = .init(arena);
+    try layout.write(&written.writer);
+    try dir.writeFile(io, .{ .sub_path = "sphere.json", .data = written.written() });
+    try dir.writeFile(io, .{ .sub_path = "sphere.bin", .data = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(vertices), std.mem.sliceAsBytes(indices.items) }) });
+}
+
+/// `triangle` appended front out, as the format winds a front face (`asset.MeshLayout`): `cross(b − a,
+/// c − a)` into the surface. One whose corners meet at a pole is dropped.
+fn appendFacing(arena: std.mem.Allocator, indices: *std.ArrayList(u32), vertices: []const MeshLayout.Vertex, triangle: [3]u32) !void {
+    const V = math.Vector;
+    var corners: [3]math.Vec3f = undefined;
+    for (&corners, triangle) |*corner, index| corner.* = .{ .x = vertices[index].position[0], .y = vertices[index].position[1], .z = vertices[index].position[2] };
+    const across = V.cross3(V.sub(corners[1], corners[0]), V.sub(corners[2], corners[0]));
+    if (V.length(across) < 1e-9) return;
+    const outward = V.add(V.add(corners[0], corners[1]), corners[2]);
+    const ordered = if (V.dot(across, outward) < 0) triangle else [3]u32{ triangle[0], triangle[2], triangle[1] };
+    try indices.appendSlice(arena, &ordered);
 }
 
 fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: Meshes, run: Run, out: *std.Io.Writer) !void {
@@ -163,7 +253,7 @@ fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: 
     defer manager.deinit();
     var assets: engine.AssetSet = .init(allocator, manager.assets());
     defer assets.deinit();
-    var renderer: Renderer3D = try .init(allocator, gpu, .{ .measure = true });
+    var renderer: Renderer3D = try .init(allocator, gpu, .{ .measure = true, .detail_pixels = run.detail_pixels });
     defer renderer.deinit();
     const output = try gpu.createOffscreenTarget(.{ .size = output_size, .format = .{ .color = .r8g8b8a8_srgb } });
     defer gpu.destroyOffscreenTarget(output);
@@ -181,14 +271,16 @@ fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: 
 
     _ = try renderer.addMesh(group, &assets, .{ .mesh = meshes.box }, place(.{ .x = 0, .y = -0.1, .z = 0 }, .{ .x = extent + 20, .y = 0.2, .z = extent + 20 }));
     for (0..run.side) |row| for (0..run.side) |column| {
-        const height = 1 + rng.float(f32) * 7;
-        const at: math.Vec3f = .{
-            .x = (@as(f32, @floatFromInt(column)) + 0.5) * spacing - half,
-            .y = height / 2,
-            .z = (@as(f32, @floatFromInt(row)) + 0.5) * spacing - half,
-        };
-        const mesh = if (rng.uintLessThan(u32, 8) == 0) meshes.masked else meshes.box;
-        _ = try renderer.addMesh(group, &assets, .{ .mesh = mesh }, place(at, .{ .x = 1.5, .y = height, .z = 1.5 }));
+        const x = (@as(f32, @floatFromInt(column)) + 0.5) * spacing - half;
+        const z = (@as(f32, @floatFromInt(row)) + 0.5) * spacing - half;
+        switch (run.scene) {
+            .city, .small => {
+                const height = 1 + rng.float(f32) * 7;
+                const mesh = if (rng.uintLessThan(u32, 8) == 0) meshes.masked else meshes.box;
+                _ = try renderer.addMesh(group, &assets, .{ .mesh = mesh }, place(.{ .x = x, .y = height / 2, .z = z }, .{ .x = 1.5, .y = height, .z = 1.5 }));
+            },
+            .dense => _ = try renderer.addMesh(group, &assets, .{ .mesh = meshes.sphere }, place(.{ .x = x, .y = 1, .z = z }, .{ .x = 1, .y = 1, .z = 1 })),
+        }
     };
     const toward = math.Vector.normalize(math.Vec3f{ .x = 0.4, .y = -1, .z = 0.3 });
     _ = try renderer.addLight(group, .{ .intensity = 3, .kind = .{ .directional = .{ .shadow = .{ .distance = 60 } } } }, (math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = math.Quat.fromLookDirection(toward, .{ .x = 0, .y = 0, .z = 1 }) }).mat4());
@@ -248,7 +340,7 @@ fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: 
     try backend.waitIdle();
     const counts = renderer.readStats() catch unreachable;
 
-    try out.print("{s:<7} {d:>6}   ", .{ run.name, run.lights });
+    try out.print("{t:<7} {d:>6}  {d:>6.0}   ", .{ run.scene, run.lights, run.detail_pixels });
     for ([_]Renderer3D.Pass{ .shadow, .forward, .bloom, .post }) |pass| try printSpread(out, gpu_times.getPtr(pass).items);
     try printSpread(out, totals.items);
     try out.print("{d:>8.2}    {d:>5}  {d:>6}  {d:>7}  {d:>9}\n", .{
@@ -256,7 +348,7 @@ fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: 
         counts.counts.forward.drawn,
         counts.counts.forward.culled,
         counts.counts.shadow.drawn,
-        counts.counts.forward.pipelines_bound,
+        counts.counts.forward.triangles,
     });
 }
 

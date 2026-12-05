@@ -625,7 +625,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   by default, so a change of level moves no edge visibly and needs no blend or hysteresis.** A box behind
   the eye, which only a shadow sees, is measured at its distance; one the eye is inside draws whole.
   **A caster's shadow takes the level the camera chose for it**: drawn coarser than it is shaded, a
-  surface would shadow itself where its shape differs. Counted in `Counts.Draws.triangles`.
+  surface would shadow itself where its shape differs. Counted in `Counts.Draws.triangles`. On an M4
+  Pro, `bench-render`'s 256 spheres of 65 536 triangles draw 11.3 million triangles whole — 4.5 ms of
+  shadow and 4.9 of forward — and 172 thousand at their levels, 0.22 and 0.25 ms.
 - **Light is physically based** (`shaders/shading.glsl`): glTF's metallic-roughness model — Lambert's
   diffuse for what is not reflected and not a metal's, GGX's microfacets with Smith's height-correlated
   masking and Schlick's Fresnel, f0 0.04 for a dielectric and the base color for a metal, roughness

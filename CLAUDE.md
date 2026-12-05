@@ -269,7 +269,8 @@ At the root:
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build bench-render --release=fast` — times `Renderer3D` on Metal (`bench/render3d.zig`): a city
   of 4096 boxes, one in eight masked, under a shadowed sun and bloom, at 0, 64, 256 and 1024 point
-  lights, and a small scene of 64 boxes, drawn at 1920×1080 and four samples one frame at a time —
+  lights, a small scene of 64 boxes, and 256 spheres of 65 536 triangles drawn whole and at their
+  levels of detail, at 1920×1080 and four samples one frame at a time —
   each pass's time on the GPU (median and 95th percentile), `render`'s on the CPU, and what was drawn,
   culled and bound. Refuses a debug build; on a target without Metal the step fails, saying Vulkan
   does not time a pass yet.
@@ -1092,7 +1093,7 @@ live`).
   pixels (a HUD). A sprite is a named sprite of an atlas or a whole texture (`Sprite.Source`);
   atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
   `Shape` component. `Renderer3D` (`renderer3d/`) the same way for 3D — meshes in groups, each submesh
-  culled by its box and drawn by its index buffer alone, its vertices and draws read by address, lit
+  culled by its box and drawn at the coarsest level of detail within a pixel, by its index buffer alone, its vertices and draws read by address, lit
   physically — a sun with one shadow map and point lights, glTF's metallic-roughness, normal and
   occlusion maps — drawn at four samples and resolved, a masked edge by its coverage, and lines for one
   frame over it, a constant number of pixels wide, smooth at their edges and hidden behind what is

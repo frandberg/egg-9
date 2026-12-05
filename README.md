@@ -34,9 +34,11 @@ there is to learn here.
 - **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
   and Reinhard or ACES tonemapping. Off by default, and exact when off.
 - **3D** — meshes baked at build time from glTF, their tangents made by MikkTSpace where a normal map
-  needs them; a forward renderer with glTF's metallic-roughness materials, normal and occlusion maps,
+  needs them, ordered for the GPU's caches and simplified into levels of detail by meshoptimizer; a
+  forward renderer with glTF's metallic-roughness materials, normal and occlusion maps,
   a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
-  culled by its box; drawn at four samples, a masked material's edge smoothed by its coverage, and
+  culled by its box and drawn at the coarsest level of detail that strays no more than a pixel; each
+  pass timed on the GPU (Metal); drawn at four samples, a masked material's edge smoothed by its coverage, and
   lines over it smooth at their edges; 3D scenes of meshes, lights, cameras and bodies, loaded into a live 3D world; a
   fly camera; edited in the editor's 3D view.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
@@ -210,7 +212,10 @@ Per area, as a game needs them:
   shaping beyond pair kerning; outlines and glow.
 - **3D**: prefabs in 3D scenes; skeletal animation; translucent materials, which the baker
   refuses by name today; a screen layer in the 3D renderer; instancing a mesh drawn many times; levels of
-  detail made when a model is baked; culling on the GPU and draws it issues itself, once compute exists.
+  detail in the order the work goes: compute in the GPU interface (with light step 3 below), then a
+  rigid mesh's clusters and their hierarchy baked, picked and culled on the GPU — against a depth
+  pyramid too — and drawn by draws it issues itself, for continuous detail; then Vulkan's compute and
+  clusters, mesh shaders where a device has them, and deforming meshes.
 - **Light in 3D**, in this order — what costs least for what it shows first, measured on a heavy
   scene — each effect with a raster path that runs everywhere and, where the device can trace rays, a
   traced one over it, the shader reading the effect the same either way:
