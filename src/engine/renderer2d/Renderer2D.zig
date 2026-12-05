@@ -435,7 +435,7 @@ pub fn render(self: *Renderer2D, frame: Frame, group: Group, camera: Camera, out
         break :lit image;
     } else null;
     // Bloom reads the lit scene, so it follows the light; the post pass adds it before exposure.
-    const bloom = if (environment.bloom) |settings| try self.bloom_pass.render(frame, scene.color, scene.size, settings, if (light) |lit| .{ lit, scene.mask } else null) else null;
+    const bloom = if (environment.bloom) |settings| try self.bloom_pass.render(frame, scene.color, scene.size, settings, if (light) |lit| .{ lit, scene.mask } else null, null) else null;
     const output_format = switch (try output.findFormat(self.gpu)) {
         .color => |color| color,
         else => return error.RenderTargetFormatUnsupported,

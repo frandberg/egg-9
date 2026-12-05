@@ -85,6 +85,48 @@ shadow_pass: ShadowPass,
 bloom_pass: BloomPass,
 post_pass: PostPass,
 lines_pass: LinesPass,
+/// Where each pass records its time on the GPU, with `Options.measure` on a device that can time one.
+pass_times: ?Gpu.PassTimes.Handle,
+/// What the last `render` recorded.
+counts: Counts = .{},
+
+/// A pass of the renderer's frame, as `Stats` times it.
+pub const Pass = enum { shadow, forward, bloom, post, lines };
+
+/// Each pass's slot of `pass_times`; bloom's chain a run after them.
+const pass_slots = std.enums.EnumArray(Pass, u32).init(.{ .shadow = 0, .forward = 1, .post = 2, .lines = 3, .bloom = 4 });
+const pass_slot_count = 4 + BloomPass.max_passes;
+
+/// What a frame cost: each pass's time on the GPU, and what its CPU recorded (`readStats`).
+pub const Stats = struct {
+    /// Each pass's time on the GPU in the newest measured frame that has finished — bloom's its whole
+    /// chain's — `null` for a pass that frame did not run, and for every pass while none is measured:
+    /// `Options.measure` off, a device that cannot time a pass (`Gpu.Limits.pass_times`), or no measured
+    /// frame finished yet.
+    gpu_times: std.enums.EnumArray(Pass, ?std.Io.Duration),
+    /// That frame's number (`Gpu.Context.readPassTimes`), `null` while none is measured.
+    gpu_frame: ?u64,
+    /// The last `render`'s scene and shadow: whatever the measuring.
+    counts: Counts,
+};
+
+/// What a `render` recorded on the CPU.
+pub const Counts = struct {
+    /// The scene's submeshes in view, each one draw, and those culled by their box.
+    forward: Draws = .{},
+    /// The shadow's casters, the same way; nothing without a shadowed sun.
+    shadow: Draws = .{},
+    /// The point lights shading the scene.
+    point_lights: u32 = 0,
+
+    pub const Draws = struct {
+        drawn: u32 = 0,
+        culled: u32 = 0,
+        /// How many times a pipeline was bound, and a mesh's buffers.
+        pipelines_bound: u32 = 0,
+        meshes_bound: u32 = 0,
+    };
+};
 
 pub const Options = struct {
     /// The sun's shadow map's side, in texels: the shadow distance's view spread over it, so more is
@@ -93,6 +135,10 @@ pub const Options = struct {
     /// Samples each pixel of the scene holds: at four, an edge is smoothed by the share of the pixel
     /// each surface covers, a masked material's cut edge too, at four times the scene's memory.
     samples: Gpu.Samples = .four,
+    /// Record each pass's time on the GPU, for `readStats`. Where the device cannot time a pass
+    /// (`Gpu.Limits.pass_times`) nothing is recorded and the times read `null`. One `render` a frame:
+    /// a second in the same frame names its slots again, `error.PassTimesSlotRepeated`.
+    measure: bool = false,
 };
 
 /// What `init` fails with: the device's errors, out of memory among them.
@@ -123,6 +169,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     errdefer post.deinit();
     var lines = try LinesPass.init(allocator, gpu);
     errdefer lines.deinit();
+    const pass_times: ?Gpu.PassTimes.Handle = if (options.measure and gpu.limits().pass_times) try gpu.createPassTimes(.{ .count = pass_slot_count }) else null;
+    errdefer if (pass_times) |times| gpu.destroyPassTimes(times);
     var groups: utils.SlotMap(.render_group_3d, Look) = .init(allocator);
     errdefer groups.deinit();
     const frame_group = try groups.create(.{});
@@ -138,11 +186,13 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
         .bloom_pass = bloom,
         .post_pass = post,
         .lines_pass = lines,
+        .pass_times = pass_times,
     };
 }
 
 /// In reverse: the passes before the images they draw into. Every group and drawable still held goes too.
 pub fn deinit(self: *Renderer3D) void {
+    if (self.pass_times) |times| self.gpu.destroyPassTimes(times);
     self.lights.deinit();
     self.meshes.deinit();
     self.groups.deinit();
@@ -271,22 +321,29 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     const scene = try self.fitScene(size);
     const view_projection = camera.viewProjectionMatrix(size);
 
+    self.counts = .{};
     const kept_sun = self.lights.findSun(group);
     const frame_sun = self.lights.findSun(self.frame_group);
     if (kept_sun != null and frame_sun != null) return error.DirectionalLightRepeated;
     for ([_]Group{ group, self.frame_group }) |drawn| {
-        try self.meshes.draw(drawn, &self.forward_pass.list, view_projection, .all);
+        self.counts.forward.culled += try self.meshes.draw(drawn, &self.forward_pass.list, view_projection, .all);
         try self.lights.draw(drawn, &self.forward_pass);
     }
+    self.counts.forward.drawn = @intCast(self.forward_pass.list.calls.items.len);
+    self.counts.point_lights = @intCast(self.forward_pass.point_lights.items.len);
     // The sun's shadow, drawn before the scene that samples it.
     const shadow: ?ForwardPass.Shadow = if (kept_sun orelse frame_sun) |sun| shadowed: {
         const settings = sun.shadow orelse break :shadowed null;
         const sphere = ShadowPass.fitSphere(camera.frustumCorners(size, 0, settings.distance));
         // Casters as far again behind the sphere, toward the sun, still shadow into it.
         const light_view = ShadowPass.fitLightView(sphere, sun.forward, self.shadow_pass.size, settings.distance);
-        for ([_]Group{ group, self.frame_group }) |drawn| try self.meshes.draw(drawn, &self.shadow_pass.list, light_view, .casters);
+        for ([_]Group{ group, self.frame_group }) |drawn| self.counts.shadow.culled += try self.meshes.draw(drawn, &self.shadow_pass.list, light_view, .casters);
+        self.counts.shadow.drawn = @intCast(self.shadow_pass.list.calls.items.len);
+        const map = try self.shadow_pass.render(frame, light_view, self.findSlot(.shadow));
+        self.counts.shadow.pipelines_bound = self.shadow_pass.list.bound.pipelines;
+        self.counts.shadow.meshes_bound = self.shadow_pass.list.bound.meshes;
         break :shadowed .{
-            .map = try self.shadow_pass.render(frame, light_view),
+            .map = map,
             .view_projection = light_view,
             .texel = 2 * sphere.radius / @as(f32, @floatFromInt(self.shadow_pass.size)),
             .distance = settings.distance,
@@ -298,15 +355,43 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         .view_projection = view_projection,
         .camera_position = camera.transform().position,
         .ambient = environment.ambient,
-    }, shadow, .{ .scene = scene, .clear_color = look.clear_color });
+    }, shadow, .{ .scene = scene, .clear_color = look.clear_color }, self.findSlot(.forward));
+    self.counts.forward.pipelines_bound = self.forward_pass.list.bound.pipelines;
+    self.counts.forward.meshes_bound = self.forward_pass.list.bound.meshes;
     // Bloom reads the lit scene; the post pass adds it before exposure.
-    const bloom = if (environment.bloom) |settings| try self.bloom_pass.render(frame, scene.color, scene.size, settings, null) else null;
+    const bloom_timed: ?BloomPass.Timed = if (self.pass_times) |times| .{ .times = times, .first = pass_slots.get(.bloom) } else null;
+    const bloom = if (environment.bloom) |settings| try self.bloom_pass.render(frame, scene.color, scene.size, settings, null, bloom_timed) else null;
     const output_format = switch (try output.findFormat(self.gpu)) {
         .color => |color| color,
         else => return error.RenderTargetFormatUnsupported,
     };
-    try self.post_pass.render(frame, scene, output, output_format, environment, bloom);
-    try self.lines_pass.render(frame, scene, output, output_format, view_projection);
+    try self.post_pass.render(frame, scene, output, output_format, environment, bloom, self.findSlot(.post));
+    try self.lines_pass.render(frame, scene, output, output_format, view_projection, self.findSlot(.lines));
+}
+
+/// `pass`'s slot, while measuring.
+fn findSlot(self: *const Renderer3D, pass: Pass) ?Gpu.PassTimes.Slot {
+    const times = self.pass_times orelse return null;
+    return .{ .times = times, .index = pass_slots.get(pass) };
+}
+
+/// What the frames cost: the newest measured frame's times on the GPU, read without waiting, and what
+/// the last `render` recorded.
+pub fn readStats(self: *const Renderer3D) Gpu.Context.Error!Stats {
+    var stats: Stats = .{ .gpu_times = .initFill(null), .gpu_frame = null, .counts = self.counts };
+    const times = self.pass_times orelse return stats;
+    var slots: [pass_slot_count]?std.Io.Duration = undefined;
+    stats.gpu_frame = try self.gpu.readPassTimes(times, &slots) orelse return stats;
+    for (std.enums.values(Pass)) |pass| {
+        if (pass == .bloom) continue;
+        stats.gpu_times.set(pass, slots[pass_slots.get(pass)]);
+    }
+    var bloom: ?std.Io.Duration = null;
+    for (slots[pass_slots.get(.bloom)..]) |slot| if (slot) |time| {
+        bloom = .fromNanoseconds((if (bloom) |sum| sum.nanoseconds else 0) + time.nanoseconds);
+    };
+    stats.gpu_times.set(.bloom, bloom);
+    return stats;
 }
 
 /// The scene images at `size`, recreating them if the output has changed size. The replacements are

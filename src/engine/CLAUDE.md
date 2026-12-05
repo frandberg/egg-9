@@ -585,6 +585,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     (`ForwardPass`'s masked pipelines), so a leaf's cut edge is as smooth as a triangle's, and discarded
     only where it covers nothing. The frame record says which (`alpha_to_coverage`); at one sample the
     shader cuts at the cutoff, since one sample's coverage from alpha is the device's choice.
+  - **What a frame cost is read back, not logged** (`Options.measure`, `readStats`): each pass's time on
+    the GPU into a slot of the renderer's own `Gpu.PassTimes`, bloom's chain a run of slots summed into
+    one, read a frame late; and what the last `render` recorded — submeshes drawn and culled, pipelines
+    and meshes bound, point lights — counted always, since counting costs nothing. Off by default: a
+    device that cannot time a pass still draws, and nothing is made. One `render` a frame while
+    measuring, or its slots are named twice. What a benchmark and a game's own overlay read alike.
   - **No screen layer yet**: a HUD over a 3D scene is a `Renderer2D`'s screen layer drawn onto the same
     output after it.
 - **A mesh drawn is kept ready to draw** (`MeshSet`): its loaded mesh, borrowed from the asset set it

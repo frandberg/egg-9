@@ -129,8 +129,9 @@ pub fn discard(self: *ForwardPass) void {
 }
 
 /// The recorded draws, through `view`, lit by the recorded lights and shadowed by `shadow`, into
-/// `target`'s scene images, cleared first — and forgotten, on every path.
-pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?Shadow, target: Target) CommandBuffer.Error!void {
+/// `target`'s scene images, cleared first — and forgotten, on every path. Its time on the GPU recorded
+/// into `timed`, when given.
+pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?Shadow, target: Target, timed: ?Gpu.PassTimes.Slot) CommandBuffer.Error!void {
     defer self.discard();
     const light_count: u32 = @intCast(self.point_lights.items.len);
     try self.lights.reserve(self.gpu, @max(light_count, 1));
@@ -176,6 +177,7 @@ pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?S
         // The shadow map moves to `shader_read` before rendering opens, the only legal point.
         .sampled_targets = if (shadow != null) &shadow_map else &.{},
         .size = target.scene.size,
+        .timed = timed,
     });
     defer cmd_buffer.endRenderPass();
     switch (self.samples) {

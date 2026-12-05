@@ -649,6 +649,54 @@ test "bloom spreads a bright quad's light into the clear beside it, less with di
     }
 }
 
+// What a frame cost is read for the passes it ran and none other — a pass timed into another's slot, or
+// a time left from a pass not run, shows here — and its counts are what it drew: four quads, one past
+// the view's edge, two kinds of material from two meshes, the same four casting.
+test "a measured frame times each pass it ran, none it did not, and counts what it drew" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    stage.options.measure = true;
+    stage.options.shadow_map_size = 128;
+    const plain = try stage.addMesh("plain", .{ .material = white_rough, .textures = &.{} });
+    const masked = try stage.addMesh("masked", .{ .material = .{ .alpha = .mask }, .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const timed = scene.backend.gpuContext().limits().pass_times;
+
+    const bare = try scene.renderer.createGroup();
+    _ = try scene.renderer.addMesh(bare, &scene.assets, .{ .mesh = plain }, place(0, 0, 0, 1, 1));
+    _ = try scene.renderAndRead(bare, front_camera, .r8g8b8a8_srgb);
+    var stats = try scene.renderer.readStats();
+    try std.testing.expectEqual(timed, stats.gpu_frame != null);
+    for (std.enums.values(Renderer3D.Pass)) |pass| {
+        const ran = pass == .forward or pass == .post;
+        try std.testing.expectEqual(timed and ran, stats.gpu_times.get(pass) != null);
+    }
+
+    const full = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(full, .{ .ambient = .{ .r = 0.2, .g = 0.2, .b = 0.2, .a = 1 }, .bloom = .{ .threshold = 1, .intensity = 0.5 } });
+    _ = try scene.renderer.addMesh(full, &scene.assets, .{ .mesh = plain }, place(-0.5, 0, 0, 0.5, 0.5));
+    _ = try scene.renderer.addMesh(full, &scene.assets, .{ .mesh = plain }, place(0.5, 0, 0, 0.5, 0.5));
+    _ = try scene.renderer.addMesh(full, &scene.assets, .{ .mesh = masked }, place(0, 0.5, 0, 0.5, 0.5));
+    // Past the view's right edge, x = 1, and past the shadow's sphere round the view out to 10 — centered
+    // on the origin, √(1 + 1 + 5²) = 5.2 across — by more than its half width.
+    _ = try scene.renderer.addMesh(full, &scene.assets, .{ .mesh = masked }, place(8, 0, 0, 0.5, 0.5));
+    var light, const placement = sun(math.Vector.normalize(math.Vec3f{ .x = 0, .y = 0, .z = 1 }));
+    light.kind = .{ .directional = .{ .shadow = .{ .distance = 10 } } };
+    _ = try scene.renderer.addLight(full, light, placement);
+    _ = try scene.renderer.addLight(full, .{ .color = .{ .r = 1, .g = 1, .b = 1, .a = 1 }, .intensity = 1, .kind = .{ .point = .{ .range = 2 } } }, place(0, 0, -1, 1, 1));
+    try scene.renderer.drawLines(&.{.{ .from = .{ .x = -0.5, .y = 0, .z = 0 }, .to = .{ .x = 0.5, .y = 0, .z = 0 }, .color = .{ .r = 1, .g = 1, .b = 1, .a = 1 } }}, 2);
+    _ = try scene.renderAndRead(full, front_camera, .r8g8b8a8_srgb);
+    stats = try scene.renderer.readStats();
+    for (std.enums.values(Renderer3D.Pass)) |pass| try std.testing.expectEqual(timed, stats.gpu_times.get(pass) != null);
+
+    const draws: Renderer3D.Counts.Draws = .{ .drawn = 3, .culled = 1, .pipelines_bound = 2, .meshes_bound = 2 };
+    try std.testing.expectEqual(draws, stats.counts.forward);
+    try std.testing.expectEqual(1, stats.counts.point_lights);
+    // The sun looks along +z, as the camera does: the shadow's view holds what the camera's does.
+    try std.testing.expectEqual(draws, stats.counts.shadow);
+}
+
 fn expectColor(want: [4]u8, got: [4]u8) !void {
     if (!reference.withinTolerance(&got, &want)) {
         std.debug.print("the quad's center is {any}, expected {any}\n", .{ got, want });

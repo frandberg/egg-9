@@ -52,8 +52,8 @@ pub fn deinit(self: *PostPass) void {
 }
 
 /// `scene` over the whole of `output`, whose color format is `output_format`, `bloom` added, exposed and
-/// tonemapped as `environment` says.
-pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, bloom: ?BloomPass.Output) rendering.CommandBuffer.Error!void {
+/// tonemapped as `environment` says. Its time on the GPU recorded into `timed`, when given.
+pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, environment: Environment, bloom: ?BloomPass.Output, timed: ?Gpu.PassTimes.Slot) rendering.CommandBuffer.Error!void {
     const pipeline = try self.pipelines.findOrCreate(self.allocator, self.gpu, output_format, self.pipeline_layout, createPipeline);
     const cmd_buffer = try frame.commandBuffer();
     cmd_buffer.beginRenderPass(.{
@@ -62,6 +62,7 @@ pub fn render(self: *PostPass, frame: rendering.Frame, scene: SceneImages, outpu
         .depth_stencil_attachment = null,
         .sampled_targets = if (bloom) |added| &.{ scene.color, added.image } else &.{scene.color},
         .size = try output.findSize(self.gpu),
+        .timed = timed,
     }) catch |err| switch (err) {
         // A swapchain out of date mid-resize rebuilds itself; the next frame draws.
         error.AttachmentUnavailable => return,

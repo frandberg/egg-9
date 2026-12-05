@@ -25,6 +25,16 @@ const BloomPass = @This();
 /// glow wants, and the levels cost nothing to stop at.
 const max_levels = 6;
 
+/// The most render passes a chain runs: each level drawn down into, and all but the last drawn up into.
+pub const max_passes = max_levels * 2 - 1;
+
+/// Where a chain's passes record their time on the GPU: a run of `max_passes` slots from `first`, one
+/// a pass, in the order they run. A chain of fewer levels leaves the rest unnamed.
+pub const Timed = struct {
+    times: Gpu.PassTimes.Handle,
+    first: u32,
+};
+
 /// One level of the chain: an fp16 image, half the size of the one above it.
 const Level = struct {
     target: Gpu.OffscreenTarget.Handle,
@@ -112,8 +122,8 @@ pub const Output = struct {
 /// Bloom `scene`, of `size`, as `settings` say — keeping what is above its threshold, its first level
 /// through the renderer's own downsample, reading `extra` beside it, when `extra` is given — and return
 /// what a post pass adds: the chain's top, half the scene's size, at the settings' intensity. `extra`
-/// needs the first downsample `init` was given.
-pub fn render(self: *BloomPass, frame: Frame, scene: Gpu.OffscreenTarget.Handle, size: math.Size2Du, settings: display.Bloom, extra: ?[2]Gpu.OffscreenTarget.Handle) rendering.CommandBuffer.Error!Output {
+/// needs the first downsample `init` was given. Each pass timed into `timed`'s run of slots, when given.
+pub fn render(self: *BloomPass, frame: Frame, scene: Gpu.OffscreenTarget.Handle, size: math.Size2Du, settings: display.Bloom, extra: ?[2]Gpu.OffscreenTarget.Handle, timed: ?Timed) rendering.CommandBuffer.Error!Output {
     std.debug.assert(extra == null or self.first_down != null);
     const levels = try self.fitLevels(size);
     const cmd_buffer = try frame.commandBuffer();
@@ -132,6 +142,7 @@ pub fn render(self: *BloomPass, frame: Frame, scene: Gpu.OffscreenTarget.Handle,
             .depth_stencil_attachment = null,
             .sampled_targets = if (own) &sampled_own else &sampled_one,
             .size = level.size,
+            .timed = if (timed) |run| .{ .times = run.times, .index = run.first + @as(u32, @intCast(index)) } else null,
         });
         defer cmd_buffer.endRenderPass();
         try cmd_buffer.bindPipeline(if (own) self.first_down.? else self.down);
@@ -158,6 +169,8 @@ pub fn render(self: *BloomPass, frame: Frame, scene: Gpu.OffscreenTarget.Handle,
             .depth_stencil_attachment = null,
             .sampled_targets = &.{source.target},
             .size = target.size,
+            // After the levels' passes down, the first pass up the next slot.
+            .timed = if (timed) |run| .{ .times = run.times, .index = run.first + @as(u32, @intCast(levels.len + levels.len - 1 - index)) } else null,
         });
         defer cmd_buffer.endRenderPass();
         try cmd_buffer.bindPipeline(self.up);

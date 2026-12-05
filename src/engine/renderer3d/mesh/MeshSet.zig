@@ -151,8 +151,9 @@ pub fn setVisible(self: *MeshSet, handle: Handle, visible: bool) void {
 pub const Which = enum { all, casters };
 
 /// `group`'s visible meshes — all, or those casting shadows — recorded into `list` for its next frame,
-/// each submesh `view_projection` sees.
-pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view_projection: math.Mat4f, which: Which) std.mem.Allocator.Error!void {
+/// each submesh `view_projection` sees. How many submeshes it culled.
+pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view_projection: math.Mat4f, which: Which) std.mem.Allocator.Error!u32 {
+    var culled: u32 = 0;
     var it = self.entries.constIterator();
     while (it.next()) |found| {
         const entry = found.value;
@@ -161,7 +162,10 @@ pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view
         const layout = entry.mesh.layout;
         const model = entry.placement;
         for (layout.submeshes) |submesh| {
-            if (!isSeen(view_projection, model, submesh.bounds)) continue;
+            if (!isSeen(view_projection, model, submesh.bounds)) {
+                culled += 1;
+                continue;
+            }
             const material = layout.materials[submesh.material];
             try list.record(.{
                 .variant = .{ .mask = material.alpha == .mask, .double_sided = material.double_sided, .mirrored = entry.placed.mirrored },
@@ -172,6 +176,7 @@ pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view
             }, .{ .model = @bitCast(model), .normal_matrix = entry.placed.normal_matrix, .material = entry.materials[submesh.material] });
         }
     }
+    return culled;
 }
 
 /// Whether any of `bounds`, placed by `model`, is in the view: its center and its three edges carried

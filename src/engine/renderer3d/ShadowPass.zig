@@ -51,8 +51,9 @@ pub fn deinit(self: *ShadowPass) void {
 }
 
 /// The recorded casters drawn through `view_projection` into the map, cleared first — and forgotten,
-/// on every path. The map, sampled by the forward pass after it.
-pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.Mat4f) CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
+/// on every path. The map, sampled by the forward pass after it. Its time on the GPU recorded into
+/// `timed`, when given.
+pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.Mat4f, timed: ?Gpu.PassTimes.Slot) CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
     defer self.list.discard();
     const map = self.map orelse made: {
         const made = try self.gpu.createOffscreenTarget(.{ .size = .{ .width = self.size, .height = self.size }, .format = .{ .depth = SceneImages.depth_format }, .sampled = true });
@@ -67,6 +68,7 @@ pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.M
         .depth_stencil_attachment = .{ .target = .{ .offscreen = map } },
         .sampled_targets = &.{},
         .size = .{ .width = self.size, .height = self.size },
+        .timed = timed,
     });
     defer cmd_buffer.endRenderPass();
     try self.list.draw(self.gpu, cmd_buffer, &self.pipelines, self.pipeline_layout, createPipeline, push);

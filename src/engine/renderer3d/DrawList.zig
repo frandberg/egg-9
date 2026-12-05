@@ -101,6 +101,13 @@ calls: std.ArrayList(Call) = .empty,
 records: std.ArrayList(Draw) = .empty,
 /// Scratch, kept for its capacity: the calls in the order they are drawn.
 order: std.ArrayList(u32) = .empty,
+/// What the last `draw` bound: how many times a pipeline and a mesh's buffers changed.
+bound: Bound = .{},
+
+pub const Bound = struct {
+    pipelines: u32 = 0,
+    meshes: u32 = 0,
+};
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!DrawList {
     return .{ .allocator = allocator, .records_buffer = try .init(gpu, 256) };
@@ -146,6 +153,7 @@ pub fn draw(
     comptime create: PipelineCache(Variant).Create,
     push: PushConstants,
 ) CommandBuffer.Error!void {
+    self.bound = .{};
     const count: u32 = @intCast(self.calls.items.len);
     if (count == 0) return;
     try self.order.resize(self.allocator, count);
@@ -167,12 +175,14 @@ pub fn draw(
         if (bound_variant == null or bound_variant.?.order() != call.variant.order()) {
             try cmd_buffer.bindPipeline(try pipelines.findOrCreate(self.allocator, gpu, call.variant, layout, create));
             bound_variant = call.variant;
+            self.bound.pipelines += 1;
         }
         if (bound_mesh == null or bound_mesh.?.value != call.vertices.value) {
             constants.vertices = try gpu.gpuAddress(call.vertices);
             try cmd_buffer.setShaderConstants(layout, 0, std.mem.asBytes(&constants));
             try cmd_buffer.bindIndexBuffer(call.indices, 0, .u32);
             bound_mesh = call.vertices;
+            self.bound.meshes += 1;
         }
         // The first instance names the draw's record.
         try cmd_buffer.drawIndexed(call.index_count, 1, call.first_index, 0, index);

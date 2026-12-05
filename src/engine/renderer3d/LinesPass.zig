@@ -83,8 +83,9 @@ pub fn discard(self: *LinesPass) void {
 }
 
 /// The frame's lines drawn onto `output`, whose color format is `output_format`, against `scene`'s
-/// depth, through `view_projection`. Nothing when there are none.
-pub fn render(self: *LinesPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, view_projection: math.Mat4f) rendering.CommandBuffer.Error!void {
+/// depth, through `view_projection`. Nothing when there are none. Its time on the GPU recorded into
+/// `timed`, when given.
+pub fn render(self: *LinesPass, frame: rendering.Frame, scene: SceneImages, output: rendering.RenderTarget, output_format: Gpu.Format.Color, view_projection: math.Mat4f, timed: ?Gpu.PassTimes.Slot) rendering.CommandBuffer.Error!void {
     const count = self.lines.items.len;
     if (count == 0) return;
     try self.records.reserve(self.gpu, @intCast(count));
@@ -96,6 +97,7 @@ pub fn render(self: *LinesPass, frame: rendering.Frame, scene: SceneImages, outp
         .depth_stencil_attachment = .{ .target = .{ .offscreen = scene.depth }, .clear_value = null },
         .sampled_targets = &.{},
         .size = scene.size,
+        .timed = timed,
     }) catch |err| switch (err) {
         // A swapchain out of date mid-resize rebuilds itself; the next frame draws.
         error.AttachmentUnavailable => return,
