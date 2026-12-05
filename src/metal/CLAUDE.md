@@ -68,7 +68,10 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   starting and its last ending, sampled at stage boundaries, the one place every Apple GPU samples
   (`Device.timestamps`, `null` on a device that cannot). Which slots a frame named is kept per frame
   slot and committed with the frame (`commitFrameUsages`), so a canceled frame's samples, never
-  written, are never read. The samples are the GPU's ticks; they are made nanoseconds by the ratio of
+  written, are never read. **A finished frame's times are kept when its slot is recorded again**
+  (`PassTimes.beginNaming`): a program running frames ahead of the GPU reuses each slot the moment its
+  frame finishes, so read after its next submit the frame would always be gone, and a GPU-bound
+  program would read nothing. The samples are the GPU's ticks; they are made nanoseconds by the ratio of
   the two clocks between the device's start and the read (`Device.ticksToNanoseconds`, from
   `sampleTimestamps`).
 - **The backend logs under `metal`**, at `warn` unless a program's root says otherwise

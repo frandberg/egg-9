@@ -119,6 +119,11 @@ pub fn PassTimes(comptime frames: u32) type {
         recording: [frames]bool = @splat(false),
         /// Per frame slot: the submitted frame that named a slot there, once it was submitted.
         submitted: [frames]?Submitted = @splat(null),
+        /// The newest finished frame whose slot was recorded again before it was read: its number and
+        /// each slot's time in the GPU's ticks, `null` for one it did not name — so a program running
+        /// frames ahead of the GPU, whose slots are reused as soon as they finish, still reads one.
+        kept_frame: ?u64 = null,
+        kept: []?u64,
 
         pub const Submitted = struct {
             /// The graphics queue's value its submission signals.
@@ -129,7 +134,40 @@ pub fn PassTimes(comptime frames: u32) type {
 
         fn release(self: *const @This(), allocator: std.mem.Allocator) void {
             for (self.samples) |buffer| buffer.release();
+            allocator.free(self.kept);
             allocator.free(self.named);
+        }
+
+        /// Each slot's time in `frame_index`'s samples, in the GPU's ticks: `null` for a slot its frame
+        /// did not name or whose samples the device could not take.
+        pub fn readTicks(self: *const @This(), frame_index: usize, out: []?u64) error{Unexpected}!void {
+            const pool = objc.autoreleasePoolPush();
+            defer objc.autoreleasePoolPop(pool);
+            const data = self.samples[frame_index].resolveCounterRange(.{ .location = 0, .length = self.count * 2 }) orelse return error.Unexpected;
+            if (data.length() < self.count * 2 * @sizeOf(metal.CounterResultTimestamp)) return error.Unexpected;
+            const samples: [*]const metal.CounterResultTimestamp = @ptrCast(@alignCast(data.bytes()));
+            for (out, self.namedIn(frame_index), 0..) |*ticks, named, slot| {
+                const start = samples[slot * 2].timestamp;
+                const end = samples[slot * 2 + 1].timestamp;
+                const taken = named and start != counter_error_value and end != counter_error_value and end >= start;
+                ticks.* = if (taken) end - start else null;
+            }
+        }
+
+        /// The frame recording names a slot of the set on `frame_index` for the first time: what the
+        /// frame before it there named is kept when it is the newest, and forgotten. That frame has
+        /// finished: a frame begins on a slot only once the one before it there has.
+        pub fn beginNaming(self: *@This(), frame_index: usize) void {
+            if (self.submitted[frame_index]) |done| {
+                if (self.kept_frame == null or done.frame > self.kept_frame.?) {
+                    if (self.readTicks(frame_index, self.kept)) |_| {
+                        self.kept_frame = done.frame;
+                    } else |_| {}
+                }
+            }
+            self.recording[frame_index] = true;
+            self.submitted[frame_index] = null;
+            @memset(self.namedIn(frame_index), false);
         }
 
         pub fn namedIn(self: *const @This(), frame_index: usize) []bool {
@@ -626,6 +664,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             const named = try self.allocator.alloc(bool, desc.count * frames);
             errdefer self.allocator.free(named);
             @memset(named, false);
+            const kept = try self.allocator.alloc(?u64, desc.count);
+            errdefer self.allocator.free(kept);
 
             const descriptor = metal.CounterSampleBufferDescriptor.new();
             defer descriptor.release();
@@ -643,7 +683,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                 made += 1;
             }
             try self.reserveRetirement();
-            try self.pass_times.put(self.allocator, handle, .{ .count = desc.count, .samples = samples, .named = named });
+            try self.pass_times.put(self.allocator, handle, .{ .count = desc.count, .samples = samples, .named = named, .kept = kept });
         }
 
         pub fn getPassTimes(self: *const Self, handle: Gpu.PassTimes.Handle) ?*PassTimes(frames) {

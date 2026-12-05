@@ -475,8 +475,9 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             from(ctx).destroyRetiring(handle, ResourceManager.destroyPassTimes);
         }
 
-        /// The newest submitted frame that named a slot and has finished: its samples resolved, each
-        /// slot's end less its start in the GPU's ticks, made nanoseconds against the CPU's clock.
+        /// The newest frame that named a slot and has finished — a submitted one still on its slot, or
+        /// the one kept when its slot was recorded again — each slot's time in the GPU's ticks made
+        /// nanoseconds against the CPU's clock.
         fn readPassTimes(ctx: *anyopaque, handle: Gpu.PassTimes.Handle, out: []?std.Io.Duration) !?u64 {
             const self = from(ctx);
             const set = self.resources.getPassTimes(handle) orelse return error.PassTimesNotFound;
@@ -488,20 +489,17 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
                 if (done.ticket > completed) continue;
                 if (newest == null or done.frame > set.submitted[newest.?].?.frame) newest = frame_index;
             }
-            const frame_index = newest orelse return null;
-
-            const pool = objc.autoreleasePoolPush();
-            defer objc.autoreleasePoolPop(pool);
-            const data = set.samples[frame_index].resolveCounterRange(.{ .location = 0, .length = set.count * 2 }) orelse return error.Unexpected;
-            const samples: [*]const metal.CounterResultTimestamp = @ptrCast(@alignCast(data.bytes()));
-            if (data.length() < set.count * 2 * @sizeOf(metal.CounterResultTimestamp)) return error.Unexpected;
             const now = self.device.sampleClocks();
-            for (out, set.namedIn(frame_index), 0..) |*time, named, slot| {
-                const start = samples[slot * 2].timestamp;
-                const end = samples[slot * 2 + 1].timestamp;
-                const taken = named and start != resource_manager_file.counter_error_value and end != resource_manager_file.counter_error_value and end >= start;
-                time.* = if (taken) .fromNanoseconds(self.device.ticksToNanoseconds(end - start, now)) else null;
+            const kept_is_newer = set.kept_frame != null and (newest == null or set.kept_frame.? > set.submitted[newest.?].?.frame);
+            if (kept_is_newer) {
+                for (out, set.kept) |*time, ticks| time.* = if (ticks) |t| .fromNanoseconds(self.device.ticksToNanoseconds(t, now)) else null;
+                return set.kept_frame.?;
             }
+            const frame_index = newest orelse return null;
+            const ticks = try self.allocator.alloc(?u64, set.count);
+            defer self.allocator.free(ticks);
+            try set.readTicks(frame_index, ticks);
+            for (out, ticks) |*time, slot| time.* = if (slot) |t| .fromNanoseconds(self.device.ticksToNanoseconds(t, now)) else null;
             return set.submitted[frame_index].?.frame;
         }
 

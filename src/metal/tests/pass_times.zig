@@ -176,6 +176,39 @@ test "the newest finished frame is read, what it did not name reads none, and a 
     try std.testing.expectEqual(numbers[1], try gpu.readPassTimes(times, &out));
 }
 
+// A program running frames ahead of the GPU reuses each slot as soon as its frame finishes: read after
+// its next submit, the frame would always be gone. At a depth of one the slot is reused by the very
+// next frame.
+test "a finished frame's times are kept when its slot is recorded again" {
+    const backend = try harness.device(harness.headless(1));
+    const gpu = backend.gpuContext();
+    if (!gpu.limits().pass_times) return error.SkipZigTest;
+    const scene = try Scene.init(gpu);
+    defer scene.deinit();
+    const times = try gpu.createPassTimes(.{ .count = 2 });
+    defer gpu.destroyPassTimes(times);
+
+    var out: [2]?std.Io.Duration = undefined;
+    const first = first: {
+        const frame = try backend.beginRendering();
+        errdefer harness.abandonFrame(backend);
+        try scene.pass(try frame.commandBuffer(), .{ .times = times, .index = 0 }, 1);
+        try backend.endRendering();
+        try backend.submit();
+        try backend.waitIdle();
+        break :first (try gpu.readPassTimes(times, &out)).?;
+    };
+
+    const frame = try backend.beginRendering();
+    errdefer harness.abandonFrame(backend);
+    try scene.pass(try frame.commandBuffer(), .{ .times = times, .index = 1 }, 1);
+    try std.testing.expectEqual(first, try gpu.readPassTimes(times, &out));
+    try std.testing.expect(out[0] != null);
+    try std.testing.expectEqual(null, out[1]);
+    try backend.endRendering();
+    try backend.submit();
+}
+
 test "a set of no slots, an output of another length, a slot past the set, a slot named twice and a destroyed set are refused" {
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();

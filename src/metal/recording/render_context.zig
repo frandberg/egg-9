@@ -274,13 +274,8 @@ pub fn RenderContext(comptime frames: u32) type {
             }
             const encoder = objc.retainObject(recorder.command_buffer.renderCommandEncoderWithDescriptor(descriptor) orelse return error.OutOfDeviceMemory);
             if (timed) |set| {
-                const named = set.namedIn(recorder.frame_index);
-                if (!set.recording[recorder.frame_index]) {
-                    set.recording[recorder.frame_index] = true;
-                    set.submitted[recorder.frame_index] = null;
-                    @memset(named, false);
-                }
-                named[desc.timed.?.index] = true;
+                if (!set.recording[recorder.frame_index]) set.beginNaming(recorder.frame_index);
+                set.namedIn(recorder.frame_index)[desc.timed.?.index] = true;
             }
 
             // What the pass samples through the table, Metal cannot see: named here, so it orders the
