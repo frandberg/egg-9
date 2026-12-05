@@ -1135,7 +1135,9 @@ live`).
   does (`src/runtime/CLAUDE.md`).
 - **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
   step, what closing means and whether it starts on a scene its host names; any host provides them
-  through `Context` and `onInit` and runs it as a `Hosted`. The
+  through `Context` and `onInit` and runs it as a `Hosted`, stepping it at its step and drawing it at
+  the display's pace, each frame at the fraction of a step it is past the last — which the engine's
+  worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). The
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
   inspector, ImGuizmo's handles, viewports that are canvases.

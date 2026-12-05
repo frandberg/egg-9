@@ -20,6 +20,10 @@ there is to learn here.
   chosen by `-Dgpu`; shaders are written once, in GLSL, and converted for Metal at build time.
 - **Windows** — on macOS through Cocoa, whose run loop calls the game's frames as the display is
   ready for them, and through GLFW everywhere else (on macOS too, by `-Dwindow-system=glfw`).
+- **Frames** — your game steps at its own fixed rate and is drawn at the display's: every frame,
+  between steps as well as on them, the engine's worlds drawing what moved blended from where it was
+  as the step began — smooth on a 120 Hz screen for a 60 Hz game, and timed by when the display shows
+  each frame on macOS.
 - **Rendering** — depth-sorted sprites, each a named sprite of an atlas or a whole texture, with
   per-quad filtering, view culling and growing capacity;
   tiled parallax backgrounds; tilemaps; lines; rectangles and circles, filled or outlined, their
@@ -195,8 +199,9 @@ Per area, as a game needs them:
 - **Rendering**: a renderer recording on a thread of its own, so its culling, sorting and recording
   overlap the next update — the renderer's choice, not the engine's: `Renderer2D` keeping a
   double-buffered copy of its drawables and its own thread. The backend's part is a transfer command
-  pool per recording thread. Frames drawn between two steps, interpolated, for a display faster than
-  the app's step: a frame that owes no step draws nothing today.
+  pool per recording thread. Frames timed by when they are shown on GLFW too, where a driver says
+  (Vulkan's present timing); a frame left undrawn when nothing moved, for an idle editor; a camera
+  turned by the mouse at the display's rate rather than the step's, for a first-person game.
 - **Light in 2D**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
