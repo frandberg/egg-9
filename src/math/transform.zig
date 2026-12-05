@@ -20,6 +20,13 @@ pub fn rotate(v: Vec2f, angle: f32) Vec2f {
     return .{ .x = v.x * c - v.y * s, .y = v.x * s + v.y * c };
 }
 
+/// One axis's scale `t` of the way from `from` to `to`, or `to`'s once `t` is past 0 when the sign
+/// changes: a flip is no motion, and a blend through zero would draw the thing flat.
+pub fn lerpScale(from: f32, to: f32, t: f32) f32 {
+    if ((from < 0) != (to < 0)) return if (t > 0) to else from;
+    return from + (to - from) * t;
+}
+
 /// A 2D placement: scaled, then turned counterclockwise by `rotation` radians, then moved to `position`,
 /// whose `z` is depth — farther is larger. Places the unit quad, corners at `(±0.5, ±0.5)`, that
 /// sprites and other quads are drawn from, and an entity: its `transform` component, relative to its
@@ -168,6 +175,19 @@ pub const Transform2D = struct {
             .position = .{ .x = matrix[3][0], .y = matrix[3][1], .z = matrix[3][2] },
             .rotation = std.math.atan2(x_axis.y, x_axis.x),
             .scale = .{ .x = @sqrt(x_axis.x * x_axis.x + x_axis.y * x_axis.y), .y = if (determinant < 0) -length_y else length_y },
+        };
+    }
+
+    /// The placement `t` of the way from `from` to `to`: `from` at 0, `to` at 1. The position and the
+    /// scale are blended straight, the turn the shorter way round, and an axis whose scale changes
+    /// sign — a flip, which is no motion — takes `to`'s at once.
+    pub fn lerp(from: Transform2D, to: Transform2D, t: f32) Transform2D {
+        var turn = to.rotation - from.rotation;
+        turn -= std.math.tau * @round(turn / std.math.tau);
+        return .{
+            .position = Vector.lerp(from.position, to.position, t),
+            .rotation = from.rotation + turn * t,
+            .scale = .{ .x = lerpScale(from.scale.x, to.scale.x, t), .y = lerpScale(from.scale.y, to.scale.y, t) },
         };
     }
 
@@ -430,4 +450,37 @@ test "Transform2D inverseMat4" {
             try std.testing.expectApproxEqAbs(expected[col][row], result[col][row], std.math.floatEps(f32));
         }
     }
+}
+
+fn expectSamePlacement2D(expected: Transform2D, actual: Transform2D) !void {
+    const e = expected.mat4();
+    const a = actual.mat4();
+    inline for (0..4) |column| inline for (0..4) |row| {
+        try std.testing.expectApproxEqAbs(e[column][row], a[column][row], 1e-5);
+    };
+}
+
+test "lerp is each end at 0 and 1, and between them halfway at 0.5" {
+    const from: Transform2D = .{ .position = .{ .x = 1, .y = -2, .z = 0.5 }, .rotation = 0.25, .scale = .{ .x = 2, .y = 1 } };
+    const to: Transform2D = .{ .position = .{ .x = 5, .y = 2, .z = 1.5 }, .rotation = 1.25, .scale = .{ .x = 4, .y = 3 } };
+    try expectSamePlacement2D(from, Transform2D.lerp(from, to, 0));
+    try expectSamePlacement2D(to, Transform2D.lerp(from, to, 1));
+    try expectSamePlacement2D(.{ .position = .{ .x = 3, .y = 0, .z = 1 }, .rotation = 0.75, .scale = .{ .x = 3, .y = 2 } }, Transform2D.lerp(from, to, 0.5));
+}
+
+test "lerp turns the shorter way round, across a half turn" {
+    // From just short of a half turn to just past it the other way: 0.2 radians apart, not 2π − 0.2.
+    const from: Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = std.math.pi - 0.1 };
+    const to: Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = -std.math.pi + 0.1 };
+    try expectSamePlacement2D(.{ .position = from.position, .rotation = std.math.pi }, Transform2D.lerp(from, to, 0.5));
+    try expectSamePlacement2D(to, Transform2D.lerp(from, to, 1));
+}
+
+test "lerp takes a flipped axis's scale at once, and blends the other" {
+    const from: Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1 } };
+    const to: Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = -1, .y = 3 } };
+    const early = Transform2D.lerp(from, to, 0.1);
+    try std.testing.expectEqual(@as(f32, -1), early.scale.x);
+    try std.testing.expectApproxEqAbs(@as(f32, 1.2), early.scale.y, 1e-6);
+    try std.testing.expectEqual(@as(f32, 1), Transform2D.lerp(from, to, 0).scale.x);
 }

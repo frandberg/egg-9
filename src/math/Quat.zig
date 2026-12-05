@@ -97,6 +97,31 @@ pub fn integrate(self: Quat, angular_velocity: Vec3f, dt: f32) Quat {
     return fromAxisAngle(angular_velocity, speed * dt).mul(self).normalize();
 }
 
+/// The turn `t` of the way from `from` to `to`, both unit quaternions, along the shorter arc at an even
+/// angular speed: `from` at 0, `to` at 1, as a turn. A quaternion and its negation are one turn, so
+/// the arc is taken from whichever of `to` and `−to` is nearer `from`. Unit length.
+pub fn slerp(from: Quat, to: Quat, t: f32) Quat {
+    var cos_angle = from.x * to.x + from.y * to.y + from.z * to.z + from.w * to.w;
+    const sign: f32 = if (cos_angle < 0) -1 else 1;
+    cos_angle *= sign;
+    // Nearly one turn: the sine below would be near zero, and a straight blend is as good.
+    var from_weight = 1 - t;
+    var to_weight = t;
+    if (cos_angle < 1 - 1e-5) {
+        const angle = std.math.acos(cos_angle);
+        const sin_angle = @sin(angle);
+        from_weight = @sin((1 - t) * angle) / sin_angle;
+        to_weight = @sin(t * angle) / sin_angle;
+    }
+    to_weight *= sign;
+    return (Quat{
+        .x = from.x * from_weight + to.x * to_weight,
+        .y = from.y * from_weight + to.y * to_weight,
+        .z = from.z * from_weight + to.z * to_weight,
+        .w = from.w * from_weight + to.w * to_weight,
+    }).normalize();
+}
+
 /// The turn of Euler angles, in radians: `angles.y` about +y, then `angles.x` about the turned +x, then
 /// `angles.z` about the turned +z — yaw, pitch and roll, the order a camera flies in, so a turn about
 /// +x alone is a pitch and its sign the axis's (positive turns +y toward +z, down for a camera).
@@ -318,4 +343,37 @@ fn expectQuatTurn(expected: Quat, actual: Quat) !void {
     inline for (.{ Vec3f{ .x = 1, .y = 0, .z = 0 }, Vec3f{ .x = 0, .y = 1, .z = 0 }, Vec3f{ .x = 0, .y = 0, .z = 1 } }) |axis| {
         try expectVecWithin(expected.rotate(axis), actual.rotate(axis), 1e-3);
     }
+}
+
+/// The angle of the turn from `a` to `b`, in radians, 0 up to π.
+fn angleBetween(a: Quat, b: Quat) f32 {
+    const d = @abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+    return 2 * std.math.acos(@min(d, 1));
+}
+
+test "slerp is each end at 0 and 1, and halfway in angle at 0.5, unit length" {
+    const from = fromAxisAngle(.{ .x = 0.2, .y = 1, .z = -0.3 }, 0.4);
+    const to = fromAxisAngle(.{ .x = 1, .y = -0.5, .z = 0.1 }, 2.1);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), angleBetween(from, slerp(from, to, 0)), 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), angleBetween(to, slerp(from, to, 1)), 1e-3);
+    const half = slerp(from, to, 0.5);
+    try std.testing.expect(half.isUnit());
+    const whole = angleBetween(from, to);
+    try std.testing.expectApproxEqAbs(whole / 2, angleBetween(from, half), 1e-3);
+    try std.testing.expectApproxEqAbs(whole / 2, angleBetween(half, to), 1e-3);
+    // A quarter of the way is a quarter of the angle: an even speed, not a straight blend's.
+    try std.testing.expectApproxEqAbs(whole / 4, angleBetween(from, slerp(from, to, 0.25)), 1e-3);
+}
+
+test "slerp takes the shorter arc: a turn and its negation blend without turning" {
+    const turn = fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, 1.3);
+    const negated: Quat = .{ .x = -turn.x, .y = -turn.y, .z = -turn.z, .w = -turn.w };
+    try std.testing.expectApproxEqAbs(@as(f32, 0), angleBetween(turn, slerp(turn, negated, 0.5)), 1e-3);
+    // From a sixth of a turn one way to a sixth the other, through no turn, not the half turn.
+    const left = fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 3.0);
+    const right = fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, -std.math.pi / 3.0);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), angleBetween(identity, slerp(left, right, 0.5)), 1e-3);
+    // Expressed the long way round, the same pair still meets in the middle at no turn.
+    const right_long: Quat = .{ .x = -right.x, .y = -right.y, .z = -right.z, .w = -right.w };
+    try std.testing.expectApproxEqAbs(@as(f32, 0), angleBetween(identity, slerp(left, right_long, 0.5)), 1e-3);
 }

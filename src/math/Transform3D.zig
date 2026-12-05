@@ -8,6 +8,7 @@ const Vector = @import("vector.zig");
 const Matrix = @import("matrix.zig");
 const Quat = @import("Quat.zig");
 const Transform2D = @import("transform.zig").Transform2D;
+const lerpScale = @import("transform.zig").lerpScale;
 
 const Vec3f = Vector.Vec3(f32);
 const Mat4f = Matrix.Mat(4, 4, f32);
@@ -122,6 +123,21 @@ pub fn localize(self: Transform3D, world: Transform3D) Transform3D {
     return result;
 }
 
+/// The placement `t` of the way from `from` to `to`: `from` at 0, `to` at 1. The position and the
+/// scale are blended straight, the turn along the shorter arc (`Quat.slerp`), and an axis whose scale
+/// changes sign — a mirror, which is no motion — takes `to`'s at once.
+pub fn lerp(from: Transform3D, to: Transform3D, t: f32) Transform3D {
+    return .{
+        .position = Vector.lerp(from.position, to.position, t),
+        .rotation = Quat.slerp(from.rotation, to.rotation, t),
+        .scale = .{
+            .x = lerpScale(from.scale.x, to.scale.x, t),
+            .y = lerpScale(from.scale.y, to.scale.y, t),
+            .z = lerpScale(from.scale.z, to.scale.z, t),
+        },
+    };
+}
+
 /// `rotation` seen through the mirror `scale`'s signs make: the same turn, about the mirrored axis, and
 /// the other way for an odd number of mirrors. Its own inverse.
 fn mirror(rotation: Quat, scale: Vec3f) Quat {
@@ -215,4 +231,22 @@ test "the axes are the turned +x, +y and +z, unit whatever the scale" {
     try std.testing.expectApproxEqAbs(@as(f32, -1), quarter.right().z, tolerance);
     try std.testing.expectApproxEqAbs(@as(f32, 1), quarter.up().y, tolerance);
     try std.testing.expectApproxEqAbs(@as(f32, 1), Vector.length(turned.forward()), tolerance);
+}
+
+test "lerp is each end at 0 and 1, moved and turned halfway at 0.5" {
+    const from: Transform3D = .{ .position = .{ .x = 1, .y = 0, .z = -1 }, .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, 0.2), .scale = .{ .x = 1, .y = 2, .z = 1 } };
+    const to: Transform3D = .{ .position = .{ .x = 3, .y = 4, .z = 1 }, .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, 1.2), .scale = .{ .x = 3, .y = 2, .z = 1 } };
+    try expectSamePlacement(from, lerp(from, to, 0));
+    try expectSamePlacement(to, lerp(from, to, 1));
+    try expectSamePlacement(.{
+        .position = .{ .x = 2, .y = 2, .z = 0 },
+        .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, 0.7),
+        .scale = .{ .x = 2, .y = 2, .z = 1 },
+    }, lerp(from, to, 0.5));
+}
+
+test "lerp takes a mirrored axis's scale at once" {
+    const from: Transform3D = .identity;
+    const to: Transform3D = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 1, .y = 1, .z = -1 } };
+    try std.testing.expectEqual(@as(f32, -1), lerp(from, to, 0.1).scale.z);
 }
