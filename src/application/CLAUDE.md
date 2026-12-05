@@ -160,6 +160,12 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   its `StartError`, `FeedError`, `TickError`, `RenderError` and `ReloadError` are the sets of the
   callbacks they call, so a host knows what its app can fail with. `check` accepts any error union: Zig
   gives no way to tell an inferred set from a named one.
+- **`onRender` is handed `step_fraction`**: how far its frame lies past the last step, 0 up to 1, in
+  steps. A host draws as often as its display shows frames, between steps as well as on them, so a
+  frame draws the last step's state blended that far from the one before — a picture up to a step
+  behind the newest, never a guess ahead of it. Not a time in seconds: the app's own step converts a
+  fraction, and a blend needs nothing else. The engine's worlds blend by it (`src/engine/CLAUDE.md`);
+  an app drawing on its own blends what it moves, or draws the last step whole.
 - **`onUpdate` returns a `Request`** — `.quit` today — instead of calling `ctx.quit()`. A host
   intercepts a returned value with no setup: the runtime ends the program, the editor stops playing.
 - **`onEvent` returns nothing.** A "handled" `bool` would serve a layer stack, and there is none
@@ -182,7 +188,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   "clear before the drain", since the next drain is the next frame's events. Skipping the clear while a
   host holds its app still fires a press made meanwhile on the resume; clearing before the update hides
   every press. It fails silently, so it is written once, here.
-- **Pausing is the host's.** Only the editor holds its game still; it calls `idle` instead of `tick`.
+- **Pausing is the host's.** Only the editor holds its game still; it calls `idle` instead of `tick`,
+  and draws it at a fraction of 1 — its last step whole, nothing blended toward it.
 - **`feed` folds an event and hands it to `onEvent`**, so a hosted app hears what its host routes to
   it and nothing else.
 

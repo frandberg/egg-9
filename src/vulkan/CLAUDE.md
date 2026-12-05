@@ -76,6 +76,11 @@ instance extensions and a presentation-support query) and surfaces arrive made (
     count, so `attachments` and `render_finished` semaphores are per swapchain *image* with a live
     `image_count` behind them, while `image_available` and submission tickets are per frame slot.
     That asymmetry is why `Swapchain` keeps one of each.
+- **Swapchains present in FIFO, in step with the display** (`resources/swapchain.zig`). A program
+  draws a frame whenever it can, between its steps as well as on them, and FIFO's acquire is what
+  holds it to the display's rate. Not mailbox: it never blocks, so the frames it replaces are drawn
+  for nothing and a loop with nothing else pacing it spins. `present` says whether it showed
+  anything, so a loop whose windows are all minimized waits for its next step instead.
 - **A canceled frame takes back its transitions.** An image's `last_usage` is what the frame being
   recorded leaves it in; `submitted_usage` is what the last submitted frame does. `Backend.submit`
   commits one to the other for every offscreen and swapchain image (`ResourceManager.commitFrameUsages`),

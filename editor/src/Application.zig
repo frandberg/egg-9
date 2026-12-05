@@ -95,8 +95,12 @@ settings: Settings,
 confirm: ?Confirm = null,
 /// The editor is done: the next `onUpdate` asks the runtime to end it.
 quit: bool = false,
-/// The last update's step, for ImGui's frame timing and the camera's controls.
+/// Seconds since the last frame drawn, for ImGui's frame timing and the camera's controls: frames come
+/// at the display's pace, not the step's. Held between a millisecond and a tenth of a second, so a
+/// stall does not throw a flown camera across the scene.
 dt: f32 = 1.0 / 60.0,
+/// When the last frame was drawn, on the `awake` clock.
+last_frame: ?std.Io.Timestamp = null,
 show_demo: bool = false,
 status: Status = .{},
 /// The game's atlases and tilemaps by name, from its registry: what the pickers and the Assets panel
@@ -799,7 +803,6 @@ fn runFolderPick(self: *Application, purpose: FolderPurpose) !void {
 /// The editor reads its input through ImGui (`onEvent`), so the input it is handed goes unread.
 pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration) std.mem.Allocator.Error!application.Request {
     if (self.quit) return .quit;
-    self.dt = engine.utils.time.seconds(time_step);
     if (self.folder_pick) |purpose| {
         self.folder_pick = null;
         try self.runFolderPick(purpose);
@@ -863,7 +866,10 @@ pub fn onEvent(self: *Application, event: engine.WindowSystem.Event) error{}!voi
     }
 }
 
-pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!void {
+pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction: f32) RenderError!void {
+    const now = std.Io.Timestamp.now(self.ctx.io, .awake);
+    if (self.last_frame) |last| self.dt = std.math.clamp(engine.utils.time.seconds(last.durationTo(now)), 1e-3, 0.1);
+    self.last_frame = now;
     try self.gui.newFrame(self.dt);
     // A frame that fails is ended unrendered: ImGui's next `newFrame` asserts on one left open.
     errdefer ig.endFrame();
@@ -945,7 +951,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame) RenderError!v
     if (self.play.isPlaying()) {
         // The game draws itself, through its own camera, into its canvases — the viewport and any panels.
         // The authored scene and its overlays wait until play stops.
-        self.play.render(frame) catch |err| {
+        self.play.render(frame, step_fraction) catch |err| {
             const why = self.failureOf(err);
             log.err("game render failed: {s}", .{why});
             self.status.set("stopping: the game's render failed ({s})", .{why});

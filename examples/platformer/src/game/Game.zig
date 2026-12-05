@@ -296,7 +296,7 @@ fn countCoins(self: *Game) !void {
     try self.world.renderer.setString(text, counted);
 }
 
-pub fn onRender(self: *Game, frame: engine.rendering.Frame) RenderError!void {
+pub fn onRender(self: *Game, frame: engine.rendering.Frame, _: f32) RenderError!void {
     if (self.debug) {
         try self.world.drawDebug(.{}, .{});
         try self.drawGroundRay();

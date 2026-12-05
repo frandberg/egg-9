@@ -252,11 +252,13 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             try self.renderContext().end();
         }
 
-        pub fn present(self: *VulkanBackend) PresentError!void {
+        /// Present what the frame drew to each surface. Whether anything was shown: a frame that
+        /// acquired no image — every window minimized — shows nothing.
+        pub fn present(self: *VulkanBackend) PresentError!bool {
             if (!gpu_config.presentation) {
                 @compileError("Presentation is not enabled in the GPU config.");
             }
-            try self.resource_manager.presentSurfaces();
+            return self.resource_manager.presentSurfaces();
         }
 
         pub fn gpuContext(self: *VulkanBackend) Gpu.Context {

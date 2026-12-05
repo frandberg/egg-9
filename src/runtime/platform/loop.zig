@@ -1,11 +1,12 @@
 //! The driver of a program whose platform leaves the loop to it — headless, or on a window system
-//! whose events are polled (GLFW): the program started, a frame run each time a step is owed, and the
-//! program stopped once it is no longer running.
+//! whose events are polled (GLFW): the program started, frames run as fast as presenting lets them —
+//! the display's pace — or, when a frame shows nothing, each time a step is owed, and the program
+//! stopped once it is no longer running.
 
 const std = @import("std");
 
-/// Runs `Program` (a `Runtime`) from start to end on this thread, waiting after each frame until the
-/// next step is owed.
+/// Runs `Program` (a `Runtime`) from start to end on this thread, waiting after a frame no window
+/// showed until the next step is owed.
 pub fn run(
     comptime Program: type,
     allocator: std.mem.Allocator,
@@ -17,7 +18,6 @@ pub fn run(
     defer program.deinit();
 
     while (program.isRunning()) {
-        try program.runFrame();
-        try program.nextStepTime().wait(io);
+        if (!try program.runFrame()) try program.nextStepTime().wait(io);
     }
 }

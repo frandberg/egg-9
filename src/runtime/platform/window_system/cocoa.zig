@@ -82,7 +82,7 @@ fn Driver(comptime Program: type) type {
             self.startLinks() catch |err| return self.fail(err);
         }
 
-        /// A link on each canvas's layer, asking for the app's step rate.
+        /// A link on each canvas's layer.
         fn startLinks(self: *Self) !void {
             const program = self.program.?;
             const windows = program.windows.values[0..program.windows_made];
@@ -95,7 +95,7 @@ fn Driver(comptime Program: type) type {
                     .callback = .{ .context = link, .ready = &ready },
                 };
                 const layer = try metal_cocoa.layerOf(try program.window_system.nativeWindow(window.window));
-                link.link = .init(layer, @floatCast(1 / step_seconds), &link.callback);
+                link.link = .init(layer, &link.callback);
             }
         }
 
@@ -106,8 +106,8 @@ fn Driver(comptime Program: type) type {
         }
 
         /// A link has its layer's next drawable: the surface's for the next frame, which the first
-        /// link's call runs. What that frame does not draw — it owed no step, or drew nothing there — is
-        /// released after it: a drawable kept would leave its layer short, and its link silent.
+        /// link's call runs. What that frame does not draw is released after it: a drawable kept would
+        /// leave its layer short, and its link silent.
         fn ready(context: *anyopaque, drawable: *metal_cocoa.DisplayLink.Drawable) void {
             const link: *Link = @ptrCast(@alignCast(context));
             const self = link.driver;
@@ -135,7 +135,7 @@ fn Driver(comptime Program: type) type {
             const program = self.program orelse return;
             self.in_frame = true;
             defer self.in_frame = false;
-            program.runFrame() catch |err| return self.fail(err);
+            _ = program.runFrame() catch |err| return self.fail(err);
             self.last_frame = std.Io.Timestamp.now(self.io, .awake);
             if (!program.isRunning()) self.stop();
         }

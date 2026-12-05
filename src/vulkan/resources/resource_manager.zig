@@ -694,19 +694,24 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
         }
 
-        pub fn presentSurfaces(self: *Self) (swapchain_file.PresentError || swapchain_file.InitError || vk.DeviceWrapper.QueueWaitIdleError)!void {
+        /// Present each swapchain's acquired image, and rebuild those that asked. Whether any image was
+        /// presented.
+        pub fn presentSurfaces(self: *Self) (swapchain_file.PresentError || swapchain_file.InitError || vk.DeviceWrapper.QueueWaitIdleError)!bool {
             // Only a presenting device presents, and it always has a present queue.
             const present_queue = self.core_handles.present_queue.?;
             var dirty_surfaces: std.ArrayList(Gpu.Surface.Handle) = .empty;
             defer dirty_surfaces.deinit(self.allocator);
 
             var first_error: ?swapchain_file.PresentError = null;
+            var presented = false;
             var present_it = self.swapchains.iterator();
             while (present_it.next()) |kv| {
-                kv.value_ptr.present(present_queue) catch |err| {
+                if (kv.value_ptr.present(present_queue)) |shown| {
+                    presented = presented or shown;
+                } else |err| {
                     log.err("failed to present surface {f}: {}", .{ kv.key_ptr.*, err });
                     if (first_error == null) first_error = err;
-                };
+                }
                 if (kv.value_ptr.dirty) {
                     try dirty_surfaces.append(self.allocator, kv.key_ptr.*);
                 }
@@ -722,6 +727,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
 
             if (first_error) |err| return err;
+            return presented;
         }
 
         fn getSwapchain(self: *Self, surface_handle: Gpu.Surface.Handle) ?*Swapchain(frames) {

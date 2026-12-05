@@ -28,7 +28,7 @@ const assert = utils.assert;
 /// What making or remaking a swapchain fails with: asking the surface what it supports, Vulkan's
 /// swapchain, images, views and semaphores, out of memory, and a surface wanting more images than a
 /// swapchain keeps.
-pub const InitError = std.mem.Allocator.Error || vk.InstanceWrapper.GetPhysicalDeviceSurfaceCapabilitiesKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfaceFormatsKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfacePresentModesKHRError || vk.DeviceWrapper.CreateSwapchainKHRError || vk.DeviceWrapper.GetSwapchainImagesKHRError || vk.DeviceWrapper.CreateImageViewError || vk.DeviceWrapper.CreateSemaphoreError || error{SwapchainImageCountTooLarge};
+pub const InitError = std.mem.Allocator.Error || vk.InstanceWrapper.GetPhysicalDeviceSurfaceCapabilitiesKHRError || vk.InstanceWrapper.GetPhysicalDeviceSurfaceFormatsKHRError || vk.DeviceWrapper.CreateSwapchainKHRError || vk.DeviceWrapper.GetSwapchainImagesKHRError || vk.DeviceWrapper.CreateImageViewError || vk.DeviceWrapper.CreateSemaphoreError || error{SwapchainImageCountTooLarge};
 
 /// What acquiring an image fails with: waiting on its slot's last submission, Vulkan's acquire, and an
 /// image the driver does not hand over.
@@ -152,8 +152,10 @@ pub fn Swapchain(comptime frames: u32) type {
             self.submission_tickets[self.frame_slot] = ticket;
         }
 
-        pub fn present(self: *Self, present_queue: Queue.Ref) PresentError!void {
-            const image_index = self.acquired_image orelse return;
+        /// Present the acquired image. Whether it was: none was acquired, or the swapchain is out of
+        /// date, and nothing is shown.
+        pub fn present(self: *Self, present_queue: Queue.Ref) PresentError!bool {
+            const image_index = self.acquired_image orelse return false;
 
             if (self.submission_tickets[self.frame_slot] == null) return error.SwapchainImageNotSubmitted;
 
@@ -176,7 +178,7 @@ pub fn Swapchain(comptime frames: u32) type {
                 // reports it promptly here where MoltenVK tends to report `suboptimal_khr` below instead.
                 error.OutOfDateKHR => {
                     self.dirty = true;
-                    return;
+                    return false;
                 },
                 // A lost device or surface: nothing presents again, so the caller hears of it.
                 else => return err,
@@ -187,6 +189,7 @@ pub fn Swapchain(comptime frames: u32) type {
                 .suboptimal_khr => self.dirty = true,
                 else => unreachable, // The binding returns no other success code.
             }
+            return true;
         }
 
         pub fn resize(self: *Self, new_size: math.Size2Du) void {
@@ -209,17 +212,14 @@ pub fn Swapchain(comptime frames: u32) type {
         const SupportInfo = struct {
             capabilities: vk.SurfaceCapabilitiesKHR,
             formats: []const vk.SurfaceFormatKHR,
-            present_modes: []const vk.PresentModeKHR,
 
             fn query(allocator: std.mem.Allocator, instance: vk.InstanceProxy, physical_device: vk.PhysicalDevice, surface: vk.SurfaceKHR) !SupportInfo {
                 const capabilities = try instance.getPhysicalDeviceSurfaceCapabilitiesKHR(physical_device, surface);
                 const formats = try instance.getPhysicalDeviceSurfaceFormatsAllocKHR(physical_device, surface, allocator);
-                const present_modes = try instance.getPhysicalDeviceSurfacePresentModesAllocKHR(physical_device, surface, allocator);
 
                 return .{
                     .capabilities = capabilities,
                     .formats = formats,
-                    .present_modes = present_modes,
                 };
             }
 
@@ -232,15 +232,6 @@ pub fn Swapchain(comptime frames: u32) type {
                     }
                 }
                 return self.formats[0];
-            }
-
-            fn selectPresentMode(self: SupportInfo) vk.PresentModeKHR {
-                for (self.present_modes) |available_mode| {
-                    if (available_mode == .mailbox_khr) {
-                        return .mailbox_khr;
-                    }
-                }
-                return .fifo_khr;
             }
         };
 
@@ -272,11 +263,10 @@ pub fn Swapchain(comptime frames: u32) type {
             };
 
             const surface_format = support_info.selectSurfaceFormat(&preferred_formats);
-            const present_mode = support_info.selectPresentMode();
-
-            // The swapchain's own policy, independent of frame pacing: mailbox needs a third image to
-            // have something to replace, fifo does not.
-            const max_image_count: u32 = if (present_mode == .mailbox_khr) 3 else 2;
+            // Presented in step with the display, which paces a program drawing every frame it can
+            // (`src/vulkan/CLAUDE.md`). Every device offers it; two images are all it needs.
+            const present_mode: vk.PresentModeKHR = .fifo_khr;
+            const max_image_count: u32 = 2;
             var image_count = support_info.capabilities.min_image_count + 1;
 
             if (support_info.capabilities.max_image_count != 0 and

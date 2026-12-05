@@ -71,6 +71,6 @@ pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) Up
     return .none;
 }
 
-pub fn onRender(self: *Game, frame: engine.rendering.Frame) RenderError!void {
+pub fn onRender(self: *Game, frame: engine.rendering.Frame, _: f32) RenderError!void {
     try self.world.render(frame, self.ctx.canvas(.main));
 }

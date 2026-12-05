@@ -65,7 +65,8 @@ pub const GameApi = struct {
     /// One step; what the game asked of its host in `request`.
     tick: *const fn (game: *anyopaque, time_step: std.Io.Duration, request: *interface.Request) ?[*:0]const u8,
     idle: *const fn (game: *anyopaque) void,
-    render: *const fn (game: *anyopaque, frame: core.rendering.Frame) ?[*:0]const u8,
+    /// A frame drawn `step_fraction` of a step past the last step.
+    render: *const fn (game: *anyopaque, frame: core.rendering.Frame, step_fraction: f32) ?[*:0]const u8,
     /// The game's code was swapped under it: its memory, started by another library of the same
     /// `state_layout`, is this library's from now on. Runs the game's `onReload`, if it has one.
     reload: *const fn (game: *anyopaque) ?[*:0]const u8,
@@ -225,8 +226,8 @@ pub fn Library(comptime Game: type, comptime fingerprint: []const u8) type {
             from(game).hosted.idle();
         }
 
-        fn render(game: *anyopaque, frame: core.rendering.Frame) ?[*:0]const u8 {
-            from(game).hosted.render(frame) catch |err| return @errorName(err);
+        fn render(game: *anyopaque, frame: core.rendering.Frame, step_fraction: f32) ?[*:0]const u8 {
+            from(game).hosted.render(frame, step_fraction) catch |err| return @errorName(err);
             return null;
         }
 

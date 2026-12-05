@@ -37,6 +37,8 @@ pub fn RenderContext(comptime frames: u32) type {
         frames_submitted: usize = 0,
         /// The recorders this frame vended, in order, in the slot's arena.
         recorders: std.ArrayList(*Recorder) = .empty,
+        /// Whether the last frame submitted presented a drawable.
+        presented: bool = false,
 
         const Slot = struct {
             /// The graphics queue's value its last submission signals.
@@ -132,7 +134,7 @@ pub fn RenderContext(comptime frames: u32) type {
             defer if (own) |command_buffer| command_buffer.release();
             const last = own orelse self.recorders.items[self.recorders.items.len - 1].command_buffer;
             resources.commitResidency();
-            resources.presentDrawables(last);
+            self.presented = resources.presentDrawables(last);
             const ticket = graphics.signalNext(last);
             for (self.recorders.items) |recorder| {
                 recorder.command_buffer.commit();
@@ -158,6 +160,7 @@ pub fn RenderContext(comptime frames: u32) type {
                 releaseRecorder(recorder);
             }
             resources.dropDrawables();
+            self.presented = false;
             self.current = null;
             self.recorders = .empty;
         }

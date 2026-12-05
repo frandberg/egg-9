@@ -69,8 +69,9 @@ pub fn Hosted(comptime App: type) type {
             self.input.beginFrame();
         }
 
-        pub fn render(self: *Self, frame: core.rendering.Frame) RenderError!void {
-            if (@hasDecl(App, "onRender")) try self.app.onRender(frame);
+        /// The app draws a frame `step_fraction` of a step past its last step (`onRender`).
+        pub fn render(self: *Self, frame: core.rendering.Frame, step_fraction: f32) RenderError!void {
+            if (@hasDecl(App, "onRender")) try self.app.onRender(frame, step_fraction);
         }
 
         /// The app's code was swapped under its state by a host that reloads it: its `onReload`, if it

@@ -205,10 +205,11 @@ pub fn Runtime(comptime desc: application.Desc) type {
         }
 
         /// One frame, as the program's driver calls it: the window system's events, the loads finished
-        /// since the last, every step the clock owes the app (`FixedStep`), uploads flushed — then, when
-        /// a step ran, the app drawn, submitted and presented. A frame that owes no step draws nothing,
-        /// since the picture would be the last one again.
-        pub fn runFrame(self: *Self) FrameError!void {
+        /// since the last, every step the clock owes the app (`FixedStep`), uploads flushed — then the
+        /// app drawn at the fraction of a step the frame is past the last, submitted and presented.
+        /// Whether a window showed it: a frame drawn to no window — none has one, every one is
+        /// minimized — shows nothing, and the driver paces by the steps instead.
+        pub fn runFrame(self: *Self) FrameError!bool {
             _ = self.frame_arena.reset(.retain_capacity);
 
             if (config.window_system != null) {
@@ -230,17 +231,17 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 // It bounds latency; it does not make the frame wait for anything.
                 try self.gpuBackend().flushUploads();
             }
+            var shown = false;
             if (comptime draws) {
-                if (steps > 0) {
-                    try self.renderApplication();
-                    try self.gpuBackend().submit();
-                    if (comptime config.hasPresentation()) try self.gpuBackend().present();
-                }
+                try self.renderApplication();
+                try self.gpuBackend().submit();
+                if (comptime config.hasPresentation()) shown = try self.gpuBackend().present();
             }
 
             if (self.quit_requested) {
                 self.is_running.store(false, .monotonic);
             }
+            return shown;
         }
 
         /// When the next step is owed, on the `awake` clock: what a driver of its own waits for after a
@@ -351,7 +352,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
         fn renderApplication(self: *Self) !void {
             const hosted = self.hosted orelse return;
             const frame = try self.gpuBackend().beginRendering();
-            hosted.render(frame) catch |err| {
+            hosted.render(frame, self.fixed_step.fraction()) catch |err| {
                 log.err("application render failed: {}", .{err});
             };
             try self.gpuBackend().endRendering();

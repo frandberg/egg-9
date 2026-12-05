@@ -36,7 +36,7 @@ pub fn check(comptime App: type) ?[]const u8 {
     if (checkMethod(App, "onDeinit", &.{*App}, void, .infallible, "pub fn onDeinit(self: *Self) void")) |message| return message;
     if (checkMethod(App, "onUpdate", &.{ *App, core.Input, std.Io.Duration }, Request, .fallible, "pub fn onUpdate(self: *Self, input: Input, time_step: std.Io.Duration) UpdateError!application.Request")) |message| return message;
     if (@hasDecl(App, "onRender")) {
-        if (checkMethod(App, "onRender", &.{ *App, core.rendering.Frame }, void, .fallible, "pub fn onRender(self: *Self, frame: rendering.Frame) RenderError!void")) |message| return message;
+        if (checkMethod(App, "onRender", &.{ *App, core.rendering.Frame, f32 }, void, .fallible, "pub fn onRender(self: *Self, frame: rendering.Frame, step_fraction: f32) RenderError!void")) |message| return message;
     }
     if (@hasDecl(App, "onReload")) {
         if (checkMethod(App, "onReload", &.{*App}, void, .fallible, "pub fn onReload(self: *Self) ReloadError!void")) |message| return message;
@@ -137,7 +137,7 @@ const Complete = struct {
     pub fn onUpdate(_: *Complete, _: core.Input, _: std.Io.Duration) !Request {
         return .none;
     }
-    pub fn onRender(_: *Complete, _: core.rendering.Frame) !void {}
+    pub fn onRender(_: *Complete, _: core.rendering.Frame, _: f32) !void {}
     pub fn onEvent(_: *Complete, _: core.WindowSystem.Event) !void {}
     pub fn onReload(_: *Complete) !void {}
 };
@@ -217,7 +217,7 @@ test "an onRender of the wrong shape is rejected, by name, though onRender is op
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
             return .none;
         }
-        pub fn onRender(_: *@This(), _: core.rendering.Frame, _: core.rendering.RenderTarget) !void {}
+        pub fn onRender(_: *@This(), _: core.rendering.Frame) !void {}
     };
     try expectNamed(comptime check(OldRender), ".onRender takes the wrong number of parameters");
 }

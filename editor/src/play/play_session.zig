@@ -302,11 +302,12 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             return request;
         }
 
-        /// The game's frame, once every canvas it declared has a target to draw into.
-        pub fn render(self: *Self, frame: engine.rendering.Frame) error{GameFailed}!void {
+        /// The game's frame, once every canvas it declared has a target to draw into, `step_fraction`
+        /// past its last step — or, paused, its last step whole.
+        pub fn render(self: *Self, frame: engine.rendering.Frame, step_fraction: f32) error{GameFailed}!void {
             const current = if (self.current) |*current| current else return;
             for (0..current.api.canvases.len) |index| if (viewport(current, index).target == null) return;
-            if (current.api.render(current.memory.ptr, frame)) |failure| {
+            if (current.api.render(current.memory.ptr, frame, if (self.paused) 1 else step_fraction)) |failure| {
                 self.recordFailure(failure);
                 return error.GameFailed;
             }

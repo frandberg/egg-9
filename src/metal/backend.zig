@@ -188,9 +188,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             self.resources.resolveRetiredFrame(self.graphics.pendingValue() - 1);
         }
 
-        pub fn present(self: *MetalBackend) PresentError!void {
+        /// Whether the frame showed anything on a surface: its submission presented its drawables, and
+        /// a frame acquiring none — every window hidden, or no drawable handed — shows nothing.
+        pub fn present(self: *MetalBackend) PresentError!bool {
             if (!gpu_config.presentation) @compileError("Presentation is not enabled in the GPU config.");
-            _ = self;
+            return self.render_ctx.presented;
         }
 
         /// Commit any staged uploads to the transfer queue now. Independent of frames.

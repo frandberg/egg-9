@@ -682,14 +682,18 @@ pub fn ResourceManager(comptime frames: u32) type {
             surface.drawable = objc.retainObject(drawable);
         }
 
-        /// Have `command_buffer` present every drawable the frame acquired, and forget them.
-        pub fn presentDrawables(self: *Self, command_buffer: *metal.CommandBuffer) void {
+        /// Have `command_buffer` present every drawable the frame acquired, and forget them. Whether
+        /// there was one.
+        pub fn presentDrawables(self: *Self, command_buffer: *metal.CommandBuffer) bool {
+            var presented = false;
             var surfaces = self.surfaces.valueIterator();
             while (surfaces.next()) |surface| if (surface.drawable) |drawable| {
                 command_buffer.presentDrawable(drawable);
                 drawable.release();
                 surface.drawable = null;
+                presented = true;
             };
+            return presented;
         }
 
         /// Forget the drawables a canceled frame acquired, or that were handed over and not drawn,

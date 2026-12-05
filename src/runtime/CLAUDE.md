@@ -37,8 +37,10 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   `context()` is where services are handed to the app; add one there and on `application.Context`.
 - **A driver calls the frames, not the runtime**: `init`, `runFrame` for as long as `isRunning`, then
   `deinit`. Where the platform leaves the loop to the program — headless, and GLFW, whose events are
-  polled — the driver is a loop of its own (`platform/loop.zig`), waiting after each frame until the
-  next step is owed (`nextStepTime`). A platform whose run loop calls the program (Cocoa's, UIKit's,
+  polled — the driver is a loop of its own (`platform/loop.zig`): frames as fast as presenting lets
+  them, which is the display's pace (FIFO on Vulkan, the layer's display sync on Metal), and after a
+  frame no window showed — headless, every window minimized — a wait until the next step is owed
+  (`nextStepTime`), so it never spins. A platform whose run loop calls the program (Cocoa's, UIKit's,
   a browser's) drives it from that loop's callbacks instead — Cocoa's below. The driver owns the whole lifecycle, `init`
   included, because on such a platform the program may only start inside a callback (UIKit's launch).
   - **Not a loop the runtime owns, with a callback platform made to fit**: a loop can be written as
@@ -47,23 +49,25 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     a program's own loop stops.
 - **Each frame runs the steps its time owes** (`pacing/FixedStep.zig`): the time since the last frame
   added to what was carried, a step's `onUpdate` for each whole step, the rest carried — so the app's
-  time keeps the clock's pace whatever rate frames come at, a display's or the loop's. **A frame that
-  owes no step draws nothing**: with no interpolation between steps the picture would be the last one
-  again. Uploads are flushed every frame either way. **At most 100 ms is carried** (`max_lag`): a frame
+  time keeps the clock's pace whatever rate frames come at, a display's or the loop's. **Every frame
+  draws, at the fraction of a step it is past the last** (`FixedStep.fraction`, handed to `onRender`):
+  a display faster than the step shows frames between steps, each the last step blended that far from
+  the one before — up to a step behind the newest state, never a guess ahead of it, which a collision
+  or a stop would make wrong. Uploads are flushed every frame. **At most 100 ms is carried** (`max_lag`): a frame
   further behind drops the rest and the app's time runs slow through the hitch, since catching up in a
   burst of steps makes the next frame later still.
 - **Cocoa's driver** (`platform/window_system/cocoa.zig`) is AppKit's run loop calling back
   (`src/cocoa/CLAUDE.md`):
   - **The program starts once the application has launched** and is stopped and freed after the run
     loop returns; a failure on the way stops the run loop and is returned after it.
-  - **A display link per canvas** (`metal_cocoa_integration`'s, asking for the app's step rate) hands
+  - **A display link per canvas** (`metal_cocoa_integration`'s, at the display's rate) hands
     its surface each frame's drawable; **the first canvas's runs the frame**. What the frame does not
     draw is released after it (`Backend.dropHandedDrawables`): a drawable kept leaves its layer one
     short, and with the rest in flight the layer has none to give and its link stops calling.
   - **A timer every step** stops the run loop once the program no longer runs — a signal flips
     `is_running` and cannot call AppKit itself — and runs a frame itself when no link has called for
     four steps: a link stops while its window is off screen, or the screen is locked, and the app's
-    time must go on. Such a frame owes several steps and draws nothing on a surface handed no drawable.
+    time must go on. Such a frame owes several steps and shows nothing on a surface handed no drawable.
   - **No frame runs inside another**: the app's update may open a modal panel, whose run loop calls the
     link and the timer again (`in_frame`).
   - **The menu's Quit is the window system's `window_quit`**, decided as closing a window is.

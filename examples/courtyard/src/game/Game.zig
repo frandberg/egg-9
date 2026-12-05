@@ -145,7 +145,7 @@ fn facing(player: Player) math.Quat {
     return math.Quat.fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, player.yaw).mul(.fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, -player.pitch));
 }
 
-pub fn onRender(self: *Game, frame: engine.rendering.Frame) RenderError!void {
+pub fn onRender(self: *Game, frame: engine.rendering.Frame, _: f32) RenderError!void {
     // Drawn for this frame alone, before the world draws it.
     if (self.show_physics) try self.world.drawDebug(.{}, 2);
     try self.world.render(frame, self.ctx.canvas(.main));

@@ -20,7 +20,7 @@
 //! pub fn onDeinit(self: *Game) void { ... }
 //! pub fn onUpdate(self: *Game, input: Input, time_step: std.Io.Duration) UpdateError!application.Request { ... }
 //! // Optional:
-//! pub fn onRender(self: *Game, frame: rendering.Frame) RenderError!void { ... }
+//! pub fn onRender(self: *Game, frame: rendering.Frame, step_fraction: f32) RenderError!void { ... }
 //! // Optional, unless `on_close = .ask`:
 //! pub fn onEvent(self: *Game, event: WindowSystem.Event) EventError!void { ... }
 //! ```
