@@ -233,6 +233,39 @@ test "through a perspective camera the nearer of two quads covers the farther, w
     }
 }
 
+// A quad whose simpler level is its lower left triangle alone, straying 0.1: through a 90° view a unit at
+// depth d spans 32 / d pixels, so its deviation spans 3.2 / d — past one pixel at 2, within it at 5. The
+// upper right of the quad shows which level is drawn: its green texel at the full surface, the clear at
+// the simpler. A caster's shadow takes the level the camera chose, which the counts say.
+test "a mesh near the camera is drawn whole, and far away at a simpler level, its shadow at the same" {
+    for ([_]struct { z: f32, triangles: u64, upper_right: Probe, lower_left: Probe }{
+        // 16 pixels wide at 2: its upper right at (0.35, 0.35) is pixel (37, 26).
+        .{ .z = 2, .triangles = 2, .upper_right = .{ .x = 37, .y = 26, .rgba = .{ 0, 255, 0, 255 } }, .lower_left = .{ .x = 26, .y = 37, .rgba = .{ 0, 0, 255, 255 } } },
+        // 6.4 pixels wide at 5: (0.39, 0.39) is pixel (34, 29), and (−0.23, −0.23) pixel (30, 33).
+        .{ .z = 5, .triangles = 1, .upper_right = .{ .x = 34, .y = 29, .rgba = clear }, .lower_left = .{ .x = 30, .y = 33, .rgba = .{ 0, 0, 255, 255 } } },
+    }) |case| {
+        var stage: Stage = try .init();
+        defer stage.deinit();
+        const quad = try stage.addMesh("quad", .{ .material = .{ .base_color_texture = 0 }, .simpler = .{ .indices = &.{ 0, 1, 3 }, .deviation = 0.1 } });
+        var scene = try stage.open();
+        defer scene.deinit();
+        const group = try scene.renderer.createGroup();
+        scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 1, .g = 1, .b = 1, .a = 1 } });
+        _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = quad }, place(0, 0, case.z, 1, 1));
+        // Shining along the view, it lights nothing the ambient has not, and casts the quad's shadow.
+        var light, const placement = sun(.{ .x = 0, .y = 0, .z = 1 });
+        light.intensity = 0;
+        light.kind = .{ .directional = .{ .shadow = .{ .distance = 20 } } };
+        _ = try scene.renderer.addLight(group, light, placement);
+        const camera: engine.camera.Camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = std.math.pi / 2.0 } }) };
+        const pixels = try scene.renderAndRead(group, camera, .r8g8b8a8_srgb);
+        try expectPixels(pixels, &.{ case.upper_right, case.lower_left });
+        const stats = try scene.renderer.readStats();
+        try std.testing.expectEqual(case.triangles, stats.counts.forward.triangles);
+        try std.testing.expectEqual(case.triangles, stats.counts.shadow.triangles);
+    }
+}
+
 // Lit scenes. Every one is dark but for its light — ambient 0 — and seen square on by the orthographic
 // camera, so the view direction v is (0, 0, -1) everywhere, the quad's normal. The material is a
 // dielectric (f0 0.04) unless it says, of roughness 1, so a = roughness² = 1: GGX's distribution is then
@@ -690,7 +723,7 @@ test "a measured frame times each pass it ran, none it did not, and counts what 
     stats = try scene.renderer.readStats();
     for (std.enums.values(Renderer3D.Pass)) |pass| try std.testing.expectEqual(timed, stats.gpu_times.get(pass) != null);
 
-    const draws: Renderer3D.Counts.Draws = .{ .drawn = 3, .culled = 1, .pipelines_bound = 2, .meshes_bound = 2 };
+    const draws: Renderer3D.Counts.Draws = .{ .drawn = 3, .culled = 1, .triangles = 6, .pipelines_bound = 2, .meshes_bound = 2 };
     try std.testing.expectEqual(draws, stats.counts.forward);
     try std.testing.expectEqual(1, stats.counts.point_lights);
     // The sun looks along +z, as the camera does: the shadow's view holds what the camera's does.
@@ -733,6 +766,13 @@ fn expectPixels(pixels: []const u8, probes: []const Probe) !void {
 const Model = struct {
     material: MeshLayout.Material = .{},
     textures: []const Texture = &.{.{}},
+    /// A simpler level of detail beside the quad, over its four corners, when given.
+    simpler: ?Simpler = null,
+
+    const Simpler = struct {
+        indices: []const u32,
+        deviation: f32,
+    };
 
     const Texture = struct {
         /// Red, green over blue, white, unless a test says otherwise.
@@ -777,8 +817,13 @@ const Stage = struct {
             .{ .position = .{ 0.5, 0.5, 0 }, .u = 1, .normal = .{ 0, 0, -1 }, .v = 0, .tangent = tangent },
             .{ .position = .{ -0.5, 0.5, 0 }, .u = 0, .normal = .{ 0, 0, -1 }, .v = 0, .tangent = tangent },
         };
-        const indices = [_]u32{ 0, 1, 2, 2, 3, 0 };
-        const buffer = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(&vertices), std.mem.sliceAsBytes(&indices) });
+        const quad = [_]u32{ 0, 1, 2, 2, 3, 0 };
+        const indices = try std.mem.concat(arena, u32, &.{ &quad, if (model.simpler) |simpler| simpler.indices else &.{} });
+        const levels: []const MeshLayout.Level = if (model.simpler) |simpler|
+            try arena.dupe(MeshLayout.Level, &.{ .{ .first_index = 0, .index_count = quad.len }, .{ .first_index = quad.len, .index_count = @intCast(simpler.indices.len), .deviation = simpler.deviation } })
+        else
+            &.{.{ .first_index = 0, .index_count = quad.len }};
+        const buffer = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(&vertices), std.mem.sliceAsBytes(indices) });
         const bounds: MeshLayout.Bounds = .{ .min = .{ -0.5, -0.5, 0 }, .max = .{ 0.5, 0.5, 0 } };
         const textures = try arena.alloc(MeshLayout.Texture, model.textures.len);
         for (textures, model.textures, 0..) |*texture, made, index| {
@@ -789,9 +834,9 @@ const Stage = struct {
         const layout: MeshLayout = .{
             .buffer = try std.fmt.allocPrint(arena, "{s}.bin", .{name}),
             .vertex_count = vertices.len,
-            .index_count = indices.len,
+            .index_count = @intCast(indices.len),
             .bounds = bounds,
-            .submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = indices.len }}, .material = 0, .bounds = bounds }},
+            .submeshes = try arena.dupe(MeshLayout.Submesh, &.{.{ .levels = levels, .material = 0, .bounds = bounds }}),
             .materials = &.{model.material},
             .textures = textures,
         };

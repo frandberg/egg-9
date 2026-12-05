@@ -15,6 +15,7 @@ const Samplers = @import("../Samplers.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
 const culling = @import("../../render_parts/culling.zig");
 const Mesh = @import("Mesh.zig");
+const Detail = @import("Detail.zig");
 
 const MeshSet = @This();
 
@@ -151,8 +152,8 @@ pub fn setVisible(self: *MeshSet, handle: Handle, visible: bool) void {
 pub const Which = enum { all, casters };
 
 /// `group`'s visible meshes — all, or those casting shadows — recorded into `list` for its next frame,
-/// each submesh `view_projection` sees. How many submeshes it culled.
-pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view_projection: math.Mat4f, which: Which) std.mem.Allocator.Error!u32 {
+/// each submesh `view_projection` sees at the level `detail` chooses. How many submeshes it culled.
+pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view_projection: math.Mat4f, detail: Detail, which: Which) std.mem.Allocator.Error!u32 {
     var culled: u32 = 0;
     var it = self.entries.constIterator();
     while (it.next()) |found| {
@@ -167,12 +168,13 @@ pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view
                 continue;
             }
             const material = layout.materials[submesh.material];
+            const level = submesh.levels[detail.chooseLevel(submesh.levels, model, submesh.bounds)];
             try list.record(.{
                 .variant = .{ .mask = material.alpha == .mask, .double_sided = material.double_sided, .mirrored = entry.placed.mirrored },
                 .vertices = entry.mesh.vertices,
                 .indices = entry.mesh.indices,
-                .first_index = submesh.levels[0].first_index,
-                .index_count = submesh.levels[0].index_count,
+                .first_index = level.first_index,
+                .index_count = level.index_count,
             }, .{ .model = @bitCast(model), .normal_matrix = entry.placed.normal_matrix, .material = entry.materials[submesh.material] });
         }
     }

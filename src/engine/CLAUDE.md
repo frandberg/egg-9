@@ -617,6 +617,15 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     upright. The golden test's single-sided quad pins it.
 - **Each submesh is culled by its own box** (`render_parts/culling.zig`'s `isBoxVisible`): its bounds'
   center and three edges carried by the placement, so a stretched or turned mesh is culled as drawn.
+- **And drawn at the coarsest level of detail within `Options.detail_pixels`** (`mesh/Detail.zig`, one
+  a frame from the camera): each baked level's deviation from the full surface (`asset.MeshLayout.Level`)
+  times the placement's largest scale, projected at the depth where the submesh's box is nearest the
+  eye. **From the projection alone** — what a unit spans at depth d is the projection's y scale over clip
+  space's w there — so any kind of camera chooses alike, with nothing switching on the kind. **One pixel
+  by default, so a change of level moves no edge visibly and needs no blend or hysteresis.** A box behind
+  the eye, which only a shadow sees, is measured at its distance; one the eye is inside draws whole.
+  **A caster's shadow takes the level the camera chose for it**: drawn coarser than it is shaded, a
+  surface would shadow itself where its shape differs. Counted in `Counts.Draws.triangles`.
 - **Light is physically based** (`shaders/shading.glsl`): glTF's metallic-roughness model — Lambert's
   diffuse for what is not reflected and not a metal's, GGX's microfacets with Smith's height-correlated
   masking and Schlick's Fresnel, f0 0.04 for a dielectric and the base color for a metal, roughness

@@ -43,6 +43,8 @@ const Samplers = @import("Samplers.zig");
 const Environment = @import("light/Environment.zig");
 const Mesh = @import("mesh/Mesh.zig");
 const MeshSet = @import("mesh/MeshSet.zig");
+const Detail = @import("mesh/Detail.zig");
+const DrawList = @import("DrawList.zig");
 const Light = @import("light/Light.zig");
 const LightSet = @import("light/LightSet.zig");
 
@@ -89,6 +91,8 @@ lines_pass: LinesPass,
 pass_times: ?Gpu.PassTimes.Handle,
 /// What the last `render` recorded.
 counts: Counts = .{},
+/// `Options.detail_pixels`.
+detail_pixels: f32,
 
 /// A pass of the renderer's frame, as `Stats` times it.
 pub const Pass = enum { shadow, forward, bloom, post, lines };
@@ -112,7 +116,8 @@ pub const Stats = struct {
 
 /// What a `render` recorded on the CPU.
 pub const Counts = struct {
-    /// The scene's submeshes in view, each one draw, and those culled by their box.
+    /// The scene's submeshes in view, each one draw at the level the camera chose, and those culled by
+    /// their box.
     forward: Draws = .{},
     /// The shadow's casters, the same way; nothing without a shadowed sun.
     shadow: Draws = .{},
@@ -122,6 +127,8 @@ pub const Counts = struct {
     pub const Draws = struct {
         drawn: u32 = 0,
         culled: u32 = 0,
+        /// The triangles of what was drawn, each at its level.
+        triangles: u64 = 0,
         /// How many times a pipeline was bound, and a mesh's buffers.
         pipelines_bound: u32 = 0,
         meshes_bound: u32 = 0,
@@ -139,6 +146,10 @@ pub const Options = struct {
     /// (`Gpu.Limits.pass_times`) nothing is recorded and the times read `null`. One `render` a frame:
     /// a second in the same frame names its slots again, `error.PassTimesSlotRepeated`.
     measure: bool = false,
+    /// How far a mesh's level of detail may stray from its full surface on the output, in pixels: each
+    /// submesh is drawn at the coarsest level within it, where it is nearest the camera. At one pixel a
+    /// change of level moves no edge visibly; more draws fewer triangles, and shows.
+    detail_pixels: f32 = 1,
 };
 
 /// What `init` fails with: the device's errors, out of memory among them.
@@ -187,6 +198,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
         .post_pass = post,
         .lines_pass = lines,
         .pass_times = pass_times,
+        .detail_pixels = options.detail_pixels,
     };
 }
 
@@ -320,16 +332,18 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     if (size.width == 0 or size.height == 0) return;
     const scene = try self.fitScene(size);
     const view_projection = camera.viewProjectionMatrix(size);
+    const detail: Detail = .init(camera, size, self.detail_pixels);
 
     self.counts = .{};
     const kept_sun = self.lights.findSun(group);
     const frame_sun = self.lights.findSun(self.frame_group);
     if (kept_sun != null and frame_sun != null) return error.DirectionalLightRepeated;
     for ([_]Group{ group, self.frame_group }) |drawn| {
-        self.counts.forward.culled += try self.meshes.draw(drawn, &self.forward_pass.list, view_projection, .all);
+        self.counts.forward.culled += try self.meshes.draw(drawn, &self.forward_pass.list, view_projection, detail, .all);
         try self.lights.draw(drawn, &self.forward_pass);
     }
     self.counts.forward.drawn = @intCast(self.forward_pass.list.calls.items.len);
+    self.counts.forward.triangles = countTriangles(self.forward_pass.list);
     self.counts.point_lights = @intCast(self.forward_pass.point_lights.items.len);
     // The sun's shadow, drawn before the scene that samples it.
     const shadow: ?ForwardPass.Shadow = if (kept_sun orelse frame_sun) |sun| shadowed: {
@@ -337,8 +351,11 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         const sphere = ShadowPass.fitSphere(camera.frustumCorners(size, 0, settings.distance));
         // Casters as far again behind the sphere, toward the sun, still shadow into it.
         const light_view = ShadowPass.fitLightView(sphere, sun.forward, self.shadow_pass.size, settings.distance);
-        for ([_]Group{ group, self.frame_group }) |drawn| self.counts.shadow.culled += try self.meshes.draw(drawn, &self.shadow_pass.list, light_view, .casters);
+        // Each caster at the level the camera chose for it, so a surface never shadows itself with a
+        // shape it is not drawn in.
+        for ([_]Group{ group, self.frame_group }) |drawn| self.counts.shadow.culled += try self.meshes.draw(drawn, &self.shadow_pass.list, light_view, detail, .casters);
         self.counts.shadow.drawn = @intCast(self.shadow_pass.list.calls.items.len);
+        self.counts.shadow.triangles = countTriangles(self.shadow_pass.list);
         const map = try self.shadow_pass.render(frame, light_view, self.findSlot(.shadow));
         self.counts.shadow.pipelines_bound = self.shadow_pass.list.bound.pipelines;
         self.counts.shadow.meshes_bound = self.shadow_pass.list.bound.meshes;
@@ -367,6 +384,12 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     };
     try self.post_pass.render(frame, scene, output, output_format, environment, bloom, self.findSlot(.post));
     try self.lines_pass.render(frame, scene, output, output_format, view_projection, self.findSlot(.lines));
+}
+
+fn countTriangles(list: DrawList) u64 {
+    var indices: u64 = 0;
+    for (list.calls.items) |call| indices += call.index_count;
+    return indices / 3;
 }
 
 /// `pass`'s slot, while measuring.
