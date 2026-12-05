@@ -55,9 +55,10 @@ pub const Page = struct {
 };
 
 /// Bakes `source`, a `.gltf` or `.glb` file, reading what it names beside it through `files`, its
-/// buffer and pages named after `name`: `<name>.bin`, `<name>_<image>.png` or `.jpg`. Everything
-/// returned is in `arena`, the same bytes for the same model on every bake.
-pub fn bake(arena: std.mem.Allocator, source: []const u8, files: Gltf.Files, name: []const u8) BakeError!Baked {
+/// buffer and pages named after `name`: `<name>.bin`, `<name>_<image>.png` or `.jpg`, each submesh with
+/// up to `metadata.max_simplified_levels` simpler levels of detail. Everything returned is in `arena`,
+/// the same bytes for the same model on every bake.
+pub fn bake(arena: std.mem.Allocator, source: []const u8, files: Gltf.Files, name: []const u8, metadata: asset.mesh.MetaData) BakeError!Baked {
     const model = try Gltf.open(source, files);
     defer model.close();
     if (model.countRequiredExtensions() > 0) return error.ModelExtensionUnsupported;
@@ -69,8 +70,10 @@ pub fn bake(arena: std.mem.Allocator, source: []const u8, files: Gltf.Files, nam
 
     var bounds = baking.submeshes.items[0].bounds;
     for (baking.submeshes.items[1..]) |submesh| bounds = merge(bounds, submesh.bounds);
+    try orderTriangles(arena, baking.mesh.vertices.items, baking.mesh.indices.items, baking.submeshes.items);
+    for (baking.submeshes.items) |*submesh| try addLevels(arena, baking.mesh.vertices.items, &baking.mesh.indices, submesh, metadata.max_simplified_levels);
     const indices = baking.mesh.indices.items;
-    const vertices = try orderForGpu(arena, baking.mesh.vertices.items, indices, baking.submeshes.items);
+    const vertices = try orderVertices(arena, baking.mesh.vertices.items, indices);
     const buffer = try arena.alloc(u8, vertices.len * @sizeOf(MeshLayout.Vertex) + indices.len * @sizeOf(u32));
     var writer: std.Io.Writer = .fixed(buffer);
     for (vertices) |*vertex| {
@@ -251,10 +254,9 @@ const Baking = struct {
     }
 };
 
-/// Each submesh's triangles ordered so the GPU reuses a vertex it has just transformed, then so nearer
-/// ones tend to come first, and the vertices then ordered as the indices first use them, the unused
-/// dropped (meshoptimizer's): the vertices to write, `indices` remapped to them in place.
-fn orderForGpu(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indices: []u32, submeshes: []const MeshLayout.Submesh) std.mem.Allocator.Error![]const MeshLayout.Vertex {
+/// Each submesh's full surface ordered so the GPU reuses a vertex it has just transformed, then so
+/// nearer triangles tend to come first (meshoptimizer's), in place.
+fn orderTriangles(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indices: []u32, submeshes: []const MeshLayout.Submesh) std.mem.Allocator.Error!void {
     const scratch = try arena.alloc(u32, indices.len);
     for (submeshes) |submesh| {
         const run = indices[submesh.levels[0].first_index..][0..submesh.levels[0].index_count];
@@ -263,8 +265,57 @@ fn orderForGpu(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, in
         // Up to 5% of the cache's hits given for overdraw: its library's suggestion.
         meshopt.optimizeOverdraw(run, cached, vertices, 1.05);
     }
+}
+
+/// The vertices ordered as `indices` first use them, the unused dropped: the vertices to write,
+/// `indices` remapped to them in place.
+fn orderVertices(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indices: []u32) std.mem.Allocator.Error![]const MeshLayout.Vertex {
     const ordered = try arena.alloc(MeshLayout.Vertex, vertices.len);
     return ordered[0..meshopt.optimizeVertexFetch(ordered, indices, vertices)];
+}
+
+/// How much each attribute a vertex carries beside its position — u, the normal, v, contiguous from
+/// `u` — weighs in simplifying against moving the surface: texture coordinates as much as a unit of
+/// position, normals half that, so a seam or a crease is kept a while longer.
+const attribute_weights = [_]f32{ 1, 0.5, 0.5, 0.5, 1 };
+
+/// `submesh`'s simpler levels, up to `max` of them, each simplified from its full surface to half the
+/// triangles of the one before and ordered for the vertex cache, appended to `indices`. Its open edges
+/// stay where they are, so a submesh meeting another at a seam never cracks from it, whatever level
+/// either is drawn at. Stops at a level that keeps more than four fifths of the one before: a mesh that
+/// will not simplify gains a level nothing would choose.
+fn addLevels(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indices: *std.ArrayList(u32), submesh: *MeshLayout.Submesh, max: u8) std.mem.Allocator.Error!void {
+    var levels: std.ArrayList(MeshLayout.Level) = .empty;
+    try levels.append(arena, submesh.levels[0]);
+    const full = submesh.levels[0];
+    const simplified = try arena.alloc(u32, full.index_count);
+    const cached = try arena.alloc(u32, full.index_count);
+    for (0..max) |_| {
+        const finer = levels.items[levels.items.len - 1];
+        var deviation: f32 = 0;
+        const count = meshopt.simplify(
+            simplified,
+            indices.items[full.first_index..][0..full.index_count],
+            vertices,
+            @offsetOf(MeshLayout.Vertex, "u"),
+            &attribute_weights,
+            finer.index_count / 6 * 3,
+            std.math.floatMax(f32),
+            .{ .lock_border = true, .sparse = true, .error_absolute = true },
+            &deviation,
+        );
+        if (count == 0 or count * 5 > finer.index_count * 4) break;
+        meshopt.optimizeVertexCache(cached[0..count], simplified[0..count], vertices.len);
+        try levels.append(arena, .{
+            .first_index = @intCast(indices.items.len),
+            .index_count = @intCast(count),
+            // Simplified from the full surface each time, so each strays from it; never less than the
+            // finer level, which the format holds to.
+            .deviation = @max(finer.deviation, deviation),
+        });
+        try indices.appendSlice(arena, cached[0..count]);
+    }
+    submesh.levels = levels.items;
 }
 
 const texture_slots = .{ "base_color_texture", "metallic_roughness_texture", "normal_texture", "occlusion_texture", "emissive_texture" };
@@ -309,7 +360,7 @@ const test_images = test_model.test_images;
 
 /// `model` built and baked, named `model`.
 fn bakeModel(model: TestModel, arena: std.mem.Allocator) !Baked {
-    return bake(arena, (try model.build(arena)).file, .none, "model");
+    return bake(arena, (try model.build(arena)).file, .none, "model", .{});
 }
 
 /// The vertices and indices a baked buffer holds, read back as the loader reads them.
@@ -437,13 +488,13 @@ test "a buffer and an image beside the model are read through its files, their n
     };
     const built = try model.build(arena.allocator());
     const files: TestFiles = .{ .names = &.{ "quad data.bin", "color map.png" }, .contents = &.{ built.buffer, "\x89PNG\r\n\x1a\nfile" } };
-    const baked = try bake(arena.allocator(), built.file, files.files(), "model");
+    const baked = try bake(arena.allocator(), built.file, files.files(), "model", .{});
     try std.testing.expectEqualStrings("\x89PNG\r\n\x1a\nfile", baked.pages[0].bytes);
     _ = try readBuffer(arena.allocator(), baked);
     // With no files, or a name reaching out of the model's directory, it is refused.
-    try std.testing.expectError(error.ModelFileUnreadable, bake(arena.allocator(), built.file, .none, "model"));
+    try std.testing.expectError(error.ModelFileUnreadable, bake(arena.allocator(), built.file, .none, "model", .{}));
     const escaping = try (TestModel{ .buffer_file = "../quad.bin" }).build(arena.allocator());
-    try std.testing.expectError(error.ModelFileNotBeside, bake(arena.allocator(), escaping.file, files.files(), "model"));
+    try std.testing.expectError(error.ModelFileNotBeside, bake(arena.allocator(), escaping.file, files.files(), "model", .{}));
 }
 
 test "corners all at one point under a normal texture keep the placeholder tangent, where MikkTSpace has no extent to divide by" {
@@ -522,7 +573,9 @@ test "a mesh is ordered for the GPU: every triangle kept, the vertices as the in
         const at = indices.len - (y * side + x + 1) * 6;
         indices[at..][0..6].* = quad;
     };
-    const baked = try bakeModel(TestModel{ .positions = &positions, .normals = &normals, .texcoords = &texcoords, .indices = &indices }, arena.allocator());
+    // The full surface alone: its levels are triangles of their own.
+    const model = try (TestModel{ .positions = &positions, .normals = &normals, .texcoords = &texcoords, .indices = &indices }).build(arena.allocator());
+    const baked = try bake(arena.allocator(), model.file, .none, "model", .{ .max_simplified_levels = 0 });
     const read = try readBuffer(arena.allocator(), baked);
     try std.testing.expectEqual((side + 1) * (side + 1), read.vertices.len);
     var next: u32 = 0;
@@ -558,6 +611,82 @@ test "a mesh is ordered for the GPU: every triangle kept, the vertices as the in
     try convert.testing.expectFormatInvariants(read.vertices, read.indices, .{ 0, 1, 0 });
 }
 
+/// A grid of `side` by `side` quads over x and y, its height a ripple, facing -z in glTF's space: what
+/// simplifying has something to take away from.
+fn rippledGrid(comptime side: usize) struct { positions: [(side + 1) * (side + 1)][3]f32, normals: [(side + 1) * (side + 1)][3]f32, texcoords: [(side + 1) * (side + 1)][2]f32, indices: [side * side * 6]u32 } {
+    var made: struct { positions: [(side + 1) * (side + 1)][3]f32, normals: [(side + 1) * (side + 1)][3]f32, texcoords: [(side + 1) * (side + 1)][2]f32, indices: [side * side * 6]u32 } = undefined;
+    for (0..side + 1) |y| for (0..side + 1) |x| {
+        const fx: f32 = @floatFromInt(x);
+        const fy: f32 = @floatFromInt(y);
+        made.positions[y * (side + 1) + x] = .{ fx, fy, 0.3 * @sin(fx * 0.7) * @cos(fy * 0.5) };
+        made.normals[y * (side + 1) + x] = .{ 0, 0, 1 };
+        made.texcoords[y * (side + 1) + x] = .{ fx / @as(f32, side), fy / @as(f32, side) };
+    };
+    for (0..side) |y| for (0..side) |x| {
+        const corner: u32 = @intCast(y * (side + 1) + x);
+        const row: u32 = side + 1;
+        made.indices[(y * side + x) * 6 ..][0..6].* = .{ corner, corner + 1, corner + row + 1, corner + row + 1, corner + row, corner };
+    };
+    return .{ .positions = made.positions, .normals = made.normals, .texcoords = made.texcoords, .indices = made.indices };
+}
+
+// Levels a renderer chooses between by their deviation on screen: one with as many triangles as the
+// last, or straying less from the full surface than a finer one, would be chosen wrongly or never.
+test "a submesh gets simpler levels, each with fewer triangles and straying no less, every triangle facing its normal" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const grid = rippledGrid(24);
+    const baked = try bakeModel(TestModel{ .positions = &grid.positions, .normals = &grid.normals, .texcoords = &grid.texcoords, .indices = &grid.indices }, arena.allocator());
+    const read = try readBuffer(arena.allocator(), baked);
+    const levels = baked.layout.submeshes[0].levels;
+    try std.testing.expect(levels.len >= 3);
+    try std.testing.expectEqual(@as(u32, grid.indices.len), levels[0].index_count);
+    for (levels[1..], levels[0 .. levels.len - 1]) |level, finer| {
+        try std.testing.expect(level.index_count < finer.index_count);
+        try std.testing.expect(level.deviation >= finer.deviation);
+    }
+    try std.testing.expect(levels[levels.len - 1].deviation > 0);
+    try convert.testing.expectFormatInvariants(read.vertices, read.indices, .{ 0, 1, 0 });
+}
+
+// A submesh meeting another at a seam cracks from it where a simpler level moves the seam: every
+// vertex on the grid's edge is in every level.
+test "a submesh's open edge is kept by every level" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const side = 24;
+    const grid = rippledGrid(side);
+    const baked = try bakeModel(TestModel{ .positions = &grid.positions, .normals = &grid.normals, .texcoords = &grid.texcoords, .indices = &grid.indices }, arena.allocator());
+    const read = try readBuffer(arena.allocator(), baked);
+    const levels = baked.layout.submeshes[0].levels;
+    try std.testing.expect(levels.len >= 2);
+    for (levels) |level| {
+        const used = read.indices[level.first_index..][0..level.index_count];
+        for (grid.positions) |position| {
+            const on_edge = position[0] == 0 or position[0] == side or position[1] == 0 or position[1] == side;
+            if (!on_edge) continue;
+            var found = false;
+            for (used) |index| {
+                const at = read.vertices[index].position;
+                // egg-9's space mirrors glTF's z.
+                if (at[0] == position[0] and at[1] == position[1] and at[2] == -position[2]) found = true;
+            }
+            try std.testing.expect(found);
+        }
+    }
+}
+
+test "a mesh asked for no simpler levels has its full surface alone" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const grid = rippledGrid(24);
+    const model = try (TestModel{ .positions = &grid.positions, .normals = &grid.normals, .texcoords = &grid.texcoords, .indices = &grid.indices }).build(arena.allocator());
+    const baked = try bake(arena.allocator(), model.file, .none, "model", .{ .max_simplified_levels = 0 });
+    try std.testing.expectEqual(1, baked.layout.submeshes[0].levels.len);
+    const two = try bake(arena.allocator(), model.file, .none, "model", .{ .max_simplified_levels = 2 });
+    try std.testing.expectEqual(3, two.layout.submeshes[0].levels.len);
+}
+
 test "a glb's own buffer is read as an embedded one is, wherever its bytes sit in memory" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
@@ -565,7 +694,7 @@ test "a glb's own buffer is read as an embedded one is, wherever its bytes sit i
     // One byte off any alignment the allocator gave: cgltf reads the chunk's values in place.
     const shifted = try arena.allocator().alloc(u8, built.file.len + 1);
     @memcpy(shifted[1..], built.file);
-    const baked = try bake(arena.allocator(), shifted[1..], .none, "model");
+    const baked = try bake(arena.allocator(), shifted[1..], .none, "model", .{});
     const read = try readBuffer(arena.allocator(), baked);
     try std.testing.expectEqual(@as(usize, 4), read.vertices.len);
     try convert.testing.expectFormatInvariants(read.vertices, read.indices, .{ 0, 1, 0 });
@@ -598,14 +727,14 @@ test "what the baker cannot show as the model means is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();
-    try std.testing.expectError(error.GltfModelUnrecognized, bake(a, "not a model", .none, "model"));
+    try std.testing.expectError(error.GltfModelUnrecognized, bake(a, "not a model", .none, "model", .{}));
     try std.testing.expectError(error.ModelInvalid, bakeModel(TestModel{ .indices = &.{ 0, 1, 4 } }, a));
     try std.testing.expectError(error.ModelInvalid, bakeModel(TestModel{ .indices = &.{ 0, 1, 2, 3 } }, a));
     // 32-bit indices two bytes past a multiple of four, which cgltf would read in place.
     try std.testing.expectError(error.ModelInvalid, bakeModel(TestModel{ .index_padding = 2 }, a));
     _ = try bakeModel(TestModel{ .index_padding = 4 }, a);
     try std.testing.expectError(error.ModelExtensionUnsupported, bakeModel(TestModel{ .extra = ",\"extensionsRequired\":[\"KHR_draco_mesh_compression\"],\"extensionsUsed\":[\"KHR_draco_mesh_compression\"]" }, a));
-    try std.testing.expectError(error.ModelHasNoScene, bake(a, "{\"asset\":{\"version\":\"2.0\"}}", .none, "model"));
+    try std.testing.expectError(error.ModelHasNoScene, bake(a, "{\"asset\":{\"version\":\"2.0\"}}", .none, "model", .{}));
     try std.testing.expectError(error.ModelHasNoTriangles, bakeModel(TestModel{ .nodes = "[{}]" }, a));
     try std.testing.expectError(error.ModelPrimitiveNotTriangles, bakeModel(TestModel{ .mode = 1 }, a));
     try std.testing.expectError(error.ModelMaterialBlended, bakeModel(TestModel{ .material = "{\"alphaMode\":\"BLEND\"}" }, a));
@@ -634,7 +763,7 @@ test "a primitive counting more vertices than a u32 is refused before anything i
         \\"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
         \\"accessors":[{"componentType":5126,"count":4294967298,"type":"VEC3"}]}
     ;
-    try std.testing.expectError(error.ModelTooLarge, bake(arena.allocator(), model, .none, "model"));
+    try std.testing.expectError(error.ModelTooLarge, bake(arena.allocator(), model, .none, "model", .{}));
 }
 
 test "any model the fuzzer chooses and edits bakes to what the format accepts, buffer included" {
@@ -691,7 +820,7 @@ fn bakeChosenModel(_: void, smith: *std.testing.Smith) anyerror!void {
         smith.bytes(bytes[at..][0..len]);
     }
     const edited = bytes[0 .. bytes.len - smith.valueRangeAtMost(u32, 0, @intCast(bytes.len))];
-    const baked = bake(arena, edited, .none, "model") catch |err| switch (err) {
+    const baked = bake(arena, edited, .none, "model", .{}) catch |err| switch (err) {
         error.OutOfMemory => return err,
         else => return,
     };

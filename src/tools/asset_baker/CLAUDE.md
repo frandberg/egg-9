@@ -71,6 +71,16 @@ it.
   by hand in `mesh/meshopt.zig` with **no shim**: nothing of its crosses but pointers, counts and
   floats. It is the one simplifier and clusterizer every engine of note uses, and what a mesh's levels
   of detail are made with.
+- **Each submesh gets simpler levels of detail** (`mesh.zig`'s `addLevels`, `asset.MeshLayout.Level`),
+  up to the registry's `max_simplified_levels`: each simplified by meshoptimizer **from the full
+  surface** to half the triangles of the one before, so each level's deviation is from the full
+  surface — what a renderer measures — kept no smaller than the finer level's, as the format holds;
+  texture coordinates and normals weighed beside the position, so seams and creases go late; **its
+  open edges locked**, so a submesh meeting another at a seam never cracks from it whatever level either
+  is drawn at; ordered for the vertex cache; appended after every full surface, over the same vertices.
+  It stops at a level keeping more than four fifths of the one before. The deviation counts the
+  attributes' error with the position's, which can only make a renderer choose a finer level than it
+  needs, never a coarser one.
 - **cgltf and MikkTSpace, behind one shim.** Plain source packages pinned by commit (`build.zig.zon`'s
   `cgltf`, MIT, and `mikktspace`, zlib), compiled with `model/gltf_shim.c` into a library of their own
   (`gltf`), as stb is. The shim keeps `cgltf_data` on its side and fills structs of its own that

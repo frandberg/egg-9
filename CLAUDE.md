@@ -53,7 +53,8 @@ At the root:
     node turned round, normals square to a stretched surface, the normal texture's green up the image
     for tangents from the file and from MikkTSpace, flat normals, a hierarchy flattened, color spaces
     by role, a `.glb` read wherever its bytes sit, ordered for the GPU — every triangle kept, the
-    vertices as the indices first use them, an unused one dropped — the same bytes twice, each refusal by name — and any
+    vertices as the indices first use them, an unused one dropped — simpler levels each with fewer
+    triangles and straying no less, its open edge in every level, none when none is asked for, the same bytes twice, each refusal by name — and any
     model the fuzzer chooses and edits refused or baked to what the format accepts;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
     could have it; the fingerprint Zig checks; placeholders filled or refused; egg-9's path from the

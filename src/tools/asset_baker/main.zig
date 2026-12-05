@@ -101,13 +101,14 @@ const mesh_usage =
     \\    --source <str>         The glTF model, .gltf or .glb.
     \\    --name <str>           What the layout, its buffer and its pages are named after.
     \\    --out-dir <str>        The directory to write them into, which must exist.
+    \\    --max-simplified-levels <u8>  Simpler levels of detail beside each full surface, at most.
     \\
 ;
 
 fn bakeMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.process.Args.Iterator) !void {
     const params = comptime clap.parseParamsComptime(mesh_usage);
     var diag: clap.Diagnostic = .{};
-    var res = clap.parseEx(clap.Help, &params, .{ .str = clap.parsers.string }, iter, .{
+    var res = clap.parseEx(clap.Help, &params, .{ .str = clap.parsers.string, .u8 = clap.parsers.int(u8, 10) }, iter, .{
         .allocator = allocator,
         .diagnostic = &diag,
     }) catch |err| {
@@ -129,7 +130,10 @@ fn bakeMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
         return fail("cannot read '{s}': {t}", .{ source, err });
     };
     var beside: Beside = .{ .io = init.io, .allocator = allocator, .dir = std.fs.path.dirname(source) orelse "." };
-    const baked = mesh.bake(allocator, model, beside.files(), name) catch |err| {
+    const metadata: asset.mesh.MetaData = .{
+        .max_simplified_levels = res.args.@"max-simplified-levels" orelse (asset.mesh.MetaData{}).max_simplified_levels,
+    };
+    const baked = mesh.bake(allocator, model, beside.files(), name, metadata) catch |err| {
         return fail("cannot bake '{s}': {t}", .{ source, err });
     };
 

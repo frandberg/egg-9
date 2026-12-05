@@ -257,7 +257,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **`format/gltf.zig` finds the files a glTF reaches** (`findExternalFiles`: its buffers and images by
     `uri`, not embedded, percent-decoded, refused when not beside it), so the build can rebuild a mesh
     when one changes; reading the model is the baker's alone.
-  - **The registry's metadata is empty** (`mesh.zig`), by the rule above.
+  - **The registry's metadata is how many simpler levels the baker may make** (`mesh.zig`,
+    `max_simplified_levels`, 4): 0 for a mesh drawn whole at any distance, one whose silhouette an
+    artist owns. How its materials sample is the model's own, by the rule above.
   - **The artifact is not the source**, as a font's: `meshes/<stem>.json`, its buffer `<stem>.bin` and
     its pages `<stem>_<image>.png` or `.jpg` beside it, all named after the source's stem
     (`artifact_path.zig`, `meshName`), which the build hands the baker. So two meshes of one stem are

@@ -251,12 +251,13 @@ fn addArtifacts(
             // names after the source's stem (`meshName`) and writes into a directory of the `Run`'s own,
             // copied into the layout's. Every file the model names beside it is an input of the `Run`
             // too, so a changed buffer or image re-bakes it.
-            .mesh => {
+            .mesh => |mesh_metadata| {
                 const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker mesh ({s})", .{spec.source_path}));
                 bake.addFileArg(asset_baker);
                 bake.addArg("mesh");
                 bake.addPrefixedFileArg("--source=", source);
                 bake.addArg(b.fmt("--name={s}", .{format.meshName(spec.source_path)}));
+                bake.addArg(b.fmt("--max-simplified-levels={d}", .{mesh_metadata.max_simplified_levels}));
                 for (readModelFiles(b, registry_path, spec.source_path)) |file| bake.addFileInput(b.path(file));
                 const baked = bake.addOutputDirectoryArg2("mesh", .{ .prefix = "--out-dir=" });
                 _ = merged.addCopyDirectory(baked, std.fs.path.dirname(artifact_path).?, .{});
