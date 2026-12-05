@@ -36,7 +36,8 @@ there is to learn here.
 - **3D** — meshes baked at build time from glTF, their tangents made by MikkTSpace where a normal map
   needs them; a forward renderer with glTF's metallic-roughness materials, normal and occlusion maps,
   a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
-  culled by its box; 3D scenes of meshes, lights, cameras and bodies, loaded into a live 3D world; a
+  culled by its box; drawn at four samples, a masked material's edge smoothed by its coverage, and
+  lines over it smooth at their edges; 3D scenes of meshes, lights, cameras and bodies, loaded into a live 3D world; a
   fly camera; edited in the editor's 3D view.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
   and fading cleanly when zoomed out.
@@ -201,14 +202,28 @@ Per area, as a game needs them:
   double-buffered copy of its drawables and its own thread. The backend's part is a transfer command
   pool per recording thread. Frames timed by when they are shown on GLFW too, where a driver says
   (Vulkan's present timing); a frame left undrawn when nothing moved, for an idle editor; a camera
-  turned by the mouse at the display's rate rather than the step's, for a first-person game.
+  turned by the mouse at the display's rate rather than the step's, for a first-person game;
+  multisampled targets kept in tile memory alone on Apple GPUs, for a target whose samples are never
+  stored.
 - **Light in 2D**: shadows; spot and area lights; normal maps for a sprite that is a whole texture.
 - **Text**: wrapping; strings from assets; multi-channel fields for sharp corners at large sizes;
   shaping beyond pair kerning; outlines and glow.
 - **3D**: prefabs in 3D scenes; skeletal animation; translucent materials, which the baker
-  refuses by name today; cascaded shadows, for a shadow distance too long for one map; image-based
-  light and reflections; spot lights; point lights culled to clusters once a scene has many; a screen
-  layer in the 3D renderer; instancing a mesh drawn many times.
+  refuses by name today; a screen layer in the 3D renderer; instancing a mesh drawn many times.
+- **Light in 3D**, in this order, each effect with a raster path that runs everywhere and, where the
+  device can trace rays, a traced one over it — the shader reading the effect the same either way:
+  1. compute pipelines and passes, storage images, and layered and cube targets in the GPU interface;
+  2. TAA — a jittered camera, motion vectors and a history — for what four samples leave: a
+     highlight's shimmer, an edge brighter than white, a shadow's stairs;
+  3. spot lights, and lights culled to clusters so a scene can hold hundreds;
+  4. shadows for every light: cascades for the sun, an atlas for spot and point lights under a
+     per-frame budget, static casters' maps kept;
+  5. image-based light from an environment, and reflection probes captured at run time, with
+     reflections traced in screen space over them;
+  6. ray tracing where the device has it — acceleration structures, a mesh's built at its load and a
+     group's each frame, and ray queries from GLSL — Vulkan's extensions and Metal's own, not MoltenVK;
+  7. traced shadows, reflections and indirect light from a volume of probes — each falling back to
+     the stages above, the probes relit from cube captures where rays are not to be had.
 - **Testing**: the other formats fuzzed as they earn it — the font layout, collections, the
   registry, and a scene's round trip, which needs values made from the components' types.
 - **Platforms**: Windows and Linux run and fixed; CI. iOS, after the app contract learns its

@@ -1090,8 +1090,9 @@ live`).
   `Shape` component. `Renderer3D` (`renderer3d/`) the same way for 3D — meshes in groups, each submesh
   culled by its box and drawn by its index buffer alone, its vertices and draws read by address, lit
   physically — a sun with one shadow map and point lights, glTF's metallic-roughness, normal and
-  occlusion maps — and lines for one frame over it, a constant number of pixels wide and hidden behind
-  what is nearer. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
+  occlusion maps — drawn at four samples and resolved, a masked edge by its coverage, and lines for one
+  frame over it, a constant number of pixels wide, smooth at their edges and hidden behind what is
+  nearer. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
   `Perspective`, placed by a `math.Transform3D` whether the world is 2D or 3D, and the `PanZoom2D` and
   `Follow2D` controllers.
 - **Light** (`src/engine/CLAUDE.md`, `renderer2d/light/`): a scene's `Environment` — ambient,
