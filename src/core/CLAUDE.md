@@ -304,6 +304,14 @@ Key pieces:
     transitioned to `shader_read` *before* `beginRendering`, which is the only legal point —
     dynamic rendering forbids layout transitions between begin and end, so inferring the
     transition when a shader first samples a target cannot work.
+  - **A compute pass declares what it reads and writes** (`ComputePass.Desc.reads`, `writes`), as a
+    render pass declares what it samples: a shader reaches buffers by address and textures by table
+    element, which no backend sees, so what a pass names is what the backend orders the frame's passes
+    by — Metal's `useResource`, Vulkan's barriers. One pass of either kind at a time on a command
+    buffer, and a pipeline binds in a pass of its own kind (`PipelineKindInvalid`). **A compute
+    pipeline's group size is its shader's** (`local_size`), read from its SPIR-V — never also given in
+    the description, which could disagree with it. Metal first: a backend without compute says so
+    (`Limits.compute`) and refuses by name.
   - **A pass's time on the GPU is recorded into a slot it names** (`RenderPass.Desc.timed`, a slot of a
     `Gpu.PassTimes` set) and read once its frame has finished (`Context.readPassTimes`). **Per pass,
     not a timestamp anywhere in a command buffer**: an Apple GPU samples its clock only where a pass's

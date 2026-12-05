@@ -42,6 +42,10 @@ instance extensions and a presentation-support query) and surfaces arrive made (
 
 ## Decisions
 
+- **Compute is not recorded yet** (`Gpu.Pipeline.ComputeDesc`, `rendering.ComputePass`):
+  `Limits.compute` is `false`, a pipeline and a pass are refused with `error.ComputeUnsupported`, a
+  dispatch with `error.ComputePassInactive`. Metal explores it first; here it is compute pipelines, a
+  pass's declared reads and writes made barriers, and `vkCmdDispatch`.
 - **Pass times are not recorded yet** (`Gpu.PassTimes`): `Limits.pass_times` is `false`, a set is
   refused with `error.PassTimesUnsupported`, and a pass naming a slot with `error.PassTimesNotFound`.
   Metal timed passes first, by the rule that a new part of the GPU interface is explored on Metal

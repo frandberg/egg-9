@@ -17,7 +17,7 @@ pub const FindError = error{ ShaderConstantsRangeNotFound, ShaderConstantsNotCov
 pub fn checkRanges(ranges: []const Gpu.ShaderConstants.Range) CheckError!void {
     for (ranges) |range| {
         if (range.size == 0) return error.ShaderConstantsRangeEmpty;
-        if (!range.visibility.vertex and !range.visibility.fragment) return error.ShaderConstantsVisibilityEmpty;
+        if (!range.visibility.vertex and !range.visibility.fragment and !range.visibility.compute) return error.ShaderConstantsVisibilityEmpty;
     }
 }
 
@@ -32,11 +32,13 @@ pub fn findStages(ranges: []const Gpu.ShaderConstants.Range, offset: u32, size: 
         if (range.offset >= end or range_end <= start) continue;
         visibility.vertex = visibility.vertex or range.visibility.vertex;
         visibility.fragment = visibility.fragment or range.visibility.fragment;
+        visibility.compute = visibility.compute or range.visibility.compute;
     }
-    if (!visibility.vertex and !visibility.fragment) return error.ShaderConstantsRangeNotFound;
+    if (!visibility.vertex and !visibility.fragment and !visibility.compute) return error.ShaderConstantsRangeNotFound;
 
-    if (visibility.vertex and !isCovered(ranges, .vertex, start, end)) return error.ShaderConstantsNotCovered;
-    if (visibility.fragment and !isCovered(ranges, .fragment, start, end)) return error.ShaderConstantsNotCovered;
+    inline for (comptime std.meta.fieldNames(Gpu.ShaderConstants.Visibility)) |stage| {
+        if (@field(visibility, stage) and !isCovered(ranges, @field(std.meta.FieldEnum(Gpu.ShaderConstants.Visibility), stage), start, end)) return error.ShaderConstantsNotCovered;
+    }
     return visibility;
 }
 

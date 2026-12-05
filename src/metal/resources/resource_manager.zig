@@ -10,6 +10,7 @@ const gpu_parts = @import("gpu_parts");
 const format = @import("format.zig");
 const GlobalTables = @import("GlobalTables.zig");
 const Pipeline = @import("Pipeline.zig");
+const ComputePipeline = @import("ComputePipeline.zig");
 const Queue = @import("../device/Queue.zig");
 const TransferContext = @import("../transfer/TransferContext.zig");
 
@@ -202,6 +203,8 @@ pub fn ResourceManager(comptime frames: u32) type {
         samplers: std.AutoHashMapUnmanaged(Gpu.Sampler.Handle, Sampler) = .empty,
         pipeline_layouts: std.AutoHashMapUnmanaged(Gpu.PipelineLayout.Handle, PipelineLayout) = .empty,
         pipelines: std.AutoHashMapUnmanaged(Gpu.Pipeline.Handle, Pipeline) = .empty,
+        /// Under the same handles as `pipelines`, which a handle names one of.
+        compute_pipelines: std.AutoHashMapUnmanaged(Gpu.Pipeline.Handle, ComputePipeline) = .empty,
         offscreen_targets: std.AutoHashMapUnmanaged(Gpu.OffscreenTarget.Handle, OffscreenTarget(frames)) = .empty,
         surfaces: std.AutoHashMapUnmanaged(Gpu.Surface.Handle, Surface) = .empty,
         pass_times: std.AutoHashMapUnmanaged(Gpu.PassTimes.Handle, PassTimes(frames)) = .empty,
@@ -251,6 +254,9 @@ pub fn ResourceManager(comptime frames: u32) type {
             var pipelines = self.pipelines.valueIterator();
             while (pipelines.next()) |pipeline| pipeline.destroy();
             self.pipelines.deinit(self.allocator);
+            var compute_pipelines = self.compute_pipelines.valueIterator();
+            while (compute_pipelines.next()) |pipeline| pipeline.destroy();
+            self.compute_pipelines.deinit(self.allocator);
             var layouts = self.pipeline_layouts.valueIterator();
             while (layouts.next()) |layout| self.allocator.free(layout.shader_constants);
             self.pipeline_layouts.deinit(self.allocator);
@@ -720,6 +726,11 @@ pub fn ResourceManager(comptime frames: u32) type {
                 log.err("cannot destroy pipeline layout {f} while pipelines still reference it; destroy them first", .{handle});
                 return;
             };
+            var compute_pipelines = self.compute_pipelines.valueIterator();
+            while (compute_pipelines.next()) |pipeline| if (pipeline.layout.eql(handle)) {
+                log.err("cannot destroy pipeline layout {f} while pipelines still reference it; destroy them first", .{handle});
+                return;
+            };
             const layout = if (self.pipeline_layouts.fetchRemove(handle)) |entry| entry.value else {
                 log.err("Trying to destroy non-existent pipeline layout: {f}", .{handle});
                 return;
@@ -736,16 +747,27 @@ pub fn ResourceManager(comptime frames: u32) type {
             try self.pipelines.put(self.allocator, handle, pipeline);
         }
 
+        pub fn createComputePipeline(self: *Self, handle: Gpu.Pipeline.Handle, desc: Gpu.Pipeline.ComputeDesc) (std.mem.Allocator.Error || ComputePipeline.CreateError || error{PipelineLayoutNotFound})!void {
+            std.debug.assert(!self.compute_pipelines.contains(handle));
+            if (self.getPipelineLayout(desc.layout) == null) return error.PipelineLayoutNotFound;
+            const pipeline = try ComputePipeline.create(self.device, desc);
+            errdefer pipeline.destroy();
+            try self.reserveRetirement();
+            try self.compute_pipelines.put(self.allocator, handle, pipeline);
+        }
+
         pub fn getPipeline(self: *const Self, handle: Gpu.Pipeline.Handle) ?*const Pipeline {
             return self.pipelines.getPtr(handle);
         }
 
+        pub fn getComputePipeline(self: *const Self, handle: Gpu.Pipeline.Handle) ?*const ComputePipeline {
+            return self.compute_pipelines.getPtr(handle);
+        }
+
         pub fn destroyPipeline(self: *Self, handle: Gpu.Pipeline.Handle, retire: Retire) void {
-            const pipeline = if (self.pipelines.fetchRemove(handle)) |entry| entry.value else {
-                log.err("Trying to destroy non-existent pipeline", .{});
-                return;
-            };
-            self.retired.push(.{ .pipeline = pipeline }, retire);
+            if (self.pipelines.fetchRemove(handle)) |entry| return self.retired.push(.{ .pipeline = entry.value }, retire);
+            if (self.compute_pipelines.fetchRemove(handle)) |entry| return self.retired.push(.{ .compute_pipeline = entry.value }, retire);
+            log.err("Trying to destroy non-existent pipeline", .{});
         }
 
         //############ Surfaces ###################################################################
@@ -834,6 +856,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             sampler: Sampler,
             offscreen_target: OffscreenTarget(frames),
             pipeline: Pipeline,
+            compute_pipeline: ComputePipeline,
             pass_times: PassTimes(frames),
 
             fn holdsTextureElements(self: *const Retired) bool {
@@ -852,7 +875,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// Room in `retired` for every resource alive and the one being made, so no destroy allocates.
         fn reserveRetirement(self: *Self) std.mem.Allocator.Error!void {
             const live = self.buffers.count() + self.textures.count() + self.samplers.count() +
-                self.offscreen_targets.count() + self.pipelines.count() + self.pass_times.count();
+                self.offscreen_targets.count() + self.pipelines.count() + self.compute_pipelines.count() + self.pass_times.count();
             try self.retired.reserve(self.allocator, live + 1);
         }
 
@@ -910,6 +933,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                     }
                 },
                 .pipeline => |pipeline| pipeline.destroy(),
+                .compute_pipeline => |pipeline| pipeline.destroy(),
                 .pass_times => |set| set.release(self.allocator),
             }
         }

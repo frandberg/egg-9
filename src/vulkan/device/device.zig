@@ -300,6 +300,8 @@ fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice, enabled: 
         .max_storage_buffer_range = l.max_storage_buffer_range,
         // Timestamp queries, which this backend does not record yet (`src/vulkan/CLAUDE.md`).
         .pass_times = false,
+        // Compute, which this backend does not record yet (`src/vulkan/CLAUDE.md`).
+        .compute = false,
     };
 }
 

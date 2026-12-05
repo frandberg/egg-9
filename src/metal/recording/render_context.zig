@@ -10,6 +10,7 @@ const Queue = @import("../device/Queue.zig");
 const resource_manager = @import("../resources/resource_manager.zig");
 const GlobalTables = @import("../resources/GlobalTables.zig");
 const Pipeline = @import("../resources/Pipeline.zig");
+const ComputePipeline = @import("../resources/ComputePipeline.zig");
 
 const metal = darwin.metal;
 const objc = darwin.objc;
@@ -21,8 +22,8 @@ const log = std.log.scoped(.metal);
 /// begun.
 pub const BeginError = Queue.WaitError || error{FrameAlreadyActive};
 
-/// What ending a frame refuses: no frame begun, and a render pass still open.
-pub const EndError = error{ FrameInactive, RenderPassStillActive };
+/// What ending a frame refuses: no frame begun, and a pass still open.
+pub const EndError = error{ FrameInactive, RenderPassStillActive, ComputePassStillActive };
 
 pub fn RenderContext(comptime frames: u32) type {
     return struct {
@@ -55,6 +56,16 @@ pub fn RenderContext(comptime frames: u32) type {
             arena: std.mem.Allocator,
             frame_index: usize,
             pass: ?Pass = null,
+            compute: ?ComputePass = null,
+
+            const ComputePass = struct {
+                encoder: *metal.ComputeCommandEncoder,
+                pipeline: ?*const ComputePipeline = null,
+                /// The constants pushed for `constants_layout`, from its start, sent again to each
+                /// pipeline bound after them.
+                constants: []u8 = &.{},
+                constants_layout: ?Gpu.PipelineLayout.Handle = null,
+            };
 
             const Pass = struct {
                 encoder: *metal.RenderCommandEncoder,
@@ -122,7 +133,10 @@ pub fn RenderContext(comptime frames: u32) type {
 
         pub fn end(self: *Self) EndError!void {
             if (self.current == null) return error.FrameInactive;
-            for (self.recorders.items) |recorder| if (recorder.pass != null) return error.RenderPassStillActive;
+            for (self.recorders.items) |recorder| {
+                if (recorder.pass != null) return error.RenderPassStillActive;
+                if (recorder.compute != null) return error.ComputePassStillActive;
+            }
         }
 
         /// Commit the frame's command buffers in order, the last presenting what the frame acquired and
@@ -156,6 +170,11 @@ pub fn RenderContext(comptime frames: u32) type {
                     pass.encoder.endEncoding();
                     pass.encoder.release();
                     recorder.pass = null;
+                }
+                if (recorder.compute) |pass| {
+                    pass.encoder.endEncoding();
+                    pass.encoder.release();
+                    recorder.compute = null;
                 }
                 releaseRecorder(recorder);
             }
@@ -191,6 +210,7 @@ pub fn RenderContext(comptime frames: u32) type {
         fn beginRenderPass(ctx: *anyopaque, desc: rendering.RenderPass.Desc) !void {
             const recorder = recorderFrom(ctx);
             if (recorder.pass != null) return error.RenderPassAlreadyActive;
+            if (recorder.compute != null) return error.ComputePassAlreadyActive;
             const resources = recorder.resources;
 
             // Every reason to refuse the pass is checked before anything is recorded, so a refused pass
@@ -218,14 +238,7 @@ pub fn RenderContext(comptime frames: u32) type {
                 const resolve = if (attachment.resolve) |target| try acquireResolve(recorder, acquired, target) else null;
                 break :depth .{ acquired, resolve };
             } else .{ null, null };
-            const timed: ?*resource_manager.PassTimes(frames) = if (desc.timed) |slot| timed: {
-                const set = resources.getPassTimes(slot.times) orelse return error.PassTimesNotFound;
-                if (slot.index >= set.count) return error.PassTimesSlotOutOfRange;
-                // Named by an earlier pass of this frame; what an earlier frame on the slot named is
-                // forgotten when this frame first names one.
-                if (set.recording[recorder.frame_index] and set.namedIn(recorder.frame_index)[slot.index]) return error.PassTimesSlotRepeated;
-                break :timed set;
-            } else null;
+            const timed = try findTimed(recorder, desc.timed);
 
             const pool = objc.autoreleasePoolPush();
             defer objc.autoreleasePoolPop(pool);
@@ -273,10 +286,7 @@ pub fn RenderContext(comptime frames: u32) type {
                 } else slot.setLoadAction(.load);
             }
             const encoder = objc.retainObject(recorder.command_buffer.renderCommandEncoderWithDescriptor(descriptor) orelse return error.OutOfDeviceMemory);
-            if (timed) |set| {
-                if (!set.recording[recorder.frame_index]) set.beginNaming(recorder.frame_index);
-                set.namedIn(recorder.frame_index)[desc.timed.?.index] = true;
-            }
+            if (timed) |set| markTimed(recorder, set, desc.timed.?.index);
 
             // What the pass samples through the table, Metal cannot see: named here, so it orders the
             // pass after the one that drew it.
@@ -311,6 +321,111 @@ pub fn RenderContext(comptime frames: u32) type {
             });
             encoder.setScissorRect(.{ .x = 0, .y = 0, .width = desc.size.width, .height = desc.size.height });
             recorder.pass = .{ .encoder = encoder, .size = desc.size };
+        }
+
+        /// The set `slot` names, refused as a pass names one: a set that is none, a slot past it, or one a
+        /// pass of this frame already named.
+        fn findTimed(recorder: *Recorder, slot: ?Gpu.PassTimes.Slot) !?*resource_manager.PassTimes(frames) {
+            const named = slot orelse return null;
+            const set = recorder.resources.getPassTimes(named.times) orelse return error.PassTimesNotFound;
+            if (named.index >= set.count) return error.PassTimesSlotOutOfRange;
+            // Named by an earlier pass of this frame; what an earlier frame on the slot named is forgotten
+            // when this frame first names one.
+            if (set.recording[recorder.frame_index] and set.namedIn(recorder.frame_index)[named.index]) return error.PassTimesSlotRepeated;
+            return set;
+        }
+
+        fn markTimed(recorder: *Recorder, set: *resource_manager.PassTimes(frames), index: u32) void {
+            if (!set.recording[recorder.frame_index]) set.beginNaming(recorder.frame_index);
+            set.namedIn(recorder.frame_index)[index] = true;
+        }
+
+        fn beginComputePass(ctx: *anyopaque, desc: rendering.ComputePass.Desc) !void {
+            const recorder = recorderFrom(ctx);
+            if (recorder.compute != null) return error.ComputePassAlreadyActive;
+            if (recorder.pass != null) return error.RenderPassAlreadyActive;
+            // Every reason to refuse the pass is checked before anything is recorded.
+            for ([_][]const rendering.ComputePass.Resource{ desc.reads, desc.writes }) |named| {
+                for (named) |resource| _ = try findAllocation(recorder, resource);
+            }
+            const timed = try findTimed(recorder, desc.timed);
+
+            const pool = objc.autoreleasePoolPush();
+            defer objc.autoreleasePoolPop(pool);
+            const descriptor = metal.ComputePassDescriptor.computePassDescriptor();
+            if (timed) |set| {
+                const index = desc.timed.?.index;
+                const attachment = descriptor.sampleBufferAttachments().objectAtIndexedSubscript(0);
+                attachment.setSampleBuffer(set.samples[recorder.frame_index]);
+                attachment.setStartOfEncoderSampleIndex(index * 2);
+                attachment.setEndOfEncoderSampleIndex(index * 2 + 1);
+            }
+            const encoder = objc.retainObject(recorder.command_buffer.computeCommandEncoderWithDescriptor(descriptor) orelse return error.OutOfDeviceMemory);
+            if (timed) |set| markTimed(recorder, set, desc.timed.?.index);
+            // What the pass reaches by address or table element, Metal cannot see: named here, so it orders
+            // this pass after what wrote them and what reads them after this.
+            for (desc.reads) |resource| encoder.useResource(try findAllocation(recorder, resource), .{ .read = true });
+            for (desc.writes) |resource| encoder.useResource(try findAllocation(recorder, resource), .{ .read = true, .write = true });
+            recorder.compute = .{ .encoder = encoder };
+        }
+
+        /// The allocation `resource` names for the recording frame.
+        fn findAllocation(recorder: *Recorder, resource: rendering.ComputePass.Resource) !*metal.Resource {
+            return switch (resource) {
+                .buffer => |handle| (try (recorder.resources.getBuffer(handle) orelse return error.BufferNotFound).forFrame(recorder.frame_index)).as(metal.Resource),
+                .offscreen => |handle| (recorder.resources.getOffscreenTarget(handle) orelse return error.OffscreenTargetNotFound).textures[recorder.frame_index].as(metal.Resource),
+            };
+        }
+
+        /// Tolerant of there being no pass, as `endRenderPass` is.
+        fn endComputePass(ctx: *anyopaque) void {
+            const recorder = recorderFrom(ctx);
+            const pass = recorder.compute orelse {
+                log.err("endComputePass with no active compute pass", .{});
+                return;
+            };
+            pass.encoder.endEncoding();
+            pass.encoder.release();
+            recorder.compute = null;
+        }
+
+        fn dispatch(ctx: *anyopaque, x: u32, y: u32, z: u32) !void {
+            const recorder = recorderFrom(ctx);
+            const pass = if (recorder.compute) |*pass| pass else return error.ComputePassInactive;
+            const pipeline = pass.pipeline orelse return error.PipelineNotFound;
+            pass.encoder.dispatchThreadgroups(.{ .width = x, .height = y, .depth = z }, .{ .width = pipeline.threads[0], .height = pipeline.threads[1], .depth = pipeline.threads[2] });
+        }
+
+        fn bindComputePipeline(recorder: *Recorder, pass: *Recorder.ComputePass, handle: Gpu.Pipeline.Handle) !void {
+            const pipeline = recorder.resources.getComputePipeline(handle) orelse
+                return if (recorder.resources.getPipeline(handle) != null) error.PipelineKindInvalid else error.PipelineNotFound;
+            if (recorder.resources.getPipelineLayout(pipeline.layout) == null) return error.PipelineLayoutNotFound;
+            pass.encoder.setComputePipelineState(pipeline.state);
+            if (pipeline.stage.reads_tables) {
+                const tables = &recorder.resources.global_tables;
+                pass.encoder.setBufferOffsetAtIndex(tables.textures_buffer, 0, GlobalTables.textures_index);
+                pass.encoder.setBufferOffsetAtIndex(tables.samplers_buffer, 0, GlobalTables.samplers_index);
+            }
+            pass.pipeline = pipeline;
+            if (pass.constants_layout) |layout| if (layout.eql(pipeline.layout)) {
+                if (pipeline.stage.constants_index) |index| pass.encoder.setBytesLengthAtIndex(pass.constants, index);
+            };
+        }
+
+        fn setComputeConstants(recorder: *Recorder, pass: *Recorder.ComputePass, handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
+            const layout = recorder.resources.getPipelineLayout(handle) orelse return error.PipelineLayoutNotFound;
+            const stages = try gpu_parts.shader_constants.findStages(layout.shader_constants, offset, @intCast(bytes.len));
+            if (!stages.compute) return error.ShaderConstantsRangeNotFound;
+            const same_layout = if (pass.constants_layout) |current| current.eql(handle) else false;
+            if (!same_layout) {
+                pass.constants = try recorder.arena.alloc(u8, layout.size);
+                @memset(pass.constants, 0);
+                pass.constants_layout = handle;
+            }
+            @memcpy(pass.constants[offset..][0..bytes.len], bytes);
+            if (pass.pipeline) |pipeline| if (pipeline.layout.eql(handle)) {
+                if (pipeline.stage.constants_index) |index| pass.encoder.setBytesLengthAtIndex(pass.constants, index);
+            };
         }
 
         const Attachment = struct {
@@ -385,8 +500,10 @@ pub fn RenderContext(comptime frames: u32) type {
 
         fn bindPipeline(ctx: *anyopaque, handle: Gpu.Pipeline.Handle) !void {
             const recorder = recorderFrom(ctx);
+            if (recorder.compute) |*compute| return bindComputePipeline(recorder, compute, handle);
             const pass = try activePass(ctx);
-            const pipeline = recorder.resources.getPipeline(handle) orelse return error.PipelineNotFound;
+            const pipeline = recorder.resources.getPipeline(handle) orelse
+                return if (recorder.resources.getComputePipeline(handle) != null) error.PipelineKindInvalid else error.PipelineNotFound;
             if (recorder.resources.getPipelineLayout(pipeline.layout) == null) return error.PipelineLayoutNotFound;
             const encoder = pass.encoder;
             encoder.setRenderPipelineState(pipeline.state);
@@ -419,6 +536,7 @@ pub fn RenderContext(comptime frames: u32) type {
 
         fn setShaderConstants(ctx: *anyopaque, handle: Gpu.PipelineLayout.Handle, offset: u32, bytes: []const u8) !void {
             const recorder = recorderFrom(ctx);
+            if (recorder.compute) |*compute| return if (bytes.len == 0) {} else setComputeConstants(recorder, compute, handle, offset, bytes);
             const pass = try activePass(ctx);
             if (bytes.len == 0) return;
             const layout = recorder.resources.getPipelineLayout(handle) orelse return error.PipelineLayoutNotFound;
@@ -564,6 +682,9 @@ pub fn RenderContext(comptime frames: u32) type {
             .setShaderConstants = &setShaderConstants,
             .draw = &draw,
             .drawIndexed = &drawIndexed,
+            .beginComputePass = &beginComputePass,
+            .endComputePass = &endComputePass,
+            .dispatch = &dispatch,
         });
     };
 }

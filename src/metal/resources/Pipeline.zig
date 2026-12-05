@@ -139,7 +139,7 @@ pub fn destroy(self: *const Pipeline) void {
 }
 
 /// `msl` compiled, its one entry point (`Gpu.Pipeline.msl_entry_point`). A +1 reference.
-fn compileFunction(device: *metal.Device, msl: [:0]const u8) error{Unexpected}!*metal.Function {
+pub fn compileFunction(device: *metal.Device, msl: [:0]const u8) error{Unexpected}!*metal.Function {
     const options = metal.CompileOptions.new();
     defer options.release();
     options.setLanguageVersion(.version3_0);
@@ -154,14 +154,14 @@ fn compileFunction(device: *metal.Device, msl: [:0]const u8) error{Unexpected}!*
     };
 }
 
-fn logLastError(what: []const u8) void {
+pub fn logLastError(what: []const u8) void {
     const message = if (objc.lastError(foundation.Error)) |err| objc.stringSlice(err.localizedDescription()) else "no message";
     log.warn("{s}: {s}", .{ what, message });
 }
 
 /// Where a stage's function binds its tables and its constants: a buffer named for a table is the
 /// tables; any other buffer short of the vertex buffers is the constants.
-fn readStage(bindings: *foundation.Array) Stage {
+pub fn readStage(bindings: *foundation.Array) Stage {
     var stage: Stage = .{};
     for (0..bindings.count()) |position| {
         const binding = objc.cast(metal.Binding, bindings.objectAtIndex(position)) orelse continue;

@@ -304,6 +304,19 @@ pub fn RenderContext(comptime frames: u32) type {
             (try activeRenderPass(ctx)).drawIndexed(index_count, instance_count, first_index, vertex_offset, first_instance);
         }
 
+        /// Compute is not recorded yet (`Limits.compute`, `src/vulkan/CLAUDE.md`).
+        fn beginComputePass(_: *anyopaque, _: rendering.ComputePass.Desc) !void {
+            return error.ComputeUnsupported;
+        }
+
+        fn endComputePass(_: *anyopaque) void {
+            log.err("endComputePass with no active compute pass", .{});
+        }
+
+        fn dispatch(_: *anyopaque, _: u32, _: u32, _: u32) !void {
+            return error.ComputePassInactive;
+        }
+
         const command_buffer_vtab = core.boundary.implement(rendering.CommandBuffer.VTab, .{
             .beginRenderPass = &beginRenderPass,
             .endRenderPass = &endRenderPass,
@@ -320,6 +333,9 @@ pub fn RenderContext(comptime frames: u32) type {
             .setShaderConstants = &setShaderConstants,
             .draw = &draw,
             .drawIndexed = &drawIndexed,
+            .beginComputePass = &beginComputePass,
+            .endComputePass = &endComputePass,
+            .dispatch = &dispatch,
         });
     };
 }

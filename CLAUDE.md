@@ -232,8 +232,10 @@ At the root:
   into one — its color and its depth, the depth then attached — and refused a read, a pass mixing
   sample counts and a resolve that cannot take its samples, a pass's time on the GPU read once its
   frame finished — the newest such frame's, longer for more work, none for a slot no pass named or a
-  canceled frame, on Metal, and refused by name on Vulkan — and the driver asked for the messages the log
-  shows; each error the backend returns itself, by name — a handle it never issued, a description it
+  canceled frame, on Metal, and refused by name on Vulkan — compute on Metal: a dispatch writing each
+  thread's value once in groups of its shader's size, a pass reading what the one before it wrote frame
+  after frame at depths 1 and 3, and each refusal by name, and on Vulkan compute refused by name — and
+  the driver asked for the messages the log shows; each error the backend returns itself, by name — a handle it never issued, a description it
   refuses, a second frame or pass, a full table, a staging budget exceeded, a device that
   cannot start as configured; and the engine's live world on that device (`tests/world/`), since it draws through a
   renderer — its scene's settings taken, its entities spawned into its systems with their ids, a
@@ -511,7 +513,7 @@ math, utils                     leaf modules — no engine dependencies
             └─ editor           scene editor app, on imgui_integration and file_dialog; plays a project's game
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
-gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules
+gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules, SPIR-V's group size
 glfw_api, cocoa_api,           concrete backend implementations of core interfaces (Cocoa's and Metal's on macOS,
 vulkan_api, metal_api           GLFW's elsewhere; the GPU two on gpu_parts)
   └─ vulkan_glfw_integration    where Vulkan and GLFW meet: the loader hint, WSI, surfaces (neither imports the other)

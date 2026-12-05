@@ -420,6 +420,13 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return handle;
         }
 
+        fn createComputePipeline(ctx: *anyopaque, desc: Gpu.Pipeline.ComputeDesc) !Gpu.Pipeline.Handle {
+            const self = from(ctx);
+            const handle = Gpu.Pipeline.Handle.next();
+            try self.resources.createComputePipeline(handle, desc);
+            return handle;
+        }
+
         fn destroyPipeline(ctx: *anyopaque, handle: Gpu.Pipeline.Handle) void {
             from(ctx).destroyRetiring(handle, ResourceManager.destroyPipeline);
         }
@@ -535,6 +542,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             .createPipelineLayout = &createPipelineLayout,
             .destroyPipelineLayout = &destroyPipelineLayout,
             .createGraphicsPipeline = &createGraphicsPipeline,
+            .createComputePipeline = &createComputePipeline,
             .destroyPipeline = &destroyPipeline,
             .createOffscreenTarget = &createOffscreenTarget,
             .destroyOffscreenTarget = &destroyOffscreenTarget,

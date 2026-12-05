@@ -87,6 +87,9 @@ pub const Error = error{
     StencilUnsupported,
     MultisampledReadUnsupported,
     PassTimesUnsupported,
+    ComputeUnsupported,
+    ComputeShaderCodeMissing,
+    ComputeShaderInvalid,
     PassTimesCountInvalid,
     PassTimesNotFound,
     PassTimesOutputInvalid,
@@ -251,6 +254,14 @@ pub fn createGraphicsPipeline(self: Context, desc: Pipeline.GraphicsDesc) Error!
     return self.vtab.createGraphicsPipeline(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }
 
+/// A compute pipeline, dispatched in groups of the size its shader declares (`local_size`), read from
+/// its SPIR-V. `error.ComputeUnsupported` where `Limits.compute` is `false`;
+/// `error.ComputeShaderCodeMissing` for a shader with no code for the backend, and
+/// `error.ComputeShaderInvalid` for SPIR-V declaring no group size. Destroyed with `destroyPipeline`.
+pub fn createComputePipeline(self: Context, desc: Pipeline.ComputeDesc) Error!Pipeline.Handle {
+    return self.vtab.createComputePipeline(self.ctx, desc) catch |err| return boundary.receive(Error, err);
+}
+
 pub fn destroyPipeline(self: Context, pipeline_handle: Pipeline.Handle) void {
     self.vtab.destroyPipeline(self.ctx, pipeline_handle);
 }
@@ -352,6 +363,7 @@ pub const VTab = struct {
     createPipelineLayout: *const fn (*anyopaque, PipelineLayout.Desc) Error!PipelineLayout.Handle,
     destroyPipelineLayout: *const fn (*anyopaque, PipelineLayout.Handle) void,
     createGraphicsPipeline: *const fn (*anyopaque, Pipeline.GraphicsDesc) Error!Pipeline.Handle,
+    createComputePipeline: *const fn (*anyopaque, Pipeline.ComputeDesc) Error!Pipeline.Handle,
     destroyPipeline: *const fn (*anyopaque, Pipeline.Handle) void,
     createOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Desc) Error!OffscreenTarget.Handle,
     destroyOffscreenTarget: *const fn (*anyopaque, OffscreenTarget.Handle) void,

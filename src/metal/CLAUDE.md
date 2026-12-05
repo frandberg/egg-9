@@ -63,6 +63,14 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
 - **`Gpu.Limits` is mostly Metal's feature tables**, the same for every Metal 3 device, since Metal
   reports few limits; what the device does report — its sampler count, its largest buffer — is read
   from it.
+- **Compute pipelines are a map of their own under the pipelines' handles** (`resources/ComputePipeline.zig`),
+  dispatched in groups of the size the shader's SPIR-V declares (`gpu_parts.spirv.findLocalSize`): the
+  converter carries no `local_size` into MSL, and Metal's dispatch takes it. A compute pass is an encoder
+  of its own on the recorder beside the render pass, made from a pass descriptor so it can be timed, and
+  **names what the pass declares with `useResource`** — reads, writes — so Metal orders it against the
+  passes around it, as a render pass's sampled targets are named. **Leaving one out fails no test
+  here**: one command buffer's compute passes ran in order on an M4 Pro whether or not they were named,
+  so the rule is kept for what Metal promises, not for what this GPU happens to do.
 - **A pass is timed through a counter sample buffer** (`resources/resource_manager.zig`'s `PassTimes`): one
   per frame slot of the device's timestamp counter set, two samples a slot — the pass's first stage
   starting and its last ending, sampled at stage boundaries, the one place every Apple GPU samples

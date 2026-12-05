@@ -5,6 +5,7 @@ const Buffer = Gpu.Buffer;
 const Pipeline = Gpu.Pipeline;
 const PipelineLayout = Gpu.PipelineLayout;
 const RenderPass = @import("render_pass.zig");
+const ComputePass = @import("compute_pass.zig");
 
 const boundary = @import("../boundary/boundary.zig");
 
@@ -36,6 +37,9 @@ pub const Error = Gpu.Context.Error || error{
     BufferNotHostVisible,
     PipelineNotFound,
     PassTimesSlotOutOfRange,
+    ComputePassInactive,
+    ComputePassAlreadyActive,
+    PipelineKindInvalid,
     PassTimesSlotRepeated,
 };
 
@@ -50,6 +54,25 @@ pub fn endRenderPass(self: CommandBuffer) void {
     self.vtab.endRenderPass(self.ctx);
 }
 
+/// Begin a compute pass: what follows is dispatched until `endComputePass`. One pass of either kind at
+/// a time on a command buffer (`error.RenderPassAlreadyActive`, `error.ComputePassAlreadyActive`).
+/// `error.ComputeUnsupported` where `Gpu.Limits.compute` is `false`.
+pub fn beginComputePass(self: CommandBuffer, desc: ComputePass.Desc) Error!void {
+    self.vtab.beginComputePass(self.ctx, desc) catch |err| return boundary.receive(Error, err);
+}
+
+pub fn endComputePass(self: CommandBuffer) void {
+    self.vtab.endComputePass(self.ctx);
+}
+
+/// Run the bound compute pipeline in `x` by `y` by `z` groups, each of the size its shader declares.
+/// Inside a compute pass (`error.ComputePassInactive`).
+pub fn dispatch(self: CommandBuffer, x: u32, y: u32, z: u32) Error!void {
+    self.vtab.dispatch(self.ctx, x, y, z) catch |err| return boundary.receive(Error, err);
+}
+
+/// Bind a pipeline for what follows: a graphics one inside a render pass, a compute one inside a
+/// compute pass (`error.PipelineKindInvalid` for the other).
 pub fn bindPipeline(self: CommandBuffer, pipeline: Pipeline.Handle) Error!void {
     self.vtab.bindPipeline(self.ctx, pipeline) catch |err| return boundary.receive(Error, err);
 }
@@ -163,6 +186,9 @@ pub const VTab = struct {
     setShaderConstants: *const fn (*anyopaque, PipelineLayout.Handle, u32, []const u8) Error!void,
     draw: *const fn (*anyopaque, u32, u32, u32, u32) Error!void,
     drawIndexed: *const fn (*anyopaque, u32, u32, u32, i32, u32) Error!void,
+    beginComputePass: *const fn (*anyopaque, ComputePass.Desc) Error!void,
+    endComputePass: *const fn (*anyopaque) void,
+    dispatch: *const fn (*anyopaque, u32, u32, u32) Error!void,
 };
 
 pub const IndexType = enum {

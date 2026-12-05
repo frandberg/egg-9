@@ -44,6 +44,13 @@ pub const GraphicsDesc = struct {
     alpha_to_coverage: bool = false,
 };
 
+/// A compute pipeline: one shader, dispatched in groups of the size it declares (`local_size`, read from
+/// its SPIR-V).
+pub const ComputeDesc = struct {
+    layout: PipelineLayout.Handle,
+    shader: ShaderCode,
+};
+
 pub const CullMode = enum {
     none,
     front,

@@ -572,6 +572,11 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return target.format;
         }
 
+        /// Compute is not recorded yet (`Limits.compute`).
+        fn createComputePipeline(_: *anyopaque, _: Gpu.Pipeline.ComputeDesc) !Gpu.Pipeline.Handle {
+            return error.ComputeUnsupported;
+        }
+
         /// Timestamp queries are not recorded yet (`Limits.pass_times`).
         fn createPassTimes(_: *anyopaque, _: Gpu.PassTimes.Desc) !Gpu.PassTimes.Handle {
             return error.PassTimesUnsupported;
@@ -619,6 +624,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             .createPipelineLayout = &createPipelineLayout,
             .destroyPipelineLayout = &destroyPipelineLayout,
             .createGraphicsPipeline = &createGraphicsPipeline,
+            .createComputePipeline = &createComputePipeline,
             .destroyPipeline = &destroyPipeline,
             .createOffscreenTarget = &createOffscreenTarget,
             .destroyOffscreenTarget = &destroyOffscreenTarget,

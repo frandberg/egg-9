@@ -75,5 +75,6 @@ fn shaderStages(visibility: Gpu.ShaderConstants.Visibility) vk.ShaderStageFlags 
     return .{
         .vertex = visibility.vertex,
         .fragment = visibility.fragment,
+        .compute = visibility.compute,
     };
 }
