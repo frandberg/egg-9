@@ -135,7 +135,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 - **Startup order: the GPU library, the window system told where it is, the window system, the GPU
   backend.** GLFW reads the Vulkan loader as an *init* hint, so it is handed over
   (`platform/gpu/vulkan.zig`, `connectWindowSystem`) before the window system starts — afterwards it is
-  ignored and GLFW opens `libvulkan` itself, absent from a MoltenVK-only dist bundle. The GPU backend
+  ignored and GLFW opens the loader by name itself, which need not be the library the runtime opened. The GPU backend
   comes last because it needs the window system's instance extensions. Teardown is the reverse, the
   library last.
 - **`gpu_bootstrap` is a field, not a local.** It owns the dynamic library every Vulkan entry point
@@ -143,14 +143,14 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   the end of `init` and leave the library open for the process's life. `deinit` closes it after
   `gpu.deinit()`; closing it earlier would unload the code behind every function pointer still
   reachable.
-- **A program is built on one GPU backend, chosen by its build** (`-Dgpu`, `install_options.gpu`):
+- **A program is built on one GPU backend, its target's** (`install_options.gpu`, `build/app/App.zig`):
   `platform/gpu_backend.zig` selects that backend's part (`platform/gpu/vulkan.zig`,
   `platform/gpu/metal.zig`), which opens its library — Metal's is linked, and opens nothing — starts it, and meets each window system — the loader hint, the WSI description, surfaces
   from windows — through the `*_integration` module for the pair. Every part has the same
   declarations, and the runtime holds the backend's own type, never a union of every backend: a union
   names every backend's types, so a program would compile and link every backend, their libraries
   included. `App.create` gives the runtime the chosen backend's modules alone (`build/CLAUDE.md`).
-  **The window system is chosen the same way** (`-Dwindow-system`, `install_options.window_system`):
+  **The window system is chosen the same way** (`install_options.window_system`):
   `platform/window_system.zig` selects its part (`platform/window_system/glfw.zig`,
   `platform/window_system/cocoa.zig`) — its backend and the driver that runs the program on it — and
   a program's `Desc` says only that it has one (`.window_system = .{}`).

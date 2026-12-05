@@ -58,16 +58,6 @@ pub fn build(b: *std.Build) void {
         if (ours) addProgramCheck(b, test_step, helper);
     }
     addProgramCheck(b, test_step, repository.project_init);
-    // And the editor on each other GPU backend and window system its target has, so every part of the
-    // runtime is compiled whatever `-Dgpu` and `-Dwindow-system` say: Vulkan on GLFW, and on macOS
-    // Metal on GLFW and on Cocoa.
-    for (std.enums.values(App.GpuApi)) |gpu| for (std.enums.values(App.WindowSystemApi)) |window_system| {
-        if (gpu == editor.gpu and window_system == editor.window_system) continue;
-        const macos_only = gpu == .metal or window_system == .cocoa;
-        if (macos_only and target.result.os.tag != .macos) continue;
-        if (gpu == .vulkan and window_system == .cocoa) continue;
-        addProgramCheck(b, test_step, editor_build.create(b, repository.tools, editor.installation_kind, gpu, window_system).exe);
-    };
     const editor_install = editor.install();
     b.getInstallStep().dependOn(editor_install);
     const run_editor = b.addRunArtifact(editor.exe);

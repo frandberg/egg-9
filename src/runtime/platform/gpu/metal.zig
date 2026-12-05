@@ -1,24 +1,16 @@
 //! The Metal backend in the runtime: started with nothing opened first — the framework is linked — and
 //! where it meets the window system, through the `*_integration` module for the pair
-//! (`metal_glfw_integration`, `metal_cocoa_integration`).
+//! (`metal_cocoa_integration`): Metal presents through Cocoa alone (`App.create`).
 
 const std = @import("std");
 const core = @import("core");
 const config = @import("config");
 const metal = @import("metal_api");
-const install_options = @import("install_options");
 const WindowSystemBackend = @import("../window_system.zig").Backend;
 
-/// Where Metal meets the window system: a layer on a window's view, and where its drawables come from
-/// — the layer when asked, or a display link that hands each frame one.
-const integration = switch (install_options.window_system) {
-    .glfw => @import("metal_glfw_integration"),
-    .cocoa => @import("metal_cocoa_integration"),
-};
-const drawables: metal.DrawableSource = switch (install_options.window_system) {
-    .glfw => .acquired,
-    .cocoa => .handed,
-};
+/// Where Metal meets the window system: a layer on a window's view, and the display link that hands
+/// each frame its drawable.
+const integration = @import("metal_cocoa_integration");
 
 /// Nothing: Metal is a framework the program links, with no library to open before the window system.
 pub const Bootstrap = struct {
@@ -78,5 +70,5 @@ pub fn createSurface(
     const layer = try integration.attachLayer(try window_system.nativeWindow(window));
     // The backend keeps its own reference; the view keeps the layer for the window's life.
     defer layer.release();
-    try gpu.adoptSurface(layer, size, surface_handle, drawables);
+    try gpu.adoptSurface(layer, size, surface_handle);
 }

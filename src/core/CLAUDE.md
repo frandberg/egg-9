@@ -313,8 +313,8 @@ Key pieces:
     `Context.framebufferSize` are in **pixels** — what surfaces and render targets are sized in.
     `WindowSpec.size`, `Context.windowSize` and `cursor_moved` are in **screen coordinates**. On a
     high-DPI display they differ (2× on Retina): a scene target sized from `WindowSpec.size` renders
-    at half resolution until the first resize — which on macOS never comes, since GLFW reports only
-    *changes*. `Renderer2D` sizes its scene from its output, the surface, which is in pixels by
+    at half resolution until the first resize — which may never come, since a window system reports
+    only *changes*. `Renderer2D` sizes its scene from its output, the surface, which is in pixels by
     construction. `contentScale` is a third, separate number (the display's DPI scale): Windows and
     X11 report 1.25 or 1.5 while keeping screen coordinates equal to pixels, so it is not
     `framebufferSize / windowSize` there, and UI wants both — the ratio to map cursors onto pixels,

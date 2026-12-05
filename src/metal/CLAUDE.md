@@ -1,7 +1,7 @@
 # src/metal/
 
-Module name `metal_api` — `core`'s GPU interface on Metal, the backend a program built with
-`-Dgpu=metal` runs on. Made for a macOS target alone (`build/internal/modules.zig`). The interface's
+Module name `metal_api` — `core`'s GPU interface on Metal, the backend every program built for macOS
+runs on. Made for a macOS target alone (`build/internal/modules.zig`). The interface's
 own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
 
 - **Layout**, as `src/vulkan/` is: `backend.zig` (the backend and its `Gpu.Context`), `device/` (the
@@ -20,10 +20,11 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
 - **A frame's command buffers are committed in the order they were vended, never enqueued when
   vended**: a command buffer enqueued and never committed — a canceled frame's — stalls every command
   buffer after it on the queue, for good. Commit order is the queue's order.
-- **A surface's drawables come from its layer or from a display link** (`DrawableSource`): asked of the
-  layer at a frame's first pass on it (GLFW), or handed over before the frame (`handDrawable`, Cocoa's
-  `CAMetalDisplayLink`) — a frame handed none draws nothing there and never asks the layer, and one
-  handed and not drawn is released after the frame (`dropHandedDrawables`).
+- **A surface's drawables are handed over by a display link** before the frame (`handDrawable`,
+  Cocoa's `CAMetalDisplayLink`, the one window system Metal presents through): a frame handed none
+  draws nothing there and never asks the layer, and one handed and not drawn is released after the
+  frame (`dropHandedDrawables`). Not asked of the layer at a frame's first pass (`nextDrawable`), which
+  returns at once while the window is off screen and leaves the frame unpaced.
 - **Uploads stage through a shared buffer per write**, copied by one blit batch on the transfer queue
   (`transfer/TransferContext.zig`) and freed when its value passes, under Vulkan's staging budget and
   its refusals. Static buffers and textures are private; dynamic and readback buffers shared, written

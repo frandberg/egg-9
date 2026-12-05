@@ -13,8 +13,8 @@ backends meet. The root `CLAUDE.md` holds the layering diagram; `src/vulkan/CLAU
   system. A second window system or GPU backend is a second module of this shape, not a branch inside
   either backend.
 - **`initLoader` runs before GLFW starts.** GLFW reads the Vulkan loader as an *init* hint: handed
-  over after `glfw.init`, it is silently ignored and GLFW opens `libvulkan` by name itself — which a
-  macOS dist bundle, carrying only MoltenVK, does not contain. The order is library → hint → window
+  over after `glfw.init`, it is silently ignored and GLFW opens the loader by name itself, which need
+  not be the library the runtime opened. The order is library → hint → window
   system → GPU backend (`src/runtime/CLAUDE.md`).
 - **`wsi()` returns GLFW's failure as an error**, not a panic: the backend's `init` already reports
   errors through that path.

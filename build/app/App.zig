@@ -42,12 +42,6 @@ pub const Options = struct {
     /// Executables installed beside the app's own, in every kind, for the app to run: the editor's
     /// build tools. Built for the app's target, since they run where it does.
     helpers: []const *std.Build.Step.Compile = &.{},
-    /// The GPU backend it is built on, its build's `-Dgpu`: the runtime is compiled with that backend
-    /// alone, and an install bundles what it needs.
-    gpu: GpuApi,
-    /// The window system it is built on, its build's `-Dwindow-system`, the runtime compiled with that
-    /// one alone. Cocoa presents through Metal alone.
-    window_system: WindowSystemApi,
     macos_info_plist: ?MacOSInfoPlist = null,
 };
 
@@ -59,24 +53,15 @@ pub const AssetInfo = installation.AssetInfo;
 pub const GpuApi = installation.GpuApi;
 pub const WindowSystemApi = installation.WindowSystemApi;
 
-/// The GPU backend a program for `target` is built on unless its build's `-Dgpu` says otherwise: Metal
-/// on macOS, Vulkan elsewhere.
-pub fn defaultGpu(target: std.Target) GpuApi {
-    return if (target.os.tag == .macos) .metal else .vulkan;
-}
-
-/// The window system a program for `target` on `gpu` is built on unless its build's `-Dwindow-system`
-/// says otherwise: Cocoa on macOS with Metal, GLFW elsewhere and with Vulkan.
-pub fn defaultWindowSystem(target: std.Target, gpu: GpuApi) WindowSystemApi {
-    return if (target.os.tag == .macos and gpu == .metal) .cocoa else .glfw;
-}
-
-/// The GPU backend and window system an app is built on, read from its build's `-Dgpu` and
-/// `-Dwindow-system` for `target` — `subject` names what in each option's description.
-pub fn readPlatformOptions(b: *std.Build, target: std.Target, subject: []const u8) struct { GpuApi, WindowSystemApi } {
-    const gpu = b.option(GpuApi, "gpu", b.fmt("The GPU backend {s} is built on: metal (macOS's default) or vulkan", .{subject})) orelse defaultGpu(target);
-    const window_system = b.option(WindowSystemApi, "window-system", b.fmt("The window system {s} is built on: cocoa (macOS's default with Metal) or glfw", .{subject})) orelse defaultWindowSystem(target, gpu);
-    return .{ gpu, window_system };
+/// The GPU backend and the window system a program for `os` is built on: Metal on Cocoa on macOS,
+/// Vulkan on GLFW on Linux and Windows. The target's alone, never an option: each platform has one of
+/// each.
+fn choosePlatform(os: std.Target.Os.Tag) struct { GpuApi, WindowSystemApi } {
+    return switch (os) {
+        .macos => .{ .metal, .cocoa },
+        .linux, .windows => .{ .vulkan, .glfw },
+        else => std.debug.panic("egg-9 builds programs for macOS, Linux and Windows, not {t}", .{os}),
+    };
 }
 
 pub fn create(b: *std.Build, options: Options) App {
@@ -99,35 +84,15 @@ pub fn create(b: *std.Build, options: Options) App {
     runtime_module.addImport("app", options.app_module);
     // The window system's module, the GPU backend's and the one where the two meet, alone: a module
     // imported is a module whose libraries are linked.
-    const os = template.resolved_target.?.result.os.tag;
-    const macos_only = options.gpu == .metal or options.window_system == .cocoa;
-    if (macos_only and os != .macos) {
-        std.debug.panic("-Dgpu={t} -Dwindow-system={t} builds for macOS alone; {s} is built for {t}", .{ options.gpu, options.window_system, options.name, os });
-    }
-    const platform_modules: [3][]const u8 = .{
-        switch (options.window_system) {
-            .glfw => "glfw_api",
-            .cocoa => "cocoa_api",
-        },
-        switch (options.gpu) {
-            .vulkan => "vulkan_api",
-            .metal => "metal_api",
-        },
-        switch (options.gpu) {
-            .vulkan => switch (options.window_system) {
-                .glfw => "vulkan_glfw_integration",
-                .cocoa => std.debug.panic("-Dwindow-system=cocoa presents through Metal alone; {s} is built with -Dgpu=vulkan", .{options.name}),
-            },
-            .metal => switch (options.window_system) {
-                .glfw => "metal_glfw_integration",
-                .cocoa => "metal_cocoa_integration",
-            },
-        },
+    const gpu, const window_system = choosePlatform(template.resolved_target.?.result.os.tag);
+    const platform_modules: [3][]const u8 = switch (gpu) {
+        .metal => .{ "cocoa_api", "metal_api", "metal_cocoa_integration" },
+        .vulkan => .{ "glfw_api", "vulkan_api", "vulkan_glfw_integration" },
     };
     for (platform_modules) |name| {
         const module = options.engine_builder.modules.get(name) orelse {
             // A macOS module is absent until darwin-zig is fetched, which configuring again follows.
-            if (macos_only) continue;
+            if (gpu == .metal) continue;
             std.debug.panic("egg-9's '{s}' module is missing; was the engine's build() run?", .{name});
         };
         runtime_module.addImport(name, module);
@@ -145,8 +110,8 @@ pub fn create(b: *std.Build, options: Options) App {
         .install_step_name = options.install_step_name,
         .assets = options.assets,
         .helpers = options.helpers,
-        .gpu = options.gpu,
-        .window_system = options.window_system,
+        .gpu = gpu,
+        .window_system = window_system,
         .macos_info_plist = options.macos_info_plist,
     };
     // Here rather than in `install`, so the executable compiles whichever step builds it.

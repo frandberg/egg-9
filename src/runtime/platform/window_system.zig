@@ -1,5 +1,5 @@
-//! The window system the program is built on: one, chosen by the build (`-Dwindow-system`,
-//! `install_options.window_system`), each window system's runtime part a file of its own in
+//! The window system the program is built on: one, its target's (`install_options.window_system`,
+//! `build/app/App.zig`), each window system's runtime part a file of its own in
 //! `window_system/` — its backend, and the driver that runs the program on it. Every file has the same
 //! declarations, which the runtime uses.
 

@@ -1,4 +1,4 @@
-//! The GPU backend the program is built on: one, chosen by the build (`-Dgpu`, `install_options.gpu`),
+//! The GPU backend the program is built on: one, its target's (`install_options.gpu`, `build/app/App.zig`),
 //! each backend's runtime part a file of its own in `gpu/` — the library it opens first, its start, and
 //! where it meets the window system. Every file has the same declarations, which the runtime uses.
 

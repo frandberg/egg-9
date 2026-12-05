@@ -107,23 +107,14 @@ pub fn OffscreenTarget(comptime frames: u32) type {
     };
 }
 
-/// A window's surface: the layer its drawables come from, and the one the next frame draws into —
-/// acquired at its first pass, or handed over before it.
+/// A window's surface: the layer its drawables come from, and the one the next frame draws into,
+/// handed over before it by a display link (`Backend.handDrawable`). A frame handed none draws nothing
+/// on the surface, and the layer is never asked.
 pub const Surface = struct {
     layer: *quartzcore.MetalLayer,
     size: math.Size2Du,
     format: Gpu.Format.Color,
-    drawables: DrawableSource,
     drawable: ?*quartzcore.MetalDrawable = null,
-};
-
-/// Where a surface's drawables come from.
-pub const DrawableSource = enum {
-    /// The layer, asked at the frame's first pass on the surface (`nextDrawable`).
-    acquired,
-    /// A display link, which hands each frame its drawable (`Backend.handDrawable`): a frame handed none
-    /// draws nothing on the surface, and the layer is never asked.
-    handed,
 };
 
 pub fn ResourceManager(comptime frames: u32) type {
@@ -631,13 +622,13 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         /// Take `layer` as `handle`'s surface, `size` pixels large: set to draw with this device, its
         /// drawables in the format the backend draws a surface in.
-        pub fn createSurface(self: *Self, handle: Gpu.Surface.Handle, layer: *quartzcore.MetalLayer, size: math.Size2Du, drawables: DrawableSource) (std.mem.Allocator.Error || error{SurfaceAlreadyExists})!void {
+        pub fn createSurface(self: *Self, handle: Gpu.Surface.Handle, layer: *quartzcore.MetalLayer, size: math.Size2Du) (std.mem.Allocator.Error || error{SurfaceAlreadyExists})!void {
             if (self.surfaces.contains(handle)) return error.SurfaceAlreadyExists;
             layer.setDevice(self.device);
             // An sRGB format, so the hardware encodes on write, as the Vulkan backend's swapchain prefers.
             layer.setPixelFormat(.bgra8_unorm_srgb);
             layer.setDrawableSize(.{ .width = @floatFromInt(size.width), .height = @floatFromInt(size.height) });
-            try self.surfaces.put(self.allocator, handle, .{ .layer = objc.retainObject(layer), .size = size, .format = .b8g8r8a8_srgb, .drawables = drawables });
+            try self.surfaces.put(self.allocator, handle, .{ .layer = objc.retainObject(layer), .size = size, .format = .b8g8r8a8_srgb });
         }
 
         /// Nothing waits: a drawable is the layer's, and the layer is released with the surface.
@@ -664,32 +655,24 @@ pub fn ResourceManager(comptime frames: u32) type {
             surface.layer.setDrawableSize(.{ .width = @floatFromInt(size.width), .height = @floatFromInt(size.height) });
         }
 
-        /// The texture of `handle`'s drawable for the frame recording: the one handed over, or one
-        /// acquired at its first pass. `null` when there is none: none handed, or the layer has none to
-        /// give — a window hidden, or mid-resize.
+        /// The texture of `handle`'s drawable for the frame recording: the one handed over. `null` when
+        /// none was — a window hidden, or minimized — or the surface has no pixels.
         pub fn acquireSurfaceTexture(self: *Self, handle: Gpu.Surface.Handle) error{SurfaceMissing}!?*metal.Texture {
             const surface = self.getSurface(handle) orelse return error.SurfaceMissing;
             if (surface.size.width == 0 or surface.size.height == 0) return null;
-            if (surface.drawable == null) {
-                if (surface.drawables == .handed) return null;
-                const pool = objc.autoreleasePoolPush();
-                defer objc.autoreleasePoolPop(pool);
-                const drawable = surface.layer.nextDrawable() orelse return null;
-                surface.drawable = objc.retainObject(drawable);
-            }
-            return surface.drawable.?.texture();
+            const drawable = surface.drawable orelse return null;
+            return drawable.texture();
         }
 
         /// Take `drawable` as what the next frame draws `handle` into, in place of one handed before and
         /// not yet drawn.
         pub fn handDrawable(self: *Self, handle: Gpu.Surface.Handle, drawable: *quartzcore.MetalDrawable) error{SurfaceMissing}!void {
             const surface = self.getSurface(handle) orelse return error.SurfaceMissing;
-            std.debug.assert(surface.drawables == .handed);
             if (surface.drawable) |previous| previous.release();
             surface.drawable = objc.retainObject(drawable);
         }
 
-        /// Have `command_buffer` present every drawable the frame acquired, and forget them. Whether
+        /// Have `command_buffer` present every drawable the frame drew into, and forget them. Whether
         /// there was one.
         pub fn presentDrawables(self: *Self, command_buffer: *metal.CommandBuffer) bool {
             var presented = false;
@@ -703,8 +686,8 @@ pub fn ResourceManager(comptime frames: u32) type {
             return presented;
         }
 
-        /// Forget the drawables a canceled frame acquired, or that were handed over and not drawn,
-        /// unpresented.
+        /// Forget the drawables a canceled frame was to draw into, or that were handed over and not
+        /// drawn, unpresented.
         pub fn dropDrawables(self: *Self) void {
             var surfaces = self.surfaces.valueIterator();
             while (surfaces.next()) |surface| if (surface.drawable) |drawable| {

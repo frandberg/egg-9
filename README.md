@@ -14,12 +14,12 @@ there is to learn here.
 
 ## What's in it
 
-- **The GPU** — one interface, two backends: Metal, the default on macOS, and Vulkan, everywhere
-  else and on macOS through MoltenVK. Bindless textures and samplers, buffers reached by address,
-  uploads on a queue of their own, nothing freed while the GPU may use it. A program is built on one,
-  chosen by `-Dgpu`; shaders are written once, in GLSL, and converted for Metal at build time.
+- **The GPU** — one interface, two backends: Metal on macOS, and Vulkan on Windows and Linux — and
+  on macOS through MoltenVK for its tests. Bindless textures and samplers, buffers reached by address,
+  uploads on a queue of their own, nothing freed while the GPU may use it. A program is built on its
+  platform's; shaders are written once, in GLSL, and converted for Metal at build time.
 - **Windows** — on macOS through Cocoa, whose run loop calls the game's frames as the display is
-  ready for them, and through GLFW everywhere else (on macOS too, by `-Dwindow-system=glfw`).
+  ready for them, and through GLFW on Windows and Linux.
 - **Frames** — your game steps at its own fixed rate and is drawn at the display's: every frame,
   between steps as well as on them, the engine's worlds drawing what moved blended from where it was
   as the step began — smooth on a 120 Hz screen for a 60 Hz game, and timed by when the display shows
@@ -80,9 +80,9 @@ there is to learn here.
 - **Zig 0.17.0.**
 - **On macOS, macOS 15 and an Apple-silicon Mac** for Metal, and Xcode or its command line tools,
   which the Metal bindings are generated from. An exported app needs nothing installed.
-- **On Windows and Linux, a Vulkan driver** and the system's Vulkan loader. To run Vulkan on macOS
-  (`-Dgpu=vulkan`), the [LunarG Vulkan SDK](https://vulkan.lunarg.com/) with `VULKAN_SDK` set, for
-  development builds and the validation layers; a Vulkan export bundles MoltenVK.
+- **On Windows and Linux, a Vulkan driver** and the system's Vulkan loader. To run the Vulkan
+  backend's tests on macOS, the [LunarG Vulkan SDK](https://vulkan.lunarg.com/) with `VULKAN_SDK`
+  set: its loader, MoltenVK and the validation layers.
 
 Shaders are compiled and converted by tools built from source, so no shader tools need installing.
 

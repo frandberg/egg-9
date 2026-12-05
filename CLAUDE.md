@@ -32,7 +32,7 @@ At the root:
 
 - `zig build test` — every test that needs no device, by module, `zig fmt --check` over every
   source egg-9 owns (each example's fetched and built directories left out), and every program of
-  ours — the editor, on each GPU backend and window system its target has, `egg9`, the asset tools,
+  ours — the editor, on the GPU backend and window system its target has, `egg9`, the asset tools,
   the generator, the benchmark — compiled whole, its `main` and everything it reaches, with no binary made (`build.zig`'s
   `addProgramCheck`). **A test binary
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
@@ -321,15 +321,10 @@ is installed beside the editor, `zig-out/bin/egg9` at egg-9's root:
 - `-Dkind=portable|dist` — how the game is installed. The two differ **only for Vulkan on macOS**,
   where `dist` bundles MoltenVK and `portable` links against a local Vulkan SDK install; elsewhere,
   and on Metal, they produce identical output. `-Deditor-kind=` is the same choice for the editor, at egg-9's root.
-- `-Dgpu=metal|vulkan` — the GPU backend the game and its export are built on, the program compiled
-  with that backend alone; at egg-9's root, the editor's. A program names none. Metal on macOS and
-  Vulkan elsewhere unless it says otherwise (`App.defaultGpu`); Metal is macOS's alone, and a Metal
-  install carries no Vulkan library of any kind. Vulkan on macOS is there to test it on, through
-  MoltenVK.
-- `-Dwindow-system=cocoa|glfw` — the window system, chosen the same way: Cocoa, macOS's own, on
-  macOS with Metal, and GLFW elsewhere and with Vulkan, unless it says otherwise
-  (`App.defaultWindowSystem`). Cocoa presents through Metal alone and is driven by AppKit's run loop
-  (`src/cocoa/CLAUDE.md`). A program names none (`.window_system = .{}`).
+- **The GPU backend and the window system are the target's**, never an option: Metal on Cocoa on
+  macOS, Vulkan on GLFW on Linux and Windows (`build/CLAUDE.md`). A program names neither
+  (`.window_system = .{}`). Cocoa is driven by AppKit's run loop (`src/cocoa/CLAUDE.md`). Vulkan on
+  macOS is its device tests' alone, through MoltenVK.
 - `export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
   `portable` elsewhere), compiled into the runtime.
 - `game-library` — the game as a dynamic library, which the editor loads and reloads.
@@ -498,15 +493,14 @@ math, utils                     leaf modules — no engine dependencies
             └─ imgui_integration Dear ImGui on core + engine (src/imgui/)
        └─ application           the app contract: Declaration, Context, Request, Hosted (src/application/)
             └─ a project's game an app (engine + application) — examples/platformer's
-                 └─ its program the game on the window system and GPU backend its build chooses
+                 └─ its program the game on the window system and GPU backend its target has
             └─ editor           scene editor app, on imgui_integration and file_dialog; plays a project's game
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
 gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules
-glfw_api, cocoa_api,           concrete backend implementations of core interfaces (Cocoa's and Metal's on macOS;
-vulkan_api, metal_api           the GPU two on gpu_parts)
+glfw_api, cocoa_api,           concrete backend implementations of core interfaces (Cocoa's and Metal's on macOS,
+vulkan_api, metal_api           GLFW's elsewhere; the GPU two on gpu_parts)
   └─ vulkan_glfw_integration    where Vulkan and GLFW meet: the loader hint, WSI, surfaces (neither imports the other)
-  └─ metal_glfw_integration     where Metal and GLFW meet: a layer on a window's view
   └─ metal_cocoa_integration    where Metal and Cocoa meet: a layer on a window's view, the display link
        └─ runtime                glues backends + core + an application into one executable
 ```
@@ -679,7 +673,6 @@ and nothing else — **read the ones your change touches before you edit anythin
   `src/core/CLAUDE.md` and `src/vulkan/CLAUDE.md`.
 - `src/vulkan_glfw/CLAUDE.md` — where the two backends meet, and why GLFW must be handed the Vulkan
   loader before it starts.
-- `src/metal_glfw/CLAUDE.md` — where Metal and GLFW meet: a layer on a window's view.
 - `src/cocoa/CLAUDE.md` — the Cocoa window system: AppKit's run loop calling the program, the view
   that takes the input, text through the input method, the cursor. Read it before changing anything
   in `src/cocoa/`.
@@ -1077,8 +1070,8 @@ live`).
   host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
 - **The GPU** (`src/core/CLAUDE.md`, `src/vulkan/CLAUDE.md`, `src/metal/CLAUDE.md`): `Gpu.Context` and
-  the frame-scoped `Frame`/`CommandBuffer`, implemented on Metal — the macOS default — and on Vulkan
-  with VMA, a program built on one (`-Dgpu`), each shader's SPIR-V converted to MSL at build time: offscreen and depth targets, a transfer
+  the frame-scoped `Frame`/`CommandBuffer`, implemented on Metal — macOS's — and on Vulkan
+  with VMA — Windows' and Linux's — a program built on its target's, each shader's SPIR-V converted to MSL at build time: offscreen and depth targets, a transfer
   queue apart from frames, resources freed once no submission names them, never with a stall, per-frame dynamic buffers reached by GPU address, one global bindless table
   of textures and samplers, mip chains, readback.
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — its drawables kept in groups,
@@ -1136,10 +1129,10 @@ live`).
   at each contact's patch and the pushes kept across steps, islands that sleep, a `moveAndSlide` that
   steps up and snaps down, rays and shape casts, and its debug view through the 3D renderer's lines.
   The collision layers and the query filter are both systems' (`physics_parts/`).
-- **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on GLFW, or on Cocoa
-  — AppKit's run loop calling the program's frames from a display link, its input through the input
-  method — chosen by the build (`-Dwindow-system`); the runtime drives a program as its window system
-  does (`src/runtime/CLAUDE.md`).
+- **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa on macOS —
+  AppKit's run loop calling the program's frames from a display link, its input through the input
+  method — and on GLFW on Windows and Linux, its frames no faster than the display refreshes; the
+  runtime drives a program as its window system does (`src/runtime/CLAUDE.md`).
 - **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
   step, what closing means and whether it starts on a scene its host names; any host provides them
   through `Context` and `onInit` and runs it as a `Hosted`, stepping it at its step and drawing it at

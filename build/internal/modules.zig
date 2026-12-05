@@ -90,7 +90,7 @@ pub const TestRoots = struct {
 /// `*_integration` modules do), so a headless device test has nothing to link. Every file but the
 /// backend's own imports it as `gpu_backend`, so one file runs on each backend.
 pub const DeviceRoots = struct {
-    /// The backend's name, as `-Dgpu` spells it.
+    /// The backend's name, as `install_options.gpu` spells it.
     name: []const u8,
     /// The backend module itself — `vulkan_api`, `metal_api` — and its own device tests.
     backend: *std.Build.Module,
@@ -259,15 +259,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     const vma_import = std.Build.Module.Import{ .name = "vma", .module = vma_dep.module("vma") };
     vma_import.module.addImport(vk_import.name, vk_import.module);
 
-    //glfw
-    const zglfw_dep = b.dependency("zglfw", .{
-        .target = target,
-        .optimize = optimize,
-        .import_vulkan = true,
-    });
-    const zglfw_import = std.Build.Module.Import{ .name = "glfw", .module = zglfw_dep.module("root") };
-    zglfw_import.module.addImport(vk_import.name, vk_import.module);
-
     // What every GPU backend is built from, on `core`'s vocabulary, imported by each backend alike.
     const gpu_parts = b.addModule("gpu_parts", .{
         .root_source_file = b.path("src/gpu_parts/root.zig"),
@@ -305,31 +296,32 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ .{ .name = "darwin", .module = darwin_module }, core_import, math_import, utils_import, config_import, gpu_parts_import },
     }) else null;
 
-    const glfw_api = b.addModule("glfw_api", .{
-        .root_source_file = b.path("src/glfw/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ zglfw_import, utils_import, math_import, core_import },
-    });
-    const glfw_lib = zglfw_dep.artifact("glfw");
-    glfw_api.linkLibrary(glfw_lib);
-
-    // Where the two backends meet — the loader hint, the WSI extensions, surfaces from windows — so
-    // neither imports the other. The runtime of a Vulkan app, which holds one of each, is the only
-    // importer (`App.create`). Its GLFW calls link through `glfw_api`'s library, which every runtime has.
-    _ = b.addModule("vulkan_glfw_integration", .{
-        .root_source_file = b.path("src/vulkan_glfw/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ vk_import, zglfw_import, vulkan_api_import },
-    });
-    // The same for Metal: a layer on a GLFW window's view, for the Metal backend to adopt.
-    if (darwin) |darwin_module| _ = b.addModule("metal_glfw_integration", .{
-        .root_source_file = b.path("src/metal_glfw/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ .{ .name = "darwin", .module = darwin_module }, zglfw_import },
-    });
+    // GLFW, the window system of Linux and Windows, for a target other than macOS alone; and where it
+    // meets Vulkan — the loader hint, the WSI extensions, surfaces from windows — so neither imports the
+    // other. The runtime of a program on the two is the only importer (`App.create`); its GLFW calls
+    // link through `glfw_api`'s library.
+    if (target.result.os.tag != .macos) {
+        const zglfw_dep = b.dependency("zglfw", .{
+            .target = target,
+            .optimize = optimize,
+            .import_vulkan = true,
+        });
+        const zglfw_import = std.Build.Module.Import{ .name = "glfw", .module = zglfw_dep.module("root") };
+        zglfw_import.module.addImport(vk_import.name, vk_import.module);
+        const glfw_api = b.addModule("glfw_api", .{
+            .root_source_file = b.path("src/glfw/root.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ zglfw_import, utils_import, math_import, core_import },
+        });
+        glfw_api.linkLibrary(zglfw_dep.artifact("glfw"));
+        _ = b.addModule("vulkan_glfw_integration", .{
+            .root_source_file = b.path("src/vulkan_glfw/root.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ vk_import, zglfw_import, vulkan_api_import },
+        });
+    }
 
     // Cocoa, macOS's own window system, on darwin-zig's AppKit; and where it meets Metal — a layer on a
     // window's view and the display link that calls the program's frames.

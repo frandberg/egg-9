@@ -104,18 +104,16 @@ by relative path.
   saying the two were coupled. Holding `name` as a field is what stops the executable name,
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
-  - **The GPU backend is the build's `-Dgpu` and the window system its `-Dwindow-system`**
-    (`App.Options.gpu` and `window_system`, read by `App.readPlatformOptions` for `project.add`'s game
-    and export and for `editor/build.zig`'s editor), Metal on macOS and Vulkan elsewhere, and Cocoa
-    with Metal on macOS and GLFW otherwise, unless they say otherwise — one answer each,
-    `App.defaultGpu` and `App.defaultWindowSystem`, the second following the first so `-Dgpu=vulkan`
-    alone builds on macOS — and `create`
-    adds the window system's module, the backend's and the one where the two meet alone to the
-    runtime's clone (`glfw_api` or `cocoa_api`; `vulkan_api` or `metal_api`; `vulkan_glfw_integration`,
-    `metal_glfw_integration` or `metal_cocoa_integration`): a module imported is a module whose
-    libraries are linked, used or not. Metal's and Cocoa's are made for a macOS target alone, so either
-    for another is a configure-time panic naming it, and so is Cocoa with Vulkan. `zig build test`
-    compiles the editor on each pair its target has. **One instance of darwin-zig's bindings serves both** (`createModules`): two would be two
+  - **The GPU backend and the window system are the target's** (`App.choosePlatform`): Metal on Cocoa
+    on macOS, Vulkan on GLFW on Linux and Windows — never an option, since each platform has one of
+    each — and `create` adds the window system's module, the backend's and the one where the two meet
+    alone to the runtime's clone (`cocoa_api`, `metal_api`, `metal_cocoa_integration`; or `glfw_api`,
+    `vulkan_api`, `vulkan_glfw_integration`): a module imported is a module whose libraries are linked,
+    used or not. Metal's and Cocoa's are made for a macOS target alone, and GLFW's for any other
+    (`createModules`). **Vulkan on macOS is the device tests' alone**, on MoltenVK headless: a window
+    is Cocoa's there, and Cocoa presents through Metal. So `zig build test` on a Mac compiles no GLFW
+    and no Vulkan presentation; a cross-compile for Windows does (`-Dtarget=x86_64-windows-gnu`).
+    **One instance of darwin-zig's bindings serves both** (`createModules`): two would be two
     sets of types for one class, and the layer one makes would not be the layer the other takes. A
     program names no backend; `GpuApi` is `src/config/gpu.zig`'s, which the build reads by relative
     path. **A Metal install bundles no Vulkan library**, portable or dist: MoltenVK and the SDK's
@@ -433,7 +431,7 @@ compile error: each is an invariant a copied line silently violates.
 - **darwin-zig is the Metal backend's one dependency, asked for by a macOS target alone**
   (`createModules`): a lazy package, so a build for another platform never fetches it, and its bindings
   — Foundation, Metal, QuartzCore and AppKit — are generated only when something importing `metal_api`
-  or `metal_glfw_integration` is compiled: a Vulkan program never runs its generator. It generates
+  or `cocoa_api` is compiled: a Vulkan program never runs its generator. It generates
   from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or its command line tools;
   `clang-target` is the target's architecture at macOS 15, the backend's floor (`src/metal/CLAUDE.md`).
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,
