@@ -48,14 +48,14 @@ At the root:
     its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
     never a crash, and a coverage index past 65535 refused — and the table directory, any table it
     gives inside the font where its record says; the mesh format round-tripped, each refusal by name,
-    a buffer whose index names no vertex refused, any edited layout parsed or refused, and the files a
+    a buffer whose index names no vertex refused, a cluster past the indices or straying more than its parent refused, any edited layout parsed or refused, and the files a
     glTF reaches named as the build reads them; a model baked — z mirrored with winding kept, a mirrored
     node turned round, normals square to a stretched surface, the normal texture's green up the image
     for tangents from the file and from MikkTSpace, flat normals, a hierarchy flattened, color spaces
     by role, a `.glb` read wherever its bytes sit, ordered for the GPU — every triangle kept, the
     vertices as the indices first use them, an unused one dropped — simpler levels each with fewer
     triangles and straying no less, its open edge in every level, none when none is asked for, the same bytes twice, each refusal by name — and any
-    model the fuzzer chooses and edits refused or baked to what the format accepts;
+    model the fuzzer chooses and edits refused or baked to what the format accepts; a closed sphere's clusters covering it with no crack at a cut through each deviation they carry, and a small submesh or one asked for none given none; the cluster builder's structs declared as it lays them out;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
     could have it; the fingerprint Zig checks; placeholders filled or refused; egg-9's path from the
     project; a new project's sources parsed, its scene and its registry read back;

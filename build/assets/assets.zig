@@ -258,6 +258,7 @@ fn addArtifacts(
                 bake.addPrefixedFileArg("--source=", source);
                 bake.addArg(b.fmt("--name={s}", .{format.meshName(spec.source_path)}));
                 bake.addArg(b.fmt("--max-simplified-levels={d}", .{mesh_metadata.max_simplified_levels}));
+                if (!mesh_metadata.clusters) bake.addArg("--no-clusters");
                 for (readModelFiles(b, registry_path, spec.source_path)) |file| bake.addFileInput(b.path(file));
                 const baked = bake.addOutputDirectoryArg2("mesh", .{ .prefix = "--out-dir=" });
                 _ = merged.addCopyDirectory(baked, std.fs.path.dirname(artifact_path).?, .{});

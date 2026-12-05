@@ -234,21 +234,31 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 ## Meshes
 
 - **A mesh is a model baked at build time into a layout, a binary buffer and texture pages beside it**
-  (`format/MeshLayout.zig`): `{"format":"egg9.mesh","version":2,"buffer","vertex_count","index_count",
-  "bounds","submeshes","materials","textures"}`. The source is glTF 2.0, read by the baker through
+  (`format/MeshLayout.zig`): `{"format":"egg9.mesh","version":3,"buffer","vertex_count","index_count",
+  "cluster_count","bounds","submeshes","materials","textures"}`. The source is glTF 2.0, read by the baker through
   cgltf (`src/tools/asset_baker/CLAUDE.md`); what comes out is ours, so the runtime parses no model
   file and a second source format would be a second reader writing the same layout.
   - **In egg-9's space**: left-handed, +y up, +z forward, meters, every node's placement already in
     the vertices — the baker's conversion — so nothing downstream knows a model's own conventions.
   - **The buffer is the GPU's layout, little-endian**: vertices of three 16-byte rows (`Vertex`:
-    position and u, normal and v, tangent), then `u32` indices — read by address in a shader, uploaded
-    as it is. **`validateBuffer` checks every index against the vertex count before upload**: a shader
+    position and u, normal and v, tangent), then `u32` indices, then clusters (`Cluster`, four 16-byte
+    rows) — read by address in a shader, uploaded as it is. **`validateBuffer` checks every index against
+    the vertex count, and every cluster's triangles against the indices, before upload**: a shader
     pulling past the end reads outside the buffer, which nothing on the device reports.
   - **A submesh is its levels of detail** (`Submesh.levels`): runs of the same buffer's indices over
     the same vertices — the full surface first, each after it with fewer triangles and straying from it
     no less (`deviation`, in the mesh's own units, which a renderer projects to pixels to choose by). A
     simpler level costs its indices alone. One spelling for where a submesh's triangles are: the full
     surface is `levels[0]`, not a range beside the levels.
+  - **A large submesh is also a hierarchy of clusters** (`Submesh.clusters`, a run of the buffer's
+    `Cluster`s): its full surface cut into clusters of at most 128 triangles, groups of them simplified
+    into coarser clusters, and so on up. **Each cluster carries its own deviation and its parent's —
+    what simplifying the group it is in gave — each with the sphere it is measured over**, so a renderer
+    draws a cluster exactly when its own is within what it allows on screen and its parent's is not: a
+    test of one cluster alone, run in parallel, whose answers together cover the surface once with no
+    crack. The levels stay beside them, what a renderer without the clusters' passes draws. **The
+    deviation of each cluster is no more than its parent's**, which the cut's coverage rests on and
+    `validateBuffer` checks.
   - **Materials are glTF's metallic-roughness model**, factors times textures, alpha `opaque` or `mask`.
     No `blend`: a translucent material is refused by the baker by name rather than drawn opaque.
   - **A mesh owns its buffer and pages**, named beside the layout and checked so (`pages.isBeside`), as a
@@ -259,7 +269,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     when one changes; reading the model is the baker's alone.
   - **The registry's metadata is how many simpler levels the baker may make** (`mesh.zig`,
     `max_simplified_levels`, 4): 0 for a mesh drawn whole at any distance, one whose silhouette an
-    artist owns. How its materials sample is the model's own, by the rule above.
+    artist owns — and whether its large submeshes get clusters (`clusters`, `true`). How its materials
+    sample is the model's own, by the rule above.
   - **The artifact is not the source**, as a font's: `meshes/<stem>.json`, its buffer `<stem>.bin` and
     its pages `<stem>_<image>.png` or `.jpg` beside it, all named after the source's stem
     (`artifact_path.zig`, `meshName`), which the build hands the baker. So two meshes of one stem are

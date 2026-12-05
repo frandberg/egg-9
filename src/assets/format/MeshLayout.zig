@@ -17,16 +17,18 @@ const pages = @import("pages.zig");
 const texture = @import("texture.zig");
 
 pub const format_name = "egg9.mesh";
-pub const format_version = 2;
+pub const format_version = 3;
 
 const MeshLayout = @This();
 
 /// The binary file, relative to the directory holding this file: `vertex_count` vertices (`Vertex`),
-/// then `index_count` indices, each a little-endian `u32`.
+/// then `index_count` indices, each a little-endian `u32`, then `cluster_count` clusters (`Cluster`).
 buffer: []const u8,
 vertex_count: u32,
 /// A multiple of three: every three indices are a triangle.
 index_count: u32,
+/// Every submesh's clusters, together.
+cluster_count: u32 = 0,
 /// The box around every vertex.
 bounds: Bounds,
 /// What is drawn: each a run of indices in one material. At least one.
@@ -66,6 +68,40 @@ pub const Submesh = struct {
     /// Which of `materials` it is drawn in.
     material: u32,
     bounds: Bounds,
+    /// Its full surface cut into clusters and their simplified clusters, a hierarchy a renderer picks a
+    /// cut of each frame (`Cluster`): a run of the buffer's clusters. `null` for a submesh too small to
+    /// gain from them.
+    clusters: ?Clusters = null,
+};
+
+/// A run of the buffer's clusters.
+pub const Clusters = struct {
+    first: u32,
+    count: u32,
+};
+
+/// One cluster of a submesh's hierarchy, as the buffer holds it and a shader reads it: four 16-byte
+/// rows. Its triangles are a run of the indices, over the mesh's vertices. A renderer draws a cluster
+/// when its own deviation spans no more than it allows on screen and its parent's — what simplifying the
+/// group it is in gave — spans more: a cut through the hierarchy covering the surface once, with no
+/// crack, wherever it falls. Spheres and deviations are in the mesh's own units, as a level's are.
+pub const Cluster = extern struct {
+    /// The sphere round its triangles: center and radius, for culling.
+    bounds: [4]f32,
+    /// The sphere its own deviation is measured over — its triangles' for a cluster of the full surface,
+    /// whose deviation is 0, else the group it was simplified from.
+    sphere: [4]f32,
+    /// The sphere its parent's deviation is measured over.
+    parent_sphere: [4]f32,
+    deviation: f32,
+    /// `floatMax` where nothing was simplified from its group: drawn however far away.
+    parent_deviation: f32,
+    first_index: u32,
+    triangle_count: u32,
+
+    comptime {
+        std.debug.assert(@sizeOf(Cluster) == 64);
+    }
 };
 
 /// A submesh's triangles at one level of detail.
@@ -140,6 +176,7 @@ pub const ValidateError = error{
     MeshSubmeshOutOfRange,
     MeshLevelsEmpty,
     MeshLevelsInvalid,
+    MeshClustersOutOfRange,
     MeshMaterialOutOfRange,
     MeshTextureOutOfRange,
     MeshValuesInvalid,
@@ -179,6 +216,7 @@ pub fn validate(self: MeshLayout) ValidateError!void {
         }
         if (submesh.material >= self.materials.len) return error.MeshMaterialOutOfRange;
         if (!isBounds(submesh.bounds)) return error.MeshValuesInvalid;
+        if (submesh.clusters) |run| if (run.count == 0 or run.first > self.cluster_count or run.count > self.cluster_count - run.first) return error.MeshClustersOutOfRange;
     }
     for (self.materials) |material| {
         inline for (.{ "base_color_texture", "metallic_roughness_texture", "normal_texture", "occlusion_texture", "emissive_texture" }) |slot| {
@@ -201,18 +239,30 @@ fn isBounds(bounds: Bounds) bool {
     return true;
 }
 
-/// What `validateBuffer` refuses: a buffer not the size its counts make, and an index naming no vertex.
-pub const BufferError = error{ MeshBufferSizeMismatch, MeshIndexOutOfRange };
+/// What `validateBuffer` refuses: a buffer not the size its counts make, an index naming no vertex, and a
+/// cluster whose triangles are past the indices, or whose values are no numbers or stray less than its
+/// parent's.
+pub const BufferError = error{ MeshBufferSizeMismatch, MeshIndexOutOfRange, MeshClusterInvalid };
 
 /// Whether `bytes`, the buffer file, holds what this layout says — the size its counts make, and every
 /// index below the vertex count. Checked before the buffer reaches a device: a shader pulling a vertex
 /// by an index past the end reads outside the buffer, which nothing on the device catches.
 pub fn validateBuffer(self: MeshLayout, bytes: []const u8) BufferError!void {
     const vertex_bytes = @as(usize, self.vertex_count) * @sizeOf(Vertex);
-    if (bytes.len != vertex_bytes + @as(usize, self.index_count) * @sizeOf(u32)) return error.MeshBufferSizeMismatch;
-    var index_bytes = bytes[vertex_bytes..];
+    const index_bytes_len = @as(usize, self.index_count) * @sizeOf(u32);
+    if (bytes.len != vertex_bytes + index_bytes_len + @as(usize, self.cluster_count) * @sizeOf(Cluster)) return error.MeshBufferSizeMismatch;
+    var index_bytes = bytes[vertex_bytes..][0..index_bytes_len];
     while (index_bytes.len > 0) : (index_bytes = index_bytes[4..]) {
         if (std.mem.readInt(u32, index_bytes[0..4], .little) >= self.vertex_count) return error.MeshIndexOutOfRange;
+    }
+    var cluster_bytes = bytes[vertex_bytes + index_bytes_len ..];
+    while (cluster_bytes.len > 0) : (cluster_bytes = cluster_bytes[@sizeOf(Cluster)..]) {
+        var cluster: Cluster = undefined;
+        @memcpy(std.mem.asBytes(&cluster), cluster_bytes[0..@sizeOf(Cluster)]);
+        const values = cluster.bounds ++ cluster.sphere ++ cluster.parent_sphere ++ [_]f32{ cluster.deviation, cluster.parent_deviation };
+        for (values) |value| if (!std.math.isFinite(value)) return error.MeshClusterInvalid;
+        if (cluster.triangle_count == 0 or cluster.first_index > self.index_count or @as(u64, cluster.triangle_count) * 3 > self.index_count - cluster.first_index) return error.MeshClusterInvalid;
+        if (cluster.deviation > cluster.parent_deviation) return error.MeshClusterInvalid;
     }
 }
 
@@ -224,6 +274,7 @@ pub fn write(self: MeshLayout, writer: *std.Io.Writer) std.Io.Writer.Error!void 
         buffer: []const u8,
         vertex_count: u32,
         index_count: u32,
+        cluster_count: u32,
         bounds: Bounds,
         submeshes: []const Submesh,
         materials: []const Material,
@@ -233,6 +284,7 @@ pub fn write(self: MeshLayout, writer: *std.Io.Writer) std.Io.Writer.Error!void 
         .buffer = self.buffer,
         .vertex_count = self.vertex_count,
         .index_count = self.index_count,
+        .cluster_count = self.cluster_count,
         .bounds = self.bounds,
         .submeshes = self.submeshes,
         .materials = self.materials,
@@ -287,8 +339,8 @@ test "a file that is not a mesh, or of another version, is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     try std.testing.expectError(error.MeshFileUnrecognized, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":1}"));
-    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":1}"));
-    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":3}"));
+    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":2}"));
+    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":4}"));
 }
 
 test "each thing a layout must keep is refused by name when it is broken" {
@@ -348,6 +400,52 @@ test "a buffer is the size its counts make, and every index names a vertex" {
     try std.testing.expectError(error.MeshIndexOutOfRange, layout.validateBuffer(&testBuffer(.{ 0, 1, 2, 2, 4, 0, 0, 1, 2 })));
     const whole = testBuffer(.{ 0, 1, 2, 2, 3, 0, 0, 1, 2 });
     try std.testing.expectError(error.MeshBufferSizeMismatch, layout.validateBuffer(whole[0 .. whole.len - 4]));
+}
+
+// A cluster past the indices is a draw reading past them on the device, where nothing reports it; one
+// straying more than its parent breaks the cut a renderer picks, which assumes each cluster strays no
+// more than what it was simplified into.
+test "a submesh's clusters lie in the buffer's, and each its triangles in the indices and its deviation within its parent's" {
+    var layout = testLayout();
+    layout.cluster_count = 1;
+    layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = 6 }}, .material = 0, .bounds = unit_bounds, .clusters = .{ .first = 0, .count = 1 } }};
+    try layout.validate();
+    layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = 6 }}, .material = 0, .bounds = unit_bounds, .clusters = .{ .first = 0, .count = 2 } }};
+    try std.testing.expectError(error.MeshClustersOutOfRange, layout.validate());
+    layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = 6 }}, .material = 0, .bounds = unit_bounds, .clusters = .{ .first = 0, .count = 1 } }};
+
+    const good: Cluster = .{ .bounds = .{ 0, 0, 0, 1 }, .sphere = .{ 0, 0, 0, 1 }, .parent_sphere = .{ 0, 0, 0, 1 }, .deviation = 0, .parent_deviation = std.math.floatMax(f32), .first_index = 0, .triangle_count = 2 };
+    var bytes: [4 * @sizeOf(Vertex) + 9 * 4 + @sizeOf(Cluster)]u8 = undefined;
+    const prefix = testBuffer(.{ 0, 1, 2, 2, 3, 0, 0, 1, 2 });
+    @memcpy(bytes[0..prefix.len], &prefix);
+    for ([_]struct { Cluster, ?BufferError }{
+        .{ good, null },
+        .{ cluster: {
+            var past = good;
+            past.first_index = 6;
+            break :cluster past;
+        }, error.MeshClusterInvalid },
+        .{ cluster: {
+            var empty = good;
+            empty.triangle_count = 0;
+            break :cluster empty;
+        }, error.MeshClusterInvalid },
+        .{ cluster: {
+            var straying = good;
+            straying.deviation = 2;
+            straying.parent_deviation = 1;
+            break :cluster straying;
+        }, error.MeshClusterInvalid },
+        .{ cluster: {
+            var nan = good;
+            nan.sphere[3] = std.math.nan(f32);
+            break :cluster nan;
+        }, error.MeshClusterInvalid },
+    }) |case| {
+        @memcpy(bytes[prefix.len..], std.mem.asBytes(&case[0]));
+        if (case[1]) |expected| try std.testing.expectError(expected, layout.validateBuffer(&bytes)) else try layout.validateBuffer(&bytes);
+    }
+    try std.testing.expectError(error.MeshBufferSizeMismatch, layout.validateBuffer(&prefix));
 }
 
 test "any layout edited at random is parsed and checked, or refused by name, never more" {

@@ -675,6 +675,10 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     // Every source, as its own CMake build compiles them: what one function needs of another is the
     // library's to know.
     meshopt.root_module.addCSourceFiles(.{ .root = meshoptimizer.path("src"), .files = &meshoptimizer_sources, .flags = &.{ "-fno-exceptions", "-fno-rtti" } });
+    // Its cluster level-of-detail builder, a header of its demo's, compiled once in a file of ours.
+    meshopt.root_module.addIncludePath(meshoptimizer.path("src"));
+    meshopt.root_module.addIncludePath(meshoptimizer.path("demo"));
+    meshopt.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/mesh/clusterlod.cpp"), .flags = &.{ "-fno-exceptions", "-fno-rtti" } });
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_baker/main.zig"),
         .target = tools.target,

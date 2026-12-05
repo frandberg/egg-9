@@ -307,6 +307,7 @@ test "the generated flags cover every kind and every metadata field" {
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--pixels-per-unit ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--filter ") != null);
     try std.testing.expect(std.mem.indexOf(u8, add_params, "--max-simplified-levels ") != null);
+    try std.testing.expect(std.mem.indexOf(u8, add_params, "--clusters ") != null);
 }
 
 test "a defaulted field left out keeps its default" {
@@ -323,6 +324,7 @@ test "a defaulted field left out keeps its default" {
         .@"normal-map" = @as(?[]const u8, null),
         .collections = @as(?[]const u8, null),
         .@"max-simplified-levels" = @as(?[]const u8, null),
+        .clusters = @as(?[]const u8, null),
     };
 
     const metadata = try makeMetaData(.texture, std.testing.allocator, parsed);
@@ -344,6 +346,7 @@ test "a given enum value is converted, and a sentinel field is duplicated" {
         .@"normal-map" = @as(?[]const u8, null),
         .collections = @as(?[]const u8, null),
         .@"max-simplified-levels" = @as(?[]const u8, null),
+        .clusters = @as(?[]const u8, null),
     };
 
     const metadata = try makeMetaData(.shader, allocator, parsed);
@@ -369,6 +372,7 @@ test "a number flag is parsed as a float" {
         .@"normal-map" = @as(?[]const u8, null),
         .collections = @as(?[]const u8, null),
         .@"max-simplified-levels" = @as(?[]const u8, null),
+        .clusters = @as(?[]const u8, null),
     };
 
     const metadata = try makeMetaData(.atlas, std.testing.allocator, parsed);
@@ -389,6 +393,7 @@ test "a font's integer and enum flags are converted, and the rest keep their def
         .@"normal-map" = @as(?[]const u8, null),
         .collections = @as(?[]const u8, null),
         .@"max-simplified-levels" = @as(?[]const u8, null),
+        .clusters = @as(?[]const u8, null),
     };
 
     const metadata = try makeMetaData(.font, std.testing.allocator, parsed);
@@ -411,6 +416,7 @@ test "an optional flag takes its child's value, or none to leave it unset" {
         @"normal-map": ?[]const u8 = null,
         collections: ?[]const u8 = null,
         @"max-simplified-levels": ?[]const u8 = null,
+        clusters: ?[]const u8 = null,
     };
     const given = try makeMetaData(.atlas, std.testing.allocator, Parsed{ .@"normal-map" = "platformer_n.png" });
     try std.testing.expectEqualStrings("platformer_n.png", given.normal_map.?);

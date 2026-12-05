@@ -102,6 +102,7 @@ const mesh_usage =
     \\    --name <str>           What the layout, its buffer and its pages are named after.
     \\    --out-dir <str>        The directory to write them into, which must exist.
     \\    --max-simplified-levels <u8>  Simpler levels of detail beside each full surface, at most.
+    \\    --no-clusters                 No clusters and hierarchy, however large a submesh.
     \\
 ;
 
@@ -132,6 +133,7 @@ fn bakeMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
     var beside: Beside = .{ .io = init.io, .allocator = allocator, .dir = std.fs.path.dirname(source) orelse "." };
     const metadata: asset.mesh.MetaData = .{
         .max_simplified_levels = res.args.@"max-simplified-levels" orelse (asset.mesh.MetaData{}).max_simplified_levels,
+        .clusters = res.args.@"no-clusters" == 0,
     };
     const baked = mesh.bake(allocator, model, beside.files(), name, metadata) catch |err| {
         return fail("cannot bake '{s}': {t}", .{ source, err });

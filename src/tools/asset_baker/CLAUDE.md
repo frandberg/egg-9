@@ -81,6 +81,20 @@ it.
   It stops at a level keeping more than four fifths of the one before. The deviation counts the
   attributes' error with the position's, which can only make a renderer choose a finer level than it
   needs, never a coarser one.
+- **A submesh of 8192 triangles or more is cut into a hierarchy of clusters too** (`mesh.zig`'s
+  `addClusters`, `asset.MeshLayout.Cluster`), unless its registry entry says `clusters: false`: by
+  meshoptimizer's own cluster builder, `demo/clusterlod.h` — Nanite's scheme, clusters of 128
+  triangles partitioned into groups, each group's boundary locked and its inside simplified to half,
+  then cut into clusters again — at its defaults for rasterization, simplifying permissively but keeping
+  every edge where a texture coordinate or a normal differs either side. **Compiled once in a file of
+  ours** (`mesh/clusterlod.cpp`) into the `meshopt` library: the header is the implementation, C++
+  with a plain C interface, and the file also reports each struct's size, which a test holds
+  `meshopt.zig`'s declarations to — a field declared out of step would read every one after it wrong.
+  Not a builder of our own: the partitioning, the locking and the error's merging across levels are
+  where a hierarchy cracks, and this one is the reference for them. **Smaller submeshes have none**: a
+  handful of clusters, where a pass choosing among them costs more than they save. The test is a cut
+  at every deviation the clusters carry on a closed sphere of 32,768 triangles: each cut draws every
+  edge exactly twice — no crack, no overlap — the finest the full surface, a coarser one never more.
 - **cgltf and MikkTSpace, behind one shim.** Plain source packages pinned by commit (`build.zig.zon`'s
   `cgltf`, MIT, and `mikktspace`, zlib), compiled with `model/gltf_shim.c` into a library of their own
   (`gltf`), as stb is. The shim keeps `cgltf_data` on its side and fills structs of its own that
