@@ -134,7 +134,8 @@ At the root:
     mip levels made on the CPU, and a progressive JPEG with subsampled color and a part block decoded to
     its pixels; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
-    their own, and a time before the latest owing nothing;
+    their own, and a time before the latest owing nothing — and the loop driver's waits: a frame shown
+    followed no sooner than nine tenths of the display's period, one no window showed once a step is owed;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with

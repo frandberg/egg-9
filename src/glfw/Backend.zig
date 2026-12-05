@@ -81,6 +81,19 @@ pub fn nativeWindow(self: *const Backend, window_handle: WindowHandle) error{Win
     return self.window_manager.findWindow(window_handle) orelse error.WindowNotFound;
 }
 
+/// The refresh period of the fastest display connected, in its current mode: `null` while none is
+/// connected or none reports its rate. A display whose mode GLFW cannot read counts for nothing.
+pub fn findShortestRefreshPeriod(self: *const Backend) ?std.Io.Duration {
+    _ = self;
+    var fastest: c_int = 0;
+    for (glfw.getMonitors()) |monitor| {
+        const mode = glfw.getVideoMode(monitor) catch continue;
+        fastest = @max(fastest, mode.refresh_rate);
+    }
+    if (fastest <= 0) return null;
+    return .fromNanoseconds(@divTrunc(std.time.ns_per_s, fastest));
+}
+
 fn createWindow(ctx: *anyopaque, spec: WindowSpec) !WindowHandle {
     const self: *Backend = @ptrCast(@alignCast(ctx));
     const handle = WindowHandle.next();

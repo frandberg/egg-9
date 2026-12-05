@@ -8,6 +8,7 @@ test {
     _ = @import("asset_manager/mipmaps.zig");
     _ = @import("presentation/CanvasWindow.zig");
     _ = @import("platform/shutdown.zig");
+    _ = @import("platform/loop.zig");
     _ = @import("asset_manager/image_loader.zig");
     _ = @import("asset_manager/install_root.zig");
     _ = @import("asset_manager/testing.zig");

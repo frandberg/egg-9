@@ -38,11 +38,19 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 - **A driver calls the frames, not the runtime**: `init`, `runFrame` for as long as `isRunning`, then
   `deinit`. Where the platform leaves the loop to the program — headless, and GLFW, whose events are
   polled — the driver is a loop of its own (`platform/loop.zig`): frames as fast as presenting lets
-  them, which is the display's pace (FIFO on Vulkan, the layer's display sync on Metal), and after a
-  frame no window showed — headless, every window minimized — a wait until the next step is owed
+  them, which is the display's pace (FIFO on Vulkan) while a window is on screen, and after a frame no
+  window showed — headless, every window minimized — a wait until the next step is owed
   (`nextStepTime`), so it never spins. A platform whose run loop calls the program (Cocoa's, UIKit's,
   a browser's) drives it from that loop's callbacks instead — Cocoa's below. The driver owns the whole lifecycle, `init`
   included, because on such a platform the program may only start inside a callback (UIKit's launch).
+  - **A frame shown is followed no sooner than the fastest display's refresh period after it started,
+    less a tenth** (GLFW's monitors, `Backend.findShortestRefreshPeriod`). Presenting waits for the
+    display only while a window is on screen: a window covered, or on a screen locked or asleep, is
+    presented to at once on some drivers, and drawn as fast as the processor can. The floor costs a
+    visible window nothing, its frames already a period apart; a tenth less, so a display a little
+    faster than the whole hertz GLFW reports is never held back. Not a wait for the present itself
+    (`VK_KHR_present_wait`), which a driver may not have and which only paces what is shown. A covered
+    window still draws at the display's rate, where Cocoa's display link stops calling.
   - **Not a loop the runtime owns, with a callback platform made to fit**: a loop can be written as
     frames called again and again, but a run loop cannot be written as a loop without a second thread,
     and AppKit runs loops of its own — a window resized, a menu tracked, a modal panel — inside which
@@ -58,7 +66,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     Cocoa's display link says when the display shows its frame, and frames timed by it step evenly,
     where frames timed by when they start would carry the callback's lateness into the fraction as a
     fine stutter. The loop driver passes a frame's start: a window system it polls has no time its frame
-    is shown (Vulkan's `VK_GOOGLE_display_timing` and `present_wait` are rare, and MoltenVK has neither).
+    is shown (Vulkan's `VK_GOOGLE_display_timing` and `present_wait` are not on every driver).
     A frame timed before the latest — a timer frame after a link's, which lies ahead of the clock — owes
     nothing and changes nothing, so the app's time never runs backward. **At most 100 ms is carried** (`max_lag`): a frame
   further behind drops the rest and the app's time runs slow through the hitch, since catching up in a

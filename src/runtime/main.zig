@@ -18,7 +18,12 @@ pub const std_options: std.Options = options: {
 pub fn main(init: std.process.Init) !void {
     // The process's arena holds them for its whole life; the app reads what follows the executable.
     const args = try init.minimal.args.toSlice(init.arena.allocator());
-    // A program on a window system is run by its driver; a headless one by a loop of its own.
-    const run = if (app.app_desc.platform.window_system != null) window_system.run else loop.run;
-    try run(Runtime(app.app_desc), init.gpa, init.io, init.environ_map, if (args.len > 0) args[1..] else args);
+    const app_args = if (args.len > 0) args[1..] else args;
+    // A program on a window system is run by its driver; a headless one by a loop of its own, with no
+    // display to wait for.
+    if (comptime app.app_desc.platform.window_system != null) {
+        try window_system.run(Runtime(app.app_desc), init.gpa, init.io, init.environ_map, app_args);
+    } else {
+        try loop.run(Runtime(app.app_desc), null, init.gpa, init.io, init.environ_map, app_args);
+    }
 }
