@@ -314,8 +314,9 @@ is installed beside the editor, `zig-out/bin/egg9` at egg-9's root:
   Vulkan elsewhere unless it says otherwise (`App.defaultGpu`); Metal is macOS's alone, and a Metal
   install carries no Vulkan library of any kind. Vulkan on macOS is there to test it on, through
   MoltenVK.
-- `-Dwindow-system=glfw|cocoa` — the window system, chosen the same way: GLFW unless it says Cocoa,
-  macOS's own, which presents through Metal alone and is driven by AppKit's run loop
+- `-Dwindow-system=cocoa|glfw` — the window system, chosen the same way: Cocoa, macOS's own, on
+  macOS with Metal, and GLFW elsewhere and with Vulkan, unless it says otherwise
+  (`App.defaultWindowSystem`). Cocoa presents through Metal alone and is driven by AppKit's run loop
   (`src/cocoa/CLAUDE.md`). A program names none (`.window_system = .{}`).
 - `export --prefix <dir>` — the game packaged to ship (`-Dexport-kind`, `dist` on macOS,
   `portable` elsewhere), compiled into the runtime.
@@ -485,7 +486,7 @@ math, utils                     leaf modules — no engine dependencies
             └─ imgui_integration Dear ImGui on core + engine (src/imgui/)
        └─ application           the app contract: Declaration, Context, Request, Hosted (src/application/)
             └─ a project's game an app (engine + application) — examples/platformer's
-                 └─ its program the game on GLFW and Vulkan
+                 └─ its program the game on the window system and GPU backend its build chooses
             └─ editor           scene editor app, on imgui_integration and file_dialog; plays a project's game
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)

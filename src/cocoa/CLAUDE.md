@@ -1,8 +1,8 @@
 # src/cocoa/
 
 Module `cocoa_api`: macOS's own window system behind `core.WindowSystem.Context`, on AppKit through
-darwin-zig's bindings (`src/metal/CLAUDE.md`), the window system a program built with
-`-Dwindow-system=cocoa` runs on. Made for a macOS target alone. The interface's rules are
+darwin-zig's bindings (`src/metal/CLAUDE.md`), the window system a program built for
+macOS on Metal runs on unless its build says `-Dwindow-system=glfw`. Made for a macOS target alone. The interface's rules are
 `src/core/CLAUDE.md`'s; this file holds what is Cocoa's.
 
 - **Layout**: `Backend.zig` (the window system: its windows, events, cursor and clipboard), `Window.zig`

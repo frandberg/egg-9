@@ -65,14 +65,17 @@ pub fn defaultGpu(target: std.Target) GpuApi {
     return if (target.os.tag == .macos) .metal else .vulkan;
 }
 
-/// The window system a program is built on unless its build's `-Dwindow-system` says otherwise: GLFW.
-pub const default_window_system: WindowSystemApi = .glfw;
+/// The window system a program for `target` on `gpu` is built on unless its build's `-Dwindow-system`
+/// says otherwise: Cocoa on macOS with Metal, GLFW elsewhere and with Vulkan.
+pub fn defaultWindowSystem(target: std.Target, gpu: GpuApi) WindowSystemApi {
+    return if (target.os.tag == .macos and gpu == .metal) .cocoa else .glfw;
+}
 
 /// The GPU backend and window system an app is built on, read from its build's `-Dgpu` and
 /// `-Dwindow-system` for `target` — `subject` names what in each option's description.
 pub fn readPlatformOptions(b: *std.Build, target: std.Target, subject: []const u8) struct { GpuApi, WindowSystemApi } {
     const gpu = b.option(GpuApi, "gpu", b.fmt("The GPU backend {s} is built on: metal (macOS's default) or vulkan", .{subject})) orelse defaultGpu(target);
-    const window_system = b.option(WindowSystemApi, "window-system", b.fmt("The window system {s} is built on: glfw (the default) or cocoa (macOS, Metal alone)", .{subject})) orelse default_window_system;
+    const window_system = b.option(WindowSystemApi, "window-system", b.fmt("The window system {s} is built on: cocoa (macOS's default with Metal) or glfw", .{subject})) orelse defaultWindowSystem(target, gpu);
     return .{ gpu, window_system };
 }
 

@@ -4,7 +4,7 @@ A personal project: I'm building a game engine from the ground up to learn how o
 GPU backend, the renderer, physics, assets, an editor, and how they fit together — and to make games
 with it along the way.
 
-It's written in Zig, on Metal or Vulkan and GLFW. A game is an app: it declares the window it draws to,
+It's written in Zig, on Metal or Vulkan and Cocoa or GLFW. A game is an app: it declares the window it draws to,
 gets callbacks, and builds its world from scenes of components laid out in the editor. Rendering is
 explicit rather than a scene graph: a game draws what it wants each frame.
 
@@ -18,8 +18,8 @@ there is to learn here.
   else and on macOS through MoltenVK. Bindless textures and samplers, buffers reached by address,
   uploads on a queue of their own, nothing freed while the GPU may use it. A program is built on one,
   chosen by `-Dgpu`; shaders are written once, in GLSL, and converted for Metal at build time.
-- **Windows** — through GLFW, or on macOS through Cocoa (`-Dwindow-system=cocoa`), whose run loop calls
-  the game's frames as the display is ready for them.
+- **Windows** — on macOS through Cocoa, whose run loop calls the game's frames as the display is
+  ready for them, and through GLFW everywhere else (on macOS too, by `-Dwindow-system=glfw`).
 - **Rendering** — depth-sorted sprites, each a named sprite of an atlas or a whole texture, with
   per-quad filtering, view culling and growing capacity;
   tiled parallax backgrounds; tilemaps; lines; rectangles and circles, filled or outlined, their

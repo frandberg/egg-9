@@ -106,8 +106,10 @@ by relative path.
   this file.
   - **The GPU backend is the build's `-Dgpu` and the window system its `-Dwindow-system`**
     (`App.Options.gpu` and `window_system`, read by `App.readPlatformOptions` for `project.add`'s game
-    and export and for `editor/build.zig`'s editor), Metal on macOS and Vulkan elsewhere, and GLFW,
-    unless they say otherwise — one answer, `App.defaultGpu` and `default_window_system` — and `create`
+    and export and for `editor/build.zig`'s editor), Metal on macOS and Vulkan elsewhere, and Cocoa
+    with Metal on macOS and GLFW otherwise, unless they say otherwise — one answer each,
+    `App.defaultGpu` and `App.defaultWindowSystem`, the second following the first so `-Dgpu=vulkan`
+    alone builds on macOS — and `create`
     adds the window system's module, the backend's and the one where the two meet alone to the
     runtime's clone (`glfw_api` or `cocoa_api`; `vulkan_api` or `metal_api`; `vulkan_glfw_integration`,
     `metal_glfw_integration` or `metal_cocoa_integration`): a module imported is a module whose
