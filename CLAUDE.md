@@ -280,7 +280,8 @@ At the root:
   bloom spreading a bright quad's light, less with distance, and none without it; an edge inside a
   pixel covering its share of the pixel's four samples and the pixel whole at one, and a masked
   material's cut edge between at four and cut whole at one; and lines for one
-  frame — as wide as asked and their color exact through either output, hidden behind a quad and shown
+  frame — as wide as asked and their color exact through either output, an edge inside a pixel
+  covering its share of it, hidden behind a quad and shown
   before it, drawn from where they come into view from behind the eye. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the
   one opened last; it opens, makes and switches projects itself, in place (`editor/CLAUDE.md`).

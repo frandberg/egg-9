@@ -35,6 +35,8 @@ struct main0_out
 struct main0_in
 {
     float4 in_color [[user(locn0), flat]];
+    float2 in_position [[user(locn1), center_no_perspective]];
+    float2 in_extent [[user(locn2), flat]];
 };
 
 static inline __attribute__((always_inline))
@@ -55,7 +57,10 @@ fragment main0_out main0(main0_in in [[stage_in]], constant PushConstants& push_
         float3 param = color;
         color = linearToSrgb(param);
     }
-    out.frag_color = float4(color, in.in_color.w);
+    float across = (in.in_extent.y - abs(in.in_position.y)) + 0.5;
+    float along = (in.in_extent.y - fast::max(-in.in_position.x, in.in_position.x - in.in_extent.x)) + 0.5;
+    float coverage = fast::clamp(across, 0.0, 1.0) * fast::clamp(along, 0.0, 1.0);
+    out.frag_color = float4(color, in.in_color.w * coverage);
     return out;
 }
 

@@ -395,13 +395,42 @@ test "a line is as wide as asked in pixels and its color as given, through eithe
             .{ .x = 32, .y = 33, .rgba = .{ half, half, half, 255 } },
             .{ .x = 15, .y = 31, .rgba = .{ half, half, half, 255 } },
             .{ .x = 49, .y = 32, .rgba = .{ half, half, half, 255 } },
-            .{ .x = 32, .y = 28, .rgba = clear },
-            .{ .x = 32, .y = 35, .rgba = clear },
-            .{ .x = 12, .y = 31, .rgba = clear },
-            .{ .x = 52, .y = 31, .rgba = clear },
+            // A pixel past each edge: its center half a pixel and more outside, covered by nothing.
+            .{ .x = 32, .y = 29, .rgba = clear },
+            .{ .x = 32, .y = 34, .rgba = clear },
+            .{ .x = 13, .y = 31, .rgba = clear },
+            .{ .x = 50, .y = 31, .rgba = clear },
         });
         // Drawn for the frame alone.
         try expectPixels(try scene.renderAndRead(group, front_camera, format), &.{.{ .x = 32, .y = 31, .rgba = clear }});
+    }
+}
+
+test "a line's edge inside a pixel covers its share of it, through either output" {
+    for ([_]Gpu.Format.Color{ .r8g8b8a8_srgb, .r8g8b8a8_unorm }) |format| {
+        var stage: Stage = try .init();
+        defer stage.deinit();
+        var scene = try stage.open();
+        defer scene.deinit();
+        const group = try scene.renderer.createGroup();
+        // Two pixels wide, a quarter pixel above the row boundary at 32: rows 30.75 to 32.75. Row 30's
+        // center is a quarter inside, so it is a quarter covered; row 32's three quarters; row 31 whole.
+        // Blended over the clear in the output's own terms: an sRGB output blends linearly — 0.25 · 0.5
+        // + 0.75 · 0.1 = 0.2, encoded 124, and 0.4, 170 — a unorm one the encoded values — 0.25 · 188 +
+        // 0.75 · 89 = 114, and 163.
+        try scene.renderer.drawLines(&.{.{ .from = .{ .x = -0.5, .y = 0.0078125, .z = 0 }, .to = .{ .x = 0.5, .y = 0.0078125, .z = 0 }, .color = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } }}, 2);
+        const pixels = try scene.renderAndRead(group, front_camera, format);
+        const quarter: u8, const three_quarters: u8 = if (format.isSrgb()) .{ 124, 170 } else .{ 114, 163 };
+        expectPixels(pixels, &.{
+            .{ .x = 32, .y = 29, .rgba = clear },
+            .{ .x = 32, .y = 30, .rgba = .{ quarter, quarter, quarter, 255 } },
+            .{ .x = 32, .y = 31, .rgba = .{ half, half, half, 255 } },
+            .{ .x = 32, .y = 32, .rgba = .{ three_quarters, three_quarters, three_quarters, 255 } },
+            .{ .x = 32, .y = 33, .rgba = clear },
+        }) catch |err| {
+            std.debug.print("through {t}\n", .{format});
+            return err;
+        };
     }
 }
 

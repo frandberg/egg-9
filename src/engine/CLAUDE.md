@@ -568,6 +568,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     nearer so an outline on its own surface wins the test. Cut where they pass the near plane before
     they are widened, so their width runs across what is seen. What a debug view draws through
     (`World3D.drawDebug`). Not quads in the scene image, which bloom and the tonemap would change.
+    **Their edges are covered, not cut**: each quad reaches half a pixel past the line and its ends, and
+    `lines.frag` gives each pixel the share of it inside — so a line on whole pixels is drawn exactly as
+    a hard quad would, and one between them is smooth over a single sample.
   - **The scene is drawn at four samples** (`Options.samples`, four unless an app says one): the
     forward pass draws into a multisampled pair (`SceneImages.multisampled`) and resolves it into the
     scene images, color averaged and depth by its first sample, so bloom, the post pass and the lines

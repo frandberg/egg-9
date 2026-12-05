@@ -79,6 +79,8 @@ constant spvUnsafeArray<uint, 6> _46 = spvUnsafeArray<uint, 6>({ 0u, 1u, 2u, 2u,
 struct main0_out
 {
     float4 out_color [[user(locn0)]];
+    float2 out_position [[user(locn1)]];
+    float2 out_extent [[user(locn2)]];
     float4 gl_Position [[position]];
 };
 
@@ -108,6 +110,8 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     {
         out.gl_Position = float4(2.0, 2.0, 2.0, 1.0);
         out.out_color = float4(0.0);
+        out.out_position = float2(0.0);
+        out.out_extent = float2(0.0);
         out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
         return out;
     }
@@ -124,39 +128,44 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     float2 end_pixels = (end.xy / float2(end.w)) * half_size;
     float2 along = end_pixels - start_pixels;
     float length_pixels = length(along);
-    float2 _174;
+    float2 _178;
     if (length_pixels > 9.9999999747524270787835121154785e-07)
     {
-        _174 = along / float2(length_pixels);
+        _178 = along / float2(length_pixels);
     }
     else
     {
-        _174 = float2(1.0, 0.0);
+        _178 = float2(1.0, 0.0);
     }
-    along = _174;
+    along = _178;
     float2 across = float2(-along.y, along.x);
     float half_width = line.from_width.w * 0.5;
+    float reach = half_width + 0.5;
     bool at_end = corner >= 2u;
     float4 at = at_end ? end : start;
-    float _209;
+    float _215;
     if ((corner % 2u) == 0u)
     {
-        _209 = -half_width;
+        _215 = -reach;
     }
     else
     {
-        _209 = half_width;
+        _215 = reach;
     }
-    float _220;
+    float side = _215;
+    float _225;
     if (at_end)
     {
-        _220 = half_width;
+        _225 = reach;
     }
     else
     {
-        _220 = -half_width;
+        _225 = -reach;
     }
-    float2 offset = (across * _209) + (along * _220);
+    float past = _225;
+    float2 offset = (across * side) + (along * past);
+    out.out_position = float2((at_end ? length_pixels : 0.0) + past, side);
+    out.out_extent = float2(length_pixels, half_width);
     out.gl_Position = float4(at.xy + ((offset / half_size) * at.w), at.z - (9.9999997473787516355514526367188e-05 * at.w), at.w);
     out.out_color = line.color;
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
