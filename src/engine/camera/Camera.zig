@@ -38,6 +38,20 @@ pub const Camera = union(enum) {
         }
     }
 
+    /// The view `t` of the way from `from` to `to`: `from` at 0, `to` at 1 — placed between them
+    /// (`math.Transform3D.lerp`), its zoom between theirs — what a frame drawn between two steps sees
+    /// through. Two cameras of different kinds, or of different orthographic projections, have nothing
+    /// between them: `to`, as it is.
+    pub fn lerp(from: Camera, to: Camera, t: f32) Camera {
+        if (std.meta.activeTag(from) != std.meta.activeTag(to)) return to;
+        if (from == .orthographic and std.meta.activeTag(from.orthographic.projection) != std.meta.activeTag(to.orthographic.projection)) return to;
+        var blended = to;
+        blended.setTransform(math.Transform3D.lerp(from.transform(), to.transform(), t));
+        const zoom = from.zoomScalar() + (to.zoomScalar() - from.zoomScalar()) * t;
+        blended.clampZoom(zoom, zoom);
+        return blended;
+    }
+
     /// World to view space: the inverse of the camera's transform.
     pub fn viewMatrix(self: Camera) math.Mat4f {
         return switch (self) {
@@ -246,4 +260,24 @@ test "a point behind the camera, or nearer than it draws, lands on no pixel" {
     try std.testing.expectEqual(@as(?math.Vec2f, null), camera.projectToPixel(.{ .x = 0, .y = 0, .z = -2 }, size));
     try std.testing.expectEqual(@as(?math.Vec2f, null), camera.projectToPixel(.{ .x = 0, .y = 0, .z = 0.25 }, size));
     try std.testing.expect(camera.projectToPixel(.{ .x = 0, .y = 0, .z = 0.75 }, size) != null);
+}
+
+test "a camera blended is between the two, placed and zoomed, and of two kinds is the second" {
+    var from: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 10 } }) };
+    from.setTransform(.{ .position = .{ .x = 2, .y = 0, .z = 0 } });
+    var to = from;
+    to.setTransform(.{ .position = .{ .x = 4, .y = 2, .z = 0 } });
+    to.zoomBy(2);
+    const half = Camera.lerp(from, to, 0.5);
+    try std.testing.expectEqual(@as(f32, 3), half.transform().position.x);
+    try std.testing.expectEqual(@as(f32, 1), half.transform().position.y);
+    try std.testing.expectEqual(@as(f32, 15), half.zoomScalar());
+    // The matrices follow the placement: the view's origin is where the camera is.
+    try std.testing.expectEqual(@as(f32, -3), half.viewMatrix()[3][0]);
+    try std.testing.expectEqual(@as(f32, 10), Camera.lerp(from, to, 0).zoomScalar());
+
+    const fitted: Camera = .{ .orthographic = .init(.{ .projection = .{ .fit_height = 5 } }) };
+    try std.testing.expectEqual(@as(f32, 5), Camera.lerp(from, fitted, 0.5).zoomScalar());
+    const perspective: Camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = 1 } }) };
+    try std.testing.expect(Camera.lerp(from, perspective, 0.5) == .perspective);
 }

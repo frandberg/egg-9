@@ -57,7 +57,8 @@ At the root:
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
     could have it; the fingerprint Zig checks; placeholders filled or refused; egg-9's path from the
     project; a new project's sources parsed, its scene and its registry read back;
-  - **`math`, `utils`**: vectors, matrices, transforms and their composition, the one rotation, the
+  - **`math`, `utils`**: vectors, matrices, transforms and their composition and their blends — the
+    turn the short way, a flip at once, a quaternion's arc at an even speed — the one rotation, the
     grid, boxes, color from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
     an atomic write, the tracking allocator's count and its free of what was left, and a PE image's
     debug record read and cut to a bare name — on hand-made images, on a DLL the build
@@ -80,7 +81,7 @@ At the root:
     anywhere the state reaches;
   - **`engine`**: what a scene needs loaded, listed by each component that names an asset; the sprite pass's draw order, quad packing and view culling — in clip space,
     through a perspective matrix too — the camera and its controllers, a camera's answers through its
-    union, a perspective camera's frustum corners on clip space's, a pixel through its focus plane and
+    union, a camera blended between two, a perspective camera's frustum corners on clip space's, a pixel through its focus plane and
     back, its zoom by field of view, the quaternion, the 3D placement against the 2D one and the
     product of matrices, and the projections, collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
@@ -132,7 +133,8 @@ At the root:
     font or mesh load refused by name and a collision mesh read in place, a broken one refused by name —
     mip levels made on the CPU, and a progressive JPEG with subsampled color and a part block decoded to
     its pixels; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
-    100 ms dropped;
+    100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
+    their own, and a time before the latest owing nothing;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with
@@ -231,12 +233,16 @@ At the root:
   turning body turning what is under it and a bodied grandchild moving once, a dynamic body under a
   moved parent left where physics put it, an entity slid placed
   where its body went at once, a removal taking descendants and their drawables, a world's drawables
-  going with it and another's staying, a scene's prefab instances spawned over the real asset
+  going with it and another's staying, a frame between steps drawing what the last step moved between
+  where it was and where it is — two steps in a frame from where the last began, a teleport where it
+  went at once, a removal drawn no more, the camera kept as each step began — a scene's prefab
+  instances spawned over the real asset
   manager, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used and a normal
   map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
-  drawables placed at their hierarchy's matrices, a parent moved carrying what is under it, a removal
+  drawables placed at their hierarchy's matrices, a parent moved carrying what is under it, a frame
+  between steps drawing a moved and turned entity and what is under it halfway, a teleport at once, a removal
   taking descendants and their drawables, two worlds in one renderer, its scene's settings taken, a 2D
   scene refused by name, its bodies — a kinematic platform carrying its child, a walker slid onto a
   collision mesh, a dynamic crate landing on one and left where it landed when its parent moves, the

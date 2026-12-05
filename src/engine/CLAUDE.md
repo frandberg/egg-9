@@ -128,6 +128,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   - **The one switch left is ImGuizmo's**: whether a projection is orthographic is something ImGuizmo
     is told (`imgui_integration.gizmo.matrices`), so the gizmo asks the kind; only an orthographic eye
     needs moving back off its plane.
+  - **`lerp` is a view between two**, placed between them and its zoom between theirs, for a frame
+    drawn between steps; two kinds, or two orthographic projections, have nothing between them and
+    give the second.
   - **The controllers move any camera over a 2D world**: `Follow2D` and `PanZoom2D` take a `*Camera`
     and use only its methods, moving its x and y; the suffix is the world's, not the camera's.
   - **The projections are `math`'s** (`makeOrthographic`, `makePerspective`), written once for every
@@ -1996,7 +1999,8 @@ environment, clear color and backdrops on a renderer group of its own — and sp
 the systems. It owns physics (`Simulation`), the animators (`AnimatorSet`) and physics'
 `TilemapColliderSet`, and borrows a `Renderer2D`. An entity is its tag, transform, local transform
 and parent (an `Id`), and its `Instance` — a handle into each system it is in — in a
-`SlotMap(.entity_2d, …)`. A frame is the app's logic, `update`, then `render`.
+`SlotMap(.entity_2d, …)`. A step is `update`, which begins it, then the app's logic; a frame is the
+steps its time owes, then `render`.
 
 - **The world, not the scene, is what runs.** `scene/` is the asset (its section); the world reads a
   scene at `init` and keeps nothing of it. So the authored side imports no running system, and the
@@ -2045,6 +2049,26 @@ and parent (an `Id`), and its `Instance` — a handle into each system it is in 
   drawables, `false` for one already gone. A
   tilemap collider's bodies stay where they were made: `place` moves a map's tiles, not its merged
   rectangles.
+- **A frame is drawn between steps** (`render`'s `step_fraction`, the host's, `src/application/CLAUDE.md`):
+  each entity that moved in the last step, and the camera, drawn that far from where it was when the
+  step began to where it is (`math.Transform2D.lerp`, `camera.Camera.lerp`), so motion is smooth on a
+  display faster than the step, a step behind the newest state.
+  - **`update` begins the step**: it counts it and keeps the camera as it was. An entity keeps where it
+    was the first time it moves in a step (`Entity.previous`, `moved_in`), so what the app's logic
+    places after `update` — a character slid, the camera following it — is drawn from where it was
+    as the step began. Not a boundary the world cannot see: the step's start must be marked, and the
+    app's own logic sits on both sides of `update` otherwise, so the rule is that it comes first.
+  - **`teleport` arrives at once**: a respawn drawn sweeping across the level between two steps is the
+    blend's one way of being wrong, so a move that is no motion says so. A flip is not blended either:
+    `lerp` takes a scale whose sign changes at once.
+  - **Drawables are placed eagerly and drawn between at `render`**: `place` writes the renderer as
+    before, so the renderer holds where an entity is between frames; `render` writes the blend for what
+    moved in the last step, and puts back what it blended the frame before and is still since
+    (`unsettled`, a list with room for every entity kept at `init`, so `place` never allocates). A
+    still entity's drawables are never touched.
+  - **What is drawn for one frame is not blended**: the physics view (`drawDebug`) and an app's own
+    draws are where things are, up to a step ahead of what the world draws. An app wanting them
+    blended has the fraction.
 - **`render` is the world's group through its camera, onto a canvas**, whose size and content scale
   the screen layer is placed by. The app's own one-frame draws — a debug view (`drawDebug`) — go
   into the renderer first, and are drawn over the world's at an equal depth.
@@ -2067,7 +2091,9 @@ bodies in a `physics3d.Simulation(Id)` it owns (`physics`), the scene's starting
 clear color and gravity applied. `load`, `init`, `deinit`, `get`, `findByUuid`, `place` (what is under
 it follows, a body with it), `remove` (what is under it goes), `update` (the step, then each body that
 moved carried back to its entity), `moveAndSlide` (the entity put where its body went at once),
-`render`, and its `camera` for the app to move (`camera.Fly3D`). A body with a mesh shape has its
+`render` — drawn between steps as `World2D`'s is, `update` beginning the step, `teleport` arriving at
+once (`math.Transform3D.lerp`, `Quat.slerp`) — and its `camera` for the app to move (`camera.Fly3D`). A
+body with a mesh shape has its
 collision mesh loaded through the world's `AssetSet`, held while the body is. Its rules are `World2D`'s —
 the world carries every result, the entity owns its transform, an app moves an entity through the world
 and never its body, a dynamic child stays where physics put it when its parent moves, what an entity

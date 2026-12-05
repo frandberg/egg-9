@@ -98,8 +98,10 @@ pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) Up
     if (input.wasKeyPressed(.escape)) return .quit;
     if (input.wasKeyPressed(.f1)) self.show_physics = !self.show_physics;
     const dt = engine.utils.time.seconds(time_step);
-    if (self.player) |*player| try self.walk(player, input, dt) else self.fly.update(&self.world.camera, input, dt);
+    // The world's step begins the game's, so a frame drawn between steps draws the walk and the camera
+    // from where they were as the step began.
     try self.world.update(dt);
+    if (self.player) |*player| try self.walk(player, input, dt) else self.fly.update(&self.world.camera, input, dt);
     if (self.player) |player| self.world.camera.setTransform(.{
         .position = math.Vector.add(self.world.get(player.entity).?.transform.position, .{ .x = 0, .y = eye_height, .z = 0 }),
         .rotation = facing(player),
@@ -132,9 +134,9 @@ fn walk(self: *Game, player: *Player, input: engine.Input, dt: f32) UpdateError!
     // Landing, or a ceiling, takes the fall away.
     player.fall_speed = moved.velocity.y;
     player.on_floor = moved.on_floor;
-    // Off the level, somehow: back to the start.
+    // Off the level, somehow: back to the start, at once.
     if (self.world.get(player.entity).?.transform.position.y < -20) {
-        self.world.place(player.entity, player.spawn);
+        self.world.teleport(player.entity, player.spawn);
         player.fall_speed = 0;
     }
 }
@@ -145,8 +147,8 @@ fn facing(player: Player) math.Quat {
     return math.Quat.fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, player.yaw).mul(.fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, -player.pitch));
 }
 
-pub fn onRender(self: *Game, frame: engine.rendering.Frame, _: f32) RenderError!void {
+pub fn onRender(self: *Game, frame: engine.rendering.Frame, step_fraction: f32) RenderError!void {
     // Drawn for this frame alone, before the world draws it.
     if (self.show_physics) try self.world.drawDebug(.{}, 2);
-    try self.world.render(frame, self.ctx.canvas(.main));
+    try self.world.render(frame, self.ctx.canvas(.main), step_fraction);
 }

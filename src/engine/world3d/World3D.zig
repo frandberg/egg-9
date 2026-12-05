@@ -5,8 +5,13 @@
 //! An entity is its tag, its transform and its parent, and a handle into each drawable and body it has
 //! (`Instance`). **Its transform is the one value its drawables and its body are placed by**, written by
 //! `place`, which carries everything under it along. What an entity means is the app's: it finds the
-//! ones it names (`findByUuid`) and keeps what it knows of them itself. A frame is the app's own logic,
-//! `update` — physics' step, each body that moved carried back to its entity — then `render`.
+//! ones it names (`findByUuid`) and keeps what it knows of them itself. A step is `update`, which begins
+//! it — physics' step, each body that moved carried back to its entity — then the app's own logic; a
+//! frame is the steps it owes, then `render`.
+//!
+//! **A frame is drawn between steps**: `render` draws each entity that moved in the last step, and the
+//! camera, `step_fraction` of the way from where it was when the step began to where it is
+//! (`math.Transform3D.lerp`). An entity put somewhere new is placed by `teleport`, drawn there at once.
 //!
 //! **The renderer is borrowed, not owned**: one renderer draws several worlds, each its own group. It
 //! must outlive the world and stay where it is while the world keeps a pointer to it.
@@ -55,6 +60,12 @@ pub const Entity = struct {
     local: math.Transform3D,
     parent: ?Id,
     instance: Instance,
+    /// Where it was when the step it last moved in began: what a frame drawn between steps blends from.
+    previous: math.Transform3D,
+    /// The step it last moved in (`World3D.step`).
+    moved_in: u32,
+    /// Whether it is in `World3D.unsettled`.
+    unsettled: bool = false,
 };
 
 allocator: std.mem.Allocator,
@@ -64,8 +75,16 @@ renderer: *Renderer3D,
 /// Its drawables and how they look, in the borrowed renderer.
 group: Renderer3D.Group,
 /// What it is seen through: its scene's starting camera, else a default one at the origin. The app's
-/// to move (`camera.Fly3D`, or its own).
+/// to move (`camera.Fly3D`, or its own), after `update` in its step.
 camera: cameras.Camera,
+/// The camera as the last step began: what a frame drawn between steps blends from.
+previous_camera: cameras.Camera,
+/// Steps begun, counted by `update`, wrapping: which step an entity moved in.
+step: u32 = 0,
+/// The entities whose drawables may not be where they are: each moved in the last step, or drawn
+/// between steps by the last frame. Room for every entity is kept from `init`, so placing never
+/// allocates.
+unsettled: std.ArrayList(Id) = .empty,
 entries: utils.SlotMap(.entity_3d, Entity),
 /// Its bodies, each user its entity. Game code asks it directly — `castRay`, `castShape` — and moves a
 /// body through the world (`place`, `moveAndSlide`), never itself.
@@ -109,6 +128,7 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
         .renderer = renderer,
         .group = group,
         .camera = undefined,
+        .previous_camera = undefined,
         .entries = .init(allocator),
         .physics = .init(allocator),
     };
@@ -124,12 +144,14 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
     if (settings.camera) |entity| if (scene.constGet(entity, .camera)) |camera| {
         self.camera = camera.placeAt(placed.world(entity));
     };
+    self.previous_camera = self.camera;
 
     // Every id first, so a parent later in uuid order is an id when its child is made.
     for (scene.uuids()) |uuid| {
         const id = try self.entries.create(undefined);
         try self.uuids.put(allocator, uuid, id);
-        self.entries.get(id).?.* = .{ .uuid = uuid, .tag = null, .transform = placed.world(uuid), .local = .identity, .parent = null, .instance = .{} };
+        const transform = placed.world(uuid);
+        self.entries.get(id).?.* = .{ .uuid = uuid, .tag = null, .transform = transform, .local = .identity, .parent = null, .instance = .{}, .previous = transform, .moved_in = 0 };
     }
     for (scene.uuids()) |uuid| {
         const components = scene.entity(uuid).?;
@@ -142,9 +164,12 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
             .local = components.transform orelse transform,
             .parent = if (components.parent) |of| self.uuids.get(of) else null,
             .instance = .{},
+            .previous = transform,
+            .moved_in = 0,
         };
         entity.instance = try self.instantiate(components, transform, self.uuids.get(uuid).?);
     }
+    try self.unsettled.ensureTotalCapacity(allocator, self.entries.count());
     return self;
 }
 
@@ -152,6 +177,7 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
 /// and what they loaded given back — the drawables and bodies first, so none outlives what it uses.
 pub fn deinit(self: *World3D) void {
     self.renderer.destroyGroup(self.group);
+    self.unsettled.deinit(self.allocator);
     self.physics.deinit();
     self.uuids.deinit(self.allocator);
     self.entries.deinit();
@@ -177,10 +203,15 @@ fn instantiate(self: *World3D, components: Scene3D.Entity, transform: math.Trans
 }
 
 fn placeInstance(self: *World3D, instance: Instance, transform: math.Transform3D) void {
+    self.drawInstanceAt(instance, transform);
+    if (instance.body) |body| self.physics.setTransform(body, transform);
+}
+
+/// Every drawable of `instance` drawn at `transform`.
+fn drawInstanceAt(self: *World3D, instance: Instance, transform: math.Transform3D) void {
     const placement = transform.mat4();
     if (instance.mesh) |mesh| self.renderer.setTransform(.{ .mesh = mesh }, placement);
     if (instance.light) |light| self.renderer.setTransform(.{ .light = light }, placement);
-    if (instance.body) |body| self.physics.setTransform(body, transform);
 }
 
 fn removeInstance(self: *World3D, instance: Instance) void {
@@ -208,16 +239,47 @@ pub fn findByUuid(self: *const World3D, uuid: EntityUuid) ?Id {
 }
 
 /// `id` moved, turned or scaled to `transform`, in the world, with everything under it, each keeping
-/// its place relative to its parent; every one's drawables follow. Nothing for a removed entity.
+/// its place relative to its parent; every one's drawables follow. A frame drawn before the next step
+/// draws each between where it was when this step began and where it is now. Nothing for a removed
+/// entity.
 pub fn place(self: *World3D, id: Id, transform: math.Transform3D) void {
-    const entity = self.entries.get(id) orelse return;
-    entity.transform = transform;
-    entity.local = if (entity.parent) |parent| (self.entries.get(parent) orelse entity).transform.localize(transform) else transform;
-    self.placeInstance(entity.instance, transform);
-    self.placeChildren(id);
+    self.placeTree(id, transform, .blended);
 }
 
-fn placeChildren(self: *World3D, parent: Id) void {
+/// `id` put at `transform` as `place` puts it, and drawn there from the next frame, with what moved
+/// under it, never between where it was and there: a respawn, a level's start, a door's other side.
+pub fn teleport(self: *World3D, id: Id, transform: math.Transform3D) void {
+    self.placeTree(id, transform, .at_once);
+}
+
+/// How a frame drawn between steps shows a move: from where the step began, or at its end at once.
+const Arrival = enum { blended, at_once };
+
+fn placeTree(self: *World3D, id: Id, transform: math.Transform3D, arrival: Arrival) void {
+    const entity = self.entries.get(id) orelse return;
+    self.markMoving(id, entity, transform, arrival);
+    entity.local = if (entity.parent) |parent| (self.entries.get(parent) orelse entity).transform.localize(transform) else transform;
+    self.placeInstance(entity.instance, transform);
+    self.placeChildren(id, arrival);
+}
+
+/// `entity` moved to `transform`: where it was kept as where its step began, the first time it moves
+/// in a step — or `transform` itself, arriving at once — and it listed to be drawn between steps.
+fn markMoving(self: *World3D, id: Id, entity: *Entity, transform: math.Transform3D, arrival: Arrival) void {
+    if (entity.moved_in != self.step) {
+        entity.previous = entity.transform;
+        entity.moved_in = self.step;
+    }
+    entity.transform = transform;
+    if (arrival == .at_once) entity.previous = transform;
+    if (!entity.unsettled) {
+        // Room for every entity was kept at `init`, and an entity is listed once.
+        self.unsettled.appendAssumeCapacity(id);
+        entity.unsettled = true;
+    }
+}
+
+fn placeChildren(self: *World3D, parent: Id, arrival: Arrival) void {
     const placed = (self.entries.get(parent) orelse return).transform;
     var it = self.entries.iterator();
     while (it.next()) |entry| {
@@ -230,9 +292,9 @@ fn placeChildren(self: *World3D, parent: Id) void {
             child.local = placed.localize(child.transform);
             continue;
         }
-        child.transform = placed.compose(child.local);
+        self.markMoving(entry.handle, child, placed.compose(child.local), arrival);
         self.placeInstance(child.instance, child.transform);
-        self.placeChildren(entry.handle);
+        self.placeChildren(entry.handle, arrival);
     }
 }
 
@@ -250,10 +312,14 @@ pub fn remove(self: *World3D, id: Id) bool {
     return true;
 }
 
-/// One step of `dt` seconds: physics stepped (`physics3d.Simulation.step`), and each body it moved carried
-/// back to its entity, which carries what is under it — its drawables, its children. The step's contacts
-/// are `contacts` until the next.
+/// One step of `dt` seconds, which this begins — the first call of an app's step, before what the step
+/// places and the camera's move, so a frame drawn between steps draws them from where they were:
+/// physics stepped (`physics3d.Simulation.step`), and each body it moved carried back to its entity,
+/// which carries what is under it — its drawables, its children. The step's contacts are `contacts`
+/// until the next.
 pub fn update(self: *World3D, dt: f32) UpdateError!void {
+    self.step +%= 1;
+    self.previous_camera = self.camera;
     self.contacts = try self.physics.step(dt);
     self.syncBodies();
 }
@@ -314,7 +380,32 @@ const LinesDrawer = struct {
     }
 };
 
-/// The world rendered onto `canvas` through `camera`: the last world call of the frame.
-pub fn render(self: *const World3D, frame: rendering.Frame, canvas: core.WindowSystem.Canvas) RenderError!void {
-    try self.renderer.render(frame, self.group, self.camera, try canvas.target());
+/// The world rendered onto `canvas` `step_fraction` of a step past the last (`onRender`'s): each entity
+/// that moved in the last step drawn that far from where it was when the step began to where it is,
+/// and through the camera blended the same way (`cameras.Camera.lerp`). The last world call of the
+/// frame.
+pub fn render(self: *World3D, frame: rendering.Frame, canvas: core.WindowSystem.Canvas, step_fraction: f32) RenderError!void {
+    self.drawBetweenSteps(step_fraction);
+    const camera = cameras.Camera.lerp(self.previous_camera, self.camera, step_fraction);
+    try self.renderer.render(frame, self.group, camera, try canvas.target());
+}
+
+/// Each entity that moved in the last step drawn `step_fraction` of the way from where it was when the
+/// step began; each drawn between steps before and still since, where it is. Only what moved is
+/// drawn again.
+fn drawBetweenSteps(self: *World3D, step_fraction: f32) void {
+    var kept: usize = 0;
+    for (self.unsettled.items) |id| {
+        // A removed entity's drawables went with it.
+        const entity = self.entries.get(id) orelse continue;
+        if (entity.moved_in == self.step) {
+            self.drawInstanceAt(entity.instance, .lerp(entity.previous, entity.transform, step_fraction));
+            self.unsettled.items[kept] = id;
+            kept += 1;
+        } else {
+            self.drawInstanceAt(entity.instance, entity.transform);
+            entity.unsettled = false;
+        }
+    }
+    self.unsettled.shrinkRetainingCapacity(kept);
 }

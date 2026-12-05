@@ -100,14 +100,16 @@ the smoke-test command; `src/application/CLAUDE.md` holds the app contract its g
 ## The scene and the live world
 
 - **The game is the engine's common case plus what the level means**: it makes a `Renderer2D`,
-  loads the scene it is handed into an `engine.World2D` drawn by it (`World2D.load`), and each frame
-  updates and renders the world. The world is the engine's live world (`src/engine/CLAUDE.md`,
+  loads the scene it is handed into an `engine.World2D` drawn by it (`World2D.load`), and each step
+  updates the world first — physics, then what touching things means, the player's move, the
+  camera — and each frame renders it between steps. The world is the engine's live world (`src/engine/CLAUDE.md`,
   `world2d/`): every sprite, animator, light, tile, text, shape and body, the backdrops, the
   environment and the starting camera. What `Game.zig` adds is the level's meaning, as the game's own
   data keyed by the world's ids (`World2D.Id`) — the player's movement and what its animator is told,
   coins taken with `world.remove` and counted, the saw sending the player back, the camera's
   following and zoom, the debug view — and nothing of it is kept in the world. It moves the player
-  only through the world — `world.moveAndSlide`, and `world.place` to respawn or face the other way —
+  only through the world — `world.moveAndSlide`, `world.place` to face the other way and
+  `world.teleport` to respawn, drawn at the start at once —
   so the player's transform is current all frame; the step's contacts (`world.contacts`) name the ids
   it holds.
 - **The level holds the engine's components only; what an entity means is a game's.** A scene holds

@@ -172,7 +172,14 @@ pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) Up
 
     const dt = engine.utils.time.seconds(time_step);
     const world = &self.world;
-    self.zoom.apply(&world.camera, .{ .scroll = input.scrollDelta().y }, dt);
+    // The world's step begins the game's: physics stepped, what it draws following what the physics
+    // moved; then what touching things means, and the player's move — so a frame drawn between steps
+    // draws all of it from where it was as the step began.
+    try world.update(dt);
+    try self.handleContacts(world.contacts);
+    try self.movePlayer(input, dt);
+    try self.animatePlayer();
+
     if (input.wasKeyPressed(.f1)) self.debug = !self.debug;
     // The physics accuracy knob, live: fewer sub-steps is cheaper and squishier, more is firmer.
     if (input.wasKeyPressed(.left_bracket) or input.wasKeyPressed(.right_bracket)) {
@@ -181,13 +188,8 @@ pub fn onUpdate(self: *Game, input: engine.Input, time_step: std.Io.Duration) Up
         std.log.info("physics: {} sub-steps per step", .{world.physics.substeps});
     }
 
-    // The player first, so the step's contacts see where it moved to; then the world stepped, what
-    // it draws following what the physics moved; then what touching things means.
-    try self.movePlayer(input, dt);
-    try self.animatePlayer();
-    try world.update(dt);
-    try self.handleContacts(world.contacts);
-
+    // The camera last, after everything it follows has moved.
+    self.zoom.apply(&world.camera, .{ .scroll = input.scrollDelta().y }, dt);
     if (self.findPlayer()) |entity| {
         // The size the next frame is drawn at, so the camera keeps the level filling it.
         self.follow.update(&world.camera, entity.transform.xy(), try self.ctx.canvas(.main).framebufferSize(), dt);
@@ -235,10 +237,11 @@ fn movePlayer(self: *Game, input: engine.Input, dt: f32) !void {
     if (self.world.get(player.entity).?.transform.position.y < self.kill_y) self.respawn();
 }
 
-/// The player back at the start, standing still, facing as it started.
+/// The player back at the start, standing still, facing as it started — there at once, not drawn
+/// sweeping back across the level.
 fn respawn(self: *Game) void {
     const player = if (self.player) |*p| p else return;
-    self.world.place(player.entity, player.spawn);
+    self.world.teleport(player.entity, player.spawn);
     player.motion = .{};
 }
 
@@ -296,12 +299,12 @@ fn countCoins(self: *Game) !void {
     try self.world.renderer.setString(text, counted);
 }
 
-pub fn onRender(self: *Game, frame: engine.rendering.Frame, _: f32) RenderError!void {
+pub fn onRender(self: *Game, frame: engine.rendering.Frame, step_fraction: f32) RenderError!void {
     if (self.debug) {
         try self.world.drawDebug(.{}, .{});
         try self.drawGroundRay();
     }
-    try self.world.render(frame, self.ctx.canvas(.main));
+    try self.world.render(frame, self.ctx.canvas(.main), step_fraction);
 }
 
 /// How far below the player the debug view looks for ground.

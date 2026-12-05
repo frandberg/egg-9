@@ -9,6 +9,7 @@ const gpu_backend = @import("gpu_backend");
 const asset_manager = @import("asset_manager");
 const asset = @import("asset");
 const pipeline_fixtures = @import("fixtures");
+const OffscreenCanvas = @import("canvas.zig");
 
 const math = engine.math;
 const World3D = engine.World3D;
@@ -106,6 +107,58 @@ test "a world takes its scene's settings and places each drawable where its hier
     const look = fixture.renderer.groups.get(world.group).?;
     try std.testing.expectEqual(@as(f32, 0.3), look.environment.ambient.r);
     try std.testing.expectEqual(@as(f32, 1), look.clear_color.b);
+}
+
+/// `world` rendered `step_fraction` of a step past its last, onto an offscreen canvas.
+fn renderAt(world: *World3D, step_fraction: f32) !void {
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var canvas: OffscreenCanvas = try .init(backend.gpuContext(), .{ .width = 16, .height = 16 });
+    defer canvas.deinit();
+    {
+        const frame = try backend.beginRendering();
+        errdefer gpu_backend.testing.abandonFrame(backend);
+        try world.render(frame, canvas.canvas(), step_fraction);
+        try backend.endRendering();
+    }
+    try backend.submit();
+}
+
+test "a frame between steps draws what the last step moved between where it was and where it is" {
+    var scene = try makeYard();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer world.deinit();
+    const crate = world.findByUuid(testUuid(1)).?;
+
+    // A step moves the crate from x 1 to 5 and turns it a quarter about +y; the sign above goes with it.
+    try world.update(1.0 / 60.0);
+    world.place(crate, .{ .position = .{ .x = 5, .y = 0, .z = 0 }, .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 2.0) });
+    try renderAt(&world, 0.5);
+    try expectPlacedAt(.{ .position = .{ .x = 3, .y = 0, .z = 0 }, .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 4.0) }, fixture.meshAt(&world, testUuid(1)));
+    try expectPlacedAt(.{ .position = .{ .x = 3, .y = 2, .z = 0 }, .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 4.0) }, fixture.meshAt(&world, testUuid(2)));
+    // The next step leaves it still: drawn where it is.
+    try world.update(1.0 / 60.0);
+    try renderAt(&world, 0.5);
+    try expectPlacedAt(.{ .position = .{ .x = 5, .y = 0, .z = 0 }, .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 2.0) }, fixture.meshAt(&world, testUuid(1)));
+}
+
+test "a teleport is drawn where it went at once, with what is under it" {
+    var scene = try makeYard();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer world.deinit();
+    try world.update(1.0 / 60.0);
+    world.teleport(world.findByUuid(testUuid(1)).?, at(9, 0, 0));
+    try renderAt(&world, 0.5);
+    try expectPlacedAt(at(9, 0, 0), fixture.meshAt(&world, testUuid(1)));
+    const lamp = world.get(world.findByUuid(testUuid(3)).?).?;
+    try expectPlacedAt(at(9, 2.5, 0), fixture.renderer.transform(.{ .light = lamp.instance.light.? }));
 }
 
 test "moving a parent moves what is under it, their drawables with them" {

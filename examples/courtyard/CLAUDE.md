@@ -11,7 +11,8 @@ missing engine API.
   right mouse button held to look, W, A, S, D along the ground where it faces, Space to jump, falling by
   the scene's gravity, the camera at its eyes, Escape to quit. Its body is a kinematic capsule slid
   through the level (`World3D.moveAndSlide`), stepping up 35 cm and kept on what it walks down, and
-  pushing a crate it walks into by handing it its speed; F1 draws the physics (`World3D.drawDebug`) —
+  pushing a crate it walks into by handing it its speed, each step after the world's update so a frame
+  between steps draws the walk and the camera from where they were; F1 draws the physics (`World3D.drawDebug`) —
   its own capsule round the eyes among it. Speeds, the jump and the eye height are the game's, as a
   platformer's feel is. A scene with no player, one the editor plays, is flown with
   `engine.camera.Fly3D`.

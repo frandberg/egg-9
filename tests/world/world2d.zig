@@ -9,6 +9,7 @@ const gpu_backend = @import("gpu_backend");
 const asset_manager = @import("asset_manager");
 const asset = @import("asset");
 const pipeline_fixtures = @import("fixtures");
+const OffscreenCanvas = @import("canvas.zig");
 
 const math = engine.math;
 const World2D = engine.World2D;
@@ -51,6 +52,20 @@ const Fixture = struct {
     fn deinit(self: *Fixture) void {
         self.world.deinit();
         self.renderer.deinit();
+    }
+
+    /// The world rendered `step_fraction` of a step past its last, onto an offscreen canvas.
+    fn renderAt(self: *Fixture, step_fraction: f32) !void {
+        const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+        var canvas: OffscreenCanvas = try .init(backend.gpuContext(), .{ .width = 16, .height = 16 });
+        defer canvas.deinit();
+        {
+            const frame = try backend.beginRendering();
+            errdefer gpu_backend.testing.abandonFrame(backend);
+            try self.world.render(frame, canvas.canvas(), step_fraction);
+            try backend.endRendering();
+        }
+        try backend.submit();
     }
 
     /// Where the light of the entity spawned from `uuid` is drawn: what the renderer was last handed.
@@ -244,6 +259,120 @@ test "an entity slid is placed where its body went, with what is under it, befor
     // Removed, it is no entity to slide.
     try std.testing.expect(world.remove(runner));
     try std.testing.expectError(error.EntityHandleStale, world.moveAndSlide(runner, .{ .x = 1, .y = 0 }, 1, .{}));
+}
+
+/// A runner with a lamp a unit to its right under it, and a post that never moves.
+fn initRunnerScene() !Scene2D {
+    var scene: Scene2D = .init(std.testing.allocator);
+    errdefer scene.deinit();
+    try scene.put(testUuid(1), .{ .tag = try .fromText("runner"), .transform = at(0, 0), .light = .{} });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("lamp"), .parent = testUuid(1), .transform = at(1, 0), .light = .{} });
+    try scene.put(testUuid(3), .{ .tag = try .fromText("post"), .transform = at(-3, 0), .light = .{} });
+    return scene;
+}
+
+test "a frame between steps draws what the last step moved between where it was and where it is" {
+    var scene = try initRunnerScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const runner = world.findByUuid(testUuid(1)).?;
+
+    // A step moves the runner from 0 to 4, its lamp from 1 to 5 with it.
+    try world.update(1.0 / 60.0);
+    world.place(runner, at(4, 0));
+    try fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(f32, 2), fixture.findLight(testUuid(1)).x);
+    try std.testing.expectEqual(@as(f32, 3), fixture.findLight(testUuid(2)).x);
+    try std.testing.expectEqual(@as(f32, -3), fixture.findLight(testUuid(3)).x);
+    try fixture.renderAt(0);
+    try std.testing.expectEqual(@as(f32, 0), fixture.findLight(testUuid(1)).x);
+    try fixture.renderAt(0.75);
+    try std.testing.expectEqual(@as(f32, 3), fixture.findLight(testUuid(1)).x);
+
+    // The next step leaves it still: drawn where it is, whatever the fraction.
+    try world.update(1.0 / 60.0);
+    try fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(f32, 4), fixture.findLight(testUuid(1)).x);
+    try std.testing.expectEqual(@as(f32, 5), fixture.findLight(testUuid(2)).x);
+}
+
+test "two steps in one frame are drawn from where the last of them began" {
+    var scene = try initRunnerScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const runner = world.findByUuid(testUuid(1)).?;
+    try world.update(1.0 / 60.0);
+    world.place(runner, at(2, 0));
+    // Placed twice in the second step: from where it began, 2, not from where it was between, 3.
+    try world.update(1.0 / 60.0);
+    world.place(runner, at(3, 0));
+    world.place(runner, at(4, 0));
+    try fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(f32, 3), fixture.findLight(testUuid(1)).x);
+}
+
+test "a teleport is drawn where it went at once, with what is under it" {
+    var scene = try initRunnerScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const runner = world.findByUuid(testUuid(1)).?;
+    try world.update(1.0 / 60.0);
+    world.teleport(runner, at(10, 0));
+    try fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(f32, 10), fixture.findLight(testUuid(1)).x);
+    try std.testing.expectEqual(@as(f32, 11), fixture.findLight(testUuid(2)).x);
+    // Moved on in the same step, it is drawn from where it arrived.
+    world.place(runner, at(12, 0));
+    try fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(f32, 11), fixture.findLight(testUuid(1)).x);
+}
+
+test "a body the first step moves is drawn from where it spawned, and one removed is drawn no more" {
+    var scene = try initSettledScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    // Before any step, the glow a unit above the crate is drawn where it spawned.
+    try fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(f32, 6), fixture.findLight(testUuid(2)).y);
+    try world.update(0.1);
+    const fallen = world.get(world.findByUuid(testUuid(1)).?).?.transform.position.y;
+    try fixture.renderAt(0.5);
+    try std.testing.expectApproxEqAbs((5 + fallen) / 2 + 1, fixture.findLight(testUuid(2)).y, 1e-5);
+    // Removed after the step moved it, its drawables went with it: the frame draws the rest.
+    const glow = world.get(world.findByUuid(testUuid(2)).?).?.instance.light.?;
+    try std.testing.expect(world.remove(world.findByUuid(testUuid(1)).?));
+    try fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(?math.Mat4f, null), fixture.renderer.transform(.{ .light = glow }));
+    try std.testing.expectEqual(@as(f32, 3), fixture.findLight(testUuid(3)).x);
+}
+
+test "the camera as each step began is what a frame between steps blends from" {
+    var scene = try initRunnerScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    var moved = world.camera.transform();
+    moved.position.x = 6;
+    try world.update(1.0 / 60.0);
+    world.camera.setTransform(moved);
+    try std.testing.expectEqual(@as(f32, 0), world.previous_camera.transform().position.x);
+    // The next step begins where the last left it.
+    try world.update(1.0 / 60.0);
+    try std.testing.expectEqual(@as(f32, 6), world.previous_camera.transform().position.x);
 }
 
 test "a scene's prefab instances spawn as authored, and the map their colliders were built from is the world's" {
