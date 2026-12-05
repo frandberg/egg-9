@@ -69,6 +69,8 @@ struct FrameData {
   float shadow_texel;
   float shadow_distance;
   uint shadow_sampler;
+  // Non-zero at four samples, where a masked edge is written as the share of a pixel it covers.
+  uint alpha_to_coverage;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Frames {

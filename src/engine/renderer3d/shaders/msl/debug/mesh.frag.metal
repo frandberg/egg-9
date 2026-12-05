@@ -84,6 +84,7 @@ struct FrameData
     float shadow_texel;
     float shadow_distance;
     uint shadow_sampler;
+    uint alpha_to_coverage;
 };
 
 struct PointLight
@@ -161,6 +162,7 @@ struct FrameData_1
     float shadow_texel;
     float shadow_distance;
     uint shadow_sampler;
+    uint alpha_to_coverage;
 };
 
 struct Frames
@@ -367,11 +369,13 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     _527.shadow_texel = push_constants.frames->frame.shadow_texel;
     _527.shadow_distance = push_constants.frames->frame.shadow_distance;
     _527.shadow_sampler = push_constants.frames->frame.shadow_sampler;
+    _527.alpha_to_coverage = push_constants.frames->frame.alpha_to_coverage;
     FrameData frame = _527;
     uint param = draw.textures.x;
     uint param_1 = draw.samplers.x;
     float4 param_2 = float4(1.0);
     float4 base = draw.base_color * sampleOr(param, param_1, param_2, u_textures, u_samplers, in.in_texcoord);
+    float alpha = 1.0;
     uint param_3 = draw.textures.y;
     uint param_4 = draw.samplers.y;
     float4 param_5 = float4(1.0);
@@ -405,10 +409,10 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     }
     for (uint index = 0u; index < frame.light_count; index++)
     {
-        PointLight_1 _671;
-        _671.position_range = push_constants.frames->frame.lights->lights[index].position_range;
-        _671.radiance = push_constants.frames->frame.lights->lights[index].radiance;
-        PointLight_1 light = _671;
+        PointLight_1 _672;
+        _672.position_range = push_constants.frames->frame.lights->lights[index].position_range;
+        _672.radiance = push_constants.frames->frame.lights->lights[index].radiance;
+        PointLight_1 light = _672;
         float3 to_light = light.position_range.xyz - in.in_world;
         float distance_squared = fast::max(dot(to_light, to_light), 9.9999997473787516355514526367188e-05);
         float reach = distance_squared / (light.position_range.w * light.position_range.w);
@@ -427,7 +431,7 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     uint param_28 = draw.more_samplers.x;
     float4 param_29 = float4(1.0);
     color += (draw.emissive_cutoff.xyz * sampleOr(param_27, param_28, param_29, u_textures, u_samplers, in.in_texcoord).xyz);
-    out.frag_color = float4(color, 1.0);
+    out.frag_color = float4(color, alpha);
     return out;
 }
 

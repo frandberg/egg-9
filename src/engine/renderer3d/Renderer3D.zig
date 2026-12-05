@@ -90,6 +90,9 @@ pub const Options = struct {
     /// The sun's shadow map's side, in texels: the shadow distance's view spread over it, so more is
     /// sharper. Made the first time a frame is shadowed.
     shadow_map_size: u32 = 2048,
+    /// Samples each pixel of the scene holds: at four, an edge is smoothed by the share of the pixel
+    /// each surface covers, a masked material's cut edge too, at four times the scene's memory.
+    samples: Gpu.Samples = .four,
 };
 
 /// What `init` fails with: the device's errors, out of memory among them.
@@ -109,7 +112,7 @@ pub const DrawLightError = LightSet.AddError;
 pub const RenderError = rendering.CommandBuffer.Error || error{ RenderTargetFormatUnsupported, DirectionalLightRepeated };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) InitError!Renderer3D {
-    var forward = try ForwardPass.init(allocator, gpu);
+    var forward = try ForwardPass.init(allocator, gpu, options.samples);
     errdefer forward.deinit();
     var shadow = try ShadowPass.init(allocator, gpu, options.shadow_map_size);
     errdefer shadow.deinit();
@@ -312,7 +315,7 @@ fn fitScene(self: *Renderer3D, size: math.Size2Du) !SceneImages {
     if (self.scene) |scene| {
         if (scene.size.eql(size)) return scene;
     }
-    const replacement = try SceneImages.create(self.gpu, size);
+    const replacement = try SceneImages.create(self.gpu, size, self.forward_pass.samples);
     if (self.scene) |old| old.destroy(self.gpu);
     self.scene = replacement;
     return replacement;

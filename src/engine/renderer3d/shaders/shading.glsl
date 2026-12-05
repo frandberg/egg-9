@@ -97,8 +97,17 @@ void main() {
   Draw draw = push_constants.draws.draws[in_draw];
   FrameData frame = push_constants.frames.frame;
   vec4 base = draw.base_color * sampleOr(draw.textures.x, draw.samplers.x, vec4(1.0));
+  float alpha = 1.0;
 #ifdef ALPHA_MASK
-  if (base.a < draw.emissive_cutoff.w) discard;
+  float cutoff = draw.emissive_cutoff.w;
+  if (frame.alpha_to_coverage != 0u) {
+    // Sharpened to a ramp one pixel wide about the cutoff, which alpha-to-coverage turns into the share
+    // of the pixel's samples the surface covers: an edge as smooth as a triangle's.
+    alpha = clamp((base.a - cutoff) / max(fwidth(base.a), 1e-4) + 0.5, 0.0, 1.0);
+    if (alpha <= 0.0) discard;
+  } else if (base.a < cutoff) {
+    discard;
+  }
 #endif
   // Roughness in green, metallic in blue, as glTF packs them.
   vec4 packed = sampleOr(draw.textures.y, draw.samplers.y, vec4(1.0));
@@ -129,5 +138,5 @@ void main() {
     color += shade(n, v, to_light * inversesqrt(distance_squared), radiance, base.rgb, metallic, a);
   }
   color += draw.emissive_cutoff.rgb * sampleOr(draw.more_textures.x, draw.more_samplers.x, vec4(1.0)).rgb;
-  frag_color = vec4(color, 1.0);
+  frag_color = vec4(color, alpha);
 }

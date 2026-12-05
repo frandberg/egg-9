@@ -115,6 +115,7 @@ struct _28
     float _m8;
     float _m9;
     uint _m10;
+    uint _m11;
 };
 
 struct _29

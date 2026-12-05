@@ -129,6 +129,77 @@ test "a masked material shows the clear where its alpha is below the cutoff" {
     });
 }
 
+test "at four samples an edge inside a pixel covers its share of it, at one the pixel is the quad's or the clear's" {
+    // White quads from an edge inside pixel 16 to x = 48. A pixel's four samples sit at x 0.375, 0.875,
+    // 0.125 and 0.625 into it, on either backend. An edge at 16.5 leaves two of them inside: the pixel
+    // is the clear and white averaged, 0.55 linear, sRGB 1.055 · 0.55^(1/2.4) − 0.055 = 0.7674, 196. An
+    // edge at 16.3 leaves three: 0.775 linear, 0.8937, 228. At one sample, the pixel's center, 16.5, is
+    // inside the second and the pixel white.
+    const edges = [_]struct { at: f32, samples: Gpu.Samples, rgba: [4]u8 }{
+        .{ .at = 16.5, .samples = .four, .rgba = .{ 196, 196, 196, 255 } },
+        .{ .at = 16.3, .samples = .four, .rgba = .{ 228, 228, 228, 255 } },
+        .{ .at = 16.3, .samples = .one, .rgba = .{ 255, 255, 255, 255 } },
+    };
+    for (edges) |edge| {
+        var stage: Stage = try .init();
+        defer stage.deinit();
+        stage.options.samples = edge.samples;
+        const white = try stage.addMesh("white", .{ .material = .{ .base_color = .{ 1, 1, 1, 1 } }, .textures = &.{} });
+        var scene = try stage.open();
+        defer scene.deinit();
+        const group = try scene.renderer.createGroup();
+        scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 1, .g = 1, .b = 1, .a = 1 } });
+        // 32 pixels to the unit from x = -1 at pixel 0.
+        const left = (edge.at - 32) / 32;
+        _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = white }, place((left + 0.5) / 2, 0, 0, 0.5 - left, 1));
+        const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+        expectPixels(pixels, &.{
+            .{ .x = 15, .y = 32, .rgba = clear },
+            .{ .x = 16, .y = 32, .rgba = edge.rgba },
+            .{ .x = 17, .y = 32, .rgba = .{ 255, 255, 255, 255 } },
+        }) catch |err| {
+            std.debug.print("an edge at {d}, {t}\n", .{ edge.at, edge.samples });
+            return err;
+        };
+    }
+}
+
+test "at four samples a masked material's cut edge covers its share of a pixel, at one it is cut whole" {
+    // Opaque on the right, transparent on the left, filtered linearly: across the quad the alpha rises
+    // from 0 at u = 0.25 to 1 at 0.75, 1/16 a pixel. At a pixel's center, u = (x + 0.5 − 16) / 32, so
+    // pixel 31 has 0.469, 32 0.531 and 33 0.563. Cut at 0.515625, pixel 31 is below and 32 above it: at
+    // one sample the clear and white. At four the alpha is sharpened to (a − cutoff) · 16 + 0.5 — below
+    // nothing for 31, 0.75 for 32 and past 1 for 33 — so 31 is the clear, 33 white, and 32 between.
+    for ([_]Gpu.Samples{ .one, .four }) |samples| {
+        var stage: Stage = try .init();
+        defer stage.deinit();
+        stage.options.samples = samples;
+        const cut = try stage.addMesh("cut", .{
+            .material = .{ .base_color_texture = 0, .alpha = .mask, .alpha_cutoff = 0.515625 },
+            .textures = &.{.{ .texels = .{ .{ 255, 255, 255, 0 }, .{ 255, 255, 255, 255 }, .{ 255, 255, 255, 0 }, .{ 255, 255, 255, 255 } }, .filter = .linear }},
+        });
+        var scene = try stage.open();
+        defer scene.deinit();
+        const group = try scene.renderer.createGroup();
+        scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 1, .g = 1, .b = 1, .a = 1 } });
+        _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = cut }, place(0, 0, 0, 1, 1));
+        const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+        const white = [4]u8{ 255, 255, 255, 255 };
+        try expectPixels(pixels, &.{
+            .{ .x = 31, .y = 32, .rgba = clear },
+            .{ .x = 33, .y = 32, .rgba = white },
+        });
+        const edge = pixelAt(pixels, 32);
+        switch (samples) {
+            .one => try expectColor(white, edge),
+            .four => if (!(edge[0] > clear[0] + 10 and edge[0] < 255 - 10)) {
+                std.debug.print("the cut edge is {any}, between {any} and white\n", .{ edge, clear });
+                return error.TestUnexpectedPixel;
+            },
+        }
+    }
+}
+
 test "through a perspective camera the nearer of two quads covers the farther, whichever was added first" {
     for ([_]bool{ false, true }) |near_first| {
         var stage: Stage = try .init();
@@ -590,6 +661,7 @@ const Model = struct {
         /// Red, green over blue, white, unless a test says otherwise.
         texels: [4][4]u8 = .{ .{ 255, 0, 0, 255 }, .{ 0, 255, 0, 255 }, .{ 0, 0, 255, 255 }, .{ 255, 255, 255, 255 } },
         color_space: asset.texture.ColorSpace = .srgb,
+        filter: asset.texture.Filter = .nearest,
     };
 };
 
@@ -633,7 +705,7 @@ const Stage = struct {
         const bounds: MeshLayout.Bounds = .{ .min = .{ -0.5, -0.5, 0 }, .max = .{ 0.5, 0.5, 0 } };
         const textures = try arena.alloc(MeshLayout.Texture, model.textures.len);
         for (textures, model.textures, 0..) |*texture, made, index| {
-            texture.* = .{ .page = try std.fmt.allocPrint(arena, "{s}_{d}.png", .{ name, index }), .color_space = made.color_space, .filter = .nearest, .wrap_u = .clamp_to_edge, .wrap_v = .clamp_to_edge, .mipmaps = false };
+            texture.* = .{ .page = try std.fmt.allocPrint(arena, "{s}_{d}.png", .{ name, index }), .color_space = made.color_space, .filter = made.filter, .wrap_u = .clamp_to_edge, .wrap_v = .clamp_to_edge, .mipmaps = false };
             const page_path = try std.fs.path.join(arena, &.{ try self.root(), texture.page });
             try reference.writePng(arena, .{ .width = 2, .height = 2 }, page_path, std.mem.sliceAsBytes(&made.texels));
         }

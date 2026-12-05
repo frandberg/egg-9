@@ -277,7 +277,9 @@ At the root:
   range, a normal texture's normal from either side, occlusion — each derived by hand, a group's
   second sun refused by name, and the sun's shadow — the ambient alone in it, lit beside it, between
   on its edge, the occluder lit, a mesh casting none and a ground past the shadow distance lit — and
-  bloom spreading a bright quad's light, less with distance, and none without it; and lines for one
+  bloom spreading a bright quad's light, less with distance, and none without it; an edge inside a
+  pixel covering its share of the pixel's four samples and the pixel whole at one, and a masked
+  material's cut edge between at four and cut whole at one; and lines for one
   frame — as wide as asked and their color exact through either output, hidden behind a quad and shown
   before it, drawn from where they come into view from behind the eye. `EGG9_UPDATE_GOLDEN=1` rewrites the reference. Never part of `test`.
 - `zig build editor -- [<project dir>]` — build and run the editor (`editor/`) on a project, else the

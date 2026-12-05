@@ -551,7 +551,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 - **`Renderer3D` is the 3D renderer, shaped as the 2D one is**: one public type, its private passes —
   `ForwardPass`, `ShadowPass`, `PostPass`, and bloom through `render_parts/BloomPass` — its `SceneImages` (linear fp16 color and D32 depth, fitted to the output
-  each frame) and its shaders, and under it the components it draws (`mesh/`, the `Mesh` component and
+  each frame, and their multisampled pair) and its shaders, and under it the components it draws (`mesh/`, the `Mesh` component and
   the `MeshSet` that keeps them; `light/`, the `Environment`). Groups, drawables behind handles placed
   by a `math.Mat4f`, `render(frame, group, camera, output)` with no resize to call: a world uses either
   renderer the same way. What both draw from is `render_parts/`.
@@ -568,6 +568,20 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     nearer so an outline on its own surface wins the test. Cut where they pass the near plane before
     they are widened, so their width runs across what is seen. What a debug view draws through
     (`World3D.drawDebug`). Not quads in the scene image, which bloom and the tonemap would change.
+  - **The scene is drawn at four samples** (`Options.samples`, four unless an app says one): the
+    forward pass draws into a multisampled pair (`SceneImages.multisampled`) and resolves it into the
+    scene images, color averaged and depth by its first sample, so bloom, the post pass and the lines
+    read images of one sample as at one. The shadow map stays at one: its edges are filtered already.
+    Not a post-process filter (FXAA, SMAA), which blurs what is not an edge and misses thin geometry;
+    shading's own aliasing — a highlight's shimmer — is TAA's (README). **Samples are averaged before
+    exposure and the tonemap**, so an edge between far brighter than white and dark stays hard: what a
+    resolve weighted by brightness would answer, which needs a shader to read a multisampled image, which
+    the interface does not offer.
+  - **A masked material's edge is its coverage at four samples** (`shading.glsl`, `ALPHA_MASK`): its
+    alpha is sharpened to a ramp one pixel wide about the cutoff and written with alpha-to-coverage
+    (`ForwardPass`'s masked pipelines), so a leaf's cut edge is as smooth as a triangle's, and discarded
+    only where it covers nothing. The frame record says which (`alpha_to_coverage`); at one sample the
+    shader cuts at the cutoff, since one sample's coverage from alpha is the device's choice.
   - **No screen layer yet**: a HUD over a 3D scene is a `Renderer2D`'s screen layer drawn onto the same
     output after it.
 - **A mesh drawn is kept ready to draw** (`MeshSet`): its loaded mesh, borrowed from the asset set it

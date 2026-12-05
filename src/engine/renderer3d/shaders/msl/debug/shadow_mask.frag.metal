@@ -133,6 +133,7 @@ struct FrameData
     float shadow_texel;
     float shadow_distance;
     uint shadow_sampler;
+    uint alpha_to_coverage;
 };
 
 struct PointLight

@@ -35,7 +35,9 @@ const FrameData = extern struct {
     /// How far from the camera shadows reach.
     shadow_distance: f32,
     shadow_sampler: u32,
-    _pad: u32 = 0,
+    /// Non-zero at four samples, where a masked material's edge is written as the share of a pixel it
+    /// covers rather than cut.
+    alpha_to_coverage: u32,
 
     comptime {
         std.debug.assert(@offsetOf(FrameData, "lights") == 64);
@@ -84,6 +86,8 @@ pub const Target = struct {
 allocator: std.mem.Allocator,
 gpu: Gpu.Context,
 pipeline_layout: Gpu.PipelineLayout.Handle,
+/// What the scene images hold, and so what every pipeline is made for.
+samples: Gpu.Samples,
 pipelines: PipelineCache(DrawList.Variant) = .{},
 list: DrawList,
 frames: RecordBuffer(FrameData),
@@ -92,7 +96,7 @@ lights: RecordBuffer(PointLight),
 sun: ?Sun = null,
 point_lights: std.ArrayList(PointLight) = .empty,
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!ForwardPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, samples: Gpu.Samples) Gpu.Context.Error!ForwardPass {
     const pipeline_layout = try DrawList.createLayout(gpu);
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
     var list: DrawList = try .init(allocator, gpu);
@@ -100,7 +104,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!Fo
     var frames: RecordBuffer(FrameData) = try .init(gpu, 1);
     errdefer frames.deinit(gpu);
     const lights: RecordBuffer(PointLight) = try .init(gpu, 16);
-    return .{ .allocator = allocator, .gpu = gpu, .pipeline_layout = pipeline_layout, .list = list, .frames = frames, .lights = lights };
+    return .{ .allocator = allocator, .gpu = gpu, .pipeline_layout = pipeline_layout, .samples = samples, .list = list, .frames = frames, .lights = lights };
 }
 
 pub fn deinit(self: *ForwardPass) void {
@@ -149,24 +153,46 @@ pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?S
         .shadow_texel = if (shadow) |made| made.texel else 0,
         .shadow_distance = if (shadow) |made| made.distance else 0,
         .shadow_sampler = if (shadow) |made| try self.gpu.samplerIndex(made.sampler) else 0,
+        .alpha_to_coverage = @intFromBool(self.samples != .one),
     };
     try DrawList.writeBytes(cmd_buffer, self.frames.handle, std.mem.asBytes(&frame_data));
     push.frames = try cmd_buffer.gpuAddress(self.frames.handle);
 
     var shadow_map: [1]Gpu.OffscreenTarget.Handle = undefined;
     if (shadow) |made| shadow_map[0] = made.map;
+    const scene = target.scene;
+    // At four samples, drawn into the multisampled pair and resolved into the scene images.
+    const color: rendering.RenderPass.ColorAttachment = if (scene.multisampled) |drawn|
+        .{ .target = .{ .offscreen = drawn.color }, .clear_value = .{ .float = target.clear_color.toArray() }, .resolve = .{ .offscreen = scene.color } }
+    else
+        .{ .target = .{ .offscreen = scene.color }, .clear_value = .{ .float = target.clear_color.toArray() } };
+    const depth: rendering.RenderPass.DepthStencilAttachment = if (scene.multisampled) |drawn|
+        .{ .target = .{ .offscreen = drawn.depth }, .resolve = .{ .offscreen = scene.depth } }
+    else
+        .{ .target = .{ .offscreen = scene.depth } };
     try cmd_buffer.beginRenderPass(.{
-        .color_attachments = &.{.{ .target = .{ .offscreen = target.scene.color }, .clear_value = .{ .float = target.clear_color.toArray() } }},
-        .depth_stencil_attachment = .{ .target = .{ .offscreen = target.scene.depth } },
+        .color_attachments = &.{color},
+        .depth_stencil_attachment = depth,
         // The shadow map moves to `shader_read` before rendering opens, the only legal point.
         .sampled_targets = if (shadow != null) &shadow_map else &.{},
         .size = target.scene.size,
     });
     defer cmd_buffer.endRenderPass();
-    try self.list.draw(self.gpu, cmd_buffer, &self.pipelines, self.pipeline_layout, createPipeline, push);
+    switch (self.samples) {
+        inline else => |samples| try self.list.draw(self.gpu, cmd_buffer, &self.pipelines, self.pipeline_layout, PipelineMaker(samples).create, push),
+    }
 }
 
-fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: Gpu.PipelineLayout.Handle) Gpu.Context.Error!Gpu.Pipeline.Handle {
+/// How a pipeline is made for scene images of `samples`.
+fn PipelineMaker(comptime samples: Gpu.Samples) type {
+    return struct {
+        fn create(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: Gpu.PipelineLayout.Handle) Gpu.Context.Error!Gpu.Pipeline.Handle {
+            return createPipeline(gpu, variant, pipeline_layout, samples);
+        }
+    };
+}
+
+fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: Gpu.PipelineLayout.Handle, samples: Gpu.Samples) Gpu.Context.Error!Gpu.Pipeline.Handle {
     // A shader that can discard gives up early depth for every draw, so opaque draws keep one that
     // cannot.
     const fragment = if (variant.mask) shader_code.embed("mesh_mask_frag") else shader_code.embed("mesh_frag");
@@ -183,5 +209,8 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
         .fragment_shader = fragment,
         // No vertex input: `mesh.vert` pulls its vertices through an address.
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
+        .samples = samples,
+        // A masked edge's alpha is the share of the pixel it covers (`shading.glsl`).
+        .alpha_to_coverage = variant.mask and samples != .one,
     });
 }
