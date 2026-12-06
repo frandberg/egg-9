@@ -660,6 +660,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     its visible list where a submesh's put its vertices and its instances after the frame, so the
     fragment stages read the draws and the frame alike (`mesh.glsl`'s `CLUSTERS`).
   - **Vulkan draws such a submesh by its levels**, having no compute (`src/vulkan/CLAUDE.md`).
+  - **What it costs** (`bench-render`'s spheres, M4 Pro, 1920×1080, four samples: 2 025 of the
+    fixtures' sphere of 8 192 triangles): 7.2 ms on the GPU whole, 1.14 at its levels and 0.96 by its
+    clusters — the forward pass 0.51 against 0.39, the shadow 0.44 against 0.32, the two culls 0.07
+    between them — and `render` on the CPU 0.28 ms against 0.15, a submesh recorded without choosing a
+    level. A mesh no larger than this gains little over its levels; one spanning near and far — a
+    terrain, a building walked through — is drawn fine where it is near, which no one level can be.
 - **Light is physically based** (`shaders/shading.glsl`): glTF's metallic-roughness model — Lambert's
   diffuse for what is not reflected and not a metal's, GGX's microfacets with Smith's height-correlated
   masking and Schlick's Fresnel, f0 0.04 for a dielectric and the base color for a metal, roughness

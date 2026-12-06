@@ -12,7 +12,10 @@
 //! - **dense** — 256 spheres of 65 536 triangles each on a ground, under the same sun, drawn whole
 //!   (`detail_pixels` 0) and at the coarsest level within a pixel (1): what levels of detail save. The
 //!   sphere's levels are made here, not baked — every other ring and segment of the same vertices, each
-//!   level's deviation the most a flat quad of it strays from the sphere.
+//!   level's deviation the most a flat quad of it strays from the sphere;
+//! - **spheres** — 2 025 of the pipeline fixtures' sphere, 8 192 triangles baked with its levels and its
+//!   clusters, under the same sun, drawn whole, at its levels, and by its clusters, chosen on the GPU:
+//!   what each way of drawing detail costs on one mesh.
 //!
 //! Each run draws 60 frames to warm up, then 300 measured, **one at a time**: a pass's time runs from its
 //! start to its end, so a frame before it still running beside it on the GPU — as frames in flight do —
@@ -26,6 +29,7 @@ const engine = @import("egg-9");
 const gpu_backend = @import("gpu_backend");
 const asset = @import("asset");
 const asset_manager = @import("asset_manager");
+const pipeline_fixtures = @import("fixtures");
 
 const math = engine.math;
 const Gpu = engine.Gpu;
@@ -48,8 +52,10 @@ const Run = struct {
     side: u32,
     lights: u32 = 0,
     detail_pixels: f32 = 1,
+    /// Draws a mesh baked with clusters by them (`Renderer3D.Options.clusters`).
+    clusters: bool = false,
 
-    const Scene = enum { city, small, dense };
+    const Scene = enum { city, small, dense, spheres };
 };
 
 const runs = [_]Run{
@@ -60,6 +66,9 @@ const runs = [_]Run{
     .{ .scene = .small, .side = 8, .lights = 4 },
     .{ .scene = .dense, .side = 16, .detail_pixels = 0 },
     .{ .scene = .dense, .side = 16 },
+    .{ .scene = .spheres, .side = 45, .detail_pixels = 0 },
+    .{ .scene = .spheres, .side = 45 },
+    .{ .scene = .spheres, .side = 45, .clusters = true },
 };
 
 /// The sphere's segments round it at its finest; half as many rings from pole to pole.
@@ -99,14 +108,17 @@ pub fn main(init: std.process.Init) !void {
     const meshes = try writeMeshes(allocator, io);
 
     try out.print("{d}x{d}, four samples, {d} frames measured after {d}; GPU times in ms, median / 95th percentile\n\n", .{ output_size.width, output_size.height, measured_frames, warm_up_frames });
-    try out.writeAll("scene   lights  detail   shadow        forward       bloom         post          total         CPU render  drawn  culled  casters  triangles\n");
+    try out.writeAll("scene   lights  detail  clusters   shadow cull   shadow        forward cull  forward       bloom         post          total         CPU render  drawn  culled  casters  clustered  triangles\n");
     for (runs) |run| {
         try out.flush();
         try measure(allocator, io, backend, meshes, run, out);
     }
 }
 
-const Meshes = struct { box: asset.MeshHandle, masked: asset.MeshHandle, sphere: asset.MeshHandle };
+const Meshes = struct { box: asset.MeshHandle, masked: asset.MeshHandle, sphere: asset.MeshHandle, baked_sphere: asset.MeshHandle };
+
+/// The pipeline fixtures' sphere, as their manifest names its artifact.
+const baked_sphere: asset.MeshHandle = .fromInt(0xff833280_9c8f_4740_871e_6924359e0480);
 
 /// The unit box twice — a plain white material and a masked one — and the manifest naming both.
 fn writeMeshes(allocator: std.mem.Allocator, io: std.Io) !Meshes {
@@ -168,10 +180,12 @@ fn writeMeshes(allocator: std.mem.Allocator, io: std.Io) !Meshes {
     const sphere: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000000 | 3);
     try writeSphere(arena, io, dir);
     try manifest.entries.put(arena, .{ .mesh = sphere }, .{ .artifact_path = "sphere.json", .metadata = .{ .mesh = .{} } });
+    const fixtures = try asset.Manifest.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, pipeline_fixtures.manifest, arena, .limited(1 << 20)));
+    try manifest.entries.put(arena, .{ .mesh = baked_sphere }, fixtures.entries.get(.{ .mesh = baked_sphere }).?);
     var written: std.Io.Writer.Allocating = .init(arena);
     try manifest.write(&written.writer);
     try dir.writeFile(io, .{ .sub_path = asset.manifest_file_name, .data = written.written() });
-    return .{ .box = handles[0], .masked = handles[1], .sphere = sphere };
+    return .{ .box = handles[0], .masked = handles[1], .sphere = sphere, .baked_sphere = baked_sphere };
 }
 
 /// A unit-radius sphere of `sphere_segments` segments and half as many rings, and its simpler levels over
@@ -253,7 +267,7 @@ fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: 
     defer manager.deinit();
     var assets: engine.AssetSet = .init(allocator, manager.assets());
     defer assets.deinit();
-    var renderer: Renderer3D = try .init(allocator, gpu, .{ .measure = true, .detail_pixels = run.detail_pixels });
+    var renderer: Renderer3D = try .init(allocator, gpu, .{ .measure = true, .detail_pixels = run.detail_pixels, .clusters = run.clusters });
     defer renderer.deinit();
     const output = try gpu.createOffscreenTarget(.{ .size = output_size, .format = .{ .color = .r8g8b8a8_srgb } });
     defer gpu.destroyOffscreenTarget(output);
@@ -280,6 +294,7 @@ fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: 
                 _ = try renderer.addMesh(group, &assets, .{ .mesh = mesh }, place(.{ .x = x, .y = height / 2, .z = z }, .{ .x = 1.5, .y = height, .z = 1.5 }));
             },
             .dense => _ = try renderer.addMesh(group, &assets, .{ .mesh = meshes.sphere }, place(.{ .x = x, .y = 1, .z = z }, .{ .x = 1, .y = 1, .z = 1 })),
+            .spheres => _ = try renderer.addMesh(group, &assets, .{ .mesh = meshes.baked_sphere }, place(.{ .x = x, .y = 1, .z = z }, .{ .x = 1, .y = 1, .z = 1 })),
         }
     };
     const toward = math.Vector.normalize(math.Vec3f{ .x = 0.4, .y = -1, .z = 0.3 });
@@ -340,14 +355,15 @@ fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: 
     try backend.waitIdle();
     const counts = renderer.readStats() catch unreachable;
 
-    try out.print("{t:<7} {d:>6}  {d:>6.0}   ", .{ run.scene, run.lights, run.detail_pixels });
-    for ([_]Renderer3D.Pass{ .shadow, .forward, .bloom, .post }) |pass| try printSpread(out, gpu_times.getPtr(pass).items);
+    try out.print("{t:<7} {d:>6}  {d:>6.0}  {s:>8}   ", .{ run.scene, run.lights, run.detail_pixels, if (run.clusters) "yes" else "no" });
+    for ([_]Renderer3D.Pass{ .shadow_cull, .shadow, .forward_cull, .forward, .bloom, .post }) |pass| try printSpread(out, gpu_times.getPtr(pass).items);
     try printSpread(out, totals.items);
-    try out.print("{d:>8.2}    {d:>5}  {d:>6}  {d:>7}  {d:>9}\n", .{
+    try out.print("{d:>8.2}    {d:>5}  {d:>6}  {d:>7}  {d:>9}  {d:>9}\n", .{
         milliseconds(median(cpu_times.items)),
         counts.counts.forward.drawn,
         counts.counts.forward.culled,
         counts.counts.shadow.drawn,
+        counts.counts.forward.clustered,
         counts.counts.forward.triangles,
     });
 }

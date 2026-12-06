@@ -475,7 +475,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .root_source_file = b.path("bench/render3d.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{ engine_import, .{ .name = "gpu_backend", .module = metal }, asset_manager_tests_import, asset_import, config_import },
+            .imports = &.{ engine_import, .{ .name = "gpu_backend", .module = metal }, asset_manager_tests_import, asset_import, config_import, .{ .name = "fixtures", .module = fixtures_module } },
         }) else null;
 
         // Each device-backed root once per backend, the backend imported as `gpu_backend`.

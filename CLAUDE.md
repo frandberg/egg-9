@@ -276,10 +276,11 @@ At the root:
   in `bench/`, beside `tests/`; never part of `test`.
 - `zig build bench-render --release=fast` — times `Renderer3D` on Metal (`bench/render3d.zig`): a city
   of 4096 boxes, one in eight masked, under a shadowed sun and bloom, at 0, 64, 256 and 1024 point
-  lights, a small scene of 64 boxes, and 256 spheres of 65 536 triangles drawn whole and at their
-  levels of detail, at 1920×1080 and four samples one frame at a time —
-  each pass's time on the GPU (median and 95th percentile), `render`'s on the CPU, and what was drawn,
-  culled and bound. Refuses a debug build; on a target without Metal the step fails, saying Vulkan
+  lights, a small scene of 64 boxes, 256 spheres of 65 536 triangles drawn whole and at their
+  levels of detail, and 2 025 of the fixtures' clustered sphere drawn whole, at its levels and by its
+  clusters, at 1920×1080 and four samples one frame at a time —
+  each pass's time on the GPU (median and 95th percentile), the clusters' culls among them, `render`'s
+  on the CPU, and what was drawn, clustered and culled. Refuses a debug build; on a target without Metal the step fails, saying Vulkan
   does not time a pass yet.
 - `zig build test-golden` — on each GPU backend, against one set of references: one fixed scene
   through `Renderer2D` → readback, compared against `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
