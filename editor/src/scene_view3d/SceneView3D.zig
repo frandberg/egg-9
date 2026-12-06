@@ -123,8 +123,10 @@ pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owne
         .selected = theme.toLinear(theme.collider_selected),
         .width = 1.5 * @as(f32, @floatFromInt(self.viewport.size.width)) / self.viewport.rect.size.x,
     });
-    // Once, as soon as there is a size to fit to and the meshes have loaded, which the draw did.
-    if (!self.framed and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
+    // Once, as soon as there is a size to fit to and the meshes the draw started have loaded — or
+    // failed, which leaves an entity framed by its place.
+    const loading = if (owned.status()) |status| status == .loading else |_| false;
+    if (!self.framed and !loading and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
         self.frameScene(document, owned);
         self.framed = true;
     }
