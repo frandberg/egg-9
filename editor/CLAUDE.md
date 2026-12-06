@@ -752,8 +752,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   its intent built from ImGui's keys) — W, A, S, D along the view, Q and E down and up — and, while it
   does, those keys are the view's: only a chord with Ctrl or Cmd reaches a command (`Commands.readKeys`),
   so W does not pick the move handles mid-flight. Alt and the left button orbit, the middle button
-  slides, the wheel dollies — `engine.camera.Orbit3D`, about the center of what was last framed, kept
-  ahead of the view. A gesture is the press that began it over the viewport until its button is up.
+  slides, the wheel dollies — `engine.camera.Orbit3D`, about the center of what was last framed, or
+  the point ahead as deep as the middle of what the scene places, kept ahead of the view. A gesture is the press that began it over the viewport until its button is up.
 - **Every body's collider is outlined through the view's renderer** (`SceneDrawing3D.drawColliders`,
   `Renderer3D.drawLines`), where the game's body would be (`physics3d.BodyDesc.placeAt`,
   `Placed.outline`, what the debug view traces), a selected entity's in its own color, a point and a
@@ -795,8 +795,12 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
 - **Framing backs the view off along its own forward until every corner of the box round what is chosen
   is in view** (`framing.zig`), its outermost corner 85% of the way to the edge: the view's direction
   is kept, so F never swings it round. Not the sphere round the box, which for a wide flat level reaches
-  far past what the view shows and leaves the level small in the middle. A scene opens framed on
-  everything it has; F frames the selection.
+  far past what the view shows and leaves the level small in the middle. F frames the selection.
+- **A 3D scene opens where its game starts**: at its starting camera's eye and turn, at once, with
+  the view's own projection (`SceneView3D.startAtCamera`); one with none opens framed on everything
+  it has, once what it draws has loaded. Not framed on everything regardless: a scene's extent says
+  little about where it is looked at from — a sea or a sky dome reaching kilometers past the land
+  puts the view kilometers out.
 
 ### The gizmo and the grid
 

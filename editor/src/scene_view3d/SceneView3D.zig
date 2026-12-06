@@ -123,12 +123,17 @@ pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owne
         .selected = theme.toLinear(theme.collider_selected),
         .width = 1.5 * @as(f32, @floatFromInt(self.viewport.size.width)) / self.viewport.rect.size.x,
     });
-    // Once, as soon as there is a size to fit to and the meshes the draw started have loaded — or
-    // failed, which leaves an entity framed by its place.
-    const loading = if (owned.status()) |status| status == .loading else |_| false;
-    if (!self.framed and !loading and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
-        self.frameScene(document, owned);
-        self.framed = true;
+    // Once: at the scene's starting camera at once, else framed on everything as soon as there is a
+    // size to fit to and the meshes the draw started have loaded — or failed, which leaves an entity
+    // framed by its place.
+    if (!self.framed) {
+        const loading = if (owned.status()) |status| status == .loading else |_| false;
+        if (self.startAtCamera(document)) {
+            self.framed = true;
+        } else if (!loading and self.viewport.size.width != 0 and self.viewport.size.height != 0) {
+            self.frameScene(document, owned);
+            self.framed = true;
+        }
     }
     const draw_list = ig.getWindowDrawList().?;
     self.drawOverlays(draw_list, document, owned);
@@ -286,8 +291,29 @@ pub fn frameSelection(self: *SceneView3D, document: *Document, owned: *const eng
     self.orbit.pivot = framing.frame(&self.camera.perspective, self.viewport.size, SceneDrawing3D.boxAround(corners.items));
 }
 
-/// The view backed off until everything the scene has fills it — how a scene opens. An empty scene
-/// keeps the view as it is.
+/// The view where the scene's game starts — its starting camera's eye and turn, the view's own
+/// projection kept — orbiting about the point ahead as deep as the middle of what the scene places.
+/// False, the view as it was, for a scene with no starting camera.
+fn startAtCamera(self: *SceneView3D, document: *const Document) bool {
+    const camera = document.scene.settings.camera orelse return false;
+    if (document.scene.constGet(camera, .camera) == null) return false;
+    const eye = document.hierarchy.world(camera);
+    self.camera.setTransform(.{ .position = eye.position, .rotation = eye.rotation });
+    var placed = math.AABB3f.empty;
+    for (document.scene.uuids()) |uuid| placed = placed.extend(document.hierarchy.world(uuid).position);
+    const middle: math.Vec3f = .{
+        .x = (placed.min.x + placed.max.x) / 2,
+        .y = (placed.min.y + placed.max.y) / 2,
+        .z = (placed.min.z + placed.max.z) / 2,
+    };
+    const forward = eye.forward();
+    const depth = @max(math.Vector.dot(math.Vector.sub(middle, eye.position), forward), self.orbit.min_distance);
+    self.orbit.pivot = math.Vector.add(eye.position, math.Vector.mulScalar(forward, depth));
+    return true;
+}
+
+/// The view backed off until everything the scene has fills it — how a scene with no starting camera
+/// opens. An empty scene keeps the view as it is.
 fn frameScene(self: *SceneView3D, document: *Document, owned: *const engine.AssetSet) void {
     var corners: std.ArrayList(math.Vec3f) = .empty;
     defer corners.deinit(self.allocator);
