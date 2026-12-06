@@ -1657,7 +1657,9 @@ declares — and its own answers where 3D asks different questions.
   as 2D's is: batches of segments, a color each, so the indirect call is paid once an outline — every
   collider's wire outline, those touching outlined again, each touching point's normal. `World3D.drawDebug`
   fills it with its renderer's `drawLines`. The outlines are `Placed.outline`, so a debug view and an
-  editor trace what the narrow phase tests.
+  editor trace what the narrow phase tests — **but a mesh of more than `outline_mesh_triangles` by its
+  bounds**, carried by its placement: a scanned level's every edge, built and drawn each frame, takes
+  the frame, holds gigabytes of segments and lines, and draws a solid mass in which no edge reads.
 
 ## Tilemaps: `renderer2d/tilemap/` and `physics2d/tilemap/`
 

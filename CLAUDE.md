@@ -127,7 +127,8 @@ At the root:
     stretch and a mirror, a submesh culled by its box as its placement carries it, a sphere culled by
     the view's planes and a sphere inside another never spanning more pixels for a deviation, and the shadow's
     sphere tight around the view and its view moved by whole texels; 3D physics — each shape's mass and
-    inertia against its closed form and every outline on its shape, closest points and GJK against a
+    inertia against its closed form and every outline on its shape — a mesh of more triangles than an outline draws by its bounds, as it is
+    placed — closest points and GJK against a
     search, manifolds' properties at random, boxes against boxes and triangles by hand, a mesh met
     triangle by triangle with its flat edges read as the face, the tree's pairs and queries against
     brute force through churn, casts against the narrow phase stepped along the path, `moveAndSlide`'s

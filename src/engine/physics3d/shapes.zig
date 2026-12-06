@@ -289,9 +289,14 @@ pub const Placed = union(enum) {
     /// A line from its first point to its second.
     pub const Segment = [2]Vec3f;
 
+    /// The most triangles a mesh is outlined by: a mesh of more is outlined by its bounds. A scanned
+    /// level's millions of edges, built and drawn every frame, would take the frame and draw a solid mass.
+    pub const outline_mesh_triangles = 50_000;
+
     /// The shape's wire outline appended to `segments`: a sphere's three great circles; a capsule's
     /// rings at its ends, the four lines between them and its caps' arcs; a box's twelve edges; a mesh's
-    /// triangles' edges. A circle has `sides` segments. What a debug view and an editor draw, so each
+    /// triangles' edges, or for a mesh of more than `outline_mesh_triangles` its bounds' twelve, carried
+    /// by its placement. A circle has `sides` segments. What a debug view and an editor draw, so each
     /// traces what the narrow phase tests.
     pub fn outline(self: Placed, allocator: std.mem.Allocator, segments: *std.ArrayList(Segment), sides: u8) std.mem.Allocator.Error!void {
         switch (self) {
@@ -327,6 +332,21 @@ pub const Placed = union(enum) {
             },
             .mesh => |mesh| {
                 const parts = mesh.mesh.parts;
+                if (parts.triangles.len > outline_mesh_triangles) {
+                    const box = mesh.mesh.layout.bounds;
+                    var all: [8]Vec3f = undefined;
+                    for (&all, 0..) |*corner, bits| corner.* = math.Matrix.mulVecAffine(mesh.placement, Vec3f{
+                        .x = if (bits & 1 != 0) box.max[0] else box.min[0],
+                        .y = if (bits & 2 != 0) box.max[1] else box.min[1],
+                        .z = if (bits & 4 != 0) box.max[2] else box.min[2],
+                    });
+                    try segments.ensureUnusedCapacity(allocator, 12);
+                    for (0..8) |from| for (0..3) |bit| {
+                        const to = from | (@as(usize, 1) << @intCast(bit));
+                        if (to != from) segments.appendAssumeCapacity(.{ all[from], all[to] });
+                    };
+                    return;
+                }
                 try segments.ensureUnusedCapacity(allocator, parts.triangles.len * 3);
                 for (parts.triangles) |triangle| {
                     var placed: [3]Vec3f = undefined;
@@ -594,4 +614,43 @@ test "every outline lies on its shape's surface, a box's being its twelve edges,
     try expectVec(.{ .x = 5, .y = 0, .z = 0 }, segments.items[0][0], 1e-6);
     try expectVec(.{ .x = 7, .y = 0, .z = 0 }, segments.items[0][1], 1e-6);
     try expectVec(.{ .x = 5, .y = 0, .z = 1 }, segments.items[1][1], 1e-6);
+}
+
+test "a mesh of more triangles than an outline draws is outlined by its bounds, carried by its placement" {
+    var arena: std.heap.ArenaAllocator = .init(testing.allocator);
+    defer arena.deinit();
+    const fixtures = @import("fixtures.zig");
+    // A grid of 160 by 160 corners over the square from 0 to 1 at y 0 to 0.5: 2 · 159² triangles.
+    const side = 160;
+    const positions = try arena.allocator().alloc([3]f32, side * side);
+    for (positions, 0..) |*position, at| {
+        const x: f32 = @as(f32, @floatFromInt(at % side)) / (side - 1);
+        const z: f32 = @as(f32, @floatFromInt(at / side)) / (side - 1);
+        position.* = .{ x, 0.5 * x * z, z };
+    }
+    const triangles = try arena.allocator().alloc([3]u32, 2 * (side - 1) * (side - 1));
+    for (0..side - 1) |row| for (0..side - 1) |column| {
+        const corner: u32 = @intCast(row * side + column);
+        const at = 2 * (row * (side - 1) + column);
+        triangles[at] = .{ corner, corner + side, corner + 1 };
+        triangles[at + 1] = .{ corner + 1, corner + side, corner + side + 1 };
+    };
+    try testing.expect(triangles.len > Placed.outline_mesh_triangles);
+    const parts = try fixtures.buildTree(arena.allocator(), positions, triangles, null);
+    const mesh = try fixtures.loaded(arena.allocator(), parts);
+    const placed = Placed.place(.{ .shape = .{ .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_000000000001) } } }, .{ .x = 5, .y = 0, .z = 0 }, .identity, .{ .mesh = mesh, .scale = .{ .x = 2, .y = 1, .z = 1 } });
+    var segments: std.ArrayList(Placed.Segment) = .empty;
+    defer segments.deinit(testing.allocator);
+    try placed.outline(testing.allocator, &segments, 24);
+    // Its bounds' twelve edges: x from 5 to 7 (twice the unit, from 5), y from 0 to 0.5, z from 0 to 1.
+    try testing.expectEqual(@as(usize, 12), segments.items.len);
+    for (segments.items) |segment| {
+        for (segment) |point| {
+            try testing.expect(@abs(point.x - 5) < 1e-5 or @abs(point.x - 7) < 1e-5);
+            try testing.expect(@abs(point.y) < 1e-5 or @abs(point.y - 0.5) < 1e-5);
+            try testing.expect(@abs(point.z) < 1e-5 or @abs(point.z - 1) < 1e-5);
+        }
+        const length = Vector.length(Vector.sub(segment[1], segment[0]));
+        try testing.expect(@abs(length - 2) < 1e-5 or @abs(length - 0.5) < 1e-5 or @abs(length - 1) < 1e-5);
+    }
 }
