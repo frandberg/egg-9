@@ -34,10 +34,13 @@ there is to learn here.
 - **Light** — point lights over an ambient level, normal-mapped sprites, unlit quads, bloom, exposure
   and Reinhard or ACES tonemapping. Off by default, and exact when off.
 - **3D** — meshes baked at build time from glTF, their tangents made by MikkTSpace where a normal map
-  needs them, ordered for the GPU's caches and simplified into levels of detail by meshoptimizer; a
+  needs them, ordered for the GPU's caches and simplified into levels of detail by meshoptimizer — and
+  a large mesh cut into a hierarchy of clusters; a
   forward renderer with glTF's metallic-roughness materials, normal and occlusion maps,
   a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
-  culled by its box and drawn at the coarsest level of detail that strays no more than a pixel; point
+  culled by its box and drawn at the coarsest level of detail that strays no more than a pixel — a
+  large one, on Metal, cluster by cluster, chosen and culled on the GPU each frame, fine near the
+  camera and coarse far from it at once; point
   lights culled to clusters of the view, so a scene holds hundreds; each pass timed on the GPU (Metal); drawn at four samples, a masked material's edge smoothed by its coverage, and
   lines over it smooth at their edges; 3D scenes of meshes, lights, cameras and bodies, loaded into a live 3D world; a
   fly camera; edited in the editor's 3D view.
@@ -212,10 +215,10 @@ Per area, as a game needs them:
   shaping beyond pair kerning; outlines and glow.
 - **3D**: prefabs in 3D scenes; skeletal animation; translucent materials, which the baker
   refuses by name today; a screen layer in the 3D renderer; instancing a mesh drawn many times; levels of
-  detail in the order the work goes: compute in the GPU interface (with light step 3 below), then a
-  rigid mesh's clusters and their hierarchy baked, picked and culled on the GPU — against a depth
-  pyramid too — and drawn by draws it issues itself, for continuous detail; then Vulkan's compute and
-  clusters, mesh shaders where a device has them, and deforming meshes.
+  detail in the order the work goes (compute, a rigid mesh's clusters baked, and their cut chosen,
+  culled by the view and drawn on the GPU are in): clusters culled against a depth pyramid of what the
+  last frame drew, and by facing; then Vulkan's compute and clusters, mesh shaders where a device has
+  them, and deforming meshes.
 - **Light in 3D**, in this order — what costs least for what it shows first, measured on a heavy
   scene — each effect with a raster path that runs everywhere and, where the device can trace rays, a
   traced one over it, the shader reading the effect the same either way:
@@ -224,7 +227,8 @@ Per area, as a game needs them:
      GPU's time per pass, `bench-render`, and lights culled to clusters are in);
   2. light that reads as real for little: an ambient from the sky and the ground, image-based light
      from an environment prefiltered when it is baked, and ambient occlusion in screen space;
-  3. compute pipelines and passes, storage images, and layered and cube targets in the GPU interface;
+  3. storage images, and layered and cube targets in the GPU interface (compute pipelines and passes,
+     indirect draws and buffers the GPU writes are in);
   4. TAA — a jittered camera, motion vectors and a history — for what four samples leave: a
      highlight's shimmer, an edge brighter than white, a shadow's stairs; and with it a frame drawn at
      part of the output's size and brought up to it (MetalFX's upscaling on Metal);
@@ -248,7 +252,8 @@ Per area, as a game needs them:
 
 - Only run on macOS so far.
 - No audio yet.
-- The GPU's time per pass and compute are Metal's alone so far: Vulkan refuses both by name.
+- The GPU's time per pass and compute are Metal's alone so far: Vulkan refuses both by name, and draws
+  a large mesh by its levels.
 - Reloading the game's code keeps a playing game's state only while the state's layout is unchanged;
   a field added or retyped starts play again.
 

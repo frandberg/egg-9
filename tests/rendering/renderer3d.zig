@@ -17,6 +17,7 @@ const gpu_backend = @import("gpu_backend");
 const asset = @import("asset");
 const asset_manager = @import("asset_manager");
 const reference = @import("reference.zig");
+const pipeline_fixtures = @import("fixtures");
 
 const math = engine.math;
 const Gpu = engine.Gpu;
@@ -799,7 +800,11 @@ test "a measured frame times each pass it ran, none it did not, and counts what 
     try scene.renderer.drawLines(&.{.{ .from = .{ .x = -0.5, .y = 0, .z = 0 }, .to = .{ .x = 0.5, .y = 0, .z = 0 }, .color = .{ .r = 1, .g = 1, .b = 1, .a = 1 } }}, 2);
     _ = try scene.renderAndRead(full, front_camera, .r8g8b8a8_srgb);
     stats = try scene.renderer.readStats();
-    for (std.enums.values(Renderer3D.Pass)) |pass| try std.testing.expectEqual(timed, stats.gpu_times.get(pass) != null);
+    // Every pass but the clusters' culls, with no clustered mesh to cull.
+    for (std.enums.values(Renderer3D.Pass)) |pass| {
+        const ran = pass != .forward_cull and pass != .shadow_cull;
+        try std.testing.expectEqual(timed and ran, stats.gpu_times.get(pass) != null);
+    }
 
     const draws: Renderer3D.Counts.Draws = .{ .drawn = 3, .culled = 1, .triangles = 6, .pipelines_bound = 2, .meshes_bound = 2 };
     try std.testing.expectEqual(draws, stats.counts.forward);
@@ -815,6 +820,137 @@ fn expectColor(want: [4]u8, got: [4]u8) !void {
         std.debug.print("the quad's center is {any}, expected {any}\n", .{ got, want });
         return error.TestUnexpectedPixel;
     }
+}
+
+// The clusters chosen on the GPU and a submesh's levels are two ways to draw one surface. At a bound of
+// no pixels the clusters drawn are its leaves — the full surface — so a cull that draws nothing, draws a
+// cluster twice or places one wrongly, in the scene or in the shadow, shows against the levels' picture.
+test "a clustered sphere drawn at a bound of no pixels is its full surface and shadow, as its levels draw them" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const sphere = try stage.addFixtureSphere();
+    const ground = try stage.addMesh("ground", .{ .material = white_rough, .textures = &.{} });
+    stage.options.detail_pixels = 0;
+    stage.options.measure = true;
+    stage.options.shadow_map_size = 256;
+
+    var pictures: [2][]u8 = undefined;
+    var drawn: usize = 0;
+    defer for (pictures[0..drawn]) |picture| std.testing.allocator.free(picture);
+    for ([_]bool{ false, true }) |clusters| {
+        stage.options.clusters = clusters;
+        var scene = try stage.open();
+        defer scene.deinit();
+        const gpu = scene.backend.gpuContext();
+        if (!gpu.limits().compute) return error.SkipZigTest;
+        const group = try scene.renderer.createGroup();
+        scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.2, .g = 0.2, .b = 0.2, .a = 1 } });
+        _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = sphere }, place(0, 0, 3, 1, 1));
+        // A wall behind it, catching its shadow.
+        _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = ground }, place(0, 0, 5, 6, 6));
+        var light, const placement = sun(math.Vector.normalize(math.Vec3f{ .x = 0.4, .y = -0.3, .z = 1 }));
+        light.kind = .{ .directional = .{ .shadow = .{ .distance = 10 } } };
+        _ = try scene.renderer.addLight(group, light, placement);
+        pictures[drawn] = try std.testing.allocator.dupe(u8, try scene.renderAndRead(group, sphere_camera, .r8g8b8a8_srgb));
+        drawn += 1;
+        if (!clusters) continue;
+        // Drawn by its clusters in both passes, each cull timed.
+        const stats = try scene.renderer.readStats();
+        try std.testing.expectEqual(@as(u32, 1), stats.counts.forward.clustered);
+        try std.testing.expectEqual(@as(u32, 1), stats.counts.shadow.clustered);
+        if (gpu.limits().pass_times) {
+            try std.testing.expect(stats.gpu_times.get(.forward_cull) != null);
+            try std.testing.expect(stats.gpu_times.get(.shadow_cull) != null);
+        }
+    }
+    var differing: usize = 0;
+    var at: usize = 0;
+    while (at < pictures[0].len) : (at += 4) {
+        if (!reference.withinTolerance(pictures[1][at..][0..4], pictures[0][at..][0..4])) differing += 1;
+    }
+    if (differing > 0) {
+        std.debug.print("{d} pixels differ between the sphere drawn by its clusters and by its levels\n", .{differing});
+        return error.TestUnexpectedPixel;
+    }
+}
+
+// A crack between clusters drawn at different depths of the hierarchy shows the clear through the
+// surface. White on black, the sphere is drawn at bounds mixing depths, near and far and turned, and
+// every pixel inside its full surface's outline — by as far as the bound lets a silhouette stray — must
+// be the sphere's; and at a coarse bound its outline is not the full surface's, which a cull drawing
+// every cluster at once would leave it.
+test "a clustered sphere is drawn coarser far from the camera, with no crack wherever the cut falls" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const sphere = try stage.addFixtureSphere();
+    var outlines: std.ArrayList([]u8) = .empty;
+    defer {
+        for (outlines.items) |outline| std.testing.allocator.free(outline);
+        outlines.deinit(std.testing.allocator);
+    }
+    const Case = struct { distance: f32, turn: f32 };
+    const cases = [_]Case{ .{ .distance = 2.5, .turn = 0 }, .{ .distance = 3, .turn = 0.7 }, .{ .distance = 5, .turn = 1.9 }, .{ .distance = 9, .turn = 2.6 } };
+    const white: math.Color = .{ .r = 1, .g = 1, .b = 1, .a = 1 };
+    const black: math.Color = .{ .r = 0, .g = 0, .b = 0, .a = 1 };
+
+    // The full surface by its levels, at no pixels' bound: each case's outline.
+    stage.options.clusters = false;
+    stage.options.detail_pixels = 0;
+    {
+        var scene = try stage.open();
+        defer scene.deinit();
+        if (!scene.backend.gpuContext().limits().compute) return error.SkipZigTest;
+        for (cases) |case| {
+            const group = try scene.renderer.createGroup();
+            scene.renderer.setEnvironment(group, .{ .ambient = white });
+            scene.renderer.setClearColor(group, black);
+            _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = sphere }, placeSphere(case.distance, case.turn));
+            try outlines.append(std.testing.allocator, try std.testing.allocator.dupe(u8, try scene.renderAndRead(group, sphere_camera, .r8g8b8a8_srgb)));
+        }
+    }
+    stage.options.clusters = true;
+    for ([_]f32{ 1, 3, 12 }) |bound| {
+        stage.options.detail_pixels = bound;
+        var scene = try stage.open();
+        defer scene.deinit();
+        var differing: usize = 0;
+        for (cases, outlines.items) |case, outline| {
+            const group = try scene.renderer.createGroup();
+            scene.renderer.setEnvironment(group, .{ .ambient = white });
+            scene.renderer.setClearColor(group, black);
+            _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = sphere }, placeSphere(case.distance, case.turn));
+            const pixels = try scene.renderAndRead(group, sphere_camera, .r8g8b8a8_srgb);
+            for (0..size.height) |y| for (0..size.width) |x| {
+                const at = (y * size.width + x) * 4;
+                if (pixels[at] != outline[at]) differing += 1;
+                if (isWellInside(outline, x, y, @intFromFloat(@ceil(bound))) and pixels[at] < 250) {
+                    std.debug.print("a crack at ({d}, {d}): {d} at a bound of {d} pixels, the sphere {d} away\n", .{ x, y, pixels[at], bound, case.distance });
+                    return error.TestUnexpectedPixel;
+                }
+            };
+        }
+        // At a bound of a few pixels the outline moves; within one pixel it may not.
+        if (bound >= 12 and differing == 0) return error.TestExpectedCoarserOutline;
+    }
+}
+
+/// Whether every pixel within `margin` of `(x, y)` each way is white in `outline`: inside a silhouette by
+/// as far as a coarser one, straying up to `margin` pixels from it, may cut in.
+fn isWellInside(outline: []const u8, x: usize, y: usize, margin: usize) bool {
+    if (x < margin or y < margin or x + margin >= size.width or y + margin >= size.height) return false;
+    for (y - margin..y + margin + 1) |near_y| for (x - margin..x + margin + 1) |near_x| {
+        if (outline[(near_y * size.width + near_x) * 4] < 250) return false;
+    };
+    return true;
+}
+
+/// A perspective camera at the origin looking along +z, 60° from the bottom of the view to its top.
+const sphere_camera: engine.camera.Camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = std.math.pi / 3.0, .near = 0.1, .far = 50 } }) };
+
+/// The unit sphere `distance` ahead, turned by `turn` about y then x.
+fn placeSphere(distance: f32, turn: f32) math.Mat4f {
+    const rotation = math.Quat.mul(math.Quat.fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, turn), math.Quat.fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, turn * 0.6));
+    return (math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = distance }, .rotation = rotation }).mat4();
 }
 
 /// A placement at `(x, y, z)`, scaled by `sx` and `sy`.
@@ -928,6 +1064,16 @@ const Stage = struct {
         self.count += 1;
         const handle: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, self.count));
         try self.manifest.entries.put(arena, .{ .mesh = handle }, .{ .artifact_path = try std.fmt.allocPrint(arena, "{s}.json", .{name}), .metadata = .{ .mesh = .{} } });
+        return handle;
+    }
+
+    /// The fixtures' sphere (`tests/assets/meshes/sphere.glb`) as the real pipeline baked it: a unit sphere
+    /// of 8192 triangles, the smallest a submesh is cut into clusters at.
+    fn addFixtureSphere(self: *Stage) !asset.MeshHandle {
+        const arena = self.arena.allocator();
+        const fixtures = try asset.Manifest.parse(arena, try std.Io.Dir.cwd().readFileAlloc(std.testing.io, pipeline_fixtures.manifest, arena, .limited(1 << 20)));
+        const handle: asset.MeshHandle = .fromInt(0xff833280_9c8f_4740_871e_6924359e0480);
+        try self.manifest.entries.put(arena, .{ .mesh = handle }, fixtures.entries.get(.{ .mesh = handle }).?);
         return handle;
     }
 

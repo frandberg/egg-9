@@ -48,7 +48,7 @@ At the root:
     its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
     never a crash, and a coverage index past 65535 refused — and the table directory, any table it
     gives inside the font where its record says; the mesh format round-tripped, each refusal by name,
-    a buffer whose index names no vertex refused, a cluster past the indices or straying more than its parent refused, any edited layout parsed or refused, and the files a
+    a buffer whose index names no vertex refused, a cluster past the indices, larger than a cluster holds or straying more than its parent refused, any edited layout parsed or refused, and the files a
     glTF reaches named as the build reads them; a model baked — z mirrored with winding kept, a mirrored
     node turned round, normals square to a stretched surface, the normal texture's green up the image
     for tangents from the file and from MikkTSpace, flat normals, a hierarchy flattened, color spaces
@@ -115,7 +115,8 @@ At the root:
     turning by its angular velocity, a dynamic one refused, a contact's other side; a text's shadow
     first and offset; a shape placed by its entity — a circle round however it is scaled — and an outlined rectangle's sides covering its band once, a shape saved and read back, a light placed by its entity, bloom's level count, the screen layer's anchors,
     and the texture word's bits against the shaders' header; the 3D renderer's normal matrix under a
-    stretch and a mirror, a submesh culled by its box as its placement carries it, and the shadow's
+    stretch and a mirror, a submesh culled by its box as its placement carries it, a sphere culled by
+    the view's planes and a sphere inside another never spanning more pixels for a deviation, and the shadow's
     sphere tight around the view and its view moved by whole texels; 3D physics — each shape's mass and
     inertia against its closed form and every outline on its shape, closest points and GJK against a
     search, manifolds' properties at random, boxes against boxes and triangles by hand, a mesh met
@@ -144,7 +145,8 @@ At the root:
     its page and its normal map; two hand-made models baked — a `.gltf` quad whose buffer and images
     sit beside it, its pages copied in their roles' color spaces and its tangents MikkTSpace's, and a
     `.glb` cube placed by its nodes — each triangle facing its normal — and the cube baked as a
-    collision mesh, its corners welded to eight, its twelve edges real and no diagonal), and the
+    collision mesh, its corners welded to eight, its twelve edges real and no diagonal; and a `.glb`
+    sphere of 8192 triangles, the smallest cut into clusters, baked with them), and the
     engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a 3D scene's
     file refused by it by name, a scene
     requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
@@ -297,7 +299,10 @@ At the root:
   bloom spreading a bright quad's light, less with distance, and none without it; a measured frame
   timed in each pass it ran and in none it did not, counting what it drew, culled and bound; an edge inside a
   pixel covering its share of the pixel's four samples and the pixel whole at one, a mesh near the camera
-  drawn whole and far away at its simpler level, its shadow at the same, point lights by cluster —
+  drawn whole and far away at its simpler level, its shadow at the same, the fixtures' clustered sphere
+  — at a bound of no pixels its clusters drawing the full surface and its shadow as its levels do, both
+  culls timed, and at bounds mixing depths of its hierarchy, near, far and turned, no crack inside its
+  outline and a coarser one far away — point lights by cluster —
   sixty-four at one place drawing as one of their whole intensity, one round a corner of four tiles on
   a slice boundary lighting all four quarters, a fragment finding its own slice's lights however far
   the slices reach — and a masked
@@ -1101,7 +1106,9 @@ live`).
   pixels (a HUD). A sprite is a named sprite of an atlas or a whole texture (`Sprite.Source`);
   atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
   `Shape` component. `Renderer3D` (`renderer3d/`) the same way for 3D — meshes in groups, each submesh
-  culled by its box and drawn at the coarsest level of detail within a pixel, by its index buffer alone, its vertices and draws read by address, lit
+  culled by its box and drawn at the coarsest level of detail within a pixel, by its index buffer alone, its vertices and draws read by address —
+  a large one, on a device with compute, cluster by cluster, its cut and what of it is in view chosen
+  on the GPU each frame and drawn by one indirect draw a pipeline — lit
   physically — a sun with one shadow map and point lights, glTF's metallic-roughness, normal and
   occlusion maps — drawn at four samples and resolved, a masked edge by its coverage, and lines for one
   frame over it, a constant number of pixels wide, smooth at their edges and hidden behind what is

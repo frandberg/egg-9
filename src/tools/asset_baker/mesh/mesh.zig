@@ -327,8 +327,6 @@ fn addLevels(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indi
 /// A submesh of fewer triangles than this draws whole or by its levels: its clusters would be a handful,
 /// and a compute pass picking among them costs more than they save.
 pub const cluster_min_triangles = 8192;
-/// The most triangles a cluster holds, as the renderer draws one: a cluster an instance of this many.
-pub const cluster_max_triangles = 128;
 
 /// `submesh`'s full surface, when large enough, cut into clusters and simplified group by group into
 /// coarser clusters (meshoptimizer's `clusterlod`): each cluster's triangles appended to `indices`, and
@@ -337,7 +335,7 @@ pub const cluster_max_triangles = 128;
 fn addClusters(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indices: *std.ArrayList(u32), submesh: *MeshLayout.Submesh, clusters: *std.ArrayList(MeshLayout.Cluster)) std.mem.Allocator.Error!void {
     const full = submesh.levels[0];
     if (full.index_count / 3 < cluster_min_triangles) return;
-    var config = meshopt.clod.clodDefaultConfig(cluster_max_triangles);
+    var config = meshopt.clod.clodDefaultConfig(MeshLayout.cluster_max_triangles);
     // Each cluster's own sphere, for culling it, rather than its group's.
     config.optimize_bounds = true;
     var built: ClusterBuild = .{ .arena = arena };
@@ -841,7 +839,7 @@ test "a large submesh's clusters cover a closed surface with no crack at any cut
     try std.testing.expect(run.count > 64);
     var max_deviation: f32 = 0;
     for (clusters) |cluster| {
-        try std.testing.expect(cluster.triangle_count <= cluster_max_triangles);
+        try std.testing.expect(cluster.triangle_count <= MeshLayout.cluster_max_triangles);
         try std.testing.expect(cluster.deviation <= cluster.parent_deviation);
         if (cluster.parent_deviation < std.math.floatMax(f32)) max_deviation = @max(max_deviation, cluster.parent_deviation);
     }

@@ -66,14 +66,22 @@ pub const PushConstants = extern struct {
     }
 };
 
+/// The most a pipeline's push constants hold: a cluster pipeline's (`ClusterList.PushConstants`), whose
+/// draws and frame sit where these do.
+const max_push_size = 96;
+
 /// What a draw's pipeline differs by: a masked material discards, a double-sided one culls nothing, and
-/// a mirrored placement turns its triangles round, so its front faces wind the other way.
+/// a mirrored placement turns its triangles round, so its front faces wind the other way. A cluster
+/// pipeline pulls its vertices through a cluster's triangles (`ClusterList`).
 pub const Variant = struct {
     mask: bool = false,
     double_sided: bool = false,
     mirrored: bool = false,
+    clusters: bool = false,
 
-    fn order(self: Variant) u3 {
+    /// Its place among the variants of one way of pulling vertices: what the draws are ordered by, and
+    /// which of a cluster pass's lists it is drawn from.
+    pub fn order(self: Variant) u3 {
         return @as(u3, @intFromBool(self.mask)) << 2 | @as(u3, @intFromBool(self.double_sided)) << 1 | @intFromBool(self.mirrored);
     }
 
@@ -96,13 +104,19 @@ pub const Call = struct {
 
 allocator: std.mem.Allocator,
 records_buffer: RecordBuffer(Draw),
-/// This frame's draws and their records, in the order recorded.
-calls: std.ArrayList(Call) = .empty,
+/// This frame's draws, each with the record it is placed and shaded by, and the records, in the order
+/// recorded.
+calls: std.ArrayList(Recorded) = .empty,
 records: std.ArrayList(Draw) = .empty,
 /// Scratch, kept for its capacity: the calls in the order they are drawn.
 order: std.ArrayList(u32) = .empty,
 /// What the last `draw` bound: how many times a pipeline and a mesh's buffers changed.
 bound: Bound = .{},
+
+const Recorded = struct {
+    call: Call,
+    record: u32,
+};
 
 pub const Bound = struct {
     pipelines: u32 = 0,
@@ -123,8 +137,22 @@ pub fn deinit(self: *DrawList, gpu: Gpu.Context) void {
 /// `call` drawn by the next `draw`, placed and shaded as `record` says.
 pub fn record(self: *DrawList, call: Call, draw_record: Draw) std.mem.Allocator.Error!void {
     try self.calls.ensureUnusedCapacity(self.allocator, 1);
+    self.calls.appendAssumeCapacity(.{ .call = call, .record = try self.addRecord(draw_record) });
+}
+
+/// `draw_record` written with the next frame's records, with no call of its own: what a submesh drawn
+/// another way — by its clusters — is placed and shaded by. Its index among them.
+pub fn addRecord(self: *DrawList, draw_record: Draw) std.mem.Allocator.Error!u32 {
+    const index: u32 = @intCast(self.records.items.len);
     try self.records.append(self.allocator, draw_record);
-    self.calls.appendAssumeCapacity(call);
+    return index;
+}
+
+/// How many triangles the recorded calls draw.
+pub fn countTriangles(self: *const DrawList) u64 {
+    var indices: u64 = 0;
+    for (self.calls.items) |recorded| indices += recorded.call.index_count;
+    return indices / 3;
 }
 
 /// Every recorded draw forgotten.
@@ -136,7 +164,7 @@ pub fn discard(self: *DrawList) void {
 /// The records written to the recording frame's buffer — through the recorder, since the buffer is one
 /// allocation per frame slot — and its address, for `push.draws`.
 pub fn write(self: *DrawList, gpu: Gpu.Context, cmd_buffer: CommandBuffer) CommandBuffer.Error!u64 {
-    const count: u32 = @intCast(self.calls.items.len);
+    const count: u32 = @intCast(self.records.items.len);
     try self.records_buffer.reserve(gpu, @max(count, 1));
     if (count > 0) try writeBytes(cmd_buffer, self.records_buffer.handle, std.mem.sliceAsBytes(self.records.items));
     return cmd_buffer.gpuAddress(self.records_buffer.handle);
@@ -159,9 +187,9 @@ pub fn draw(
     try self.order.resize(self.allocator, count);
     for (self.order.items, 0..) |*slot, index| slot.* = @intCast(index);
     std.mem.sort(u32, self.order.items, self.calls.items, struct {
-        fn lessThan(calls: []const Call, a: u32, b: u32) bool {
-            const first = calls[a];
-            const second = calls[b];
+        fn lessThan(calls: []const Recorded, a: u32, b: u32) bool {
+            const first = calls[a].call;
+            const second = calls[b].call;
             if (first.variant.order() != second.variant.order()) return first.variant.order() < second.variant.order();
             return first.vertices.value < second.vertices.value;
         }
@@ -171,7 +199,7 @@ pub fn draw(
     var bound_variant: ?Variant = null;
     var bound_mesh: ?Gpu.Buffer.Handle = null;
     for (self.order.items) |index| {
-        const call = self.calls.items[index];
+        const call = self.calls.items[index].call;
         if (bound_variant == null or bound_variant.?.order() != call.variant.order()) {
             try cmd_buffer.bindPipeline(try pipelines.findOrCreate(self.allocator, gpu, call.variant, layout, create));
             bound_variant = call.variant;
@@ -185,7 +213,7 @@ pub fn draw(
             self.bound.meshes += 1;
         }
         // The first instance names the draw's record.
-        try cmd_buffer.drawIndexed(call.index_count, 1, call.first_index, 0, index);
+        try cmd_buffer.drawIndexed(call.index_count, 1, call.first_index, 0, self.calls.items[index].record);
     }
 }
 
@@ -197,10 +225,10 @@ pub fn writeBytes(cmd_buffer: CommandBuffer, buffer: Gpu.Buffer.Handle, bytes: [
     try cmd_buffer.endBufferWrite(buffer_write);
 }
 
-/// The layout both passes draw with: `PushConstants`, seen by both stages.
+/// The layout both passes draw with: `PushConstants`, or a cluster pipeline's, seen by both stages.
 pub fn createLayout(gpu: Gpu.Context) Gpu.Context.Error!Gpu.PipelineLayout.Handle {
     return gpu.createPipelineLayout(.{
-        .shader_constants = &.{.{ .offset = 0, .size = @sizeOf(PushConstants), .visibility = .{ .vertex = true, .fragment = true } }},
+        .shader_constants = &.{.{ .offset = 0, .size = max_push_size, .visibility = .{ .vertex = true, .fragment = true } }},
     });
 }
 

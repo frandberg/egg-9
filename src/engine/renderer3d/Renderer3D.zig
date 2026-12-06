@@ -94,12 +94,12 @@ counts: Counts = .{},
 /// `Options.detail_pixels`.
 detail_pixels: f32,
 
-/// A pass of the renderer's frame, as `Stats` times it.
-pub const Pass = enum { shadow, forward, bloom, post, lines };
+/// A pass of the renderer's frame, as `Stats` times it: the cull of each pass's clusters before it.
+pub const Pass = enum { shadow_cull, shadow, forward_cull, forward, bloom, post, lines };
 
 /// Each pass's slot of `pass_times`; bloom's chain a run after them.
-const pass_slots = std.enums.EnumArray(Pass, u32).init(.{ .shadow = 0, .forward = 1, .post = 2, .lines = 3, .bloom = 4 });
-const pass_slot_count = 4 + BloomPass.max_passes;
+const pass_slots = std.enums.EnumArray(Pass, u32).init(.{ .shadow_cull = 0, .shadow = 1, .forward_cull = 2, .forward = 3, .post = 4, .lines = 5, .bloom = 6 });
+const pass_slot_count = 6 + BloomPass.max_passes;
 
 /// What a frame cost: each pass's time on the GPU, and what its CPU recorded (`readStats`).
 pub const Stats = struct {
@@ -132,6 +132,9 @@ pub const Counts = struct {
         culled: u32 = 0,
         /// The triangles of what was drawn, each at its level.
         triangles: u64 = 0,
+        /// The submeshes in view drawn by their clusters, which the GPU chose: in neither `drawn` nor
+        /// `triangles`.
+        clustered: u32 = 0,
         /// How many times a pipeline was bound, and a mesh's buffers.
         pipelines_bound: u32 = 0,
         meshes_bound: u32 = 0,
@@ -153,6 +156,11 @@ pub const Options = struct {
     /// submesh is drawn at the coarsest level within it, where it is nearest the camera. At one pixel a
     /// change of level moves no edge visibly; more draws fewer triangles, and shows.
     detail_pixels: f32 = 1,
+    /// Draw a submesh baked with clusters (`asset.MeshLayout.Cluster`) by its clusters, where the device
+    /// has compute (`Gpu.Limits.compute`): each frame the GPU chooses, cluster by cluster, the coarsest
+    /// within `detail_pixels` and those in view, so a large mesh is fine near the camera and coarse far
+    /// from it at once. `false` draws every submesh by its levels.
+    clusters: bool = true,
 };
 
 /// What `init` fails with: the device's errors, out of memory among them.
@@ -172,9 +180,10 @@ pub const DrawLightError = LightSet.AddError;
 pub const RenderError = rendering.CommandBuffer.Error || error{ RenderTargetFormatUnsupported, DirectionalLightRepeated };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) InitError!Renderer3D {
-    var forward = try ForwardPass.init(allocator, gpu, options.samples);
+    const clusters = options.clusters and gpu.limits().compute;
+    var forward = try ForwardPass.init(allocator, gpu, options.samples, clusters);
     errdefer forward.deinit();
-    var shadow = try ShadowPass.init(allocator, gpu, options.shadow_map_size);
+    var shadow = try ShadowPass.init(allocator, gpu, options.shadow_map_size, clusters);
     errdefer shadow.deinit();
     // Its first level is the scene thresholded: a 3D scene's color is already lit.
     var bloom = try BloomPass.init(allocator, gpu, SceneImages.color_format, null);
@@ -327,7 +336,7 @@ pub fn remove(self: *Renderer3D, drawable: Drawable) void {
 /// removed group. Anything recorded into `frame` after this lands on top.
 pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, output: rendering.RenderTarget) RenderError!void {
     defer self.forward_pass.discard();
-    defer self.shadow_pass.list.discard();
+    defer self.shadow_pass.discard();
     // Every path, early returns and errors included: a draw left over is drawn again next frame.
     defer self.discardFrame();
     const look = try self.groups.validate(group);
@@ -342,11 +351,12 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     const frame_sun = self.lights.findSun(self.frame_group);
     if (kept_sun != null and frame_sun != null) return error.DirectionalLightRepeated;
     for ([_]Group{ group, self.frame_group }) |drawn| {
-        self.counts.forward.culled += try self.meshes.draw(drawn, &self.forward_pass.list, view_projection, detail, .all);
+        self.counts.forward.culled += try self.meshes.draw(drawn, &self.forward_pass.list, if (self.forward_pass.clusters) |*list| list else null, view_projection, detail, .all);
         try self.lights.draw(drawn, &self.forward_pass);
     }
     self.counts.forward.drawn = @intCast(self.forward_pass.list.calls.items.len);
-    self.counts.forward.triangles = countTriangles(self.forward_pass.list);
+    self.counts.forward.triangles = self.forward_pass.list.countTriangles();
+    self.counts.forward.clustered = if (self.forward_pass.clusters) |list| list.countInstances() else 0;
     self.counts.point_lights = @intCast(self.forward_pass.point_lights.items.len);
     // The sun's shadow, drawn before the scene that samples it.
     const shadow: ?ForwardPass.Shadow = if (kept_sun orelse frame_sun) |sun| shadowed: {
@@ -356,10 +366,11 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         const light_view = ShadowPass.fitLightView(sphere, sun.forward, self.shadow_pass.size, settings.distance);
         // Each caster at the level the camera chose for it, so a surface never shadows itself with a
         // shape it is not drawn in.
-        for ([_]Group{ group, self.frame_group }) |drawn| self.counts.shadow.culled += try self.meshes.draw(drawn, &self.shadow_pass.list, light_view, detail, .casters);
+        for ([_]Group{ group, self.frame_group }) |drawn| self.counts.shadow.culled += try self.meshes.draw(drawn, &self.shadow_pass.list, if (self.shadow_pass.clusters) |*list| list else null, light_view, detail, .casters);
         self.counts.shadow.drawn = @intCast(self.shadow_pass.list.calls.items.len);
-        self.counts.shadow.triangles = countTriangles(self.shadow_pass.list);
-        const map = try self.shadow_pass.render(frame, light_view, self.findSlot(.shadow));
+        self.counts.shadow.triangles = self.shadow_pass.list.countTriangles();
+        self.counts.shadow.clustered = if (self.shadow_pass.clusters) |list| list.countInstances() else 0;
+        const map = try self.shadow_pass.render(frame, light_view, detail, self.findSlot(.shadow), self.findSlot(.shadow_cull));
         self.counts.shadow.pipelines_bound = self.shadow_pass.list.bound.pipelines;
         self.counts.shadow.meshes_bound = self.shadow_pass.list.bound.meshes;
         break :shadowed .{
@@ -377,7 +388,8 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         .view_projection = view_projection,
         .camera_position = camera.transform().position,
         .ambient = environment.ambient,
-    }, shadow, .{ .scene = scene, .clear_color = look.clear_color }, self.findSlot(.forward));
+        .detail = detail,
+    }, shadow, .{ .scene = scene, .clear_color = look.clear_color }, self.findSlot(.forward), self.findSlot(.forward_cull));
     self.counts.forward.pipelines_bound = self.forward_pass.list.bound.pipelines;
     self.counts.cluster_lights = @intCast(self.forward_pass.cluster_indices.items.len);
     self.counts.forward.meshes_bound = self.forward_pass.list.bound.meshes;
@@ -390,12 +402,6 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
     };
     try self.post_pass.render(frame, scene, output, output_format, environment, bloom, self.findSlot(.post));
     try self.lines_pass.render(frame, scene, output, output_format, view_projection, self.findSlot(.lines));
-}
-
-fn countTriangles(list: DrawList) u64 {
-    var indices: u64 = 0;
-    for (list.calls.items) |call| indices += call.index_count;
-    return indices / 3;
 }
 
 /// `pass`'s slot, while measuring.

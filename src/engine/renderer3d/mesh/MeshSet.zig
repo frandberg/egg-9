@@ -7,10 +7,12 @@ const std = @import("std");
 const math = @import("math");
 const core = @import("core");
 const utils = @import("utils");
+const asset = @import("asset");
 
 const Gpu = core.Gpu;
 const Renderer3D = @import("../Renderer3D.zig");
 const DrawList = @import("../DrawList.zig");
+const ClusterList = @import("../ClusterList.zig");
 const Samplers = @import("../Samplers.zig");
 const AssetSet = @import("../../assets/AssetSet.zig");
 const culling = @import("../../render_parts/culling.zig");
@@ -33,6 +35,16 @@ const Entry = struct {
     /// Where its entity is, as it was handed over.
     placement: math.Mat4f,
     placed: Placed,
+    /// What its clusters are read through, for a mesh that has them.
+    cluster_addresses: ?ClusterAddresses,
+};
+
+/// A clustered mesh's buffers by address: its vertices, its clusters, and its indices from where a
+/// cluster's `first_index` counts (`core.Assets.Mesh.Clusters`).
+const ClusterAddresses = struct {
+    vertices: u64,
+    clusters: u64,
+    indices: u64,
 };
 
 /// What a placement makes of a mesh's normals and windings.
@@ -40,6 +52,8 @@ const Placed = struct {
     normal_matrix: [3][4]f32,
     /// A negative determinant: its triangles are turned round.
     mirrored: bool,
+    /// Its largest scale: what a length in the mesh is at most in the world.
+    scale: f32,
 
     fn of(placement: math.Mat4f) Placed {
         const columns: [3]math.Vec3f = .{ column(placement, 0), column(placement, 1), column(placement, 2) };
@@ -50,7 +64,9 @@ const Placed = struct {
         var normal_matrix: [3][4]f32 = undefined;
         for (&normal_matrix, cofactors) |*out, cofactor| out.* = .{ cofactor.x * sign, cofactor.y * sign, cofactor.z * sign, 0 };
         normal_matrix[0][3] = sign;
-        return .{ .normal_matrix = normal_matrix, .mirrored = determinant < 0 };
+        var scale: f32 = 0;
+        for (columns) |axis| scale = @max(scale, math.Vector.length(axis));
+        return .{ .normal_matrix = normal_matrix, .mirrored = determinant < 0, .scale = scale };
     }
 };
 
@@ -99,7 +115,13 @@ pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *Asset
             setSlot(out, at, try gpu.textureIndex(loaded.textures[index]), try samplers.findIndex(self.allocator, gpu, loaded.layout.textures[index]));
         }
     }
-    return self.entries.create(.{ .group = group, .mesh = loaded, .cast_shadows = mesh.cast_shadows, .materials = materials, .placement = placement, .placed = .of(placement) });
+    const cluster_addresses: ?ClusterAddresses = if (loaded.clusters) |clusters| addresses: {
+        const base = try gpu.gpuAddress(clusters.buffer);
+        // The indices follow the clusters, from the lowest a cluster names.
+        const indices_start = base + @as(u64, loaded.layout.cluster_count) * @sizeOf(asset.MeshLayout.Cluster);
+        break :addresses .{ .vertices = try gpu.gpuAddress(loaded.vertices), .clusters = base, .indices = indices_start -% @as(u64, clusters.indices_from) * @sizeOf(u32) };
+    } else null;
+    return self.entries.create(.{ .group = group, .mesh = loaded, .cast_shadows = mesh.cast_shadows, .materials = materials, .placement = placement, .placed = .of(placement), .cluster_addresses = cluster_addresses });
 }
 
 /// The texture slot `at` — base color, metallic-roughness, normal, occlusion, emissive — set.
@@ -152,8 +174,10 @@ pub fn setVisible(self: *MeshSet, handle: Handle, visible: bool) void {
 pub const Which = enum { all, casters };
 
 /// `group`'s visible meshes — all, or those casting shadows — recorded into `list` for its next frame,
-/// each submesh `view_projection` sees at the level `detail` chooses. How many submeshes it culled.
-pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view_projection: math.Mat4f, detail: Detail, which: Which) std.mem.Allocator.Error!u32 {
+/// each submesh `view_projection` sees at the level `detail` chooses; or, given `clusters`, a submesh
+/// with clusters into it, its record into `list`, for its clusters to be chosen on the GPU. How many
+/// submeshes it culled.
+pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, clusters: ?*ClusterList, view_projection: math.Mat4f, detail: Detail, which: Which) std.mem.Allocator.Error!u32 {
     var culled: u32 = 0;
     var it = self.entries.constIterator();
     while (it.next()) |found| {
@@ -168,14 +192,29 @@ pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, view
                 continue;
             }
             const material = layout.materials[submesh.material];
+            const variant: DrawList.Variant = .{ .mask = material.alpha == .mask, .double_sided = material.double_sided, .mirrored = entry.placed.mirrored };
+            const record: DrawList.Draw = .{ .model = @bitCast(model), .normal_matrix = entry.placed.normal_matrix, .material = entry.materials[submesh.material] };
+            if (clusters) |cluster_list| if (submesh.clusters) |run| if (entry.cluster_addresses) |addresses| {
+                try cluster_list.record(.{
+                    .vertices = addresses.vertices,
+                    .clusters = addresses.clusters,
+                    .indices = addresses.indices,
+                    .draw = try list.addRecord(record),
+                    .list = variant.order(),
+                    .first_cluster = run.first,
+                    .cluster_count = run.count,
+                    .scale = entry.placed.scale,
+                });
+                continue;
+            };
             const level = submesh.levels[detail.chooseLevel(submesh.levels, model, submesh.bounds)];
             try list.record(.{
-                .variant = .{ .mask = material.alpha == .mask, .double_sided = material.double_sided, .mirrored = entry.placed.mirrored },
+                .variant = variant,
                 .vertices = entry.mesh.vertices,
                 .indices = entry.mesh.indices,
                 .first_index = level.first_index,
                 .index_count = level.index_count,
-            }, .{ .model = @bitCast(model), .normal_matrix = entry.placed.normal_matrix, .material = entry.materials[submesh.material] });
+            }, record);
         }
     }
     return culled;

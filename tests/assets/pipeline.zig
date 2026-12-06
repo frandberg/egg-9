@@ -28,9 +28,9 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
 
     const manifest_bytes = try std.Io.Dir.cwd().readFileAlloc(io, fixtures.manifest, arena, .limited(1 << 20));
     const manifest = try asset.Manifest.parse(arena, manifest_bytes);
-    // The fixtures' two textures, two shaders, a font, an atlas, two meshes and a collision mesh: an
+    // The fixtures' two textures, two shaders, a font, an atlas, three meshes and a collision mesh: an
     // entry dropped on the way is a miss too.
-    try std.testing.expectEqual(@as(usize, 9), manifest.entries.count());
+    try std.testing.expectEqual(@as(usize, 10), manifest.entries.count());
 
     var shaders: usize = 0;
     var textures: usize = 0;
@@ -89,7 +89,7 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
     try std.testing.expectEqual(@as(usize, 2), textures);
     try std.testing.expectEqual(@as(usize, 1), fonts);
     try std.testing.expectEqual(@as(usize, 1), atlases);
-    try std.testing.expectEqual(@as(usize, 2), meshes);
+    try std.testing.expectEqual(@as(usize, 3), meshes);
     try std.testing.expectEqual(@as(usize, 1), collision_meshes);
 }
 
@@ -124,7 +124,8 @@ fn expectBakedCollisionMesh(arena: std.mem.Allocator, layout_path: []const u8, b
 /// in egg-9's left-handed space, puts `cross(b - a, c - a)` against the normal. The quad (`quad.gltf`,
 /// its buffer and images files beside it, one named with a space its `uri` escapes) has its two images
 /// copied as pages, read in their roles' color spaces, and tangents MikkTSpace made, its normal map's
-/// green up the image, along +y; the cube (`cube.glb`) is placed by its two nodes.
+/// green up the image, along +y; the cube (`cube.glb`) is placed by its two nodes; the sphere
+/// (`sphere.glb`), of 8192 triangles, is the smallest a submesh is cut into clusters at.
 fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8) !void {
     const io = std.testing.io;
     const layout = try asset.MeshLayout.parse(arena, bytes);
@@ -153,6 +154,12 @@ fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
         try std.testing.expect(@reduce(.Add, facing * @as(@Vector(3, f32), a.normal)) < 0);
     }
 
+    if (std.mem.eql(u8, std.fs.path.stem(layout_path), "sphere")) {
+        const run = layout.submeshes[0].clusters orelse return error.TestExpectedClusters;
+        try std.testing.expectEqual(layout.cluster_count, run.count);
+        try std.testing.expectEqual(@as(u32, 8192 * 3), layout.submeshes[0].levels[0].index_count);
+        return;
+    }
     if (std.mem.eql(u8, std.fs.path.stem(layout_path), "cube")) {
         try std.testing.expectEqual(@as(u32, 24), layout.vertex_count);
         try std.testing.expectEqual(@as(u32, 36), layout.index_count);

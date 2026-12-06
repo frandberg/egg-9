@@ -15,4 +15,5 @@ pub const msl_entry_point = "main0";
 pub const Stage = enum {
     vertex,
     fragment,
+    compute,
 };

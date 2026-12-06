@@ -192,25 +192,25 @@ fragment void main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffe
     spvDescriptorArray<texture2d<float>> u_textures {spvDescriptorSet0.u_textures};
     spvDescriptorArray<sampler> u_samplers {spvDescriptorSet1.u_samplers};
 
-    Draw _58;
-    _58.model = push_constants.draws->draws[in.in_draw].model;
-    _58.normal_matrix[0] = push_constants.draws->draws[in.in_draw].normal_matrix[0];
-    _58.normal_matrix[1] = push_constants.draws->draws[in.in_draw].normal_matrix[1];
-    _58.normal_matrix[2] = push_constants.draws->draws[in.in_draw].normal_matrix[2];
-    _58.base_color = push_constants.draws->draws[in.in_draw].base_color;
-    _58.emissive_cutoff = push_constants.draws->draws[in.in_draw].emissive_cutoff;
-    _58.factors = push_constants.draws->draws[in.in_draw].factors;
-    _58.textures = push_constants.draws->draws[in.in_draw].textures;
-    _58.more_textures = push_constants.draws->draws[in.in_draw].more_textures;
-    _58.samplers = push_constants.draws->draws[in.in_draw].samplers;
-    _58.more_samplers = push_constants.draws->draws[in.in_draw].more_samplers;
-    Draw draw = _58;
+    Draw _59;
+    _59.model = push_constants.draws->draws[in.in_draw].model;
+    _59.normal_matrix[0] = push_constants.draws->draws[in.in_draw].normal_matrix[0];
+    _59.normal_matrix[1] = push_constants.draws->draws[in.in_draw].normal_matrix[1];
+    _59.normal_matrix[2] = push_constants.draws->draws[in.in_draw].normal_matrix[2];
+    _59.base_color = push_constants.draws->draws[in.in_draw].base_color;
+    _59.emissive_cutoff = push_constants.draws->draws[in.in_draw].emissive_cutoff;
+    _59.factors = push_constants.draws->draws[in.in_draw].factors;
+    _59.textures = push_constants.draws->draws[in.in_draw].textures;
+    _59.more_textures = push_constants.draws->draws[in.in_draw].more_textures;
+    _59.samplers = push_constants.draws->draws[in.in_draw].samplers;
+    _59.more_samplers = push_constants.draws->draws[in.in_draw].more_samplers;
+    Draw draw = _59;
     float alpha = draw.base_color.w;
     if (draw.textures.x != 4294967295u)
     {
-        uint _79 = draw.textures.x;
-        uint _90 = draw.samplers.x;
-        alpha *= u_textures[_79].sample(u_samplers[_90], in.in_texcoord).w;
+        uint _80 = draw.textures.x;
+        uint _91 = draw.samplers.x;
+        alpha *= u_textures[_80].sample(u_samplers[_91], in.in_texcoord).w;
     }
     if (alpha < draw.emissive_cutoff.w)
     {

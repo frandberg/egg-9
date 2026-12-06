@@ -251,7 +251,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     simpler level costs its indices alone. One spelling for where a submesh's triangles are: the full
     surface is `levels[0]`, not a range beside the levels.
   - **A large submesh is also a hierarchy of clusters** (`Submesh.clusters`, a run of the buffer's
-    `Cluster`s): its full surface cut into clusters of at most 128 triangles, groups of them simplified
+    `Cluster`s): its full surface cut into clusters of at most `cluster_max_triangles` — 128, what a
+    renderer draws each as, so a larger one is refused — groups of them simplified
     into coarser clusters, and so on up. **Each cluster carries its own deviation and its parent's —
     what simplifying the group it is in gave — each with the sphere it is measured over**, so a renderer
     draws a cluster exactly when its own is within what it allows on screen and its parent's is not: a

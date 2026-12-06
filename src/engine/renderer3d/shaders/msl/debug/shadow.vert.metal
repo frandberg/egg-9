@@ -1,48 +1,9 @@
 #pragma clang diagnostic ignored "-Wmissing-prototypes"
-#pragma clang diagnostic ignored "-Wmissing-braces"
 
 #include <metal_stdlib>
 #include <simd/simd.h>
 
 using namespace metal;
-
-template<typename T, size_t Num>
-struct spvUnsafeArray
-{
-    T elements[Num ? Num : 1];
-    
-    thread T& operator [] (size_t pos) thread
-    {
-        return elements[pos];
-    }
-    constexpr const thread T& operator [] (size_t pos) const thread
-    {
-        return elements[pos];
-    }
-    
-    device T& operator [] (size_t pos) device
-    {
-        return elements[pos];
-    }
-    constexpr const device T& operator [] (size_t pos) const device
-    {
-        return elements[pos];
-    }
-    
-    constexpr const constant T& operator [] (size_t pos) const constant
-    {
-        return elements[pos];
-    }
-    
-    threadgroup T& operator [] (size_t pos) threadgroup
-    {
-        return elements[pos];
-    }
-    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
-    {
-        return elements[pos];
-    }
-};
 
 struct Vertices;
 struct Draws;
@@ -50,20 +11,13 @@ struct Frames;
 struct PointLights;
 struct ClusterCells;
 struct ClusterLights;
-struct Draw_1;
 struct Vertex;
 
-struct Draw
+struct Vertex
 {
-    float4x4 model;
-    spvUnsafeArray<float4, 3> normal_matrix;
-    float4 base_color;
-    float4 emissive_cutoff;
-    float4 factors;
-    uint4 textures;
-    uint4 more_textures;
-    uint4 samplers;
-    uint4 more_samplers;
+    float4 position_u;
+    float4 normal_v;
+    float4 tangent;
 };
 
 struct PushConstants
@@ -74,7 +28,7 @@ struct PushConstants
     device Frames* frames;
 };
 
-struct Vertex
+struct Vertex_1
 {
     float4 position_u;
     float4 normal_v;
@@ -83,10 +37,10 @@ struct Vertex
 
 struct Vertices
 {
-    Vertex vertices[1];
+    Vertex_1 vertices[1];
 };
 
-struct Draw_1
+struct Draw
 {
     float4x4 model;
     float4 normal_matrix[3];
@@ -101,7 +55,7 @@ struct Draw_1
 
 struct Draws
 {
-    Draw_1 draws[1];
+    Draw draws[1];
 };
 
 struct FrameData
@@ -153,13 +107,6 @@ struct Frames
     FrameData frame;
 };
 
-struct Vertex_1
-{
-    float4 position_u;
-    float4 normal_v;
-    float4 tangent;
-};
-
 struct main0_out
 {
     float2 out_texcoord [[user(locn0)]];
@@ -167,30 +114,24 @@ struct main0_out
     float4 gl_Position [[position]];
 };
 
-vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uint gl_InstanceIndex [[instance_id]], uint gl_VertexIndex [[vertex_id]])
+static inline __attribute__((always_inline))
+void placeVertex(thread const Vertex& vertex0, thread const uint& draw_index, thread float2& out_texcoord, thread uint& out_draw, thread float4& gl_Position, constant PushConstants& push_constants)
+{
+    out_texcoord = float2(vertex0.position_u.w, vertex0.normal_v.w);
+    out_draw = draw_index;
+    gl_Position = (push_constants.view_projection * push_constants.draws->draws[draw_index].model) * float4(vertex0.position_u.xyz, 1.0);
+}
+
+vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uint gl_VertexIndex [[vertex_id]], uint gl_InstanceIndex [[instance_id]])
 {
     main0_out out = {};
-    Draw _57;
-    _57.model = push_constants.draws->draws[int(gl_InstanceIndex)].model;
-    _57.normal_matrix[0] = push_constants.draws->draws[int(gl_InstanceIndex)].normal_matrix[0];
-    _57.normal_matrix[1] = push_constants.draws->draws[int(gl_InstanceIndex)].normal_matrix[1];
-    _57.normal_matrix[2] = push_constants.draws->draws[int(gl_InstanceIndex)].normal_matrix[2];
-    _57.base_color = push_constants.draws->draws[int(gl_InstanceIndex)].base_color;
-    _57.emissive_cutoff = push_constants.draws->draws[int(gl_InstanceIndex)].emissive_cutoff;
-    _57.factors = push_constants.draws->draws[int(gl_InstanceIndex)].factors;
-    _57.textures = push_constants.draws->draws[int(gl_InstanceIndex)].textures;
-    _57.more_textures = push_constants.draws->draws[int(gl_InstanceIndex)].more_textures;
-    _57.samplers = push_constants.draws->draws[int(gl_InstanceIndex)].samplers;
-    _57.more_samplers = push_constants.draws->draws[int(gl_InstanceIndex)].more_samplers;
-    Draw draw = _57;
-    Vertex_1 _70;
-    _70.position_u = push_constants.vertices->vertices[int(gl_VertexIndex)].position_u;
-    _70.normal_v = push_constants.vertices->vertices[int(gl_VertexIndex)].normal_v;
-    _70.tangent = push_constants.vertices->vertices[int(gl_VertexIndex)].tangent;
-    Vertex_1 vertex0 = _70;
-    out.out_texcoord = float2(vertex0.position_u.w, vertex0.normal_v.w);
-    out.out_draw = uint(int(gl_InstanceIndex));
-    out.gl_Position = (push_constants.view_projection * draw.model) * float4(vertex0.position_u.xyz, 1.0);
+    Vertex _108;
+    _108.position_u = push_constants.vertices->vertices[int(gl_VertexIndex)].position_u;
+    _108.normal_v = push_constants.vertices->vertices[int(gl_VertexIndex)].normal_v;
+    _108.tangent = push_constants.vertices->vertices[int(gl_VertexIndex)].tangent;
+    Vertex param = _108;
+    uint param_1 = uint(int(gl_InstanceIndex));
+    placeVertex(param, param_1, out.out_texcoord, out.out_draw, out.gl_Position, push_constants);
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
     return out;
 }

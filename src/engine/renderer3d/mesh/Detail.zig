@@ -72,6 +72,20 @@ pub fn chooseLevel(self: Detail, levels: []const asset.MeshLayout.Level, model: 
     return chosen;
 }
 
+/// How many pixels `deviation`, in world units, spans on the target where a sphere of `radius` around
+/// `center`, in the world, is nearest the eye — measured at its distance from the eye, whichever way it
+/// lies, so a sphere inside another never spans less than it does for the same deviation; at a view's
+/// edge that is up to 1/cos of its angle off the view less than at its depth. The eye inside the sphere
+/// spans every deviation but 0 past any bound. What a cluster of a mesh is chosen by, its own deviation
+/// and its parent's each on its own sphere, which holds its children's.
+pub fn measureSpherePixels(self: Detail, deviation: f32, center: math.Vec3f, radius: f32) f32 {
+    const offset: @Vector(3, f32) = .{ center.x - self.eye.x, center.y - self.eye.y, center.z - self.eye.z };
+    const distance = @sqrt(@reduce(.Add, offset * offset)) - radius;
+    const w = self.w_per_depth * distance + self.w_constant;
+    if (w <= 0) return if (deviation > 0) std.math.floatMax(f32) else 0;
+    return deviation * self.pixels_per_unit / w;
+}
+
 /// How far the eye is from the box `model` places around `center`, half edges `half_local` in its own
 /// frame: 0 inside it.
 fn measureDistance(self: Detail, center: @Vector(3, f32), model: math.Mat4f, half_local: @Vector(3, f32)) f32 {
@@ -145,4 +159,38 @@ test "the eye inside a submesh's box draws its full surface, and behind the eye 
     try std.testing.expectEqual(3, detail.chooseLevel(&testing_levels, placeAt(-100, 1), unit_box));
     // A mesh of its full surface alone is drawn so at any distance.
     try std.testing.expectEqual(0, detail.chooseLevel(testing_levels[0..1], placeAt(500, 1), unit_box));
+}
+
+// The clusters drawn are those whose own deviation is within the bound and their parent's past it; a
+// parent spanning less than its child would leave both undrawn or both drawn, a hole or an overlap. So
+// a sphere inside another spans no more, through a perspective camera and an orthographic one, wherever
+// the two lie — behind the eye too.
+test "a sphere inside another never spans more for a deviation, whichever way they lie" {
+    var prng: std.Random.DefaultPrng = .init(0x5eed);
+    const random = prng.random();
+    const orthographic: Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 32 }, .near = 0, .far = 1000, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } }) };
+    for ([_]Camera{ wideCamera(), orthographic }) |camera| {
+        const detail: Detail = .init(camera, target, 1);
+        for (0..2000) |_| {
+            const outer: math.Vec3f = .{ .x = random.float(f32) * 40 - 20, .y = random.float(f32) * 40 - 20, .z = random.float(f32) * 40 - 20 };
+            const outer_radius = random.float(f32) * 5;
+            // Anywhere inside the outer sphere.
+            const inner_radius = random.float(f32) * outer_radius;
+            const room = outer_radius - inner_radius;
+            const inner: math.Vec3f = .{ .x = outer.x + (random.float(f32) * 2 - 1) * room * 0.57, .y = outer.y + (random.float(f32) * 2 - 1) * room * 0.57, .z = outer.z + (random.float(f32) * 2 - 1) * room * 0.57 };
+            const deviation = random.float(f32);
+            try std.testing.expect(detail.measureSpherePixels(deviation, inner, inner_radius) <= detail.measureSpherePixels(deviation, outer, outer_radius));
+        }
+    }
+}
+
+test "a sphere's deviation spans what a unit spans at its nearest distance from the eye" {
+    const detail: Detail = .init(wideCamera(), target, 1);
+    // 10 ahead, radius 2: 8 away, where a unit spans 64 / 8 pixels.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5 * 8), detail.measureSpherePixels(0.5, .{ .x = 0, .y = 0, .z = 10 }, 2), 1e-4);
+    // As far to the side, the same: a cluster at the view's edge is measured as one ahead.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5 * 8), detail.measureSpherePixels(0.5, .{ .x = 10, .y = 0, .z = 0 }, 2), 1e-4);
+    // The eye inside: past any bound, but a deviation of 0 spans nothing.
+    try std.testing.expect(detail.measureSpherePixels(0.01, .{ .x = 0, .y = 0, .z = 1 }, 2) > 1e30);
+    try std.testing.expectEqual(@as(f32, 0), detail.measureSpherePixels(0, .{ .x = 0, .y = 0, .z = 1 }, 2));
 }

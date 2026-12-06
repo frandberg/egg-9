@@ -16,6 +16,8 @@ const Gpu = core.Gpu;
 const rendering = core.rendering;
 const CommandBuffer = rendering.CommandBuffer;
 const DrawList = @import("DrawList.zig");
+const ClusterList = @import("ClusterList.zig");
+const Detail = @import("mesh/Detail.zig");
 const SceneImages = @import("SceneImages.zig");
 const PipelineCache = @import("../render_parts/pipeline_cache.zig").PipelineCache;
 
@@ -32,17 +34,22 @@ sampler: Gpu.Sampler.Handle,
 pipeline_layout: Gpu.PipelineLayout.Handle,
 pipelines: PipelineCache(DrawList.Variant) = .{},
 list: DrawList,
+/// The clustered casters, drawn by their clusters, as the forward pass draws them.
+clusters: ?ClusterList,
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, size: u32) Gpu.Context.Error!ShadowPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, size: u32, clusters: bool) Gpu.Context.Error!ShadowPass {
     const sampler = try gpu.createSampler(.{ .min_filter = .nearest, .mag_filter = .nearest, .mipmap_filter = .nearest, .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
     const pipeline_layout = try DrawList.createLayout(gpu);
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
-    const list: DrawList = try .init(allocator, gpu);
-    return .{ .allocator = allocator, .gpu = gpu, .size = size, .sampler = sampler, .pipeline_layout = pipeline_layout, .list = list };
+    var list: DrawList = try .init(allocator, gpu);
+    errdefer list.deinit(gpu);
+    const cluster_list: ?ClusterList = if (clusters) try .init(allocator, gpu) else null;
+    return .{ .allocator = allocator, .gpu = gpu, .size = size, .sampler = sampler, .pipeline_layout = pipeline_layout, .list = list, .clusters = cluster_list };
 }
 
 pub fn deinit(self: *ShadowPass) void {
+    if (self.clusters) |*cluster_list| cluster_list.deinit(self.gpu);
     self.list.deinit(self.gpu);
     self.pipelines.deinit(self.allocator, self.gpu);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
@@ -50,11 +57,18 @@ pub fn deinit(self: *ShadowPass) void {
     if (self.map) |map| self.gpu.destroyOffscreenTarget(map);
 }
 
+/// Every recorded caster forgotten.
+pub fn discard(self: *ShadowPass) void {
+    self.list.discard();
+    if (self.clusters) |*cluster_list| cluster_list.discard();
+}
+
 /// The recorded casters drawn through `view_projection` into the map, cleared first — and forgotten,
-/// on every path. The map, sampled by the forward pass after it. Its time on the GPU recorded into
-/// `timed`, when given.
-pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.Mat4f, timed: ?Gpu.PassTimes.Slot) CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
-    defer self.list.discard();
+/// on every path; a clustered one at the cut `detail` chooses, the camera's. The map, sampled by the
+/// forward pass after it. Its time on the GPU recorded into `timed`, and its clusters' cull's into
+/// `cull_timed`, when given.
+pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.Mat4f, detail: Detail, timed: ?Gpu.PassTimes.Slot, cull_timed: ?Gpu.PassTimes.Slot) CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
+    defer self.discard();
     const map = self.map orelse made: {
         const made = try self.gpu.createOffscreenTarget(.{ .size = .{ .width = self.size, .height = self.size }, .format = .{ .depth = SceneImages.depth_format }, .sampled = true });
         self.map = made;
@@ -63,15 +77,18 @@ pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.M
     const cmd_buffer = try frame.commandBuffer();
     var push = DrawList.pushView(view_projection);
     push.draws = try self.list.write(self.gpu, cmd_buffer);
+    if (self.clusters) |*cluster_list| try cluster_list.cull(self.gpu, cmd_buffer, view_projection, detail, push.draws, cull_timed);
     try cmd_buffer.beginRenderPass(.{
         .color_attachments = &.{},
         .depth_stencil_attachment = .{ .target = .{ .offscreen = map } },
         .sampled_targets = &.{},
+        .read_buffers = if (self.clusters) |*cluster_list| cluster_list.findReadBuffers() else &.{},
         .size = .{ .width = self.size, .height = self.size },
         .timed = timed,
     });
     defer cmd_buffer.endRenderPass();
     try self.list.draw(self.gpu, cmd_buffer, &self.pipelines, self.pipeline_layout, createPipeline, push);
+    if (self.clusters) |*cluster_list| try cluster_list.draw(self.gpu, cmd_buffer, &self.pipelines, self.pipeline_layout, createPipeline, push);
     return map;
 }
 
@@ -88,7 +105,7 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
         // Steeper surfaces are pushed further back, so a surface does not shadow itself where its depth
         // rounds across a texel; the forward pass's normal offset does the rest.
         .depth_bias = .{ .constant = 1, .slope = 2 },
-        .vertex_shader = shader_code.embed("shadow_vert"),
+        .vertex_shader = if (variant.clusters) shader_code.embed("cluster_shadow_vert") else shader_code.embed("shadow_vert"),
         .fragment_shader = if (variant.mask) shader_code.embed("shadow_mask_frag") else null,
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });

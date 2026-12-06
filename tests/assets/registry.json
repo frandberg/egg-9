@@ -78,7 +78,10 @@
     "uuid": "1d46a4d2-623e-4ad6-985a-76f811d32b10",
     "source_path": "meshes/quad.gltf",
     "metadata": {
-      "mesh": {}
+      "mesh": {
+        "max_simplified_levels": 4,
+        "clusters": true
+      }
     }
   },
   {
@@ -86,7 +89,10 @@
     "uuid": "a46098c2-97ea-4bf7-8c22-7b47a1802ded",
     "source_path": "meshes/cube.glb",
     "metadata": {
-      "mesh": {}
+      "mesh": {
+        "max_simplified_levels": 4,
+        "clusters": true
+      }
     }
   },
   {
@@ -95,6 +101,17 @@
     "source_path": "meshes/cube.glb",
     "metadata": {
       "collision_mesh": {}
+    }
+  },
+  {
+    "name": "sphere",
+    "uuid": "ff833280-9c8f-4740-871e-6924359e0480",
+    "source_path": "meshes/sphere.glb",
+    "metadata": {
+      "mesh": {
+        "max_simplified_levels": 4,
+        "clusters": true
+      }
     }
   }
 ]

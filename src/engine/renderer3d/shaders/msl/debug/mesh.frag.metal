@@ -233,9 +233,9 @@ float4 sampleOr(thread const uint& texture_index, thread const uint& sampler_ind
     {
         return fallback;
     }
-    uint _93 = texture_index;
-    uint _102 = sampler_index;
-    return u_textures[_93].sample(u_samplers[_102], in_texcoord);
+    uint _94 = texture_index;
+    uint _103 = sampler_index;
+    return u_textures[_94].sample(u_samplers[_103], in_texcoord);
 }
 
 static inline __attribute__((always_inline))
@@ -250,22 +250,22 @@ float3 findNormal(thread const Draw& draw, const spvDescriptorArray<texture2d<fl
         uint param_1 = draw.samplers.z;
         float4 param_2 = float4(0.5, 0.5, 1.0, 1.0);
         float3 texel = (sampleOr(param, param_1, param_2, u_textures, u_samplers, in_texcoord).xyz * 2.0) - float3(1.0);
-        float3 _463 = texel;
-        float2 _465 = _463.xy * draw.factors.z;
-        texel.x = _465.x;
-        texel.y = _465.y;
+        float3 _464 = texel;
+        float2 _466 = _464.xy * draw.factors.z;
+        texel.x = _466.x;
+        texel.y = _466.y;
         n = fast::normalize(((t * texel.x) + (b * texel.y)) + (n * texel.z));
     }
-    float3 _489;
+    float3 _490;
     if (gl_FrontFacing)
     {
-        _489 = n;
+        _490 = n;
     }
     else
     {
-        _489 = -n;
+        _490 = -n;
     }
-    return _489;
+    return _490;
 }
 
 static inline __attribute__((always_inline))
@@ -282,26 +282,26 @@ float findSunLight(thread const FrameData& frame, thread const float3& world, th
     float4 clip = frame.shadow_view_projection * float4(world + (normal * (frame.shadow_texel * 1.5)), 1.0);
     float3 ndc = clip.xyz / float3(clip.w);
     float2 uv = (ndc.xy * 0.5) + float2(0.5);
-    bool _318 = any(uv < float2(0.0));
-    bool _326;
-    if (!_318)
+    bool _319 = any(uv < float2(0.0));
+    bool _327;
+    if (!_319)
     {
-        _326 = any(uv > float2(1.0));
+        _327 = any(uv > float2(1.0));
     }
     else
     {
-        _326 = _318;
+        _327 = _319;
     }
-    bool _334;
-    if (!_326)
+    bool _335;
+    if (!_327)
     {
-        _334 = ndc.z > 1.0;
+        _335 = ndc.z > 1.0;
     }
     else
     {
-        _334 = _326;
+        _335 = _327;
     }
-    if (_334)
+    if (_335)
     {
         return 1.0;
     }
@@ -371,37 +371,37 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     spvDescriptorArray<sampler> u_samplers {spvDescriptorSet1.u_samplers};
 
     main0_out out = {};
-    Draw _525;
-    _525.model = push_constants.draws->draws[in.in_draw].model;
-    _525.normal_matrix[0] = push_constants.draws->draws[in.in_draw].normal_matrix[0];
-    _525.normal_matrix[1] = push_constants.draws->draws[in.in_draw].normal_matrix[1];
-    _525.normal_matrix[2] = push_constants.draws->draws[in.in_draw].normal_matrix[2];
-    _525.base_color = push_constants.draws->draws[in.in_draw].base_color;
-    _525.emissive_cutoff = push_constants.draws->draws[in.in_draw].emissive_cutoff;
-    _525.factors = push_constants.draws->draws[in.in_draw].factors;
-    _525.textures = push_constants.draws->draws[in.in_draw].textures;
-    _525.more_textures = push_constants.draws->draws[in.in_draw].more_textures;
-    _525.samplers = push_constants.draws->draws[in.in_draw].samplers;
-    _525.more_samplers = push_constants.draws->draws[in.in_draw].more_samplers;
-    Draw draw = _525;
-    FrameData _534;
-    _534.ambient = push_constants.frames->frame.ambient;
-    _534.camera_position = push_constants.frames->frame.camera_position;
-    _534.sun_direction = push_constants.frames->frame.sun_direction;
-    _534.sun_radiance = push_constants.frames->frame.sun_radiance;
-    _534.light_count = push_constants.frames->frame.light_count;
-    _534.shadow_map = push_constants.frames->frame.shadow_map;
-    _534.shadow_view_projection = push_constants.frames->frame.shadow_view_projection;
-    _534.shadow_texel = push_constants.frames->frame.shadow_texel;
-    _534.shadow_distance = push_constants.frames->frame.shadow_distance;
-    _534.shadow_sampler = push_constants.frames->frame.shadow_sampler;
-    _534.alpha_to_coverage = push_constants.frames->frame.alpha_to_coverage;
-    _534.depth_axis = push_constants.frames->frame.depth_axis;
-    _534.cluster_tile = push_constants.frames->frame.cluster_tile;
-    _534.cluster_slice_scale = push_constants.frames->frame.cluster_slice_scale;
-    _534.cluster_slice_bias = push_constants.frames->frame.cluster_slice_bias;
-    _534.cluster_logarithmic = push_constants.frames->frame.cluster_logarithmic;
-    FrameData frame = _534;
+    Draw _526;
+    _526.model = push_constants.draws->draws[in.in_draw].model;
+    _526.normal_matrix[0] = push_constants.draws->draws[in.in_draw].normal_matrix[0];
+    _526.normal_matrix[1] = push_constants.draws->draws[in.in_draw].normal_matrix[1];
+    _526.normal_matrix[2] = push_constants.draws->draws[in.in_draw].normal_matrix[2];
+    _526.base_color = push_constants.draws->draws[in.in_draw].base_color;
+    _526.emissive_cutoff = push_constants.draws->draws[in.in_draw].emissive_cutoff;
+    _526.factors = push_constants.draws->draws[in.in_draw].factors;
+    _526.textures = push_constants.draws->draws[in.in_draw].textures;
+    _526.more_textures = push_constants.draws->draws[in.in_draw].more_textures;
+    _526.samplers = push_constants.draws->draws[in.in_draw].samplers;
+    _526.more_samplers = push_constants.draws->draws[in.in_draw].more_samplers;
+    Draw draw = _526;
+    FrameData _535;
+    _535.ambient = push_constants.frames->frame.ambient;
+    _535.camera_position = push_constants.frames->frame.camera_position;
+    _535.sun_direction = push_constants.frames->frame.sun_direction;
+    _535.sun_radiance = push_constants.frames->frame.sun_radiance;
+    _535.light_count = push_constants.frames->frame.light_count;
+    _535.shadow_map = push_constants.frames->frame.shadow_map;
+    _535.shadow_view_projection = push_constants.frames->frame.shadow_view_projection;
+    _535.shadow_texel = push_constants.frames->frame.shadow_texel;
+    _535.shadow_distance = push_constants.frames->frame.shadow_distance;
+    _535.shadow_sampler = push_constants.frames->frame.shadow_sampler;
+    _535.alpha_to_coverage = push_constants.frames->frame.alpha_to_coverage;
+    _535.depth_axis = push_constants.frames->frame.depth_axis;
+    _535.cluster_tile = push_constants.frames->frame.cluster_tile;
+    _535.cluster_slice_scale = push_constants.frames->frame.cluster_slice_scale;
+    _535.cluster_slice_bias = push_constants.frames->frame.cluster_slice_bias;
+    _535.cluster_logarithmic = push_constants.frames->frame.cluster_logarithmic;
+    FrameData frame = _535;
     uint param = draw.textures.x;
     uint param_1 = draw.samplers.x;
     float4 param_2 = float4(1.0);
@@ -443,26 +443,26 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     {
         uint2 tile = min(uint2(gl_FragCoord.xy / frame.cluster_tile), uint2(15u, 8u));
         float depth = dot(frame.depth_axis.xyz, in.in_world) + frame.depth_axis.w;
-        float _693;
+        float _694;
         if (frame.cluster_logarithmic != 0u)
         {
-            _693 = log(fast::max(depth, 9.9999999747524270787835121154785e-07));
+            _694 = log(fast::max(depth, 9.9999999747524270787835121154785e-07));
         }
         else
         {
-            _693 = depth;
+            _694 = depth;
         }
-        float x = _693;
+        float x = _694;
         uint slice = uint(fast::clamp(floor((x * frame.cluster_slice_scale) - frame.cluster_slice_bias), 0.0, 23.0));
         cell = push_constants.frames->frame.cluster_cells->cells[(((slice * 9u) + tile.y) * 16u) + tile.x];
     }
     for (uint at = 0u; at < cell.y; at++)
     {
         uint index = push_constants.frames->frame.cluster_lights->indices[cell.x + at];
-        PointLight_1 _773;
-        _773.position_range = push_constants.frames->frame.lights->lights[index].position_range;
-        _773.radiance = push_constants.frames->frame.lights->lights[index].radiance;
-        PointLight_1 light = _773;
+        PointLight_1 _774;
+        _774.position_range = push_constants.frames->frame.lights->lights[index].position_range;
+        _774.radiance = push_constants.frames->frame.lights->lights[index].radiance;
+        PointLight_1 light = _774;
         float3 to_light = light.position_range.xyz - in.in_world;
         float distance_squared = fast::max(dot(to_light, to_light), 9.9999997473787516355514526367188e-05);
         float reach = distance_squared / (light.position_range.w * light.position_range.w);

@@ -80,8 +80,12 @@ pub const Clusters = struct {
     count: u32,
 };
 
+/// The most triangles a cluster holds: what a renderer draws one as, the rest of a smaller one's
+/// triangles left empty.
+pub const cluster_max_triangles = 128;
+
 /// One cluster of a submesh's hierarchy, as the buffer holds it and a shader reads it: four 16-byte
-/// rows. Its triangles are a run of the indices, over the mesh's vertices. A renderer draws a cluster
+/// rows, its triangles no more than `cluster_max_triangles`. Its triangles are a run of the indices, over the mesh's vertices. A renderer draws a cluster
 /// when its own deviation spans no more than it allows on screen and its parent's — what simplifying the
 /// group it is in gave — spans more: a cut through the hierarchy covering the surface once, with no
 /// crack, wherever it falls. Spheres and deviations are in the mesh's own units, as a level's are.
@@ -240,8 +244,8 @@ fn isBounds(bounds: Bounds) bool {
 }
 
 /// What `validateBuffer` refuses: a buffer not the size its counts make, an index naming no vertex, and a
-/// cluster whose triangles are past the indices, or whose values are no numbers or stray less than its
-/// parent's.
+/// cluster of no triangles or more than `cluster_max_triangles`, whose triangles are past the indices,
+/// or whose values are no numbers or stray more than its parent's.
 pub const BufferError = error{ MeshBufferSizeMismatch, MeshIndexOutOfRange, MeshClusterInvalid };
 
 /// Whether `bytes`, the buffer file, holds what this layout says — the size its counts make, and every
@@ -261,7 +265,7 @@ pub fn validateBuffer(self: MeshLayout, bytes: []const u8) BufferError!void {
         @memcpy(std.mem.asBytes(&cluster), cluster_bytes[0..@sizeOf(Cluster)]);
         const values = cluster.bounds ++ cluster.sphere ++ cluster.parent_sphere ++ [_]f32{ cluster.deviation, cluster.parent_deviation };
         for (values) |value| if (!std.math.isFinite(value)) return error.MeshClusterInvalid;
-        if (cluster.triangle_count == 0 or cluster.first_index > self.index_count or @as(u64, cluster.triangle_count) * 3 > self.index_count - cluster.first_index) return error.MeshClusterInvalid;
+        if (cluster.triangle_count == 0 or cluster.triangle_count > cluster_max_triangles or cluster.first_index > self.index_count or @as(u64, cluster.triangle_count) * 3 > self.index_count - cluster.first_index) return error.MeshClusterInvalid;
         if (cluster.deviation > cluster.parent_deviation) return error.MeshClusterInvalid;
     }
 }
@@ -429,6 +433,11 @@ test "a submesh's clusters lie in the buffer's, and each its triangles in the in
             var empty = good;
             empty.triangle_count = 0;
             break :cluster empty;
+        }, error.MeshClusterInvalid },
+        .{ cluster: {
+            var large = good;
+            large.triangle_count = cluster_max_triangles + 1;
+            break :cluster large;
         }, error.MeshClusterInvalid },
         .{ cluster: {
             var straying = good;

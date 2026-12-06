@@ -586,9 +586,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     only where it covers nothing. The frame record says which (`alpha_to_coverage`); at one sample the
     shader cuts at the cutoff, since one sample's coverage from alpha is the device's choice.
   - **What a frame cost is read back, not logged** (`Options.measure`, `readStats`): each pass's time on
-    the GPU into a slot of the renderer's own `Gpu.PassTimes`, bloom's chain a run of slots summed into
-    one, read a frame late; and what the last `render` recorded — submeshes drawn and culled, pipelines
-    and meshes bound, point lights — counted always, since counting costs nothing. Off by default: a
+    the GPU into a slot of the renderer's own `Gpu.PassTimes`, the clusters' culls each a pass of their
+    own, bloom's chain a run of slots summed into one, read a frame late; and what the last `render`
+    recorded — submeshes drawn, clustered and culled, pipelines and meshes bound, point lights — counted
+    always, since counting costs nothing. What the GPU chose to draw of a clustered submesh is not
+    counted: it is on the GPU. Off by default: a
     device that cannot time a pass still draws, and nothing is made. One `render` a frame while
     measuring, or its slots are named twice. What a benchmark and a game's own overlay read alike.
   - **No screen layer yet**: a HUD over a 3D scene is a `Renderer2D`'s screen layer drawn onto the same
@@ -602,7 +604,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   address and named by the draw's first instance, so a submesh is one indexed draw, ordered by pipeline
   then mesh so each is bound once a run. The two passes differ in their pipelines and their targets
   alone, so the bookkeeping is written once.
-  - **Pipelines differ by three things** (`ForwardPass.Variant`): a masked material's fragment shader
+  - **Pipelines differ by four things** (`DrawList.Variant`): how its vertices are pulled — a
+    submesh's by the index buffer, a cluster's through its triangles (below); a masked material's fragment shader
     discards (`mesh_mask.frag`, the same body as `mesh.frag` with `ALPHA_MASK` defined — a shader that
     can discard gives up early depth for every draw, so opaque draws keep one that cannot); a
     double-sided one culls nothing; and a mirrored placement winds its fronts the other way — a negative
@@ -628,6 +631,35 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   surface would shadow itself where its shape differs. Counted in `Counts.Draws.triangles`. On an M4
   Pro, `bench-render`'s 256 spheres of 65 536 triangles draw 11.3 million triangles whole — 4.5 ms of
   shadow and 4.9 of forward — and 172 thousand at their levels, 0.22 and 0.25 ms.
+- **A submesh baked with clusters is drawn cluster by cluster, its cut chosen on the GPU each frame**
+  (`ClusterList`, `Options.clusters`, on a device with compute): the CPU culls it by its box as any
+  submesh and records it as an instance, its placement and material a record of the draw list; a
+  compute pass before each pass that draws (`cluster_cull.comp`) tests every cluster of every instance,
+  a thread each, and lists those to draw by pipeline, counting each into that pipeline's indirect draw;
+  the pass then draws one indirect draw per pipeline, each instance a cluster of 128 triangles' corners
+  (`cluster.vert`), a smaller cluster's extra corners put outside the view. A large mesh is then fine
+  where it is near and coarse where it is far, at once, which a level for the whole submesh cannot be.
+  - **A cluster is drawn when its own deviation spans no more than `detail_pixels` and its parent's
+    spans more** (`asset.MeshLayout.Cluster`), each on its own sphere: a test of one cluster alone,
+    whose answers together cover the surface once with no crack wherever the camera is — so long as a
+    sphere inside another never spans more, which holds **measured at the sphere's distance from the
+    eye** (`Detail.measureSpherePixels`), not its depth as a level is: a level's test switches to the
+    distance behind the eye, and a parent reaching behind the eye would then span less than its child.
+    At a view's edge a cluster strays up to 1/cos of its angle off the view more than at its center.
+    Written in Zig and again in the shader, the Zig one what the unit tests pin.
+  - **Then its sphere against the view's six planes** (`culling.findPlanes`, `isSphereVisible`). Not by
+    facing — no normal cone is baked — nor by occlusion yet (README).
+  - **The shadow's cull chooses with the camera's projection**, through the sun's planes: a caster's
+    clusters are the camera's, as a caster's level is.
+  - **One draw per pipeline, its instances the GPU's count** (`src/core/CLAUDE.md`), so the CPU's cost
+    is the same however many clusters are drawn. The visible lists and the draws' arguments are
+    dynamic buffers, a frame slot each; the CPU writes each draw's vertex count and a count of 0, and
+    the cull counts up from it — no clear.
+  - **Each address is read through the chain from the push constants**, never from a copy of a record
+    holding it (`cluster.glsl`), the MoltenVK finding below. A cluster pipeline's push constants put
+    its visible list where a submesh's put its vertices and its instances after the frame, so the
+    fragment stages read the draws and the frame alike (`mesh.glsl`'s `CLUSTERS`).
+  - **Vulkan draws such a submesh by its levels**, having no compute (`src/vulkan/CLAUDE.md`).
 - **Light is physically based** (`shaders/shading.glsl`): glTF's metallic-roughness model — Lambert's
   diffuse for what is not reflected and not a metal's, GGX's microfacets with Smith's height-correlated
   masking and Schlick's Fresnel, f0 0.04 for a dielectric and the base color for a metal, roughness

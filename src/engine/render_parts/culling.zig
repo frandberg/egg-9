@@ -31,6 +31,33 @@ pub fn isBoxVisible(view_projection: math.Mat4f, center: math.Vec3f, axes: [3]ma
     return @reduce(.And, deepest >= @as(Sides, @splat(0)));
 }
 
+/// The six sides of the clip volume `view_projection` sees, in the world: each a plane `{ n, d }`, `n`
+/// of unit length toward the inside, so `dot(n, p) + d` is how far a point is inside it — left, right,
+/// bottom, top, near and far, the sides `isBoxVisible` tests. What a test of many spheres against one
+/// view starts from, a shader's among them.
+pub fn findPlanes(view_projection: math.Mat4f) [6][4]f32 {
+    const m = view_projection;
+    const x: @Vector(4, f32) = .{ m[0][0], m[1][0], m[2][0], m[3][0] };
+    const y: @Vector(4, f32) = .{ m[0][1], m[1][1], m[2][1], m[3][1] };
+    const z: @Vector(4, f32) = .{ m[0][2], m[1][2], m[2][2], m[3][2] };
+    const w: @Vector(4, f32) = .{ m[0][3], m[1][3], m[2][3], m[3][3] };
+    var planes: [6][4]f32 = undefined;
+    for ([_]@Vector(4, f32){ w + x, w - x, w + y, w - y, z, w - z }, &planes) |side, *plane| {
+        const length = @sqrt(side[0] * side[0] + side[1] * side[1] + side[2] * side[2]);
+        plane.* = side / @as(@Vector(4, f32), @splat(length));
+    }
+    return planes;
+}
+
+/// Whether a sphere may be on screen against `planes` (`findPlanes`): false only when it is wholly
+/// outside one side.
+pub fn isSphereVisible(planes: [6][4]f32, center: math.Vec3f, radius: f32) bool {
+    for (planes) |plane| {
+        if (plane[0] * center.x + plane[1] * center.y + plane[2] * center.z + plane[3] < -radius) return false;
+    }
+    return true;
+}
+
 /// A clip-space point's distance inside each side, in units of its `w`: `w + x`, `w - x`, `w + y`,
 /// `w - y`, `z` and `w - z` — Vulkan's depth running from 0 at the near plane to `w` at the far — and
 /// two lanes of padding, always inside.
@@ -136,4 +163,27 @@ test "a box's turn is part of its test" {
     const center: math.Vec3f = .{ .x = 5 + 1.2 * @sqrt(@as(f32, 2)), .y = 0, .z = 5 };
     try std.testing.expect(isCubeVisible(view, center, 1));
     try std.testing.expect(!isBoxVisible(view, center, turned));
+}
+
+// A plane whose normal is not of unit length measures a sphere's radius in the wrong units, keeping
+// spheres well past a side or dropping ones that reach in; so each side is tested at both: a sphere
+// reaching a hair past it kept, one stopping a hair short of it dropped.
+test "a sphere is kept while it reaches into the view through a perspective camera, and dropped past any side" {
+    const eye: math.Transform3D = .{ .position = .{ .x = 0, .y = 0, .z = 0 } };
+    // 90° from the bottom to the top, square: at depth 10 the view's sides are at ±10.
+    const projection = math.makePerspective(std.math.pi / 2.0, 1, 1, 100);
+    const planes = findPlanes(math.Matrix.mulMat(projection, eye.inverseMat4()));
+    // A sphere at depth 10 beyond the right side by d reaches it when its radius is d·cos 45°.
+    const reach = 2 * @sqrt(0.5);
+    try std.testing.expect(isSphereVisible(planes, .{ .x = 12, .y = 0, .z = 10 }, reach + 1e-3));
+    try std.testing.expect(!isSphereVisible(planes, .{ .x = 12, .y = 0, .z = 10 }, reach - 1e-3));
+    try std.testing.expect(isSphereVisible(planes, .{ .x = 0, .y = -12, .z = 10 }, reach + 1e-3));
+    try std.testing.expect(!isSphereVisible(planes, .{ .x = 0, .y = -12, .z = 10 }, reach - 1e-3));
+    // Before the near plane at 1, and past the far one at 100.
+    try std.testing.expect(isSphereVisible(planes, .{ .x = 0, .y = 0, .z = -1 }, 2 + 1e-3));
+    try std.testing.expect(!isSphereVisible(planes, .{ .x = 0, .y = 0, .z = -1 }, 2 - 1e-3));
+    try std.testing.expect(isSphereVisible(planes, .{ .x = 0, .y = 0, .z = 103 }, 3 + 1e-3));
+    try std.testing.expect(!isSphereVisible(planes, .{ .x = 0, .y = 0, .z = 103 }, 3 - 1e-3));
+    // Past the corner beside the right and top sides, reaching neither, yet near both.
+    try std.testing.expect(isSphereVisible(planes, .{ .x = 0, .y = 0, .z = 50 }, 1));
 }

@@ -508,15 +508,17 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
                     .optimize = optimize,
                     .imports = &.{ engine_import, backend_import, zigimg_import, golden_import, .{ .name = "imgui_integration", .module = imgui } },
                 }),
-                // The world on a device, over the real asset manager for a scene with prefabs, and over
-                // the pipeline's fixtures on the device for what only a device loads — an atlas, a
-                // texture, a font.
+                // The 3D renderer over the real asset manager, its meshes made in code beside the
+                // pipeline's clustered sphere, which only the baker makes.
                 .golden_3d = b.createModule(.{
                     .root_source_file = b.path("tests/rendering/renderer3d.zig"),
                     .target = target,
                     .optimize = optimize,
-                    .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, zigimg_import, golden_import },
+                    .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, zigimg_import, golden_import, fixtures_import },
                 }),
+                // The world on a device, over the real asset manager for a scene with prefabs, and over
+                // the pipeline's fixtures on the device for what only a device loads — an atlas, a
+                // texture, a font.
                 .world = b.createModule(.{
                     .root_source_file = b.path("tests/world/world2d.zig"),
                     .target = target,

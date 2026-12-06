@@ -13,6 +13,8 @@ const rendering = core.rendering;
 const CommandBuffer = rendering.CommandBuffer;
 const SceneImages = @import("SceneImages.zig");
 const DrawList = @import("DrawList.zig");
+const ClusterList = @import("ClusterList.zig");
+const Detail = @import("mesh/Detail.zig");
 const PipelineCache = @import("../render_parts/pipeline_cache.zig").PipelineCache;
 const LightClusters = @import("LightClusters.zig");
 const RecordBuffer = @import("../render_parts/record_buffer.zig").RecordBuffer;
@@ -92,6 +94,8 @@ pub const View = struct {
     view_projection: math.Mat4f,
     camera_position: math.Vec3f,
     ambient: math.Color,
+    /// The cut a clustered submesh is drawn at.
+    detail: Detail,
 };
 
 /// Where a frame is drawn: the scene images, and what fills them first.
@@ -107,6 +111,9 @@ pipeline_layout: Gpu.PipelineLayout.Handle,
 samples: Gpu.Samples,
 pipelines: PipelineCache(DrawList.Variant) = .{},
 list: DrawList,
+/// The clustered submeshes, drawn by their clusters: on a device with compute, unless the renderer was
+/// asked for levels alone.
+clusters: ?ClusterList,
 frames: RecordBuffer(FrameData),
 lights: RecordBuffer(PointLight),
 /// The point lights by cluster, made each frame (`LightClusters`).
@@ -120,11 +127,13 @@ view_spheres: std.ArrayList(LightClusters.Sphere) = .empty,
 sun: ?Sun = null,
 point_lights: std.ArrayList(PointLight) = .empty,
 
-pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, samples: Gpu.Samples) Gpu.Context.Error!ForwardPass {
+pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, samples: Gpu.Samples, clusters: bool) Gpu.Context.Error!ForwardPass {
     const pipeline_layout = try DrawList.createLayout(gpu);
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
     var list: DrawList = try .init(allocator, gpu);
     errdefer list.deinit(gpu);
+    var cluster_list: ?ClusterList = if (clusters) try .init(allocator, gpu) else null;
+    errdefer if (cluster_list) |*made| made.deinit(gpu);
     var frames: RecordBuffer(FrameData) = try .init(gpu, 1);
     errdefer frames.deinit(gpu);
     var lights: RecordBuffer(PointLight) = try .init(gpu, 16);
@@ -132,7 +141,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, samples: Gpu.Samples
     var cluster_cells: RecordBuffer(LightClusters.Cell) = try .init(gpu, LightClusters.cell_count);
     errdefer cluster_cells.deinit(gpu);
     const cluster_lights: RecordBuffer(u32) = try .init(gpu, 256);
-    return .{ .allocator = allocator, .gpu = gpu, .pipeline_layout = pipeline_layout, .samples = samples, .list = list, .frames = frames, .lights = lights, .cluster_cells = cluster_cells, .cluster_lights = cluster_lights };
+    return .{ .allocator = allocator, .gpu = gpu, .pipeline_layout = pipeline_layout, .samples = samples, .list = list, .clusters = cluster_list, .frames = frames, .lights = lights, .cluster_cells = cluster_cells, .cluster_lights = cluster_lights };
 }
 
 pub fn deinit(self: *ForwardPass) void {
@@ -144,6 +153,7 @@ pub fn deinit(self: *ForwardPass) void {
     self.point_lights.deinit(self.allocator);
     self.lights.deinit(self.gpu);
     self.frames.deinit(self.gpu);
+    if (self.clusters) |*cluster_list| cluster_list.deinit(self.gpu);
     self.list.deinit(self.gpu);
     self.pipelines.deinit(self.allocator, self.gpu);
     self.gpu.destroyPipelineLayout(self.pipeline_layout);
@@ -157,14 +167,15 @@ pub fn addLight(self: *ForwardPass, light: PointLight) std.mem.Allocator.Error!v
 /// Every recorded draw and light forgotten.
 pub fn discard(self: *ForwardPass) void {
     self.list.discard();
+    if (self.clusters) |*cluster_list| cluster_list.discard();
     self.point_lights.clearRetainingCapacity();
     self.sun = null;
 }
 
 /// The recorded draws, through `view`, lit by the recorded lights and shadowed by `shadow`, into
 /// `target`'s scene images, cleared first — and forgotten, on every path. Its time on the GPU recorded
-/// into `timed`, when given.
-pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?Shadow, target: Target, timed: ?Gpu.PassTimes.Slot) CommandBuffer.Error!void {
+/// into `timed`, and its clusters' cull's into `cull_timed`, when given.
+pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?Shadow, target: Target, timed: ?Gpu.PassTimes.Slot, cull_timed: ?Gpu.PassTimes.Slot) CommandBuffer.Error!void {
     defer self.discard();
     const light_count: u32 = @intCast(self.point_lights.items.len);
     try self.lights.reserve(self.gpu, @max(light_count, 1));
@@ -214,6 +225,8 @@ pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?S
     };
     try DrawList.writeBytes(cmd_buffer, self.frames.handle, std.mem.asBytes(&frame_data));
     push.frames = try cmd_buffer.gpuAddress(self.frames.handle);
+    // The clusters to draw chosen before the pass that draws them.
+    if (self.clusters) |*cluster_list| try cluster_list.cull(self.gpu, cmd_buffer, view.view_projection, view.detail, push.draws, cull_timed);
 
     var shadow_map: [1]Gpu.OffscreenTarget.Handle = undefined;
     if (shadow) |made| shadow_map[0] = made.map;
@@ -232,12 +245,16 @@ pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?S
         .depth_stencil_attachment = depth,
         // The shadow map moves to `shader_read` before rendering opens, the only legal point.
         .sampled_targets = if (shadow != null) &shadow_map else &.{},
+        .read_buffers = if (self.clusters) |*cluster_list| cluster_list.findReadBuffers() else &.{},
         .size = target.scene.size,
         .timed = timed,
     });
     defer cmd_buffer.endRenderPass();
     switch (self.samples) {
-        inline else => |samples| try self.list.draw(self.gpu, cmd_buffer, &self.pipelines, self.pipeline_layout, PipelineMaker(samples).create, push),
+        inline else => |samples| {
+            try self.list.draw(self.gpu, cmd_buffer, &self.pipelines, self.pipeline_layout, PipelineMaker(samples).create, push);
+            if (self.clusters) |*cluster_list| try cluster_list.draw(self.gpu, cmd_buffer, &self.pipelines, self.pipeline_layout, PipelineMaker(samples).create, push);
+        },
     }
 }
 
@@ -263,9 +280,9 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
         .blend = null,
         .cull_mode = cull_mode,
         .front_face = front_face,
-        .vertex_shader = shader_code.embed("mesh_vert"),
+        .vertex_shader = if (variant.clusters) shader_code.embed("cluster_vert") else shader_code.embed("mesh_vert"),
         .fragment_shader = fragment,
-        // No vertex input: `mesh.vert` pulls its vertices through an address.
+        // No vertex input: `mesh.vert` and `cluster.vert` pull their vertices through an address.
         .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .samples = samples,
         // A masked edge's alpha is the share of the pixel it covers (`shading.glsl`).

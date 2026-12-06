@@ -189,6 +189,9 @@ pub const internal = [_]Internal{
     .{ .source = "src/engine/renderer3d/shaders/mesh_mask.frag", .stage = .fragment, .module = .engine, .name = "mesh_mask_frag" },
     .{ .source = "src/engine/renderer3d/shaders/shadow.vert", .stage = .vertex, .module = .engine, .name = "shadow_vert" },
     .{ .source = "src/engine/renderer3d/shaders/shadow_mask.frag", .stage = .fragment, .module = .engine, .name = "shadow_mask_frag" },
+    .{ .source = "src/engine/renderer3d/shaders/cluster.vert", .stage = .vertex, .module = .engine, .name = "cluster_vert" },
+    .{ .source = "src/engine/renderer3d/shaders/cluster_shadow.vert", .stage = .vertex, .module = .engine, .name = "cluster_shadow_vert" },
+    .{ .source = "src/engine/renderer3d/shaders/cluster_cull.comp", .stage = .compute, .module = .engine, .name = "cluster_cull_comp" },
     .{ .source = "src/engine/renderer3d/shaders/post.frag", .stage = .fragment, .module = .engine, .name = "post_3d_frag" },
     .{ .source = "src/engine/renderer3d/shaders/lines.vert", .stage = .vertex, .module = .engine, .name = "lines_vert" },
     .{ .source = "src/engine/renderer3d/shaders/lines.frag", .stage = .fragment, .module = .engine, .name = "lines_frag" },
@@ -224,5 +227,6 @@ fn stageArg(stage: format.shader.Stage) []const u8 {
     return switch (stage) {
         .vertex => "vert",
         .fragment => "frag",
+        .compute => "comp",
     };
 }

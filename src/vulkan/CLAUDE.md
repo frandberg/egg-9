@@ -47,7 +47,7 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   dispatch with `error.ComputePassInactive`, and what comes with compute — an indirect draw and a buffer
   cleared — with `error.ComputeUnsupported`. A render pass's `read_buffers` need no barrier while nothing
   here writes a buffer but the transfer queue, whose writes are ordered already; each must still be a
-  buffer. Metal explores it first; here it is compute pipelines, a
+  buffer. So the 3D renderer draws a clustered mesh by its levels here. Metal explores it first; here it is compute pipelines, a
   pass's declared reads and writes made barriers, and `vkCmdDispatch`.
 - **Pass times are not recorded yet** (`Gpu.PassTimes`): `Limits.pass_times` is `false`, a set is
   refused with `error.PassTimesUnsupported`, and a pass naming a slot with `error.PassTimesNotFound`.
