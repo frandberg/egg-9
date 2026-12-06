@@ -1,16 +1,15 @@
 # build/
 
 Build-graph helpers, not runtime code, and **engine-only**: anything specific to a game belongs in its
-project (`examples/platformer/project.zon` for the platformer).
+project (the examples' `project.zon`, in their own repository).
 
 - **`project/project.zig` — a project, and everything built from it.** `project.add(b, .{ .engine,
   .description = @import("project.zon") })` makes the game module and its `asset_names`, the program,
   the app (`run`, `install`, `-Dkind`), the export (`export`, a second app of the same program,
   installed `portable`, its install step `export-<name>` since `install-<name>` is the game's — `App`'s
   `install_step_name`), `editor` — egg-9's one editor (`editor/build.zig`), built in the project and run
-  on it — and `asset-reg`. Every example under
-  `examples/` is built through it exactly as any project is, by `Engine.fromDependency` on this
-  checkout by path. The engine's target and mode are read off its modules, which a consumer chose when
+  on it — and `asset-reg`. The examples are built through it exactly as any project is, by
+  `Engine.fromDependency`. The engine's target and mode are read off its modules, which a consumer chose when
   it asked for the dependency.
 - **`game-library`: the game as a dynamic library** (`project.add`), its root generated — `std_options`
   from `application.library`, and `exportGame(@import("game").Game)` — so a game is written the same
@@ -35,7 +34,7 @@ project (`examples/platformer/project.zon` for the platformer).
   depending on it; when it is not the root build (`b.dep_prefix` is not empty) it stops after the
   engine's modules and tools. The test and benchmark roots (`TestRoots`, `Modules.tests`) read
   `tests/assets/`, which a fetched package does not carry, and configuring them would cost every
-  consumer's configure. The root builds no game at all: the examples are projects of their own.
+  consumer's configure. The root builds no game at all: the examples are a project of their own.
 - **A default install has `install-<app>-assets` too** (`install.zig`'s `installDefaultApp`): the
   manifest alone, which `install-<app>` depends on: for an app running while its assets are rebuilt
   (`Declaration.reload_assets`), whose executable a whole install would write over for nothing. The
@@ -51,16 +50,27 @@ project (`examples/platformer/project.zon` for the platformer).
 - **The editor's own registry is `editor/assets/registry.json`, empty**: the editor serves the assets
   of the project it opens (`Assets.openRoot`), and the runtime needs a manifest to start.
 - **`new-project` and `test-project` are the root's** (`build.zig`'s `addProjectSteps`); `test-project`
-  also builds each example (`build.zig`'s `examples`). Both hand the generator (`Modules.project_init`,
+  also builds the examples (`build.zig.zon`'s `examples`). Both hand the generator (`Modules.project_init`,
   host-targeted, not installed) egg-9's root as a *string* (`--engine=`): a directory argument would
   hash the whole tree, `.zig-cache` included, into the step's key. `test-project` generates into the
   cache, then runs the installed editor's `egg9 build . install export game-library` in the generated
-  directory and in each example — `egg9` run where the editor's install put it, since it finds the
+  directory and in a copy of the examples — `egg9` run where the editor's install put it, since it finds the
   tools beside itself, so `test-project` needs the default `-Deditor-kind` and refuses another by
   name; that step's real inputs are the engine's sources, which it cannot list, so it always runs
   (`has_side_effects`) and the project's own build decides what is stale. It also runs plain
   `zig build install` in the generated project and expects the refusal. The generated project fetches
   into its own `zig-pkg/`, as Zig 0.17 does for every package.
+  - **The examples are a lazy dependency whose directory alone is used** (`findExamples`). Asked for
+    by `b.lazyImport`, which has Zig fetch a package without running its `build.zig`, and found by
+    `std.Build.package_map`, the build runner's own map from a package's hash to its directory — not
+    `b.lazyDependency`, which would run their build, and with it configure the egg-9 they name: a
+    second engine, on every configure of this one. Fetched on the first configure that runs
+    `addProjectSteps` — any, since configuring does not know which step was asked for — and kept in
+    `zig-pkg/` from then on, with the egg-9 commit they name.
+  - **They are built from a copy, never in place**: a project's build writes beside it — the packages
+    it fetches, into `zig-pkg/` — and a package's directory is never written into. They name egg-9 by
+    URL, so `egg9` builds them against this checkout (`--fork`), and their cache is
+    `.zig-cache/test-project-examples/` for the generated project's reason.
   - **The generated project's build keeps one cache, `.zig-cache/test-project/`** (`--cache-dir`), not
     its own `.zig-cache` beside its sources. The project lands in a new directory each time the
     generator changes, and with a cache of its own each one started cold — a minute and a gigabyte or

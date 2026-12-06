@@ -1,8 +1,0 @@
-.{
-    .name = "Courtyard",
-    .bundle_identifier = "dev.frandberg.egg-9.courtyard",
-    .registry = "assets/registry.json",
-    .first_scene = "assets/scenes/courtyard.json",
-    .game = "src/game/root.zig",
-    .program = "src/root.zig",
-}

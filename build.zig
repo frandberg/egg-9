@@ -2,8 +2,8 @@
 //!
 //! Its `pub` declarations below are the package's build-time API: a downstream `build.zig` that
 //! does `@import("egg_9")` sees exactly this namespace and nothing else, so anything a consumer
-//! needs must be re-exported here. `examples/` holds projects built through it, each depending on this
-//! checkout by path as a user's project does.
+//! needs must be re-exported here. The examples are a project of their own, fetched by `test-project`
+//! (`build.zig.zon`'s `examples`).
 
 const std = @import("std");
 const modules = @import("build/internal/modules.zig");
@@ -136,7 +136,7 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile, editor_
     // export and its game as a library, by the editor's tools through `egg9` — on this checkout by
     // path. What being a dependency of a real project means, checked end to end; never part of `test`,
     // since it builds two apps.
-    const test_project = b.step("test-project", "Generate a project and build it and every example — game, export, game library — with the editor's tools, against this checkout");
+    const test_project = b.step("test-project", "Generate a project and build it and the examples — game, export, game library — with the editor's tools, against this checkout");
     // `egg9` finds the tools beside itself, so it runs installed: where a default install puts it.
     if (editor_kind != .default) {
         test_project.dependOn(&b.addFail("test-project runs the editor's egg9 from a default install: leave -Deditor-kind at its default").step);
@@ -161,9 +161,27 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile, editor_
     refused.expectStdErrMatch("egg-9's build tools come from its editor");
     test_project.dependOn(&refused.step);
 
-    // Each example, built the same way: a project like the generated one, depending on this checkout by
-    // path, with content of its own.
-    for (examples) |example| test_project.dependOn(buildWithEgg9(b, egg9, editor_install, b.path(example), null));
+    // The examples, built the same way: a project of their own, fetched, naming egg-9 by URL — which
+    // `egg9` builds against this checkout (`--fork`) — copied out of their package's directory first,
+    // since a build writes beside its project and a package is never written into.
+    if (findExamples(b)) |examples| {
+        const copy = b.addWriteFiles();
+        const examples_root = copy.addCopyDirectory(examples, "examples", .{});
+        const examples_cache = b.root.joinString(b.allocator, ".zig-cache/test-project-examples") catch @panic("OOM");
+        test_project.dependOn(buildWithEgg9(b, egg9, editor_install, examples_root, examples_cache));
+    }
+}
+
+/// The examples' directory (`build.zig.zon`'s `examples`), or `null` until they are fetched, which
+/// asking for them here has the build do before it configures again. Asked for by `lazyImport`, which
+/// fetches a package without running its build: the examples' would configure the egg-9 they name,
+/// a second one, to no use, since nothing but their directory is wanted.
+fn findExamples(b: *std.Build) ?std.Build.LazyPath {
+    if (b.lazyImport(@This(), "examples") == null) return null;
+    const hash = for (b.available_deps) |dependency| {
+        if (std.mem.eql(u8, dependency[0], "examples")) break dependency[1];
+    } else unreachable;
+    return .{ .cwd_relative = std.Build.package_map.get(hash).?.build_root };
 }
 
 /// The project in `directory` built through the editor's installed `egg9` — its game, its export and its
@@ -182,9 +200,6 @@ fn buildWithEgg9(b: *std.Build, egg9: std.Build.LazyPath, editor_install: *std.B
     build_project.has_side_effects = true;
     return &build_project.step;
 }
-
-/// The example projects, each a directory with its own `build.zig` on this checkout by path.
-const examples = [_][]const u8{ "examples/platformer", "examples/courtyard", "examples/landscape" };
 
 /// `test`, `test-gpu`, `test-golden` and `bench-physics`. `test` runs the modules that have tests,
 /// so it stays buildable while the rest of the tree is not; a module gets a line here when it gains
@@ -244,17 +259,9 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // The engine's committed shaders against their sources, as `zig fmt --check` below holds the
     // sources to their form (`zig build engine-shaders` rewrites them).
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.committed_shaders })).step);
-    // Every source egg-9 owns is in `zig fmt`'s form: the tree's, and each example's but for what its
-    // build fetched and made.
-    const fetched_and_made = b.allocator.alloc(std.Build.LazyPath, examples.len * 3) catch @panic("OOM");
-    for (examples, 0..) |example, index| {
-        for ([_][]const u8{ "zig-pkg", ".zig-cache", "zig-out" }, 0..) |directory, at| {
-            fetched_and_made[index * 3 + at] = b.path(b.fmt("{s}/{s}", .{ example, directory }));
-        }
-    }
+    // Every source egg-9 owns is in `zig fmt`'s form.
     test_step.dependOn(&b.addFmt(.{
-        .paths = &.{ b.path("build.zig"), b.path("build"), b.path("src"), b.path("editor"), b.path("tests"), b.path("bench"), b.path("examples") },
-        .exclude_paths = fetched_and_made,
+        .paths = &.{ b.path("build.zig"), b.path("build"), b.path("src"), b.path("editor"), b.path("tests"), b.path("bench") },
         .check = true,
     }).step);
 

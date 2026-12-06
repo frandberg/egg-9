@@ -387,8 +387,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   type and the path stored are relative to it, with no cwd fallback and no second convention. The
   restriction is the point — **the path you type is the path stored, verbatim**, so there is no
   relativization, no `std.fs.path.relative`, and nothing that can disagree with itself.
-  - That is why the asset tree sits *beside* `registry.json` (`examples/platformer/assets/{registry.json,
-    textures/, atlases/, scenes/, tilemaps/, prefabs/, fonts/}`) rather than under a `src/` level.
+  - That is why the asset tree sits *beside* `registry.json` (the examples' `assets/{registry.json,
+    textures/, atlases/, scenes/, tilemaps/, prefabs/, fonts/, meshes/}`) rather than under a `src/` level.
   - It is also why `AssetInfo` carries `registry_path` and nothing else about paths: the source root
     is `dirname(registry_path)`, and the tool has no `--source-root`.
   - The cost is real but small: `--texture=textures/hero.png` is anchor-relative, so it will not

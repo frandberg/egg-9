@@ -135,33 +135,22 @@ From the editor, **Game → Run** (Ctrl+R, Cmd+R on macOS) and **File → Export
 editor keeps the game and its assets built while a project is open, rebuilding them as their sources
 change, and loads each rebuild.
 
-## The example
+## The examples
 
-`examples/platformer/` is a small platformer made the same way — a player, crates, coins, a
-tilemap, lights and a sign — and is the best place to see how a game uses the engine:
-
-```sh
-zig build editor -- examples/platformer             # in egg-9: the editor, on the platformer
-zig-out/bin/egg9 build examples/platformer run     # the game
-```
-
-`examples/courtyard/` is a 3D one: a courtyard of glTF models — pillars, crates and glowing orbs under
-an evening sun — to walk around in first person, W, A, S, D with the right mouse button held to look,
-Space to jump and F1 to see its physics, and to edit in the editor's 3D view:
+[egg9-examples](https://github.com/frandberg/egg9-examples) is one project made the same way, and the
+best place to see how a game uses the engine. Its scenes are `level`, a small platformer — a player,
+crates, coins, a tilemap, lights and a sign — and `courtyard`, a 3D one: glTF models — pillars, crates
+and glowing orbs under an evening sun — to walk around in first person, W, A, S, D with the right mouse
+button held to look, Space to jump and F1 to see its physics, and to edit in the editor's 3D view.
+Clone it beside egg-9:
 
 ```sh
-zig-out/bin/egg9 build examples/courtyard run
-zig build editor -- examples/courtyard
+git clone https://github.com/frandberg/egg9-examples ../egg9-examples
+zig build editor -- ../egg9-examples              # in egg-9: the editor, on the examples
+zig-out/bin/egg9 build ../egg9-examples run      # the game, on the level
 ```
 
-`examples/landscape/` is a larger one: a terrain half a kilometer across, hills and ridges, strewn with
-300 boulders — what levels of detail and clusters are seen on. Walked as the courtyard is; F2 flies over
-it (W, A, S, D, Q and E), and F3 logs what the last frame cost on the GPU:
-
-```sh
-zig-out/bin/egg9 build examples/landscape run
-zig build editor -- examples/landscape
-```
+It names egg-9 by URL; the editor and `egg9` build it against the egg-9 they were built from.
 
 ## Documentation
 
@@ -181,8 +170,8 @@ program for every project: it opens, makes and switches projects itself.
 | `zig build test --fuzz=1M --release=safe` | the same, with the fuzz tests' inputs searched for a failure |
 | `zig build test-gpu` | each GPU backend against a real headless device |
 | `zig build test-golden` | rendering on each backend compared against reference images |
-| `zig build editor -- examples/platformer` | the editor, built from your checkout, on a project |
-| `zig build test-project` | a generated project and every example, built against this checkout |
+| `zig build editor -- ../egg9-examples` | the editor, built from your checkout, on a project |
+| `zig build test-project` | a generated project and the examples, built against this checkout |
 | `zig build bench-physics --release=fast` | the physics benchmark |
 
 ## Roadmap

@@ -912,9 +912,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 
 ## Helpers an app would otherwise write: `AssetSet`, `SpriteRef`, `background`, `PanZoom2D`, `Follow2D`
 
-The platformer example is the check on these: its `game/Game.zig` is meant to be engine calls plus
-game logic, and each of these is code that would otherwise be plumbing there
-(`examples/platformer/CLAUDE.md`). The rule that admits one: **it is the same code in every app, and
+The examples are the check on these: their game is meant to be engine calls plus game logic, and
+each of these is code that would otherwise be plumbing there (the examples' `CLAUDE.md`, in their
+own repository). The rule that admits one: **it is the same code in every app, and
 getting it wrong fails silently.** The rule that keeps one out: it decides something only the app
 can — which is why the engine gives an entity no meaning. The common authored → live loop is the
 engine's, opt-in (`engine.World2D`): what an entity draws and how it collides is the
@@ -997,7 +997,7 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   frame — is drawn with.
 - **`renderer2d/sprite/SpriteRef.zig` names a sprite in authored data**: atlas handle plus
   `BoundedString(32)` name, which serializes by reflection as a nested object with no code of its
-  own. Named, not indexed, for the reason in `examples/platformer/CLAUDE.md`.
+  own. Named, not indexed, for the reason in the examples' `CLAUDE.md`.
 - **`scene2d.load` is the one call from a scene handle to a `Scene2D`**: load, parse, the scene's rules
   (every entity tagged and placed, parents that name entities of the scene, the screen layer's),
   prefab instances resolved, every file unloaded on every path (`scene/`, below). What earns it its
