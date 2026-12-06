@@ -5,6 +5,10 @@
 //! broken — is kept refused until its entity names another or the assets reload (`forgetBuilt`), so its
 //! failure is said once rather than every frame. Each body's collider is outlined the same way, through
 //! the renderer's lines (`drawColliders`), a collision mesh that cannot be loaded refused once too.
+//!
+//! **Nothing is waited for.** A mesh or a collision mesh is started loading the first frame it is named
+//! and drawn from the frame its load is done (`isLoaded`): a scene of large meshes opens at once and
+//! fills in, rather than holding the frame — and the window — until every one is loaded.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -69,6 +73,15 @@ pub fn draw(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet, renderer
     var meshes = of.scene.constQuery(&.{.mesh});
     while (meshes.next()) |item| {
         if (self.refused.contains(item.uuid)) continue;
+        const loaded = isLoaded(assets, .{ .mesh = item.mesh.mesh }) catch |err| switch (err) {
+            error.OutOfMemory => |e| return e,
+            else => {
+                try self.refused.put(self.allocator, item.uuid, .{ .mesh = item.mesh.mesh, .failure = err });
+                continue;
+            },
+        };
+        // Drawn once it is loaded, its wait then none.
+        if (!loaded) continue;
         renderer.drawMesh(assets, item.mesh.*, of.hierarchy.world(item.uuid).mat4()) catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
             else => try self.refused.put(self.allocator, item.uuid, .{ .mesh = item.mesh.mesh, .failure = err }),
@@ -103,6 +116,15 @@ pub fn drawColliders(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet,
         const mesh: ?engine.Assets.CollisionMesh = switch (item.body.collider.shape) {
             .mesh => |shape| loaded: {
                 if (self.refused_shapes.contains(item.uuid)) continue;
+                // Outlined once it is loaded, its wait then none.
+                const loaded = isLoaded(assets, .{ .collision_mesh = shape.mesh }) catch |err| switch (err) {
+                    error.OutOfMemory => |e| return e,
+                    else => {
+                        try self.refused_shapes.put(self.allocator, item.uuid, shape.mesh);
+                        continue;
+                    },
+                };
+                if (!loaded) continue;
                 break :loaded assets.loadCollisionMesh(shape.mesh) catch |err| switch (err) {
                     error.OutOfMemory => |e| return e,
                     else => {
@@ -122,6 +144,13 @@ pub fn drawColliders(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet,
         for (self.segments.items) |segment| self.lines.appendAssumeCapacity(.{ .from = segment[0], .to = segment[1], .color = color });
     }
     try renderer.drawLines(self.lines.items, style.width);
+}
+
+/// Whether `handle` has finished loading through `assets`, its load started if this is the first frame
+/// that asks — never waiting. A load that failed is its error.
+fn isLoaded(assets: *engine.AssetSet, handle: engine.asset.Handle) engine.Assets.Error!bool {
+    try assets.start(handle);
+    return try assets.assets.status(handle) == .ready;
 }
 
 /// Why `uuid`'s mesh draws nothing, if it does not.

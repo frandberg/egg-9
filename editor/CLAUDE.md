@@ -733,7 +733,11 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   (`SceneDrawing3D`, `Renderer3D.drawMesh`/`drawLight`) from the scene as authored, each where its
   hierarchy places it, on a renderer group that holds only how it looks — the scene's environment and
   clear color. Nothing is kept of what was drawn, as in 2D: an edit shows the frame it is made. A mesh
-  that cannot be drawn is refused once, until its entity names another or the assets reload. **Unlit**
+  that cannot be drawn is refused once, until its entity names another or the assets reload. **Nothing
+  is waited for**: a mesh, and a collider's collision mesh, is started loading the first frame it is
+  named and drawn from the frame its load is done (`SceneDrawing3D.isLoaded`), because a frame waiting
+  on a load holds the whole window — AppKit gets no turn, and the editor hangs blank until every mesh
+  of a large scene is loaded. **Unlit**
   (the toolbar's Lighting off) is a white ambient and no light, the rest of the environment kept. A
   second sun is not drawn; a save refuses the scene and says why.
 - **Overlays are hairlines on the viewport window's draw list** (`overlays.zig`), each world segment
