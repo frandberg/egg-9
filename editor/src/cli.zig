@@ -9,8 +9,14 @@
 //! egg9 build . export --prefix out
 //! egg9 build . asset-reg -- add --texture=textures/hero.png --color-space=srgb
 //! ```
+//!
+//! **The build ends with what started `egg9`.** Once its parent is gone — the editor, which runs every
+//! build of a project through it, crashed or was force quit — `egg9` interrupts the build as Ctrl+C
+//! would, so `zig build --watch` and the build runner it starts never outlive the editor
+//! (`editor/CLAUDE.md`). On macOS and Linux; not yet on Windows.
 
 const std = @import("std");
+const builtin = @import("builtin");
 const options = @import("editor_options");
 const tools = @import("project/tools.zig");
 
@@ -32,14 +38,35 @@ pub fn main(init: std.process.Init) !u8 {
     const fork = try tools.findForkFlag(init.gpa, arena, io, args[2], options.engine_root);
     const forked: []const []const u8 = if (fork) |flag| &.{flag} else &.{};
     const argv = try buildCommand(arena, options.zig_exe, try std.mem.concat(arena, []const u8, &.{ &flags, forked }), args[3..]);
+    // Its parent before the build starts, so a parent gone before the watch begins is seen too.
+    const parent = if (builtin.os.tag == .windows) {} else std.posix.getppid();
     var child = std.process.spawn(io, .{ .argv = argv, .cwd = .{ .path = args[2] } }) catch |err| {
         std.debug.print("egg9: cannot run {s} in {s}: {t}\n", .{ options.zig_exe, args[2], err });
         return 1;
     };
+    if (builtin.os.tag != .windows) {
+        // Detached: it ends with the process, once the build has.
+        const watch = std.Thread.spawn(.{}, interruptOnOrphaned, .{ io, parent, child.id.? }) catch |err| {
+            std.debug.print("egg9: cannot watch for its parent ending: {t}\n", .{err});
+            child.kill(io);
+            return 1;
+        };
+        watch.detach();
+    }
     return switch (try child.wait(io)) {
         .exited => |code| code,
         else => 1,
     };
+}
+
+/// Interrupt `build` once this process is no longer `parent`'s — its parent ended, and it was handed to
+/// another — as Ctrl+C would: `zig build` passes an interrupt on to the build runner it starts, which
+/// a build killed outright leaves running.
+fn interruptOnOrphaned(io: std.Io, parent: std.posix.pid_t, build: std.posix.pid_t) void {
+    while (std.posix.getppid() == parent) {
+        io.sleep(.fromMilliseconds(250), .awake) catch return;
+    }
+    std.posix.kill(build, .INT) catch {};
 }
 
 /// `zig build`, the tools' options, then `given`: the options first, since what follows a `--` in

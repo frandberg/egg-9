@@ -5,6 +5,9 @@
 //!
 //! A project naming egg-9 by URL is built against the editor's own egg-9 instead (`findForkFlag`), so
 //! the game library it builds carries the editor's fingerprint.
+//!
+//! The editor hands neither to a build itself: it runs every build through `egg9` (`findCli`), which
+//! adds both, and ends the build if the editor ends.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -33,6 +36,25 @@ fn makeFlags(allocator: std.mem.Allocator, directory: []const u8, extension: []c
         made += 1;
     }
     return flags;
+}
+
+/// The path of `egg9`, the editor's command line, beside the running executable, in `allocator`. Fails
+/// as `findFlags` does.
+pub fn findCli(allocator: std.mem.Allocator, io: std.Io) FindError![:0]u8 {
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const length = try std.process.executableDirPath(io, &buffer);
+    return makeCliPath(allocator, buffer[0..length], builtin.target.exeFileExt());
+}
+
+/// `egg9`'s path in `directory`, its executable's name with `extension`.
+fn makeCliPath(allocator: std.mem.Allocator, directory: []const u8, extension: []const u8) std.mem.Allocator.Error![:0]u8 {
+    return std.fmt.allocPrintSentinel(allocator, "{s}{c}{s}{s}", .{ directory, std.fs.path.sep, options.cli_name, extension }, 0);
+}
+
+test "egg9 is found beside the editor by the name its build gives it" {
+    const path = try makeCliPath(std.testing.allocator, "/e/bin", ".exe");
+    defer std.testing.allocator.free(path);
+    try std.testing.expectEqualStrings("/e/bin" ++ std.fs.path.sep_str ++ "egg9.exe", path);
 }
 
 /// Frees what `findFlags` returned.

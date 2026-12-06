@@ -158,26 +158,33 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   drops what was built from assets — the drawing's map and text quads and map bodies
   (`SceneDrawing2D.forgetBuilt`), the parsed prefabs (`Prefabs.forgetAll`) — and, if the game plays,
   stops and starts it, since a game builds its quads when it starts.
-- **Every build of a project runs the editor's build tools** (`project/tools.zig`): the five
-  installed beside the editor, found from where its executable is at startup (`Project.findTools`)
-  and passed to each build as `-D<tool>=<path>` after its compile flags — the watcher's, Run's,
-  Export's and opening's alike; New project runs at egg-9's root and needs none. A project's build
-  compiles no tools of its own, so a new project's first build is the game's own compile, seconds. A
-  platform that will not say where the editor is is logged, and each build then refuses for want of
-  the tools.
-- **A project naming egg-9 by URL is built against the editor's egg-9** (`tools.findForkFlag`): its
-  `build.zig.zon` read when it is opened, and `--fork=<egg-9's root>` passed after the tools' options
-  to every build of it, by the editor and `egg9` alike. Built from the commit it names, its game
-  library would carry another fingerprint and Play would refuse it. Only then, because Zig refuses a
-  `--fork` that matches no package, which a project naming egg-9 by path is — that path is the
-  editor's egg-9 already, or the project was made from another checkout and its fingerprint is that
-  one's either way.
-- **`egg9`, the editor's command line** (`src/cli.zig`), installed beside it: `egg9 build <project>
-  [zig build arguments…]` runs `zig build` in the project with the same tools, for CI, scripts and a
-  terminal, and exits as the build does. The tools' options go before what it is given, since what
-  follows a `--` is a step's own (`asset-reg -- …`). A program of its own rather than the editor run
-  headless: the runtime opens every canvas an app declares, so a windowless editor would need the app
-  contract to allow none.
+- **Every build of a project runs through `egg9`, the editor's command line** (`src/cli.zig`),
+  installed beside it and found from where the editor's executable is at startup (`Project.findCli`):
+  the watcher's, Run's, Export's and opening's alike are `egg9 build <project> <steps…>`, the compile
+  flags after; New project runs `zig build new-project` at egg-9's root, which is no project. A
+  platform that will not say where the editor is is logged, and each build is then refused in the
+  status line. `egg9` hands the build what the editor's are owed:
+  - **The editor's build tools** (`project/tools.zig`): the five installed beside it, passed as
+    `-D<tool>=<path>` before what it is given, since what follows a `--` is a step's own
+    (`asset-reg -- …`). A project's build compiles no tools of its own, so a new project's first build
+    is the game's own compile, seconds.
+  - **For a project naming egg-9 by URL, the editor's egg-9** (`tools.findForkFlag`): its
+    `build.zig.zon` read, and `--fork=<egg-9's root>` passed. Built from the commit it names, its game
+    library would carry another fingerprint and Play would refuse it. Only then, because Zig refuses a
+    `--fork` that matches no package, which a project naming egg-9 by path is — that path is the
+    editor's egg-9 already, or the project was made from another checkout and its fingerprint is that
+    one's either way.
+  - **An end with the editor's**: once its parent is gone — the editor crashed or was force quit, and
+    nothing of it is left to interrupt anything — `egg9` interrupts the build as Ctrl+C would
+    (`interruptOnOrphaned`). `zig build` becomes the build runner it starts, so an interrupt reaches the
+    runner; one that reaches nothing leaves `zig build --watch` watching the project for good, and the
+    next editor's watcher and it rebuild it in turn, each seeing the other's build as a change. Through
+    `egg9` rather than the editor because a crashed process runs no code: what ends the build has to
+    outlive the editor. Not yet on Windows (root `CLAUDE.md`, Residue).
+- **`egg9` is also for a terminal**: `egg9 build <project> [zig build arguments…]` for CI and scripts,
+  exiting as the build does. A program of its own rather than the editor run headless: the runtime
+  opens every canvas an app declares, so a windowless editor would need the app contract to allow
+  none.
 - **One build at a time beside the watcher**: Run, Export, New project and Open project are off while
   one runs, and run beside the watcher, which Zig's cache allows; a running game can always be
   stopped. Closing the editor interrupts all three and waits.

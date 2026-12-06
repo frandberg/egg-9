@@ -30,6 +30,7 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     editor_options.addOption([:0]const u8, "engine_root", b.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
     editor_options.addOption([:0]const u8, "zig_exe", b.allocator.dupeSentinel(u8, b.graph.zig_exe, 0) catch @panic("OOM"));
     editor_options.addOption([]const []const u8, "tool_names", &tool_options);
+    editor_options.addOption([]const u8, "cli_name", cli_name);
 
     const imports = editorImports(b);
     const editor_module = b.createModule(.{
@@ -50,7 +51,7 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
     // own when it is cross-compiled. Beside them, `egg9`, its command line (`src/cli.zig`).
     const carried = if (engine.resolved_target.?.query.isNative()) host_tools else modules.createTools(b, engine.resolved_target.?);
     const cli = b.addExecutable(.{
-        .name = "egg9",
+        .name = cli_name,
         .root_module = b.createModule(.{
             .root_source_file = b.path("editor/src/cli.zig"),
             .target = engine.resolved_target.?,
@@ -89,6 +90,7 @@ pub fn addTests(b: *std.Build) *std.Build.Step {
     options.addOption([:0]const u8, "name", name);
     inline for (.{ "engine_root", "zig_exe" }) |option| options.addOption([:0]const u8, option, "test-" ++ option);
     options.addOption([]const []const u8, "tool_names", &tool_options);
+    options.addOption([]const u8, "cli_name", cli_name);
     const imports = editorImports(b);
     const tests_module = b.createModule(.{
         .root_source_file = b.path("editor/src/tests.zig"),
@@ -127,6 +129,9 @@ fn toolsArray(tools: modules.Tools) [tool_names.len]*std.Build.Step.Compile {
 }
 
 const tool_names = @typeInfo(modules.Tools).@"struct".field_names;
+
+/// `egg9`'s executable: what the editor runs every build of a project through, found beside it.
+const cli_name = "egg9";
 
 /// The tools by the names the editor passes them under, which a project's build reads them by
 /// (`asset_pipeline.artifact_names`), in the order of `modules.Tools`.

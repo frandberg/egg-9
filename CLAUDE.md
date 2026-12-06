@@ -1219,6 +1219,11 @@ decision changes it.
 
 **Residue**, for a later pass. What a pass leaves undone goes here, with why.
 
+- **On Windows a build the editor runs can outlive it.** `egg9` ends its build when its parent ends
+  by watching for being handed to another parent (`editor/src/cli.zig`), which is POSIX's; Windows
+  has no such handover, and its way — a job object closing with its last handle, which takes every
+  process in it — needs a machine to check it on. The editor's own interrupt there terminates `egg9`
+  outright (`Process.interrupt`), which may leave `zig build`'s build runner running as well.
 - **Two of `GameLibrary`'s refusals have no test**: a library that is no game library
   (`error.GameLibraryUnrecognized`) and one built with another fingerprint (`error.FingerprintMismatch`).
   Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
