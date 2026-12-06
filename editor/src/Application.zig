@@ -150,6 +150,9 @@ scene_camera: ?engine.camera.Camera = null,
 /// A prefab to open over the scene, or leaving the one open: asked for this frame and done at the top of
 /// the next (`applyPrefabChange`), so a frame's history is begun and committed on one document.
 prefab_change: ?PrefabChange = null,
+/// A scene to open, owned: asked for this frame and opened at the top of the next (`applySceneChange`),
+/// for the same reason — and because one of the other kind frees the document the frame is drawing.
+scene_change: ?[:0]u8 = null,
 /// The editor's one viewport — the scene in a dockable window — which the view of either kind draws
 /// into and a game playing is shown in.
 viewport: imgui.Viewport,
@@ -372,6 +375,7 @@ fn closeProject(self: *Application) void {
     self.prefab_document = null;
     self.scene_camera = null;
     self.prefab_change = null;
+    self.forgetSceneChange();
     self.destroyDocument(self.document);
     self.sources.deinit();
     self.registry_index.deinit();
@@ -645,8 +649,9 @@ fn readRegistryTime(self: *Application, registry_path: []const u8) ?std.Io.Times
 }
 
 /// Edit the scene at `path` — asking first while there are unsaved edits, unless that was `asked` —
-/// framed afresh and remembered. Not while the game plays, which may be playing this scene.
-pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneError!void {
+/// framed afresh and remembered, from the next frame on (`applySceneChange`). Not while the game plays,
+/// which may be playing this scene.
+pub fn openScene(self: *Application, path: []const u8, asked: bool) std.mem.Allocator.Error!void {
     if (self.play.isPlaying()) {
         self.status.set("stop the game to open another scene", .{});
         return;
@@ -660,6 +665,21 @@ pub fn openScene(self: *Application, path: []const u8, asked: bool) OpenSceneErr
         self.confirm = .{ .open = try self.ctx.allocator.dupeSentinel(u8, path, 0) };
         return;
     }
+    const owned = try self.ctx.allocator.dupeSentinel(u8, path, 0);
+    self.forgetSceneChange();
+    self.scene_change = owned;
+}
+
+fn forgetSceneChange(self: *Application) void {
+    if (self.scene_change) |path| self.ctx.allocator.free(path);
+    self.scene_change = null;
+}
+
+/// The scene `openScene` asked for this frame, opened before the next reads the document.
+fn applySceneChange(self: *Application) OpenSceneError!void {
+    const path = self.scene_change orelse return;
+    self.scene_change = null;
+    defer self.ctx.allocator.free(path);
     // A scene of the open kind is opened in the document, which keeps what is its own — a 2D scene's
     // painted maps and edited animators; one of the other kind gets a document of its kind, made whole
     // before the old one goes.
@@ -880,6 +900,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
     }
     imgui.gizmo.beginFrame();
     try self.applyPrefabChange();
+    try self.applySceneChange();
     const editing_document = self.editing();
     // The animators the scene's sprites are drawn by, read before the session that may edit one: from
     // the scene as last drawn, so one first drawn this frame is read at the next.

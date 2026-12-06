@@ -347,8 +347,12 @@ stopped: what that means is the host's to decide.
   and opens it in the document if the kind is the same — keeping a 2D scene's painted maps and edited
   animators — or makes a document of the other kind, whole, before the old one goes, with the editor's
   references (`owned`) and the drawing's caches made again through it (`replaceDocument`). Each document
-  is on the heap, so nothing points into a union that changes kind. The panels, the commands, the menus
-  and the palette are handed the document in front by its kind (`inline else => |document, format|`).
+  is on the heap, so nothing points into a union that changes kind. **A scene is opened at the top of
+  the frame after it is asked for** (`openScene` records it, `applySceneChange` opens it, beside
+  `applyPrefabChange`): the frame reads its document once, before the menus and panels that ask, and
+  one of the other kind frees that document — opened where it is asked, the rest of the frame drew a
+  freed one. The panels, the commands, the menus and the palette are handed the document in front by
+  its kind (`inline else => |document, format|`).
   File → New 3D scene makes one; a prefab is a 2D scene's, edited over one.
 - **Which scene is the document's (`Document.scene_path`), not the build's.** The editor starts on the
   scene opened last, while its file is there, or the project's first scene (`project.zon`'s
