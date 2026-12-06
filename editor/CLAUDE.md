@@ -165,6 +165,13 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   compiles no tools of its own, so a new project's first build is the game's own compile, seconds. A
   platform that will not say where the editor is is logged, and each build then refuses for want of
   the tools.
+- **A project naming egg-9 by URL is built against the editor's egg-9** (`tools.findForkFlag`): its
+  `build.zig.zon` read when it is opened, and `--fork=<egg-9's root>` passed after the tools' options
+  to every build of it, by the editor and `egg9` alike. Built from the commit it names, its game
+  library would carry another fingerprint and Play would refuse it. Only then, because Zig refuses a
+  `--fork` that matches no package, which a project naming egg-9 by path is — that path is the
+  editor's egg-9 already, or the project was made from another checkout and its fingerprint is that
+  one's either way.
 - **`egg9`, the editor's command line** (`src/cli.zig`), installed beside it: `egg9 build <project>
   [zig build arguments…]` runs `zig build` in the project with the same tools, for CI, scripts and a
   terminal, and exits as the build does. The tools' options go before what it is given, since what

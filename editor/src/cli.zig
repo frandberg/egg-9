@@ -1,10 +1,11 @@
 //! `egg9`, the editor's command line: a project built as the editor builds it, with no window, for CI,
 //! scripts and a terminal. `egg9 build <project> [zig build arguments…]` runs `zig build` in the
 //! project with the build tools installed beside it (`project/tools.zig`), as the editor hands them to
-//! every build it runs, and exits as the build does:
+//! every build it runs — and, for a project naming egg-9 by URL, its fork onto the egg-9 `egg9` was built
+//! from (`tools.findForkFlag`) — and exits as the build does:
 //!
 //! ```sh
-//! egg9 build examples/platformer run
+//! egg9 build ../egg9-examples run
 //! egg9 build . export --prefix out
 //! egg9 build . asset-reg -- add --texture=textures/hero.png --color-space=srgb
 //! ```
@@ -28,7 +29,9 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         },
     };
-    const argv = try buildCommand(arena, options.zig_exe, &flags, args[3..]);
+    const fork = try tools.findForkFlag(arena, io, args[2], options.engine_root);
+    const forked: []const []const u8 = if (fork) |flag| &.{flag} else &.{};
+    const argv = try buildCommand(arena, options.zig_exe, try std.mem.concat(arena, []const u8, &.{ &flags, forked }), args[3..]);
     var child = std.process.spawn(io, .{ .argv = argv, .cwd = .{ .path = args[2] } }) catch |err| {
         std.debug.print("egg9: cannot run {s} in {s}: {t}\n", .{ options.zig_exe, args[2], err });
         return 1;

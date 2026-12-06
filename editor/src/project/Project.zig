@@ -90,6 +90,9 @@ pub const Paths = struct {
     registry_path: [:0]const u8,
     /// The scene the editor opens the first time: `project.zon`'s.
     first_scene: [:0]const u8,
+    /// `--fork=<egg-9's root>` for a project naming egg-9 by URL, which every build of it passes so it
+    /// is built against the editor's egg-9 (`tools.findForkFlag`); `null` for one naming it by path.
+    engine_fork: ?[:0]const u8 = null,
 };
 
 /// What a directory needs to be a project, as a sentence ends: "it needs …".
@@ -141,6 +144,7 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) (as
         .assets_root = try std.fs.path.joinZ(arena, &.{ prefix, installed.assets }),
         .registry_path = try std.fs.path.joinZ(arena, &.{ root, description.registry }),
         .first_scene = try std.fs.path.joinZ(arena, &.{ root, description.first_scene }),
+        .engine_fork = try tools.findForkFlag(arena, io, root, options.engine_root),
     } };
 }
 
@@ -200,13 +204,18 @@ pub fn deinit(self: *Project, allocator: std.mem.Allocator) void {
     self.tool_flags = null;
 }
 
-/// What every build of a project passes `zig build` beside its steps: `compile_flags` and the tools'
-/// options, collected in `buffer`.
-fn collectFlags(self: *const Project, buffer: *[max_flags][]const u8) []const []const u8 {
+/// What every build of `paths`' project passes `zig build` beside its steps: `compile_flags`, the
+/// tools' options and its fork onto the editor's egg-9 if it has one, collected in `buffer`.
+fn collectFlags(self: *const Project, paths: Paths, buffer: *[max_flags][]const u8) []const []const u8 {
     @memcpy(buffer[0..compile_flags.len], compile_flags);
     const flags: []const []const u8 = if (self.tool_flags) |*found| found else &.{};
     @memcpy(buffer[compile_flags.len..][0..flags.len], flags);
-    return buffer[0 .. compile_flags.len + flags.len];
+    var count = compile_flags.len + flags.len;
+    if (paths.engine_fork) |fork| {
+        buffer[count] = fork;
+        count += 1;
+    }
+    return buffer[0..count];
 }
 
 fn freeThen(allocator: std.mem.Allocator, then: *Then) void {
@@ -260,7 +269,7 @@ pub fn startWatching(self: *Project, io: std.Io, status: *Status) void {
     self.watcher_ended = null;
     var argv: [max_argv][]const u8 = undefined;
     var flags: [max_flags][]const u8 = undefined;
-    self.watcher.start(io, watchCommand(self.zig, paths, self.collectFlags(&flags), &argv), paths.build_root) catch |err| {
+    self.watcher.start(io, watchCommand(self.zig, paths, self.collectFlags(paths, &flags), &argv), paths.build_root) catch |err| {
         status.set("cannot keep the game built: {t}", .{err});
     };
 }
@@ -324,7 +333,7 @@ pub fn runGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, status:
     const paths = (self.open orelse return).paths;
     var argv: [max_argv][]const u8 = undefined;
     var flags: [max_flags][]const u8 = undefined;
-    self.startBuild(allocator, io, status, runCommand(self.zig, paths, self.collectFlags(&flags), &argv), paths.build_root, .run, "building to run");
+    self.startBuild(allocator, io, status, runCommand(self.zig, paths, self.collectFlags(paths, &flags), &argv), paths.build_root, .run, "building to run");
 }
 
 /// Package the open project's game to ship into `folder`.
@@ -333,7 +342,7 @@ pub fn exportGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, stat
     var argv: [max_argv][]const u8 = undefined;
     var flags: [max_flags][]const u8 = undefined;
     const owned = try allocator.dupe(u8, folder);
-    self.startBuild(allocator, io, status, exportCommand(self.zig, self.collectFlags(&flags), &argv, folder), paths.build_root, .{ .exported = owned }, "exporting");
+    self.startBuild(allocator, io, status, exportCommand(self.zig, self.collectFlags(paths, &flags), &argv, folder), paths.build_root, .{ .exported = owned }, "exporting");
 }
 
 /// Make a project named `name` in `folder`, build it, and open it in the editor's place: three steps,
@@ -356,7 +365,7 @@ pub fn buildToOpen(self: *Project, allocator: std.mem.Allocator, io: std.Io, sta
     var flags: [max_flags][]const u8 = undefined;
     var message: [128]u8 = undefined;
     const what = std.fmt.bufPrint(&message, "building {s} to open it", .{opened.paths.name}) catch "building the project to open it";
-    self.startBuild(allocator, io, status, buildCommand(self.zig, opened.paths, self.collectFlags(&flags), &argv), opened.paths.build_root, .{ .open = opened }, what);
+    self.startBuild(allocator, io, status, buildCommand(self.zig, opened.paths, self.collectFlags(opened.paths, &flags), &argv), opened.paths.build_root, .{ .open = opened }, what);
 }
 
 /// Once an update: a build or a game that ended said so, and what follows a build done.
@@ -427,7 +436,7 @@ fn reportGame(status: *Status, end: Process.End) void {
 const compile_flags: []const []const u8 = if (builtin.os.tag == .linux and builtin.cpu.arch == .x86_64) &.{"-fincremental"} else &.{};
 
 /// The most a build's flags (`collectFlags`) and a whole command line hold.
-const max_flags = compile_flags.len + @typeInfo(tools.Flags).array.len;
+const max_flags = compile_flags.len + @typeInfo(tools.Flags).array.len + 1;
 const max_argv = 8 + max_flags;
 
 /// `zig build install-<name>-assets game-library --prefix <prefix>`: the game as the library Play
@@ -511,16 +520,21 @@ test "an export names its folder, its flags after" {
     try expectArgv(&.{ "/z/zig", "build", "export", "--prefix", "/out", "-Dmr_glsl=/e/mr_glsl" }, exportCommand("/z/zig", &.{"-Dmr_glsl=/e/mr_glsl"}, &argv, "/out"));
 }
 
-test "every build of a project passes the tools' options, after the compile flags" {
+test "every build of a project passes the tools' options after the compile flags, and its fork last" {
     var project: Project = .{};
     var buffer: [max_flags][]const u8 = undefined;
-    try std.testing.expectEqual(compile_flags.len, project.collectFlags(&buffer).len);
+    try std.testing.expectEqual(compile_flags.len, project.collectFlags(test_paths, &buffer).len);
     project.tool_flags = try tools.findFlags(std.testing.allocator, std.testing.io);
     defer tools.freeFlags(std.testing.allocator, &project.tool_flags.?);
-    const flags = project.collectFlags(&buffer);
-    try std.testing.expectEqual(max_flags, flags.len);
+    const flags = project.collectFlags(test_paths, &buffer);
+    try std.testing.expectEqual(max_flags - 1, flags.len);
     for (compile_flags, flags[0..compile_flags.len]) |expected, actual| try std.testing.expectEqualStrings(expected, actual);
     for (project.tool_flags.?, flags[compile_flags.len..]) |expected, actual| try std.testing.expectEqualStrings(expected, actual);
+    var forked = test_paths;
+    forked.engine_fork = "--fork=/e/egg-9";
+    const with_fork = project.collectFlags(forked, &buffer);
+    try std.testing.expectEqual(max_flags, with_fork.len);
+    try std.testing.expectEqualStrings("--fork=/e/egg-9", with_fork[max_flags - 1]);
 }
 
 test "a new project is made by the generator's step, its folder and name after the separator" {
@@ -554,5 +568,7 @@ test "a project is a directory with its build and a project.zon: its name, and w
     try std.testing.expectEqualStrings(sep ++ "zig-out" ++ sep ++ "Resources/Game/Assets", paths.assets_root[paths.build_root.len..]);
     try std.testing.expectEqualStrings("install-Game", paths.game_install_step);
     try std.testing.expectEqualStrings("install-Game-assets", paths.assets_install_step);
+    // No `build.zig.zon` names egg-9 by URL: built as it is.
+    try std.testing.expectEqual(null, paths.engine_fork);
     try std.testing.expectError(error.ProjectUnrecognized, read(std.testing.allocator, std.testing.io, "/nowhere/at/all"));
 }

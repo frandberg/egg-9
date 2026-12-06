@@ -2,6 +2,9 @@
 //! of a project as the options its build reads them from: `-D<tool>=<path>`, each the full path of the
 //! tool's executable, named as egg-9's build names them (`editor_options.tool_names`). A project builds
 //! no tools of its own, and refuses to build without these.
+//!
+//! A project naming egg-9 by URL is built against the editor's own egg-9 instead (`findForkFlag`), so
+//! the game library it builds carries the editor's fingerprint.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -35,6 +38,73 @@ fn makeFlags(allocator: std.mem.Allocator, directory: []const u8, extension: []c
 /// Frees what `findFlags` returned.
 pub fn freeFlags(allocator: std.mem.Allocator, flags: *const Flags) void {
     for (flags) |flag| allocator.free(flag);
+}
+
+pub const FindForkError = std.mem.Allocator.Error;
+
+/// `--fork=<engine_root>` when the project in `project_root` names egg-9 by URL in its `build.zig.zon`,
+/// in `allocator`: Zig then builds it against the egg-9 at `engine_root` rather than the commit it
+/// names. `null` for a project naming egg-9 by path, which is that egg-9 already and which `--fork`
+/// refuses, and for one whose `build.zig.zon` cannot be read, which its build reports itself.
+pub fn findForkFlag(allocator: std.mem.Allocator, io: std.Io, project_root: []const u8, engine_root: []const u8) FindForkError!?[:0]u8 {
+    const path = try std.fs.path.join(allocator, &.{ project_root, "build.zig.zon" });
+    defer allocator.free(path);
+    const source = std.Io.Dir.cwd().readFileAllocOptions(io, path, allocator, .limited(1 << 20), .of(u8), 0) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => return null,
+    };
+    defer allocator.free(source);
+    return if (try isEngineByUrl(allocator, source)) try std.fmt.allocPrintSentinel(allocator, "--fork={s}", .{engine_root}, 0) else null;
+}
+
+/// Whether a `build.zig.zon`'s `source` names egg-9 by URL. A manifest that does not parse names it by
+/// nothing.
+fn isEngineByUrl(allocator: std.mem.Allocator, source: [:0]const u8) std.mem.Allocator.Error!bool {
+    const Manifest = struct {
+        dependencies: struct {
+            egg_9: ?struct { url: ?[]const u8 = null } = null,
+        } = .{},
+    };
+    var arena = std.heap.ArenaAllocator.init(allocator);
+    defer arena.deinit();
+    var diagnostics: std.zon.parse.Diagnostics = undefined;
+    const manifest = std.zon.parse.fromSlice(Manifest, .{ .gpa = allocator, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics, .ignore_unknown_fields = true }) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        error.ParseZon => return false,
+    };
+    const engine = manifest.dependencies.egg_9 orelse return false;
+    return engine.url != null;
+}
+
+test "a project naming egg-9 by URL is forked onto the editor's, one naming it by path or not at all is not" {
+    const by_url =
+        \\.{
+        \\    .name = .examples,
+        \\    .version = "0.0.0",
+        \\    .fingerprint = 0x1234,
+        \\    .dependencies = .{
+        \\        .egg_9 = .{ .url = "https://github.com/frandberg/egg-9/archive/0123.tar.gz", .hash = "egg_9-0.1.0-abc" },
+        \\        .other = .{ .path = "../other", .lazy = true },
+        \\    },
+        \\    .paths = .{""},
+        \\}
+    ;
+    try std.testing.expect(try isEngineByUrl(std.testing.allocator, by_url));
+    try std.testing.expect(!try isEngineByUrl(std.testing.allocator, ".{ .name = .game, .dependencies = .{ .egg_9 = .{ .path = \"../..\" } } }"));
+    try std.testing.expect(!try isEngineByUrl(std.testing.allocator, ".{ .name = .game, .dependencies = .{} }"));
+    try std.testing.expect(!try isEngineByUrl(std.testing.allocator, ".{ .name = "));
+}
+
+test "the fork names the engine's root, and a project with no build.zig.zon has none" {
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
+    defer std.testing.allocator.free(root);
+    try std.testing.expectEqual(null, try findForkFlag(std.testing.allocator, std.testing.io, root, "/e/egg-9"));
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "build.zig.zon", .data = ".{ .dependencies = .{ .egg_9 = .{ .url = \"https://e/egg-9.tar.gz\" } } }" });
+    const flag = (try findForkFlag(std.testing.allocator, std.testing.io, root, "/e/egg-9")).?;
+    defer std.testing.allocator.free(flag);
+    try std.testing.expectEqualStrings("--fork=/e/egg-9", flag);
 }
 
 test "each tool is passed as its option, its executable's full path in the directory" {
