@@ -22,8 +22,8 @@ pub const math = @import("math");
 /// `BoundedString`/`BoundedArray` for authored fields that would otherwise be slices, `Uuid` — and
 /// `time.seconds` for per-second rates. See `src/utils/`.
 pub const utils = @import("utils");
-/// The asset vocabulary an app uses: handles, kinds and the formats it reads — atlas layouts,
-/// tilemaps, font, mesh and collision mesh layouts, the shader and texture metadata. Assets are loaded through the `Assets`
+/// The asset vocabulary an app uses: handles, kinds and the formats it reads — atlas layouts, a
+/// scene's envelope, tilemaps, font, mesh and collision mesh layouts, the shader and texture metadata. Assets are loaded through the `Assets`
 /// service an app is handed (`Context.assets`); an app never constructs a loader.
 pub const asset = struct {
     pub const Kind = asset_module.Kind;
@@ -54,6 +54,9 @@ pub const asset = struct {
     pub const AtlasLayout = asset_module.AtlasLayout;
     pub const shader = asset_module.shader;
     pub const texture = asset_module.texture;
+    /// A scene file's envelope: the kinds of scene (`scene.Format`, what `engine.scene.loadFormat`
+    /// answers) and how a file says which it is.
+    pub const scene = asset_module.scene;
     pub const Tilemap = asset_module.Tilemap;
     /// A baked font: its glyphs in a distance-field page, their advances and kerning, its metrics.
     pub const FontLayout = asset_module.FontLayout;

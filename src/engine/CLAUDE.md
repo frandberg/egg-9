@@ -17,8 +17,8 @@ makes; `light/`, the `Light` and `Environment` components; and `screen/`, the sc
 and the `ScreenAnchor` component that puts an entity there; `physics2d/`, 2D physics, with its
 components — `BodyDesc`, and under `tilemap/` the `TilemapCollider` and the merged bodies a map's
 solid cells make; `scene/`, what every kind of scene shares — under `storage/` how authored entities
-are stored and saved in the scene file format, generic over the set, the tag and its rules, and the
-hierarchy, each generic over a kind's components; `scene2d/`, the 2D authored side — what a 2D scene
+are stored and saved in the scene file format, generic over the set, the tag and its rules, the
+hierarchy, each generic over a kind's components, and which kind a scene asset is (`format.zig`); `scene2d/`, the 2D authored side — what a 2D scene
 holds, the engine's 2D components and no others, above the systems whose components it names, its
 prefabs, and a scene asset loaded and checked; `world2d/`, `World2D`, the engine's live 2D world,
 opt-in, above the scene and the systems: a scene's entities, the systems they move in, and their

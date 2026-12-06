@@ -62,6 +62,22 @@ test "a scene breaking a scene's rules is refused by name: an entity untagged, o
     try testing.expectError(error.SceneOfAnotherKind, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.deep));
 }
 
+test "a scene's kind is read from its file: a 2D scene's and a 3D scene's, each by the format it names" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    try testing.expectEqual(asset.scene.Format.scene2d, try engine.scene.loadFormat(testing.allocator, manager.assets(), demo));
+    try testing.expectEqual(asset.scene.Format.scene3d, try engine.scene.loadFormat(testing.allocator, manager.assets(), fixtures.deep));
+    // Unloaded on the way out: nothing is left loaded for the next load to find.
+    try testing.expectEqual(null, manager.sceneBytes(fixtures.deep));
+}
+
 test "a scene loads with each prefab instance made whole, its own components kept, and every file but what it uses unloaded" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

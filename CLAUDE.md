@@ -148,8 +148,8 @@ At the root:
     `.glb` cube placed by its nodes — each triangle facing its normal — and the cube baked as a
     collision mesh, its corners welded to eight, its twelve edges real and no diagonal; and a `.glb`
     sphere of 8192 triangles, the smallest cut into clusters, baked with them), and the
-    engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a 3D scene's
-    file refused by it by name, a scene
+    engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a scene's kind
+    read from its file, a 3D scene's file refused by it by name, a scene
     requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
     poll by name — and drawn bounds against the real manager;
   - **`tests/shaders/`**: the engine's committed shaders, SPIR-V and MSL, each mode's variant, byte

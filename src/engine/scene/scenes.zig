@@ -21,10 +21,15 @@ pub const Hierarchy = @import("hierarchy.zig").Hierarchy;
 pub const BrokenParent = @import("hierarchy.zig").BrokenParent;
 pub const findUntransformed = @import("hierarchy.zig").findUntransformed;
 
+/// Which kind a scene asset is, before loading it as one. See `format.zig`.
+pub const LoadFormatError = @import("format.zig").LoadFormatError;
+pub const loadFormat = @import("format.zig").loadFormat;
+
 test {
     _ = @import("storage/storage.zig");
     _ = @import("tag.zig");
     _ = @import("tags.zig");
     _ = @import("hierarchy.zig");
     _ = @import("dependencies.zig");
+    _ = @import("format.zig");
 }
