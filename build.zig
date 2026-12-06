@@ -2,8 +2,8 @@
 //!
 //! Its `pub` declarations below are the package's build-time API: a downstream `build.zig` that
 //! does `@import("egg_9")` sees exactly this namespace and nothing else, so anything a consumer
-//! needs must be re-exported here. The examples are a project of their own, fetched by `test-project`
-//! (`build.zig.zon`'s `examples`).
+//! needs must be re-exported here. The examples are a project of their own, cloned by `test-project`
+//! (`examples_commit`).
 
 const std = @import("std");
 const modules = @import("build/internal/modules.zig");
@@ -161,28 +161,18 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile, editor_
     refused.expectStdErrMatch("egg-9's build tools come from its editor");
     test_project.dependOn(&refused.step);
 
-    // The examples, built the same way: a project of their own, fetched, naming egg-9 by URL — which
-    // `egg9` builds against this checkout (`--fork`) — copied out of their package's directory first,
-    // since a build writes beside its project and a package is never written into.
-    if (findExamples(b)) |examples| {
-        const copy = b.addWriteFiles();
-        const examples_root = copy.addCopyDirectory(examples, "examples", .{});
-        const examples_cache = b.root.joinString(b.allocator, ".zig-cache/test-project-examples") catch @panic("OOM");
-        test_project.dependOn(buildWithEgg9(b, egg9, editor_install, examples_root, examples_cache));
-    }
+    // The examples, built the same way: a project of their own at `examples_commit`, cloned into the
+    // cache once per commit, naming egg-9 by URL — which `egg9` builds against this checkout (`--fork`).
+    const clone = b.addSystemCommand(&.{ "git", "-c", "advice.detachedHead=false", "clone", "--quiet", "--depth=1", "--revision=" ++ examples_commit, examples_url });
+    const examples = clone.addOutputDirectoryArg("examples");
+    const examples_cache = b.root.joinString(b.allocator, ".zig-cache/test-project-examples") catch @panic("OOM");
+    test_project.dependOn(buildWithEgg9(b, egg9, editor_install, examples, examples_cache));
 }
 
-/// The examples' directory (`build.zig.zon`'s `examples`), or `null` until they are fetched, which
-/// asking for them here has the build do before it configures again. Asked for by `lazyImport`, which
-/// fetches a package without running its build: the examples' would configure the egg-9 they name,
-/// a second one, to no use, since nothing but their directory is wanted.
-fn findExamples(b: *std.Build) ?std.Build.LazyPath {
-    if (b.lazyImport(@This(), "examples") == null) return null;
-    const hash = for (b.available_deps) |dependency| {
-        if (std.mem.eql(u8, dependency[0], "examples")) break dependency[1];
-    } else unreachable;
-    return .{ .cwd_relative = std.Build.package_map.get(hash).?.build_root };
-}
+/// The examples, a project of their own, and the commit of them `test-project` builds: moved when a
+/// change here needs one there.
+const examples_url = "https://github.com/frandberg/egg9-examples";
+const examples_commit = "a5ff5ae27433a51c55c3d40d6cd29c95f546066a";
 
 /// The project in `directory` built through the editor's installed `egg9` — its game, its export and its
 /// game as a library, into a prefix of its own — with its cache in `cache_dir`, or its own `.zig-cache`.

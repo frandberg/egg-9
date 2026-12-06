@@ -115,14 +115,6 @@
             .url = "git+https://github.com/zeux/meshoptimizer?ref=v1.3#a225a5772c29aef9fc8c182791dcaba048817cf9",
             .hash = "N-V-__8AAKXXJgAXx0obOw6VrZIzgVAjHQpHi_odAUKdc9vK",
         },
-        // The examples: one project of their own (github.com/frandberg/egg9-examples), which
-        // `test-project` builds against this checkout. Lazy, and never configured: its directory alone
-        // is used (`addProjectSteps`).
-        .examples = .{
-            .url = "https://github.com/frandberg/egg9-examples/archive/6603940b88fce68ef5a348427a90071399f2d4df.tar.gz",
-            .hash = "examples-0.0.0-0AjGzV4BCACkB8kqdYzoeZ0Hu5mUMmlJgPNMN0AEKoo7",
-            .lazy = true,
-        },
     },
     .paths = .{
         "build.zig",

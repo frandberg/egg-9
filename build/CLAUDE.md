@@ -50,27 +50,24 @@ project (the examples' `project.zon`, in their own repository).
 - **The editor's own registry is `editor/assets/registry.json`, empty**: the editor serves the assets
   of the project it opens (`Assets.openRoot`), and the runtime needs a manifest to start.
 - **`new-project` and `test-project` are the root's** (`build.zig`'s `addProjectSteps`); `test-project`
-  also builds the examples (`build.zig.zon`'s `examples`). Both hand the generator (`Modules.project_init`,
+  also builds the examples (`examples_commit`). Both hand the generator (`Modules.project_init`,
   host-targeted, not installed) egg-9's root as a *string* (`--engine=`): a directory argument would
   hash the whole tree, `.zig-cache` included, into the step's key. `test-project` generates into the
   cache, then runs the installed editor's `egg9 build . install export game-library` in the generated
-  directory and in a copy of the examples — `egg9` run where the editor's install put it, since it finds the
+  directory and in the examples' clone — `egg9` run where the editor's install put it, since it finds the
   tools beside itself, so `test-project` needs the default `-Deditor-kind` and refuses another by
   name; that step's real inputs are the engine's sources, which it cannot list, so it always runs
   (`has_side_effects`) and the project's own build decides what is stale. It also runs plain
   `zig build install` in the generated project and expects the refusal. The generated project fetches
   into its own `zig-pkg/`, as Zig 0.17 does for every package.
-  - **The examples are a lazy dependency whose directory alone is used** (`findExamples`). Asked for
-    by `b.lazyImport`, which has Zig fetch a package without running its `build.zig`, and found by
-    `std.Build.package_map`, the build runner's own map from a package's hash to its directory — not
-    `b.lazyDependency`, which would run their build, and with it configure the egg-9 they name: a
-    second engine, on every configure of this one. Fetched on the first configure that runs
-    `addProjectSteps` — any, since configuring does not know which step was asked for — and kept in
-    `zig-pkg/` from then on, with the egg-9 commit they name.
-  - **They are built from a copy, never in place**: a project's build writes beside it — the packages
-    it fetches, into `zig-pkg/` — and a package's directory is never written into. They name egg-9 by
-    URL, so `egg9` builds them against this checkout (`--fork`), and their cache is
-    `.zig-cache/test-project-examples/` for the generated project's reason.
+  - **The examples are cloned, at `build.zig`'s `examples_commit`**, by `git clone --depth=1
+    --revision=` into the step's output, once per commit; their build, like the generated project's,
+    keeps its cache in `.zig-cache/test-project-examples/`. Not a dependency in `build.zig.zon`: they
+    name egg-9, and Zig 0.17 resolves a lazy dependency it finds in its global cache, so the pair is a
+    cycle — the examples' tree then holds two egg-9s, the commit they name and the one this names,
+    both replaced by `--fork` with one checkout, and Zig refuses a file in two modules. Not `zig
+    fetch`, which only stores a package's tarball. They name egg-9 by URL, so `egg9` builds them
+    against this checkout (`--fork`).
   - **The generated project's build keeps one cache, `.zig-cache/test-project/`** (`--cache-dir`), not
     its own `.zig-cache` beside its sources. The project lands in a new directory each time the
     generator changes, and with a cache of its own each one started cold — a minute and a gigabyte or
