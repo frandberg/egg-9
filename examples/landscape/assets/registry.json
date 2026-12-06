@@ -1,0 +1,40 @@
+[
+  {
+    "name": "terrain",
+    "uuid": "a49b1041-2bbb-4a4d-a62c-eddae2f7de83",
+    "source_path": "meshes/terrain.glb",
+    "metadata": {
+      "mesh": {
+        "max_simplified_levels": 4,
+        "clusters": true
+      }
+    }
+  },
+  {
+    "name": "terrain_shape",
+    "uuid": "ec5928c9-7ee6-4c65-a50c-6c497867d6fa",
+    "source_path": "meshes/terrain.glb",
+    "metadata": {
+      "collision_mesh": {}
+    }
+  },
+  {
+    "name": "boulder",
+    "uuid": "a5e3c53e-bc00-4034-b660-ae9ae3db767e",
+    "source_path": "meshes/boulder.glb",
+    "metadata": {
+      "mesh": {
+        "max_simplified_levels": 4,
+        "clusters": true
+      }
+    }
+  },
+  {
+    "name": "landscape",
+    "uuid": "f663384d-69f0-4389-8d9a-08936a7a5bd7",
+    "source_path": "scenes/landscape.json",
+    "metadata": {
+      "scene": {}
+    }
+  }
+]

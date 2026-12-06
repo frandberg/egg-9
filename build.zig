@@ -184,7 +184,7 @@ fn buildWithEgg9(b: *std.Build, egg9: std.Build.LazyPath, editor_install: *std.B
 }
 
 /// The example projects, each a directory with its own `build.zig` on this checkout by path.
-const examples = [_][]const u8{ "examples/platformer", "examples/courtyard" };
+const examples = [_][]const u8{ "examples/platformer", "examples/courtyard", "examples/landscape" };
 
 /// `test`, `test-gpu`, `test-golden` and `bench-physics`. `test` runs the modules that have tests,
 /// so it stays buildable while the rest of the tree is not; a module gets a line here when it gains

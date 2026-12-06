@@ -154,6 +154,15 @@ zig-out/bin/egg9 build examples/courtyard run
 zig build editor -- examples/courtyard
 ```
 
+`examples/landscape/` is a larger one: a terrain half a kilometer across, hills and ridges, strewn with
+300 boulders — what levels of detail and clusters are seen on. Walked as the courtyard is; F2 flies over
+it (W, A, S, D, Q and E), and F3 logs what the last frame cost on the GPU:
+
+```sh
+zig-out/bin/egg9 build examples/landscape run
+zig build editor -- examples/landscape
+```
+
 ## Documentation
 
 - **The API reference**: `zig build docs` in this repository, then
