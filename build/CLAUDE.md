@@ -262,7 +262,7 @@ in `std.json.Value` calls.
   a changed buffer or image re-bakes it; a file argument alone would track the model and nothing it
   names, and the mesh would go stale with no error. Read under `gltf.max_model_bytes`, since a `.glb`
   carries its buffer and perhaps its images.
-- **A tilemap is parsed at configure time** (`checkTilemap`), so a malformed one fails `zig build`
+- **A tilemap is parsed at configure time** (`checkTilemap`), so a malformed one fails the artifacts
   with the format's own error rather than the app at load: its format is pure `std`. A scene's and a
   prefab's are the engine's, which the build cannot import, so those are copied as authored and
   checked where they are read.
@@ -394,10 +394,18 @@ in `std.json.Value` calls.
 ## Zig 0.17's build system
 
 - **Configure is cached, so configure-time file reads are declared.** The configure phase's output
-  is serialized and reused while its inputs are unchanged. `readRegistry`, `readAtlasLayout` and
-  `checkTilemap` read source files during `build()`, so each calls `b.dependOnFileContents` on what it
-  reads — without it, `zig build asset-reg -- add …` would edit `registry.json` and the next build
-  would keep the stale artifact graph. An input the cache cannot track (an environment variable)
+  is serialized and reused while its inputs are unchanged. `readRegistry`, `readAtlasLayout`,
+  `readModelFiles` and `checkTilemap` read source files during `build()`, so each calls
+  `b.dependOnFileContents` on what it reads — without it, `zig build asset-reg -- add …` would edit
+  `registry.json` and the next build would keep the stale artifact graph.
+  - **Declared once read, never before**: a declared file that does not exist fails the whole
+    configure (`configuration failed: FileSystemFailure`, from the cache hashing it), whatever
+    `dependOnFileContents`' doc says of a file created later.
+  - **A source an entry names that cannot be read or used fails the artifacts, not the configure**
+    (`assets.zig`'s `failArtifacts`: a `b.addFail` the merged directory depends on, and the cache
+    poisoned so the next build reads it again). `install`, `run` and the manifest fail naming the file;
+    `asset-reg` and `zig build -l` still run — which is what repoints an entry at a source that moved,
+    since the old one is gone by then. The registry itself still panics: nothing runs without it. An input the cache cannot track (an environment variable)
   calls `b.graph.poisonCache()` instead, which is what the portable macOS install does for
   `VULKAN_SDK`.
 - **There is no custom step kind.** Steps are a fixed set of tags serialized for the make phase.

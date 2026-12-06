@@ -109,32 +109,46 @@ fn readRegistry(b: *std.Build, registry_path: []const u8) []const AssetSpec {
     };
 }
 
+/// Fails `merged` with a message: every artifact, and each step installing them or naming them in a
+/// manifest. For a source read at configure time that cannot be read or used — the configure itself
+/// succeeds, so a step needing no artifact still runs: `asset-reg` repointing the entry, `zig build -l`.
+/// The configure is not cached while it fails, so the next build reads the source again.
+fn failArtifacts(b: *std.Build, merged: *std.Build.Step.WriteFile, comptime fmt: []const u8, args: anytype) void {
+    merged.step.dependOn(&b.addFail(b.fmt(fmt, args)).step);
+    b.graph.poisonCache();
+}
+
 /// Reads an atlas entry's layout file at configure time, for the one thing the build must know
-/// about it: which page image to install beside the layout. Read, declared and panicking as
-/// `readRegistry` is.
-fn readAtlasLayout(b: *std.Build, registry_path: []const u8, source_path: []const u8) format.AtlasLayout {
+/// about it: which page image to install beside the layout. Declared as `readRegistry`'s read is;
+/// null, and `merged` failed, for a layout that cannot be read or parsed.
+fn readAtlasLayout(b: *std.Build, merged: *std.Build.Step.WriteFile, registry_path: []const u8, source_path: []const u8) ?format.AtlasLayout {
     const path = b.pathJoin(&.{ anchor(registry_path), source_path });
     const io = b.graph.io;
-    b.dependOnFileContents(b.path(path));
     const bytes = b.root.root_dir.handle.readFileAlloc(io, path, b.allocator, .limited(format.max_source_bytes)) catch |err| {
-        std.debug.panic("failed to read atlas layout '{s}': {t}", .{ path, err });
+        failArtifacts(b, merged, "failed to read atlas layout '{s}': {t}", .{ path, err });
+        return null;
     };
+    b.dependOnFileContents(b.path(path));
     return format.AtlasLayout.parse(b.allocator, bytes) catch |err| {
-        std.debug.panic("failed to parse atlas layout '{s}': {t}", .{ path, err });
+        failArtifacts(b, merged, "failed to parse atlas layout '{s}': {t}", .{ path, err });
+        return null;
     };
 }
 
 /// The files a model names beside it — its buffers and images — read from the model at configure
 /// time, relative to the registry's directory: what its bake reads besides the model, so each is an
-/// input of the bake's `Run`. Read, declared and panicking as `readRegistry` is.
-fn readModelFiles(b: *std.Build, registry_path: []const u8, source_path: []const u8) []const []const u8 {
+/// input of the bake's `Run`. Declared as `readRegistry`'s read is; none, and `merged` failed, for a
+/// model that cannot be read or names its files wrongly.
+fn readModelFiles(b: *std.Build, merged: *std.Build.Step.WriteFile, registry_path: []const u8, source_path: []const u8) []const []const u8 {
     const path = b.pathJoin(&.{ anchor(registry_path), source_path });
-    b.dependOnFileContents(b.path(path));
     const bytes = b.root.root_dir.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(format.gltf.max_model_bytes)) catch |err| {
-        std.debug.panic("failed to read model '{s}': {t}", .{ path, err });
+        failArtifacts(b, merged, "failed to read model '{s}': {t}", .{ path, err });
+        return &.{};
     };
+    b.dependOnFileContents(b.path(path));
     const names = format.gltf.findExternalFiles(b.allocator, bytes) catch |err| {
-        std.debug.panic("model '{s}': {t}", .{ path, err });
+        failArtifacts(b, merged, "model '{s}': {t}", .{ path, err });
+        return &.{};
     };
     const directory = std.fs.path.dirname(path) orelse ".";
     const paths = b.allocator.alloc([]const u8, names.len) catch @panic("OOM");
@@ -142,19 +156,19 @@ fn readModelFiles(b: *std.Build, registry_path: []const u8, source_path: []const
     return paths;
 }
 
-/// Parses a tilemap at configure time, so a malformed one fails `zig build` with the format's own
-/// error name rather than failing the app at load. The format is pure `std` (`format/Tilemap.zig`),
-/// which is what lets the build check it at all — unlike a scene, whose format is the engine's. The
-/// sprite names are not checked here: that needs the atlas's layout, and a tilemap names its atlas by
-/// uuid, which only the registry tool resolves.
-fn checkTilemap(b: *std.Build, registry_path: []const u8, source_path: []const u8) void {
+/// Parses a tilemap at configure time, so a malformed one fails `merged` with the format's own error
+/// name rather than failing the app at load. The format is pure `std` (`format/Tilemap.zig`), which is
+/// what lets the build check it at all — unlike a scene, whose format is the engine's. The sprite
+/// names are not checked here: that needs the atlas's layout, and a tilemap names its atlas by uuid,
+/// which only the registry tool resolves.
+fn checkTilemap(b: *std.Build, merged: *std.Build.Step.WriteFile, registry_path: []const u8, source_path: []const u8) void {
     const path = b.pathJoin(&.{ anchor(registry_path), source_path });
-    b.dependOnFileContents(b.path(path));
     const bytes = b.root.root_dir.handle.readFileAlloc(b.graph.io, path, b.allocator, .limited(format.max_source_bytes)) catch |err| {
-        std.debug.panic("failed to read tilemap '{s}': {t}", .{ path, err });
+        return failArtifacts(b, merged, "failed to read tilemap '{s}': {t}", .{ path, err });
     };
+    b.dependOnFileContents(b.path(path));
     _ = format.Tilemap.parse(b.allocator, bytes) catch |err| {
-        std.debug.panic("tilemap '{s}' is malformed: {t}", .{ path, err });
+        return failArtifacts(b, merged, "tilemap '{s}' is malformed: {t}", .{ path, err });
     };
 }
 
@@ -209,7 +223,7 @@ fn addArtifacts(
             .animator => _ = merged.addCopyFile(source, artifact_path),
             // Checked, then copied as authored.
             .tilemap => {
-                checkTilemap(b, registry_path, spec.source_path);
+                checkTilemap(b, merged, registry_path, spec.source_path);
                 _ = merged.addCopyFile(source, artifact_path);
             },
             // Its layout, the page image the layout names, and the page's normal map if the entry
@@ -217,7 +231,7 @@ fn addArtifacts(
             .atlas => |atlas_metadata| {
                 _ = merged.addCopyFile(source, artifact_path);
 
-                const layout = readAtlasLayout(b, registry_path, spec.source_path);
+                const layout = readAtlasLayout(b, merged, registry_path, spec.source_path) orelse continue;
                 // `makePagePath` is the one definition of "the page sits beside its layout" — the
                 // runtime loader derives the page the same way, from the same function.
                 const pages = [_]?[]const u8{ layout.meta.image, atlas_metadata.normal_map };
@@ -259,7 +273,7 @@ fn addArtifacts(
                 bake.addArg(b.fmt("--name={s}", .{format.meshName(spec.source_path)}));
                 bake.addArg(b.fmt("--max-simplified-levels={d}", .{mesh_metadata.max_simplified_levels}));
                 if (!mesh_metadata.clusters) bake.addArg("--no-clusters");
-                for (readModelFiles(b, registry_path, spec.source_path)) |file| bake.addFileInput(b.path(file));
+                for (readModelFiles(b, merged, registry_path, spec.source_path)) |file| bake.addFileInput(b.path(file));
                 const baked = bake.addOutputDirectoryArg2("mesh", .{ .prefix = "--out-dir=" });
                 _ = merged.addCopyDirectory(baked, std.fs.path.dirname(artifact_path).?, .{});
             },
@@ -271,7 +285,7 @@ fn addArtifacts(
                 bake.addArg("collision-mesh");
                 bake.addPrefixedFileArg("--source=", source);
                 bake.addArg(b.fmt("--name={s}", .{format.meshName(spec.source_path)}));
-                for (readModelFiles(b, registry_path, spec.source_path)) |file| bake.addFileInput(b.path(file));
+                for (readModelFiles(b, merged, registry_path, spec.source_path)) |file| bake.addFileInput(b.path(file));
                 const baked = bake.addOutputDirectoryArg2("collision_mesh", .{ .prefix = "--out-dir=" });
                 _ = merged.addCopyDirectory(baked, std.fs.path.dirname(artifact_path).?, .{});
             },
