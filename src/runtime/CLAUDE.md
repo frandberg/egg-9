@@ -238,6 +238,12 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   after the last write covers every one, so one ticket says the whole mesh is resident. **Not the
   indices whole in both**: a cluster's triangles are read by address, which an index buffer has not
   got, and a level's by the index buffer, so each holds what is read from it.
+- **An upload that finds the staging budget spent waits for the writes ahead of it** (`uploadBytes`,
+  `uploadLevels`, `waitForStaging`): everything staged so far sent and waited for, then the write asked
+  again. Staging is held until the batch holding it is sent, which is the frame's flush, so several
+  large meshes finished in one frame — a scanned scene's — fill the backend's budget between two
+  flushes; refused instead, whichever load came last failed, at random. A wait on the transfer queue,
+  not a frame: this is the load's finishing, already off any frame's budget.
 - **A collision mesh is read into memory and checked whole** (`CollisionMeshLayout.validateBuffer`),
   read one byte past the size its counts make as a mesh's buffer is, into an allocation aligned for the
   numbers it is read as in place (`readFileAllocOptions`), and handed out as its parts. No device: it

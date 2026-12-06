@@ -849,7 +849,7 @@ pub fn Manager(comptime config: Config) type {
 
             const vertices = try self.gpu.createStaticBuffer(.storage, vertex_bytes.len);
             errdefer self.gpu.destroyBuffer(vertices);
-            try self.gpu.uploadBufferSlice(u8, vertices, 0, vertex_bytes);
+            try self.uploadBytes(vertices, 0, vertex_bytes);
             // The levels' indices alone: a cluster's are read by address, from the clusters' buffer.
             var levels_end: usize = 0;
             for (layout.submeshes) |submesh| for (submesh.levels) |level| {
@@ -857,7 +857,7 @@ pub fn Manager(comptime config: Config) type {
             };
             const indices = try self.gpu.createStaticBuffer(.index, levels_end * @sizeOf(u32));
             errdefer self.gpu.destroyBuffer(indices);
-            try self.gpu.uploadBufferSlice(u8, indices, 0, index_bytes[0 .. levels_end * @sizeOf(u32)]);
+            try self.uploadBytes(indices, 0, index_bytes[0 .. levels_end * @sizeOf(u32)]);
 
             var clusters: ?core.Assets.Mesh.Clusters = null;
             if (cluster_bytes.len > 0) {
@@ -871,8 +871,8 @@ pub fn Manager(comptime config: Config) type {
                 const named = index_bytes[@as(usize, indices_from) * @sizeOf(u32) ..];
                 const handle = try self.gpu.createStaticBuffer(.storage, cluster_bytes.len + named.len);
                 errdefer self.gpu.destroyBuffer(handle);
-                try self.gpu.uploadBufferSlice(u8, handle, 0, cluster_bytes);
-                try self.gpu.uploadBufferSlice(u8, handle, cluster_bytes.len, named);
+                try self.uploadBytes(handle, 0, cluster_bytes);
+                try self.uploadBytes(handle, cluster_bytes.len, named);
                 clusters = .{ .buffer = handle, .indices_from = indices_from };
             }
             errdefer if (clusters) |made| self.gpu.destroyBuffer(made.buffer);
@@ -948,11 +948,41 @@ pub fn Manager(comptime config: Config) type {
             };
         }
 
+        /// `bytes` written into `buffer` at `offset`, staged as `uploadBufferSlice` stages them — and when
+        /// the staging budget is spent by writes still in flight, those sent and waited for first.
+        fn uploadBytes(self: *Self, buffer: Gpu.Buffer.Handle, offset: u64, bytes: []const u8) !void {
+            const write = self.gpu.beginBufferWrite(buffer, offset, bytes.len) catch |err| switch (err) {
+                error.StagingMemoryBudgetExceeded => retry: {
+                    try self.waitForStaging();
+                    break :retry try self.gpu.beginBufferWrite(buffer, offset, bytes.len);
+                },
+                else => |e| return e,
+            };
+            errdefer self.gpu.cancelBufferWrite(write);
+            @memcpy(write.bytes, bytes);
+            try self.gpu.endBufferWrite(write);
+        }
+
+        /// Every write staged so far sent to the transfer queue and waited for, so its staging is free
+        /// again: what a write asks for when the staging budget is spent — several large meshes loading
+        /// at once fill it before the frame sends the batch holding them.
+        fn waitForStaging(self: *Self) !void {
+            // Read before the flush `waitForUploads` makes: after it, the ticket names a batch nothing is in.
+            try self.gpu.waitForUploads(self.gpu.pendingUploadTicket());
+        }
+
         /// Every level in one write — the image as level 0, `below` after it — each copied row by row
         /// using the pitch the backend handed back. A flat `@memcpy` only works while the staging pitch
         /// happens to be tight.
         fn uploadLevels(self: *Self, gpu_texture: Gpu.Texture.Handle, image: image_loader.DecodedImage, below: []const mipmaps.Level) !void {
-            const write = try self.gpu.beginTextureWrite(gpu_texture, .{ .chain = .{ .levels = @intCast(below.len + 1) } });
+            const desc: Gpu.Texture.UploadDesc = .{ .chain = .{ .levels = @intCast(below.len + 1) } };
+            const write = self.gpu.beginTextureWrite(gpu_texture, desc) catch |err| switch (err) {
+                error.StagingMemoryBudgetExceeded => retry: {
+                    try self.waitForStaging();
+                    break :retry try self.gpu.beginTextureWrite(gpu_texture, desc);
+                },
+                else => |e| return e,
+            };
             errdefer self.gpu.cancelTextureWrite(write);
 
             for (write.levels.constSlice(), 0..) |level, index| {
