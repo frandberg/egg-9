@@ -188,7 +188,7 @@ At the root:
     file; the helpers every kind shares on a 3D scene — undo, a reparent kept in place, a copy offset
     in every axis under a turned parent, a paste, a tag, a collection; a 3D scene's rows; the 3D view's
     segments cut at the near plane, a box framed tight from any turn, the grid's gap, picking by
-    triangles — handles first, the nearest mesh, a stretched and turned one where it is drawn, one not
+    triangles — handles first, the nearest mesh, one cut into clusters read whole, a stretched and turned one where it is drawn, one not
     built passed over — a drop landing where its ray does, the 3D gizmo's snap, carry and write-back,
     meshes listed by name — bodies fitted to a shape or a sprite — its trimmed content, or the whole of a texture sprite, colliding where
     each draws at any turn, stretch and flip, refitted in the edit's undo step, dropped with what they
