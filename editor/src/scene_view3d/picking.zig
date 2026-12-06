@@ -113,8 +113,8 @@ const Fixture = struct {
     fn init(self: *Fixture) !void {
         self.root = try .init();
         errdefer self.root.deinit();
-        try self.root.addMesh("quad", quad_mesh, MeshTriangles.testing.quad, MeshTriangles.testing.quad_indices);
-        try self.root.addMesh("triangle", triangle_mesh, MeshTriangles.testing.triangle, MeshTriangles.testing.triangle_indices);
+        try self.root.addMesh("quad", quad_mesh, MeshTriangles.testing.quad, MeshTriangles.testing.quad_indices, &.{});
+        try self.root.addMesh("triangle", triangle_mesh, MeshTriangles.testing.triangle, MeshTriangles.testing.triangle_indices, &.{});
         self.scene = .init(testing.allocator);
         errdefer self.scene.deinit();
         // Laid flat: a quarter turn about +x takes its +y to +z.

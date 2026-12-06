@@ -810,8 +810,7 @@ pub fn Manager(comptime config: Config) type {
             // counts make, so a longer file is told apart from one of the right size.
             const buffer_path = try asset.makePagePath(allocator, job.path, layout.buffer);
             defer allocator.free(buffer_path);
-            const expected = @as(usize, layout.vertex_count) * @sizeOf(asset.MeshLayout.Vertex) + @as(usize, layout.index_count) * @sizeOf(u32) + @as(usize, layout.cluster_count) * @sizeOf(asset.MeshLayout.Cluster);
-            const buffer = std.Io.Dir.cwd().readFileAlloc(io, buffer_path, allocator, .limited(expected + 1)) catch |err| switch (err) {
+            const buffer = std.Io.Dir.cwd().readFileAlloc(io, buffer_path, allocator, .limited(layout.bufferSize() + 1)) catch |err| switch (err) {
                 error.StreamTooLong => {
                     log.warn("mesh '{s}': its buffer is longer than its {d} vertices, {d} indices and {d} clusters", .{ job.path, layout.vertex_count, layout.index_count, layout.cluster_count });
                     return error.MeshBufferSizeMismatch;
@@ -1089,8 +1088,7 @@ pub fn Manager(comptime config: Config) type {
             // longer file is told apart from one of the right size.
             const buffer_path = try asset.makePagePath(allocator, path, layout.buffer);
             defer allocator.free(buffer_path);
-            const expected = @as(usize, layout.vertex_count) * 12 + @as(usize, layout.triangle_count) * 13 + @as(usize, layout.node_count) * @sizeOf(asset.CollisionMeshLayout.Node);
-            const buffer = std.Io.Dir.cwd().readFileAllocOptions(io, buffer_path, allocator, .limited(expected + 1), .@"4", null) catch |err| switch (err) {
+            const buffer = std.Io.Dir.cwd().readFileAllocOptions(io, buffer_path, allocator, .limited(layout.bufferSize() + 1), .@"4", null) catch |err| switch (err) {
                 error.OutOfMemory, error.Canceled => |e| return e,
                 error.StreamTooLong => {
                     log.warn("collision mesh '{s}': its buffer is longer than its counts make", .{path});

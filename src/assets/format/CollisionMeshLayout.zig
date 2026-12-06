@@ -113,8 +113,9 @@ pub const BufferError = error{
     CollisionMeshBoundsInvalid,
 };
 
-/// The size of the buffer this layout's counts make.
-fn bufferSize(self: CollisionMeshLayout) usize {
+/// The size of the buffer this layout's counts make: what a reader reads one byte past, to tell a longer
+/// file from one of the right size.
+pub fn bufferSize(self: CollisionMeshLayout) usize {
     const triangles: usize = self.triangle_count;
     return @as(usize, self.vertex_count) * 12 + triangles * 12 + @as(usize, self.node_count) * @sizeOf(Node) + triangles;
 }

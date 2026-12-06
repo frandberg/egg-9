@@ -254,7 +254,7 @@ pub const BufferError = error{ MeshBufferSizeMismatch, MeshIndexOutOfRange, Mesh
 pub fn validateBuffer(self: MeshLayout, bytes: []const u8) BufferError!void {
     const vertex_bytes = @as(usize, self.vertex_count) * @sizeOf(Vertex);
     const index_bytes_len = @as(usize, self.index_count) * @sizeOf(u32);
-    if (bytes.len != vertex_bytes + index_bytes_len + @as(usize, self.cluster_count) * @sizeOf(Cluster)) return error.MeshBufferSizeMismatch;
+    if (bytes.len != self.bufferSize()) return error.MeshBufferSizeMismatch;
     var index_bytes = bytes[vertex_bytes..][0..index_bytes_len];
     while (index_bytes.len > 0) : (index_bytes = index_bytes[4..]) {
         if (std.mem.readInt(u32, index_bytes[0..4], .little) >= self.vertex_count) return error.MeshIndexOutOfRange;
@@ -268,6 +268,12 @@ pub fn validateBuffer(self: MeshLayout, bytes: []const u8) BufferError!void {
         if (cluster.triangle_count == 0 or cluster.triangle_count > cluster_max_triangles or cluster.first_index > self.index_count or @as(u64, cluster.triangle_count) * 3 > self.index_count - cluster.first_index) return error.MeshClusterInvalid;
         if (cluster.deviation > cluster.parent_deviation) return error.MeshClusterInvalid;
     }
+}
+
+/// The size of the buffer this layout's counts make: its vertices, its indices, then its clusters — what
+/// a reader reads one byte past, to tell a longer file from one of the right size.
+pub fn bufferSize(self: MeshLayout) usize {
+    return @as(usize, self.vertex_count) * @sizeOf(Vertex) + @as(usize, self.index_count) * @sizeOf(u32) + @as(usize, self.cluster_count) * @sizeOf(Cluster);
 }
 
 /// The file, envelope first — what the baker writes, and `parse` reads back unchanged.

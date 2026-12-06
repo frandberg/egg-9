@@ -101,8 +101,7 @@ fn readTriangles(allocator: std.mem.Allocator, io: std.Io, root: []const u8, han
     const layout_path = if (std.fs.path.isAbsolute(entry.artifact_path)) entry.artifact_path else try std.fs.path.join(arena, &.{ root, entry.artifact_path });
     const layout = try asset.MeshLayout.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, layout_path, arena, .limited(asset.max_source_bytes)));
     const Vertex = asset.MeshLayout.Vertex;
-    const expected = @as(usize, layout.vertex_count) * @sizeOf(Vertex) + @as(usize, layout.index_count) * @sizeOf(u32);
-    const buffer = try std.Io.Dir.cwd().readFileAlloc(io, try asset.makePagePath(arena, layout_path, layout.buffer), arena, .limited(expected + 1));
+    const buffer = try std.Io.Dir.cwd().readFileAlloc(io, try asset.makePagePath(arena, layout_path, layout.buffer), arena, .limited(layout.bufferSize() + 1));
     try layout.validateBuffer(buffer);
 
     // Copied out of the file's bytes, which promise no alignment; little-endian, as the device reads it.
@@ -156,9 +155,9 @@ pub const testing = if (builtin.is_test) struct {
             self.tmp.cleanup();
         }
 
-        /// A mesh of `positions` and `indices`, one submesh, written as `<name>.json` and `<name>.bin`
-        /// under `handle`, and the manifest written again.
-        pub fn addMesh(self: *Root, name: []const u8, handle: asset.MeshHandle, positions: []const math.Vec3f, indices: []const u32) !void {
+        /// A mesh of `positions` and `indices`, one submesh, its `clusters` after the indices, written as
+        /// `<name>.json` and `<name>.bin` under `handle`, and the manifest written again.
+        pub fn addMesh(self: *Root, name: []const u8, handle: asset.MeshHandle, positions: []const math.Vec3f, indices: []const u32, clusters: []const asset.MeshLayout.Cluster) !void {
             const arena = self.arena.allocator();
             const io = std.testing.io;
             const vertices = try arena.alloc(asset.MeshLayout.Vertex, positions.len);
@@ -170,13 +169,19 @@ pub const testing = if (builtin.is_test) struct {
                     bounds.max[axis] = @max(bounds.max[axis], value);
                 }
             }
-            const buffer = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(vertices), std.mem.sliceAsBytes(indices) });
+            const buffer = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(vertices), std.mem.sliceAsBytes(indices), std.mem.sliceAsBytes(clusters) });
             const layout: asset.MeshLayout = .{
                 .buffer = try std.fmt.allocPrint(arena, "{s}.bin", .{name}),
                 .vertex_count = @intCast(positions.len),
                 .index_count = @intCast(indices.len),
+                .cluster_count = @intCast(clusters.len),
                 .bounds = bounds,
-                .submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = @intCast(indices.len) }}, .material = 0, .bounds = bounds }},
+                .submeshes = try arena.dupe(asset.MeshLayout.Submesh, &.{.{
+                    .levels = &.{.{ .first_index = 0, .index_count = @intCast(indices.len) }},
+                    .clusters = if (clusters.len == 0) null else .{ .first = 0, .count = @intCast(clusters.len) },
+                    .material = 0,
+                    .bounds = bounds,
+                }}),
                 .materials = &.{.{}},
                 .textures = &.{},
             };
@@ -196,7 +201,7 @@ test "a mesh's triangles are read from its artifacts once, and one the manifest 
     var root: testing.Root = try .init();
     defer root.deinit();
     const quad: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000001);
-    try root.addMesh("quad", quad, testing.quad, testing.quad_indices);
+    try root.addMesh("quad", quad, testing.quad, testing.quad_indices, &.{});
     var triangles: MeshTriangles = .init(std.testing.allocator, std.testing.io);
     defer triangles.deinit();
     const found = (try triangles.find(root.path, quad)).?;
@@ -207,6 +212,19 @@ test "a mesh's triangles are read from its artifacts once, and one the manifest 
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
     try std.testing.expectEqual(@as(?*const Triangles, null), try triangles.find(root.path, .fromInt(0x00000000_0000_4000_8000_000000000002)));
+}
+
+test "a mesh cut into clusters is read for picking: its buffer holds them after its indices" {
+    var root: testing.Root = try .init();
+    defer root.deinit();
+    const quad: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000001);
+    // The quad's two triangles, one cluster of the full surface.
+    const cluster: asset.MeshLayout.Cluster = .{ .bounds = .{ 0, 0, 0, 1 }, .sphere = .{ 0, 0, 0, 1 }, .parent_sphere = .{ 0, 0, 0, 1 }, .deviation = 0, .parent_deviation = std.math.floatMax(f32), .first_index = 0, .triangle_count = 2 };
+    try root.addMesh("quad", quad, testing.quad, testing.quad_indices, &.{cluster});
+    var triangles: MeshTriangles = .init(std.testing.allocator, std.testing.io);
+    defer triangles.deinit();
+    const found = (try triangles.find(root.path, quad)).?;
+    try std.testing.expectEqualSlices(u32, testing.quad_indices, found.indices);
 }
 
 test "a ray meets a mesh at its nearest triangle, and not where only its box is" {
