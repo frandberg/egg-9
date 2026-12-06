@@ -43,32 +43,32 @@ pub fn freeFlags(allocator: std.mem.Allocator, flags: *const Flags) void {
 pub const FindForkError = std.mem.Allocator.Error;
 
 /// `--fork=<engine_root>` when the project in `project_root` names egg-9 by URL in its `build.zig.zon`,
-/// in `allocator`: Zig then builds it against the egg-9 at `engine_root` rather than the commit it
+/// in `arena`, what reading it needs taken from `gpa` and given back: Zig then builds it against the egg-9 at `engine_root` rather than the commit it
 /// names. `null` for a project naming egg-9 by path, which is that egg-9 already and which `--fork`
 /// refuses, and for one whose `build.zig.zon` cannot be read, which its build reports itself.
-pub fn findForkFlag(allocator: std.mem.Allocator, io: std.Io, project_root: []const u8, engine_root: []const u8) FindForkError!?[:0]u8 {
-    const path = try std.fs.path.join(allocator, &.{ project_root, "build.zig.zon" });
-    defer allocator.free(path);
-    const source = std.Io.Dir.cwd().readFileAllocOptions(io, path, allocator, .limited(1 << 20), .of(u8), 0) catch |err| switch (err) {
+pub fn findForkFlag(gpa: std.mem.Allocator, arena: std.mem.Allocator, io: std.Io, project_root: []const u8, engine_root: []const u8) FindForkError!?[:0]u8 {
+    const path = try std.fs.path.join(gpa, &.{ project_root, "build.zig.zon" });
+    defer gpa.free(path);
+    const source = std.Io.Dir.cwd().readFileAllocOptions(io, path, gpa, .limited(1 << 20), .of(u8), 0) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         else => return null,
     };
-    defer allocator.free(source);
-    return if (try isEngineByUrl(allocator, source)) try std.fmt.allocPrintSentinel(allocator, "--fork={s}", .{engine_root}, 0) else null;
+    defer gpa.free(source);
+    return if (try isEngineByUrl(gpa, source)) try std.fmt.allocPrintSentinel(arena, "--fork={s}", .{engine_root}, 0) else null;
 }
 
 /// Whether a `build.zig.zon`'s `source` names egg-9 by URL. A manifest that does not parse names it by
-/// nothing.
-fn isEngineByUrl(allocator: std.mem.Allocator, source: [:0]const u8) std.mem.Allocator.Error!bool {
+/// nothing. `gpa` is the parser's scratch, which it gives back: never an arena.
+fn isEngineByUrl(gpa: std.mem.Allocator, source: [:0]const u8) std.mem.Allocator.Error!bool {
     const Manifest = struct {
         dependencies: struct {
             egg_9: ?struct { url: ?[]const u8 = null } = null,
         } = .{},
     };
-    var arena = std.heap.ArenaAllocator.init(allocator);
+    var arena = std.heap.ArenaAllocator.init(gpa);
     defer arena.deinit();
     var diagnostics: std.zon.parse.Diagnostics = undefined;
-    const manifest = std.zon.parse.fromSlice(Manifest, .{ .gpa = allocator, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics, .ignore_unknown_fields = true }) catch |err| switch (err) {
+    const manifest = std.zon.parse.fromSlice(Manifest, .{ .gpa = gpa, .arena = arena.allocator(), .source = source, .diagnostics = &diagnostics, .ignore_unknown_fields = true }) catch |err| switch (err) {
         error.OutOfMemory => |e| return e,
         error.ParseZon => return false,
     };
@@ -100,11 +100,11 @@ test "the fork names the engine's root, and a project with no build.zig.zon has 
     defer tmp.cleanup();
     const root = try tmp.dir.realPathFileAlloc(std.testing.io, ".", std.testing.allocator);
     defer std.testing.allocator.free(root);
-    try std.testing.expectEqual(null, try findForkFlag(std.testing.allocator, std.testing.io, root, "/e/egg-9"));
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    try std.testing.expectEqual(null, try findForkFlag(std.testing.allocator, arena.allocator(), std.testing.io, root, "/e/egg-9"));
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "build.zig.zon", .data = ".{ .dependencies = .{ .egg_9 = .{ .url = \"https://e/egg-9.tar.gz\" } } }" });
-    const flag = (try findForkFlag(std.testing.allocator, std.testing.io, root, "/e/egg-9")).?;
-    defer std.testing.allocator.free(flag);
-    try std.testing.expectEqualStrings("--fork=/e/egg-9", flag);
+    try std.testing.expectEqualStrings("--fork=/e/egg-9", (try findForkFlag(std.testing.allocator, arena.allocator(), std.testing.io, root, "/e/egg-9")).?);
 }
 
 test "each tool is passed as its option, its executable's full path in the directory" {

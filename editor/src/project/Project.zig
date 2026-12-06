@@ -144,7 +144,7 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) (as
         .assets_root = try std.fs.path.joinZ(arena, &.{ prefix, installed.assets }),
         .registry_path = try std.fs.path.joinZ(arena, &.{ root, description.registry }),
         .first_scene = try std.fs.path.joinZ(arena, &.{ root, description.first_scene }),
-        .engine_fork = try tools.findForkFlag(arena, io, root, options.engine_root),
+        .engine_fork = try tools.findForkFlag(allocator, arena, io, root, options.engine_root),
     } };
 }
 
@@ -570,5 +570,10 @@ test "a project is a directory with its build and a project.zon: its name, and w
     try std.testing.expectEqualStrings("install-Game-assets", paths.assets_install_step);
     // No `build.zig.zon` names egg-9 by URL: built as it is.
     try std.testing.expectEqual(null, paths.engine_fork);
+    // One that does is built against the editor's egg-9.
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "build.zig.zon", .data = ".{ .name = .game, .dependencies = .{ .egg_9 = .{ .url = \"https://e/egg-9.tar.gz\", .hash = \"egg_9-0.1.0-abc\" } }, .paths = .{\"\"} }" });
+    var by_url = try read(std.testing.allocator, std.testing.io, directory);
+    defer by_url.deinit();
+    try std.testing.expect(std.mem.startsWith(u8, by_url.paths.engine_fork.?, "--fork="));
     try std.testing.expectError(error.ProjectUnrecognized, read(std.testing.allocator, std.testing.io, "/nowhere/at/all"));
 }

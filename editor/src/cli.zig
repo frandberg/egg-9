@@ -29,7 +29,7 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         },
     };
-    const fork = try tools.findForkFlag(arena, io, args[2], options.engine_root);
+    const fork = try tools.findForkFlag(init.gpa, arena, io, args[2], options.engine_root);
     const forked: []const []const u8 = if (fork) |flag| &.{flag} else &.{};
     const argv = try buildCommand(arena, options.zig_exe, try std.mem.concat(arena, []const u8, &.{ &flags, forked }), args[3..]);
     var child = std.process.spawn(io, .{ .argv = argv, .cwd = .{ .path = args[2] } }) catch |err| {
