@@ -213,7 +213,11 @@ test "every 3D component is written and read back as it was" {
     try level.put(testUuid(1), .{
         .tag = try .fromText("crate"),
         .transform = .{ .position = .{ .x = 1, .y = 2, .z = 3 }, .rotation = turned, .scale = .{ .x = 2, .y = 1, .z = 0.5 } },
-        .mesh = .{ .mesh = .fromInt(0x00000000_0000_4000_8000_0000000000e1), .cast_shadows = false },
+        .mesh = .{
+            .mesh = .fromInt(0x00000000_0000_4000_8000_0000000000e1),
+            .cast_shadows = false,
+            .detail_map = .{ .normal = .fromInt(0x00000000_0000_4000_8000_0000000000e3), .size = 0.25, .strength = 0.5 },
+        },
         .body = .{
             .collider = .{ .shape = .{ .capsule = .{ .radius = 0.25, .half_height = 0.6 } }, .offset = .{ .x = 0, .y = 0.85, .z = 0 }, .rotation = turned, .friction = 0.2 },
             .kind = .kinematic,
@@ -242,6 +246,10 @@ test "every 3D component is written and read back as it was" {
     try testing.expectEqualStrings(written.written(), again.written());
     try testing.expectEqual(@as(f32, 25), read.constGet(testUuid(2), .light).?.kind.directional.shadow.?.distance);
     try testing.expect(!read.constGet(testUuid(1), .mesh).?.cast_shadows);
+    const detail_map = read.constGet(testUuid(1), .mesh).?.detail_map.?;
+    try testing.expectEqual(@as(?asset.TextureHandle, null), detail_map.color);
+    try testing.expect(detail_map.normal.?.eql(.fromInt(0x00000000_0000_4000_8000_0000000000e3)));
+    try testing.expectEqual(@as(f32, 0.25), detail_map.size);
     try testing.expectEqual(turned.y, read.constGet(testUuid(1), .transform).?.rotation.y);
     try testing.expectEqual(@as(f32, 0.6), read.constGet(testUuid(1), .body).?.collider.shape.capsule.half_height);
     try testing.expectEqual(@as(u32, 5), read.constGet(testUuid(1), .body).?.mask.bits);

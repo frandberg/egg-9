@@ -82,6 +82,8 @@ struct Draw
     uint4 more_textures;
     uint4 samplers;
     uint4 more_samplers;
+    uint4 detail;
+    float4 detail_factors;
 };
 
 struct PushConstants
@@ -115,6 +117,8 @@ struct Draw_1
     uint4 more_textures;
     uint4 samplers;
     uint4 more_samplers;
+    uint4 detail;
+    float4 detail_factors;
 };
 
 struct Draws
@@ -204,6 +208,8 @@ fragment void main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffe
     _59.more_textures = push_constants.draws->draws[in.in_draw].more_textures;
     _59.samplers = push_constants.draws->draws[in.in_draw].samplers;
     _59.more_samplers = push_constants.draws->draws[in.in_draw].more_samplers;
+    _59.detail = push_constants.draws->draws[in.in_draw].detail;
+    _59.detail_factors = push_constants.draws->draws[in.in_draw].detail_factors;
     Draw draw = _59;
     float alpha = draw.base_color.w;
     if (draw.textures.x != 4294967295u)

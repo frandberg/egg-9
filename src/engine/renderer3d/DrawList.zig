@@ -31,6 +31,11 @@ pub const Material = extern struct {
     more_textures: [4]u32,
     samplers: [4]u32,
     more_samplers: [4]u32,
+    /// The detail map's color and normal textures, `no_texture` for none, then their samplers
+    /// (`mesh.DetailMap`).
+    detail: [4]u32 = .{ no_texture, no_texture, 0, 0 },
+    /// How many times the detail repeats in one of the mesh's units, its strength, then nothing.
+    detail_factors: [4]f32 = .{ 1, 0, 0, 0 },
 
     pub const no_texture: u32 = std.math.maxInt(u32);
     pub const flag_double_sided: u32 = 1;
@@ -44,11 +49,12 @@ pub const Draw = extern struct {
     material: Material,
 
     comptime {
-        std.debug.assert(@sizeOf(Draw) == 224);
+        std.debug.assert(@sizeOf(Draw) == 256);
         std.debug.assert(@offsetOf(Draw, "normal_matrix") == 64);
         std.debug.assert(@offsetOf(Draw, "material") == 112);
         std.debug.assert(@offsetOf(Material, "textures") == 48);
         std.debug.assert(@offsetOf(Material, "more_samplers") == 96);
+        std.debug.assert(@offsetOf(Material, "detail_factors") == 128);
     }
 };
 

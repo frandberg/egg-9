@@ -456,6 +456,133 @@ test "occlusion darkens the ambient" {
     try expectColor(.{ 188, 188, 188, 255 }, pixels[(32 * size.width + 32) * 4 ..][0..4].*);
 }
 
+/// A detail map's color: columns of 64 and 191, linear — 0.251 and 0.749 — whose average, its last mip
+/// level made in linear light, is 0.5 to the byte: 128, 0.502. Each over the average is 0.5 and 1.492.
+const detail_columns: Model.Texture = .{ .texels = .{ .{ 64, 64, 64, 255 }, .{ 191, 191, 191, 255 }, .{ 64, 64, 64, 255 }, .{ 191, 191, 191, 255 } }, .color_space = .linear };
+
+/// `model` at the origin under an ambient of 0.5 and nothing else, its detail map `detail_map`, read
+/// back. The quad faces −z, so the detail is projected along z: at half a unit a repeat, its left
+/// column covers pixels 16 to 23 and 32 to 39, its right one 24 to 31 and 40 to 47.
+fn renderDetailed(stage: *Stage, model: Model, detail_map: engine.renderer3d.mesh.DetailMap) ![]const u8 {
+    const mesh = try stage.addMesh("detailed", model);
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh, .detail_map = detail_map }, place(0, 0, 0, 1, 1));
+    const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+    return try stage.arena.allocator().dupe(u8, pixels);
+}
+
+test "a detail map multiplies a mesh with no texture by its color over its average" {
+    // White at half the light, times 0.5 and 1.492: 0.25, sRGB 137, and 0.746, sRGB 224.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const columns = try stage.addTexture("columns", detail_columns);
+    const pixels = try renderDetailed(&stage, .{ .textures = &.{} }, .{ .color = columns, .size = 0.5 });
+    try expectPixels(pixels, &.{
+        .{ .x = 20, .y = 32, .rgba = .{ 137, 137, 137, 255 } },
+        .{ .x = 28, .y = 32, .rgba = .{ 224, 224, 224, 255 } },
+        .{ .x = 36, .y = 32, .rgba = .{ 137, 137, 137, 255 } },
+        .{ .x = 44, .y = 32, .rgba = .{ 224, 224, 224, 255 } },
+        .{ .x = 4, .y = 32, .rgba = clear },
+    });
+}
+
+test "a detail map is laid across the mesh's own space, turning with it" {
+    // Turned a quarter about z, the mesh's +x is the world's +y: its columns are rows, the left one —
+    // the mesh's x from −0.5 — from the bottom, rows 40 to 47 and 24 to 31.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const columns = try stage.addTexture("columns", detail_columns);
+    const mesh = try stage.addMesh("detailed", .{ .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } });
+    const turned = (math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = math.Quat.fromAxisAngle(.{ .x = 0, .y = 0, .z = 1 }, std.math.pi / 2.0) }).mat4();
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh, .detail_map = .{ .color = columns, .size = 0.5 } }, turned);
+    try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{
+        .{ .x = 32, .y = 44, .rgba = .{ 137, 137, 137, 255 } },
+        .{ .x = 32, .y = 36, .rgba = .{ 224, 224, 224, 255 } },
+        .{ .x = 32, .y = 28, .rgba = .{ 137, 137, 137, 255 } },
+        .{ .x = 32, .y = 20, .rgba = .{ 224, 224, 224, 255 } },
+    });
+}
+
+test "a detail map adds only what is finer than the mesh's texels, and nothing at no strength" {
+    // The quad's texture is 2 texels to the unit and the detail's 4: a mesh texel spans 2 detail texels,
+    // the detail's mip level 1 — its average — so the red quadrant is red at half the light times 0.5
+    // and 1.492, as on a mesh with no texture.
+    var finer: Stage = try .init();
+    defer finer.deinit();
+    const columns = try finer.addTexture("columns", detail_columns);
+    const textured: Model = .{ .material = .{ .base_color_texture = 0 } };
+    try expectPixels(try renderDetailed(&finer, textured, .{ .color = columns, .size = 0.5 }), &.{
+        .{ .x = 20, .y = 20, .rgba = .{ 137, 0, 0, 255 } },
+        .{ .x = 28, .y = 20, .rgba = .{ 224, 0, 0, 255 } },
+    });
+    // Repeating every 4 units, a detail texel spans 4 of the mesh's: it adds nothing the mesh's texture
+    // does not show, and the quadrant is red at half the light.
+    var coarser: Stage = try .init();
+    defer coarser.deinit();
+    const wide = try coarser.addTexture("columns", detail_columns);
+    try expectPixels(try renderDetailed(&coarser, textured, .{ .color = wide, .size = 4 }), &.{
+        .{ .x = 20, .y = 20, .rgba = .{ half, 0, 0, 255 } },
+        .{ .x = 28, .y = 20, .rgba = .{ half, 0, 0, 255 } },
+    });
+    var none: Stage = try .init();
+    defer none.deinit();
+    const unused = try none.addTexture("columns", detail_columns);
+    try expectPixels(try renderDetailed(&none, textured, .{ .color = unused, .size = 0.5, .strength = 0 }), &.{
+        .{ .x = 20, .y = 20, .rgba = .{ half, 0, 0, 255 } },
+        .{ .x = 28, .y = 20, .rgba = .{ half, 0, 0, 255 } },
+    });
+}
+
+test "a detail map's normals tilt the surface by their slope less their average" {
+    // Columns of normals leaning right and standing up, (204, 128, 230) and (128, 128, 230): slopes of
+    // 0.746 and 0.005 across, and 0.005 up the image, whose average (166, 128, 230) slopes 0.376 across.
+    // Less it, ±0.371 across and nothing up: the normal (±0.348, 0, −0.938) in the world, the quad facing
+    // −z with the detail's +u along +x.
+    //
+    // Lit from the right, l = (0.6, 0, −0.8), n·v = 0.938 and F = 0.04. Leaning right, n·l = 0.959:
+    // masking 0.5 / (0.959 + 0.938) = 0.264, (0.96 + 0.04 · 0.264) · 0.959 = 0.930, sRGB 0.967, 247.
+    // Leaning left, n·l = 0.542: masking 0.338, (0.96 + 0.0135) · 0.542 = 0.527, sRGB 0.752, 192. Not less
+    // the average, the columns would be 252 and flat, 228.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const normals = try stage.addTexture("normals", .{ .texels = .{ .{ 204, 128, 230, 255 }, .{ 128, 128, 230, 255 }, .{ 204, 128, 230, 255 }, .{ 128, 128, 230, 255 } }, .color_space = .linear });
+    const mesh = try stage.addMesh("detailed", .{ .material = white_rough, .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0, .g = 0, .b = 0, .a = 1 } });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh, .detail_map = .{ .normal = normals, .size = 0.5 } }, place(0, 0, 0, 1, 1));
+    const light = sun(.{ .x = -0.6, .y = 0, .z = 0.8 });
+    _ = try scene.renderer.addLight(group, light[0], light[1]);
+    try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{
+        .{ .x = 20, .y = 32, .rgba = .{ 247, 247, 247, 255 } },
+        .{ .x = 28, .y = 32, .rgba = .{ 192, 192, 192, 255 } },
+        .{ .x = 36, .y = 32, .rgba = .{ 247, 247, 247, 255 } },
+        .{ .x = 44, .y = 32, .rgba = .{ 192, 192, 192, 255 } },
+    });
+}
+
+test "a detail map repeating at no size or an infinite one is refused by name" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const columns = try stage.addTexture("columns", detail_columns);
+    const mesh = try stage.addMesh("detailed", .{ .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    for ([_]f32{ 0, std.math.inf(f32) }) |bad| {
+        try std.testing.expectError(error.DetailMapSizeInvalid, scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh, .detail_map = .{ .color = columns, .size = bad } }, place(0, 0, 0, 1, 1)));
+        try std.testing.expectError(error.DetailMapSizeInvalid, scene.renderer.drawMesh(&scene.assets, .{ .mesh = mesh, .detail_map = .{ .color = columns, .size = bad } }, place(0, 0, 0, 1, 1)));
+    }
+}
+
 test "a group's second directional light is refused by name, and one may be added once the first is gone" {
     var stage: Stage = try .init();
     defer stage.deinit();
@@ -1064,6 +1191,18 @@ const Stage = struct {
         self.count += 1;
         const handle: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, self.count));
         try self.manifest.entries.put(arena, .{ .mesh = handle }, .{ .artifact_path = try std.fmt.allocPrint(arena, "{s}.json", .{name}), .metadata = .{ .mesh = .{} } });
+        return handle;
+    }
+
+    /// `made` written as `<name>.png` and registered as a texture asset with its mip levels, under a
+    /// handle of its own.
+    fn addTexture(self: *Stage, name: []const u8, made: Model.Texture) !asset.TextureHandle {
+        const arena = self.arena.allocator();
+        const page = try std.fmt.allocPrint(arena, "{s}.png", .{name});
+        try reference.writePng(arena, .{ .width = 2, .height = 2 }, try std.fs.path.join(arena, &.{ try self.root(), page }), std.mem.sliceAsBytes(&made.texels));
+        self.count += 1;
+        const handle: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, self.count));
+        try self.manifest.entries.put(arena, .{ .texture = handle }, .{ .artifact_path = page, .metadata = .{ .texture = .{ .color_space = made.color_space, .filter = made.filter } } });
         return handle;
     }
 

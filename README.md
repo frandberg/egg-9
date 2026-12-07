@@ -36,8 +36,8 @@ there is to learn here.
 - **3D** — meshes baked at build time from glTF, their tangents made by MikkTSpace where a normal map
   needs them, ordered for the GPU's caches and simplified into levels of detail by meshoptimizer — and
   a large mesh cut into a hierarchy of clusters; a
-  forward renderer with glTF's metallic-roughness materials, normal and occlusion maps,
-  a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
+  forward renderer with glTF's metallic-roughness materials, normal and occlusion maps, detail maps
+  laid over a mesh up close — a scanned ground sharp underfoot — a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
   culled by its box and drawn at the coarsest level of detail that strays no more than a pixel — a
   large one, on Metal, cluster by cluster, chosen and culled on the GPU each frame, fine near the
   camera and coarse far from it at once; point

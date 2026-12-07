@@ -6,6 +6,8 @@ layout(location = 1) out vec3 out_normal;
 layout(location = 2) out vec4 out_tangent;
 layout(location = 3) out vec2 out_texcoord;
 layout(location = 4) out flat uint out_draw;
+// Where it is in the mesh's own space, which a detail map is laid across.
+layout(location = 5) out vec3 out_local;
 
 void placeVertex(Vertex vertex, uint draw_index) {
   Draw draw = push_constants.draws.draws[draw_index];
@@ -18,5 +20,6 @@ void placeVertex(Vertex vertex, uint draw_index) {
   out_tangent = vec4(mat3(draw.model) * vertex.tangent.xyz, vertex.tangent.w * draw.normal_matrix[0].w);
   out_texcoord = vec2(vertex.position_u.w, vertex.normal_v.w);
   out_draw = draw_index;
+  out_local = vertex.position_u.xyz;
   gl_Position = push_constants.view_projection * world;
 }

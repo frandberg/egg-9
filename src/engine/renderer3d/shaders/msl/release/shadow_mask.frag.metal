@@ -82,6 +82,8 @@ struct _13
     uint4 _m6;
     uint4 _m7;
     uint4 _m8;
+    uint4 _m9;
+    float4 _m10;
 };
 
 struct _19
@@ -115,6 +117,8 @@ struct _24
     uint4 _m6;
     uint4 _m7;
     uint4 _m8;
+    uint4 _m9;
+    float4 _m10;
 };
 
 struct _26
@@ -204,6 +208,8 @@ fragment void main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffe
     _55._m6 = _42._m2->_m0[in.m_50]._m6;
     _55._m7 = _42._m2->_m0[in.m_50]._m7;
     _55._m8 = _42._m2->_m0[in.m_50]._m8;
+    _55._m9 = _42._m2->_m0[in.m_50]._m9;
+    _55._m10 = _42._m2->_m0[in.m_50]._m10;
     float _137;
     if (_55._m5.x != 4294967295u)
     {

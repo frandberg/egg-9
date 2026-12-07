@@ -51,6 +51,8 @@ struct Draw
     uint4 more_textures;
     uint4 samplers;
     uint4 more_samplers;
+    uint4 detail;
+    float4 detail_factors;
 };
 
 struct Draws

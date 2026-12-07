@@ -47,6 +47,8 @@ struct _55
     uint4 _m6;
     uint4 _m7;
     uint4 _m8;
+    uint4 _m9;
+    float4 _m10;
 };
 
 struct _57

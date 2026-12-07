@@ -2,13 +2,15 @@
 //! through the view's renderer (`Renderer3D.drawMesh`, `drawLight`), each where its hierarchy places it.
 //! Nothing is kept of what was drawn: the scene is the single source of truth, redrawn every frame, so
 //! an edit is on screen the frame it is made. A mesh that cannot be drawn — not built yet, its file
-//! broken — is kept refused until its entity names another or the assets reload (`forgetBuilt`), so its
-//! failure is said once rather than every frame. Each body's collider is outlined the same way, through
-//! the renderer's lines (`drawColliders`), a collision mesh that cannot be loaded refused once too.
+//! broken, a detail texture missing — is kept refused until its entity's Mesh changes or the assets
+//! reload (`forgetBuilt`), so its failure is said once rather than every frame. Each body's collider is
+//! outlined the same way, through the renderer's lines (`drawColliders`), a collision mesh that cannot
+//! be loaded refused once too.
 //!
-//! **Nothing is waited for.** A mesh or a collision mesh is started loading the first frame it is named
-//! and drawn from the frame its load is done (`isLoaded`): a scene of large meshes opens at once and
-//! fills in, rather than holding the frame — and the window — until every one is loaded.
+//! **Nothing is waited for.** A mesh — with its detail map's textures — or a collision mesh is started
+//! loading the first frame it is named and drawn from the frame its load is done (`isLoaded`): a scene
+//! of large meshes opens at once and fills in, rather than holding the frame — and the window — until
+//! every one is loaded.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -23,15 +25,17 @@ const EntityUuid = engine.asset.EntityUuid;
 const SceneDrawing3D = @This();
 
 allocator: std.mem.Allocator,
-/// Each entity whose mesh could not be drawn, with the mesh it named and why.
+/// Each entity whose mesh could not be drawn, with its Mesh as it was and why.
 refused: std.AutoArrayHashMapUnmanaged(EntityUuid, Refused) = .empty,
 /// Each entity whose collider's collision mesh could not be loaded, with the one it named.
 refused_shapes: std.AutoArrayHashMapUnmanaged(EntityUuid, engine.asset.CollisionMeshHandle) = .empty,
+/// Scratch for `draw`: what a mesh draws with. Kept for its capacity.
+handles: std.ArrayList(engine.asset.Handle) = .empty,
 /// Scratch for `drawColliders`, kept for its capacity.
 segments: std.ArrayList(engine.physics3d.Placed.Segment) = .empty,
 lines: std.ArrayList(Renderer3D.Line) = .empty,
 
-const Refused = struct { mesh: engine.asset.MeshHandle, failure: Renderer3D.DrawMeshError };
+const Refused = struct { mesh: engine.renderer3d.mesh.Mesh, failure: Renderer3D.DrawMeshError };
 
 /// How `drawColliders` outlines: a color for a collider and one for a selected entity's, and how many
 /// of the target's pixels wide.
@@ -54,6 +58,7 @@ pub fn init(allocator: std.mem.Allocator) SceneDrawing3D {
 pub fn deinit(self: *SceneDrawing3D) void {
     self.lines.deinit(self.allocator);
     self.segments.deinit(self.allocator);
+    self.handles.deinit(self.allocator);
     self.refused_shapes.deinit(self.allocator);
     self.refused.deinit(self.allocator);
 }
@@ -62,29 +67,34 @@ pub fn deinit(self: *SceneDrawing3D) void {
 /// scene as its game draws it. A second sun is not drawn: the renderer shades by one, and a save
 /// refuses the scene and says why.
 pub fn draw(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet, renderer: *Renderer3D, lit: bool) std.mem.Allocator.Error!void {
-    // A refusal goes once its entity is gone or names another mesh.
+    // A refusal goes once its entity is gone or its Mesh changes: another mesh, another detail map.
     var index = self.refused.count();
     while (index > 0) {
         index -= 1;
         const uuid = self.refused.keys()[index];
         const mesh = of.scene.constGet(uuid, .mesh);
-        if (mesh == null or !mesh.?.mesh.eql(self.refused.values()[index].mesh)) self.refused.swapRemoveAt(index);
+        if (mesh == null or !std.meta.eql(mesh.?.*, self.refused.values()[index].mesh)) self.refused.swapRemoveAt(index);
     }
     var meshes = of.scene.constQuery(&.{.mesh});
     while (meshes.next()) |item| {
         if (self.refused.contains(item.uuid)) continue;
-        const loaded = isLoaded(assets, .{ .mesh = item.mesh.mesh }) catch |err| switch (err) {
+        // Its mesh and its detail map's textures, each started the first frame it is named.
+        self.handles.clearRetainingCapacity();
+        try item.mesh.listAssets(self.allocator, &self.handles);
+        var loaded = true;
+        for (self.handles.items) |handle| loaded = (isLoaded(assets, handle) catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
             else => {
-                try self.refused.put(self.allocator, item.uuid, .{ .mesh = item.mesh.mesh, .failure = err });
-                continue;
+                try self.refused.put(self.allocator, item.uuid, .{ .mesh = item.mesh.*, .failure = err });
+                break;
             },
-        };
+        }) and loaded;
+        if (self.refused.contains(item.uuid)) continue;
         // Drawn once it is loaded, its wait then none.
         if (!loaded) continue;
         renderer.drawMesh(assets, item.mesh.*, of.hierarchy.world(item.uuid).mat4()) catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
-            else => try self.refused.put(self.allocator, item.uuid, .{ .mesh = item.mesh.mesh, .failure = err }),
+            else => try self.refused.put(self.allocator, item.uuid, .{ .mesh = item.mesh.*, .failure = err }),
         };
     }
     if (!lit) return;

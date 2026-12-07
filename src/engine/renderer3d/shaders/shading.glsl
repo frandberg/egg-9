@@ -9,6 +9,7 @@ layout(location = 1) in vec3 in_normal;
 layout(location = 2) in vec4 in_tangent;
 layout(location = 3) in vec2 in_texcoord;
 layout(location = 4) in flat uint in_draw;
+layout(location = 5) in vec3 in_local;
 
 layout(location = 0) out vec4 frag_color;
 
@@ -78,9 +79,89 @@ float findSunLight(FrameData frame, vec3 world, vec3 normal) {
   return lit / 9.0;
 }
 
-// The surface's normal: its vertex normal, bent by its normal texture where it has one, turned to face
-// the viewer on a double-sided material's back.
-vec3 findNormal(Draw draw) {
+// A detail map (`mesh.DetailMap`): its textures repeated across the mesh, projected along each of the
+// mesh's axes — along x as (z, -y), along y as (x, -z), along z as (x, -y), image up along +y, +z and
+// +y — and blended by how squarely the surface faces each axis. Each is taken against itself averaged
+// over one of the mesh's texels — the mip level `coarse`, past the last for a mesh with no texture — so
+// it adds only what is finer than the mesh's own textures show.
+struct Detail {
+  // Mesh units a texel of the mesh's own textures spans, 0 with none.
+  float texel;
+  // How much of it a fragment takes: all of it once a texel of the mesh's spans two pixels, none at one
+  // pixel or less, times its strength.
+  float weight;
+  // How squarely the surface faces the mesh's x, y and z, summing to 1.
+  vec3 facing;
+  // The mesh's axes in the world.
+  mat3 axes;
+};
+
+// The detail's projections of a point in repeats of it: the mesh's own space times its repeats to a
+// unit.
+vec2 projectDetailX(vec3 local) { return vec2(local.z, -local.y); }
+vec2 projectDetailY(vec3 local) { return vec2(local.x, -local.z); }
+vec2 projectDetailZ(vec3 local) { return vec2(local.x, -local.y); }
+
+// The detail level of one of the mesh's texels on a detail texture of `size` texels, repeated `repeats`
+// to a unit.
+float findCoarseLevel(Detail detail, float repeats, vec2 size) {
+  if (detail.texel == 0.0) return 32.0;
+  return max(log2(detail.texel * repeats * max(size.x, size.y)), 0.0);
+}
+
+// A detail texture's three projections at `at` blended by facing: at mip level `lod`, or at the level
+// the pixel spans for a `lod` below zero.
+vec4 sampleDetail(uint texture_index, uint sampler_index, Detail detail, vec3 at, float lod) {
+  vec4 x, y, z;
+  if (lod < 0.0) {
+    x = texture(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailX(at));
+    y = texture(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailY(at));
+    z = texture(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailZ(at));
+  } else {
+    x = textureLod(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailX(at), lod);
+    y = textureLod(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailY(at), lod);
+    z = textureLod(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailZ(at), lod);
+  }
+  return x * detail.facing.x + y * detail.facing.y + z * detail.facing.z;
+}
+
+// A normal texel's slope: how far it leans along its +u and its image-up for a step out of the surface.
+vec2 findSlope(vec4 texel) {
+  vec3 n = texel.xyz * 2.0 - 1.0;
+  return n.xy / max(n.z, 1e-3);
+}
+
+// What the detail's color multiplies the base color by: its texel over its average across one of the
+// mesh's texels, blended in by the detail's weight.
+vec3 findDetailColor(Draw draw, Detail detail, vec3 at) {
+  uint index = draw.detail.x;
+  uint sampler_index = draw.detail.z;
+  float coarse = findCoarseLevel(detail, draw.detail_factors.x, vec2(textureSize(sampler2D(u_textures[nonuniformEXT(index)], u_samplers[nonuniformEXT(sampler_index)]), 0)));
+  vec3 fine = sampleDetail(index, sampler_index, detail, at, -1.0).rgb;
+  vec3 average = sampleDetail(index, sampler_index, detail, at, coarse).rgb;
+  return mix(vec3(1.0), fine / max(average, vec3(1e-4)), detail.weight);
+}
+
+// The way the detail's normals tilt the surface, in the world: each projection's slope less its
+// average across one of the mesh's texels, along that projection's axes, blended by facing.
+vec3 findDetailTilt(Draw draw, Detail detail, vec3 at) {
+  uint index = draw.detail.y;
+  uint sampler_index = draw.detail.w;
+  float coarse = findCoarseLevel(detail, draw.detail_factors.x, vec2(textureSize(sampler2D(u_textures[nonuniformEXT(index)], u_samplers[nonuniformEXT(sampler_index)]), 0)));
+  // Each projection apart, since each tilts along its own axes.
+  vec2 x = findSlope(textureLod(sampler2D(u_textures[nonuniformEXT(index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailX(at), coarse));
+  vec2 y = findSlope(textureLod(sampler2D(u_textures[nonuniformEXT(index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailY(at), coarse));
+  vec2 z = findSlope(textureLod(sampler2D(u_textures[nonuniformEXT(index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailZ(at), coarse));
+  x = findSlope(texture(sampler2D(u_textures[nonuniformEXT(index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailX(at))) - x;
+  y = findSlope(texture(sampler2D(u_textures[nonuniformEXT(index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailY(at))) - y;
+  z = findSlope(texture(sampler2D(u_textures[nonuniformEXT(index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailZ(at))) - z;
+  vec3 local = detail.facing.x * vec3(0.0, x.y, x.x) + detail.facing.y * vec3(y.x, 0.0, y.y) + detail.facing.z * vec3(z.x, z.y, 0.0);
+  return detail.axes * local * detail.weight;
+}
+
+// The surface's normal: its vertex normal, bent by its normal texture where it has one and by its
+// detail map's, turned to face the viewer on a double-sided material's back.
+vec3 findNormal(Draw draw, Detail detail, vec3 at) {
   vec3 n = normalize(in_normal);
   if (draw.textures.z != no_texture) {
     // Made square to the normal, which interpolation leaves it not quite.
@@ -90,13 +171,45 @@ vec3 findNormal(Draw draw) {
     texel.xy *= draw.factors.z;
     n = normalize(t * texel.x + b * texel.y + n * texel.z);
   }
+  if (draw.detail.y != no_texture) n = normalize(n + findDetailTilt(draw, detail, at));
   return gl_FrontFacing ? n : -n;
+}
+
+// How a detail map lays over this fragment, from how far apart neighboring pixels are on the mesh and
+// on its texture. Called by every fragment, the derivatives needing all of them.
+Detail findDetail(Draw draw) {
+  Detail detail;
+  vec3 local_x = dFdx(in_local);
+  vec3 local_y = dFdy(in_local);
+  vec2 uv_x = dFdx(in_texcoord);
+  vec2 uv_y = dFdy(in_texcoord);
+  // The texture the detail must be finer than: the base color's, else the normals'.
+  uint base_index = draw.textures.x != no_texture ? draw.textures.x : draw.textures.z;
+  uint base_sampler = draw.textures.x != no_texture ? draw.samplers.x : draw.samplers.z;
+  detail.texel = 0.0;
+  detail.weight = clamp(draw.detail_factors.y, 0.0, 1.0);
+  if (base_index != no_texture) {
+    vec2 size = vec2(textureSize(sampler2D(u_textures[nonuniformEXT(base_index)], u_samplers[nonuniformEXT(base_sampler)]), 0));
+    float texels_per_pixel = max(length(uv_x * size), length(uv_y * size));
+    float units_per_pixel = max(length(local_x), length(local_y));
+    detail.texel = units_per_pixel / max(texels_per_pixel, 1e-8);
+    detail.weight *= clamp(-log2(max(texels_per_pixel, 1e-8)), 0.0, 1.0);
+  }
+  detail.axes = mat3(normalize(draw.model[0].xyz), normalize(draw.model[1].xyz), normalize(draw.model[2].xyz));
+  vec3 facing = abs(transpose(detail.axes) * normalize(in_normal));
+  facing = facing * facing;
+  facing = facing * facing;
+  detail.facing = facing / (facing.x + facing.y + facing.z);
+  return detail;
 }
 
 void main() {
   Draw draw = push_constants.draws.draws[in_draw];
   FrameData frame = push_constants.frames.frame;
+  Detail detail = findDetail(draw);
+  vec3 at = in_local * draw.detail_factors.x;
   vec4 base = draw.base_color * sampleOr(draw.textures.x, draw.samplers.x, vec4(1.0));
+  if (draw.detail.x != no_texture) base.rgb *= findDetailColor(draw, detail, at);
   float alpha = 1.0;
 #ifdef ALPHA_MASK
   float cutoff = draw.emissive_cutoff.w;
@@ -114,7 +227,7 @@ void main() {
   float metallic = clamp(draw.factors.x * packed.b, 0.0, 1.0);
   float roughness = clamp(draw.factors.y * packed.g, 0.045, 1.0);
   float a = roughness * roughness;
-  vec3 n = findNormal(draw);
+  vec3 n = findNormal(draw, detail, at);
   vec3 v = normalize(frame.camera_position.xyz - in_world);
 
   // Occlusion darkens the ambient alone: it says how much of the sky a point sees.

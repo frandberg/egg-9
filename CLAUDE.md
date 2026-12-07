@@ -113,7 +113,7 @@ At the root:
     a 3D scene's rules — an entity untagged or placed nowhere, a parent naming nothing or a cycle, a
     starting camera that is none, two suns, a rotation not unit length, a mesh body that moves, a static
     one that turns, a dynamic one with no mass — each refused by name, every 3D
-    component written and read back to the byte, a 2D file refused, and its assets its meshes;
+    component written and read back to the byte, a 2D file refused, and its assets its meshes and their detail maps' textures;
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
     for a new frame or place, a texture sprite the whole texture at its own size and filter, with no
     frames to show, a sprite of either source saved and one naming a `ref` refused, one hidden or another group's not handed over, a text laid out again for
@@ -305,7 +305,9 @@ At the root:
   instance drawn mirrored, a mask's hole, the nearer of two quads in either order through a perspective
   camera, and its light — a sun square on and at 60°, a metal, a point light at a distance and past its
   range, a normal texture's normal from either side, occlusion — each derived by hand, a group's
-  second sun refused by name, and the sun's shadow — the ambient alone in it, lit beside it, between
+  second sun refused by name, a detail map — its color over its average, only what is finer than the
+  mesh's texels and nothing at no strength, its normals by their slope less their average, laid across
+  the mesh's own space as it turns, and one repeating at no size refused by name — and the sun's shadow — the ambient alone in it, lit beside it, between
   on its edge, the occluder lit, a mesh casting none and a ground past the shadow distance lit — and
   bloom spreading a bright quad's light, less with distance, and none without it; a measured frame
   timed in each pass it ran and in none it did not, counting what it drew, culled and bound; an edge inside a
@@ -1121,7 +1123,7 @@ live`).
   a large one, on a device with compute, cluster by cluster, its cut and what of it is in view chosen
   on the GPU each frame and drawn by one indirect draw a pipeline — lit
   physically — a sun with one shadow map and point lights, glTF's metallic-roughness, normal and
-  occlusion maps — drawn at four samples and resolved, a masked edge by its coverage, and lines for one
+  occlusion maps, and a detail map laid over a mesh up close, finer than its own textures — drawn at four samples and resolved, a masked edge by its coverage, and lines for one
   frame over it, a constant number of pixels wide, smooth at their edges and hidden behind what is
   nearer. Cameras in `camera/`: `Camera`, a tagged union of its kinds, `Orthographic` and
   `Perspective`, placed by a `math.Transform3D` whether the world is 2D or 3D, and the `PanZoom2D` and

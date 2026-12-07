@@ -709,6 +709,34 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     the masking term 0.5 / (n·l + n·v), and a light of π cancels Lambert's 1/π, so a sun square on, at
     60°, on a metal of (1, 0.5, 0), a point light 2 away, a normal texture's normal from either side
     against a flat quad, and occlusion each have a number that a wrong term misses.
+- **A mesh may lay a detail map over its surface** (`mesh/DetailMap.zig`, `Mesh.detail_map`): a color
+  and a normal texture repeated across it, for a large mesh seen up close — a scanned ground whose one
+  texture spans tens of meters, a centimeter or more a texel. **On the component, not the mesh asset**:
+  glTF's material has no place for one, and naming registered textures from the scene needs no new
+  machinery in the mesh format, the baker or the loader — each entity lists the textures with its
+  mesh (`Mesh.listAssets`), and an editor's inspector edits it as it does the rest of the component.
+  - **Projected along the mesh's own three axes** and blended by how squarely the surface faces each,
+    the weights its facing to the fourth power so a slope takes mostly one: no seam where the mesh's
+    texture coordinates are cut into islands, as a scan's are, and a size in the mesh's own units that
+    turns and stretches with its entity. Not the mesh's coordinates, whose islands differ in scale and
+    turn. The axes are the placement's normalized columns, so under a non-uniform stretch the tilt is
+    approximate.
+  - **It adds only what is finer than the mesh's texels**: each texture is taken against itself at the
+    mip level one of the mesh's texels spans — the color as a ratio, a normal as its slope less that
+    level's — so what the mesh's own textures already show is theirs, and the detail's pebbles never sit
+    over the scan's own at another place. Not over its average alone, which would lay the detail's
+    larger shapes over the mesh's. A mesh with no texture takes each against its average, the last
+    level. The level comes from the screen-space derivatives of the mesh's position and its texture
+    coordinates (`findDetail`), the base color's texture, else the normal texture's, as the measure.
+  - **It fades with distance by the same measure**: all of it while a texel of the mesh's spans two
+    pixels, none at one pixel or less, so no fade distance is authored, and at a grazing angle — where
+    anisotropic filtering samples finer than the footprint — none is laid where the mesh's own texels
+    are already small.
+  - **A normal's tilt is its slope**, `xy / z`, added along its projection's axes to the surface's
+    normal: on a flat face it is the tangent-space normal a mesh's own normal texture of the same texels
+    gives, which its golden probes derive alike.
+  - **The textures need their mip levels**: with none, a texture is its own average everywhere and the
+    detail adds nothing. Not refused, since a loaded texture does not say whether it has them.
 - **The sun casts one shadow map** (`ShadowPass`, `Light.Shadow`): every caster
   (`Mesh.cast_shadows`) drawn depth-only from the sun — a masked one through a fragment stage that
   discards its holes — into a D32 map the forward pass samples. Not cascades: one map over the shadow
@@ -735,8 +763,9 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **Bloom is the shared chain** (`render_parts/BloomPass`), its first level the scene thresholded — a
   3D scene's color is lit as drawn, so it has no first downsample of its own as the 2D renderer's
   does — added by the post pass before exposure and the tonemap, as the `Environment` says.
-- **Samplers are the textures'** (`Samplers`): one per filter and wrap a texture asks for, made the
-  first time and kept, each with as much anisotropy as the device allows.
+- **Samplers are the textures'** (`Samplers`): one per filter and wrap a texture asks for — a mesh's
+  as its layout says, a detail map's by its texture's filter, repeating — made the first time and kept,
+  each with as much anisotropy as the device allows.
 - **The golden test builds its meshes in code** (`tests/rendering/renderer3d.zig`): layouts, buffers
   and pages written into an artifact root of its own and loaded by the real asset manager, so every
   texel is known; probes derived by hand pin orientation and texture coordinates, a back culled and a

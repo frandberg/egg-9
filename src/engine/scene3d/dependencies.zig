@@ -22,19 +22,25 @@ pub fn findAssets(allocator: std.mem.Allocator, of: *const Scene3D, handles: *st
     return dependencies.findAssets(Scene3D, &names_none, allocator, of, handles);
 }
 
-test "a 3D scene's assets are its meshes and its bodies' collision meshes, and nothing of what names none" {
+test "a 3D scene's assets are its meshes, their detail maps' textures and its bodies' collision meshes, and nothing of what names none" {
     var level: Scene3D = .init(std.testing.allocator);
     defer level.deinit();
     const crate: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_0000000000e1);
     const ground: asset.CollisionMeshHandle = .fromInt(0x00000000_0000_4000_8000_0000000000e2);
+    const gravel: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000e3);
+    const gravel_normals: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_0000000000e4);
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000001), .{ .mesh = .{ .mesh = crate }, .light = .{}, .camera = .{} });
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000002), .{ .mesh = .{ .mesh = crate }, .body = .{ .collider = .{ .shape = .{ .box = .{} } } } });
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000003), .{ .body = .{ .collider = .{ .shape = .{ .mesh = .{ .mesh = ground } } } } });
+    try level.put(.fromInt(0x00000000_0000_4000_8000_000000000004), .{ .mesh = .{ .mesh = crate, .detail_map = .{ .color = gravel, .normal = gravel_normals } } });
     var handles: std.ArrayList(asset.Handle) = .empty;
     defer handles.deinit(std.testing.allocator);
     try findAssets(std.testing.allocator, &level, &handles);
-    try std.testing.expectEqual(@as(usize, 3), handles.items.len);
+    try std.testing.expectEqual(@as(usize, 6), handles.items.len);
     try std.testing.expectEqual(asset.Handle{ .mesh = crate }, handles.items[0]);
     try std.testing.expectEqual(asset.Handle{ .mesh = crate }, handles.items[1]);
-    try std.testing.expectEqual(asset.Handle{ .collision_mesh = ground }, handles.items[2]);
+    try std.testing.expectEqual(asset.Handle{ .mesh = crate }, handles.items[2]);
+    try std.testing.expectEqual(asset.Handle{ .texture = gravel }, handles.items[3]);
+    try std.testing.expectEqual(asset.Handle{ .texture = gravel_normals }, handles.items[4]);
+    try std.testing.expectEqual(asset.Handle{ .collision_mesh = ground }, handles.items[5]);
 }

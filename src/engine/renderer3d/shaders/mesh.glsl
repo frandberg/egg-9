@@ -34,6 +34,10 @@ struct Draw {
   // The samplers each texture is read through, in the same order.
   uvec4 samplers;
   uvec4 more_samplers;
+  // The detail map's color and normal textures, `no_texture` for none, then their samplers.
+  uvec4 detail;
+  // How many times the detail repeats in one of the mesh's units, and its strength.
+  vec4 detail_factors;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Draws {

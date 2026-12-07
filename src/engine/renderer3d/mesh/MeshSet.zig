@@ -87,12 +87,26 @@ pub fn deinit(self: *MeshSet) void {
     self.entries.deinit();
 }
 
-/// What `add` fails with: loading the mesh, and resolving its textures and samplers on the device.
-pub const AddError = core.Assets.Error || Gpu.Context.Error;
+/// What `add` fails with: loading the mesh and its detail map's textures, resolving its textures and
+/// samplers on the device, and a detail map whose size is not positive (`error.DetailMapSizeInvalid`).
+pub const AddError = core.Assets.Error || Gpu.Context.Error || error{DetailMapSizeInvalid};
 
-/// `mesh` added to `group` at `placement`, its asset loaded into `assets` if it was not, which must
-/// hold it while it is drawn; its materials resolved through `samplers`.
+/// `mesh` added to `group` at `placement`, its asset and its detail map's textures loaded into
+/// `assets` if they were not, which must hold them while it is drawn; its materials resolved through
+/// `samplers`.
 pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *AssetSet, group: Renderer3D.Group, mesh: Mesh, placement: math.Mat4f) AddError!Handle {
+    var detail: [4]u32 = .{ DrawList.Material.no_texture, DrawList.Material.no_texture, 0, 0 };
+    var detail_factors: [4]f32 = .{ 1, 0, 0, 0 };
+    if (mesh.detail_map) |detail_map| {
+        if (!(detail_map.size > 0) or !std.math.isFinite(detail_map.size)) return error.DetailMapSizeInvalid;
+        for ([_]?asset.TextureHandle{ detail_map.color, detail_map.normal }, 0..) |maybe, at| {
+            const handle = maybe orelse continue;
+            const texture = try assets.loadTexture(handle);
+            detail[at] = try gpu.textureIndex(texture.handle);
+            detail[at + 2] = try samplers.findIndex(self.allocator, gpu, .{ .filter = texture.filter, .wrap_u = .repeat, .wrap_v = .repeat });
+        }
+        detail_factors = .{ 1 / detail_map.size, detail_map.strength, 0, 0 };
+    }
     const loaded = try assets.loadMesh(mesh.mesh);
     const materials = try self.allocator.alloc(DrawList.Material, loaded.layout.materials.len);
     errdefer self.allocator.free(materials);
@@ -105,6 +119,8 @@ pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *Asset
             .more_textures = .{ undefined, if (material.double_sided) DrawList.Material.flag_double_sided else 0, 0, 0 },
             .samplers = .{ 0, 0, 0, 0 },
             .more_samplers = .{ 0, 0, 0, 0 },
+            .detail = detail,
+            .detail_factors = detail_factors,
         };
         const slots = [_]?u32{ material.base_color_texture, material.metallic_roughness_texture, material.normal_texture, material.occlusion_texture, material.emissive_texture };
         for (slots, 0..) |slot, at| {
@@ -112,7 +128,7 @@ pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *Asset
                 setSlot(out, at, DrawList.Material.no_texture, 0);
                 continue;
             };
-            setSlot(out, at, try gpu.textureIndex(loaded.textures[index]), try samplers.findIndex(self.allocator, gpu, loaded.layout.textures[index]));
+            setSlot(out, at, try gpu.textureIndex(loaded.textures[index]), try samplers.findIndex(self.allocator, gpu, .of(loaded.layout.textures[index])));
         }
     }
     const cluster_addresses: ?ClusterAddresses = if (loaded.clusters) |clusters| addresses: {
