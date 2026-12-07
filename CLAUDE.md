@@ -306,7 +306,7 @@ At the root:
   camera, and its light — a sun square on and at 60°, a metal, a point light at a distance and past its
   range, a normal texture's normal from either side, occlusion — each derived by hand, a group's
   second sun refused by name, a detail map — its color over its average, only what is finer than the
-  mesh's texels and nothing at no strength, its normals by their slope less their average, laid across
+  mesh's texels and nothing at no strength, faded in as the mesh's texels grow from two pixels to eight, its normals by their lean less their average, laid across
   the mesh's own space as it turns, and one repeating at no size refused by name — and the sun's shadow — the ambient alone in it, lit beside it, between
   on its edge, the occluder lit, a mesh casting none and a ground past the shadow distance lit — and
   bloom spreading a bright quad's light, less with distance, and none without it; a measured frame

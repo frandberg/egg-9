@@ -540,16 +540,37 @@ test "a detail map adds only what is finer than the mesh's texels, and nothing a
     });
 }
 
-test "a detail map's normals tilt the surface by their slope less their average" {
-    // Columns of normals leaning right and standing up, (204, 128, 230) and (128, 128, 230): slopes of
-    // 0.746 and 0.005 across, and 0.005 up the image, whose average (166, 128, 230) slopes 0.376 across.
-    // Less it, ±0.371 across and nothing up: the normal (±0.348, 0, −0.938) in the world, the quad facing
-    // −z with the detail's +u along +x.
+test "a detail map fades in as the mesh's texels grow from two pixels to eight" {
+    // A quarter-size quad, 8 pixels across from pixel 28: its texture's texel spans 4 pixels, an octave
+    // past two of the two from two to eight, so half the detail is laid. Its detail texel spans 2 pixels
+    // — the left column pixels 28 and 29, the right 30 and 31 — and a mesh texel 2 detail texels, the
+    // average: the red quadrant at half the light times 1 + 0.5 · (0.5 − 1) = 0.75, 0.375, sRGB 165, and
+    // 1 + 0.5 · (1.492 − 1) = 1.246, 0.623, sRGB 207. Laid whole, 137 and 224.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const columns = try stage.addTexture("columns", detail_columns);
+    const mesh = try stage.addMesh("detailed", .{ .material = .{ .base_color_texture = 0 } });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh, .detail_map = .{ .color = columns, .size = 0.5 } }, place(0, 0, 0, 0.25, 0.25));
+    try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{
+        .{ .x = 28, .y = 29, .rgba = .{ 165, 0, 0, 255 } },
+        .{ .x = 30, .y = 29, .rgba = .{ 207, 0, 0, 255 } },
+    });
+}
+
+test "a detail map's normals tilt the surface by their lean less their average" {
+    // Columns of normals leaning right and standing up, (204, 128, 230) and (128, 128, 230): leaning 0.6
+    // and 0.004 across, and 0.004 up the image, whose average (166, 128, 230) leans 0.302 across. Less
+    // it, ±0.298 across and nothing up, added to the quad's normal: (±0.286, 0, −0.958) in the world, the
+    // quad facing −z with the detail's +u along +x.
     //
-    // Lit from the right, l = (0.6, 0, −0.8), n·v = 0.938 and F = 0.04. Leaning right, n·l = 0.959:
-    // masking 0.5 / (0.959 + 0.938) = 0.264, (0.96 + 0.04 · 0.264) · 0.959 = 0.930, sRGB 0.967, 247.
-    // Leaning left, n·l = 0.542: masking 0.338, (0.96 + 0.0135) · 0.542 = 0.527, sRGB 0.752, 192. Not less
-    // the average, the columns would be 252 and flat, 228.
+    // Lit from the right, l = (0.6, 0, −0.8), n·v = 0.958 and F = 0.04. Leaning right, n·l = 0.938:
+    // masking 0.5 / (0.938 + 0.958) = 0.264, (0.96 + 0.04 · 0.264) · 0.938 = 0.910, sRGB 0.960, 245.
+    // Leaning left, n·l = 0.595: masking 0.322, (0.96 + 0.0129) · 0.595 = 0.579, sRGB 0.784, 200. Not less
+    // the average, the columns would be 251 and flat, 228.
     var stage: Stage = try .init();
     defer stage.deinit();
     const normals = try stage.addTexture("normals", .{ .texels = .{ .{ 204, 128, 230, 255 }, .{ 128, 128, 230, 255 }, .{ 204, 128, 230, 255 }, .{ 128, 128, 230, 255 } }, .color_space = .linear });
@@ -562,10 +583,10 @@ test "a detail map's normals tilt the surface by their slope less their average"
     const light = sun(.{ .x = -0.6, .y = 0, .z = 0.8 });
     _ = try scene.renderer.addLight(group, light[0], light[1]);
     try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{
-        .{ .x = 20, .y = 32, .rgba = .{ 247, 247, 247, 255 } },
-        .{ .x = 28, .y = 32, .rgba = .{ 192, 192, 192, 255 } },
-        .{ .x = 36, .y = 32, .rgba = .{ 247, 247, 247, 255 } },
-        .{ .x = 44, .y = 32, .rgba = .{ 192, 192, 192, 255 } },
+        .{ .x = 20, .y = 32, .rgba = .{ 245, 245, 245, 255 } },
+        .{ .x = 28, .y = 32, .rgba = .{ 200, 200, 200, 255 } },
+        .{ .x = 36, .y = 32, .rgba = .{ 245, 245, 245, 255 } },
+        .{ .x = 44, .y = 32, .rgba = .{ 200, 200, 200, 255 } },
     });
 }
 

@@ -5,8 +5,9 @@
 //!
 //! **It adds only what is finer than the mesh's texels.** Each texture is taken against itself
 //! averaged over one of the mesh's texels (its mip level of that size): the color as a ratio, the
-//! normal as a slope, so what the mesh's own textures already show — a stone's color, its shape — is
-//! theirs alone, and nothing is added where a pixel is larger than the mesh's texel. A mesh with no
+//! normal as its lean, so what the mesh's own textures already show — a stone's color, its shape — is
+//! theirs alone. It fades in as the mesh's texels grow on the screen — none while one spans two pixels
+//! or fewer, all of it from eight — so from a few meters out the mesh is its own. A mesh with no
 //! textures takes each against its average. Both textures need their mip levels (`texture.MetaData`'s
 //! default): with none, a texture is its own average everywhere and adds nothing.
 

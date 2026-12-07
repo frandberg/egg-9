@@ -728,13 +728,17 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     larger shapes over the mesh's. A mesh with no texture takes each against its average, the last
     level. The level comes from the screen-space derivatives of the mesh's position and its texture
     coordinates (`findDetail`), the base color's texture, else the normal texture's, as the measure.
-  - **It fades with distance by the same measure**: all of it while a texel of the mesh's spans two
-    pixels, none at one pixel or less, so no fade distance is authored, and at a grazing angle — where
-    anisotropic filtering samples finer than the footprint — none is laid where the mesh's own texels
-    are already small.
-  - **A normal's tilt is its slope**, `xy / z`, added along its projection's axes to the surface's
-    normal: on a flat face it is the tangent-space normal a mesh's own normal texture of the same texels
-    gives, which its golden probes derive alike.
+  - **It fades with distance by the same measure**: none while a texel of the mesh's spans two pixels
+    or fewer, all of it from eight, evenly in the octaves between, so no fade distance is authored. Not
+    from one pixel to two: there what it adds is the octave between the pixel and the mesh's texel, a
+    crackle of a pixel or two that reads as noise, not detail. At a grazing angle — where anisotropic
+    filtering samples finer than the footprint — none is laid where the mesh's own texels are already
+    small.
+  - **A normal's tilt is its lean**, its `xy`, added along its projection's axes to the surface's
+    normal — at most 1 however steep the texel. Not its slope, `xy / z`, which a mesh's own normal
+    texture gives exactly on a flat face: a photographed texture's stone edges are near vertical, and
+    their slopes turn the normal past the horizontal, leaving a black line round every stone in the
+    sun.
   - **The textures need their mip levels**: with none, a texture is its own average everywhere and the
     detail adds nothing. Not refused, since a loaded texture does not say whether it has them.
 - **The sun casts one shadow map** (`ShadowPass`, `Light.Shadow`): every caster

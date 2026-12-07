@@ -246,38 +246,38 @@ Detail findDetail(thread const Draw& draw, const spvDescriptorArray<texture2d<fl
     float3 local_y = dfdy(in_local);
     float2 uv_x = dfdx(in_texcoord);
     float2 uv_y = dfdy(in_texcoord);
-    uint _976;
+    uint _967;
     if (draw.textures.x != 4294967295u)
     {
-        _976 = draw.textures.x;
+        _967 = draw.textures.x;
     }
     else
     {
-        _976 = draw.textures.z;
+        _967 = draw.textures.z;
     }
-    uint base_index = _976;
-    uint _989;
+    uint base_index = _967;
+    uint _980;
     if (draw.textures.x != 4294967295u)
     {
-        _989 = draw.samplers.x;
+        _980 = draw.samplers.x;
     }
     else
     {
-        _989 = draw.samplers.z;
+        _980 = draw.samplers.z;
     }
-    uint base_sampler = _989;
+    uint base_sampler = _980;
     Detail detail;
     detail.texel = 0.0;
     detail.weight = fast::clamp(draw.detail_factors.y, 0.0, 1.0);
     if (base_index != 4294967295u)
     {
-        uint _1010 = base_index;
-        uint _1014 = base_sampler;
-        float2 size = float2(int2(u_textures[_1010].get_width(), u_textures[_1010].get_height()));
+        uint _1001 = base_index;
+        uint _1005 = base_sampler;
+        float2 size = float2(int2(u_textures[_1001].get_width(), u_textures[_1001].get_height()));
         float texels_per_pixel = fast::max(length(uv_x * size), length(uv_y * size));
         float units_per_pixel = fast::max(length(local_x), length(local_y));
         detail.texel = units_per_pixel / fast::max(texels_per_pixel, 9.9999999392252902907785028219223e-09);
-        detail.weight *= fast::clamp(-log2(fast::max(texels_per_pixel, 9.9999999392252902907785028219223e-09)), 0.0, 1.0);
+        detail.weight *= fast::clamp(((-log2(fast::max(texels_per_pixel, 9.9999999392252902907785028219223e-09))) - 1.0) * 0.5, 0.0, 1.0);
     }
     detail.axes = float3x3(float3(fast::normalize(draw.model[0].xyz)), float3(fast::normalize(draw.model[1].xyz)), float3(fast::normalize(draw.model[2].xyz)));
     float3 facing = abs(transpose(detail.axes) * fast::normalize(in_normal));
@@ -371,11 +371,11 @@ float3 findDetailColor(thread const Draw& draw, thread const Detail& detail, thr
 {
     uint index = draw.detail.x;
     uint sampler_index = draw.detail.z;
-    uint _638 = index;
-    uint _642 = sampler_index;
+    uint _629 = index;
+    uint _633 = sampler_index;
     Detail param = detail;
     float param_1 = draw.detail_factors.x;
-    float2 param_2 = float2(int2(u_textures[_638].get_width(), u_textures[_638].get_height()));
+    float2 param_2 = float2(int2(u_textures[_629].get_width(), u_textures[_629].get_height()));
     float coarse = findCoarseLevel(param, param_1, param_2);
     uint param_3 = index;
     uint param_4 = sampler_index;
@@ -393,10 +393,9 @@ float3 findDetailColor(thread const Draw& draw, thread const Detail& detail, thr
 }
 
 static inline __attribute__((always_inline))
-float2 findSlope(thread const float4& texel)
+float2 findLean(thread const float4& texel)
 {
-    float3 n = (texel.xyz * 2.0) - float3(1.0);
-    return n.xy / float2(fast::max(n.z, 0.001000000047497451305389404296875));
+    return (texel.xy * 2.0) - float2(1.0);
 }
 
 static inline __attribute__((always_inline))
@@ -404,42 +403,42 @@ float3 findDetailTilt(thread const Draw& draw, thread const Detail& detail, thre
 {
     uint index = draw.detail.y;
     uint sampler_index = draw.detail.w;
-    uint _702 = index;
-    uint _706 = sampler_index;
+    uint _693 = index;
+    uint _697 = sampler_index;
     Detail param = detail;
     float param_1 = draw.detail_factors.x;
-    float2 param_2 = float2(int2(u_textures[_702].get_width(), u_textures[_702].get_height()));
+    float2 param_2 = float2(int2(u_textures[_693].get_width(), u_textures[_693].get_height()));
     float coarse = findCoarseLevel(param, param_1, param_2);
-    uint _722 = index;
-    uint _726 = sampler_index;
+    uint _713 = index;
+    uint _717 = sampler_index;
     float3 param_3 = at;
-    float4 param_4 = u_textures[_722].sample(u_samplers[_726], projectDetailX(param_3), level(coarse));
-    float2 x = findSlope(param_4);
-    uint _739 = index;
-    uint _743 = sampler_index;
+    float4 param_4 = u_textures[_713].sample(u_samplers[_717], projectDetailX(param_3), level(coarse));
+    float2 x = findLean(param_4);
+    uint _730 = index;
+    uint _734 = sampler_index;
     float3 param_5 = at;
-    float4 param_6 = u_textures[_739].sample(u_samplers[_743], projectDetailY(param_5), level(coarse));
-    float2 y = findSlope(param_6);
-    uint _756 = index;
-    uint _760 = sampler_index;
+    float4 param_6 = u_textures[_730].sample(u_samplers[_734], projectDetailY(param_5), level(coarse));
+    float2 y = findLean(param_6);
+    uint _747 = index;
+    uint _751 = sampler_index;
     float3 param_7 = at;
-    float4 param_8 = u_textures[_756].sample(u_samplers[_760], projectDetailZ(param_7), level(coarse));
-    float2 z = findSlope(param_8);
-    uint _772 = index;
-    uint _776 = sampler_index;
+    float4 param_8 = u_textures[_747].sample(u_samplers[_751], projectDetailZ(param_7), level(coarse));
+    float2 z = findLean(param_8);
+    uint _763 = index;
+    uint _767 = sampler_index;
     float3 param_9 = at;
-    float4 param_10 = u_textures[_772].sample(u_samplers[_776], projectDetailX(param_9));
-    x = findSlope(param_10) - x;
-    uint _789 = index;
-    uint _793 = sampler_index;
+    float4 param_10 = u_textures[_763].sample(u_samplers[_767], projectDetailX(param_9));
+    x = findLean(param_10) - x;
+    uint _780 = index;
+    uint _784 = sampler_index;
     float3 param_11 = at;
-    float4 param_12 = u_textures[_789].sample(u_samplers[_793], projectDetailY(param_11));
-    y = findSlope(param_12) - y;
-    uint _806 = index;
-    uint _810 = sampler_index;
+    float4 param_12 = u_textures[_780].sample(u_samplers[_784], projectDetailY(param_11));
+    y = findLean(param_12) - y;
+    uint _797 = index;
+    uint _801 = sampler_index;
     float3 param_13 = at;
-    float4 param_14 = u_textures[_806].sample(u_samplers[_810], projectDetailZ(param_13));
-    z = findSlope(param_14) - z;
+    float4 param_14 = u_textures[_797].sample(u_samplers[_801], projectDetailZ(param_13));
+    z = findLean(param_14) - z;
     float3 local = ((float3(0.0, x.y, x.x) * detail.facing.x) + (float3(y.x, 0.0, y.y) * detail.facing.y)) + (float3(z.x, z.y, 0.0) * detail.facing.z);
     return (detail.axes * local) * detail.weight;
 }
@@ -456,10 +455,10 @@ float3 findNormal(thread const Draw& draw, thread const Detail& detail, thread c
         uint param_1 = draw.samplers.z;
         float4 param_2 = float4(0.5, 0.5, 1.0, 1.0);
         float3 texel = (sampleOr(param, param_1, param_2, u_textures, u_samplers, in_texcoord).xyz * 2.0) - float3(1.0);
-        float3 _909 = texel;
-        float2 _911 = _909.xy * draw.factors.z;
-        texel.x = _911.x;
-        texel.y = _911.y;
+        float3 _900 = texel;
+        float2 _902 = _900.xy * draw.factors.z;
+        texel.x = _902.x;
+        texel.y = _902.y;
         n = fast::normalize(((t * texel.x) + (b * texel.y)) + (n * texel.z));
     }
     if (draw.detail.y != 4294967295u)
@@ -469,16 +468,16 @@ float3 findNormal(thread const Draw& draw, thread const Detail& detail, thread c
         float3 param_5 = at;
         n = fast::normalize(n + findDetailTilt(param_3, param_4, param_5, u_textures, u_samplers));
     }
-    float3 _949;
+    float3 _940;
     if (gl_FrontFacing)
     {
-        _949 = n;
+        _940 = n;
     }
     else
     {
-        _949 = -n;
+        _940 = -n;
     }
-    return _949;
+    return _940;
 }
 
 static inline __attribute__((always_inline))
@@ -584,39 +583,39 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     spvDescriptorArray<sampler> u_samplers {spvDescriptorSet1.u_samplers};
 
     main0_out out = {};
-    Draw _1132;
-    _1132.model = push_constants.draws->draws[in.in_draw].model;
-    _1132.normal_matrix[0] = push_constants.draws->draws[in.in_draw].normal_matrix[0];
-    _1132.normal_matrix[1] = push_constants.draws->draws[in.in_draw].normal_matrix[1];
-    _1132.normal_matrix[2] = push_constants.draws->draws[in.in_draw].normal_matrix[2];
-    _1132.base_color = push_constants.draws->draws[in.in_draw].base_color;
-    _1132.emissive_cutoff = push_constants.draws->draws[in.in_draw].emissive_cutoff;
-    _1132.factors = push_constants.draws->draws[in.in_draw].factors;
-    _1132.textures = push_constants.draws->draws[in.in_draw].textures;
-    _1132.more_textures = push_constants.draws->draws[in.in_draw].more_textures;
-    _1132.samplers = push_constants.draws->draws[in.in_draw].samplers;
-    _1132.more_samplers = push_constants.draws->draws[in.in_draw].more_samplers;
-    _1132.detail = push_constants.draws->draws[in.in_draw].detail;
-    _1132.detail_factors = push_constants.draws->draws[in.in_draw].detail_factors;
-    Draw draw = _1132;
-    FrameData _1140;
-    _1140.ambient = push_constants.frames->frame.ambient;
-    _1140.camera_position = push_constants.frames->frame.camera_position;
-    _1140.sun_direction = push_constants.frames->frame.sun_direction;
-    _1140.sun_radiance = push_constants.frames->frame.sun_radiance;
-    _1140.light_count = push_constants.frames->frame.light_count;
-    _1140.shadow_map = push_constants.frames->frame.shadow_map;
-    _1140.shadow_view_projection = push_constants.frames->frame.shadow_view_projection;
-    _1140.shadow_texel = push_constants.frames->frame.shadow_texel;
-    _1140.shadow_distance = push_constants.frames->frame.shadow_distance;
-    _1140.shadow_sampler = push_constants.frames->frame.shadow_sampler;
-    _1140.alpha_to_coverage = push_constants.frames->frame.alpha_to_coverage;
-    _1140.depth_axis = push_constants.frames->frame.depth_axis;
-    _1140.cluster_tile = push_constants.frames->frame.cluster_tile;
-    _1140.cluster_slice_scale = push_constants.frames->frame.cluster_slice_scale;
-    _1140.cluster_slice_bias = push_constants.frames->frame.cluster_slice_bias;
-    _1140.cluster_logarithmic = push_constants.frames->frame.cluster_logarithmic;
-    FrameData frame = _1140;
+    Draw _1125;
+    _1125.model = push_constants.draws->draws[in.in_draw].model;
+    _1125.normal_matrix[0] = push_constants.draws->draws[in.in_draw].normal_matrix[0];
+    _1125.normal_matrix[1] = push_constants.draws->draws[in.in_draw].normal_matrix[1];
+    _1125.normal_matrix[2] = push_constants.draws->draws[in.in_draw].normal_matrix[2];
+    _1125.base_color = push_constants.draws->draws[in.in_draw].base_color;
+    _1125.emissive_cutoff = push_constants.draws->draws[in.in_draw].emissive_cutoff;
+    _1125.factors = push_constants.draws->draws[in.in_draw].factors;
+    _1125.textures = push_constants.draws->draws[in.in_draw].textures;
+    _1125.more_textures = push_constants.draws->draws[in.in_draw].more_textures;
+    _1125.samplers = push_constants.draws->draws[in.in_draw].samplers;
+    _1125.more_samplers = push_constants.draws->draws[in.in_draw].more_samplers;
+    _1125.detail = push_constants.draws->draws[in.in_draw].detail;
+    _1125.detail_factors = push_constants.draws->draws[in.in_draw].detail_factors;
+    Draw draw = _1125;
+    FrameData _1133;
+    _1133.ambient = push_constants.frames->frame.ambient;
+    _1133.camera_position = push_constants.frames->frame.camera_position;
+    _1133.sun_direction = push_constants.frames->frame.sun_direction;
+    _1133.sun_radiance = push_constants.frames->frame.sun_radiance;
+    _1133.light_count = push_constants.frames->frame.light_count;
+    _1133.shadow_map = push_constants.frames->frame.shadow_map;
+    _1133.shadow_view_projection = push_constants.frames->frame.shadow_view_projection;
+    _1133.shadow_texel = push_constants.frames->frame.shadow_texel;
+    _1133.shadow_distance = push_constants.frames->frame.shadow_distance;
+    _1133.shadow_sampler = push_constants.frames->frame.shadow_sampler;
+    _1133.alpha_to_coverage = push_constants.frames->frame.alpha_to_coverage;
+    _1133.depth_axis = push_constants.frames->frame.depth_axis;
+    _1133.cluster_tile = push_constants.frames->frame.cluster_tile;
+    _1133.cluster_slice_scale = push_constants.frames->frame.cluster_slice_scale;
+    _1133.cluster_slice_bias = push_constants.frames->frame.cluster_slice_bias;
+    _1133.cluster_logarithmic = push_constants.frames->frame.cluster_logarithmic;
+    FrameData frame = _1133;
     Draw param = draw;
     Detail detail = findDetail(param, u_textures, u_samplers, in.in_texcoord, in.in_normal, in.in_local);
     float3 at = in.in_local * draw.detail_factors.x;
@@ -629,11 +628,11 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         Draw param_4 = draw;
         Detail param_5 = detail;
         float3 param_6 = at;
-        float4 _1175 = base;
-        float3 _1177 = _1175.xyz * findDetailColor(param_4, param_5, param_6, u_textures, u_samplers);
-        base.x = _1177.x;
-        base.y = _1177.y;
-        base.z = _1177.z;
+        float4 _1168 = base;
+        float3 _1170 = _1168.xyz * findDetailColor(param_4, param_5, param_6, u_textures, u_samplers);
+        base.x = _1170.x;
+        base.y = _1170.y;
+        base.z = _1170.z;
     }
     float alpha = 1.0;
     float cutoff = draw.emissive_cutoff.w;
@@ -690,26 +689,26 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
     {
         uint2 tile = min(uint2(gl_FragCoord.xy / frame.cluster_tile), uint2(15u, 8u));
         float depth = dot(frame.depth_axis.xyz, in.in_world) + frame.depth_axis.w;
-        float _1365;
+        float _1358;
         if (frame.cluster_logarithmic != 0u)
         {
-            _1365 = log(fast::max(depth, 9.9999999747524270787835121154785e-07));
+            _1358 = log(fast::max(depth, 9.9999999747524270787835121154785e-07));
         }
         else
         {
-            _1365 = depth;
+            _1358 = depth;
         }
-        float x = _1365;
+        float x = _1358;
         uint slice = uint(fast::clamp(floor((x * frame.cluster_slice_scale) - frame.cluster_slice_bias), 0.0, 23.0));
         cell = push_constants.frames->frame.cluster_cells->cells[(((slice * 9u) + tile.y) * 16u) + tile.x];
     }
     for (uint at_1 = 0u; at_1 < cell.y; at_1++)
     {
         uint index = push_constants.frames->frame.cluster_lights->indices[cell.x + at_1];
-        PointLight_1 _1445;
-        _1445.position_range = push_constants.frames->frame.lights->lights[index].position_range;
-        _1445.radiance = push_constants.frames->frame.lights->lights[index].radiance;
-        PointLight_1 light = _1445;
+        PointLight_1 _1438;
+        _1438.position_range = push_constants.frames->frame.lights->lights[index].position_range;
+        _1438.radiance = push_constants.frames->frame.lights->lights[index].radiance;
+        PointLight_1 light = _1438;
         float3 to_light = light.position_range.xyz - in.in_world;
         float distance_squared = fast::max(dot(to_light, to_light), 9.9999997473787516355514526367188e-05);
         float reach = distance_squared / (light.position_range.w * light.position_range.w);
