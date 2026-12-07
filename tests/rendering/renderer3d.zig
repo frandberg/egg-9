@@ -540,37 +540,98 @@ test "a detail map adds only what is finer than the mesh's texels, and nothing a
     });
 }
 
-test "a detail map fades in as the mesh's texels grow from two pixels to eight" {
-    // A quarter-size quad, 8 pixels across from pixel 28: its texture's texel spans 4 pixels, an octave
-    // past two of the two from two to eight, so half the detail is laid. Its detail texel spans 2 pixels
-    // — the left column pixels 28 and 29, the right 30 and 31 — and a mesh texel 2 detail texels, the
-    // average: the red quadrant at half the light times 1 + 0.5 · (0.5 − 1) = 0.75, 0.375, sRGB 165, and
-    // 1 + 0.5 · (1.492 − 1) = 1.246, 0.623, sRGB 207. Laid whole, 137 and 224.
+/// An 8 by 8 linear page of no pattern a level of it repeats: each channel of each texel its own value
+/// in 28 to 227, away from black, which a color over its average would divide by.
+fn makeScatteredPage() [64][4]u8 {
+    var page: [64][4]u8 = undefined;
+    for (&page, 0..) |*texel, at| {
+        for (texel[0..3], 0..) |*channel, c| channel.* = @intCast((at * 37 + c * 91 + (at * at) % 23 * 53) % 200 + 28);
+        texel[3] = 255;
+    }
+    return page;
+}
+
+/// `page`, of `side` texels, a mip level down: each texel the average of four, to the nearest byte, as
+/// the asset manager makes a linear texture's levels.
+fn averageLevel(comptime side: usize, page: [side * side][4]u8) [side * side / 4][4]u8 {
+    var level: [side * side / 4][4]u8 = undefined;
+    for (0..side / 2) |y| for (0..side / 2) |x| for (0..4) |c| {
+        var sum: f32 = 0;
+        for ([_]usize{ 0, 1 }) |dy| for ([_]usize{ 0, 1 }) |dx| {
+            sum += @floatFromInt(page[(y * 2 + dy) * side + x * 2 + dx][c]);
+        };
+        level[y * side / 2 + x][c] = @intFromFloat(@round(sum / 4));
+    };
+    return level;
+}
+
+test "a mesh whose texture is its detail's own mip level is drawn as the detail's whole texture" {
+    // A detail of one repeat across the quad, 8 texels to the unit, over a texture of 2: each mesh texel
+    // spans 4 detail texels, the detail's level 2, and the mesh's texture is that level — so the color
+    // over its average restores the detail exactly, and the quad is drawn as one textured with the whole
+    // page. Projected along z from the quad's center, the detail's page runs from its middle: the page
+    // the quad shows is the detail's rolled by half each way.
+    const detail_page = makeScatteredPage();
+    var shown: [64][4]u8 = undefined;
+    for (&shown, 0..) |*texel, at| texel.* = detail_page[((at / 8 + 4) % 8) * 8 + (at % 8 + 4) % 8];
+    const level = averageLevel(4, averageLevel(8, shown));
     var stage: Stage = try .init();
     defer stage.deinit();
-    const columns = try stage.addTexture("columns", detail_columns);
-    const mesh = try stage.addMesh("detailed", .{ .material = .{ .base_color_texture = 0 } });
+    const detail = try stage.addTexture("scattered", .{ .page = .{ .side = 8, .texels = &detail_page }, .color_space = .linear });
+    const coarse = try stage.addMesh("coarse", .{ .material = .{ .base_color_texture = 0 }, .textures = &.{.{ .page = .{ .side = 2, .texels = &level }, .color_space = .linear }} });
+    const whole = try stage.addMesh("whole", .{ .material = .{ .base_color_texture = 0 }, .textures = &.{.{ .page = .{ .side = 8, .texels = &shown }, .color_space = .linear }} });
     var scene = try stage.open();
     defer scene.deinit();
     const group = try scene.renderer.createGroup();
     scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } });
-    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = mesh, .detail_map = .{ .color = columns, .size = 0.5 } }, place(0, 0, 0, 0.25, 0.25));
-    try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{
-        .{ .x = 28, .y = 29, .rgba = .{ 165, 0, 0, 255 } },
-        .{ .x = 30, .y = 29, .rgba = .{ 207, 0, 0, 255 } },
-    });
+    const detailed = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = coarse, .detail_map = .{ .color = detail } }, place(0, 0, 0, 1, 1));
+    const drawn = try stage.arena.allocator().dupe(u8, try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb));
+    scene.renderer.remove(.{ .mesh = detailed });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = whole }, place(0, 0, 0, 1, 1));
+    const expected = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+    // Each detail texel's middle, 4 pixels apart from pixel 18.
+    var probes: [64]Probe = undefined;
+    for (&probes, 0..) |*probe, at| {
+        const x = 18 + (at % 8) * 4;
+        const y = 18 + (at / 8) * 4;
+        probe.* = .{ .x = x, .y = y, .rgba = expected[(y * size.width + x) * 4 ..][0..4].* };
+    }
+    try expectPixels(drawn, &probes);
 }
 
-test "a detail map's normals tilt the surface by their lean less their average" {
-    // Columns of normals leaning right and standing up, (204, 128, 230) and (128, 128, 230): leaning 0.6
-    // and 0.004 across, and 0.004 up the image, whose average (166, 128, 230) leans 0.302 across. Less
-    // it, ±0.298 across and nothing up, added to the quad's normal: (±0.286, 0, −0.958) in the world, the
-    // quad facing −z with the detail's +u along +x.
+test "a detail map adds nothing where a pixel spans more than the mesh's texel" {
+    // The mesh's texture is 64 texels across a quad of 32 pixels, half a pixel each, and an even gray of
+    // 128, 0.502. The detail repeats every sixteenth of a unit, 8 texels: 2 to a mesh texel, 4 to a
+    // pixel. Taken against itself at the mesh texel's level, 1, it would lay that level's pattern over
+    // the gray — its level 2, which the pixel reads, over level 1; at the pixel's it is its own level
+    // over itself, and the quad is the gray at half the light, 0.251, sRGB 137, everywhere.
+    const detail_page = makeScatteredPage();
+    const gray: [4096][4]u8 = @splat(.{ 128, 128, 128, 255 });
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const detail = try stage.addTexture("scattered", .{ .page = .{ .side = 8, .texels = &detail_page }, .color_space = .linear });
+    const fine = try stage.addMesh("fine", .{ .material = .{ .base_color_texture = 0 }, .textures = &.{.{ .page = .{ .side = 64, .texels = &gray }, .color_space = .linear }} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } });
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = fine, .detail_map = .{ .color = detail, .size = 1.0 / 16.0 } }, place(0, 0, 0, 1, 1));
+    const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+    var probes: [64]Probe = undefined;
+    for (&probes, 0..) |*probe, at| probe.* = .{ .x = 18 + (at % 8) * 4, .y = 18 + (at / 8) * 4, .rgba = .{ 137, 137, 137, 255 } };
+    try expectPixels(pixels, &probes);
+}
+
+test "a detail map's normals tilt the surface by their slope less their average" {
+    // Columns of normals leaning right and standing up, (204, 128, 230) and (128, 128, 230): slopes of
+    // 0.746 and 0.005 across, and 0.005 up the image, whose average (166, 128, 230) slopes 0.376 across.
+    // Less it, ±0.371 across and nothing up: the normal (±0.348, 0, −0.938) in the world, the quad facing
+    // −z with the detail's +u along +x.
     //
-    // Lit from the right, l = (0.6, 0, −0.8), n·v = 0.958 and F = 0.04. Leaning right, n·l = 0.938:
-    // masking 0.5 / (0.938 + 0.958) = 0.264, (0.96 + 0.04 · 0.264) · 0.938 = 0.910, sRGB 0.960, 245.
-    // Leaning left, n·l = 0.595: masking 0.322, (0.96 + 0.0129) · 0.595 = 0.579, sRGB 0.784, 200. Not less
-    // the average, the columns would be 251 and flat, 228.
+    // Lit from the right, l = (0.6, 0, −0.8), n·v = 0.938 and F = 0.04. Leaning right, n·l = 0.959:
+    // masking 0.5 / (0.959 + 0.938) = 0.264, (0.96 + 0.04 · 0.264) · 0.959 = 0.930, sRGB 0.967, 247.
+    // Leaning left, n·l = 0.542: masking 0.338, (0.96 + 0.0135) · 0.542 = 0.527, sRGB 0.752, 192. Not less
+    // the average, the columns would be 252 and flat, 228.
     var stage: Stage = try .init();
     defer stage.deinit();
     const normals = try stage.addTexture("normals", .{ .texels = .{ .{ 204, 128, 230, 255 }, .{ 128, 128, 230, 255 }, .{ 204, 128, 230, 255 }, .{ 128, 128, 230, 255 } }, .color_space = .linear });
@@ -583,10 +644,10 @@ test "a detail map's normals tilt the surface by their lean less their average" 
     const light = sun(.{ .x = -0.6, .y = 0, .z = 0.8 });
     _ = try scene.renderer.addLight(group, light[0], light[1]);
     try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &.{
-        .{ .x = 20, .y = 32, .rgba = .{ 245, 245, 245, 255 } },
-        .{ .x = 28, .y = 32, .rgba = .{ 200, 200, 200, 255 } },
-        .{ .x = 36, .y = 32, .rgba = .{ 245, 245, 245, 255 } },
-        .{ .x = 44, .y = 32, .rgba = .{ 200, 200, 200, 255 } },
+        .{ .x = 20, .y = 32, .rgba = .{ 247, 247, 247, 255 } },
+        .{ .x = 28, .y = 32, .rgba = .{ 192, 192, 192, 255 } },
+        .{ .x = 36, .y = 32, .rgba = .{ 247, 247, 247, 255 } },
+        .{ .x = 44, .y = 32, .rgba = .{ 192, 192, 192, 255 } },
     });
 }
 
@@ -1141,8 +1202,16 @@ const Model = struct {
     const Texture = struct {
         /// Red, green over blue, white, unless a test says otherwise.
         texels: [4][4]u8 = .{ .{ 255, 0, 0, 255 }, .{ 0, 255, 0, 255 }, .{ 0, 0, 255, 255 }, .{ 255, 255, 255, 255 } },
+        /// A square page of `side` texels in place of `texels`, rows top first.
+        page: ?struct { side: u32, texels: []const [4]u8 } = null,
         color_space: asset.texture.ColorSpace = .srgb,
         filter: asset.texture.Filter = .nearest,
+
+        /// Its page as written: its side and its bytes.
+        fn written(self: *const Texture) struct { math.Size2Du, []const u8 } {
+            if (self.page) |page| return .{ .{ .width = page.side, .height = page.side }, std.mem.sliceAsBytes(page.texels) };
+            return .{ .{ .width = 2, .height = 2 }, std.mem.sliceAsBytes(&self.texels) };
+        }
     };
 };
 
@@ -1193,7 +1262,8 @@ const Stage = struct {
         for (textures, model.textures, 0..) |*texture, made, index| {
             texture.* = .{ .page = try std.fmt.allocPrint(arena, "{s}_{d}.png", .{ name, index }), .color_space = made.color_space, .filter = made.filter, .wrap_u = .clamp_to_edge, .wrap_v = .clamp_to_edge, .mipmaps = false };
             const page_path = try std.fs.path.join(arena, &.{ try self.root(), texture.page });
-            try reference.writePng(arena, .{ .width = 2, .height = 2 }, page_path, std.mem.sliceAsBytes(&made.texels));
+            const page_size, const bytes = made.written();
+            try reference.writePng(arena, page_size, page_path, bytes);
         }
         const layout: MeshLayout = .{
             .buffer = try std.fmt.allocPrint(arena, "{s}.bin", .{name}),
@@ -1220,7 +1290,8 @@ const Stage = struct {
     fn addTexture(self: *Stage, name: []const u8, made: Model.Texture) !asset.TextureHandle {
         const arena = self.arena.allocator();
         const page = try std.fmt.allocPrint(arena, "{s}.png", .{name});
-        try reference.writePng(arena, .{ .width = 2, .height = 2 }, try std.fs.path.join(arena, &.{ try self.root(), page }), std.mem.sliceAsBytes(&made.texels));
+        const page_size, const bytes = made.written();
+        try reference.writePng(arena, page_size, try std.fs.path.join(arena, &.{ try self.root(), page }), bytes);
         self.count += 1;
         const handle: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, self.count));
         try self.manifest.entries.put(arena, .{ .texture = handle }, .{ .artifact_path = page, .metadata = .{ .texture = .{ .color_space = made.color_space, .filter = made.filter } } });

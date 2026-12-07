@@ -722,23 +722,27 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     turn. The axes are the placement's normalized columns, so under a non-uniform stretch the tilt is
     approximate.
   - **It adds only what is finer than the mesh's texels**: each texture is taken against itself at the
-    mip level one of the mesh's texels spans — the color as a ratio, a normal as its slope less that
-    level's — so what the mesh's own textures already show is theirs, and the detail's pebbles never sit
-    over the scan's own at another place. Not over its average alone, which would lay the detail's
-    larger shapes over the mesh's. A mesh with no texture takes each against its average, the last
-    level. The level comes from the screen-space derivatives of the mesh's position and its texture
-    coordinates (`findDetail`), the base color's texture, else the normal texture's, as the measure.
-  - **It fades with distance by the same measure**: none while a texel of the mesh's spans two pixels
-    or fewer, all of it from eight, evenly in the octaves between, so no fade distance is authored. Not
-    from one pixel to two: there what it adds is the octave between the pixel and the mesh's texel, a
-    crackle of a pixel or two that reads as noise, not detail. At a grazing angle — where anisotropic
-    filtering samples finer than the footprint — none is laid where the mesh's own texels are already
-    small.
-  - **A normal's tilt is its lean**, its `xy`, added along its projection's axes to the surface's
-    normal — at most 1 however steep the texel. Not its slope, `xy / z`, which a mesh's own normal
-    texture gives exactly on a flat face: a photographed texture's stone edges are near vertical, and
-    their slopes turn the normal past the horizontal, leaving a black line round every stone in the
-    sun.
+    mip level one of the mesh's texels spans, or a pixel where that is larger — the color as a ratio, a
+    normal as its slope less that level's — so what the mesh's own textures already show is theirs, and
+    the detail's pebbles never sit over the scan's own at another place. Not over its average alone,
+    which would lay the detail's larger shapes over the mesh's. A mesh with no texture takes each
+    against its average, the last level. The level comes from the screen-space derivatives of the
+    mesh's position and its texture coordinates (`findDetail`), the base color's texture, else the
+    normal texture's, as the measure.
+  - **The property this is built to: a mesh whose texture is its detail's own mip level is drawn as the
+    detail's whole texture would be**, at every distance — the color over its average restores what
+    the level averaged away, and once a pixel spans more than a mesh texel the detail is its own level
+    over itself and adds nothing. So there is no fade and no distance to author. Not a fade by how
+    large the mesh's texels are on the screen: against a mesh textured with the detail's own level it
+    blurs the middle distance the whole texture keeps sharp. What a detail map then looks like on a
+    mesh of another material is the detail texture's choice: one of another material's stones, or with
+    dark gaps the mesh has not got, shows them as a crackle at the middle distance, which no weighting
+    removes without blurring a matched one. The examples' `detail` scene holds the property up on screen.
+  - **A normal's tilt is its slope**, `xy / z`, less the coarse level's, added along its projection's
+    axes to the surface's normal: on a flat face it is the tangent-space normal a mesh's own normal
+    texture of the same texels gives, which its golden probes derive alike. Not its lean, `xy`, the
+    common detail blend, which under-tilts a steep texel: against the whole texture it leaves the
+    surface lighter and of less contrast.
   - **The textures need their mip levels**: with none, a texture is its own average everywhere and the
     detail adds nothing. Not refused, since a loaded texture does not say whether it has them.
 - **The sun casts one shadow map** (`ShadowPass`, `Light.Shadow`): every caster

@@ -4,12 +4,14 @@
 //! ground stays sharp underfoot while its own textures give it its shapes and colors.
 //!
 //! **It adds only what is finer than the mesh's texels.** Each texture is taken against itself
-//! averaged over one of the mesh's texels (its mip level of that size): the color as a ratio, the
-//! normal as its lean, so what the mesh's own textures already show — a stone's color, its shape — is
-//! theirs alone. It fades in as the mesh's texels grow on the screen — none while one spans two pixels
-//! or fewer, all of it from eight — so from a few meters out the mesh is its own. A mesh with no
-//! textures takes each against its average. Both textures need their mip levels (`texture.MetaData`'s
-//! default): with none, a texture is its own average everywhere and adds nothing.
+//! averaged over one of the mesh's texels, or a pixel where that is larger (its mip level of that
+//! size): the color as a ratio, the normal as its slope, so what the mesh's own textures already show
+//! — a stone's color, its shape — is theirs alone, and once a pixel spans more than a texel of the
+//! mesh's it adds nothing. A mesh whose texture is the detail's own mip level is so drawn as the
+//! detail's whole texture would be; on a mesh of another material it shows the detail texture's fine
+//! shapes, so it is chosen to look like the mesh's material up close. A mesh with no textures takes
+//! each against its average. Both textures need their mip levels (`texture.MetaData`'s default): with
+//! none, a texture is its own average everywhere and adds nothing.
 
 const std = @import("std");
 const asset = @import("asset");
