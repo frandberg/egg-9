@@ -232,10 +232,11 @@ pub fn writeBytes(cmd_buffer: CommandBuffer, buffer: Gpu.Buffer.Handle, bytes: [
     try cmd_buffer.endBufferWrite(buffer_write);
 }
 
-/// The layout both passes draw with: `PushConstants`, or a cluster pipeline's, seen by both stages.
-pub fn createLayout(gpu: Gpu.Context) Gpu.Context.Error!Gpu.PipelineLayout.Handle {
+/// The layout both passes draw with: `PushConstants`, or a cluster pipeline's, seen by every stage — the
+/// mesh stage too where `clusters` are drawn.
+pub fn createLayout(gpu: Gpu.Context, clusters: bool) Gpu.Context.Error!Gpu.PipelineLayout.Handle {
     return gpu.createPipelineLayout(.{
-        .shader_constants = &.{.{ .offset = 0, .size = max_push_size, .visibility = .{ .vertex = true, .fragment = true } }},
+        .shader_constants = &.{.{ .offset = 0, .size = max_push_size, .visibility = .{ .vertex = true, .fragment = true, .mesh = clusters } }},
     });
 }
 

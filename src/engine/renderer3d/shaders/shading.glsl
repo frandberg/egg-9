@@ -1,5 +1,7 @@
-// The 3D forward pass's fragment stage, for `mesh.frag` and `mesh_mask.frag`: a material's texels read
-// and lit. Defining ALPHA_MASK first cuts what is below the material's cutoff.
+// The 3D forward pass's fragment stage, for `mesh.frag`, `mesh_mask.frag` and a cluster's `cluster.frag`
+// and `cluster_mask.frag`: a material's texels read and lit. Defining ALPHA_MASK first cuts what is below
+// the material's cutoff; CLUSTERS reads the debug coloring's part per triangle, as a mesh shader writes
+// it.
 #extension GL_ARB_shading_language_include : require
 #include "bindless.glsl"
 #include "mesh.glsl"
@@ -10,7 +12,11 @@ layout(location = 2) in vec4 in_tangent;
 layout(location = 3) in vec2 in_texcoord;
 layout(location = 4) in flat uint in_draw;
 layout(location = 5) in vec3 in_local;
+#ifdef CLUSTERS
+layout(location = 6) perprimitiveEXT in flat uvec2 in_part;
+#else
 layout(location = 6) in flat uvec2 in_part;
+#endif
 
 layout(location = 0) out vec4 frag_color;
 

@@ -1128,8 +1128,8 @@ live`).
   atlas sprites animate by their atlas's Aseprite frame tags through the animation system (below); plain shapes — a rectangle or a circle, filled or outlined — are a
   `Shape` component. `Renderer3D` (`renderer3d/`) the same way for 3D — meshes in groups, each submesh
   culled by its box and drawn at the coarsest level of detail within a pixel, by its index buffer alone, its vertices and draws read by address —
-  a large one, on a device with compute, cluster by cluster, its cut and what of it is in view chosen
-  on the GPU each frame and drawn by one indirect draw a pipeline, each triangle or cluster shown in a
+  a large one, on a device with compute and mesh shaders, cluster by cluster, its cut and what of it is in view chosen
+  on the GPU each frame and drawn by one indirect mesh draw a pipeline, each vertex a cluster's triangles share placed once, each triangle or cluster shown in a
   color of its own on request — lit
   physically — a sun with one shadow map and point lights, glTF's metallic-roughness, normal and
   occlusion maps, and a detail map laid over a mesh up close, finer than its own textures — drawn at four samples and resolved, a masked edge by its coverage, and lines for one

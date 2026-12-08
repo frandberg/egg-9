@@ -66,7 +66,7 @@ layout(buffer_reference, std430, buffer_reference_align = 8) buffer VisibleClust
   uvec2 entries[];
 };
 
-// Each pipeline's indirect draw: its vertex count, instance count, first vertex and first instance.
+// Each pipeline's indirect mesh draw: its threadgroups along x, y and z, a cluster each along x.
 layout(buffer_reference, std430, buffer_reference_align = 16) buffer ClusterArgs {
   uint words[];
 };
@@ -102,5 +102,4 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Cu
   CullFrame frame;
 };
 
-// The cluster triangles a pipeline draws an instance as: a cluster's most.
-const uint cluster_max_triangles = 128u;
+

@@ -1,25 +1,43 @@
-// A cluster's corner pulled: the instance `gl_InstanceIndex` names in its pipeline's visible list — a
-// clustered submesh and one of its mesh's clusters — and the corner `gl_VertexIndex` of the cluster's
-// triangles. What `cluster.vert` and `cluster_shadow.vert` share. Each address is read through the
-// chain from the push constants, never from a copy of a record holding it.
+// The cluster a mesh shader's threadgroup draws: the entry `gl_WorkGroupID.x` names in its pipeline's
+// visible list — a clustered submesh and one of its mesh's clusters — its vertices, each once, and its
+// triangles over them. What `cluster.mesh` and `cluster_shadow.mesh` share. Each address is read
+// through the chain from the push constants, never from a copy of a record holding it.
 
-// Whether the corner is one of the cluster's triangles; its vertex, its draw, and the cluster's index in
-// its mesh when it is.
-bool pullClusterVertex(out Vertex vertex, out uint draw_index, out uint cluster) {
-  uvec2 entry = push_constants.visible.entries[gl_InstanceIndex];
-  draw_index = push_constants.instances.instances[entry.x].draw;
-  cluster = entry.y;
-  uint count = push_constants.instances.instances[entry.x].clusters.clusters[entry.y].triangle_count;
-  if (uint(gl_VertexIndex) >= count * 3u) return false;
-  uint first_triangle = push_constants.instances.instances[entry.x].clusters.clusters[entry.y].first_triangle;
-  uint triangle = push_constants.instances.instances[entry.x].triangles.triangles[first_triangle + uint(gl_VertexIndex) / 3u];
-  uint corner = (triangle >> (8u * (uint(gl_VertexIndex) % 3u))) & 255u;
-  uint first = push_constants.instances.instances[entry.x].clusters.clusters[entry.y].first_index;
-  uint index = push_constants.instances.instances[entry.x].indices.indices[first + corner];
-  vertex = push_constants.instances.instances[entry.x].vertices.vertices[index];
-  return true;
+// The threads of a cluster's threadgroup, which share out its vertices and its triangles.
+layout(local_size_x = 32) in;
+layout(triangles, max_vertices = 128, max_primitives = 128) out;
+
+// What a threadgroup draws: the instance and the cluster its entry names, the instance's draw, and the
+// cluster's counts.
+struct ClusterDrawn {
+  uint instance;
+  uint cluster;
+  uint draw;
+  uint vertex_count;
+  uint triangle_count;
+};
+
+ClusterDrawn findClusterDrawn() {
+  uvec2 entry = push_constants.visible.entries[gl_WorkGroupID.x];
+  ClusterDrawn drawn;
+  drawn.instance = entry.x;
+  drawn.cluster = entry.y;
+  drawn.draw = push_constants.instances.instances[entry.x].draw;
+  drawn.vertex_count = push_constants.instances.instances[entry.x].clusters.clusters[entry.y].vertex_count;
+  drawn.triangle_count = push_constants.instances.instances[entry.x].clusters.clusters[entry.y].triangle_count;
+  return drawn;
 }
 
-// A corner past the cluster's triangles: outside the view, all three at one point, so its triangle
-// draws nothing.
-const vec4 no_corner = vec4(2.0, 2.0, 2.0, 1.0);
+// The cluster's vertex `at`: the mesh's vertex its run of the indices names there.
+Vertex pullClusterVertex(ClusterDrawn drawn, uint at) {
+  uint first = push_constants.instances.instances[drawn.instance].clusters.clusters[drawn.cluster].first_index;
+  uint index = push_constants.instances.instances[drawn.instance].indices.indices[first + at];
+  return push_constants.instances.instances[drawn.instance].vertices.vertices[index];
+}
+
+// The cluster's triangle `at`: its three corners, each a place among the cluster's vertices.
+uvec3 pullClusterTriangle(ClusterDrawn drawn, uint at) {
+  uint first = push_constants.instances.instances[drawn.instance].clusters.clusters[drawn.cluster].first_triangle;
+  uint corners = push_constants.instances.instances[drawn.instance].triangles.triangles[first + at];
+  return uvec3(corners & 255u, (corners >> 8u) & 255u, (corners >> 16u) & 255u);
+}

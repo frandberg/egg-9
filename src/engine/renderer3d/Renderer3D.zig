@@ -120,7 +120,8 @@ pub const Stats = struct {
     gpu_frame: ?u64,
     /// What the GPU chose to draw by clusters in the newest finished frame, read a frame or more late
     /// as `gpu_times` are, whatever the measuring: `null` before one has finished, and where submeshes
-    /// are not drawn by their clusters (`Options.clusters`, `Gpu.Limits.compute`) or the device does not
+    /// are not drawn by their clusters (`Options.clusters`, `Gpu.Limits.compute`, `mesh_shaders`) or the
+    /// device does not
     /// count (`Gpu.Limits.counters`).
     clustered: ?Clustered,
     /// The last `render`'s scene and shadow: whatever the measuring.
@@ -185,7 +186,7 @@ pub const Options = struct {
     /// change of level moves no edge visibly; more draws fewer triangles, and shows.
     detail_pixels: f32 = 1,
     /// Draw a submesh baked with clusters (`asset.MeshLayout.Cluster`) by its clusters, where the device
-    /// has compute (`Gpu.Limits.compute`): each frame the GPU chooses, cluster by cluster, the coarsest
+    /// has compute and mesh shaders (`Gpu.Limits.compute`, `mesh_shaders`): each frame the GPU chooses, cluster by cluster, the coarsest
     /// within `detail_pixels` and those in view, so a large mesh is fine near the camera and coarse far
     /// from it at once. `false` draws every submesh by its levels.
     clusters: bool = true,
@@ -208,7 +209,7 @@ pub const DrawLightError = LightSet.AddError;
 pub const RenderError = rendering.CommandBuffer.Error || error{ RenderTargetFormatUnsupported, DirectionalLightRepeated };
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) InitError!Renderer3D {
-    const clusters = options.clusters and gpu.limits().compute;
+    const clusters = options.clusters and gpu.limits().compute and gpu.limits().mesh_shaders;
     var forward = try ForwardPass.init(allocator, gpu, options.samples, clusters);
     errdefer forward.deinit();
     var shadow = try ShadowPass.init(allocator, gpu, options.shadow_map_size, clusters);

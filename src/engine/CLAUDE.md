@@ -636,13 +636,14 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   Pro, `bench-render`'s 256 spheres of 65 536 triangles draw 11.3 million triangles whole — 4.5 ms of
   shadow and 4.9 of forward — and 172 thousand at their levels, 0.22 and 0.25 ms.
 - **A submesh baked with clusters is drawn cluster by cluster, its cut chosen on the GPU each frame**
-  (`ClusterList`, `Options.clusters`, on a device with compute): the CPU culls it by its box as any
-  submesh and records it as an instance, its placement and material a record of the draw list; a
-  compute pass before each pass that draws (`cluster_cull.comp`) tests every cluster of every instance,
-  a thread each, and lists those to draw by pipeline, counting each into that pipeline's indirect draw;
-  the pass then draws one indirect draw per pipeline, each instance a cluster of 128 triangles' corners
-  (`cluster.vert`), a smaller cluster's extra corners put outside the view. A large mesh is then fine
-  where it is near and coarse where it is far, at once, which a level for the whole submesh cannot be.
+  (`ClusterList`, `Options.clusters`, on a device with compute and mesh shaders): the CPU culls it by
+  its box as any submesh and records it as an instance, its placement and material a record of the
+  draw list; a compute pass before each pass that draws (`cluster_cull.comp`) tests every cluster of
+  every instance, a thread each, and lists those to draw by pipeline, counting each into that
+  pipeline's indirect draw; the pass then draws one indirect mesh draw per pipeline, a threadgroup a
+  cluster (`cluster.mesh`), each of the cluster's vertices placed once and its triangles written over
+  them. A large mesh is then fine where it is near and coarse where it is far, at once, which a level
+  for the whole submesh cannot be.
   - **A cluster is drawn when its own deviation spans no more than `detail_pixels` and its parent's
     spans more** (`asset.MeshLayout.Cluster`), each on its own sphere: a test of one cluster alone,
     whose answers together cover the surface once with no crack wherever the camera is — so long as a
@@ -655,28 +656,39 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     facing — no normal cone is baked — nor by occlusion yet (README).
   - **The shadow's cull chooses with the camera's projection**, through the sun's planes: a caster's
     clusters are the camera's, as a caster's level is.
-  - **One draw per pipeline, its instances the GPU's count** (`src/core/CLAUDE.md`), so the CPU's cost
-    is the same however many clusters are drawn. The visible lists and the draws' arguments are
-    dynamic buffers, a frame slot each; the CPU writes each draw's vertex count and a count of 0, and
-    the cull counts up from it — no clear.
+  - **One draw per pipeline, its threadgroups the GPU's count** (`src/core/CLAUDE.md`), so the CPU's
+    cost is the same however many clusters are drawn. The visible lists and the draws' arguments are
+    dynamic buffers, a frame slot each; the CPU writes each draw's counts as 0, 1 and 1, and the cull
+    counts the first up — no clear.
+  - **A mesh shader, so a vertex the cluster's triangles share is placed once** (each cluster's own
+    vertices, baked, `asset.MeshLayout.Cluster`). Not a vertex shader pulling a cluster's corners
+    three a triangle with no index buffer, which places each vertex as often as triangles meet at it,
+    some six times: on the examples' cove at 25 m, offscreen at 1280×720, that forward pass took 3.11
+    ms and its shadow 0.91 where this takes 2.22 and 0.58 — the forward pass of 445 thousand triangles
+    by clusters then cheaper than 1.85 million by levels, 2.54 ms. Not the cull writing each cluster's
+    indices into an index buffer for one indexed draw, which a prototype measured faster still (1.81
+    ms) but which costs 1.5 KB of indices a cluster drawn, every frame, in a buffer sized for every
+    cluster the instances hold: about 120 MB a frame slot a pass for the cove's 78 thousand.
   - **Each address is read through the chain from the push constants**, never from a copy of a record
     holding it (`cluster.glsl`), the MoltenVK finding below. A cluster pipeline's push constants put
     its visible list where a submesh's put its vertices and its instances after the frame, so the
     fragment stages read the draws and the frame alike (`mesh.glsl`'s `CLUSTERS`).
-  - **Vulkan draws such a submesh by its levels**, having no compute (`src/vulkan/CLAUDE.md`).
+  - **Vulkan draws such a submesh by its levels**, having no compute or mesh shaders
+    (`src/vulkan/CLAUDE.md`).
   - **What it costs** (`bench-render`'s spheres, M4 Pro, 1920×1080, four samples: 2 025 of the
-    fixtures' sphere of 8 192 triangles): 7.2 ms on the GPU whole, 1.14 at its levels and 0.96 by its
-    clusters — the forward pass 0.51 against 0.39, the shadow 0.44 against 0.32, the two culls 0.07
-    between them — and `render` on the CPU 0.28 ms against 0.15, a submesh recorded without choosing a
+    fixtures' sphere of 8 192 triangles): 8.1 ms on the GPU whole, 1.23 at its levels and 0.82 by its
+    clusters — the forward pass 0.61 against 0.42, the shadow 0.44 against 0.13, the two culls 0.07
+    between them — and `render` on the CPU 0.29 ms against 0.16, a submesh recorded without choosing a
     level. A mesh no larger than this gains little over its levels; one spanning near and far — a
     terrain, a building walked through — is drawn fine where it is near, which no one level can be.
 - **What the level of detail drew is shown by coloring** (`Renderer3D.setColoring`, `Coloring`): each
   triangle or each cluster a flat color of its own, scrambled from its index, and a submesh drawn by its
   levels a color for its level — the forward pass's fragment stage returning it in place of its light,
-  after a masked material's cut. **The vertex stage names the triangle**, as a flat output: a cluster's
-  corners are pulled in order, three a triangle, so any of them gives its index; an indexed draw's
-  corner gives only its own vertex, so a triangle drawn by its levels takes the color of the corner its
-  flat values come from, and two sharing it share a color. Not `gl_PrimitiveID`, which in a fragment
+  after a masked material's cut. **The stage making the triangles names them**: a cluster's mesh shader
+  writes each triangle's index in the cluster as a value of the triangle's own (`perprimitiveEXT`),
+  which a cluster pipeline's fragment stages read (`cluster.frag`, `cluster_mask.frag`); an indexed
+  draw's corner gives only its own vertex, as a flat output, so a triangle drawn by its levels takes
+  the color of the corner its flat values come from, and two sharing it share a color. Not `gl_PrimitiveID`, which in a fragment
   stage needs Vulkan's geometry shader feature, which MoltenVK has not got. The level a submesh is
   drawn at rides in its draw's record (`Material.more_textures`), written when the level is chosen.
   **Shaded by how squarely the triangle faces along the view**, not toward the eye, so a triangle is

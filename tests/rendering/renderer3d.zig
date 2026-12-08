@@ -337,7 +337,7 @@ test "colored by clusters, a clustered sphere changes color only where its clust
     for ([_]engine.renderer3d.Renderer3D.Coloring{ .triangles, .clusters }, &changes) |coloring, *changed| {
         var scene = try stage.open();
         defer scene.deinit();
-        if (!scene.backend.gpuContext().limits().compute) return error.SkipZigTest;
+        if (!drawsClusters(scene.backend.gpuContext())) return error.SkipZigTest;
         const group = try scene.renderer.createGroup();
         scene.renderer.setColoring(coloring);
         _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = sphere }, place(0, 0, 3, 1, 1));
@@ -1178,7 +1178,7 @@ test "a clustered sphere drawn at a bound of no pixels is its full surface and s
         var scene = try stage.open();
         defer scene.deinit();
         const gpu = scene.backend.gpuContext();
-        if (!gpu.limits().compute) return error.SkipZigTest;
+        if (!drawsClusters(gpu)) return error.SkipZigTest;
         const group = try scene.renderer.createGroup();
         scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.2, .g = 0.2, .b = 0.2, .a = 1 } });
         _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = sphere }, place(0, 0, 3, 1, 1));
@@ -1212,6 +1212,11 @@ test "a clustered sphere drawn at a bound of no pixels is its full surface and s
 
 // The fixtures' sphere's full surface as its baked file holds it: the clusters of no deviation, and
 // their triangles — read here, apart from the renderer, from the buffer beside its layout.
+/// Whether `gpu` draws a submesh by its clusters, which needs compute and mesh shaders.
+fn drawsClusters(gpu: Gpu.Context) bool {
+    return gpu.limits().compute and gpu.limits().mesh_shaders;
+}
+
 fn readSphereLeaves(arena: std.mem.Allocator) !Renderer3D.Clustered.Cut {
     const io = std.testing.io;
     const fixtures = try asset.Manifest.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, pipeline_fixtures.manifest, arena, .limited(1 << 20)));
@@ -1244,7 +1249,7 @@ test "what the GPU chose to draw by clusters is read back: the full surface, a c
         stage.options.detail_pixels = bound;
         var scene = try stage.open();
         defer scene.deinit();
-        if (!scene.backend.gpuContext().limits().compute or !scene.backend.gpuContext().limits().counters) return error.SkipZigTest;
+        if (!drawsClusters(scene.backend.gpuContext()) or !scene.backend.gpuContext().limits().counters) return error.SkipZigTest;
         const group = try scene.renderer.createGroup();
         const drawn = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = sphere }, place(0, 0, 3, 1, 1));
         var light, const placement = sun(math.Vector.normalize(math.Vec3f{ .x = 0.4, .y = -0.3, .z = 1 }));
@@ -1297,7 +1302,7 @@ test "a clustered sphere is drawn coarser far from the camera, with no crack whe
     {
         var scene = try stage.open();
         defer scene.deinit();
-        if (!scene.backend.gpuContext().limits().compute) return error.SkipZigTest;
+        if (!drawsClusters(scene.backend.gpuContext())) return error.SkipZigTest;
         for (cases) |case| {
             const group = try scene.renderer.createGroup();
             scene.renderer.setEnvironment(group, .{ .ambient = white });

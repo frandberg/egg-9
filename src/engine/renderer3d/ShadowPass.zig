@@ -40,7 +40,7 @@ clusters: ?ClusterList,
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, size: u32, clusters: bool) Gpu.Context.Error!ShadowPass {
     const sampler = try gpu.createSampler(.{ .min_filter = .nearest, .mag_filter = .nearest, .mipmap_filter = .nearest, .address_u = .clamp_to_edge, .address_v = .clamp_to_edge });
     errdefer gpu.destroySampler(sampler);
-    const pipeline_layout = try DrawList.createLayout(gpu);
+    const pipeline_layout = try DrawList.createLayout(gpu, clusters);
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
     var list: DrawList = try .init(allocator, gpu);
     errdefer list.deinit(gpu);
@@ -105,7 +105,7 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
         // Steeper surfaces are pushed further back, so a surface does not shadow itself where its depth
         // rounds across a texel; the forward pass's normal offset does the rest.
         .depth_bias = .{ .constant = 1, .slope = 2 },
-        .primitives = .{ .vertices = .{ .shader = if (variant.clusters) shader_code.embed("cluster_shadow_vert") else shader_code.embed("shadow_vert"), .layout = .{ .stride = 0, .attributes = &.{} } } },
+        .primitives = if (variant.clusters) .{ .mesh = shader_code.embed("cluster_shadow_mesh") } else .{ .vertices = .{ .shader = shader_code.embed("shadow_vert"), .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = if (variant.mask) shader_code.embed("shadow_mask_frag") else null,
     });
 }

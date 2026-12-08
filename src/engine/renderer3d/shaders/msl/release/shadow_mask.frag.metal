@@ -211,18 +211,18 @@ fragment void main0(main0_in in [[stage_in]], const device spvDescriptorSetBuffe
     _55._m8 = _42._m2->_m0[in.m_50]._m8;
     _55._m9 = _42._m2->_m0[in.m_50]._m9;
     _55._m10 = _42._m2->_m0[in.m_50]._m10;
-    float _138;
+    float _137;
     if (_55._m5.x != 4294967295u)
     {
         uint _76 = _55._m5.x;
         uint _87 = _55._m7.x;
-        _138 = _55._m2.w * _73[_76].sample(_83[_87], in.m_94).w;
+        _137 = _55._m2.w * _73[_76].sample(_83[_87], in.m_94).w;
     }
     else
     {
-        _138 = _55._m2.w;
+        _137 = _55._m2.w;
     }
-    if (_138 < _55._m3.w)
+    if (_137 < _55._m3.w)
     {
         discard_fragment();
     }

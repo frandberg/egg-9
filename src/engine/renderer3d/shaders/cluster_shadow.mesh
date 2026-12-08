@@ -1,0 +1,20 @@
+#version 450
+// A cluster (`cluster.glsl`) placed in the sun's view, each vertex once, as `shadow.vert` places a
+// caster's.
+#extension GL_ARB_shading_language_include : require
+#extension GL_EXT_mesh_shader : require
+#define CLUSTERS
+#include "mesh.glsl"
+#include "cluster.glsl"
+#include "shadow_vertex.glsl"
+
+void main() {
+  ClusterDrawn drawn = findClusterDrawn();
+  SetMeshOutputsEXT(drawn.vertex_count, drawn.triangle_count);
+  for (uint at = gl_LocalInvocationIndex; at < drawn.vertex_count; at += gl_WorkGroupSize.x) {
+    placeVertex(at, pullClusterVertex(drawn, at), drawn.draw);
+  }
+  for (uint at = gl_LocalInvocationIndex; at < drawn.triangle_count; at += gl_WorkGroupSize.x) {
+    gl_PrimitiveTriangleIndicesEXT[at] = pullClusterTriangle(drawn, at);
+  }
+}

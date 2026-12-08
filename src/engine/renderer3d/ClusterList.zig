@@ -1,9 +1,10 @@
 //! A pass's clustered submeshes — those whose mesh is cut into a hierarchy of clusters
 //! (`asset.MeshLayout.Cluster`) — each drawn as the clusters a cut through its hierarchy and the view
 //! leave: recorded by the mesh set as instances, culled on the GPU a cluster a thread
-//! (`cluster_cull.comp`) into a list per pipeline, and drawn by one indirect draw per pipeline whose
-//! instance count the cull wrote, an instance a cluster (`cluster.vert`). A submesh's placement and
-//! material are a record of the pass's `DrawList`, which the fragment stage reads as a submesh's.
+//! (`cluster_cull.comp`) into a list per pipeline, and drawn by one indirect mesh draw per pipeline whose
+//! threadgroups the cull counted, a threadgroup a cluster, each of its vertices placed once
+//! (`cluster.mesh`). A submesh's placement and material are a record of the pass's `DrawList`, which the
+//! fragment stage reads as a submesh's.
 //!
 //! **The cut is chosen per cluster, on the GPU, every frame**: a cluster is drawn when its own
 //! deviation spans no more than the bound and its parent's spans more (`Detail.measureSpherePixels`,
@@ -12,7 +13,6 @@
 const std = @import("std");
 const math = @import("math");
 const core = @import("core");
-const asset = @import("asset");
 
 const Gpu = core.Gpu;
 const CommandBuffer = core.rendering.CommandBuffer;
@@ -115,13 +115,13 @@ list_offsets: [list_count]u32 = @splat(0),
 instance_buffer: RecordBuffer(Instance),
 chunk_buffer: RecordBuffer([2]u32),
 frame_buffer: RecordBuffer(CullFrame),
-/// Written by the cull alone: each pipeline's clusters to draw, and its indirect draw.
+/// Written by the cull alone: each pipeline's clusters to draw, and its indirect mesh draw.
 visible_buffer: RecordBuffer([2]u32),
-args_buffer: RecordBuffer(CommandBuffer.DrawIndirectArgs),
+args_buffer: RecordBuffer(CommandBuffer.DrawMeshIndirectArgs),
 cull_layout: Gpu.PipelineLayout.Handle,
 cull_pipeline: Gpu.Pipeline.Handle,
 
-/// Needs a device with compute (`Gpu.Limits.compute`).
+/// Needs a device with compute and mesh shaders (`Gpu.Limits.compute`, `mesh_shaders`).
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!ClusterList {
     const cull_layout = try gpu.createPipelineLayout(.{ .shader_constants = &.{.{ .size = @sizeOf(u64), .visibility = .{ .compute = true } }} });
     errdefer gpu.destroyPipelineLayout(cull_layout);
@@ -135,7 +135,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!Cl
     errdefer frame_buffer.deinit(gpu);
     var visible_buffer: RecordBuffer([2]u32) = try .init(gpu, 4096);
     errdefer visible_buffer.deinit(gpu);
-    const args_buffer: RecordBuffer(CommandBuffer.DrawIndirectArgs) = try .init(gpu, list_count);
+    const args_buffer: RecordBuffer(CommandBuffer.DrawMeshIndirectArgs) = try .init(gpu, list_count);
     return .{
         .allocator = allocator,
         .instance_buffer = instance_buffer,
@@ -203,9 +203,9 @@ pub fn cull(self: *ClusterList, gpu: Gpu.Context, cmd_buffer: CommandBuffer, vie
     try self.chunk_buffer.reserve(gpu, @intCast(self.chunks.items.len));
     try DrawList.writeBytes(cmd_buffer, self.chunk_buffer.handle, std.mem.sliceAsBytes(self.chunks.items));
     try self.visible_buffer.reserve(gpu, total);
-    // Each pipeline's draw: a cluster's most triangles an instance, no instance until the cull counts one.
-    const empty: CommandBuffer.DrawIndirectArgs = .{ .vertex_count = asset.MeshLayout.cluster_max_triangles * 3, .instance_count = 0, .first_vertex = 0, .first_instance = 0 };
-    const args: [list_count]CommandBuffer.DrawIndirectArgs = @splat(empty);
+    // Each pipeline's draw: no threadgroup until the cull counts one.
+    const empty: CommandBuffer.DrawMeshIndirectArgs = .{ .group_count_x = 0, .group_count_y = 1, .group_count_z = 1 };
+    const args: [list_count]CommandBuffer.DrawMeshIndirectArgs = @splat(empty);
     try DrawList.writeBytes(cmd_buffer, self.args_buffer.handle, std.mem.asBytes(&args));
     const frame: CullFrame = .{
         .planes = culling.findPlanes(view_projection),
@@ -265,6 +265,6 @@ pub fn draw(
             .instances = instances,
         };
         try cmd_buffer.setShaderConstants(layout, 0, std.mem.asBytes(&constants));
-        try cmd_buffer.drawIndirect(self.args_buffer.handle, list * @sizeOf(CommandBuffer.DrawIndirectArgs));
+        try cmd_buffer.drawMeshIndirect(self.args_buffer.handle, list * @sizeOf(CommandBuffer.DrawMeshIndirectArgs));
     }
 }

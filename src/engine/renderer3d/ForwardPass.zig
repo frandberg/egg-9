@@ -125,8 +125,8 @@ pipeline_layout: Gpu.PipelineLayout.Handle,
 samples: Gpu.Samples,
 pipelines: PipelineCache(DrawList.Variant) = .{},
 list: DrawList,
-/// The clustered submeshes, drawn by their clusters: on a device with compute, unless the renderer was
-/// asked for levels alone.
+/// The clustered submeshes, drawn by their clusters: on a device with compute and mesh shaders, unless
+/// the renderer was asked for levels alone.
 clusters: ?ClusterList,
 frames: RecordBuffer(FrameData),
 lights: RecordBuffer(PointLight),
@@ -142,7 +142,7 @@ sun: ?Sun = null,
 point_lights: std.ArrayList(PointLight) = .empty,
 
 pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, samples: Gpu.Samples, clusters: bool) Gpu.Context.Error!ForwardPass {
-    const pipeline_layout = try DrawList.createLayout(gpu);
+    const pipeline_layout = try DrawList.createLayout(gpu, clusters);
     errdefer gpu.destroyPipelineLayout(pipeline_layout);
     var list: DrawList = try .init(allocator, gpu);
     errdefer list.deinit(gpu);
@@ -284,8 +284,10 @@ fn PipelineMaker(comptime samples: Gpu.Samples) type {
 
 fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: Gpu.PipelineLayout.Handle, samples: Gpu.Samples) Gpu.Context.Error!Gpu.Pipeline.Handle {
     // A shader that can discard gives up early depth for every draw, so opaque draws keep one that
-    // cannot.
-    const fragment = if (variant.mask) shader_code.embed("mesh_mask_frag") else shader_code.embed("mesh_frag");
+    // cannot; a cluster's reads its coloring per triangle.
+    const fragment = if (variant.clusters)
+        (if (variant.mask) shader_code.embed("cluster_mask_frag") else shader_code.embed("cluster_frag"))
+    else if (variant.mask) shader_code.embed("mesh_mask_frag") else shader_code.embed("mesh_frag");
     const cull_mode, const front_face = variant.culling();
     return gpu.createGraphicsPipeline(.{
         .layout = pipeline_layout,
@@ -295,9 +297,10 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
         .blend = null,
         .cull_mode = cull_mode,
         .front_face = front_face,
-        .primitives = .{ .vertices = .{ .shader = if (variant.clusters) shader_code.embed("cluster_vert") else shader_code.embed("mesh_vert"), .layout = .{ .stride = 0, .attributes = &.{} } } },
+        // No vertex input: `mesh.vert` pulls its vertices through an address, and `cluster.mesh` a
+        // cluster's.
+        .primitives = if (variant.clusters) .{ .mesh = shader_code.embed("cluster_mesh") } else .{ .vertices = .{ .shader = shader_code.embed("mesh_vert"), .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = fragment,
-        // No vertex input: `mesh.vert` and `cluster.vert` pull their vertices through an address.
         .samples = samples,
         // A masked edge's alpha is the share of the pixel it covers (`shading.glsl`).
         .alpha_to_coverage = variant.mask and samples != .one,

@@ -39,8 +39,8 @@ there is to learn here.
   forward renderer with glTF's metallic-roughness materials, normal and occlusion maps, detail maps
   laid over a mesh up close — a scanned ground sharp underfoot — a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
   culled by its box and drawn at the coarsest level of detail that strays no more than a pixel — a
-  large one, on Metal, cluster by cluster, chosen and culled on the GPU each frame, fine near the
-  camera and coarse far from it at once, each triangle or cluster shown in a color of its own to see
+  large one, on Metal, cluster by cluster, chosen and culled on the GPU each frame and drawn by mesh
+  shaders, fine near the camera and coarse far from it at once, each triangle or cluster shown in a color of its own to see
   it; point
   lights culled to clusters of the view, so a scene holds hundreds; each pass timed on the GPU (Metal); drawn at four samples, a masked material's edge smoothed by its coverage, and
   lines over it smooth at their edges; 3D scenes of meshes, lights, cameras and bodies, loaded into a live 3D world; a
@@ -215,9 +215,9 @@ Per area, as a game needs them:
 - **3D**: prefabs in 3D scenes; skeletal animation; translucent materials, which the baker
   refuses by name today; a screen layer in the 3D renderer; instancing a mesh drawn many times; levels of
   detail in the order the work goes (compute, a rigid mesh's clusters baked, and their cut chosen,
-  culled by the view and drawn on the GPU are in): clusters culled against a depth pyramid of what the
-  last frame drew, and by facing; then Vulkan's compute and clusters, mesh shaders where a device has
-  them, and deforming meshes.
+  culled by the view and drawn by mesh shaders on the GPU are in): clusters culled against a depth
+  pyramid of what the last frame drew, and by facing; then Vulkan's compute and clusters, its mesh
+  shaders where a device has them, and deforming meshes.
 - **Light in 3D**, in this order — what costs least for what it shows first, measured on a heavy
   scene — each effect with a raster path that runs everywhere and, where the device can trace rays, a
   traced one over it, the shader reading the effect the same either way:

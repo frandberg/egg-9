@@ -115,9 +115,9 @@ layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Fr
 
 #include "clusters.glsl"
 
-// A cluster pipeline's (`cluster.vert`) reads its visible list where a submesh's reads its vertices, and
-// its instances after the frame; the fragment stages read the draws and the frame alike. The cull has
-// constants of its own.
+// A cluster pipeline's mesh stage (`cluster.mesh`) reads its visible list where a submesh's vertex stage
+// reads its vertices, and its instances after the frame; the fragment stages read the draws and the
+// frame alike. The cull has constants of its own.
 #ifndef CLUSTER_CULL
 layout(push_constant) uniform PushConstants {
   mat4 view_projection;

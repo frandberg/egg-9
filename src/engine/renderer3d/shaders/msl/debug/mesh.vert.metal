@@ -60,6 +60,16 @@ struct Vertex
     float4 tangent;
 };
 
+struct Placed
+{
+    float4 position;
+    float3 world;
+    float3 normal;
+    float4 tangent;
+    float2 texcoord;
+    float3 local;
+};
+
 struct Draw
 {
     float4x4 model;
@@ -178,45 +188,61 @@ struct main0_out
 };
 
 static inline __attribute__((always_inline))
-void placeVertex(thread const Vertex& vertex0, thread const uint& draw_index, constant PushConstants& push_constants, thread float3& out_world, thread float3& out_normal, thread float4& out_tangent, thread float2& out_texcoord, thread uint& out_draw, thread float3& out_local, thread uint2& out_part, thread uint& gl_VertexIndex, thread float4& gl_Position)
+Placed placeVertex(thread const Vertex& vertex0, thread const uint& draw_index, constant PushConstants& push_constants)
 {
-    Draw _65;
-    _65.model = push_constants.draws->draws[draw_index].model;
-    _65.normal_matrix[0] = push_constants.draws->draws[draw_index].normal_matrix[0];
-    _65.normal_matrix[1] = push_constants.draws->draws[draw_index].normal_matrix[1];
-    _65.normal_matrix[2] = push_constants.draws->draws[draw_index].normal_matrix[2];
-    _65.base_color = push_constants.draws->draws[draw_index].base_color;
-    _65.emissive_cutoff = push_constants.draws->draws[draw_index].emissive_cutoff;
-    _65.factors = push_constants.draws->draws[draw_index].factors;
-    _65.textures = push_constants.draws->draws[draw_index].textures;
-    _65.more_textures = push_constants.draws->draws[draw_index].more_textures;
-    _65.samplers = push_constants.draws->draws[draw_index].samplers;
-    _65.more_samplers = push_constants.draws->draws[draw_index].more_samplers;
-    _65.detail = push_constants.draws->draws[draw_index].detail;
-    _65.detail_factors = push_constants.draws->draws[draw_index].detail_factors;
-    Draw draw = _65;
+    Draw _73;
+    _73.model = push_constants.draws->draws[draw_index].model;
+    _73.normal_matrix[0] = push_constants.draws->draws[draw_index].normal_matrix[0];
+    _73.normal_matrix[1] = push_constants.draws->draws[draw_index].normal_matrix[1];
+    _73.normal_matrix[2] = push_constants.draws->draws[draw_index].normal_matrix[2];
+    _73.base_color = push_constants.draws->draws[draw_index].base_color;
+    _73.emissive_cutoff = push_constants.draws->draws[draw_index].emissive_cutoff;
+    _73.factors = push_constants.draws->draws[draw_index].factors;
+    _73.textures = push_constants.draws->draws[draw_index].textures;
+    _73.more_textures = push_constants.draws->draws[draw_index].more_textures;
+    _73.samplers = push_constants.draws->draws[draw_index].samplers;
+    _73.more_samplers = push_constants.draws->draws[draw_index].more_samplers;
+    _73.detail = push_constants.draws->draws[draw_index].detail;
+    _73.detail_factors = push_constants.draws->draws[draw_index].detail_factors;
+    Draw draw = _73;
     float4 world = draw.model * float4(vertex0.position_u.xyz, 1.0);
     float3x3 normal_matrix = float3x3(float3(draw.normal_matrix[0].xyz), float3(draw.normal_matrix[1].xyz), float3(draw.normal_matrix[2].xyz));
-    out_world = world.xyz;
-    out_normal = normal_matrix * vertex0.normal_v.xyz;
-    out_tangent = float4(float3x3(draw.model[0].xyz, draw.model[1].xyz, draw.model[2].xyz) * vertex0.tangent.xyz, vertex0.tangent.w * draw.normal_matrix[0].w);
-    out_texcoord = float2(vertex0.position_u.w, vertex0.normal_v.w);
-    out_draw = draw_index;
-    out_local = vertex0.position_u.xyz;
-    out_part = uint2(2147483648u | draw.more_textures.z, uint(int(gl_VertexIndex)));
-    gl_Position = push_constants.view_projection * world;
+    Placed placed;
+    placed.position = push_constants.view_projection * world;
+    placed.world = world.xyz;
+    placed.normal = normal_matrix * vertex0.normal_v.xyz;
+    placed.tangent = float4(float3x3(draw.model[0].xyz, draw.model[1].xyz, draw.model[2].xyz) * vertex0.tangent.xyz, vertex0.tangent.w * draw.normal_matrix[0].w);
+    placed.texcoord = float2(vertex0.position_u.w, vertex0.normal_v.w);
+    placed.local = vertex0.position_u.xyz;
+    return placed;
 }
 
-vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uint gl_VertexIndex [[vertex_id]], uint gl_InstanceIndex [[instance_id]])
+static inline __attribute__((always_inline))
+void writeVertex(thread const Placed& placed, thread const uint& draw_index, thread float4& gl_Position, thread float3& out_world, thread float3& out_normal, thread float4& out_tangent, thread float2& out_texcoord, thread uint& out_draw, thread float3& out_local)
+{
+    gl_Position = placed.position;
+    out_world = placed.world;
+    out_normal = placed.normal;
+    out_tangent = placed.tangent;
+    out_texcoord = placed.texcoord;
+    out_draw = draw_index;
+    out_local = placed.local;
+}
+
+vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uint gl_InstanceIndex [[instance_id]], uint gl_VertexIndex [[vertex_id]])
 {
     main0_out out = {};
-    Vertex _192;
-    _192.position_u = push_constants.vertices->vertices[int(gl_VertexIndex)].position_u;
-    _192.normal_v = push_constants.vertices->vertices[int(gl_VertexIndex)].normal_v;
-    _192.tangent = push_constants.vertices->vertices[int(gl_VertexIndex)].tangent;
-    Vertex param = _192;
-    uint param_1 = uint(int(gl_InstanceIndex));
-    placeVertex(param, param_1, push_constants, out.out_world, out.out_normal, out.out_tangent, out.out_texcoord, out.out_draw, out.out_local, out.out_part, gl_VertexIndex, out.gl_Position);
+    uint draw_index = uint(int(gl_InstanceIndex));
+    Vertex _216;
+    _216.position_u = push_constants.vertices->vertices[int(gl_VertexIndex)].position_u;
+    _216.normal_v = push_constants.vertices->vertices[int(gl_VertexIndex)].normal_v;
+    _216.tangent = push_constants.vertices->vertices[int(gl_VertexIndex)].tangent;
+    Vertex param = _216;
+    uint param_1 = draw_index;
+    Placed param_2 = placeVertex(param, param_1, push_constants);
+    uint param_3 = draw_index;
+    writeVertex(param_2, param_3, out.gl_Position, out.out_world, out.out_normal, out.out_tangent, out.out_texcoord, out.out_draw, out.out_local);
+    out.out_part = uint2(2147483648u | push_constants.draws->draws[draw_index].more_textures.z, uint(int(gl_VertexIndex)));
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
     return out;
 }

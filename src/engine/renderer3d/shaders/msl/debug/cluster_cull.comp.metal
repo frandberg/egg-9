@@ -220,14 +220,14 @@ kernel void main0(constant CullConstants& push_constants [[buffer(0)]], uint3 gl
         }
     }
     uint list = push_constants.frames->frame.instances->instances[instance].list;
-    uint _351 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.args->words[(list * 4u) + 1u], 1u, memory_order_relaxed);
-    uint slot = _351;
+    uint _349 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.args->words[list * 3u], 1u, memory_order_relaxed);
+    uint slot = _349;
     uint offset = push_constants.frames->frame.instances->instances[instance].visible_offset;
     push_constants.frames->frame.visible->entries[offset + slot] = uint2(instance, cluster_index);
     if (push_constants.frames->frame.counting != 0u)
     {
-        uint _386 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.counted->counts[0], 1u, memory_order_relaxed);
-        uint _394 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.counted->counts[1], cluster.triangle_count, memory_order_relaxed);
+        uint _384 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.counted->counts[0], 1u, memory_order_relaxed);
+        uint _392 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.counted->counts[1], cluster.triangle_count, memory_order_relaxed);
     }
 }
 
