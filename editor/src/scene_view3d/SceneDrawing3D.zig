@@ -82,15 +82,18 @@ pub fn draw(self: *SceneDrawing3D, of: Drawn, assets: *engine.AssetSet, renderer
         self.handles.clearRetainingCapacity();
         try item.mesh.listAssets(self.allocator, &self.handles);
         var loaded = true;
-        for (self.handles.items) |handle| loaded = (isLoaded(assets, handle) catch |err| switch (err) {
-            error.OutOfMemory => |e| return e,
-            else => {
-                try self.refused.put(self.allocator, item.uuid, .{ .mesh = item.mesh.*, .failure = err });
-                break;
-            },
-        }) and loaded;
-        if (self.refused.contains(item.uuid)) continue;
-        // Drawn once it is loaded, its wait then none.
+        const failure: ?Renderer3D.DrawMeshError = for (self.handles.items) |handle| {
+            const ready = isLoaded(assets, handle) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                else => |e| break e,
+            };
+            loaded = loaded and ready;
+        } else null;
+        if (failure) |err| {
+            try self.refused.put(self.allocator, item.uuid, .{ .mesh = item.mesh.*, .failure = err });
+            continue;
+        }
+        // Drawn once all of it is loaded, its wait then none.
         if (!loaded) continue;
         renderer.drawMesh(assets, item.mesh.*, of.hierarchy.world(item.uuid).mat4()) catch |err| switch (err) {
             error.OutOfMemory => |e| return e,
