@@ -108,16 +108,22 @@ vec3 findColoring(FrameData frame) {
 struct Detail {
   // Where the fragment is in repeats of the detail: the mesh's own space times its repeats to a unit.
   vec3 at;
+  // How far `at` moves to the next pixel across and down: what a read of it is filtered over.
+  vec3 at_x;
+  vec3 at_y;
   // Repeats of the detail one of the mesh's texels spans, or a pixel where that is larger; 0 for a
   // mesh with no texture.
   float coarse;
   // How much of it is laid: its strength.
   float weight;
-  // How squarely the surface faces the mesh's x, y and z, summing to 1.
+  // How squarely the surface faces the mesh's x, y and z, summing to 1; a projection at 0 is not read.
   vec3 facing;
   // The mesh's axes in the world.
   mat3 axes;
 };
+
+// The share of the blend a projection is not read below (`findDetail`).
+const float detail_faint = 0.02;
 
 // A detail texture read along each of the mesh's axes.
 struct Projections {
@@ -131,21 +137,23 @@ vec2 projectDetailX(vec3 at) { return vec2(at.z, -at.y); }
 vec2 projectDetailY(vec3 at) { return vec2(at.x, -at.z); }
 vec2 projectDetailZ(vec3 at) { return vec2(at.x, -at.y); }
 
-// A detail texture's projections at `at`, each at the mip level its pixel spans.
-Projections sampleProjections(uint texture_index, uint sampler_index, vec3 at) {
-  Projections p;
-  p.x = texture(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailX(at));
-  p.y = texture(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailY(at));
-  p.z = texture(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailZ(at));
+// A detail texture's projections the surface faces, each at the mip level its pixel spans; 0 for one it
+// does not. Filtered by the derivatives `findDetail` took, since a read inside a branch some pixels of a
+// quad skip has no derivatives of its own.
+Projections sampleProjections(uint texture_index, uint sampler_index, Detail detail) {
+  Projections p = Projections(vec4(0.0), vec4(0.0), vec4(0.0));
+  if (detail.facing.x > 0.0) p.x = textureGrad(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailX(detail.at), projectDetailX(detail.at_x), projectDetailX(detail.at_y));
+  if (detail.facing.y > 0.0) p.y = textureGrad(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailY(detail.at), projectDetailY(detail.at_x), projectDetailY(detail.at_y));
+  if (detail.facing.z > 0.0) p.z = textureGrad(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailZ(detail.at), projectDetailZ(detail.at_x), projectDetailZ(detail.at_y));
   return p;
 }
 
-// A detail texture's projections at `at`, at mip level `lod`.
-Projections sampleProjectionsAt(uint texture_index, uint sampler_index, vec3 at, float lod) {
-  Projections p;
-  p.x = textureLod(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailX(at), lod);
-  p.y = textureLod(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailY(at), lod);
-  p.z = textureLod(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailZ(at), lod);
+// A detail texture's projections the surface faces at mip level `lod`; 0 for one it does not.
+Projections sampleProjectionsAt(uint texture_index, uint sampler_index, Detail detail, float lod) {
+  Projections p = Projections(vec4(0.0), vec4(0.0), vec4(0.0));
+  if (detail.facing.x > 0.0) p.x = textureLod(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailX(detail.at), lod);
+  if (detail.facing.y > 0.0) p.y = textureLod(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailY(detail.at), lod);
+  if (detail.facing.z > 0.0) p.z = textureLod(sampler2D(u_textures[nonuniformEXT(texture_index)], u_samplers[nonuniformEXT(sampler_index)]), projectDetailZ(detail.at), lod);
   return p;
 }
 
@@ -172,8 +180,8 @@ vec2 findSlope(vec4 texel) {
 // blended in by the detail's weight.
 vec3 findDetailColor(Draw draw, Detail detail) {
   float coarse = findCoarseLevel(draw.detail.x, draw.detail.z, detail);
-  vec3 fine = blendProjections(sampleProjections(draw.detail.x, draw.detail.z, detail.at), detail.facing).rgb;
-  vec3 average = blendProjections(sampleProjectionsAt(draw.detail.x, draw.detail.z, detail.at, coarse), detail.facing).rgb;
+  vec3 fine = blendProjections(sampleProjections(draw.detail.x, draw.detail.z, detail), detail.facing).rgb;
+  vec3 average = blendProjections(sampleProjectionsAt(draw.detail.x, draw.detail.z, detail, coarse), detail.facing).rgb;
   return mix(vec3(1.0), fine / max(average, vec3(1e-4)), detail.weight);
 }
 
@@ -181,8 +189,8 @@ vec3 findDetailColor(Draw draw, Detail detail) {
 // average at the coarse level, along that projection's axes, blended by facing.
 vec3 findDetailTilt(Draw draw, Detail detail) {
   float coarse = findCoarseLevel(draw.detail.y, draw.detail.w, detail);
-  Projections fine = sampleProjections(draw.detail.y, draw.detail.w, detail.at);
-  Projections average = sampleProjectionsAt(draw.detail.y, draw.detail.w, detail.at, coarse);
+  Projections fine = sampleProjections(draw.detail.y, draw.detail.w, detail);
+  Projections average = sampleProjectionsAt(draw.detail.y, draw.detail.w, detail, coarse);
   // Each projection apart, since each tilts along its own axes.
   vec2 x = findSlope(fine.x) - findSlope(average.x);
   vec2 y = findSlope(fine.y) - findSlope(average.y);
@@ -215,6 +223,8 @@ Detail findDetail(Draw draw) {
   detail.at = in_local * repeats;
   vec3 local_x = dFdx(in_local);
   vec3 local_y = dFdy(in_local);
+  detail.at_x = local_x * repeats;
+  detail.at_y = local_y * repeats;
   // Mesh units a pixel spans, along the way it spans most.
   float pixel = max(length(local_x), length(local_y));
   vec2 uv_x = dFdx(in_texcoord);
@@ -238,6 +248,9 @@ Detail findDetail(Draw draw) {
   vec3 facing = dot(face, face) > 0.0 ? abs(normalize(face)) : abs(transpose(detail.axes) * normalize(in_normal));
   facing = facing * facing;
   facing = facing * facing;
+  // Less a fiftieth each, so a projection weighed less is not read at all, and the blend still moves
+  // smoothly from one to the next. The largest is at least a third, so some remains.
+  facing = max(facing / (facing.x + facing.y + facing.z) - detail_faint, 0.0);
   detail.facing = facing / (facing.x + facing.y + facing.z);
   return detail;
 }

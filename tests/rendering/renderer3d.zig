@@ -680,24 +680,30 @@ test "a mesh whose texture is its detail's own mip level is drawn as the detail'
     // over its average restores the detail exactly, and the quad is drawn as one textured with the whole
     // page. Projected along z from the quad's center, the detail's page runs from its middle: the page
     // the quad shows is the detail's rolled by half each way.
+    // Laid square to each of the mesh's axes and turned back to face the camera, the quad is read through
+    // each projection, which shows it alike.
     const detail_page = makeScatteredPage();
     var shown: [64][4]u8 = undefined;
     for (&shown, 0..) |*texel, at| texel.* = detail_page[((at / 8 + 4) % 8) * 8 + (at % 8 + 4) % 8];
     const level = averageLevel(4, averageLevel(8, shown));
     var stage: Stage = try .init();
     defer stage.deinit();
+    const arena = stage.arena.allocator();
     const detail = try stage.addTexture("scattered", .{ .page = .{ .side = 8, .texels = &detail_page }, .color_space = .linear });
-    const coarse = try stage.addMesh("coarse", .{ .material = .{ .base_color_texture = 0 }, .textures = &.{.{ .page = .{ .side = 2, .texels = &level }, .color_space = .linear }} });
+    var coarse: std.enums.EnumArray(Model.Axis, asset.MeshHandle) = undefined;
+    for (std.enums.values(Model.Axis)) |axis| coarse.set(axis, try stage.addMesh(try std.fmt.allocPrint(arena, "coarse_{t}", .{axis}), .{
+        .material = .{ .base_color_texture = 0 },
+        .textures = &.{.{ .page = .{ .side = 2, .texels = &level }, .color_space = .linear }},
+        .square_to = axis,
+    }));
     const whole = try stage.addMesh("whole", .{ .material = .{ .base_color_texture = 0 }, .textures = &.{.{ .page = .{ .side = 8, .texels = &shown }, .color_space = .linear }} });
     var scene = try stage.open();
     defer scene.deinit();
     const group = try scene.renderer.createGroup();
     scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } });
-    const detailed = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = coarse, .detail_map = .{ .color = detail } }, place(0, 0, 0, 1, 1));
-    const drawn = try stage.arena.allocator().dupe(u8, try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb));
-    scene.renderer.remove(.{ .mesh = detailed });
-    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = whole }, place(0, 0, 0, 1, 1));
-    const expected = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+    const shown_whole = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = whole }, place(0, 0, 0, 1, 1));
+    const expected = try arena.dupe(u8, try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb));
+    scene.renderer.remove(.{ .mesh = shown_whole });
     // Each detail texel's middle, 4 pixels apart from pixel 18.
     var probes: [64]Probe = undefined;
     for (&probes, 0..) |*probe, at| {
@@ -705,7 +711,11 @@ test "a mesh whose texture is its detail's own mip level is drawn as the detail'
         const y = 18 + (at / 8) * 4;
         probe.* = .{ .x = x, .y = y, .rgba = expected[(y * size.width + x) * 4 ..][0..4].* };
     }
-    try expectPixels(drawn, &probes);
+    for (std.enums.values(Model.Axis)) |axis| {
+        const detailed = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = coarse.get(axis), .detail_map = .{ .color = detail } }, axis.facingFront());
+        defer scene.renderer.remove(.{ .mesh = detailed });
+        try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &probes);
+    }
 }
 
 test "a detail map adds nothing where a pixel spans more than the mesh's texel" {
@@ -713,22 +723,30 @@ test "a detail map adds nothing where a pixel spans more than the mesh's texel" 
     // 128, 0.502. The detail repeats every sixteenth of a unit, 8 texels: 2 to a mesh texel, 4 to a
     // pixel. Taken against itself at the mesh texel's level, 1, it would lay that level's pattern over
     // the gray — its level 2, which the pixel reads, over level 1; at the pixel's it is its own level
-    // over itself, and the quad is the gray at half the light, 0.251, sRGB 137, everywhere.
+    // over itself, and the quad is the gray at half the light, 0.251, sRGB 137, everywhere — laid square
+    // to each of the mesh's axes and turned back to face the camera, read through each projection.
     const detail_page = makeScatteredPage();
     const gray: [4096][4]u8 = @splat(.{ 128, 128, 128, 255 });
     var stage: Stage = try .init();
     defer stage.deinit();
     const detail = try stage.addTexture("scattered", .{ .page = .{ .side = 8, .texels = &detail_page }, .color_space = .linear });
-    const fine = try stage.addMesh("fine", .{ .material = .{ .base_color_texture = 0 }, .textures = &.{.{ .page = .{ .side = 64, .texels = &gray }, .color_space = .linear }} });
+    var fine: std.enums.EnumArray(Model.Axis, asset.MeshHandle) = undefined;
+    for (std.enums.values(Model.Axis)) |axis| fine.set(axis, try stage.addMesh(try std.fmt.allocPrint(stage.arena.allocator(), "fine_{t}", .{axis}), .{
+        .material = .{ .base_color_texture = 0 },
+        .textures = &.{.{ .page = .{ .side = 64, .texels = &gray }, .color_space = .linear }},
+        .square_to = axis,
+    }));
     var scene = try stage.open();
     defer scene.deinit();
     const group = try scene.renderer.createGroup();
     scene.renderer.setEnvironment(group, .{ .ambient = .{ .r = 0.5, .g = 0.5, .b = 0.5, .a = 1 } });
-    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = fine, .detail_map = .{ .color = detail, .size = 1.0 / 16.0 } }, place(0, 0, 0, 1, 1));
-    const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
     var probes: [64]Probe = undefined;
     for (&probes, 0..) |*probe, at| probe.* = .{ .x = 18 + (at % 8) * 4, .y = 18 + (at / 8) * 4, .rgba = .{ 137, 137, 137, 255 } };
-    try expectPixels(pixels, &probes);
+    for (std.enums.values(Model.Axis)) |axis| {
+        const detailed = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = fine.get(axis), .detail_map = .{ .color = detail, .size = 1.0 / 16.0 } }, axis.facingFront());
+        defer scene.renderer.remove(.{ .mesh = detailed });
+        try expectPixels(try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb), &probes);
+    }
 }
 
 test "a detail map's normals tilt the surface by their slope less their average" {
@@ -1364,12 +1382,43 @@ const Model = struct {
     textures: []const Texture = &.{.{}},
     /// Every vertex's normal: square out of the quad's front, unless a test says otherwise.
     normal: [3]f32 = .{ 0, 0, -1 },
+    /// The mesh axis the quad is square to: z, its front toward −z, unless a test lays it square to x or
+    /// y, its positions, normals and tangents turned onto that axis.
+    square_to: Axis = .z,
     /// A simpler level of detail beside the quad, over its four corners, when given.
     simpler: ?Simpler = null,
 
     const Simpler = struct {
         indices: []const u32,
         deviation: f32,
+    };
+
+    const Axis = enum {
+        z,
+        x,
+        y,
+
+        /// A direction in the mesh's space of the quad square to z, turned onto this axis: square to x by
+        /// a quarter about y, (x, y, z) to (−z, y, x); square to y by a quarter about x, to (x, −z, y).
+        fn turn(axis: Axis, direction: [3]f32) [3]f32 {
+            const x, const y, const z = direction;
+            return switch (axis) {
+                .z => direction,
+                .x => .{ -z, y, x },
+                .y => .{ x, -z, y },
+            };
+        }
+
+        /// The placement turning a quad laid square to this axis back to face the camera, as the quad
+        /// square to z does unplaced.
+        fn facingFront(axis: Axis) math.Mat4f {
+            const rotation: math.Quat = switch (axis) {
+                .z => .identity,
+                .x => math.Quat.fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 2.0),
+                .y => math.Quat.fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, -std.math.pi / 2.0),
+            };
+            return (math.Transform3D{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = rotation }).mat4();
+        }
     };
 
     const Texture = struct {
@@ -1416,12 +1465,15 @@ const Stage = struct {
         const Vertex = MeshLayout.Vertex;
         // Bottom-left, bottom-right, top-right, top-left: counterclockwise seen from in front, at -z. +u is
         // +x and green, up the image, +y: cross((0, 0, -1), (1, 0, 0)) = (0, -1, 0), so w is -1.
-        const tangent = [4]f32{ 1, 0, 0, -1 };
+        const axis = model.square_to;
+        const tangent_xyz = axis.turn(.{ 1, 0, 0 });
+        const tangent = [4]f32{ tangent_xyz[0], tangent_xyz[1], tangent_xyz[2], -1 };
+        const normal = axis.turn(model.normal);
         const vertices = [_]Vertex{
-            .{ .position = .{ -0.5, -0.5, 0 }, .u = 0, .normal = model.normal, .v = 1, .tangent = tangent },
-            .{ .position = .{ 0.5, -0.5, 0 }, .u = 1, .normal = model.normal, .v = 1, .tangent = tangent },
-            .{ .position = .{ 0.5, 0.5, 0 }, .u = 1, .normal = model.normal, .v = 0, .tangent = tangent },
-            .{ .position = .{ -0.5, 0.5, 0 }, .u = 0, .normal = model.normal, .v = 0, .tangent = tangent },
+            .{ .position = axis.turn(.{ -0.5, -0.5, 0 }), .u = 0, .normal = normal, .v = 1, .tangent = tangent },
+            .{ .position = axis.turn(.{ 0.5, -0.5, 0 }), .u = 1, .normal = normal, .v = 1, .tangent = tangent },
+            .{ .position = axis.turn(.{ 0.5, 0.5, 0 }), .u = 1, .normal = normal, .v = 0, .tangent = tangent },
+            .{ .position = axis.turn(.{ -0.5, 0.5, 0 }), .u = 0, .normal = normal, .v = 0, .tangent = tangent },
         };
         const quad = [_]u32{ 0, 1, 2, 2, 3, 0 };
         const indices = try std.mem.concat(arena, u32, &.{ &quad, if (model.simpler) |simpler| simpler.indices else &.{} });
@@ -1430,7 +1482,11 @@ const Stage = struct {
         else
             &.{.{ .first_index = 0, .index_count = quad.len }};
         const buffer = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(&vertices), std.mem.sliceAsBytes(indices) });
-        const bounds: MeshLayout.Bounds = .{ .min = .{ -0.5, -0.5, 0 }, .max = .{ 0.5, 0.5, 0 } };
+        var bounds: MeshLayout.Bounds = .{ .min = vertices[0].position, .max = vertices[0].position };
+        for (vertices[1..]) |vertex| for (0..3) |at| {
+            bounds.min[at] = @min(bounds.min[at], vertex.position[at]);
+            bounds.max[at] = @max(bounds.max[at], vertex.position[at]);
+        };
         const textures = try arena.alloc(MeshLayout.Texture, model.textures.len);
         for (textures, model.textures, 0..) |*texture, made, index| {
             texture.* = .{ .page = try std.fmt.allocPrint(arena, "{s}_{d}.png", .{ name, index }), .color_space = made.color_space, .filter = made.filter, .wrap_u = .clamp_to_edge, .wrap_v = .clamp_to_edge, .mipmaps = false };

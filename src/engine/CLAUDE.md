@@ -736,6 +736,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     turns and stretches with its entity. Not the mesh's coordinates, whose islands differ in scale and
     turn. The axes are the placement's normalized columns, so under a non-uniform stretch the tilt is
     approximate.
+  - **A projection weighed less than a fiftieth is not read** (`detail_faint`): each weight less a
+    fiftieth, then the three made whole again, so a surface within about 20° of an axis reads one
+    projection's textures, not three — the reads are most of what the detail costs. Not a cut at a
+    fiftieth, which would jump by it where a weight crosses. Its reads are then in a branch that some
+    pixels of a quad skip, so the fine ones are filtered by the derivatives `findDetail` takes before
+    it, never their own.
   - **The facing is the triangle's own**, from the derivatives of its position in the mesh's space,
     not its interpolated vertex normal: a scan's normals are smoothed — on the examples' coast lines
     they put a third to a half as much of the ground past 45° as its triangles do — and a steep face
