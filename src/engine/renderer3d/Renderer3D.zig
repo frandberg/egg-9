@@ -45,6 +45,7 @@ const Mesh = @import("mesh/Mesh.zig");
 const MeshSet = @import("mesh/MeshSet.zig");
 const Detail = @import("mesh/Detail.zig");
 const DrawList = @import("DrawList.zig");
+const ClusterList = @import("ClusterList.zig");
 const Light = @import("light/Light.zig");
 const LightSet = @import("light/LightSet.zig");
 
@@ -91,6 +92,9 @@ post_pass: PostPass,
 lines_pass: LinesPass,
 /// Where each pass records its time on the GPU, with `Options.measure` on a device that can time one.
 pass_times: ?Gpu.PassTimes.Handle,
+/// What each pass's cull keeps — the forward pass's clusters and triangles, then the shadow's — where
+/// submeshes are drawn by their clusters on a device that counts (`Gpu.Limits.counters`).
+counters: ?Gpu.Counters.Handle,
 /// What the last `render` recorded.
 counts: Counts = .{},
 /// `Options.detail_pixels`.
@@ -114,11 +118,31 @@ pub const Stats = struct {
     gpu_times: std.enums.EnumArray(Pass, ?std.Io.Duration),
     /// That frame's number (`Gpu.Context.readPassTimes`), `null` while none is measured.
     gpu_frame: ?u64,
+    /// What the GPU chose to draw by clusters in the newest finished frame, read a frame or more late
+    /// as `gpu_times` are, whatever the measuring: `null` before one has finished, and where submeshes
+    /// are not drawn by their clusters (`Options.clusters`, `Gpu.Limits.compute`) or the device does not
+    /// count (`Gpu.Limits.counters`).
+    clustered: ?Clustered,
     /// The last `render`'s scene and shadow: whatever the measuring.
     counts: Counts,
 };
 
 /// What a `render` recorded on the CPU.
+/// The cut the GPU chose in one frame (`Stats.clustered`).
+pub const Clustered = struct {
+    /// That frame's number (`Gpu.Context.readCounters`).
+    frame: u64,
+    forward: Cut,
+    /// Nothing without a shadowed sun.
+    shadow: Cut,
+
+    /// The clusters a pass drew, and their triangles.
+    pub const Cut = struct {
+        clusters: u32 = 0,
+        triangles: u32 = 0,
+    };
+};
+
 pub const Counts = struct {
     /// The scene's submeshes in view, each one draw at the level the camera chose, and those culled by
     /// their box.
@@ -137,7 +161,7 @@ pub const Counts = struct {
         /// The triangles of what was drawn, each at its level.
         triangles: u64 = 0,
         /// The submeshes in view drawn by their clusters, which the GPU chose: in neither `drawn` nor
-        /// `triangles`.
+        /// `triangles` — what it drew of them is `Stats.clustered`.
         clustered: u32 = 0,
         /// How many times a pipeline was bound, and a mesh's buffers.
         pipelines_bound: u32 = 0,
@@ -198,6 +222,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     errdefer lines.deinit();
     const pass_times: ?Gpu.PassTimes.Handle = if (options.measure and gpu.limits().pass_times) try gpu.createPassTimes(.{ .count = pass_slot_count }) else null;
     errdefer if (pass_times) |times| gpu.destroyPassTimes(times);
+    const counters: ?Gpu.Counters.Handle = if (clusters and gpu.limits().counters) try gpu.createCounters(.{ .count = 4 }) else null;
+    errdefer if (counters) |made| gpu.destroyCounters(made);
     var groups: utils.SlotMap(.render_group_3d, Look) = .init(allocator);
     errdefer groups.deinit();
     const frame_group = try groups.create(.{});
@@ -214,6 +240,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
         .post_pass = post,
         .lines_pass = lines,
         .pass_times = pass_times,
+        .counters = counters,
         .detail_pixels = options.detail_pixels,
     };
 }
@@ -221,6 +248,7 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
 /// In reverse: the passes before the images they draw into. Every group and drawable still held goes too.
 pub fn deinit(self: *Renderer3D) void {
     if (self.pass_times) |times| self.gpu.destroyPassTimes(times);
+    if (self.counters) |counters| self.gpu.destroyCounters(counters);
     self.lights.deinit();
     self.meshes.deinit();
     self.groups.deinit();
@@ -382,7 +410,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         self.counts.shadow.drawn = @intCast(self.shadow_pass.list.calls.items.len);
         self.counts.shadow.triangles = self.shadow_pass.list.countTriangles();
         self.counts.shadow.clustered = if (self.shadow_pass.clusters) |list| list.countInstances() else 0;
-        const map = try self.shadow_pass.render(frame, light_view, detail, self.findSlot(.shadow), self.findSlot(.shadow_cull));
+        const map = try self.shadow_pass.render(frame, light_view, detail, self.findSlot(.shadow), self.findSlot(.shadow_cull), self.findCounted(2));
         self.counts.shadow.pipelines_bound = self.shadow_pass.list.bound.pipelines;
         self.counts.shadow.meshes_bound = self.shadow_pass.list.bound.meshes;
         break :shadowed .{
@@ -402,7 +430,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         .ambient = environment.ambient,
         .detail = detail,
         .coloring = self.coloring,
-    }, shadow, .{ .scene = scene, .clear_color = look.clear_color }, self.findSlot(.forward), self.findSlot(.forward_cull));
+    }, shadow, .{ .scene = scene, .clear_color = look.clear_color }, self.findSlot(.forward), self.findSlot(.forward_cull), self.findCounted(0));
     self.counts.forward.pipelines_bound = self.forward_pass.list.bound.pipelines;
     self.counts.cluster_lights = @intCast(self.forward_pass.cluster_indices.items.len);
     self.counts.forward.meshes_bound = self.forward_pass.list.bound.meshes;
@@ -423,10 +451,23 @@ fn findSlot(self: *const Renderer3D, pass: Pass) ?Gpu.PassTimes.Slot {
     return .{ .times = times, .index = pass_slots.get(pass) };
 }
 
-/// What the frames cost: the newest measured frame's times on the GPU, read without waiting, and what
-/// the last `render` recorded.
+/// Where a pass's cull counts what it keeps: `first` the forward pass's 0, the shadow's 2.
+fn findCounted(self: *const Renderer3D, first: u32) ?ClusterList.Counted {
+    return .{ .counters = self.counters orelse return null, .first = first };
+}
+
+/// What the frames cost: the newest measured frame's times on the GPU and the newest finished frame's
+/// cut, each read without waiting, and what the last `render` recorded.
 pub fn readStats(self: *const Renderer3D) Gpu.Context.Error!Stats {
-    var stats: Stats = .{ .gpu_times = .initFill(null), .gpu_frame = null, .counts = self.counts };
+    var stats: Stats = .{ .gpu_times = .initFill(null), .gpu_frame = null, .clustered = null, .counts = self.counts };
+    if (self.counters) |counters| {
+        var counted: [4]u32 = undefined;
+        if (try self.gpu.readCounters(counters, &counted)) |frame| stats.clustered = .{
+            .frame = frame,
+            .forward = .{ .clusters = counted[0], .triangles = counted[1] },
+            .shadow = .{ .clusters = counted[2], .triangles = counted[3] },
+        };
+    }
     const times = self.pass_times orelse return stats;
     var slots: [pass_slot_count]?std.Io.Duration = undefined;
     stats.gpu_frame = try self.gpu.readPassTimes(times, &slots) orelse return stats;

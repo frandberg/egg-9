@@ -65,9 +65,9 @@ pub fn discard(self: *ShadowPass) void {
 
 /// The recorded casters drawn through `view_projection` into the map, cleared first — and forgotten,
 /// on every path; a clustered one at the cut `detail` chooses, the camera's. The map, sampled by the
-/// forward pass after it. Its time on the GPU recorded into `timed`, and its clusters' cull's into
-/// `cull_timed`, when given.
-pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.Mat4f, detail: Detail, timed: ?Gpu.PassTimes.Slot, cull_timed: ?Gpu.PassTimes.Slot) CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
+/// forward pass after it. Its time on the GPU recorded into `timed`, its clusters' cull's into
+/// `cull_timed`, and what the cull keeps counted into `counted`, when given.
+pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.Mat4f, detail: Detail, timed: ?Gpu.PassTimes.Slot, cull_timed: ?Gpu.PassTimes.Slot, counted: ?ClusterList.Counted) CommandBuffer.Error!Gpu.OffscreenTarget.Handle {
     defer self.discard();
     const map = self.map orelse made: {
         const made = try self.gpu.createOffscreenTarget(.{ .size = .{ .width = self.size, .height = self.size }, .format = .{ .depth = SceneImages.depth_format }, .sampled = true });
@@ -77,7 +77,7 @@ pub fn render(self: *ShadowPass, frame: rendering.Frame, view_projection: math.M
     const cmd_buffer = try frame.commandBuffer();
     var push = DrawList.pushView(view_projection);
     push.draws = try self.list.write(self.gpu, cmd_buffer);
-    if (self.clusters) |*cluster_list| try cluster_list.cull(self.gpu, cmd_buffer, view_projection, detail, push.draws, cull_timed);
+    if (self.clusters) |*cluster_list| try cluster_list.cull(self.gpu, cmd_buffer, view_projection, detail, push.draws, cull_timed, counted);
     try cmd_buffer.beginRenderPass(.{
         .color_attachments = &.{},
         .depth_stencil_attachment = .{ .target = .{ .offscreen = map } },

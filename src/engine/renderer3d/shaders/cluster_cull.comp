@@ -49,4 +49,8 @@ void main() {
   uint slot = atomicAdd(push_constants.frames.frame.args.words[list * 4u + 1u], 1u);
   uint offset = push_constants.frames.frame.instances.instances[instance].visible_offset;
   push_constants.frames.frame.visible.entries[offset + slot] = uvec2(instance, cluster_index);
+  if (push_constants.frames.frame.counting != 0u) {
+    atomicAdd(push_constants.frames.frame.counted.counts[0], 1u);
+    atomicAdd(push_constants.frames.frame.counted.counts[1], cluster.triangle_count);
+  }
 }

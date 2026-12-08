@@ -1192,6 +1192,68 @@ test "a clustered sphere drawn at a bound of no pixels is its full surface and s
     }
 }
 
+// The fixtures' sphere's full surface as its baked file holds it: the clusters of no deviation, and
+// their triangles — read here, apart from the renderer, from the buffer beside its layout.
+fn readSphereLeaves(arena: std.mem.Allocator) !Renderer3D.Clustered.Cut {
+    const io = std.testing.io;
+    const fixtures = try asset.Manifest.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, pipeline_fixtures.manifest, arena, .limited(1 << 20)));
+    const entry = fixtures.entries.get(.{ .mesh = .fromInt(0xff833280_9c8f_4740_871e_6924359e0480) }).?;
+    const layout_path = if (std.fs.path.isAbsolute(entry.artifact_path)) entry.artifact_path else try std.fs.path.join(arena, &.{ std.fs.path.dirname(pipeline_fixtures.manifest).?, entry.artifact_path });
+    const layout = try MeshLayout.parse(arena, try std.Io.Dir.cwd().readFileAlloc(io, layout_path, arena, .limited(1 << 20)));
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ std.fs.path.dirname(layout_path).?, layout.buffer }), arena, .limited(1 << 26));
+    const at = @as(usize, layout.vertex_count) * @sizeOf(MeshLayout.Vertex) + @as(usize, layout.index_count) * @sizeOf(u32);
+    var leaves: Renderer3D.Clustered.Cut = .{};
+    for (0..layout.cluster_count) |index| {
+        const cluster = std.mem.bytesToValue(MeshLayout.Cluster, bytes[at + index * @sizeOf(MeshLayout.Cluster) ..][0..@sizeOf(MeshLayout.Cluster)]);
+        if (cluster.deviation != 0) continue;
+        leaves.clusters += 1;
+        leaves.triangles += cluster.triangle_count;
+    }
+    return leaves;
+}
+
+// What the GPU chose is counted where it chose it: a count of what the cull did not keep, of another
+// frame's, or of the forward pass's in the shadow's, misses one of these. At a bound of no pixels the
+// sphere in full view is its leaves in both passes — 8192 triangles, the whole sphere — far away at a
+// pixel's bound fewer, and hidden none, the frame drawing nothing clustered counted all the same.
+test "what the GPU chose to draw by clusters is read back: the full surface, a coarser cut, and none" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const sphere = try stage.addFixtureSphere();
+    const leaves = try readSphereLeaves(stage.arena.allocator());
+    try std.testing.expectEqual(@as(u32, 8192), leaves.triangles);
+    for ([_]f32{ 0, 1 }) |bound| {
+        stage.options.detail_pixels = bound;
+        var scene = try stage.open();
+        defer scene.deinit();
+        if (!scene.backend.gpuContext().limits().compute or !scene.backend.gpuContext().limits().counters) return error.SkipZigTest;
+        const group = try scene.renderer.createGroup();
+        const drawn = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = sphere }, place(0, 0, 3, 1, 1));
+        var light, const placement = sun(math.Vector.normalize(math.Vec3f{ .x = 0.4, .y = -0.3, .z = 1 }));
+        light.kind = .{ .directional = .{ .shadow = .{ .distance = 10 } } };
+        _ = try scene.renderer.addLight(group, light, placement);
+        // Read back, so the frame has finished.
+        _ = try scene.renderAndRead(group, sphere_camera, .r8g8b8a8_srgb);
+        const near = (try scene.renderer.readStats()).clustered.?;
+        if (bound == 0) {
+            try std.testing.expectEqual(leaves, near.forward);
+            try std.testing.expectEqual(near.forward, near.shadow);
+            continue;
+        }
+        scene.renderer.setTransform(.{ .mesh = drawn }, place(0, 0, 40, 1, 1));
+        _ = try scene.renderAndRead(group, sphere_camera, .r8g8b8a8_srgb);
+        const far = (try scene.renderer.readStats()).clustered.?;
+        try std.testing.expect(far.frame > near.frame);
+        try std.testing.expect(far.forward.triangles > 0 and far.forward.triangles < leaves.triangles);
+        try std.testing.expect(far.forward.clusters > 0 and far.forward.clusters < leaves.clusters);
+        scene.renderer.setVisible(.{ .mesh = drawn }, false);
+        _ = try scene.renderAndRead(group, sphere_camera, .r8g8b8a8_srgb);
+        const hidden = (try scene.renderer.readStats()).clustered.?;
+        try std.testing.expect(hidden.frame > far.frame);
+        try std.testing.expectEqual(Renderer3D.Clustered{ .frame = hidden.frame, .forward = .{}, .shadow = .{} }, hidden);
+    }
+}
+
 // A crack between clusters drawn at different depths of the hierarchy shows the clear through the
 // surface. White on black, the sphere is drawn at bounds mixing depths, near and far and turned, and
 // every pixel inside its full surface's outline — by as far as the bound lets a silhouette stray — must

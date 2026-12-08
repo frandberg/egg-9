@@ -55,6 +55,13 @@ pub const Instance = extern struct {
     }
 };
 
+/// Where a cull counts what it keeps: two counters of a set from `first` — the clusters, then their
+/// triangles.
+pub const Counted = struct {
+    counters: Gpu.Counters.Handle,
+    first: u32,
+};
+
 /// What a pass's cull tests by: `clusters.glsl`'s `CullFrame`, std430.
 const CullFrame = extern struct {
     planes: [6][4]f32,
@@ -62,13 +69,15 @@ const CullFrame = extern struct {
     w_per_depth: f32,
     w_constant: f32,
     max_pixels: f32,
-    _padding: u32 = 0,
+    /// Non-zero when the cull counts what it keeps into `counted`.
+    counting: u32,
     chunks: u64,
     instances: u64,
     draws: u64,
     visible: u64,
     args: u64,
-    _end: u64 = 0,
+    /// Two counters: the clusters kept, and their triangles.
+    counted: u64,
 
     comptime {
         std.debug.assert(@offsetOf(CullFrame, "w_per_depth") == 112);
@@ -175,8 +184,11 @@ pub fn discard(self: *ClusterList) void {
 /// The recorded instances' clusters tested in a compute pass of their own, outside any render pass:
 /// the cut `detail` chooses through `view_projection`'s view, each instance placed by its record among
 /// `draws` — the draw list's records, by address. Nothing for no instances. Its time on the GPU
-/// recorded into `timed`, when given.
-pub fn cull(self: *ClusterList, gpu: Gpu.Context, cmd_buffer: CommandBuffer, view_projection: math.Mat4f, detail: Detail, draws: u64, timed: ?Gpu.PassTimes.Slot) CommandBuffer.Error!void {
+/// recorded into `timed`, and the clusters it keeps and their triangles counted into `counted`, when
+/// given — asked for this frame whether or not there are instances, so a frame drawing none counts
+/// none.
+pub fn cull(self: *ClusterList, gpu: Gpu.Context, cmd_buffer: CommandBuffer, view_projection: math.Mat4f, detail: Detail, draws: u64, timed: ?Gpu.PassTimes.Slot, counted: ?Counted) CommandBuffer.Error!void {
+    const counted_address: u64 = if (counted) |to| try cmd_buffer.countersAddress(to.counters) + @as(u64, to.first) * @sizeOf(u32) else 0;
     if (self.instances.items.len == 0) return;
     var total: u32 = 0;
     for (&self.list_offsets, self.list_clusters) |*offset, clusters| {
@@ -205,6 +217,8 @@ pub fn cull(self: *ClusterList, gpu: Gpu.Context, cmd_buffer: CommandBuffer, vie
         .draws = draws,
         .visible = try cmd_buffer.gpuAddress(self.visible_buffer.handle),
         .args = try cmd_buffer.gpuAddress(self.args_buffer.handle),
+        .counting = @intFromBool(counted != null),
+        .counted = counted_address,
     };
     try DrawList.writeBytes(cmd_buffer, self.frame_buffer.handle, std.mem.asBytes(&frame));
     const frame_address = try cmd_buffer.gpuAddress(self.frame_buffer.handle);

@@ -20,7 +20,8 @@
 //! Each run draws 60 frames to warm up, then 300 measured, **one at a time**: a pass's time runs from its
 //! start to its end, so a frame before it still running beside it on the GPU — as frames in flight do —
 //! would be counted in it. For each pass it reports the median and the 95th percentile of the GPU's time,
-//! the median of the CPU's time in `render`, and what the last frame drew, culled and bound. Refuses to
+//! the median of the CPU's time in `render`, and what the last frame drew, culled and bound — a clustered
+//! submesh's triangles as the GPU counted them. Refuses to
 //! run unoptimized, where the CPU's numbers would describe safety checks.
 
 const std = @import("std");
@@ -108,7 +109,7 @@ pub fn main(init: std.process.Init) !void {
     const meshes = try writeMeshes(allocator, io);
 
     try out.print("{d}x{d}, four samples, {d} frames measured after {d}; GPU times in ms, median / 95th percentile\n\n", .{ output_size.width, output_size.height, measured_frames, warm_up_frames });
-    try out.writeAll("scene   lights  detail  clusters   shadow cull   shadow        forward cull  forward       bloom         post          total         CPU render  drawn  culled  casters  clustered  triangles\n");
+    try out.writeAll("scene   lights  detail  clusters   shadow cull   shadow        forward cull  forward       bloom         post          total         CPU render  drawn  culled  casters  clustered  triangles  cluster triangles\n");
     for (runs) |run| {
         try out.flush();
         try measure(allocator, io, backend, meshes, run, out);
@@ -358,13 +359,14 @@ fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: 
     try out.print("{t:<7} {d:>6}  {d:>6.0}  {s:>8}   ", .{ run.scene, run.lights, run.detail_pixels, if (run.clusters) "yes" else "no" });
     for ([_]Renderer3D.Pass{ .shadow_cull, .shadow, .forward_cull, .forward, .bloom, .post }) |pass| try printSpread(out, gpu_times.getPtr(pass).items);
     try printSpread(out, totals.items);
-    try out.print("{d:>8.2}    {d:>5}  {d:>6}  {d:>7}  {d:>9}  {d:>9}\n", .{
+    try out.print("{d:>8.2}    {d:>5}  {d:>6}  {d:>7}  {d:>9}  {d:>9}  {d:>17}\n", .{
         milliseconds(median(cpu_times.items)),
         counts.counts.forward.drawn,
         counts.counts.forward.culled,
         counts.counts.shadow.drawn,
         counts.counts.forward.clustered,
         counts.counts.forward.triangles,
+        if (counts.clustered) |clustered| clustered.forward.triangles else 0,
     });
 }
 

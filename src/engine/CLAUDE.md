@@ -589,8 +589,12 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     the GPU into a slot of the renderer's own `Gpu.PassTimes`, the clusters' culls each a pass of their
     own, bloom's chain a run of slots summed into one, read a frame late; and what the last `render`
     recorded — submeshes drawn, clustered and culled, pipelines and meshes bound, point lights — counted
-    always, since counting costs nothing. What the GPU chose to draw of a clustered submesh is not
-    counted: it is on the GPU. Off by default: a
+    always, since counting costs nothing. **What the GPU chose to draw by clusters is counted where it
+    chose it** (`Stats.clustered`): each pass's cull adds every cluster it keeps and its triangles into
+    a `Gpu.Counters` set the renderer holds, the forward pass's two then the shadow's, read a frame or
+    more late as the times are — always, two atomics a cluster kept. The forward cull asks for the set
+    every frame, clustered instances or none, so a frame drawing nothing clustered reads as none rather
+    than as the frame before it. The rest of the measuring is off by default: a
     device that cannot time a pass still draws, and nothing is made. One `render` a frame while
     measuring, or its slots are named twice. What a benchmark and a game's own overlay read alike.
   - **No screen layer yet**: a HUD over a 3D scene is a `Renderer2D`'s screen layer drawn onto the same

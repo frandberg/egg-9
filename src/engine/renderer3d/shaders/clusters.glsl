@@ -61,6 +61,11 @@ layout(buffer_reference, std430, buffer_reference_align = 16) buffer ClusterArgs
   uint words[];
 };
 
+// Counters a cull adds into, by address.
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer ClusterCounts {
+  uint counts[];
+};
+
 // What a pass's cull tests by: `ClusterList.CullFrame`.
 struct CullFrame {
   // The view's six sides, each toward the inside (`culling.findPlanes`).
@@ -72,11 +77,15 @@ struct CullFrame {
   float w_constant;
   // The most a cluster drawn may stray, in pixels.
   float max_pixels;
+  // Non-zero when the cull counts what it keeps into `counted`.
+  uint counting;
   ClusterChunks chunks;
   ClusterInstances instances;
   Draws draws;
   VisibleClusters visible;
   ClusterArgs args;
+  // Two counters (`Gpu.Counters`): the clusters kept, and their triangles.
+  ClusterCounts counted;
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer CullFrames {
