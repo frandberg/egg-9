@@ -33,9 +33,9 @@ pub const Material = extern struct {
     more_samplers: [4]u32,
     /// The detail map's color and normal textures, `no_texture` for none, then their samplers
     /// (`mesh.DetailMap`).
-    detail: [4]u32 = .{ no_texture, no_texture, 0, 0 },
+    detail: [4]u32,
     /// How many times the detail repeats in one of the mesh's units, its strength, then nothing.
-    detail_factors: [4]f32 = .{ 1, 0, 0, 0 },
+    detail_factors: [4]f32,
 
     pub const no_texture: u32 = std.math.maxInt(u32);
     pub const flag_double_sided: u32 = 1;

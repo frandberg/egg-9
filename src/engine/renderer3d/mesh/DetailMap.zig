@@ -27,7 +27,7 @@ normal: ?asset.TextureHandle = null,
 /// How far the textures run before they repeat, in the mesh's own units: a texture's real size, for
 /// a photographed one — so a stretched entity stretches its detail with it.
 size: f32 = 1,
-/// How much of the detail is laid over the surface: 0 none, 1 all of it.
+/// How much of the detail is laid over the surface: 0 none, 1 all of it, held between them.
 strength: f32 = 1,
 
 /// What drawing this detail loads, appended to `handles`: its textures.

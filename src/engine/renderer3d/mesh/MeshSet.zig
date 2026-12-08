@@ -105,7 +105,7 @@ pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *Asset
             detail[at] = try gpu.textureIndex(texture.handle);
             detail[at + 2] = try samplers.findIndex(self.allocator, gpu, .{ .filter = texture.filter, .wrap_u = .repeat, .wrap_v = .repeat });
         }
-        detail_factors = .{ 1 / detail_map.size, detail_map.strength, 0, 0 };
+        detail_factors = .{ 1 / detail_map.size, std.math.clamp(detail_map.strength, 0, 1), 0, 0 };
     }
     const loaded = try assets.loadMesh(mesh.mesh);
     const materials = try self.allocator.alloc(DrawList.Material, loaded.layout.materials.len);
