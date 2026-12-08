@@ -721,6 +721,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     turns and stretches with its entity. Not the mesh's coordinates, whose islands differ in scale and
     turn. The axes are the placement's normalized columns, so under a non-uniform stretch the tilt is
     approximate.
+  - **The facing is the triangle's own**, from the derivatives of its position in the mesh's space,
+    not its interpolated vertex normal: a scan's normals are smoothed — on the examples' coast lines
+    they put a third to a half as much of the ground past 45° as its triangles do — and a steep face
+    read as level takes the projection from above, stretched down it into streaks. The weights then
+    change at a triangle's edge, which the projections' agreeing there keeps from showing.
   - **It adds only what is finer than the mesh's texels**: each texture is taken against itself at the
     mip level one of the mesh's texels spans, or a pixel where that is larger — the color as a ratio, a
     normal as its slope less that level's — so what the mesh's own textures already show is theirs, and

@@ -193,8 +193,10 @@ Detail findDetail(Draw draw) {
   Detail detail;
   float repeats = draw.detail_factors.x;
   detail.at = in_local * repeats;
+  vec3 local_x = dFdx(in_local);
+  vec3 local_y = dFdy(in_local);
   // Mesh units a pixel spans, along the way it spans most.
-  float pixel = max(length(dFdx(in_local)), length(dFdy(in_local)));
+  float pixel = max(length(local_x), length(local_y));
   vec2 uv_x = dFdx(in_texcoord);
   vec2 uv_y = dFdy(in_texcoord);
   // The texture the detail must be finer than: the base color's, else the normals'.
@@ -209,7 +211,11 @@ Detail findDetail(Draw draw) {
   }
   detail.weight = draw.detail_factors.y;
   detail.axes = mat3(normalize(draw.model[0].xyz), normalize(draw.model[1].xyz), normalize(draw.model[2].xyz));
-  vec3 facing = abs(transpose(detail.axes) * normalize(in_normal));
+  // The triangle's own facing, in the mesh's space, not its vertices' normal, which a scanned mesh smooths:
+  // a steep face read as level would take the projection from above, stretched down it. The normal's
+  // where the triangle is seen edge on.
+  vec3 face = cross(local_x, local_y);
+  vec3 facing = dot(face, face) > 0.0 ? abs(normalize(face)) : abs(transpose(detail.axes) * normalize(in_normal));
   facing = facing * facing;
   facing = facing * facing;
   detail.facing = facing / (facing.x + facing.y + facing.z);

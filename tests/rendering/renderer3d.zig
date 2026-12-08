@@ -510,6 +510,23 @@ test "a detail map is laid across the mesh's own space, turning with it" {
     });
 }
 
+test "a detail map is projected by how its triangles face, not by their vertices' normals" {
+    // The quad faces −z, its vertices' normals +x, as a scanned mesh's smoothed normals stray from a
+    // steep face. Projected along x, the quad is one line of the detail, (z, −y) at z = 0, drawn as one
+    // column's color; projected along z, as its face says, its columns show as on a quad whose normals
+    // agree.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const columns = try stage.addTexture("columns", detail_columns);
+    const pixels = try renderDetailed(&stage, .{ .textures = &.{}, .normal = .{ 1, 0, 0 } }, .{ .color = columns, .size = 0.5 });
+    try expectPixels(pixels, &.{
+        .{ .x = 20, .y = 32, .rgba = .{ 137, 137, 137, 255 } },
+        .{ .x = 28, .y = 32, .rgba = .{ 224, 224, 224, 255 } },
+        .{ .x = 36, .y = 32, .rgba = .{ 137, 137, 137, 255 } },
+        .{ .x = 44, .y = 32, .rgba = .{ 224, 224, 224, 255 } },
+    });
+}
+
 test "a detail map adds only what is finer than the mesh's texels, and nothing at no strength" {
     // The quad's texture is 2 texels to the unit and the detail's 4: a mesh texel spans 2 detail texels,
     // the detail's mip level 1 — its average — so the red quadrant is red at half the light times 0.5
@@ -1191,6 +1208,8 @@ fn expectPixels(pixels: []const u8, probes: []const Probe) !void {
 const Model = struct {
     material: MeshLayout.Material = .{},
     textures: []const Texture = &.{.{}},
+    /// Every vertex's normal: square out of the quad's front, unless a test says otherwise.
+    normal: [3]f32 = .{ 0, 0, -1 },
     /// A simpler level of detail beside the quad, over its four corners, when given.
     simpler: ?Simpler = null,
 
@@ -1245,10 +1264,10 @@ const Stage = struct {
         // +x and green, up the image, +y: cross((0, 0, -1), (1, 0, 0)) = (0, -1, 0), so w is -1.
         const tangent = [4]f32{ 1, 0, 0, -1 };
         const vertices = [_]Vertex{
-            .{ .position = .{ -0.5, -0.5, 0 }, .u = 0, .normal = .{ 0, 0, -1 }, .v = 1, .tangent = tangent },
-            .{ .position = .{ 0.5, -0.5, 0 }, .u = 1, .normal = .{ 0, 0, -1 }, .v = 1, .tangent = tangent },
-            .{ .position = .{ 0.5, 0.5, 0 }, .u = 1, .normal = .{ 0, 0, -1 }, .v = 0, .tangent = tangent },
-            .{ .position = .{ -0.5, 0.5, 0 }, .u = 0, .normal = .{ 0, 0, -1 }, .v = 0, .tangent = tangent },
+            .{ .position = .{ -0.5, -0.5, 0 }, .u = 0, .normal = model.normal, .v = 1, .tangent = tangent },
+            .{ .position = .{ 0.5, -0.5, 0 }, .u = 1, .normal = model.normal, .v = 1, .tangent = tangent },
+            .{ .position = .{ 0.5, 0.5, 0 }, .u = 1, .normal = model.normal, .v = 0, .tangent = tangent },
+            .{ .position = .{ -0.5, 0.5, 0 }, .u = 0, .normal = model.normal, .v = 0, .tangent = tangent },
         };
         const quad = [_]u32{ 0, 1, 2, 2, 3, 0 };
         const indices = try std.mem.concat(arena, u32, &.{ &quad, if (model.simpler) |simpler| simpler.indices else &.{} });
