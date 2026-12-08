@@ -16,4 +16,5 @@ pub const Stage = enum {
     vertex,
     fragment,
     compute,
+    mesh,
 };

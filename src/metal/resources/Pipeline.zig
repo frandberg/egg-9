@@ -1,10 +1,11 @@
-//! A graphics pipeline: its render pipeline state, made from the shaders' MSL, and the state Metal
-//! sets on the encoder rather than baking in — depth test, culling, winding, depth bias — applied when
-//! it is bound.
+//! A graphics pipeline: its render pipeline state, made from the shaders' MSL — a vertex function's or a
+//! mesh function's, and a fragment function's — and the state Metal sets on the encoder rather than
+//! baking in — depth test, culling, winding, depth bias — applied when it is bound.
 
 const std = @import("std");
 const darwin = @import("darwin");
 const core = @import("core");
+const gpu_parts = @import("gpu_parts");
 const format = @import("format.zig");
 const GlobalTables = @import("GlobalTables.zig");
 
@@ -20,7 +21,11 @@ layout: Gpu.PipelineLayout.Handle,
 cull_mode: metal.CullMode,
 winding: metal.Winding,
 depth_bias: Gpu.Pipeline.DepthBias,
-vertex: Stage,
+/// What its vertex or mesh function binds.
+primitives: Stage,
+/// The threadgroup size its mesh function runs in, from its SPIR-V, which a mesh draw takes; `null` for
+/// a pipeline whose primitives are vertices.
+mesh_group_size: ?[3]u32,
 fragment: Stage,
 
 const Pipeline = @This();
@@ -40,65 +45,70 @@ pub const vertex_buffer_index = 30;
 
 /// What `create` fails with: a description the interface refuses, a format Metal lacks, and the
 /// shaders failing to compile or link (`error.Unexpected`, the compiler's message logged).
-pub const CreateError = error{ VertexShaderCodeMissing, FragmentShaderCodeMissing, AttachmentFormatMissing, VertexStrideInvalid, FormatNotSupported, OutOfDeviceMemory, Unexpected };
+pub const CreateError = error{ VertexShaderCodeMissing, MeshShaderCodeMissing, MeshShaderInvalid, FragmentShaderCodeMissing, AttachmentFormatMissing, VertexStrideInvalid, FormatNotSupported, OutOfDeviceMemory, Unexpected };
 
 pub fn create(device: *metal.Device, desc: Gpu.Pipeline.GraphicsDesc) CreateError!Pipeline {
-    if (desc.vertex_shader.msl.len == 0) return error.VertexShaderCodeMissing;
+    switch (desc.primitives) {
+        .vertices => |vertices| {
+            if (vertices.shader.msl.len == 0) return error.VertexShaderCodeMissing;
+            if (vertices.layout.attributes.len > 0 and vertices.layout.stride == 0) return error.VertexStrideInvalid;
+        },
+        .mesh => |mesh| if (mesh.msl.len == 0) return error.MeshShaderCodeMissing,
+    }
     if (desc.color_formats.len == 0 and desc.depth_format == null) return error.AttachmentFormatMissing;
     // A pipeline writing color needs a fragment shader to write it; one writing depth alone may have one, to discard.
     if (desc.fragment_shader) |fragment| {
         if (fragment.msl.len == 0) return error.FragmentShaderCodeMissing;
     } else if (desc.color_formats.len > 0) return error.FragmentShaderCodeMissing;
-    if (desc.vertex_layout.attributes.len > 0 and desc.vertex_layout.stride == 0) return error.VertexStrideInvalid;
+    const mesh_group_size: ?[3]u32 = switch (desc.primitives) {
+        .vertices => null,
+        .mesh => |mesh| gpu_parts.spirv.findLocalSize(mesh.spirv) orelse return error.MeshShaderInvalid,
+    };
 
     const pool = objc.autoreleasePoolPush();
     defer objc.autoreleasePoolPop(pool);
 
-    const descriptor = metal.RenderPipelineDescriptor.new();
-    defer descriptor.release();
-
-    const vertex_function = try compileFunction(device, desc.vertex_shader.msl);
-    defer vertex_function.release();
-    descriptor.setVertexFunction(vertex_function);
+    const primitive_function = try compileFunction(device, switch (desc.primitives) {
+        .vertices => |vertices| vertices.shader.msl,
+        .mesh => |mesh| mesh.msl,
+    });
+    defer primitive_function.release();
     const fragment_function: ?*metal.Function = if (desc.fragment_shader) |fragment| try compileFunction(device, fragment.msl) else null;
     defer if (fragment_function) |function| function.release();
-    if (fragment_function) |function| descriptor.setFragmentFunction(function);
-
-    const color_attachments = descriptor.colorAttachments();
-    for (desc.color_formats, 0..) |color_format, index| {
-        const attachment = color_attachments.objectAtIndexedSubscript(index);
-        attachment.setPixelFormat(format.toMetalColor(color_format) orelse return error.FormatNotSupported);
-        if (desc.blend) |blend| {
-            attachment.setBlendingEnabled(true);
-            attachment.setSourceRgbBlendFactor(toMetalBlendFactor(blend.src_color));
-            attachment.setDestinationRgbBlendFactor(toMetalBlendFactor(blend.dst_color));
-            attachment.setRgbBlendOperation(toMetalBlendOperation(blend.color_op));
-            attachment.setSourceAlphaBlendFactor(toMetalBlendFactor(blend.src_alpha));
-            attachment.setDestinationAlphaBlendFactor(toMetalBlendFactor(blend.dst_alpha));
-            attachment.setAlphaBlendOperation(toMetalBlendOperation(blend.alpha_op));
-        }
-    }
-    descriptor.setRasterSampleCount(desc.samples.count());
-    descriptor.setAlphaToCoverageEnabled(desc.alpha_to_coverage);
-    if (desc.depth_format) |depth_format| {
-        descriptor.setDepthAttachmentPixelFormat(format.toMetalDepth(depth_format) orelse return error.FormatNotSupported);
-    }
-
-    if (desc.vertex_layout.attributes.len > 0) {
-        const vertex_descriptor = metal.VertexDescriptor.new();
-        defer vertex_descriptor.release();
-        for (desc.vertex_layout.attributes) |attribute| {
-            const element = vertex_descriptor.attributes().objectAtIndexedSubscript(attribute.location);
-            element.setFormat(toMetalVertexFormat(attribute.data_type));
-            element.setOffset(attribute.offset);
-            element.setBufferIndex(vertex_buffer_index);
-        }
-        vertex_descriptor.layouts().objectAtIndexedSubscript(vertex_buffer_index).setStride(desc.vertex_layout.stride);
-        descriptor.setVertexDescriptor(vertex_descriptor);
-    }
 
     var reflection: ?*metal.RenderPipelineReflection = null;
-    const state = device.newRenderPipelineStateWithDescriptorOptionsReflection(descriptor, .binding_info, &reflection) catch {
+    const state = switch (desc.primitives) {
+        .vertices => |vertices| state: {
+            const descriptor = metal.RenderPipelineDescriptor.new();
+            defer descriptor.release();
+            descriptor.setVertexFunction(primitive_function);
+            if (fragment_function) |function| descriptor.setFragmentFunction(function);
+            try describeAttachments(descriptor, desc);
+            if (vertices.layout.attributes.len > 0) {
+                const vertex_descriptor = metal.VertexDescriptor.new();
+                defer vertex_descriptor.release();
+                for (vertices.layout.attributes) |attribute| {
+                    const element = vertex_descriptor.attributes().objectAtIndexedSubscript(attribute.location);
+                    element.setFormat(toMetalVertexFormat(attribute.data_type));
+                    element.setOffset(attribute.offset);
+                    element.setBufferIndex(vertex_buffer_index);
+                }
+                vertex_descriptor.layouts().objectAtIndexedSubscript(vertex_buffer_index).setStride(vertices.layout.stride);
+                descriptor.setVertexDescriptor(vertex_descriptor);
+            }
+            break :state device.newRenderPipelineStateWithDescriptorOptionsReflection(descriptor, .binding_info, &reflection);
+        },
+        .mesh => state: {
+            const descriptor = metal.MeshRenderPipelineDescriptor.new();
+            defer descriptor.release();
+            descriptor.setMeshFunction(primitive_function);
+            if (fragment_function) |function| descriptor.setFragmentFunction(function);
+            try describeAttachments(descriptor, desc);
+            const group = mesh_group_size.?;
+            descriptor.setMaxTotalThreadsPerMeshThreadgroup(group[0] * group[1] * group[2]);
+            break :state device.newRenderPipelineStateWithMeshDescriptorOptionsReflection(descriptor, .binding_info, &reflection);
+        },
+    } catch {
         logLastError("a pipeline did not link");
         return error.Unexpected;
     };
@@ -128,9 +138,34 @@ pub fn create(device: *metal.Device, desc: Gpu.Pipeline.GraphicsDesc) CreateErro
             .clockwise => .clockwise,
         },
         .depth_bias = desc.depth_bias orelse .{},
-        .vertex = if (reflection) |r| readStage(r.vertexBindings()) else .{},
+        .primitives = if (reflection) |r| readStage(if (mesh_group_size == null) r.vertexBindings() else r.meshBindings()) else .{},
+        .mesh_group_size = mesh_group_size,
         .fragment = if (reflection) |r| readStage(r.fragmentBindings()) else .{},
     };
+}
+
+/// The attachments `desc` writes, set on a vertex or a mesh pipeline's descriptor alike: their formats
+/// and blending, the samples, alpha to coverage.
+fn describeAttachments(descriptor: anytype, desc: Gpu.Pipeline.GraphicsDesc) error{FormatNotSupported}!void {
+    const color_attachments = descriptor.colorAttachments();
+    for (desc.color_formats, 0..) |color_format, index| {
+        const attachment = color_attachments.objectAtIndexedSubscript(index);
+        attachment.setPixelFormat(format.toMetalColor(color_format) orelse return error.FormatNotSupported);
+        if (desc.blend) |blend| {
+            attachment.setBlendingEnabled(true);
+            attachment.setSourceRgbBlendFactor(toMetalBlendFactor(blend.src_color));
+            attachment.setDestinationRgbBlendFactor(toMetalBlendFactor(blend.dst_color));
+            attachment.setRgbBlendOperation(toMetalBlendOperation(blend.color_op));
+            attachment.setSourceAlphaBlendFactor(toMetalBlendFactor(blend.src_alpha));
+            attachment.setDestinationAlphaBlendFactor(toMetalBlendFactor(blend.dst_alpha));
+            attachment.setAlphaBlendOperation(toMetalBlendOperation(blend.alpha_op));
+        }
+    }
+    descriptor.setRasterSampleCount(desc.samples.count());
+    descriptor.setAlphaToCoverageEnabled(desc.alpha_to_coverage);
+    if (desc.depth_format) |depth_format| {
+        descriptor.setDepthAttachmentPixelFormat(format.toMetalDepth(depth_format) orelse return error.FormatNotSupported);
+    }
 }
 
 pub fn destroy(self: *const Pipeline) void {

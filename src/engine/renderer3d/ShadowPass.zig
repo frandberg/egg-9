@@ -105,9 +105,8 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
         // Steeper surfaces are pushed further back, so a surface does not shadow itself where its depth
         // rounds across a texel; the forward pass's normal offset does the rest.
         .depth_bias = .{ .constant = 1, .slope = 2 },
-        .vertex_shader = if (variant.clusters) shader_code.embed("cluster_shadow_vert") else shader_code.embed("shadow_vert"),
+        .primitives = .{ .vertices = .{ .shader = if (variant.clusters) shader_code.embed("cluster_shadow_vert") else shader_code.embed("shadow_vert"), .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = if (variant.mask) shader_code.embed("shadow_mask_frag") else null,
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });
 }
 

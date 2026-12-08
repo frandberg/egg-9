@@ -29,6 +29,9 @@ pub fn compileShader(
     const compile_shader = std.Build.Step.Run.create(b, b.fmt("run mr_glsl ({s})", .{output_name}));
     compile_shader.addFileArg(compiler);
     compile_shader.addArgs(&.{ "--target", target, "--stage", stageArg(stage) });
+    // A mesh shader at SPIR-V 1.5: at 1.6 glslang declares its group size by `LocalSizeId`, which the
+    // converter reads as none, and the MSL's loops over its outputs then never end (`build/CLAUDE.md`).
+    if (stage == .mesh) compile_shader.addArgs(&.{ "--spirv-version", "1.5" });
     for (include_dirs) |dir| {
         compile_shader.addArg("--include-path");
         compile_shader.addDirectoryArg(dir);
@@ -228,5 +231,6 @@ fn stageArg(stage: format.shader.Stage) []const u8 {
         .vertex => "vert",
         .fragment => "frag",
         .compute => "comp",
+        .mesh => "mesh",
     };
 }

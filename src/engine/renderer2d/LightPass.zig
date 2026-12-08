@@ -110,9 +110,8 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context) Gpu.Context.Error!Li
         .depth_state = null,
         // Lights add: two overlapping are brighter than either.
         .blend = .additive,
-        .vertex_shader = shader_code.embed("light_vert"),
+        .primitives = .{ .vertices = .{ .shader = shader_code.embed("light_vert"), .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = shader_code.embed("light_frag"),
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });
     return .{
         .allocator = allocator,

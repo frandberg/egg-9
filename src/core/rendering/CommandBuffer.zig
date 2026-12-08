@@ -204,6 +204,25 @@ pub fn drawIndirect(self: CommandBuffer, buffer: Buffer.Handle, offset: u64) Err
     self.vtab.drawIndirect(self.ctx, buffer, offset) catch |err| return boundary.receive(Error, err);
 }
 
+/// What `drawMeshIndirect` reads: Vulkan's `VkDrawMeshTasksIndirectCommandEXT` and Metal's
+/// `MTLDispatchThreadgroupsIndirectArguments` alike — how many threadgroups run along each axis.
+pub const DrawMeshIndirectArgs = extern struct {
+    group_count_x: u32,
+    group_count_y: u32,
+    group_count_z: u32,
+};
+
+/// The bound mesh pipeline's threadgroups (`Pipeline.Primitives.mesh`), as many as `buffer` holds at
+/// `offset` when the draw runs (`DrawMeshIndirectArgs`): what a pass before it wrote, a compute pass's
+/// count among them. `buffer` is a `.storage` one holding the arguments at `offset`
+/// (`error.IndirectBufferInvalid`); its recording frame's slot for a dynamic one. A pipeline bound
+/// whose primitives are vertices is `error.PipelineKindInvalid`, as a mesh pipeline is to `draw` and
+/// its kin, and none bound `error.PipelineNotFound`. `error.MeshShadersUnsupported` where
+/// `Gpu.Limits.mesh_shaders` is `false`.
+pub fn drawMeshIndirect(self: CommandBuffer, buffer: Buffer.Handle, offset: u64) Error!void {
+    self.vtab.drawMeshIndirect(self.ctx, buffer, offset) catch |err| return boundary.receive(Error, err);
+}
+
 /// `drawIndirect` with the bound index buffer (`DrawIndexedIndirectArgs`).
 pub fn drawIndexedIndirect(self: CommandBuffer, buffer: Buffer.Handle, offset: u64) Error!void {
     self.vtab.drawIndexedIndirect(self.ctx, buffer, offset) catch |err| return boundary.receive(Error, err);
@@ -243,6 +262,7 @@ pub const VTab = struct {
     dispatch: *const fn (*anyopaque, u32, u32, u32) Error!void,
     drawIndirect: *const fn (*anyopaque, Buffer.Handle, u64) Error!void,
     drawIndexedIndirect: *const fn (*anyopaque, Buffer.Handle, u64) Error!void,
+    drawMeshIndirect: *const fn (*anyopaque, Buffer.Handle, u64) Error!void,
     clearBuffer: *const fn (*anyopaque, Buffer.Handle, u64, u64) Error!void,
 };
 

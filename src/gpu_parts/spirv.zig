@@ -1,5 +1,5 @@
-//! What a backend reads from a shader's SPIR-V itself: a compute shader's group size, which Metal's
-//! dispatch takes and the converted MSL does not carry.
+//! What a backend reads from a shader's SPIR-V itself: a compute or mesh shader's group size, which
+//! Metal's dispatch and mesh draw take and the converted MSL does not carry.
 
 const std = @import("std");
 

@@ -638,10 +638,9 @@ fn createPipeline(
         .depth_state = if (depth_format != null) .{ .compare_op = .less_or_equal } else null,
         // A sprite renderer: transparent texels have to composite against what is behind them.
         .blend = .alpha,
-        .vertex_shader = vertex_shader,
+        .primitives = .{ .vertices = .{ .shader = vertex_shader, .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = fragment_shader,
         // No vertex input: `batch.vert` pulls its quads through an address.
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     };
     return gpu.createGraphicsPipeline(desc);
 }

@@ -303,6 +303,8 @@ fn queryLimits(instance: Instance, physical_device: vk.PhysicalDevice, enabled: 
         .counters = false,
         // Compute, which this backend does not record yet (`src/vulkan/CLAUDE.md`).
         .compute = false,
+        // Mesh shaders, which this backend does not run yet (`src/vulkan/CLAUDE.md`).
+        .mesh_shaders = false,
     };
 }
 

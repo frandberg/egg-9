@@ -57,9 +57,8 @@ const Scene = struct {
         const draw_layout = try gpu.createPipelineLayout(.{});
         const columns = try gpu.createGraphicsPipeline(.{
             .layout = draw_layout,
-            .vertex_shader = .{ .spirv = &.{}, .msl = column_msl },
+            .primitives = .{ .vertices = .{ .shader = .{ .spirv = &.{}, .msl = column_msl }, .layout = .{ .stride = 0, .attributes = &.{} } } },
             .fragment_shader = .{ .spirv = &.{}, .msl = white_msl },
-            .vertex_layout = .{ .stride = 0, .attributes = &.{} },
             .color_formats = &.{format},
         });
         const arguments = try gpu.createStaticBuffer(.storage, 32);

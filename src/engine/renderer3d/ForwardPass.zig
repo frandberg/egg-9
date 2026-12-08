@@ -295,10 +295,9 @@ fn createPipeline(gpu: Gpu.Context, variant: DrawList.Variant, pipeline_layout: 
         .blend = null,
         .cull_mode = cull_mode,
         .front_face = front_face,
-        .vertex_shader = if (variant.clusters) shader_code.embed("cluster_vert") else shader_code.embed("mesh_vert"),
+        .primitives = .{ .vertices = .{ .shader = if (variant.clusters) shader_code.embed("cluster_vert") else shader_code.embed("mesh_vert"), .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = fragment,
         // No vertex input: `mesh.vert` and `cluster.vert` pull their vertices through an address.
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .samples = samples,
         // A masked edge's alpha is the share of the pixel it covers (`shading.glsl`).
         .alpha_to_coverage = variant.mask and samples != .one,

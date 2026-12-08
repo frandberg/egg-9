@@ -23,14 +23,13 @@ test "a pipeline missing a shader or every attachment format, or with attributes
     const code: [:0]const u8 = "never compiled";
     const complete: Gpu.Pipeline.GraphicsDesc = .{
         .layout = layout,
-        .vertex_shader = .{ .spirv = &.{}, .msl = code },
+        .primitives = .{ .vertices = .{ .shader = .{ .spirv = &.{}, .msl = code }, .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = .{ .spirv = &.{}, .msl = code },
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .color_formats = &.{.r8g8b8a8_unorm},
     };
 
     var desc = complete;
-    desc.vertex_shader = .{ .spirv = &.{}, .msl = "" };
+    desc.primitives.vertices.shader = .{ .spirv = &.{}, .msl = "" };
     try std.testing.expectError(error.VertexShaderCodeMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
     desc.fragment_shader = .{ .spirv = &.{}, .msl = "" };
@@ -44,7 +43,7 @@ test "a pipeline missing a shader or every attachment format, or with attributes
     desc.fragment_shader = null;
     try std.testing.expectError(error.AttachmentFormatMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
-    desc.vertex_layout = .{ .stride = 0, .attributes = &.{.{ .location = 0, .offset = 0, .data_type = .float2 }} };
+    desc.primitives.vertices.layout = .{ .stride = 0, .attributes = &.{.{ .location = 0, .offset = 0, .data_type = .float2 }} };
     try std.testing.expectError(error.VertexStrideInvalid, gpu.createGraphicsPipeline(desc));
 }
 
@@ -83,16 +82,15 @@ test "a pipeline finds where each stage reads its constants and whether it reads
     defer gpu.destroyPipelineLayout(layout);
     const pipeline = try gpu.createGraphicsPipeline(.{
         .layout = layout,
-        .vertex_shader = .{ .spirv = &.{}, .msl = vertex_msl },
+        .primitives = .{ .vertices = .{ .shader = .{ .spirv = &.{}, .msl = vertex_msl }, .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = .{ .spirv = &.{}, .msl = fragment_msl },
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .color_formats = &.{.r8g8b8a8_unorm},
     });
     defer gpu.destroyPipeline(pipeline);
 
     const made = backend.resources.getPipeline(pipeline).?;
-    try std.testing.expectEqual(@as(?u32, 0), made.vertex.constants_index);
-    try std.testing.expect(!made.vertex.reads_tables);
+    try std.testing.expectEqual(@as(?u32, 0), made.primitives.constants_index);
+    try std.testing.expect(!made.primitives.reads_tables);
     try std.testing.expectEqual(@as(?u32, 2), made.fragment.constants_index);
     try std.testing.expect(made.fragment.reads_tables);
 }
@@ -108,9 +106,8 @@ test "a shader that does not compile is refused, the compiler's message logged" 
     defer std.testing.log_level = level;
     try std.testing.expectError(error.Unexpected, gpu.createGraphicsPipeline(.{
         .layout = layout,
-        .vertex_shader = .{ .spirv = &.{}, .msl = "vertex float4 main0() { return undeclared; }" },
+        .primitives = .{ .vertices = .{ .shader = .{ .spirv = &.{}, .msl = "vertex float4 main0() { return undeclared; }" }, .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = .{ .spirv = &.{}, .msl = fragment_msl },
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .color_formats = &.{.r8g8b8a8_unorm},
     }));
 }

@@ -71,6 +71,13 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   passes around it, as a render pass's sampled targets are named. **Leaving one out fails no test
   here**: one command buffer's compute passes ran in order on an M4 Pro whether or not they were named,
   so the rule is kept for what Metal promises, not for what this GPU happens to do.
+- **A mesh pipeline is a `MeshRenderPipelineDescriptor`** (`resources/Pipeline.zig`), the same
+  attachments as a vertex pipeline's, its mesh function's bindings read by reflection as a vertex
+  function's are, and the constants and the global tables set on the mesh stage. **Its threadgroup size
+  is read from its SPIR-V** (`gpu_parts.spirv.findLocalSize`), as a compute pipeline's is, since the
+  converter carries none into MSL and `drawMeshThreadgroups` takes it — the reason a mesh shader is
+  compiled to SPIR-V 1.5 (`build/CLAUDE.md`). No object function: each draw's object threadgroups are
+  of one thread, which Metal ignores.
 - **A pass is timed through a counter sample buffer** (`resources/resource_manager.zig`'s `PassTimes`): one
   per frame slot of the device's timestamp counter set, two samples a slot — the pass's first stage
   starting and its last ending, sampled at stage boundaries, the one place every Apple GPU samples

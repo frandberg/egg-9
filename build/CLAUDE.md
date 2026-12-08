@@ -327,6 +327,13 @@ in `std.json.Value` calls.
     wound the same (`src/metal/CLAUDE.md`).
   - **Every entry point renamed `main0`** (`asset.shader.msl_entry_point`), since MSL reserves `main`:
     one name a backend asks for, whatever the SPIR-V's is.
+  - **A mesh shader is compiled to SPIR-V 1.5, every other stage to 1.6** (`compileShader`): at 1.6
+    glslang declares a mesh shader's group size by `LocalSizeId`, which SPIRV-Cross — this tag and its
+    main alike — reads as `uint3(0)` for a mesh shader, and the loops it writes over the shader's outputs
+    step by that size and never end. At 1.5 glslang declares a literal `LocalSize`, which it reads, and
+    which the Metal backend takes the group size from (`gpu_parts.spirv.findLocalSize`). Nothing the
+    engine's mesh shaders use is 1.6's. Back to 1.6 once SPIRV-Cross reads the size through
+    `get_execution_mode_argument`, as it does for every other stage.
 - **With includes, it asks `mr_glsl` for a dependency file** (`--write-deps` +
   `addDepFileOutputArg`). A directory argument hashes its path, not its contents (see the hazard
   above), so without it an edit to `bindless.glsl` would recompile nothing.

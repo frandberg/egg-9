@@ -331,6 +331,10 @@ pub fn RenderContext(comptime frames: u32) type {
             return error.ComputeUnsupported;
         }
 
+        fn drawMeshIndirect(_: *anyopaque, _: Gpu.Buffer.Handle, _: u64) !void {
+            return error.MeshShadersUnsupported;
+        }
+
         fn clearBuffer(_: *anyopaque, _: Gpu.Buffer.Handle, _: u64, _: u64) !void {
             return error.ComputeUnsupported;
         }
@@ -357,6 +361,7 @@ pub fn RenderContext(comptime frames: u32) type {
             .dispatch = &dispatch,
             .drawIndirect = &drawIndirect,
             .drawIndexedIndirect = &drawIndexedIndirect,
+            .drawMeshIndirect = &drawMeshIndirect,
             .clearBuffer = &clearBuffer,
         });
     };

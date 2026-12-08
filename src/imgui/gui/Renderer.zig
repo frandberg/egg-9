@@ -113,15 +113,17 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, format: Gpu.Format.C
         .depth_state = null,
         .blend = .alpha,
         // Each in every form a backend reads (`build/internal/shaders.zig`, `embedInternal`).
-        .vertex_shader = .{
-            .spirv = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("imgui_vert_spirv"))),
-            .msl = @embedFile("imgui_vert_msl"),
-        },
+        .primitives = .{ .vertices = .{
+            .shader = .{
+                .spirv = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("imgui_vert_spirv"))),
+                .msl = @embedFile("imgui_vert_msl"),
+            },
+            .layout = .{ .stride = 0, .attributes = &.{} },
+        } },
         .fragment_shader = .{
             .spirv = @alignCast(comptime std.mem.bytesAsSlice(u32, @embedFile("imgui_frag_spirv"))),
             .msl = @embedFile("imgui_frag_msl"),
         },
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });
     errdefer gpu.destroyPipeline(pipeline);
 

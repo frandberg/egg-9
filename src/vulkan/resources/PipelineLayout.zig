@@ -17,8 +17,9 @@ pub const Desc = struct {
     shader_constants: []const Gpu.ShaderConstants.Range = &.{},
 };
 
-/// What `create` fails with: Vulkan's, out of memory, and a constants range of no size or no stage.
-pub const CreateError = std.mem.Allocator.Error || vk.DeviceWrapper.CreatePipelineLayoutError || gpu_parts.shader_constants.CheckError;
+/// What `create` fails with: Vulkan's, out of memory, a constants range of no size or no stage, and one
+/// a mesh shader reads, which this backend does not run (`Gpu.Limits.mesh_shaders`).
+pub const CreateError = std.mem.Allocator.Error || vk.DeviceWrapper.CreatePipelineLayoutError || gpu_parts.shader_constants.CheckError || error{MeshShadersUnsupported};
 
 /// What `findShaderConstantStages` refuses: a range the layout lacks, or one it does not cover.
 pub const ConstantsError = gpu_parts.shader_constants.FindError;
@@ -30,6 +31,7 @@ pub fn create(
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) CreateError!PipelineLayout {
     try gpu_parts.shader_constants.checkRanges(desc.shader_constants);
+    for (desc.shader_constants) |range| if (range.visibility.mesh) return error.MeshShadersUnsupported;
     const shader_constants = try allocator.dupe(Gpu.ShaderConstants.Range, desc.shader_constants);
     errdefer allocator.free(shader_constants);
 

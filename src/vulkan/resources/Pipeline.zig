@@ -11,9 +11,10 @@ layout: Gpu.PipelineLayout.Handle,
 
 const Pipeline = @This();
 
-/// What `createGraphics` fails with: Vulkan's pipeline and shader module creation, out of memory, and a
-/// description missing a shader, every attachment format or a vertex stride.
-pub const CreateGraphicsError = std.mem.Allocator.Error || vk.DeviceWrapper.CreateGraphicsPipelinesError || vk.DeviceWrapper.CreateShaderModuleError || error{ VertexShaderCodeMissing, FragmentShaderCodeMissing, AttachmentFormatMissing, VertexStrideInvalid };
+/// What `createGraphics` fails with: Vulkan's pipeline and shader module creation, out of memory, a
+/// description missing a shader, every attachment format or a vertex stride, and a mesh shader, which
+/// this backend does not run (`Gpu.Limits.mesh_shaders`).
+pub const CreateGraphicsError = std.mem.Allocator.Error || vk.DeviceWrapper.CreateGraphicsPipelinesError || vk.DeviceWrapper.CreateShaderModuleError || error{ VertexShaderCodeMissing, FragmentShaderCodeMissing, AttachmentFormatMissing, VertexStrideInvalid, MeshShadersUnsupported };
 
 pub fn createGraphics(
     allocator: std.mem.Allocator,
@@ -22,15 +23,19 @@ pub fn createGraphics(
     vk_layout: vk.PipelineLayout,
     vk_allocator: ?*const vk.AllocationCallbacks,
 ) CreateGraphicsError!Pipeline {
-    if (desc.vertex_shader.spirv.len == 0) return error.VertexShaderCodeMissing;
+    const vertices = switch (desc.primitives) {
+        .vertices => |vertices| vertices,
+        .mesh => return error.MeshShadersUnsupported,
+    };
+    if (vertices.shader.spirv.len == 0) return error.VertexShaderCodeMissing;
     if (desc.color_formats.len == 0 and desc.depth_format == null) return error.AttachmentFormatMissing;
     // A pipeline writing color needs a fragment shader to write it; one writing depth alone may have one, to discard.
     if (desc.fragment_shader) |fragment| {
         if (fragment.spirv.len == 0) return error.FragmentShaderCodeMissing;
     } else if (desc.color_formats.len > 0) return error.FragmentShaderCodeMissing;
-    if (desc.vertex_layout.attributes.len > 0 and desc.vertex_layout.stride == 0) return error.VertexStrideInvalid;
+    if (vertices.layout.attributes.len > 0 and vertices.layout.stride == 0) return error.VertexStrideInvalid;
 
-    const vertex_shader = try createShaderModule(device, desc.vertex_shader, vk_allocator);
+    const vertex_shader = try createShaderModule(device, vertices.shader, vk_allocator);
     defer device.destroyShaderModule(vertex_shader, vk_allocator);
 
     const fragment_shader: ?vk.ShaderModule = if (desc.fragment_shader) |fragment| try createShaderModule(device, fragment, vk_allocator) else null;
@@ -42,9 +47,9 @@ pub fn createGraphics(
         out_format.* = vk_format.toVulkanColor(format);
     }
 
-    const vertex_attributes = try allocator.alloc(vk.VertexInputAttributeDescription, desc.vertex_layout.attributes.len);
+    const vertex_attributes = try allocator.alloc(vk.VertexInputAttributeDescription, vertices.layout.attributes.len);
     defer allocator.free(vertex_attributes);
-    for (desc.vertex_layout.attributes, vertex_attributes) |attribute, *out_attribute| {
+    for (vertices.layout.attributes, vertex_attributes) |attribute, *out_attribute| {
         out_attribute.* = .{
             .location = attribute.location,
             .binding = 0,
@@ -55,13 +60,13 @@ pub fn createGraphics(
 
     const vertex_binding = vk.VertexInputBindingDescription{
         .binding = 0,
-        .stride = desc.vertex_layout.stride,
+        .stride = vertices.layout.stride,
         .input_rate = .vertex,
     };
 
     const vertex_input_state = vk.PipelineVertexInputStateCreateInfo{
-        .vertex_binding_description_count = if (desc.vertex_layout.attributes.len == 0) 0 else 1,
-        .p_vertex_binding_descriptions = if (desc.vertex_layout.attributes.len == 0) null else @ptrCast(&vertex_binding),
+        .vertex_binding_description_count = if (vertices.layout.attributes.len == 0) 0 else 1,
+        .p_vertex_binding_descriptions = if (vertices.layout.attributes.len == 0) null else @ptrCast(&vertex_binding),
         .vertex_attribute_description_count = @intCast(vertex_attributes.len),
         .p_vertex_attribute_descriptions = if (vertex_attributes.len == 0) null else vertex_attributes.ptr,
     };
@@ -172,7 +177,7 @@ pub fn createGraphics(
         .{
             .stage = .{ .vertex = true },
             .module = vertex_shader,
-            .p_name = desc.vertex_shader.entry_point.ptr,
+            .p_name = vertices.shader.entry_point.ptr,
         },
         .{
             .stage = .{ .fragment = true },

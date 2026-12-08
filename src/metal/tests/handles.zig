@@ -17,9 +17,8 @@ test "a handle the backend never issued is refused by name" {
     try std.testing.expectError(error.SurfaceMissing, gpu.surfaceSize(Gpu.Surface.Handle.next()));
     try std.testing.expectError(error.PipelineLayoutNotFound, gpu.createGraphicsPipeline(.{
         .layout = Gpu.PipelineLayout.Handle.next(),
-        .vertex_shader = .{ .spirv = &.{0}, .msl = "" },
+        .primitives = .{ .vertices = .{ .shader = .{ .spirv = &.{0}, .msl = "" }, .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = .{ .spirv = &.{0}, .msl = "" },
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .color_formats = &.{.r8g8b8a8_unorm},
     }));
 }

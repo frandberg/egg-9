@@ -54,6 +54,10 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   Metal timed passes first, by the rule that a new part of the GPU interface is explored on Metal
   before Vulkan; here it is timestamp queries at a pass's start and end, read a frame late, made
   nanoseconds by `timestampPeriod`.
+- **Mesh shaders are not run yet** (`Gpu.Pipeline.Primitives.mesh`): `Limits.mesh_shaders` is
+  `false`, and a mesh pipeline, a layout of constants a mesh shader reads and a mesh draw are each
+  refused with `error.MeshShadersUnsupported`. Here it is `VK_EXT_mesh_shader`, where a device has it —
+  MoltenVK has not — and `vkCmdDrawMeshTasksIndirectEXT`.
 - **Counters are not kept yet** (`Gpu.Counters`): `Limits.counters` is `false`, a set is refused with
   `error.CountersUnsupported`, and asking a frame for one with `error.CountersNotFound`. Here it is a
   host-visible buffer per frame slot, zeroed when its frame first asks and read once its timeline

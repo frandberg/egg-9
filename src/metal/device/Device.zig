@@ -97,5 +97,7 @@ pub fn limits(self: *const Device) Gpu.Limits {
         .pass_times = self.timestamps != null,
         .counters = true,
         .compute = true,
+        // Every Metal 3 device's.
+        .mesh_shaders = true,
     };
 }

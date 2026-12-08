@@ -23,9 +23,8 @@ pub fn createPipeline(
         .depth_format = null,
         .depth_state = null,
         .blend = blend,
-        .vertex_shader = shader_code.embed("fullscreen_vert"),
+        .primitives = .{ .vertices = .{ .shader = shader_code.embed("fullscreen_vert"), .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = fragment,
         // Empty: the vertex shader makes its own positions, so there is no vertex input at all.
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });
 }

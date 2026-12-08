@@ -30,6 +30,9 @@ max_storage_buffer_range: u64,
 /// Whether the device runs compute pipelines (`Context.createComputePipeline`,
 /// `CommandBuffer.beginComputePass`): `false` refuses them with `error.ComputeUnsupported`.
 compute: bool,
+/// Whether the device runs mesh shaders (`Pipeline.Primitives.mesh`, `CommandBuffer.drawMeshIndirect`):
+/// `false` refuses them with `error.MeshShadersUnsupported`.
+mesh_shaders: bool,
 /// Whether a render pass can be timed (`Context.createPassTimes`): `false` refuses a set with
 /// `error.PassTimesUnsupported`.
 pass_times: bool,

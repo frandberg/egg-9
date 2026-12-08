@@ -27,6 +27,7 @@ test {
     _ = @import("tests/buffers.zig");
     _ = @import("tests/compute.zig");
     _ = @import("tests/counters.zig");
+    _ = @import("tests/mesh_shaders.zig");
     _ = @import("tests/frames.zig");
     _ = @import("tests/handles.zig");
     _ = @import("tests/indirect.zig");

@@ -23,14 +23,13 @@ test "a pipeline missing a shader or every attachment format, or with attributes
     const code: []const u32 = &.{0x07230203};
     const complete: Gpu.Pipeline.GraphicsDesc = .{
         .layout = layout,
-        .vertex_shader = .{ .spirv = code, .msl = "" },
+        .primitives = .{ .vertices = .{ .shader = .{ .spirv = code, .msl = "" }, .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = .{ .spirv = code, .msl = "" },
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .color_formats = &.{.r8g8b8a8_unorm},
     };
 
     var desc = complete;
-    desc.vertex_shader = .{ .spirv = &.{}, .msl = "" };
+    desc.primitives.vertices.shader = .{ .spirv = &.{}, .msl = "" };
     try std.testing.expectError(error.VertexShaderCodeMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
     desc.fragment_shader = .{ .spirv = &.{}, .msl = "" };
@@ -44,6 +43,6 @@ test "a pipeline missing a shader or every attachment format, or with attributes
     desc.fragment_shader = null;
     try std.testing.expectError(error.AttachmentFormatMissing, gpu.createGraphicsPipeline(desc));
     desc = complete;
-    desc.vertex_layout = .{ .stride = 0, .attributes = &.{.{ .location = 0, .offset = 0, .data_type = .float2 }} };
+    desc.primitives.vertices.layout = .{ .stride = 0, .attributes = &.{.{ .location = 0, .offset = 0, .data_type = .float2 }} };
     try std.testing.expectError(error.VertexStrideInvalid, gpu.createGraphicsPipeline(desc));
 }

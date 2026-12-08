@@ -130,9 +130,8 @@ fn createPipeline(gpu: Gpu.Context, color_format: Gpu.Format.Color, pipeline_lay
         // Hidden behind what is nearer, never written: lines do not hide each other.
         .depth_state = .{ .write_enable = false, .compare_op = .less_or_equal },
         .blend = .alpha,
-        .vertex_shader = shader_code.embed("lines_vert"),
+        .primitives = .{ .vertices = .{ .shader = shader_code.embed("lines_vert"), .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = shader_code.embed("lines_frag"),
         // No vertex input: `lines.vert` pulls its lines through an address.
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
     });
 }

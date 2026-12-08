@@ -3,6 +3,7 @@ pub const Visibility = packed struct {
     vertex: bool = false,
     fragment: bool = false,
     compute: bool = false,
+    mesh: bool = false,
 };
 
 /// A range of the constants a pipeline layout declares, in bytes, and the stages that read it.

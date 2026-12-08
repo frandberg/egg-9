@@ -320,6 +320,17 @@ Key pieces:
     the GPU's work. **`clearBuffer` zeroes a counter between passes**, outside any pass: zero is what
     both APIs clear a buffer to alike. A render pass names the buffers its shaders read that a pass
     before it wrote (`RenderPass.Desc.read_buffers`), as a compute pass names its reads.
+  - **A graphics pipeline's primitives are vertices or a mesh shader's** (`Pipeline.Primitives`): a
+    vertex shader over vertices a draw names — the vertex layout belongs to that arm alone — or a mesh
+    shader each of whose threadgroups writes vertices and the triangles over them, so a vertex its
+    triangles share is placed once without an index buffer; drawn by `drawMeshIndirect`, the
+    threadgroups a pass before it counted (`DrawMeshIndirectArgs`, Vulkan's and Metal's layouts,
+    which agree). **A union, not a second pipeline description**: everything after the primitives —
+    the fragment stage, the attachments, depth, blending — is the same for both, as Vulkan makes both
+    from one create info. **The group size is the shader's**, read from its SPIR-V as a compute
+    pipeline's is. A draw of the other kind from the bound pipeline is `PipelineKindInvalid`. Its
+    constants reach it as a stage of their own (`ShaderConstants.Visibility.mesh`). Metal first: a
+    backend without them says so (`Limits.mesh_shaders`) and refuses by name.
   - **A pass's time on the GPU is recorded into a slot it names** (`RenderPass.Desc.timed`, a slot of a
     `Gpu.PassTimes` set) and read once its frame has finished (`Context.readPassTimes`). **Per pass,
     not a timestamp anywhere in a command buffer**: an Apple GPU samples its clock only where a pass's

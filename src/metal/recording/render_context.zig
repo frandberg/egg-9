@@ -292,14 +292,14 @@ pub fn RenderContext(comptime frames: u32) type {
             // reads are.
             for (desc.read_buffers) |handle| {
                 const allocation = try resources.getBuffer(handle).?.forFrame(recorder.frame_index);
-                encoder.useResourceUsageStages(allocation, .{ .read = true }, .{ .vertex = true, .fragment = true });
+                encoder.useResourceUsageStages(allocation, .{ .read = true }, .{ .vertex = true, .mesh = true, .fragment = true });
             }
 
             // What the pass samples through the table, Metal cannot see: named here, so it orders the
             // pass after the one that drew it.
             for (desc.sampled_targets) |target| {
                 const texture = resources.getOffscreenTarget(target).?.textures[recorder.frame_index];
-                encoder.useResourceUsageStages(texture, .{ .read = true }, .{ .vertex = true, .fragment = true });
+                encoder.useResourceUsageStages(texture, .{ .read = true }, .{ .vertex = true, .mesh = true, .fragment = true });
             }
             for (colors, color_resolves) |color, resolve| {
                 if (color.target) |target| target.rendered[recorder.frame_index] = true;
@@ -520,9 +520,14 @@ pub fn RenderContext(comptime frames: u32) type {
             encoder.setDepthBias(pipeline.depth_bias.constant, pipeline.depth_bias.slope, 0);
             // The global tables come with the pipeline, to each stage that reads them.
             const tables = &recorder.resources.global_tables;
-            if (pipeline.vertex.reads_tables) {
-                encoder.setVertexBufferOffsetAtIndex(tables.textures_buffer, 0, GlobalTables.textures_index);
-                encoder.setVertexBufferOffsetAtIndex(tables.samplers_buffer, 0, GlobalTables.samplers_index);
+            if (pipeline.primitives.reads_tables) {
+                if (pipeline.mesh_group_size == null) {
+                    encoder.setVertexBufferOffsetAtIndex(tables.textures_buffer, 0, GlobalTables.textures_index);
+                    encoder.setVertexBufferOffsetAtIndex(tables.samplers_buffer, 0, GlobalTables.samplers_index);
+                } else {
+                    encoder.setMeshBuffer(tables.textures_buffer, 0, GlobalTables.textures_index);
+                    encoder.setMeshBuffer(tables.samplers_buffer, 0, GlobalTables.samplers_index);
+                }
             }
             if (pipeline.fragment.reads_tables) {
                 encoder.setFragmentBuffer(tables.textures_buffer, 0, GlobalTables.textures_index);
@@ -534,10 +539,14 @@ pub fn RenderContext(comptime frames: u32) type {
         }
 
         /// Send the pass's constants to the bound pipeline's `stages`, at the index each stage's function
-        /// reads them from.
+        /// reads them from: the vertex stage's to a pipeline of vertices, the mesh stage's to a mesh one.
         fn pushConstants(pass: *Recorder.Pass, stages: Gpu.ShaderConstants.Visibility) void {
             const pipeline = pass.pipeline orelse return;
-            if (stages.vertex) if (pipeline.vertex.constants_index) |index| pass.encoder.setVertexBytesLengthAtIndex(pass.constants, index);
+            if (pipeline.primitives.constants_index) |index| {
+                if (pipeline.mesh_group_size == null) {
+                    if (stages.vertex) pass.encoder.setVertexBytesLengthAtIndex(pass.constants, index);
+                } else if (stages.mesh) pass.encoder.setMeshBytes(pass.constants, index);
+            }
             if (stages.fragment) if (pipeline.fragment.constants_index) |index| pass.encoder.setFragmentBytes(pass.constants, index);
         }
 
@@ -557,6 +566,7 @@ pub fn RenderContext(comptime frames: u32) type {
             }
             @memcpy(pass.constants[offset..][0..bytes.len], bytes);
             pass.constants_stages.vertex = pass.constants_stages.vertex or stages.vertex;
+            pass.constants_stages.mesh = pass.constants_stages.mesh or stages.mesh;
             pass.constants_stages.fragment = pass.constants_stages.fragment or stages.fragment;
             if (pass.pipeline) |pipeline| if (pipeline.layout.eql(handle)) pushConstants(pass, stages);
         }
@@ -596,13 +606,21 @@ pub fn RenderContext(comptime frames: u32) type {
             });
         }
 
-        fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) !void {
+        /// The active pass, refused when the pipeline bound draws a mesh shader's primitives, which a draw
+        /// of vertices cannot feed.
+        fn vertexPass(ctx: *anyopaque) !*Recorder.Pass {
             const pass = try activePass(ctx);
+            if (pass.pipeline) |pipeline| if (pipeline.mesh_group_size != null) return error.PipelineKindInvalid;
+            return pass;
+        }
+
+        fn draw(ctx: *anyopaque, vertex_count: u32, instance_count: u32, first_vertex: u32, first_instance: u32) !void {
+            const pass = try vertexPass(ctx);
             pass.encoder.drawPrimitivesVertexStartVertexCountInstanceCountBaseInstance(.triangle, first_vertex, vertex_count, instance_count, first_instance);
         }
 
         fn drawIndexed(ctx: *anyopaque, index_count: u32, instance_count: u32, first_index: u32, vertex_offset: i32, first_instance: u32) !void {
-            const pass = try activePass(ctx);
+            const pass = try vertexPass(ctx);
             const index_buffer = pass.index_buffer orelse return error.BufferNotFound;
             const index_size: usize = if (index_buffer.index_type == .int16) 2 else 4;
             pass.encoder.drawIndexedPrimitivesIndexCountIndexTypeIndexBufferIndexBufferOffsetInstanceCountBaseVertexBaseInstance(
@@ -691,17 +709,28 @@ pub fn RenderContext(comptime frames: u32) type {
 
         fn drawIndirect(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64) !void {
             const recorder = recorderFrom(ctx);
-            const pass = try activePass(ctx);
+            const pass = try vertexPass(ctx);
             const arguments = try findIndirect(recorder, handle, offset, @sizeOf(rendering.CommandBuffer.DrawIndirectArgs));
             pass.encoder.drawPrimitivesIndirectBufferIndirectBufferOffset(.triangle, arguments, @intCast(offset));
         }
 
         fn drawIndexedIndirect(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64) !void {
             const recorder = recorderFrom(ctx);
-            const pass = try activePass(ctx);
+            const pass = try vertexPass(ctx);
             const index_buffer = pass.index_buffer orelse return error.BufferNotFound;
             const arguments = try findIndirect(recorder, handle, offset, @sizeOf(rendering.CommandBuffer.DrawIndexedIndirectArgs));
             pass.encoder.drawIndexedPrimitivesIndexTypeIndexBufferIndexBufferOffsetIndirectBufferIndirectBufferOffset(.triangle, index_buffer.index_type, index_buffer.buffer, index_buffer.offset, arguments, @intCast(offset));
+        }
+
+        /// The bound mesh pipeline's threadgroups, each of the size its function runs in; no object
+        /// function, so its threadgroup size is one.
+        fn drawMeshIndirect(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64) !void {
+            const recorder = recorderFrom(ctx);
+            const pass = try activePass(ctx);
+            const pipeline = pass.pipeline orelse return error.PipelineNotFound;
+            const group = pipeline.mesh_group_size orelse return error.PipelineKindInvalid;
+            const arguments = try findIndirect(recorder, handle, offset, @sizeOf(rendering.CommandBuffer.DrawMeshIndirectArgs));
+            pass.encoder.drawMeshThreadgroupsWithIndirectBuffer(arguments, @intCast(offset), .{ .width = 1, .height = 1, .depth = 1 }, .{ .width = group[0], .height = group[1], .depth = group[2] });
         }
 
         fn clearBuffer(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64, size: u64) !void {
@@ -741,6 +770,7 @@ pub fn RenderContext(comptime frames: u32) type {
             .dispatch = &dispatch,
             .drawIndirect = &drawIndirect,
             .drawIndexedIndirect = &drawIndexedIndirect,
+            .drawMeshIndirect = &drawMeshIndirect,
             .clearBuffer = &clearBuffer,
         });
     };

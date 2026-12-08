@@ -154,9 +154,8 @@ test "a compute shader with no code or no group size, a dispatch outside a pass 
     try std.testing.expectError(error.BufferNotFound, cmd.beginComputePass(.{ .reads = &.{.{ .buffer = gone }} }));
     const graphics = try gpu.createGraphicsPipeline(.{
         .layout = layout,
-        .vertex_shader = .{ .spirv = &.{}, .msl = vertex_msl },
+        .primitives = .{ .vertices = .{ .shader = .{ .spirv = &.{}, .msl = vertex_msl }, .layout = .{ .stride = 0, .attributes = &.{} } } },
         .fragment_shader = .{ .spirv = &.{}, .msl = fragment_msl },
-        .vertex_layout = .{ .stride = 0, .attributes = &.{} },
         .color_formats = &.{.r8g8b8a8_unorm},
     });
     defer gpu.destroyPipeline(graphics);

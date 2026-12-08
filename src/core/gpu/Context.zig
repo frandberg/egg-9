@@ -83,6 +83,9 @@ pub const Error = error{
     FragmentShaderCodeMissing,
     VertexShaderCodeMissing,
     VertexStrideInvalid,
+    MeshShadersUnsupported,
+    MeshShaderCodeMissing,
+    MeshShaderInvalid,
     OffscreenTargetNotFound,
     OffscreenTargetSizeInvalid,
     StencilUnsupported,
@@ -255,6 +258,8 @@ pub fn destroyPipelineLayout(self: Context, layout_handle: PipelineLayout.Handle
     self.vtab.destroyPipelineLayout(self.ctx, layout_handle);
 }
 
+/// A graphics pipeline: its primitives' stage — vertices or a mesh shader's (`Pipeline.Primitives`, each
+/// refusal there) — and the fragments it writes. Destroyed with `destroyPipeline`.
 pub fn createGraphicsPipeline(self: Context, desc: Pipeline.GraphicsDesc) Error!Pipeline.Handle {
     return self.vtab.createGraphicsPipeline(self.ctx, desc) catch |err| return boundary.receive(Error, err);
 }

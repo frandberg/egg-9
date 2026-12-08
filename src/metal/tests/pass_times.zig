@@ -46,9 +46,8 @@ const Scene = struct {
         // Blended, so a tiled GPU cannot skip a draw another hides.
         const pipeline = try gpu.createGraphicsPipeline(.{
             .layout = layout,
-            .vertex_shader = .{ .spirv = &.{}, .msl = vertex_msl },
+            .primitives = .{ .vertices = .{ .shader = .{ .spirv = &.{}, .msl = vertex_msl }, .layout = .{ .stride = 0, .attributes = &.{} } } },
             .fragment_shader = .{ .spirv = &.{}, .msl = fragment_msl },
-            .vertex_layout = .{ .stride = 0, .attributes = &.{} },
             .color_formats = &.{format},
             .blend = .additive,
         });
