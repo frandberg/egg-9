@@ -234,26 +234,34 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 ## Meshes
 
 - **A mesh is a model baked at build time into a layout, a binary buffer and texture pages beside it**
-  (`format/MeshLayout.zig`): `{"format":"egg9.mesh","version":3,"buffer","vertex_count","index_count",
-  "cluster_count","bounds","submeshes","materials","textures"}`. The source is glTF 2.0, read by the baker through
+  (`format/MeshLayout.zig`): `{"format":"egg9.mesh","version":4,"buffer","vertex_count","index_count",
+  "cluster_count","cluster_triangle_count","bounds","submeshes","materials","textures"}`. The source is glTF 2.0, read by the baker through
   cgltf (`src/tools/asset_baker/CLAUDE.md`); what comes out is ours, so the runtime parses no model
   file and a second source format would be a second reader writing the same layout.
   - **In egg-9's space**: left-handed, +y up, +z forward, meters, every node's placement already in
     the vertices — the baker's conversion — so nothing downstream knows a model's own conventions.
   - **The buffer is the GPU's layout, little-endian**: vertices of three 16-byte rows (`Vertex`:
-    position and u, normal and v, tangent), then `u32` indices, then clusters (`Cluster`, four 16-byte
-    rows) — read by address in a shader, uploaded as it is. **`validateBuffer` checks every index against
-    the vertex count, and every cluster's triangles against the indices, before upload**: a shader
-    pulling past the end reads outside the buffer, which nothing on the device reports.
+    position and u, normal and v, tangent), then `u32` indices, then clusters (`Cluster`, five 16-byte
+    rows), then the clusters' triangles (`ClusterTriangle`, a `u32` each) — read by address in a shader,
+    uploaded as it is. **`validateBuffer` checks every index against the vertex count, and every
+    cluster's runs against the indices and the cluster triangles and its corners against its own
+    vertices, before upload**: a shader pulling past the end reads outside the buffer, which nothing on
+    the device reports.
   - **A submesh is its levels of detail** (`Submesh.levels`): runs of the same buffer's indices over
     the same vertices — the full surface first, each after it with fewer triangles and straying from it
     no less (`deviation`, in the mesh's own units, which a renderer projects to pixels to choose by). A
     simpler level costs its indices alone. One spelling for where a submesh's triangles are: the full
     surface is `levels[0]`, not a range beside the levels.
   - **A large submesh is also a hierarchy of clusters** (`Submesh.clusters`, a run of the buffer's
-    `Cluster`s): its full surface cut into clusters of at most `cluster_max_triangles` — 128, what a
-    renderer draws each as, so a larger one is refused — groups of them simplified
-    into coarser clusters, and so on up. **Each cluster carries its own deviation and its parent's —
+    `Cluster`s): its full surface cut into clusters of at most `cluster_max_triangles` and
+    `cluster_max_vertices` — 128 each, what a renderer makes room for in drawing one, so a larger one is
+    refused — groups of them simplified into coarser clusters, and so on up. **A cluster is its own
+    vertices and its triangles over them**: a run of the indices naming the mesh's vertices it uses, each
+    once, and a run of triangles whose corners are places among those, a byte each — so a renderer
+    transforms a vertex the cluster's triangles share once, as an index buffer's reuse would, from data
+    a quarter the size of three `u32` corners. The vertices are indices so the baker's vertex ordering
+    renumbers them with the levels'; the indices' count is then no multiple of three, each level's still
+    is. **Each cluster carries its own deviation and its parent's —
     what simplifying the group it is in gave — each with the sphere it is measured over**, so a renderer
     draws a cluster exactly when its own is within what it allows on screen and its parent's is not: a
     test of one cluster alone, run in parallel, whose answers together cover the surface once with no

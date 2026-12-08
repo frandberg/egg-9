@@ -812,7 +812,7 @@ pub fn Manager(comptime config: Config) type {
             defer allocator.free(buffer_path);
             const buffer = std.Io.Dir.cwd().readFileAlloc(io, buffer_path, allocator, .limited(layout.bufferSize() + 1)) catch |err| switch (err) {
                 error.StreamTooLong => {
-                    log.warn("mesh '{s}': its buffer is longer than its {d} vertices, {d} indices and {d} clusters", .{ job.path, layout.vertex_count, layout.index_count, layout.cluster_count });
+                    log.warn("mesh '{s}': its buffer is longer than its {d} vertices, {d} indices, {d} clusters and {d} cluster triangles", .{ job.path, layout.vertex_count, layout.index_count, layout.cluster_count, layout.cluster_triangle_count });
                     return error.MeshBufferSizeMismatch;
                 },
                 else => |e| return e,
@@ -840,12 +840,13 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Create a mesh's buffers and textures and stage every upload: its vertices into a storage
-        /// buffer, its levels' indices into an index buffer, its clusters and the indices they name into
-        /// a storage buffer, its pages into textures. `arena` stays the caller's on an error.
+        /// buffer, its levels' indices into an index buffer, its clusters, the vertices they name and their
+        /// triangles into a storage buffer, its pages into textures. `arena` stays the caller's on an error.
         fn uploadMesh(self: *Self, arena: *std.heap.ArenaAllocator, layout: *asset.MeshLayout, buffer: []const u8, pages: []const PreparedImage) !LoadedMesh {
             const vertex_bytes = buffer[0 .. @as(usize, layout.vertex_count) * @sizeOf(asset.MeshLayout.Vertex)];
             const index_bytes = buffer[vertex_bytes.len..][0 .. @as(usize, layout.index_count) * @sizeOf(u32)];
-            const cluster_bytes = buffer[vertex_bytes.len + index_bytes.len ..];
+            const cluster_bytes = buffer[vertex_bytes.len + index_bytes.len ..][0 .. @as(usize, layout.cluster_count) * @sizeOf(asset.MeshLayout.Cluster)];
+            const triangle_bytes = buffer[vertex_bytes.len + index_bytes.len + cluster_bytes.len ..];
 
             const vertices = try self.gpu.createStaticBuffer(.storage, vertex_bytes.len);
             errdefer self.gpu.destroyBuffer(vertices);
@@ -869,11 +870,13 @@ pub fn Manager(comptime config: Config) type {
                     indices_from = @min(indices_from, cluster.first_index);
                 }
                 const named = index_bytes[@as(usize, indices_from) * @sizeOf(u32) ..];
-                const handle = try self.gpu.createStaticBuffer(.storage, cluster_bytes.len + named.len);
+                const triangles_offset = cluster_bytes.len + named.len;
+                const handle = try self.gpu.createStaticBuffer(.storage, triangles_offset + triangle_bytes.len);
                 errdefer self.gpu.destroyBuffer(handle);
                 try self.uploadBytes(handle, 0, cluster_bytes);
                 try self.uploadBytes(handle, cluster_bytes.len, named);
-                clusters = .{ .buffer = handle, .indices_from = indices_from };
+                try self.uploadBytes(handle, triangles_offset, triangle_bytes);
+                clusters = .{ .buffer = handle, .indices_from = indices_from, .triangles_offset = triangles_offset };
             }
             errdefer if (clusters) |made| self.gpu.destroyBuffer(made.buffer);
 

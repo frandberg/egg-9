@@ -146,12 +146,24 @@ fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
         fn cross(a: @Vector(3, f32), b: @Vector(3, f32)) @Vector(3, f32) {
             return .{ a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0] };
         }
+        fn expectFacing(points: []const Vertex, corners: [3]u32) !void {
+            const a = points[corners[0]];
+            const facing = cross(sub(points[corners[1]].position, a.position), sub(points[corners[2]].position, a.position));
+            try std.testing.expect(@reduce(.Add, facing * @as(@Vector(3, f32), a.normal)) < 0);
+        }
     };
-    var at: usize = 0;
-    while (at < indices.len) : (at += 3) {
-        const a = vertices[indices[at]];
-        const facing = Math.cross(Math.sub(vertices[indices[at + 1]].position, a.position), Math.sub(vertices[indices[at + 2]].position, a.position));
-        try std.testing.expect(@reduce(.Add, facing * @as(@Vector(3, f32), a.normal)) < 0);
+    // Each level's triangles, and each cluster's through its own vertices.
+    for (layout.submeshes) |submesh| for (submesh.levels) |level| {
+        var at: usize = level.first_index;
+        while (at < level.first_index + level.index_count) : (at += 3) try Math.expectFacing(vertices, indices[at..][0..3].*);
+    };
+    const clusters = try arena.alloc(asset.MeshLayout.Cluster, layout.cluster_count);
+    for (clusters) |*cluster| try reader.readSliceAll(std.mem.asBytes(cluster));
+    const triangles = try arena.alloc(asset.MeshLayout.ClusterTriangle, layout.cluster_triangle_count);
+    try reader.readSliceAll(std.mem.sliceAsBytes(triangles));
+    for (clusters) |cluster| {
+        const own = indices[cluster.first_index..][0..cluster.vertex_count];
+        for (triangles[cluster.first_triangle..][0..cluster.triangle_count]) |corners| try Math.expectFacing(vertices, .{ own[corners[0]], own[corners[1]], own[corners[2]] });
     }
 
     if (std.mem.eql(u8, std.fs.path.stem(layout_path), "sphere")) {

@@ -91,10 +91,13 @@ it.
   with a plain C interface, and the file also reports each struct's size, which a test holds
   `meshopt.zig`'s declarations to — a field declared out of step would read every one after it wrong.
   Not a builder of our own: the partitioning, the locking and the error's merging across levels are
-  where a hierarchy cracks, and this one is the reference for them. **Smaller submeshes have none**: a
+  where a hierarchy cracks, and this one is the reference for them. Each cluster's vertices are listed
+  in the order its triangles first use them, its triangles made places among them; the builder holds a
+  cluster to `cluster_max_vertices`. **Smaller submeshes have none**: a
   handful of clusters, where a pass choosing among them costs more than they save. The test is a cut
   at every deviation the clusters carry on a closed sphere of 32,768 triangles: each cut draws every
-  edge exactly twice — no crack, no overlap — the finest the full surface, a coarser one never more.
+  edge exactly twice — no crack, no overlap — the finest the full surface, a coarser one never more —
+  and each cluster lists every vertex its triangles use, once.
 - **cgltf and MikkTSpace, behind one shim.** Plain source packages pinned by commit (`build.zig.zon`'s
   `cgltf`, MIT, and `mikktspace`, zlib), compiled with `model/gltf_shim.c` into a library of their own
   (`gltf`), as stb is. The shim keeps `cgltf_data` on its side and fills structs of its own that

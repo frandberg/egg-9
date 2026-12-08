@@ -17,6 +17,7 @@ struct ClusterCounts;
 struct Vertices;
 struct Clusters;
 struct ClusterIndices;
+struct ClusterTriangles;
 struct Cluster;
 
 struct CullConstants
@@ -50,6 +51,7 @@ struct ClusterInstance
     device Vertices* vertices;
     device Clusters* clusters;
     device ClusterIndices* indices;
+    device ClusterTriangles* triangles;
     uint draw;
     uint list;
     uint visible_offset;
@@ -78,7 +80,10 @@ struct Cluster
     float deviation;
     float parent_deviation;
     uint first_index;
+    uint vertex_count;
+    uint first_triangle;
     uint triangle_count;
+    char _m0_final_padding[8];
 };
 
 struct Clusters
@@ -89,6 +94,11 @@ struct Clusters
 struct ClusterIndices
 {
     uint indices[1];
+};
+
+struct ClusterTriangles
+{
+    uint triangles[1];
 };
 
 struct ClusterInstances
@@ -144,6 +154,8 @@ struct Cluster_1
     float deviation;
     float parent_deviation;
     uint first_index;
+    uint vertex_count;
+    uint first_triangle;
     uint triangle_count;
 };
 
@@ -170,15 +182,17 @@ kernel void main0(constant CullConstants& push_constants [[buffer(0)]], uint3 gl
         return;
     }
     uint cluster_index = push_constants.frames->frame.instances->instances[instance].first_cluster + at;
-    Cluster_1 _188;
-    _188.bounds = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].bounds;
-    _188.sphere = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].sphere;
-    _188.parent_sphere = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].parent_sphere;
-    _188.deviation = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].deviation;
-    _188.parent_deviation = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].parent_deviation;
-    _188.first_index = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].first_index;
-    _188.triangle_count = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].triangle_count;
-    Cluster_1 cluster = _188;
+    Cluster_1 _192;
+    _192.bounds = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].bounds;
+    _192.sphere = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].sphere;
+    _192.parent_sphere = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].parent_sphere;
+    _192.deviation = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].deviation;
+    _192.parent_deviation = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].parent_deviation;
+    _192.first_index = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].first_index;
+    _192.vertex_count = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].vertex_count;
+    _192.first_triangle = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].first_triangle;
+    _192.triangle_count = push_constants.frames->frame.instances->instances[instance].clusters->clusters[cluster_index].triangle_count;
+    Cluster_1 cluster = _192;
     uint draw_index = push_constants.frames->frame.instances->instances[instance].draw;
     float4x4 model = push_constants.frames->frame.draws->draws[draw_index].model;
     float scale = push_constants.frames->frame.instances->instances[instance].scale;
@@ -206,14 +220,14 @@ kernel void main0(constant CullConstants& push_constants [[buffer(0)]], uint3 gl
         }
     }
     uint list = push_constants.frames->frame.instances->instances[instance].list;
-    uint _346 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.args->words[(list * 4u) + 1u], 1u, memory_order_relaxed);
-    uint slot = _346;
+    uint _351 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.args->words[(list * 4u) + 1u], 1u, memory_order_relaxed);
+    uint slot = _351;
     uint offset = push_constants.frames->frame.instances->instances[instance].visible_offset;
     push_constants.frames->frame.visible->entries[offset + slot] = uint2(instance, cluster_index);
     if (push_constants.frames->frame.counting != 0u)
     {
-        uint _383 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.counted->counts[0], 1u, memory_order_relaxed);
-        uint _391 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.counted->counts[1], cluster.triangle_count, memory_order_relaxed);
+        uint _386 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.counted->counts[0], 1u, memory_order_relaxed);
+        uint _394 = atomic_fetch_add_explicit((device atomic_uint*)&push_constants.frames->frame.counted->counts[1], cluster.triangle_count, memory_order_relaxed);
     }
 }
 

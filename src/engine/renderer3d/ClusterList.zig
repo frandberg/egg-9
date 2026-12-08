@@ -32,11 +32,12 @@ const chunk_size = 64;
 
 /// A clustered submesh drawn: `clusters.glsl`'s `ClusterInstance`.
 pub const Instance = extern struct {
-    /// The mesh's vertices, clusters, and indices from where a cluster's `first_index` counts, by
-    /// address.
+    /// The mesh's vertices, clusters, indices from where a cluster's `first_index` counts and cluster
+    /// triangles from where its `first_triangle` counts, by address.
     vertices: u64,
     clusters: u64,
     indices: u64,
+    triangles: u64,
     /// Its record in the pass's draw list.
     draw: u32,
     /// The pipeline it is drawn by (`DrawList.Variant.order`), and where that pipeline's list starts.
@@ -49,9 +50,9 @@ pub const Instance = extern struct {
     scale: f32,
 
     comptime {
-        std.debug.assert(@sizeOf(Instance) == 48);
-        std.debug.assert(@offsetOf(Instance, "draw") == 24);
-        std.debug.assert(@offsetOf(Instance, "scale") == 44);
+        std.debug.assert(@sizeOf(Instance) == 56);
+        std.debug.assert(@offsetOf(Instance, "draw") == 32);
+        std.debug.assert(@offsetOf(Instance, "scale") == 52);
     }
 };
 

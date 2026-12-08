@@ -12,7 +12,10 @@ struct Cluster {
   vec4 parent_sphere;
   float deviation;
   float parent_deviation;
+  // Its vertices, a run of the indices, and its triangles, a run of the cluster triangles.
   uint first_index;
+  uint vertex_count;
+  uint first_triangle;
   uint triangle_count;
 };
 
@@ -25,11 +28,18 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Clu
   uint indices[];
 };
 
+// A mesh's cluster triangles, from where a cluster's `first_triangle` counts: each three places among
+// its cluster's vertices, a byte each from the lowest (`asset.MeshLayout.ClusterTriangle`).
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer ClusterTriangles {
+  uint triangles[];
+};
+
 // A clustered submesh drawn: `ClusterList.Instance`.
 struct ClusterInstance {
   Vertices vertices;
   Clusters clusters;
   ClusterIndices indices;
+  ClusterTriangles triangles;
   // Its record in the draws: its placement and its material.
   uint draw;
   // The pipeline it is drawn by, and where that pipeline's visible list starts.

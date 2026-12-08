@@ -47,15 +47,16 @@ struct spvUnsafeArray
 struct _38;
 struct _42;
 struct _55;
-struct _69;
+struct _72;
 struct _50;
 struct _52;
 struct _54;
-struct _62;
-struct _65;
-struct _67;
+struct _63;
+struct _66;
+struct _68;
+struct _70;
 struct _40;
-struct _60;
+struct _61;
 
 struct _8
 {
@@ -85,7 +86,7 @@ struct _35
     device _38* _m1;
     device _42* _m2;
     device _55* _m3;
-    device _69* _m4;
+    device _72* _m4;
 };
 
 struct _38
@@ -163,32 +164,33 @@ struct _55
     _47 _m0;
 };
 
-struct _59
+struct _60
 {
-    device _62* _m0;
-    device _65* _m1;
-    device _67* _m2;
-    uint _m3;
+    device _63* _m0;
+    device _66* _m1;
+    device _68* _m2;
+    device _70* _m3;
     uint _m4;
     uint _m5;
     uint _m6;
     uint _m7;
-    float _m8;
+    uint _m8;
+    float _m9;
 };
 
-struct _60
+struct _61
 {
     float4 _m0;
     float4 _m1;
     float4 _m2;
 };
 
-struct _62
+struct _63
 {
-    _60 _m0[1];
+    _61 _m0[1];
 };
 
-struct _63
+struct _64
 {
     float4 _m0;
     float4 _m1;
@@ -197,102 +199,110 @@ struct _63
     float _m4;
     uint _m5;
     uint _m6;
+    uint _m7;
+    uint _m8;
+    char _m0_final_padding[8];
 };
 
-struct _65
+struct _66
 {
-    _63 _m0[1];
+    _64 _m0[1];
 };
 
-struct _67
+struct _68
 {
     uint _m0[1];
 };
 
-struct _69
+struct _70
 {
-    _59 _m0[1];
+    uint _m0[1];
 };
 
-constant float4 _542 = {};
+struct _72
+{
+    _60 _m0[1];
+};
+
+constant float4 _617 = {};
 
 struct main0_out
 {
-    float3 m_126 [[user(locn0)]];
-    float3 m_129 [[user(locn1)]];
-    float4 m_136 [[user(locn2)]];
-    float2 m_161 [[user(locn3)]];
-    uint m_168 [[user(locn4)]];
-    float3 m_170 [[user(locn5)]];
-    uint2 m_175 [[user(locn6)]];
+    float3 m_129 [[user(locn0)]];
+    float3 m_132 [[user(locn1)]];
+    float4 m_139 [[user(locn2)]];
+    float2 m_164 [[user(locn3)]];
+    uint m_171 [[user(locn4)]];
+    float3 m_173 [[user(locn5)]];
+    uint2 m_178 [[user(locn6)]];
     float4 gl_Position [[position]];
 };
 
-vertex main0_out main0(constant _35& _71 [[buffer(0)]], uint gl_VertexIndex [[vertex_id]], uint gl_InstanceIndex [[instance_id]])
+vertex main0_out main0(constant _35& _74 [[buffer(0)]], uint gl_VertexIndex [[vertex_id]], uint gl_InstanceIndex [[instance_id]])
 {
     main0_out out = {};
-    uint _341;
-    uint _343;
-    uint _365;
-    bool _540;
-    float4 _541;
-    float4 _543;
-    float4 _544;
+    uint _384;
+    uint _386;
+    uint _398;
+    bool _615;
+    float4 _616;
+    float4 _618;
+    float4 _619;
     do
     {
-        _341 = _71._m4->_m0[_71._m1->_m0[int(gl_InstanceIndex)].x]._m3;
-        _343 = _71._m1->_m0[int(gl_InstanceIndex)].y;
-        _365 = uint(int(gl_VertexIndex));
-        if (_365 >= (_71._m4->_m0[_71._m1->_m0[int(gl_InstanceIndex)].x]._m1->_m0[_343]._m6 * 3u))
+        _384 = _74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m4;
+        _386 = _74._m1->_m0[int(gl_InstanceIndex)].y;
+        _398 = uint(int(gl_VertexIndex));
+        if (_398 >= (_74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m1->_m0[_386]._m8 * 3u))
         {
-            _544 = _542;
-            _543 = _542;
-            _541 = _542;
-            _540 = false;
+            _619 = _617;
+            _618 = _617;
+            _616 = _617;
+            _615 = false;
             break;
         }
-        uint _380 = _71._m4->_m0[_71._m1->_m0[int(gl_InstanceIndex)].x]._m1->_m0[_343]._m5 + _365;
-        _8 _392;
-        _392._m0 = _71._m4->_m0[_71._m1->_m0[int(gl_InstanceIndex)].x]._m0->_m0[_71._m4->_m0[_71._m1->_m0[int(gl_InstanceIndex)].x]._m2->_m0[_380]]._m0;
-        _392._m1 = _71._m4->_m0[_71._m1->_m0[int(gl_InstanceIndex)].x]._m0->_m0[_71._m4->_m0[_71._m1->_m0[int(gl_InstanceIndex)].x]._m2->_m0[_380]]._m1;
-        _392._m2 = _71._m4->_m0[_71._m1->_m0[int(gl_InstanceIndex)].x]._m0->_m0[_71._m4->_m0[_71._m1->_m0[int(gl_InstanceIndex)].x]._m2->_m0[_380]]._m2;
-        _544 = _392._m0;
-        _543 = _392._m1;
-        _541 = _392._m2;
-        _540 = true;
+        uint _452 = _74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m1->_m0[_386]._m5 + ((_74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m3->_m0[_74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m1->_m0[_386]._m7 + (_398 / 3u)] >> (8u * (_398 % 3u))) & 255u);
+        _8 _464;
+        _464._m0 = _74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m0->_m0[_74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m2->_m0[_452]]._m0;
+        _464._m1 = _74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m0->_m0[_74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m2->_m0[_452]]._m1;
+        _464._m2 = _74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m0->_m0[_74._m4->_m0[_74._m1->_m0[int(gl_InstanceIndex)].x]._m2->_m0[_452]]._m2;
+        _619 = _464._m0;
+        _618 = _464._m1;
+        _616 = _464._m2;
+        _615 = true;
         break;
     } while(false);
-    if (_540)
+    if (_615)
     {
-        _28 _404;
-        _404._m0 = _71._m2->_m0[_341]._m0;
-        _404._m1[0] = _71._m2->_m0[_341]._m1[0];
-        _404._m1[1] = _71._m2->_m0[_341]._m1[1];
-        _404._m1[2] = _71._m2->_m0[_341]._m1[2];
-        _404._m2 = _71._m2->_m0[_341]._m2;
-        _404._m3 = _71._m2->_m0[_341]._m3;
-        _404._m4 = _71._m2->_m0[_341]._m4;
-        _404._m5 = _71._m2->_m0[_341]._m5;
-        _404._m6 = _71._m2->_m0[_341]._m6;
-        _404._m7 = _71._m2->_m0[_341]._m7;
-        _404._m8 = _71._m2->_m0[_341]._m8;
-        _404._m9 = _71._m2->_m0[_341]._m9;
-        _404._m10 = _71._m2->_m0[_341]._m10;
-        float4 _414 = _404._m0 * float4(_544.xyz, 1.0);
-        out.m_126 = _414.xyz;
-        out.m_129 = float3x3(float3(_404._m1[0].xyz), float3(_404._m1[1].xyz), float3(_404._m1[2].xyz)) * _543.xyz;
-        out.m_136 = float4(float3x3(_404._m0[0].xyz, _404._m0[1].xyz, _404._m0[2].xyz) * _541.xyz, _541.w * _404._m1[0].w);
-        out.m_161 = float2(_544.w, _543.w);
-        out.m_168 = _341;
-        out.m_170 = _544.xyz;
-        out.m_175 = uint2(2147483648u | _404._m6.z, _365);
-        out.gl_Position = _71._m0 * _414;
-        out.m_175 = uint2(_343, _365 / 3u);
+        _28 _476;
+        _476._m0 = _74._m2->_m0[_384]._m0;
+        _476._m1[0] = _74._m2->_m0[_384]._m1[0];
+        _476._m1[1] = _74._m2->_m0[_384]._m1[1];
+        _476._m1[2] = _74._m2->_m0[_384]._m1[2];
+        _476._m2 = _74._m2->_m0[_384]._m2;
+        _476._m3 = _74._m2->_m0[_384]._m3;
+        _476._m4 = _74._m2->_m0[_384]._m4;
+        _476._m5 = _74._m2->_m0[_384]._m5;
+        _476._m6 = _74._m2->_m0[_384]._m6;
+        _476._m7 = _74._m2->_m0[_384]._m7;
+        _476._m8 = _74._m2->_m0[_384]._m8;
+        _476._m9 = _74._m2->_m0[_384]._m9;
+        _476._m10 = _74._m2->_m0[_384]._m10;
+        float4 _486 = _476._m0 * float4(_619.xyz, 1.0);
+        out.m_129 = _486.xyz;
+        out.m_132 = float3x3(float3(_476._m1[0].xyz), float3(_476._m1[1].xyz), float3(_476._m1[2].xyz)) * _618.xyz;
+        out.m_139 = float4(float3x3(_476._m0[0].xyz, _476._m0[1].xyz, _476._m0[2].xyz) * _616.xyz, _616.w * _476._m1[0].w);
+        out.m_164 = float2(_619.w, _618.w);
+        out.m_171 = _384;
+        out.m_173 = _619.xyz;
+        out.m_178 = uint2(2147483648u | _476._m6.z, _398);
+        out.gl_Position = _74._m0 * _486;
+        out.m_178 = uint2(_386, _398 / 3u);
     }
     else
     {
-        out.m_168 = _341;
-        out.m_175 = uint2(0u);
+        out.m_171 = _384;
+        out.m_178 = uint2(0u);
         out.gl_Position = float4(2.0, 2.0, 2.0, 1.0);
     }
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal

@@ -17,18 +17,21 @@ const pages = @import("pages.zig");
 const texture = @import("texture.zig");
 
 pub const format_name = "egg9.mesh";
-pub const format_version = 3;
+pub const format_version = 4;
 
 const MeshLayout = @This();
 
 /// The binary file, relative to the directory holding this file: `vertex_count` vertices (`Vertex`),
-/// then `index_count` indices, each a little-endian `u32`, then `cluster_count` clusters (`Cluster`).
+/// then `index_count` indices, each a little-endian `u32`, then `cluster_count` clusters (`Cluster`),
+/// then `cluster_triangle_count` of their triangles (`ClusterTriangle`).
 buffer: []const u8,
 vertex_count: u32,
-/// A multiple of three: every three indices are a triangle.
+/// Every level's indices, every three a triangle, and every cluster's vertices.
 index_count: u32,
 /// Every submesh's clusters, together.
 cluster_count: u32 = 0,
+/// Every cluster's triangles, together.
+cluster_triangle_count: u32 = 0,
 /// The box around every vertex.
 bounds: Bounds,
 /// What is drawn: each a run of indices in one material. At least one.
@@ -80,12 +83,16 @@ pub const Clusters = struct {
     count: u32,
 };
 
-/// The most triangles a cluster holds: what a renderer draws one as, the rest of a smaller one's
-/// triangles left empty.
+/// The most triangles a cluster holds.
 pub const cluster_max_triangles = 128;
+/// The most vertices a cluster's triangles use.
+pub const cluster_max_vertices = 128;
 
-/// One cluster of a submesh's hierarchy, as the buffer holds it and a shader reads it: four 16-byte
-/// rows, its triangles no more than `cluster_max_triangles`. Its triangles are a run of the indices, over the mesh's vertices. A renderer draws a cluster
+/// One cluster of a submesh's hierarchy, as the buffer holds it and a shader reads it: five 16-byte
+/// rows. Its vertices are a run of the indices, each naming one of the mesh's, no more than
+/// `cluster_max_vertices`; its triangles a run of the cluster triangles, no more than
+/// `cluster_max_triangles`, each corner one of its own vertices — so a renderer transforms each vertex a
+/// cluster's triangles share once. A renderer draws a cluster
 /// when its own deviation spans no more than it allows on screen and its parent's — what simplifying the
 /// group it is in gave — spans more: a cut through the hierarchy covering the surface once, with no
 /// crack, wherever it falls. Spheres and deviations are in the mesh's own units, as a level's are.
@@ -100,13 +107,24 @@ pub const Cluster = extern struct {
     deviation: f32,
     /// `floatMax` where nothing was simplified from its group: drawn however far away.
     parent_deviation: f32,
+    /// Its vertices: the first's place among the indices, and how many.
     first_index: u32,
+    vertex_count: u32,
+    /// Its triangles: the first's place among the cluster triangles, and how many.
+    first_triangle: u32,
     triangle_count: u32,
+    _padding: [2]u32 = .{ 0, 0 },
 
     comptime {
-        std.debug.assert(@sizeOf(Cluster) == 64);
+        std.debug.assert(@sizeOf(Cluster) == 80);
+        std.debug.assert(@offsetOf(Cluster, "first_index") == 56);
+        std.debug.assert(@offsetOf(Cluster, "triangle_count") == 68);
     }
 };
+
+/// A cluster's triangle, as the buffer holds it and a shader reads it, a little-endian `u32`: its three
+/// corners, each a place among its cluster's vertices, wound as the mesh's triangles are, then a zero.
+pub const ClusterTriangle = [4]u8;
 
 /// A submesh's triangles at one level of detail.
 pub const Level = struct {
@@ -205,7 +223,6 @@ pub fn validate(self: MeshLayout) ValidateError!void {
     if (!isPage(self.buffer)) return error.MeshPageNotBeside;
     for (self.textures) |page| if (!isPage(page.page)) return error.MeshPageNotBeside;
     if (self.submeshes.len == 0) return error.MeshWithoutSubmeshes;
-    if (self.index_count % 3 != 0) return error.MeshIndexCountNotTriangles;
     if (!isBounds(self.bounds)) return error.MeshValuesInvalid;
     for (self.submeshes) |submesh| {
         if (submesh.levels.len == 0) return error.MeshLevelsEmpty;
@@ -244,13 +261,15 @@ fn isBounds(bounds: Bounds) bool {
 }
 
 /// What `validateBuffer` refuses: a buffer not the size its counts make, an index naming no vertex, and a
-/// cluster of no triangles or more than `cluster_max_triangles`, whose triangles are past the indices,
-/// or whose values are no numbers or stray more than its parent's.
+/// cluster of no vertices or triangles or more than it may hold, whose vertices are past the indices or
+/// triangles past the cluster triangles, a corner naming none of its vertices, or whose values are no
+/// numbers or stray more than its parent's.
 pub const BufferError = error{ MeshBufferSizeMismatch, MeshIndexOutOfRange, MeshClusterInvalid };
 
-/// Whether `bytes`, the buffer file, holds what this layout says — the size its counts make, and every
-/// index below the vertex count. Checked before the buffer reaches a device: a shader pulling a vertex
-/// by an index past the end reads outside the buffer, which nothing on the device catches.
+/// Whether `bytes`, the buffer file, holds what this layout says — the size its counts make, every
+/// index below the vertex count, and every cluster's runs inside the buffer and its corners among its
+/// vertices. Checked before the buffer reaches a device: a shader pulling a vertex by an index past the
+/// end reads outside the buffer, which nothing on the device catches.
 pub fn validateBuffer(self: MeshLayout, bytes: []const u8) BufferError!void {
     const vertex_bytes = @as(usize, self.vertex_count) * @sizeOf(Vertex);
     const index_bytes_len = @as(usize, self.index_count) * @sizeOf(u32);
@@ -259,21 +278,27 @@ pub fn validateBuffer(self: MeshLayout, bytes: []const u8) BufferError!void {
     while (index_bytes.len > 0) : (index_bytes = index_bytes[4..]) {
         if (std.mem.readInt(u32, index_bytes[0..4], .little) >= self.vertex_count) return error.MeshIndexOutOfRange;
     }
-    var cluster_bytes = bytes[vertex_bytes + index_bytes_len ..];
+    const cluster_bytes_len = @as(usize, self.cluster_count) * @sizeOf(Cluster);
+    var cluster_bytes = bytes[vertex_bytes + index_bytes_len ..][0..cluster_bytes_len];
+    const triangles: []align(1) const ClusterTriangle = std.mem.bytesAsSlice(ClusterTriangle, bytes[vertex_bytes + index_bytes_len + cluster_bytes_len ..]);
     while (cluster_bytes.len > 0) : (cluster_bytes = cluster_bytes[@sizeOf(Cluster)..]) {
         var cluster: Cluster = undefined;
         @memcpy(std.mem.asBytes(&cluster), cluster_bytes[0..@sizeOf(Cluster)]);
         const values = cluster.bounds ++ cluster.sphere ++ cluster.parent_sphere ++ [_]f32{ cluster.deviation, cluster.parent_deviation };
         for (values) |value| if (!std.math.isFinite(value)) return error.MeshClusterInvalid;
-        if (cluster.triangle_count == 0 or cluster.triangle_count > cluster_max_triangles or cluster.first_index > self.index_count or @as(u64, cluster.triangle_count) * 3 > self.index_count - cluster.first_index) return error.MeshClusterInvalid;
+        if (cluster.vertex_count == 0 or cluster.vertex_count > cluster_max_vertices or cluster.first_index > self.index_count or cluster.vertex_count > self.index_count - cluster.first_index) return error.MeshClusterInvalid;
+        if (cluster.triangle_count == 0 or cluster.triangle_count > cluster_max_triangles or cluster.first_triangle > triangles.len or cluster.triangle_count > triangles.len - cluster.first_triangle) return error.MeshClusterInvalid;
+        for (triangles[cluster.first_triangle..][0..cluster.triangle_count]) |triangle| {
+            if (triangle[0] >= cluster.vertex_count or triangle[1] >= cluster.vertex_count or triangle[2] >= cluster.vertex_count or triangle[3] != 0) return error.MeshClusterInvalid;
+        }
         if (cluster.deviation > cluster.parent_deviation) return error.MeshClusterInvalid;
     }
 }
 
-/// The size of the buffer this layout's counts make: its vertices, its indices, then its clusters — what
-/// a reader reads one byte past, to tell a longer file from one of the right size.
+/// The size of the buffer this layout's counts make: its vertices, its indices, its clusters, then their
+/// triangles — what a reader reads one byte past, to tell a longer file from one of the right size.
 pub fn bufferSize(self: MeshLayout) usize {
-    return @as(usize, self.vertex_count) * @sizeOf(Vertex) + @as(usize, self.index_count) * @sizeOf(u32) + @as(usize, self.cluster_count) * @sizeOf(Cluster);
+    return @as(usize, self.vertex_count) * @sizeOf(Vertex) + @as(usize, self.index_count) * @sizeOf(u32) + @as(usize, self.cluster_count) * @sizeOf(Cluster) + @as(usize, self.cluster_triangle_count) * @sizeOf(ClusterTriangle);
 }
 
 /// The file, envelope first — what the baker writes, and `parse` reads back unchanged.
@@ -285,6 +310,7 @@ pub fn write(self: MeshLayout, writer: *std.Io.Writer) std.Io.Writer.Error!void 
         vertex_count: u32,
         index_count: u32,
         cluster_count: u32,
+        cluster_triangle_count: u32,
         bounds: Bounds,
         submeshes: []const Submesh,
         materials: []const Material,
@@ -295,6 +321,7 @@ pub fn write(self: MeshLayout, writer: *std.Io.Writer) std.Io.Writer.Error!void 
         .vertex_count = self.vertex_count,
         .index_count = self.index_count,
         .cluster_count = self.cluster_count,
+        .cluster_triangle_count = self.cluster_triangle_count,
         .bounds = self.bounds,
         .submeshes = self.submeshes,
         .materials = self.materials,
@@ -349,8 +376,8 @@ test "a file that is not a mesh, or of another version, is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     try std.testing.expectError(error.MeshFileUnrecognized, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":1}"));
-    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":2}"));
-    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":4}"));
+    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":3}"));
+    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":5}"));
 }
 
 test "each thing a layout must keep is refused by name when it is broken" {
@@ -364,7 +391,7 @@ test "each thing a layout must keep is refused by name when it is broken" {
     layout.submeshes = &.{};
     try std.testing.expectError(error.MeshWithoutSubmeshes, layout.validate());
     layout = testLayout();
-    layout.index_count = 7;
+    layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = 4 }}, .material = 0, .bounds = unit_bounds }};
     try std.testing.expectError(error.MeshIndexCountNotTriangles, layout.validate());
     layout = testLayout();
     layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 6, .index_count = 6 }}, .material = 0, .bounds = unit_bounds }};
@@ -412,53 +439,74 @@ test "a buffer is the size its counts make, and every index names a vertex" {
     try std.testing.expectError(error.MeshBufferSizeMismatch, layout.validateBuffer(whole[0 .. whole.len - 4]));
 }
 
-// A cluster past the indices is a draw reading past them on the device, where nothing reports it; one
-// straying more than its parent breaks the cut a renderer picks, which assumes each cluster strays no
-// more than what it was simplified into.
-test "a submesh's clusters lie in the buffer's, and each its triangles in the indices and its deviation within its parent's" {
+// A cluster's run past the indices or the cluster triangles, or a corner past its vertices, is a draw
+// reading past them on the device, where nothing reports it; one straying more than its parent breaks
+// the cut a renderer picks, which assumes each cluster strays no more than what it was simplified into.
+test "a submesh's clusters lie in the buffer's, each its runs in the buffer, its corners among its vertices and its deviation within its parent's" {
     var layout = testLayout();
     layout.cluster_count = 1;
+    layout.cluster_triangle_count = 2;
     layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = 6 }}, .material = 0, .bounds = unit_bounds, .clusters = .{ .first = 0, .count = 1 } }};
     try layout.validate();
     layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = 6 }}, .material = 0, .bounds = unit_bounds, .clusters = .{ .first = 0, .count = 2 } }};
     try std.testing.expectError(error.MeshClustersOutOfRange, layout.validate());
     layout.submeshes = &.{.{ .levels = &.{.{ .first_index = 0, .index_count = 6 }}, .material = 0, .bounds = unit_bounds, .clusters = .{ .first = 0, .count = 1 } }};
 
-    const good: Cluster = .{ .bounds = .{ 0, 0, 0, 1 }, .sphere = .{ 0, 0, 0, 1 }, .parent_sphere = .{ 0, 0, 0, 1 }, .deviation = 0, .parent_deviation = std.math.floatMax(f32), .first_index = 0, .triangle_count = 2 };
-    var bytes: [4 * @sizeOf(Vertex) + 9 * 4 + @sizeOf(Cluster)]u8 = undefined;
-    const prefix = testBuffer(.{ 0, 1, 2, 2, 3, 0, 0, 1, 2 });
+    // The quad's four vertices, the first four indices, and its two triangles over them.
+    const good: Cluster = .{ .bounds = .{ 0, 0, 0, 1 }, .sphere = .{ 0, 0, 0, 1 }, .parent_sphere = .{ 0, 0, 0, 1 }, .deviation = 0, .parent_deviation = std.math.floatMax(f32), .first_index = 0, .vertex_count = 4, .first_triangle = 0, .triangle_count = 2 };
+    const quad: [2]ClusterTriangle = .{ .{ 0, 1, 2, 0 }, .{ 2, 3, 0, 0 } };
+    var bytes: [4 * @sizeOf(Vertex) + 9 * 4 + @sizeOf(Cluster) + @sizeOf([2]ClusterTriangle)]u8 = undefined;
+    const prefix = testBuffer(.{ 0, 1, 2, 3, 2, 3, 0, 1, 2 });
     @memcpy(bytes[0..prefix.len], &prefix);
-    for ([_]struct { Cluster, ?BufferError }{
-        .{ good, null },
+    for ([_]struct { Cluster, [2]ClusterTriangle, ?BufferError }{
+        .{ good, quad, null },
         .{ cluster: {
             var past = good;
             past.first_index = 6;
             break :cluster past;
-        }, error.MeshClusterInvalid },
+        }, quad, error.MeshClusterInvalid },
+        .{ cluster: {
+            var past = good;
+            past.first_triangle = 1;
+            break :cluster past;
+        }, quad, error.MeshClusterInvalid },
+        .{ good, .{ .{ 0, 1, 2, 0 }, .{ 2, 4, 0, 0 } }, error.MeshClusterInvalid },
+        .{ good, .{ .{ 0, 1, 2, 0 }, .{ 2, 3, 0, 1 } }, error.MeshClusterInvalid },
         .{ cluster: {
             var empty = good;
             empty.triangle_count = 0;
             break :cluster empty;
-        }, error.MeshClusterInvalid },
+        }, quad, error.MeshClusterInvalid },
+        .{ cluster: {
+            var empty = good;
+            empty.vertex_count = 0;
+            break :cluster empty;
+        }, quad, error.MeshClusterInvalid },
         .{ cluster: {
             var large = good;
             large.triangle_count = cluster_max_triangles + 1;
             break :cluster large;
-        }, error.MeshClusterInvalid },
+        }, quad, error.MeshClusterInvalid },
+        .{ cluster: {
+            var large = good;
+            large.vertex_count = cluster_max_vertices + 1;
+            break :cluster large;
+        }, quad, error.MeshClusterInvalid },
         .{ cluster: {
             var straying = good;
             straying.deviation = 2;
             straying.parent_deviation = 1;
             break :cluster straying;
-        }, error.MeshClusterInvalid },
+        }, quad, error.MeshClusterInvalid },
         .{ cluster: {
             var nan = good;
             nan.sphere[3] = std.math.nan(f32);
             break :cluster nan;
-        }, error.MeshClusterInvalid },
+        }, quad, error.MeshClusterInvalid },
     }) |case| {
-        @memcpy(bytes[prefix.len..], std.mem.asBytes(&case[0]));
-        if (case[1]) |expected| try std.testing.expectError(expected, layout.validateBuffer(&bytes)) else try layout.validateBuffer(&bytes);
+        @memcpy(bytes[prefix.len..][0..@sizeOf(Cluster)], std.mem.asBytes(&case[0]));
+        @memcpy(bytes[prefix.len + @sizeOf(Cluster) ..], std.mem.sliceAsBytes(&case[1]));
+        if (case[2]) |expected| try std.testing.expectError(expected, layout.validateBuffer(&bytes)) else try layout.validateBuffer(&bytes);
     }
     try std.testing.expectError(error.MeshBufferSizeMismatch, layout.validateBuffer(&prefix));
 }

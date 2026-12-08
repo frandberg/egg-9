@@ -57,14 +57,14 @@ At the root:
     its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
     never a crash, and a coverage index past 65535 refused — and the table directory, any table it
     gives inside the font where its record says; the mesh format round-tripped, each refusal by name,
-    a buffer whose index names no vertex refused, a cluster past the indices, larger than a cluster holds or straying more than its parent refused, any edited layout parsed or refused, and the files a
+    a buffer whose index names no vertex refused, a cluster whose vertices are past the indices or triangles past its triangles, a corner naming none of its vertices, a cluster larger than one holds or straying more than its parent refused, any edited layout parsed or refused, and the files a
     glTF reaches named as the build reads them; a model baked — z mirrored with winding kept, a mirrored
     node turned round, normals square to a stretched surface, the normal texture's green up the image
     for tangents from the file and from MikkTSpace, flat normals, a hierarchy flattened, color spaces
     by role, a `.glb` read wherever its bytes sit, ordered for the GPU — every triangle kept, the
     vertices as the indices first use them, an unused one dropped — simpler levels each with fewer
     triangles and straying no less, its open edge in every level, none when none is asked for, the same bytes twice, each refusal by name — and any
-    model the fuzzer chooses and edits refused or baked to what the format accepts; a closed sphere's clusters covering it with no crack at a cut through each deviation they carry, and a small submesh or one asked for none given none; the cluster builder's structs declared as it lays them out;
+    model the fuzzer chooses and edits refused or baked to what the format accepts; a closed sphere's clusters covering it with no crack at a cut through each deviation they carry, each listing the vertices its triangles use once, and a small submesh or one asked for none given none; the cluster builder's structs declared as it lays them out;
   - **`project_init`**: a name made a package and a bundle identifier, and refused where no package
     could have it; the fingerprint Zig checks; placeholders filled or refused; egg-9's path from the
     project; a new project's sources parsed, its scene and its registry read back;
@@ -272,8 +272,8 @@ At the root:
   scene refused by name, its bodies — a kinematic platform carrying its child, a walker slid onto a
   collision mesh, a dynamic crate landing on one and left where it landed when its parent moves, the
   physics drawn into its renderer's lines — and a mesh ready once waited for — its vertices
-  addressable, a texture per page — and freed by its unload, a mesh's clusters loaded into a buffer of their own beside the indices
-  they name, a mesh whose layout cannot be read or used, whose buffer is short, long or indexes past
+  addressable, a texture per page — and freed by its unload, a mesh's clusters loaded into a buffer of their own beside the vertices
+  they name and their triangles, a mesh whose layout cannot be read or used, whose buffer is short, long or indexes past
   its vertices, or whose cluster strays more than its parent each refused by name, a wait on an
   asset nothing loaded refused, and a world made from a scene requested without blocking loading
   nothing the load did not list. The worlds run on each backend. Always run, never cached: the device

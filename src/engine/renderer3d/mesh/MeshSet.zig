@@ -39,12 +39,14 @@ const Entry = struct {
     cluster_addresses: ?ClusterAddresses,
 };
 
-/// A clustered mesh's buffers by address: its vertices, its clusters, and its indices from where a
-/// cluster's `first_index` counts (`core.Assets.Mesh.Clusters`).
+/// A clustered mesh's buffers by address: its vertices, its clusters, its indices from where a
+/// cluster's `first_index` counts, and its cluster triangles from where `first_triangle` counts
+/// (`core.Assets.Mesh.Clusters`).
 const ClusterAddresses = struct {
     vertices: u64,
     clusters: u64,
     indices: u64,
+    triangles: u64,
 };
 
 /// What a placement makes of a mesh's normals and windings.
@@ -135,7 +137,12 @@ pub fn add(self: *MeshSet, gpu: Gpu.Context, samplers: *Samplers, assets: *Asset
         const base = try gpu.gpuAddress(clusters.buffer);
         // The indices follow the clusters, from the lowest a cluster names.
         const indices_start = base + @as(u64, loaded.layout.cluster_count) * @sizeOf(asset.MeshLayout.Cluster);
-        break :addresses .{ .vertices = try gpu.gpuAddress(loaded.vertices), .clusters = base, .indices = indices_start -% @as(u64, clusters.indices_from) * @sizeOf(u32) };
+        break :addresses .{
+            .vertices = try gpu.gpuAddress(loaded.vertices),
+            .clusters = base,
+            .indices = indices_start -% @as(u64, clusters.indices_from) * @sizeOf(u32),
+            .triangles = base + clusters.triangles_offset,
+        };
     } else null;
     return self.entries.create(.{ .group = group, .mesh = loaded, .cast_shadows = mesh.cast_shadows, .materials = materials, .placement = placement, .placed = .of(placement), .cluster_addresses = cluster_addresses });
 }
@@ -215,6 +222,7 @@ pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, clus
                     .vertices = addresses.vertices,
                     .clusters = addresses.clusters,
                     .indices = addresses.indices,
+                    .triangles = addresses.triangles,
                     .draw = try list.addRecord(record),
                     .list = variant.order(),
                     .first_cluster = run.first,

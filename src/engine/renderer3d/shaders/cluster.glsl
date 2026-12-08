@@ -9,10 +9,13 @@ bool pullClusterVertex(out Vertex vertex, out uint draw_index, out uint cluster)
   uvec2 entry = push_constants.visible.entries[gl_InstanceIndex];
   draw_index = push_constants.instances.instances[entry.x].draw;
   cluster = entry.y;
-  uint first = push_constants.instances.instances[entry.x].clusters.clusters[entry.y].first_index;
   uint count = push_constants.instances.instances[entry.x].clusters.clusters[entry.y].triangle_count;
   if (uint(gl_VertexIndex) >= count * 3u) return false;
-  uint index = push_constants.instances.instances[entry.x].indices.indices[first + uint(gl_VertexIndex)];
+  uint first_triangle = push_constants.instances.instances[entry.x].clusters.clusters[entry.y].first_triangle;
+  uint triangle = push_constants.instances.instances[entry.x].triangles.triangles[first_triangle + uint(gl_VertexIndex) / 3u];
+  uint corner = (triangle >> (8u * (uint(gl_VertexIndex) % 3u))) & 255u;
+  uint first = push_constants.instances.instances[entry.x].clusters.clusters[entry.y].first_index;
+  uint index = push_constants.instances.instances[entry.x].indices.indices[first + corner];
   vertex = push_constants.instances.instances[entry.x].vertices.vertices[index];
   return true;
 }

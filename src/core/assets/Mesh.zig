@@ -19,10 +19,13 @@ layout: *const asset.MeshLayout,
 
 /// A static storage buffer a shader reads by address (`Gpu.Context.gpuAddress`): the layout's
 /// `cluster_count` clusters (`asset.MeshLayout.Cluster`), then the layout's indices from `indices_from`
-/// on — every index a cluster's triangles name, so a cluster's triangles start `first_index -
-/// indices_from` indices past the clusters.
+/// on — every vertex a cluster names, so a cluster's vertices start `first_index - indices_from` indices
+/// past the clusters — then the layout's `cluster_triangle_count` cluster triangles
+/// (`asset.MeshLayout.ClusterTriangle`).
 pub const Clusters = struct {
     buffer: Gpu.Buffer.Handle,
     /// The lowest `first_index` of any cluster.
     indices_from: u32,
+    /// Where the cluster triangles start in `buffer`, in bytes.
+    triangles_offset: usize,
 };

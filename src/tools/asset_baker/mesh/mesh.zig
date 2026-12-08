@@ -73,18 +73,20 @@ pub fn bake(arena: std.mem.Allocator, source: []const u8, files: Gltf.Files, nam
     try orderTriangles(arena, baking.mesh.vertices.items, baking.mesh.indices.items, baking.submeshes.items);
     for (baking.submeshes.items) |*submesh| try addLevels(arena, baking.mesh.vertices.items, &baking.mesh.indices, submesh, metadata.max_simplified_levels);
     var clusters: std.ArrayList(MeshLayout.Cluster) = .empty;
-    if (metadata.clusters) for (baking.submeshes.items) |*submesh| try addClusters(arena, baking.mesh.vertices.items, &baking.mesh.indices, submesh, &clusters);
+    var cluster_triangles: std.ArrayList(MeshLayout.ClusterTriangle) = .empty;
+    if (metadata.clusters) for (baking.submeshes.items) |*submesh| try addClusters(arena, baking.mesh.vertices.items, &baking.mesh.indices, submesh, &clusters, &cluster_triangles);
     const indices = baking.mesh.indices.items;
     const vertices = try orderVertices(arena, baking.mesh.vertices.items, indices);
-    const buffer = try arena.alloc(u8, vertices.len * @sizeOf(MeshLayout.Vertex) + indices.len * @sizeOf(u32) + clusters.items.len * @sizeOf(MeshLayout.Cluster));
+    const buffer = try arena.alloc(u8, vertices.len * @sizeOf(MeshLayout.Vertex) + indices.len * @sizeOf(u32) + clusters.items.len * @sizeOf(MeshLayout.Cluster) + cluster_triangles.items.len * @sizeOf(MeshLayout.ClusterTriangle));
     var writer: std.Io.Writer = .fixed(buffer);
     for (vertices) |*vertex| {
         for (@as(*const [12]u32, @ptrCast(vertex))) |bits| writer.writeInt(u32, bits, .little) catch unreachable;
     }
     for (indices) |index| writer.writeInt(u32, index, .little) catch unreachable;
     for (clusters.items) |*cluster| {
-        for (@as(*const [16]u32, @ptrCast(cluster))) |bits| writer.writeInt(u32, bits, .little) catch unreachable;
+        for (@as(*const [20]u32, @ptrCast(cluster))) |bits| writer.writeInt(u32, bits, .little) catch unreachable;
     }
+    writer.writeAll(std.mem.sliceAsBytes(cluster_triangles.items)) catch unreachable;
 
     return .{
         .layout = .{
@@ -92,6 +94,7 @@ pub fn bake(arena: std.mem.Allocator, source: []const u8, files: Gltf.Files, nam
             .vertex_count = @intCast(vertices.len),
             .index_count = @intCast(indices.len),
             .cluster_count = @intCast(clusters.items.len),
+            .cluster_triangle_count = @intCast(cluster_triangles.items.len),
             .bounds = bounds,
             .submeshes = baking.submeshes.items,
             .materials = baking.materials.items,
@@ -329,13 +332,15 @@ fn addLevels(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indi
 pub const cluster_min_triangles = 8192;
 
 /// `submesh`'s full surface, when large enough, cut into clusters and simplified group by group into
-/// coarser clusters (meshoptimizer's `clusterlod`): each cluster's triangles appended to `indices`, and
-/// the cluster to `clusters`, with the sphere and deviation it is drawn by and its parent's. Locked at
-/// open edges and seams as levels are, so a cut of the hierarchy never cracks.
-fn addClusters(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indices: *std.ArrayList(u32), submesh: *MeshLayout.Submesh, clusters: *std.ArrayList(MeshLayout.Cluster)) std.mem.Allocator.Error!void {
+/// coarser clusters (meshoptimizer's `clusterlod`): each cluster's vertices appended to `indices` in the
+/// order its triangles first use them, its triangles to `triangles` as places among those, and the
+/// cluster to `clusters`, with the sphere and deviation it is drawn by and its parent's. Locked at open
+/// edges and seams as levels are, so a cut of the hierarchy never cracks.
+fn addClusters(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, indices: *std.ArrayList(u32), submesh: *MeshLayout.Submesh, clusters: *std.ArrayList(MeshLayout.Cluster), triangles: *std.ArrayList(MeshLayout.ClusterTriangle)) std.mem.Allocator.Error!void {
     const full = submesh.levels[0];
     if (full.index_count / 3 < cluster_min_triangles) return;
     var config = meshopt.clod.clodDefaultConfig(MeshLayout.cluster_max_triangles);
+    config.max_vertices = MeshLayout.cluster_max_vertices;
     // Each cluster's own sphere, for culling it, rather than its group's.
     config.optimize_bounds = true;
     var built: ClusterBuild = .{ .arena = arena };
@@ -361,16 +366,32 @@ fn addClusters(arena: std.mem.Allocator, vertices: []const MeshLayout.Vertex, in
     for (built.clusters.items) |made| {
         const parent = built.groups.items[made.group].simplified;
         const own: meshopt.clod.Bounds = if (made.refined >= 0) built.groups.items[@intCast(made.refined)].simplified else .{ .center = made.bounds.center, .radius = made.bounds.radius, .@"error" = 0 };
+        const first_index: u32 = @intCast(indices.items.len);
+        const first_triangle: u32 = @intCast(triangles.items.len);
+        try triangles.ensureUnusedCapacity(arena, made.indices.len / 3);
+        var corners: [3]u8 = undefined;
+        for (made.indices, 0..) |index, at| {
+            const own_vertices = indices.items[first_index..];
+            const place = std.mem.indexOfScalar(u32, own_vertices, index) orelse place: {
+                try indices.append(arena, index);
+                break :place own_vertices.len;
+            };
+            corners[at % 3] = @intCast(place);
+            if (at % 3 == 2) triangles.appendAssumeCapacity(corners ++ [_]u8{0});
+        }
+        const vertex_count: u32 = @intCast(indices.items.len - first_index);
+        std.debug.assert(vertex_count <= MeshLayout.cluster_max_vertices);
         try clusters.append(arena, .{
             .bounds = made.bounds.center ++ [_]f32{made.bounds.radius},
             .sphere = own.center ++ [_]f32{own.radius},
             .parent_sphere = parent.center ++ [_]f32{parent.radius},
             .deviation = own.@"error",
             .parent_deviation = parent.@"error",
-            .first_index = @intCast(indices.items.len),
+            .first_index = first_index,
+            .vertex_count = vertex_count,
+            .first_triangle = first_triangle,
             .triangle_count = @intCast(made.indices.len / 3),
         });
-        try indices.appendSlice(arena, made.indices);
     }
     submesh.clusters = .{ .first = first, .count = @intCast(clusters.items.len - first) };
 }
@@ -816,25 +837,28 @@ fn subdividedSphere(arena: std.mem.Allocator, levels: usize) !struct { positions
     return .{ .positions = positions.items, .normals = positions.items, .texcoords = texcoords, .indices = std.mem.bytesAsSlice(u32, std.mem.sliceAsBytes(triangles.items)) };
 }
 
-/// The clusters a baked mesh's buffer holds.
-fn readClusters(arena: std.mem.Allocator, baked: Baked) ![]MeshLayout.Cluster {
+/// The clusters a baked mesh's buffer holds, and their triangles.
+fn readClusters(arena: std.mem.Allocator, baked: Baked) !struct { clusters: []MeshLayout.Cluster, triangles: []MeshLayout.ClusterTriangle } {
     const clusters = try arena.alloc(MeshLayout.Cluster, baked.layout.cluster_count);
     const start = baked.layout.vertex_count * @sizeOf(MeshLayout.Vertex) + baked.layout.index_count * 4;
     @memcpy(std.mem.sliceAsBytes(clusters), baked.buffer[start..][0 .. clusters.len * @sizeOf(MeshLayout.Cluster)]);
-    return clusters;
+    const triangles = try arena.alloc(MeshLayout.ClusterTriangle, baked.layout.cluster_triangle_count);
+    @memcpy(std.mem.sliceAsBytes(triangles), baked.buffer[start + clusters.len * @sizeOf(MeshLayout.Cluster) ..]);
+    return .{ .clusters = clusters, .triangles = triangles };
 }
 
 // A renderer draws each cluster whose own deviation is within what it allows and its parent's past it.
 // Where two clusters of different depths meet, a crack opens unless their shared edge is the same on
 // both: so wherever the cut falls, every edge of what is drawn is shared by exactly two triangles, as
-// the closed sphere's are.
-test "a large submesh's clusters cover a closed surface with no crack at any cut through them" {
+// the closed sphere's are. A cluster listing a vertex twice transforms it twice, which no picture shows.
+test "a large submesh's clusters cover a closed surface with no crack at any cut through them, each listing the vertices its triangles use once" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const sphere = try subdividedSphere(arena.allocator(), 6);
     const baked = try bakeModel(TestModel{ .positions = sphere.positions, .normals = sphere.normals, .texcoords = sphere.texcoords, .indices = sphere.indices }, arena.allocator());
     const read = try readBuffer(arena.allocator(), baked);
-    const clusters = try readClusters(arena.allocator(), baked);
+    const read_clusters = try readClusters(arena.allocator(), baked);
+    const clusters = read_clusters.clusters;
     const run = baked.layout.submeshes[0].clusters.?;
     try std.testing.expect(run.count > 64);
     var max_deviation: f32 = 0;
@@ -842,6 +866,15 @@ test "a large submesh's clusters cover a closed surface with no crack at any cut
         try std.testing.expect(cluster.triangle_count <= MeshLayout.cluster_max_triangles);
         try std.testing.expect(cluster.deviation <= cluster.parent_deviation);
         if (cluster.parent_deviation < std.math.floatMax(f32)) max_deviation = @max(max_deviation, cluster.parent_deviation);
+        const own = read.indices[cluster.first_index..][0..cluster.vertex_count];
+        var used: [MeshLayout.cluster_max_vertices]bool = @splat(false);
+        for (read_clusters.triangles[cluster.first_triangle..][0..cluster.triangle_count]) |triangle| {
+            for (triangle[0..3]) |corner| used[corner] = true;
+        }
+        for (own, 0..) |vertex, at| {
+            try std.testing.expect(used[at]);
+            try std.testing.expectEqual(at, std.mem.indexOfScalar(u32, own, vertex).?);
+        }
     }
     try std.testing.expect(max_deviation > 0);
 
@@ -868,13 +901,12 @@ test "a large submesh's clusters cover a closed surface with no crack at any cut
         var drawn: usize = 0;
         for (clusters) |cluster| {
             if (!(cluster.deviation <= threshold and cluster.parent_deviation > threshold)) continue;
-            const triangles = read.indices[cluster.first_index..][0 .. cluster.triangle_count * 3];
-            var at: usize = 0;
-            while (at < triangles.len) : (at += 3) {
+            const own = read.indices[cluster.first_index..][0..cluster.vertex_count];
+            for (read_clusters.triangles[cluster.first_triangle..][0..cluster.triangle_count]) |triangle| {
                 drawn += 1;
                 for (0..3) |side| {
-                    const a = ids[triangles[at + side]];
-                    const b = ids[triangles[at + (side + 1) % 3]];
+                    const a = ids[own[triangle[side]]];
+                    const b = ids[own[triangle[(side + 1) % 3]]];
                     const found = try edges.getOrPut(arena.allocator(), .{ @min(a, b), @max(a, b) });
                     if (!found.found_existing) found.value_ptr.* = 0;
                     found.value_ptr.* += 1;

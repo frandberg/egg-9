@@ -6,21 +6,22 @@
 
 using namespace metal;
 
-struct _61;
+struct _64;
 struct _33;
-struct _47;
-struct _54;
-struct _56;
-struct _58;
-struct _60;
-struct _40;
-struct _43;
-struct _45;
+struct _50;
+struct _57;
+struct _59;
+struct _61;
+struct _63;
 struct _41;
+struct _44;
+struct _46;
+struct _48;
+struct _42;
 
 struct _20
 {
-    device _61* _m0;
+    device _64* _m0;
 };
 
 struct _30
@@ -32,11 +33,11 @@ struct _30
     float _m4;
     uint _m5;
     device _33* _m6;
-    device _47* _m7;
-    device _54* _m8;
-    device _56* _m9;
-    device _58* _m10;
-    device _60* _m11;
+    device _50* _m7;
+    device _57* _m8;
+    device _59* _m9;
+    device _61* _m10;
+    device _63* _m11;
 };
 
 struct _33
@@ -44,32 +45,33 @@ struct _33
     uint2 _m0[1];
 };
 
-struct _37
+struct _38
 {
-    device _40* _m0;
-    device _43* _m1;
-    device _45* _m2;
-    uint _m3;
+    device _41* _m0;
+    device _44* _m1;
+    device _46* _m2;
+    device _48* _m3;
     uint _m4;
     uint _m5;
     uint _m6;
     uint _m7;
-    float _m8;
+    uint _m8;
+    float _m9;
 };
 
-struct _38
+struct _39
 {
     float4 _m0;
     float4 _m1;
     float4 _m2;
 };
 
-struct _40
+struct _41
 {
-    _38 _m0[1];
+    _39 _m0[1];
 };
 
-struct _41
+struct _42
 {
     float4 _m0;
     float4 _m1;
@@ -78,24 +80,32 @@ struct _41
     float _m4;
     uint _m5;
     uint _m6;
+    uint _m7;
+    uint _m8;
+    char _m0_final_padding[8];
 };
 
-struct _43
+struct _44
 {
-    _41 _m0[1];
+    _42 _m0[1];
 };
 
-struct _45
+struct _46
 {
     uint _m0[1];
 };
 
-struct _47
+struct _48
 {
-    _37 _m0[1];
+    uint _m0[1];
 };
 
-struct _52
+struct _50
+{
+    _38 _m0[1];
+};
+
+struct _55
 {
     float4x4 _m0;
     float4 _m1[3];
@@ -110,32 +120,32 @@ struct _52
     float4 _m10;
 };
 
-struct _54
+struct _57
 {
-    _52 _m0[1];
+    _55 _m0[1];
 };
 
-struct _56
+struct _59
 {
     uint2 _m0[1];
 };
 
-struct _58
-{
-    uint _m0[1];
-};
-
-struct _60
-{
-    uint _m0[1];
-};
-
 struct _61
+{
+    uint _m0[1];
+};
+
+struct _63
+{
+    uint _m0[1];
+};
+
+struct _64
 {
     _30 _m0;
 };
 
-struct _170
+struct _174
 {
     float4 _m0;
     float4 _m1;
@@ -144,88 +154,92 @@ struct _170
     float _m4;
     uint _m5;
     uint _m6;
+    uint _m7;
+    uint _m8;
 };
 
-kernel void main0(constant _20& _63 [[buffer(0)]], uint3 gl_WorkGroupID [[threadgroup_position_in_grid]], uint3 gl_LocalInvocationID [[thread_position_in_threadgroup]])
+kernel void main0(constant _20& _66 [[buffer(0)]], uint3 gl_WorkGroupID [[threadgroup_position_in_grid]], uint3 gl_LocalInvocationID [[thread_position_in_threadgroup]])
 {
     do
     {
-        uint _144 = _63._m0->_m0._m6->_m0[gl_WorkGroupID.x].y + gl_LocalInvocationID.x;
-        if (_144 >= _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m7)
+        uint _147 = _66._m0->_m0._m6->_m0[gl_WorkGroupID.x].y + gl_LocalInvocationID.x;
+        if (_147 >= _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m8)
         {
             break;
         }
-        uint _169 = _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m6 + _144;
-        _170 _185;
-        _185._m0 = _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_169]._m0;
-        _185._m1 = _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_169]._m1;
-        _185._m2 = _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_169]._m2;
-        _185._m3 = _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_169]._m3;
-        _185._m4 = _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_169]._m4;
-        _185._m5 = _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_169]._m5;
-        _185._m6 = _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_169]._m6;
-        float _224 = _185._m3 * _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m8;
-        float _524;
+        uint _173 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m7 + _147;
+        _174 _189;
+        _189._m0 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_173]._m0;
+        _189._m1 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_173]._m1;
+        _189._m2 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_173]._m2;
+        _189._m3 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_173]._m3;
+        _189._m4 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_173]._m4;
+        _189._m5 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_173]._m5;
+        _189._m6 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_173]._m6;
+        _189._m7 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_173]._m7;
+        _189._m8 = _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m1->_m0[_173]._m8;
+        float _228 = _189._m3 * _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m9;
+        float _527;
         do
         {
-            float _439 = (_63._m0->_m0._m2 * (length((_63._m0->_m0._m8->_m0[_63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m3]._m0 * float4(_185._m1.xyz, 1.0)).xyz - _63._m0->_m0._m1.xyz) - (_185._m1.w * _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m8))) + _63._m0->_m0._m3;
-            if (_439 <= 0.0)
+            float _442 = (_66._m0->_m0._m2 * (length((_66._m0->_m0._m8->_m0[_66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m4]._m0 * float4(_189._m1.xyz, 1.0)).xyz - _66._m0->_m0._m1.xyz) - (_189._m1.w * _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m9))) + _66._m0->_m0._m3;
+            if (_442 <= 0.0)
             {
-                _524 = (_224 > 0.0) ? 3.4028230607370965250836333559001e+38 : 0.0;
+                _527 = (_228 > 0.0) ? 3.4028230607370965250836333559001e+38 : 0.0;
                 break;
             }
-            _524 = (_224 * _63._m0->_m0._m1.w) / _439;
+            _527 = (_228 * _66._m0->_m0._m1.w) / _442;
             break;
         } while(false);
-        float _248 = _185._m4 * _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m8;
-        float _525;
+        float _252 = _189._m4 * _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m9;
+        float _528;
         do
         {
-            float _484 = (_63._m0->_m0._m2 * (length((_63._m0->_m0._m8->_m0[_63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m3]._m0 * float4(_185._m2.xyz, 1.0)).xyz - _63._m0->_m0._m1.xyz) - (_185._m2.w * _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m8))) + _63._m0->_m0._m3;
-            if (_484 <= 0.0)
+            float _487 = (_66._m0->_m0._m2 * (length((_66._m0->_m0._m8->_m0[_66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m4]._m0 * float4(_189._m2.xyz, 1.0)).xyz - _66._m0->_m0._m1.xyz) - (_189._m2.w * _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m9))) + _66._m0->_m0._m3;
+            if (_487 <= 0.0)
             {
-                _525 = (_248 > 0.0) ? 3.4028230607370965250836333559001e+38 : 0.0;
+                _528 = (_252 > 0.0) ? 3.4028230607370965250836333559001e+38 : 0.0;
                 break;
             }
-            _525 = (_248 * _63._m0->_m0._m1.w) / _484;
+            _528 = (_252 * _66._m0->_m0._m1.w) / _487;
             break;
         } while(false);
-        if ((_524 > _63._m0->_m0._m4) || (_525 <= _63._m0->_m0._m4))
+        if ((_527 > _66._m0->_m0._m4) || (_528 <= _66._m0->_m0._m4))
         {
             break;
         }
-        float3 _287 = (_63._m0->_m0._m8->_m0[_63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m3]._m0 * float4(_185._m0.xyz, 1.0)).xyz;
-        float _292 = _185._m0.w * _63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m8;
-        bool _527;
-        int _526 = 0;
+        float3 _291 = (_66._m0->_m0._m8->_m0[_66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m4]._m0 * float4(_189._m0.xyz, 1.0)).xyz;
+        float _296 = _189._m0.w * _66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m9;
+        bool _530;
+        int _529 = 0;
         for (;;)
         {
-            if (_526 < 6)
+            if (_529 < 6)
             {
-                if ((dot(_63._m0->_m0._m0[_526].xyz, _287) + _63._m0->_m0._m0[_526].w) < (-_292))
+                if ((dot(_66._m0->_m0._m0[_529].xyz, _291) + _66._m0->_m0._m0[_529].w) < (-_296))
                 {
-                    _527 = true;
+                    _530 = true;
                     break;
                 }
-                _526++;
+                _529++;
                 continue;
             }
             else
             {
-                _527 = false;
+                _530 = false;
                 break;
             }
         }
-        if (_527)
+        if (_530)
         {
             break;
         }
-        uint _343 = atomic_fetch_add_explicit((device atomic_uint*)&_63._m0->_m0._m10->_m0[(_63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m4 * 4u) + 1u], 1u, memory_order_relaxed);
-        _63._m0->_m0._m9->_m0[_63._m0->_m0._m7->_m0[_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m5 + _343] = uint2(_63._m0->_m0._m6->_m0[gl_WorkGroupID.x].x, _169);
-        if (_63._m0->_m0._m5 != 0u)
+        uint _348 = atomic_fetch_add_explicit((device atomic_uint*)&_66._m0->_m0._m10->_m0[(_66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m5 * 4u) + 1u], 1u, memory_order_relaxed);
+        _66._m0->_m0._m9->_m0[_66._m0->_m0._m7->_m0[_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x]._m6 + _348] = uint2(_66._m0->_m0._m6->_m0[gl_WorkGroupID.x].x, _173);
+        if (_66._m0->_m0._m5 != 0u)
         {
-            uint _380 = atomic_fetch_add_explicit((device atomic_uint*)&_63._m0->_m0._m11->_m0[0], 1u, memory_order_relaxed);
-            uint _388 = atomic_fetch_add_explicit((device atomic_uint*)&_63._m0->_m0._m11->_m0[1], _185._m6, memory_order_relaxed);
+            uint _383 = atomic_fetch_add_explicit((device atomic_uint*)&_66._m0->_m0._m11->_m0[0], 1u, memory_order_relaxed);
+            uint _391 = atomic_fetch_add_explicit((device atomic_uint*)&_66._m0->_m0._m11->_m0[1], _189._m8, memory_order_relaxed);
         }
         break;
     } while(false);

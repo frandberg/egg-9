@@ -54,6 +54,7 @@ struct ClusterLights;
 struct Vertices;
 struct Clusters;
 struct ClusterIndices;
+struct ClusterTriangles;
 struct Draw_1;
 struct Vertex_1;
 
@@ -168,6 +169,7 @@ struct ClusterInstance
     device Vertices* vertices;
     device Clusters* clusters;
     device ClusterIndices* indices;
+    device ClusterTriangles* triangles;
     uint draw;
     uint list;
     uint visible_offset;
@@ -196,7 +198,10 @@ struct Cluster
     float deviation;
     float parent_deviation;
     uint first_index;
+    uint vertex_count;
+    uint first_triangle;
     uint triangle_count;
+    char _m0_final_padding[8];
 };
 
 struct Clusters
@@ -207,6 +212,11 @@ struct Clusters
 struct ClusterIndices
 {
     uint indices[1];
+};
+
+struct ClusterTriangles
+{
+    uint triangles[1];
 };
 
 struct ClusterInstances
@@ -232,39 +242,42 @@ bool pullClusterVertex(thread Vertex& vertex0, thread uint& draw_index, thread u
     uint2 entry = push_constants.visible->entries[int(gl_InstanceIndex)];
     draw_index = push_constants.instances->instances[entry.x].draw;
     cluster = entry.y;
-    uint first = push_constants.instances->instances[entry.x].clusters->clusters[entry.y].first_index;
     uint count = push_constants.instances->instances[entry.x].clusters->clusters[entry.y].triangle_count;
     if (uint(int(gl_VertexIndex)) >= (count * 3u))
     {
         return false;
     }
-    uint index = push_constants.instances->instances[entry.x].indices->indices[first + uint(int(gl_VertexIndex))];
-    Vertex _284;
-    _284.position_u = push_constants.instances->instances[entry.x].vertices->vertices[index].position_u;
-    _284.normal_v = push_constants.instances->instances[entry.x].vertices->vertices[index].normal_v;
-    _284.tangent = push_constants.instances->instances[entry.x].vertices->vertices[index].tangent;
-    vertex0 = _284;
+    uint first_triangle = push_constants.instances->instances[entry.x].clusters->clusters[entry.y].first_triangle;
+    uint triangle = push_constants.instances->instances[entry.x].triangles->triangles[first_triangle + (uint(int(gl_VertexIndex)) / 3u)];
+    uint corner = (triangle >> (8u * (uint(int(gl_VertexIndex)) % 3u))) & 255u;
+    uint first = push_constants.instances->instances[entry.x].clusters->clusters[entry.y].first_index;
+    uint index = push_constants.instances->instances[entry.x].indices->indices[first + corner];
+    Vertex _324;
+    _324.position_u = push_constants.instances->instances[entry.x].vertices->vertices[index].position_u;
+    _324.normal_v = push_constants.instances->instances[entry.x].vertices->vertices[index].normal_v;
+    _324.tangent = push_constants.instances->instances[entry.x].vertices->vertices[index].tangent;
+    vertex0 = _324;
     return true;
 }
 
 static inline __attribute__((always_inline))
 void placeVertex(thread const Vertex& vertex0, thread const uint& draw_index, constant PushConstants& push_constants, thread float3& out_world, thread float3& out_normal, thread float4& out_tangent, thread float2& out_texcoord, thread uint& out_draw, thread float3& out_local, thread uint2& out_part, thread uint& gl_VertexIndex, thread float4& gl_Position)
 {
-    Draw _87;
-    _87.model = push_constants.draws->draws[draw_index].model;
-    _87.normal_matrix[0] = push_constants.draws->draws[draw_index].normal_matrix[0];
-    _87.normal_matrix[1] = push_constants.draws->draws[draw_index].normal_matrix[1];
-    _87.normal_matrix[2] = push_constants.draws->draws[draw_index].normal_matrix[2];
-    _87.base_color = push_constants.draws->draws[draw_index].base_color;
-    _87.emissive_cutoff = push_constants.draws->draws[draw_index].emissive_cutoff;
-    _87.factors = push_constants.draws->draws[draw_index].factors;
-    _87.textures = push_constants.draws->draws[draw_index].textures;
-    _87.more_textures = push_constants.draws->draws[draw_index].more_textures;
-    _87.samplers = push_constants.draws->draws[draw_index].samplers;
-    _87.more_samplers = push_constants.draws->draws[draw_index].more_samplers;
-    _87.detail = push_constants.draws->draws[draw_index].detail;
-    _87.detail_factors = push_constants.draws->draws[draw_index].detail_factors;
-    Draw draw = _87;
+    Draw _90;
+    _90.model = push_constants.draws->draws[draw_index].model;
+    _90.normal_matrix[0] = push_constants.draws->draws[draw_index].normal_matrix[0];
+    _90.normal_matrix[1] = push_constants.draws->draws[draw_index].normal_matrix[1];
+    _90.normal_matrix[2] = push_constants.draws->draws[draw_index].normal_matrix[2];
+    _90.base_color = push_constants.draws->draws[draw_index].base_color;
+    _90.emissive_cutoff = push_constants.draws->draws[draw_index].emissive_cutoff;
+    _90.factors = push_constants.draws->draws[draw_index].factors;
+    _90.textures = push_constants.draws->draws[draw_index].textures;
+    _90.more_textures = push_constants.draws->draws[draw_index].more_textures;
+    _90.samplers = push_constants.draws->draws[draw_index].samplers;
+    _90.more_samplers = push_constants.draws->draws[draw_index].more_samplers;
+    _90.detail = push_constants.draws->draws[draw_index].detail;
+    _90.detail_factors = push_constants.draws->draws[draw_index].detail_factors;
+    Draw draw = _90;
     float4 world = draw.model * float4(vertex0.position_u.xyz, 1.0);
     float3x3 normal_matrix = float3x3(float3(draw.normal_matrix[0].xyz), float3(draw.normal_matrix[1].xyz), float3(draw.normal_matrix[2].xyz));
     out_world = world.xyz;
@@ -283,11 +296,11 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     Vertex param;
     uint param_1;
     uint param_2;
-    bool _294 = pullClusterVertex(param, param_1, param_2, push_constants, gl_VertexIndex, gl_InstanceIndex);
+    bool _334 = pullClusterVertex(param, param_1, param_2, push_constants, gl_VertexIndex, gl_InstanceIndex);
     Vertex vertex0 = param;
     uint draw_index = param_1;
     uint cluster = param_2;
-    if (_294)
+    if (_334)
     {
         Vertex param_3 = vertex0;
         uint param_4 = draw_index;

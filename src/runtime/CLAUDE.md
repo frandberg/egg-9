@@ -234,9 +234,9 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   `error.MeshBufferSizeMismatch`, an index as `error.MeshIndexOutOfRange`, a cluster as
   `error.MeshClusterInvalid`, logged with the file. Its vertices go into a static storage buffer, its
   levels' indices into a static index buffer, and its clusters with the indices they name — from the
-  lowest any names — into a static storage buffer of their own, staged with its pages; the ticket read
+  lowest any names — and their triangles into a static storage buffer of their own, staged with its pages; the ticket read
   after the last write covers every one, so one ticket says the whole mesh is resident. **Not the
-  indices whole in both**: a cluster's triangles are read by address, which an index buffer has not
+  indices whole in both**: a cluster's vertices are read by address, which an index buffer has not
   got, and a level's by the index buffer, so each holds what is read from it.
 - **An upload that finds the staging budget spent waits for the writes ahead of it** (`uploadBytes`,
   `uploadLevels`, `waitForStaging`): everything staged so far sent and waited for, then the write asked

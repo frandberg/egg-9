@@ -500,9 +500,9 @@ test "a mesh is ready once waited for, its buffers and textures on the device, a
     for (textures) |texture| try std.testing.expectError(error.TextureNotFound, gpu.textureIndex(texture));
 }
 
-/// The fixture quad given a cluster: six more indices — its two triangles again — and one cluster over
-/// them, its layout and buffer written into `dir` beside its pages. `straying` makes the cluster stray
-/// more than its parent, which the format refuses.
+/// The fixture quad given a cluster: its vertices as more indices, one cluster over them, and the
+/// cluster's two triangles — the quad's — its layout and buffer written into `dir` beside its pages.
+/// `straying` makes the cluster stray more than its parent, which the format refuses.
 fn writeClusteredQuad(arena: std.mem.Allocator, dir: std.Io.Dir, straying: bool) !void {
     const io = std.testing.io;
     const built = std.fs.path.dirname(try findFixtureArtifact(arena, .{ .mesh = quad })).?;
@@ -515,7 +515,12 @@ fn writeClusteredQuad(arena: std.mem.Allocator, dir: std.Io.Dir, straying: bool)
     var layout = try asset.MeshLayout.parse(arena, json);
     const whole = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, "quad.bin" }), arena, .limited(1 << 20));
     const vertex_bytes = layout.vertex_count * @sizeOf(asset.MeshLayout.Vertex);
-    const triangles = whole[vertex_bytes..][0 .. layout.index_count * 4];
+    const indices = std.mem.bytesAsSlice(u32, whole[vertex_bytes..][0 .. layout.index_count * 4]);
+    // Its vertices in order, so each triangle's corners are the quad's own indices.
+    const vertices = try arena.alloc(u32, layout.vertex_count);
+    for (vertices, 0..) |*vertex, place| vertex.* = @intCast(place);
+    const triangles = try arena.alloc(asset.MeshLayout.ClusterTriangle, indices.len / 3);
+    for (triangles, 0..) |*triangle, place| triangle.* = .{ @intCast(indices[place * 3]), @intCast(indices[place * 3 + 1]), @intCast(indices[place * 3 + 2]), 0 };
     const cluster: asset.MeshLayout.Cluster = .{
         .bounds = .{ 0, 0, 0, 2 },
         .sphere = .{ 0, 0, 0, 2 },
@@ -523,14 +528,17 @@ fn writeClusteredQuad(arena: std.mem.Allocator, dir: std.Io.Dir, straying: bool)
         .deviation = if (straying) 1 else 0,
         .parent_deviation = if (straying) 0.5 else std.math.floatMax(f32),
         .first_index = layout.index_count,
-        .triangle_count = layout.index_count / 3,
+        .vertex_count = layout.vertex_count,
+        .first_triangle = 0,
+        .triangle_count = @intCast(triangles.len),
     };
     const submeshes = try arena.dupe(asset.MeshLayout.Submesh, layout.submeshes);
     submeshes[0].clusters = .{ .first = 0, .count = 1 };
     layout.submeshes = submeshes;
     layout.cluster_count = 1;
-    layout.index_count *= 2;
-    try dir.writeFile(io, .{ .sub_path = "mesh/quad.bin", .data = try std.mem.concat(arena, u8, &.{ whole, triangles, std.mem.asBytes(&cluster) }) });
+    layout.cluster_triangle_count = @intCast(triangles.len);
+    layout.index_count += layout.vertex_count;
+    try dir.writeFile(io, .{ .sub_path = "mesh/quad.bin", .data = try std.mem.concat(arena, u8, &.{ whole, std.mem.sliceAsBytes(vertices), std.mem.asBytes(&cluster), std.mem.sliceAsBytes(triangles) }) });
     var out: std.Io.Writer.Allocating = .init(arena);
     try layout.write(&out.writer);
     try dir.writeFile(io, .{ .sub_path = "mesh/quad.json", .data = out.written() });
@@ -538,7 +546,7 @@ fn writeClusteredQuad(arena: std.mem.Allocator, dir: std.Io.Dir, straying: bool)
 
 // Counted short, a mesh with clusters is refused as longer than it says; uploaded into the index buffer,
 // its clusters would be read as indices.
-test "a mesh's clusters load into a buffer of their own, beside the indices they name" {
+test "a mesh's clusters load into a buffer of their own, beside the vertices they name and their triangles" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     var tmp = std.testing.tmpDir(.{});
@@ -553,8 +561,10 @@ test "a mesh's clusters load into a buffer of their own, beside the indices they
     try manager.wait(.{ .mesh = quad });
     const mesh = manager.mesh(quad).?;
     const clusters = mesh.clusters.?;
-    // The quad's six indices come first, the cluster's six after them.
+    // The quad's six indices come first, the cluster's four vertices after them, then its two triangles
+    // after the cluster and those four.
     try std.testing.expectEqual(@as(u32, 6), clusters.indices_from);
+    try std.testing.expectEqual(@as(usize, @sizeOf(asset.MeshLayout.Cluster) + 4 * @sizeOf(u32)), clusters.triangles_offset);
     _ = try gpu.gpuAddress(clusters.buffer);
     manager.unload(.{ .mesh = quad });
     try std.testing.expectError(error.BufferNotFound, gpu.gpuAddress(clusters.buffer));

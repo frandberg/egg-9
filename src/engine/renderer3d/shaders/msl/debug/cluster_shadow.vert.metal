@@ -15,6 +15,7 @@ struct ClusterLights;
 struct Vertices;
 struct Clusters;
 struct ClusterIndices;
+struct ClusterTriangles;
 struct Vertex_1;
 
 struct Vertex
@@ -113,6 +114,7 @@ struct ClusterInstance
     device Vertices* vertices;
     device Clusters* clusters;
     device ClusterIndices* indices;
+    device ClusterTriangles* triangles;
     uint draw;
     uint list;
     uint visible_offset;
@@ -141,7 +143,10 @@ struct Cluster
     float deviation;
     float parent_deviation;
     uint first_index;
+    uint vertex_count;
+    uint first_triangle;
     uint triangle_count;
+    char _m0_final_padding[8];
 };
 
 struct Clusters
@@ -152,6 +157,11 @@ struct Clusters
 struct ClusterIndices
 {
     uint indices[1];
+};
+
+struct ClusterTriangles
+{
+    uint triangles[1];
 };
 
 struct ClusterInstances
@@ -172,18 +182,21 @@ bool pullClusterVertex(thread Vertex& vertex0, thread uint& draw_index, thread u
     uint2 entry = push_constants.visible->entries[int(gl_InstanceIndex)];
     draw_index = push_constants.instances->instances[entry.x].draw;
     cluster = entry.y;
-    uint first = push_constants.instances->instances[entry.x].clusters->clusters[entry.y].first_index;
     uint count = push_constants.instances->instances[entry.x].clusters->clusters[entry.y].triangle_count;
     if (uint(int(gl_VertexIndex)) >= (count * 3u))
     {
         return false;
     }
-    uint index = push_constants.instances->instances[entry.x].indices->indices[first + uint(int(gl_VertexIndex))];
-    Vertex _201;
-    _201.position_u = push_constants.instances->instances[entry.x].vertices->vertices[index].position_u;
-    _201.normal_v = push_constants.instances->instances[entry.x].vertices->vertices[index].normal_v;
-    _201.tangent = push_constants.instances->instances[entry.x].vertices->vertices[index].tangent;
-    vertex0 = _201;
+    uint first_triangle = push_constants.instances->instances[entry.x].clusters->clusters[entry.y].first_triangle;
+    uint triangle = push_constants.instances->instances[entry.x].triangles->triangles[first_triangle + (uint(int(gl_VertexIndex)) / 3u)];
+    uint corner = (triangle >> (8u * (uint(int(gl_VertexIndex)) % 3u))) & 255u;
+    uint first = push_constants.instances->instances[entry.x].clusters->clusters[entry.y].first_index;
+    uint index = push_constants.instances->instances[entry.x].indices->indices[first + corner];
+    Vertex _240;
+    _240.position_u = push_constants.instances->instances[entry.x].vertices->vertices[index].position_u;
+    _240.normal_v = push_constants.instances->instances[entry.x].vertices->vertices[index].normal_v;
+    _240.tangent = push_constants.instances->instances[entry.x].vertices->vertices[index].tangent;
+    vertex0 = _240;
     return true;
 }
 
@@ -201,11 +214,11 @@ vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uin
     Vertex param;
     uint param_1;
     uint param_2;
-    bool _211 = pullClusterVertex(param, param_1, param_2, push_constants, gl_InstanceIndex, gl_VertexIndex);
+    bool _250 = pullClusterVertex(param, param_1, param_2, push_constants, gl_InstanceIndex, gl_VertexIndex);
     Vertex vertex0 = param;
     uint draw_index = param_1;
     uint cluster = param_2;
-    if (_211)
+    if (_250)
     {
         Vertex param_3 = vertex0;
         uint param_4 = draw_index;

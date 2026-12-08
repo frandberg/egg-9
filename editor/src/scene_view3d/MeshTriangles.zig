@@ -155,9 +155,17 @@ pub const testing = if (builtin.is_test) struct {
             self.tmp.cleanup();
         }
 
-        /// A mesh of `positions` and `indices`, one submesh, its `clusters` after the indices, written as
-        /// `<name>.json` and `<name>.bin` under `handle`, and the manifest written again.
-        pub fn addMesh(self: *Root, name: []const u8, handle: asset.MeshHandle, positions: []const math.Vec3f, indices: []const u32, clusters: []const asset.MeshLayout.Cluster) !void {
+        /// What a mesh's clusters add to its buffer: their vertices, as indices after its own, the
+        /// clusters, and their triangles.
+        pub const Clustered = struct {
+            vertices: []const u32,
+            clusters: []const asset.MeshLayout.Cluster,
+            triangles: []const asset.MeshLayout.ClusterTriangle,
+        };
+
+        /// A mesh of `positions` and `indices`, one submesh, cut into `clustered`'s clusters when given,
+        /// written as `<name>.json` and `<name>.bin` under `handle`, and the manifest written again.
+        pub fn addMesh(self: *Root, name: []const u8, handle: asset.MeshHandle, positions: []const math.Vec3f, indices: []const u32, clustered: ?Clustered) !void {
             const arena = self.arena.allocator();
             const io = std.testing.io;
             const vertices = try arena.alloc(asset.MeshLayout.Vertex, positions.len);
@@ -169,16 +177,18 @@ pub const testing = if (builtin.is_test) struct {
                     bounds.max[axis] = @max(bounds.max[axis], value);
                 }
             }
-            const buffer = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(vertices), std.mem.sliceAsBytes(indices), std.mem.sliceAsBytes(clusters) });
+            const added: Clustered = clustered orelse .{ .vertices = &.{}, .clusters = &.{}, .triangles = &.{} };
+            const buffer = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(vertices), std.mem.sliceAsBytes(indices), std.mem.sliceAsBytes(added.vertices), std.mem.sliceAsBytes(added.clusters), std.mem.sliceAsBytes(added.triangles) });
             const layout: asset.MeshLayout = .{
                 .buffer = try std.fmt.allocPrint(arena, "{s}.bin", .{name}),
                 .vertex_count = @intCast(positions.len),
-                .index_count = @intCast(indices.len),
-                .cluster_count = @intCast(clusters.len),
+                .index_count = @intCast(indices.len + added.vertices.len),
+                .cluster_count = @intCast(added.clusters.len),
+                .cluster_triangle_count = @intCast(added.triangles.len),
                 .bounds = bounds,
                 .submeshes = try arena.dupe(asset.MeshLayout.Submesh, &.{.{
                     .levels = &.{.{ .first_index = 0, .index_count = @intCast(indices.len) }},
-                    .clusters = if (clusters.len == 0) null else .{ .first = 0, .count = @intCast(clusters.len) },
+                    .clusters = if (added.clusters.len == 0) null else .{ .first = 0, .count = @intCast(added.clusters.len) },
                     .material = 0,
                     .bounds = bounds,
                 }}),
@@ -201,7 +211,7 @@ test "a mesh's triangles are read from its artifacts once, and one the manifest 
     var root: testing.Root = try .init();
     defer root.deinit();
     const quad: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000001);
-    try root.addMesh("quad", quad, testing.quad, testing.quad_indices, &.{});
+    try root.addMesh("quad", quad, testing.quad, testing.quad_indices, null);
     var triangles: MeshTriangles = .init(std.testing.allocator, std.testing.io);
     defer triangles.deinit();
     const found = (try triangles.find(root.path, quad)).?;
@@ -218,13 +228,19 @@ test "a mesh cut into clusters is read for picking: its buffer holds them after 
     var root: testing.Root = try .init();
     defer root.deinit();
     const quad: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_000000000001);
-    // The quad's two triangles, one cluster of the full surface.
-    const cluster: asset.MeshLayout.Cluster = .{ .bounds = .{ 0, 0, 0, 1 }, .sphere = .{ 0, 0, 0, 1 }, .parent_sphere = .{ 0, 0, 0, 1 }, .deviation = 0, .parent_deviation = std.math.floatMax(f32), .first_index = 0, .triangle_count = 2 };
-    try root.addMesh("quad", quad, testing.quad, testing.quad_indices, &.{cluster});
+    // The quad's two triangles, one cluster of the full surface over its four vertices.
+    const cluster: asset.MeshLayout.Cluster = .{ .bounds = .{ 0, 0, 0, 1 }, .sphere = .{ 0, 0, 0, 1 }, .parent_sphere = .{ 0, 0, 0, 1 }, .deviation = 0, .parent_deviation = std.math.floatMax(f32), .first_index = @intCast(testing.quad_indices.len), .vertex_count = 4, .first_triangle = 0, .triangle_count = 2 };
+    const corners = testing.quad_indices;
+    try root.addMesh("quad", quad, testing.quad, testing.quad_indices, .{
+        .vertices = &.{ 0, 1, 2, 3 },
+        .clusters = &.{cluster},
+        .triangles = &.{ .{ @intCast(corners[0]), @intCast(corners[1]), @intCast(corners[2]), 0 }, .{ @intCast(corners[3]), @intCast(corners[4]), @intCast(corners[5]), 0 } },
+    });
     var triangles: MeshTriangles = .init(std.testing.allocator, std.testing.io);
     defer triangles.deinit();
     const found = (try triangles.find(root.path, quad)).?;
-    try std.testing.expectEqualSlices(u32, testing.quad_indices, found.indices);
+    const level = found.submeshes[0];
+    try std.testing.expectEqualSlices(u32, testing.quad_indices, found.indices[level.first_index..][0..level.index_count]);
 }
 
 test "a ray meets a mesh at its nearest triangle, and not where only its box is" {
