@@ -26,6 +26,7 @@ test {
     _ = @import("tests/buffer_address.zig");
     _ = @import("tests/buffers.zig");
     _ = @import("tests/compute.zig");
+    _ = @import("tests/counters.zig");
     _ = @import("tests/frames.zig");
     _ = @import("tests/handles.zig");
     _ = @import("tests/indirect.zig");

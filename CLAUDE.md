@@ -244,7 +244,9 @@ At the root:
   into one — its color and its depth, the depth then attached — and refused a read, a pass mixing
   sample counts and a resolve that cannot take its samples, a pass's time on the GPU read once its
   frame finished — the newest such frame's, longer for more work, none for a slot no pass named or a
-  canceled frame, on Metal, and refused by name on Vulkan — compute on Metal: a dispatch writing each
+  canceled frame, on Metal, and refused by name on Vulkan — counters read once their frame finished,
+  what its shaders added from zero, the newest frame that asked, kept when its slot is asked for again
+  and not a canceled frame's, on Metal, and refused by name on Vulkan — compute on Metal: a dispatch writing each
   thread's value once in groups of its shader's size, a pass reading what the one before it wrote frame
   after frame at depths 1 and 3, a draw taking the instance count a dispatch wrote, cleared each frame,
   indexed or not, and each refusal by name, and on Vulkan compute, indirect draws and clears refused by
@@ -1112,7 +1114,7 @@ live`).
   the frame-scoped `Frame`/`CommandBuffer`, implemented on Metal — macOS's — and on Vulkan
   with VMA — Windows' and Linux's — a program built on its target's, each shader's SPIR-V converted to MSL at build time: offscreen and depth targets, a transfer
   queue apart from frames, resources freed once no submission names them, never with a stall, per-frame dynamic buffers reached by GPU address, one global bindless table
-  of textures and samplers, mip chains, readback.
+  of textures and samplers, mip chains, readback, and pass times and counters read a frame late on Metal.
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — its drawables kept in groups,
   each ready to draw and reached by a handle, plus what is drawn for one frame alone: tiled parallax
   background layers, then depth-sorted sprites (per-quad filter and `sort_order`, view culling,

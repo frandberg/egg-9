@@ -34,6 +34,7 @@ const Texture = @import("texture.zig");
 const Sampler = @import("sampler.zig");
 const Limits = @import("Limits.zig");
 const PassTimes = @import("pass_times.zig");
+const Counters = @import("counters.zig");
 const fmt = @import("format.zig");
 const Format = fmt.Format;
 
@@ -93,6 +94,10 @@ pub const Error = error{
     PassTimesCountInvalid,
     PassTimesNotFound,
     PassTimesOutputInvalid,
+    CountersUnsupported,
+    CountersCountInvalid,
+    CountersNotFound,
+    CountersOutputInvalid,
     ReadbackFormatUnsupported,
     SurfaceMissing,
     Unexpected,
@@ -338,6 +343,27 @@ pub fn readPassTimes(self: Context, times_handle: PassTimes.Handle, out: []?std.
     return self.vtab.readPassTimes(self.ctx, times_handle, out) catch |err| return boundary.receive(Error, err);
 }
 
+/// A set of `desc.count` counters a frame's shaders add into (`CommandBuffer.countersAddress`). It keeps
+/// one set of slots per frame in flight, so a frame never waits for one before it to be read.
+/// `error.CountersUnsupported` where `Limits.counters` is `false`; `error.CountersCountInvalid` for a
+/// count of 0.
+pub fn createCounters(self: Context, desc: Counters.Desc) Error!Counters.Handle {
+    return self.vtab.createCounters(self.ctx, desc) catch |err| return boundary.receive(Error, err);
+}
+
+pub fn destroyCounters(self: Context, counters_handle: Counters.Handle) void {
+    self.vtab.destroyCounters(self.ctx, counters_handle);
+}
+
+/// Each counter's value in the newest frame whose submission has finished and that asked for them,
+/// into `out`, one element per counter (`error.CountersOutputInvalid` for another length): what its
+/// shaders added from zero. Returns that frame's number, counted from the device's first; `null`, and
+/// `out` untouched, while no such frame has finished. Never waits: a frame is read a frame or more
+/// after it was recorded. `error.CountersNotFound` for a set this device does not hold.
+pub fn readCounters(self: Context, counters_handle: Counters.Handle, out: []u32) Error!?u64 {
+    return self.vtab.readCounters(self.ctx, counters_handle, out) catch |err| return boundary.receive(Error, err);
+}
+
 pub const VTab = struct {
     limits: *const fn (*anyopaque) Limits,
     surfaceSize: *const fn (*anyopaque, Surface.Handle) Error!math.Size2Du,
@@ -375,4 +401,7 @@ pub const VTab = struct {
     createPassTimes: *const fn (*anyopaque, PassTimes.Desc) Error!PassTimes.Handle,
     destroyPassTimes: *const fn (*anyopaque, PassTimes.Handle) void,
     readPassTimes: *const fn (*anyopaque, PassTimes.Handle, []?std.Io.Duration) Error!?u64,
+    createCounters: *const fn (*anyopaque, Counters.Desc) Error!Counters.Handle,
+    destroyCounters: *const fn (*anyopaque, Counters.Handle) void,
+    readCounters: *const fn (*anyopaque, Counters.Handle, []u32) Error!?u64,
 };

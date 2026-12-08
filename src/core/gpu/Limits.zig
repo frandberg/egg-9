@@ -33,3 +33,6 @@ compute: bool,
 /// Whether a render pass can be timed (`Context.createPassTimes`): `false` refuses a set with
 /// `error.PassTimesUnsupported`.
 pass_times: bool,
+/// Whether shaders can count into counters read back a frame late (`Context.createCounters`): `false`
+/// refuses a set with `error.CountersUnsupported`.
+counters: bool,

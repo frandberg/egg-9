@@ -95,6 +95,7 @@ pub fn limits(self: *const Device) Gpu.Limits {
         .max_uniform_buffer_range = max_buffer,
         .max_storage_buffer_range = max_buffer,
         .pass_times = self.timestamps != null,
+        .counters = true,
         .compute = true,
     };
 }

@@ -112,6 +112,14 @@ pub fn gpuAddress(self: CommandBuffer, buffer: Buffer.Handle) Error!u64 {
     return self.vtab.gpuAddress(self.ctx, buffer) catch |err| return boundary.receive(Error, err);
 }
 
+/// The address of `counters`' slots for the frame being recorded, `u32`s in order, for a shader to add
+/// into (`atomicAdd`) — zeroed the first time the frame asks, so what the frame's shaders add is read
+/// once it has finished (`Context.readCounters`). Push it as a shader constant.
+/// `error.CountersNotFound` for a set this device does not hold.
+pub fn countersAddress(self: CommandBuffer, counters: Gpu.Counters.Handle) Error!u64 {
+    return self.vtab.countersAddress(self.ctx, counters) catch |err| return boundary.receive(Error, err);
+}
+
 /// Begin writing `size` bytes at `offset` into the recording frame's slot of a dynamic buffer: fill
 /// the returned `bytes` directly — they are the slot's mapped memory — then `endBufferWrite`, or
 /// `cancelBufferWrite` on a failure in between. A buffer with no host mapping is
@@ -221,6 +229,7 @@ pub const VTab = struct {
     bindIndexBuffer: *const fn (*anyopaque, Buffer.Handle, u64, IndexType) Error!void,
     offscreenTextureIndex: *const fn (*anyopaque, Gpu.OffscreenTarget.Handle) Error!u32,
     gpuAddress: *const fn (*anyopaque, Buffer.Handle) Error!u64,
+    countersAddress: *const fn (*anyopaque, Gpu.Counters.Handle) Error!u64,
     beginBufferWrite: *const fn (*anyopaque, Buffer.Handle, u64, usize) Error!Buffer.WriteDesc,
     endBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) Error!void,
     cancelBufferWrite: *const fn (*anyopaque, Buffer.WriteDesc) void,

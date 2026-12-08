@@ -54,6 +54,10 @@ instance extensions and a presentation-support query) and surfaces arrive made (
   Metal timed passes first, by the rule that a new part of the GPU interface is explored on Metal
   before Vulkan; here it is timestamp queries at a pass's start and end, read a frame late, made
   nanoseconds by `timestampPeriod`.
+- **Counters are not kept yet** (`Gpu.Counters`): `Limits.counters` is `false`, a set is refused with
+  `error.CountersUnsupported`, and asking a frame for one with `error.CountersNotFound`. Here it is a
+  host-visible buffer per frame slot, zeroed when its frame first asks and read once its timeline
+  value passes, as Metal's are.
 
 - **Frame pacing is `GpuConfig.max_frames_in_flight`, comptime, default 3.** The program declares
   it in its platform (`application.Desc.platform`, under `gpu`) — what every backend means alike, as

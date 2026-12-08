@@ -627,6 +627,14 @@ pub fn RenderContext(comptime frames: u32) type {
             return try recorder.resources.gpuAddress(handle, recorder.frame_index);
         }
 
+        /// The set's slot for this frame, zeroed the first time the frame asks.
+        fn countersAddress(ctx: *anyopaque, handle: Gpu.Counters.Handle) !u64 {
+            const recorder = recorderFrom(ctx);
+            const set = recorder.resources.getCounters(handle) orelse return error.CountersNotFound;
+            if (!set.recording[recorder.frame_index]) set.beginCounting(recorder.frame_index);
+            return set.buffers[recorder.frame_index].gpuAddress();
+        }
+
         fn beginBufferWrite(ctx: *anyopaque, handle: Gpu.Buffer.Handle, offset: u64, size: usize) !Gpu.Buffer.WriteDesc {
             const recorder = recorderFrom(ctx);
             return try recorder.resources.beginFrameBufferWrite(handle, offset, size, recorder.frame_index);
@@ -719,6 +727,7 @@ pub fn RenderContext(comptime frames: u32) type {
             .bindIndexBuffer = &bindIndexBuffer,
             .offscreenTextureIndex = &offscreenTextureIndex,
             .gpuAddress = &gpuAddress,
+            .countersAddress = &countersAddress,
             .beginBufferWrite = &beginBufferWrite,
             .endBufferWrite = &endBufferWrite,
             .cancelBufferWrite = &cancelBufferWrite,

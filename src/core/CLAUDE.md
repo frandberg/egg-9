@@ -327,6 +327,14 @@ Key pieces:
     late, never waited for**: a set holds its slots once per frame in flight, like every per-frame
     resource, and a read gives the newest finished frame that named one, with its number. A backend
     that cannot time a pass says so (`Limits.pass_times`) and refuses a set by name.
+  - **What a frame's shaders count is read back the same way** (`Gpu.Counters`,
+    `CommandBuffer.countersAddress`, `Context.readCounters`): `u32`s a shader adds into by address,
+    zeroed the first time a frame asks for them, a set per frame in flight, the newest finished frame's
+    read with its number and never waited for — what a choice made on the GPU, a cull, reports to the
+    CPU. **A resource of its own, not a buffer read back**: `readbackBytes` stalls the device, and a
+    frame-late read of any buffer would have the backend copy each one out before its slot is reused;
+    a few counters are copied out as pass times are. A backend without them says so
+    (`Limits.counters`) and refuses a set by name.
   - `RenderTarget` is the attachment *reference* (`.surface` or `.offscreen`), not a resource. A
     surface is as much a target as an offscreen image, which is why neither variant is `.target`.
 - `window_system/` — `WindowSystem.Context`, windows, events, sizes, the cursor's shape and mode

@@ -177,6 +177,51 @@ pub fn PassTimes(comptime frames: u32) type {
     };
 }
 
+/// A set of counters (`Gpu.Counters`): a shared buffer per frame slot, zeroed when its frame first asks
+/// for it, and which frame each slot's values are.
+pub fn Counters(comptime frames: u32) type {
+    return struct {
+        count: u32,
+        buffers: [frames]*metal.Buffer,
+        /// Per frame slot: whether the frame recording asked for the set.
+        recording: [frames]bool = @splat(false),
+        /// Per frame slot: the submitted frame that asked for the set there, once it was submitted.
+        submitted: [frames]?Submitted = @splat(null),
+        /// The newest finished frame whose slot was asked for again before it was read, and its values,
+        /// as `PassTimes.kept` is.
+        kept_frame: ?u64 = null,
+        kept: []u32,
+
+        pub const Submitted = PassTimes(frames).Submitted;
+
+        fn release(self: *const @This(), allocator: std.mem.Allocator) void {
+            for (self.buffers) |buffer| buffer.release();
+            allocator.free(self.kept);
+        }
+
+        /// `frame_index`'s slot's values, in place: shared memory the CPU reads and writes.
+        pub fn values(self: *const @This(), frame_index: usize) []u32 {
+            const contents: [*]u32 = @ptrCast(@alignCast(self.buffers[frame_index].contents()));
+            return contents[0..self.count];
+        }
+
+        /// The frame recording asks for the set on `frame_index` for the first time: what the frame
+        /// before it there counted is kept when it is the newest, and the slot zeroed. That frame has
+        /// finished: a frame begins on a slot only once the one before it there has.
+        pub fn beginCounting(self: *@This(), frame_index: usize) void {
+            if (self.submitted[frame_index]) |done| {
+                if (self.kept_frame == null or done.frame > self.kept_frame.?) {
+                    @memcpy(self.kept, self.values(frame_index));
+                    self.kept_frame = done.frame;
+                }
+            }
+            @memset(self.values(frame_index), 0);
+            self.recording[frame_index] = true;
+            self.submitted[frame_index] = null;
+        }
+    };
+}
+
 /// What sampling a pass's time marks as not sampled (`MTLCounterDontSample`), and a sample the device
 /// could not take reads as (`MTLCounterErrorValue`).
 pub const counter_dont_sample: usize = std.math.maxInt(usize);
@@ -208,6 +253,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         offscreen_targets: std.AutoHashMapUnmanaged(Gpu.OffscreenTarget.Handle, OffscreenTarget(frames)) = .empty,
         surfaces: std.AutoHashMapUnmanaged(Gpu.Surface.Handle, Surface) = .empty,
         pass_times: std.AutoHashMapUnmanaged(Gpu.PassTimes.Handle, PassTimes(frames)) = .empty,
+        counters: std.AutoHashMapUnmanaged(Gpu.Counters.Handle, Counters(frames)) = .empty,
         /// The writes begun and not yet ended or canceled, behind the handles a `WriteDesc` carries.
         active_writes: ActiveWriteStore,
         global_tables: GlobalTables,
@@ -248,6 +294,9 @@ pub fn ResourceManager(comptime frames: u32) type {
             var times = self.pass_times.valueIterator();
             while (times.next()) |set| set.release(self.allocator);
             self.pass_times.deinit(self.allocator);
+            var counter_sets = self.counters.valueIterator();
+            while (counter_sets.next()) |set| set.release(self.allocator);
+            self.counters.deinit(self.allocator);
             var targets = self.offscreen_targets.valueIterator();
             while (targets.next()) |target| for (target.textures) |texture| texture.release();
             self.offscreen_targets.deinit(self.allocator);
@@ -641,7 +690,8 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         /// The frame recording was submitted, signaling `ticket` as frame number `frame`: what its passes
-        /// drew into stays drawn, and the times its passes named are that frame's.
+        /// drew into stays drawn, and the times its passes named and the counters it asked for are that
+        /// frame's.
         pub fn commitFrameUsages(self: *Self, ticket: u64, frame: u64) void {
             var targets = self.offscreen_targets.valueIterator();
             while (targets.next()) |target| target.submitted_rendered = target.rendered;
@@ -651,14 +701,22 @@ pub fn ResourceManager(comptime frames: u32) type {
                 submitted.* = .{ .ticket = ticket, .frame = frame };
                 recording.* = false;
             };
+            var counter_sets = self.counters.valueIterator();
+            while (counter_sets.next()) |set| for (&set.recording, &set.submitted) |*recording, *submitted| {
+                if (!recording.*) continue;
+                submitted.* = .{ .ticket = ticket, .frame = frame };
+                recording.* = false;
+            };
         }
 
-        /// The frame recording was canceled: its passes never ran, and timed nothing.
+        /// The frame recording was canceled: its passes never ran, and timed and counted nothing.
         pub fn restoreFrameUsages(self: *Self) void {
             var targets = self.offscreen_targets.valueIterator();
             while (targets.next()) |target| target.rendered = target.submitted_rendered;
             var times = self.pass_times.valueIterator();
             while (times.next()) |set| set.recording = @splat(false);
+            var counter_sets = self.counters.valueIterator();
+            while (counter_sets.next()) |set| set.recording = @splat(false);
         }
 
         //############ Pass times #################################################################
@@ -702,6 +760,38 @@ pub fn ResourceManager(comptime frames: u32) type {
                 return;
             };
             self.retired.push(.{ .pass_times = set }, retire);
+        }
+
+        //############ Counters ###################################################################
+
+        /// A set of `desc.count` counters: a shared buffer per frame slot, each resident.
+        pub fn createCounters(self: *Self, handle: Gpu.Counters.Handle, desc: Gpu.Counters.Desc) (CreateBufferError || error{CountersCountInvalid})!void {
+            std.debug.assert(!self.counters.contains(handle));
+            if (desc.count == 0) return error.CountersCountInvalid;
+            const kept = try self.allocator.alloc(u32, desc.count);
+            errdefer self.allocator.free(kept);
+            var buffers: [frames]*metal.Buffer = undefined;
+            var made: usize = 0;
+            errdefer for (buffers[0..made]) |buffer| buffer.release();
+            for (&buffers) |*buffer| {
+                buffer.* = self.device.newBufferWithLengthOptions(desc.count * @sizeOf(u32), .{}) orelse return error.OutOfDeviceMemory;
+                made += 1;
+            }
+            try self.reserveRetirement();
+            try self.counters.put(self.allocator, handle, .{ .count = desc.count, .buffers = buffers, .kept = kept });
+            for (buffers) |buffer| self.makeResident(buffer);
+        }
+
+        pub fn getCounters(self: *const Self, handle: Gpu.Counters.Handle) ?*Counters(frames) {
+            return self.counters.getPtr(handle);
+        }
+
+        pub fn destroyCounters(self: *Self, handle: Gpu.Counters.Handle, retire: Retire) void {
+            const set = if (self.counters.fetchRemove(handle)) |entry| entry.value else {
+                log.err("Trying to destroy non-existent counters: {f}", .{handle});
+                return;
+            };
+            self.retired.push(.{ .counters = set }, retire);
         }
 
         //############ Pipelines ##################################################################
@@ -858,6 +948,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             pipeline: Pipeline,
             compute_pipeline: ComputePipeline,
             pass_times: PassTimes(frames),
+            counters: Counters(frames),
 
             fn holdsTextureElements(self: *const Retired) bool {
                 return switch (self.*) {
@@ -875,7 +966,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// Room in `retired` for every resource alive and the one being made, so no destroy allocates.
         fn reserveRetirement(self: *Self) std.mem.Allocator.Error!void {
             const live = self.buffers.count() + self.textures.count() + self.samplers.count() +
-                self.offscreen_targets.count() + self.pipelines.count() + self.compute_pipelines.count() + self.pass_times.count();
+                self.offscreen_targets.count() + self.pipelines.count() + self.compute_pipelines.count() + self.pass_times.count() + self.counters.count();
             try self.retired.reserve(self.allocator, live + 1);
         }
 
@@ -935,6 +1026,10 @@ pub fn ResourceManager(comptime frames: u32) type {
                 .pipeline => |pipeline| pipeline.destroy(),
                 .compute_pipeline => |pipeline| pipeline.destroy(),
                 .pass_times => |set| set.release(self.allocator),
+                .counters => |set| {
+                    for (set.buffers) |buffer| self.evict(buffer);
+                    set.release(self.allocator);
+                },
             }
         }
 

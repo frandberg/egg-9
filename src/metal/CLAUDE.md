@@ -82,5 +82,10 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   program would read nothing. The samples are the GPU's ticks; they are made nanoseconds by the ratio of
   the two clocks between the device's start and the read (`Device.ticksToNanoseconds`, from
   `sampleTimestamps`).
+- **Counters are a shared buffer per frame slot** (`resources/resource_manager.zig`'s `Counters`),
+  resident, zeroed by the CPU the first time a frame asks for them — safe, since a frame begins on a
+  slot only once the frame before it there has finished — and committed with the frame as pass times
+  are: a canceled frame's are never read, and **a finished frame's values are kept when its slot is
+  asked for again** (`Counters.beginCounting`), for the reason a pass's times are.
 - **The backend logs under `metal`**, at `warn` unless a program's root says otherwise
   (`default_log_scope_level`), as Vulkan's does under `vulkan`.

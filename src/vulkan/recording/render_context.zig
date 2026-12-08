@@ -269,6 +269,11 @@ pub fn RenderContext(comptime frames: u32) type {
             return try recorder.resource_manager.gpuAddress(buffer_handle, recorder.frame_index);
         }
 
+        /// Counters are not kept yet (`Limits.counters`): no set exists to name.
+        fn countersAddress(_: *anyopaque, _: Gpu.Counters.Handle) !u64 {
+            return error.CountersNotFound;
+        }
+
         fn beginBufferWrite(ctx: *anyopaque, buffer_handle: Gpu.Buffer.Handle, offset: u64, size: usize) !Gpu.Buffer.WriteDesc {
             const recorder = recorderFrom(ctx);
             return try recorder.resource_manager.beginFrameBufferWrite(buffer_handle, offset, size, recorder.frame_index);
@@ -338,6 +343,7 @@ pub fn RenderContext(comptime frames: u32) type {
             .bindIndexBuffer = &bindIndexBuffer,
             .offscreenTextureIndex = &offscreenTextureIndex,
             .gpuAddress = &gpuAddress,
+            .countersAddress = &countersAddress,
             .beginBufferWrite = &beginBufferWrite,
             .endBufferWrite = &endBufferWrite,
             .cancelBufferWrite = &cancelBufferWrite,

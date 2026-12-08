@@ -590,6 +590,19 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             return error.PassTimesNotFound;
         }
 
+        /// Counters are not kept yet (`Limits.counters`).
+        fn createCounters(_: *anyopaque, _: Gpu.Counters.Desc) !Gpu.Counters.Handle {
+            return error.CountersUnsupported;
+        }
+
+        fn destroyCounters(_: *anyopaque, counters_handle: Gpu.Counters.Handle) void {
+            log.err("Trying to destroy non-existent counters: {f}", .{counters_handle});
+        }
+
+        fn readCounters(_: *anyopaque, _: Gpu.Counters.Handle, _: []u32) !?u64 {
+            return error.CountersNotFound;
+        }
+
         //############################### Frame Interface ############################################################
 
         fn frameCommandBuffer(ctx: *anyopaque) !rendering.CommandBuffer {
@@ -636,6 +649,9 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             .createPassTimes = &createPassTimes,
             .destroyPassTimes = &destroyPassTimes,
             .readPassTimes = &readPassTimes,
+            .createCounters = &createCounters,
+            .destroyCounters = &destroyCounters,
+            .readCounters = &readCounters,
         });
 
         const frame_vtab = core.boundary.implement(rendering.Frame.VTab, .{

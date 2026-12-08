@@ -482,6 +482,39 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             from(ctx).destroyRetiring(handle, ResourceManager.destroyPassTimes);
         }
 
+        fn createCounters(ctx: *anyopaque, desc: Gpu.Counters.Desc) !Gpu.Counters.Handle {
+            const self = from(ctx);
+            const handle = Gpu.Counters.Handle.next();
+            try self.resources.createCounters(handle, desc);
+            return handle;
+        }
+
+        fn destroyCounters(ctx: *anyopaque, handle: Gpu.Counters.Handle) void {
+            from(ctx).destroyRetiring(handle, ResourceManager.destroyCounters);
+        }
+
+        /// The newest frame that asked for the set and has finished — a submitted one still on its slot,
+        /// or the one kept when its slot was asked for again.
+        fn readCounters(ctx: *anyopaque, handle: Gpu.Counters.Handle, out: []u32) !?u64 {
+            const self = from(ctx);
+            const set = self.resources.getCounters(handle) orelse return error.CountersNotFound;
+            if (out.len != set.count) return error.CountersOutputInvalid;
+            const completed = self.graphics.completedValue();
+            var newest: ?usize = null;
+            for (set.submitted, 0..) |submitted, frame_index| {
+                const done = submitted orelse continue;
+                if (done.ticket > completed) continue;
+                if (newest == null or done.frame > set.submitted[newest.?].?.frame) newest = frame_index;
+            }
+            if (set.kept_frame != null and (newest == null or set.kept_frame.? > set.submitted[newest.?].?.frame)) {
+                @memcpy(out, set.kept);
+                return set.kept_frame.?;
+            }
+            const frame_index = newest orelse return null;
+            @memcpy(out, set.values(frame_index));
+            return set.submitted[frame_index].?.frame;
+        }
+
         /// The newest frame that named a slot and has finished — a submitted one still on its slot, or
         /// the one kept when its slot was recorded again — each slot's time in the GPU's ticks made
         /// nanoseconds against the CPU's clock.
@@ -554,6 +587,9 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             .createPassTimes = &createPassTimes,
             .destroyPassTimes = &destroyPassTimes,
             .readPassTimes = &readPassTimes,
+            .createCounters = &createCounters,
+            .destroyCounters = &destroyCounters,
+            .readCounters = &readCounters,
         });
 
         const frame_vtab = core.boundary.implement(rendering.Frame.VTab, .{
