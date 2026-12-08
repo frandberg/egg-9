@@ -57,6 +57,8 @@ pub const MeshHandle = MeshSet.Handle;
 pub const LightHandle = LightSet.Handle;
 /// A line `drawLines` draws: its two ends in the world, and its color.
 pub const Line = LinesPass.Line;
+/// How `render` colors surfaces: lit, or a debug view of what the level of detail drew (`setColoring`).
+pub const Coloring = ForwardPass.Coloring;
 
 /// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
 pub const Drawable = union(enum) {
@@ -93,6 +95,8 @@ pass_times: ?Gpu.PassTimes.Handle,
 counts: Counts = .{},
 /// `Options.detail_pixels`.
 detail_pixels: f32,
+/// `setColoring`.
+coloring: Coloring = .lit,
 
 /// A pass of the renderer's frame, as `Stats` times it: the cull of each pass's clusters before it.
 pub const Pass = enum { shadow_cull, shadow, forward_cull, forward, bloom, post, lines };
@@ -257,6 +261,14 @@ pub fn setClearColor(self: *Renderer3D, group: Group, color: math.Color) void {
     (self.groups.get(group) orelse return).clear_color = color;
 }
 
+/// How every group's surfaces are colored from the next `render` on: `.lit` by their materials and
+/// lights, or a debug view of the level of detail — each triangle or each cluster a flat color of its
+/// own, shaded by how squarely it faces along the view so its shape shows. A masked material is still
+/// cut; lines, bloom and the tonemap are as lit.
+pub fn setColoring(self: *Renderer3D, coloring: Coloring) void {
+    self.coloring = coloring;
+}
+
 /// `mesh` drawn in `group` at `placement` — its entity's world placement — its asset loaded into
 /// `assets` if it was not, which must hold it while it is drawn.
 pub fn addMesh(self: *Renderer3D, group: Group, assets: *AssetSet, mesh: Mesh, placement: math.Mat4f) AddMeshError!MeshHandle {
@@ -389,6 +401,7 @@ pub fn render(self: *Renderer3D, frame: Frame, group: Group, camera: Camera, out
         .camera_position = camera.transform().position,
         .ambient = environment.ambient,
         .detail = detail,
+        .coloring = self.coloring,
     }, shadow, .{ .scene = scene, .clear_color = look.clear_color }, self.findSlot(.forward), self.findSlot(.forward_cull));
     self.counts.forward.pipelines_bound = self.forward_pass.list.bound.pipelines;
     self.counts.cluster_lights = @intCast(self.forward_pass.cluster_indices.items.len);

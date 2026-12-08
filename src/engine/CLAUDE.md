@@ -666,6 +666,17 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     between them — and `render` on the CPU 0.28 ms against 0.15, a submesh recorded without choosing a
     level. A mesh no larger than this gains little over its levels; one spanning near and far — a
     terrain, a building walked through — is drawn fine where it is near, which no one level can be.
+- **What the level of detail drew is shown by coloring** (`Renderer3D.setColoring`, `Coloring`): each
+  triangle or each cluster a flat color of its own, scrambled from its index, and a submesh drawn by its
+  levels a color for its level — the forward pass's fragment stage returning it in place of its light,
+  after a masked material's cut. **The vertex stage names the triangle**, as a flat output: a cluster's
+  corners are pulled in order, three a triangle, so any of them gives its index; an indexed draw's
+  corner gives only its own vertex, so a triangle drawn by its levels takes the color of the corner its
+  flat values come from, and two sharing it share a color. Not `gl_PrimitiveID`, which in a fragment
+  stage needs Vulkan's geometry shader feature, which MoltenVK has not got. The level a submesh is
+  drawn at rides in its draw's record (`Material.more_textures`), written when the level is chosen.
+  **Shaded by how squarely the triangle faces along the view**, not toward the eye, so a triangle is
+  one color however a perspective view meets it, which its golden tests compare.
 - **Light is physically based** (`shaders/shading.glsl`): glTF's metallic-roughness model — Lambert's
   diffuse for what is not reflected and not a metal's, GGX's microfacets with Smith's height-correlated
   masking and Schlick's Fresnel, f0 0.04 for a dielectric and the base color for a metal, roughness

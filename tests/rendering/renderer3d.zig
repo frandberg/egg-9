@@ -267,6 +267,98 @@ test "a mesh near the camera is drawn whole, and far away at a simpler level, it
     }
 }
 
+test "colored by triangles, each triangle is one flat color, not its neighbor's" {
+    // The quad seen square on: its lower right triangle (0, 1, 2), right of the diagonal x + y = 63, and
+    // its upper left (2, 3, 0). Each faces along the view, so is unshaded and one color throughout.
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const quad = try stage.addMesh("quad", .{ .textures = &.{} });
+    var scene = try stage.open();
+    defer scene.deinit();
+    const group = try scene.renderer.createGroup();
+    scene.renderer.setColoring(.triangles);
+    _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = quad }, place(0, 0, 0, 1, 1));
+    const pixels = try scene.renderAndRead(group, front_camera, .r8g8b8a8_srgb);
+    const lower_right = pixels[(40 * size.width + 40) * 4 ..][0..4].*;
+    const upper_left = pixels[(20 * size.width + 20) * 4 ..][0..4].*;
+    try expectPixels(pixels, &.{
+        .{ .x = 44, .y = 30, .rgba = lower_right },
+        .{ .x = 46, .y = 46, .rgba = lower_right },
+        .{ .x = 24, .y = 34, .rgba = upper_left },
+        .{ .x = 17, .y = 17, .rgba = upper_left },
+    });
+    if (reference.withinTolerance(&lower_right, &upper_left)) {
+        std.debug.print("both triangles are {any}\n", .{lower_right});
+        return error.TestUnexpectedPixel;
+    }
+}
+
+test "colored by clusters, a submesh drawn by its levels is one color at a level and another at the next" {
+    // The quad and its simpler level of the test above: drawn whole at 2, pixels 24 to 40, its two
+    // triangles — either side of x + y = 63 — one color, its level's, not each triangle's; and at its
+    // simpler level at 5, another.
+    var whole: [4]u8 = undefined;
+    for ([_]struct { z: f32, probes: [2][2]usize }{
+        .{ .z = 2, .probes = .{ .{ 37, 30 }, .{ 27, 30 } } },
+        .{ .z = 5, .probes = .{ .{ 30, 33 }, .{ 30, 33 } } },
+    }) |case| {
+        var stage: Stage = try .init();
+        defer stage.deinit();
+        const quad = try stage.addMesh("quad", .{ .textures = &.{}, .simpler = .{ .indices = &.{ 0, 1, 3 }, .deviation = 0.1 } });
+        var scene = try stage.open();
+        defer scene.deinit();
+        const group = try scene.renderer.createGroup();
+        scene.renderer.setColoring(.clusters);
+        _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = quad }, place(0, 0, case.z, 1, 1));
+        const camera: engine.camera.Camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = std.math.pi / 2.0 } }) };
+        const pixels = try scene.renderAndRead(group, camera, .r8g8b8a8_srgb);
+        const first = pixels[(case.probes[0][1] * size.width + case.probes[0][0]) * 4 ..][0..4].*;
+        try expectPixels(pixels, &.{.{ .x = case.probes[1][0], .y = case.probes[1][1], .rgba = first }});
+        if (case.z == 2) {
+            whole = first;
+        } else if (reference.withinTolerance(&first, &whole)) {
+            std.debug.print("both levels are {any}\n", .{first});
+            return error.TestUnexpectedPixel;
+        }
+    }
+}
+
+// At a bound of no pixels the fixtures' sphere is drawn by its leaves, about 37 pixels across through
+// the sphere camera — four triangles to a pixel — and at one sample, each pixel one triangle's color:
+// colored by triangles, the color changes from nearly every pixel of its middle row to the next; by
+// clusters, only where one cluster meets another — more than once, and far less often.
+test "colored by clusters, a clustered sphere changes color only where its clusters meet" {
+    var stage: Stage = try .init();
+    defer stage.deinit();
+    const sphere = try stage.addFixtureSphere();
+    stage.options.detail_pixels = 0;
+    stage.options.samples = .one;
+    var changes: [2]usize = .{ 0, 0 };
+    for ([_]engine.renderer3d.Renderer3D.Coloring{ .triangles, .clusters }, &changes) |coloring, *changed| {
+        var scene = try stage.open();
+        defer scene.deinit();
+        if (!scene.backend.gpuContext().limits().compute) return error.SkipZigTest;
+        const group = try scene.renderer.createGroup();
+        scene.renderer.setColoring(coloring);
+        _ = try scene.renderer.addMesh(group, &scene.assets, .{ .mesh = sphere }, place(0, 0, 3, 1, 1));
+        const pixels = try scene.renderAndRead(group, sphere_camera, .r8g8b8a8_srgb);
+        const row = pixels[32 * size.width * 4 ..][0 .. size.width * 4];
+        for (1..size.width) |x| {
+            const left = row[(x - 1) * 4 ..][0..4];
+            const right = row[x * 4 ..][0..4];
+            if (std.mem.eql(u8, left, &clear) or std.mem.eql(u8, right, &clear)) continue;
+            for (0..3) |c| if (@abs(@as(i16, left[c]) - right[c]) > 48) {
+                changed.* += 1;
+                break;
+            };
+        }
+    }
+    if (changes[1] < 2 or changes[1] * 3 > changes[0]) {
+        std.debug.print("the middle row changes color {d} times by triangles and {d} by clusters\n", .{ changes[0], changes[1] });
+        return error.TestUnexpectedPixel;
+    }
+}
+
 // Lit scenes. Every one is dark but for its light — ambient 0 — and seen square on by the orthographic
 // camera, so the view direction v is (0, 0, -1) everywhere, the quad's normal. The material is a
 // dielectric (f0 0.04) unless it says, of roughness 1, so a = roughness² = 1: GGX's distribution is then

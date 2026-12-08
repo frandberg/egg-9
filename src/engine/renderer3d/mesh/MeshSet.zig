@@ -209,7 +209,7 @@ pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, clus
             }
             const material = layout.materials[submesh.material];
             const variant: DrawList.Variant = .{ .mask = material.alpha == .mask, .double_sided = material.double_sided, .mirrored = entry.placed.mirrored };
-            const record: DrawList.Draw = .{ .model = @bitCast(model), .normal_matrix = entry.placed.normal_matrix, .material = entry.materials[submesh.material] };
+            var record: DrawList.Draw = .{ .model = @bitCast(model), .normal_matrix = entry.placed.normal_matrix, .material = entry.materials[submesh.material] };
             if (clusters) |cluster_list| if (submesh.clusters) |run| if (entry.cluster_addresses) |addresses| {
                 try cluster_list.record(.{
                     .vertices = addresses.vertices,
@@ -223,7 +223,9 @@ pub fn draw(self: *const MeshSet, group: Renderer3D.Group, list: *DrawList, clus
                 });
                 continue;
             };
-            const level = submesh.levels[detail.chooseLevel(submesh.levels, model, submesh.bounds)];
+            const chosen = detail.chooseLevel(submesh.levels, model, submesh.bounds);
+            const level = submesh.levels[chosen];
+            record.material.more_textures[2] = @intCast(chosen);
             try list.record(.{
                 .variant = variant,
                 .vertices = entry.mesh.vertices,

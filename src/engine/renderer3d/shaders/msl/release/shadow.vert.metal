@@ -79,6 +79,7 @@ struct _54
     float _m16;
     float _m17;
     uint _m18;
+    uint _m19;
 };
 
 struct _55

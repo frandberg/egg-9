@@ -29,7 +29,7 @@ struct Draw {
   vec4 factors;
   // Global table indices, `no_texture` for none: base color, metallic-roughness, normal, occlusion.
   uvec4 textures;
-  // The emissive texture, then `flags`.
+  // The emissive texture, then `flags`, then the level a submesh drawn by its levels is drawn at.
   uvec4 more_textures;
   // The samplers each texture is read through, in the same order.
   uvec4 samplers;
@@ -101,7 +101,13 @@ struct FrameData {
   float cluster_slice_scale;
   float cluster_slice_bias;
   uint cluster_logarithmic;
+  // How surfaces are colored: `ForwardPass.Coloring`, one of the `coloring_*`.
+  uint coloring;
 };
+
+const uint coloring_lit = 0u;
+const uint coloring_triangles = 1u;
+const uint coloring_clusters = 2u;
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Frames {
   FrameData frame;

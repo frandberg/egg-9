@@ -40,7 +40,8 @@ there is to learn here.
   laid over a mesh up close — a scanned ground sharp underfoot — a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
   culled by its box and drawn at the coarsest level of detail that strays no more than a pixel — a
   large one, on Metal, cluster by cluster, chosen and culled on the GPU each frame, fine near the
-  camera and coarse far from it at once; point
+  camera and coarse far from it at once, each triangle or cluster shown in a color of its own to see
+  it; point
   lights culled to clusters of the view, so a scene holds hundreds; each pass timed on the GPU (Metal); drawn at four samples, a masked material's edge smoothed by its coverage, and
   lines over it smooth at their edges; 3D scenes of meshes, lights, cameras and bodies, loaded into a live 3D world; a
   fly camera; edited in the editor's 3D view.

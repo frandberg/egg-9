@@ -147,6 +147,7 @@ struct FrameData
     float cluster_slice_scale;
     float cluster_slice_bias;
     uint cluster_logarithmic;
+    uint coloring;
 };
 
 struct PointLight

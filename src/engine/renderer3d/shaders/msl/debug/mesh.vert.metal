@@ -136,6 +136,7 @@ struct FrameData
     float cluster_slice_scale;
     float cluster_slice_bias;
     uint cluster_logarithmic;
+    uint coloring;
 };
 
 struct PointLight
@@ -172,11 +173,12 @@ struct main0_out
     float2 out_texcoord [[user(locn3)]];
     uint out_draw [[user(locn4)]];
     float3 out_local [[user(locn5)]];
+    uint2 out_part [[user(locn6)]];
     float4 gl_Position [[position]];
 };
 
 static inline __attribute__((always_inline))
-void placeVertex(thread const Vertex& vertex0, thread const uint& draw_index, constant PushConstants& push_constants, thread float3& out_world, thread float3& out_normal, thread float4& out_tangent, thread float2& out_texcoord, thread uint& out_draw, thread float3& out_local, thread float4& gl_Position)
+void placeVertex(thread const Vertex& vertex0, thread const uint& draw_index, constant PushConstants& push_constants, thread float3& out_world, thread float3& out_normal, thread float4& out_tangent, thread float2& out_texcoord, thread uint& out_draw, thread float3& out_local, thread uint2& out_part, thread uint& gl_VertexIndex, thread float4& gl_Position)
 {
     Draw _65;
     _65.model = push_constants.draws->draws[draw_index].model;
@@ -201,19 +203,20 @@ void placeVertex(thread const Vertex& vertex0, thread const uint& draw_index, co
     out_texcoord = float2(vertex0.position_u.w, vertex0.normal_v.w);
     out_draw = draw_index;
     out_local = vertex0.position_u.xyz;
+    out_part = uint2(2147483648u | draw.more_textures.z, uint(int(gl_VertexIndex)));
     gl_Position = push_constants.view_projection * world;
 }
 
 vertex main0_out main0(constant PushConstants& push_constants [[buffer(0)]], uint gl_VertexIndex [[vertex_id]], uint gl_InstanceIndex [[instance_id]])
 {
     main0_out out = {};
-    Vertex _181;
-    _181.position_u = push_constants.vertices->vertices[int(gl_VertexIndex)].position_u;
-    _181.normal_v = push_constants.vertices->vertices[int(gl_VertexIndex)].normal_v;
-    _181.tangent = push_constants.vertices->vertices[int(gl_VertexIndex)].tangent;
-    Vertex param = _181;
+    Vertex _192;
+    _192.position_u = push_constants.vertices->vertices[int(gl_VertexIndex)].position_u;
+    _192.normal_v = push_constants.vertices->vertices[int(gl_VertexIndex)].normal_v;
+    _192.tangent = push_constants.vertices->vertices[int(gl_VertexIndex)].tangent;
+    Vertex param = _192;
     uint param_1 = uint(int(gl_InstanceIndex));
-    placeVertex(param, param_1, push_constants, out.out_world, out.out_normal, out.out_tangent, out.out_texcoord, out.out_draw, out.out_local, out.gl_Position);
+    placeVertex(param, param_1, push_constants, out.out_world, out.out_normal, out.out_tangent, out.out_texcoord, out.out_draw, out.out_local, out.out_part, gl_VertexIndex, out.gl_Position);
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
     return out;
 }

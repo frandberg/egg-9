@@ -315,7 +315,9 @@ At the root:
   drawn whole and far away at its simpler level, its shadow at the same, the fixtures' clustered sphere
   — at a bound of no pixels its clusters drawing the full surface and its shadow as its levels do, both
   culls timed, and at bounds mixing depths of its hierarchy, near, far and turned, no crack inside its
-  outline and a coarser one far away — point lights by cluster —
+  outline and a coarser one far away — the coloring of what the level of detail drew — each triangle
+  one flat color, not its neighbor's, a submesh drawn by its levels one color at a level and another
+  at the next, the clustered sphere changing color only where its clusters meet — point lights by cluster —
   sixty-four at one place drawing as one of their whole intensity, one round a corner of four tiles on
   a slice boundary lighting all four quarters, a fragment finding its own slice's lights however far
   the slices reach — and a masked
@@ -1121,7 +1123,8 @@ live`).
   `Shape` component. `Renderer3D` (`renderer3d/`) the same way for 3D — meshes in groups, each submesh
   culled by its box and drawn at the coarsest level of detail within a pixel, by its index buffer alone, its vertices and draws read by address —
   a large one, on a device with compute, cluster by cluster, its cut and what of it is in view chosen
-  on the GPU each frame and drawn by one indirect draw a pipeline — lit
+  on the GPU each frame and drawn by one indirect draw a pipeline, each triangle or cluster shown in a
+  color of its own on request — lit
   physically — a sun with one shadow map and point lights, glTF's metallic-roughness, normal and
   occlusion maps, and a detail map laid over a mesh up close, finer than its own textures — drawn at four samples and resolved, a masked edge by its coverage, and lines for one
   frame over it, a constant number of pixels wide, smooth at their edges and hidden behind what is

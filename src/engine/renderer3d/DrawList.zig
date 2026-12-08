@@ -27,7 +27,8 @@ pub const Material = extern struct {
     factors: [4]f32,
     /// Base color, metallic-roughness, normal, occlusion: `no_texture` for none.
     textures: [4]u32,
-    /// Emissive, then the flags (`flag_double_sided`), then nothing.
+    /// Emissive, then the flags (`flag_double_sided`), then the level a submesh drawn by its levels is
+    /// drawn at, then nothing.
     more_textures: [4]u32,
     samplers: [4]u32,
     more_samplers: [4]u32,

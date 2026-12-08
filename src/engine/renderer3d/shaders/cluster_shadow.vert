@@ -9,7 +9,8 @@
 void main() {
   Vertex vertex;
   uint draw_index;
-  if (pullClusterVertex(vertex, draw_index)) {
+  uint cluster;
+  if (pullClusterVertex(vertex, draw_index, cluster)) {
     placeVertex(vertex, draw_index);
   } else {
     out_draw = draw_index;

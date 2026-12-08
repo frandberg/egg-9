@@ -50,7 +50,8 @@ const FrameData = extern struct {
     cluster_slice_scale: f32,
     cluster_slice_bias: f32,
     cluster_logarithmic: u32,
-    _: [3]u32 = @splat(0),
+    coloring: Coloring,
+    _: [2]u32 = @splat(0),
 
     comptime {
         std.debug.assert(@offsetOf(FrameData, "lights") == 64);
@@ -58,6 +59,7 @@ const FrameData = extern struct {
         std.debug.assert(@offsetOf(FrameData, "cluster_cells") == 160);
         std.debug.assert(@offsetOf(FrameData, "depth_axis") == 176);
         std.debug.assert(@offsetOf(FrameData, "cluster_logarithmic") == 208);
+        std.debug.assert(@offsetOf(FrameData, "coloring") == 212);
         std.debug.assert(@sizeOf(FrameData) == 224);
     }
 };
@@ -87,6 +89,17 @@ pub const Shadow = struct {
 };
 
 /// What lights a frame beside its lights: the camera, and the ambient.
+/// How surfaces are colored (`Renderer3D.Coloring`), its tags `mesh.glsl`'s `coloring_*`.
+pub const Coloring = enum(u32) {
+    /// By their materials and their lights.
+    lit,
+    /// Each triangle a flat color of its own: how many triangles the level of detail drew where.
+    triangles,
+    /// Each cluster a flat color of its own, and a submesh drawn by its levels a color for its level:
+    /// what the level of detail chose where, and where the choice changes.
+    clusters,
+};
+
 pub const View = struct {
     /// The camera's view and projection, and their product.
     view: math.Mat4f,
@@ -96,6 +109,7 @@ pub const View = struct {
     ambient: math.Color,
     /// The cut a clustered submesh is drawn at.
     detail: Detail,
+    coloring: Coloring,
 };
 
 /// Where a frame is drawn: the scene images, and what fills them first.
@@ -222,6 +236,7 @@ pub fn render(self: *ForwardPass, frame: rendering.Frame, view: View, shadow: ?S
         .cluster_slice_scale = slice_scale,
         .cluster_slice_bias = slice_bias,
         .cluster_logarithmic = @intFromBool(grid.logarithmic),
+        .coloring = view.coloring,
     };
     try DrawList.writeBytes(cmd_buffer, self.frames.handle, std.mem.asBytes(&frame_data));
     push.frames = try cmd_buffer.gpuAddress(self.frames.handle);

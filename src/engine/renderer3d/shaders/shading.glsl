@@ -10,6 +10,7 @@ layout(location = 2) in vec4 in_tangent;
 layout(location = 3) in vec2 in_texcoord;
 layout(location = 4) in flat uint in_draw;
 layout(location = 5) in vec3 in_local;
+layout(location = 6) in flat uvec2 in_part;
 
 layout(location = 0) out vec4 frag_color;
 
@@ -77,6 +78,25 @@ float findSunLight(FrameData frame, vec3 world, vec3 normal) {
     }
   }
   return lit / 9.0;
+}
+
+// An integer scrambled, so neighboring ones land far apart (PCG's output hash).
+uint scramble(uint value) {
+  uint state = value * 747796405u + 2891336453u;
+  uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+
+// A debug coloring's color (`Renderer3D.Coloring`): the triangle's own or its part's, at least a fifth
+// of full in each channel, shaded by how squarely the triangle faces along the view so the surface's
+// shape shows — the same over the whole triangle.
+vec3 findColoring(FrameData frame) {
+  uint key = scramble(in_part.x);
+  if (frame.coloring == coloring_triangles) key = scramble(key + in_part.y);
+  vec3 color = 0.2 + 0.8 * vec3(uvec3(key, key >> 8u, key >> 16u) & 255u) / 255.0;
+  vec3 face = cross(dFdx(in_world), dFdy(in_world));
+  float facing = dot(face, face) > 0.0 ? abs(dot(normalize(face), normalize(frame.depth_axis.xyz))) : 0.0;
+  return color * (0.3 + 0.7 * facing);
 }
 
 // A detail map (`mesh.DetailMap`): its textures repeated across the mesh, projected along each of the
@@ -237,8 +257,9 @@ void main() {
   float occlusion = 1.0 + draw.factors.w * (sampleOr(draw.textures.w, draw.samplers.w, vec4(1.0)).r - 1.0);
   vec3 n = findNormal(draw, detail);
   vec3 emissive = draw.emissive_cutoff.rgb * sampleOr(draw.more_textures.x, draw.more_samplers.x, vec4(1.0)).rgb;
-  // Every texture is read above, before a masked material's cut: a fragment it discards leaves its quad,
-  // whose derivatives choose the mip level each read takes.
+  vec3 coloring = frame.coloring != coloring_lit ? findColoring(frame) : vec3(0.0);
+  // Every texture is read and every derivative taken above, before a masked material's cut: a fragment it
+  // discards leaves its quad, whose derivatives choose the mip level each read takes.
   float alpha = 1.0;
 #ifdef ALPHA_MASK
   float cutoff = draw.emissive_cutoff.w;
@@ -251,6 +272,10 @@ void main() {
     discard;
   }
 #endif
+  if (frame.coloring != coloring_lit) {
+    frag_color = vec4(coloring, alpha);
+    return;
+  }
   float metallic = clamp(draw.factors.x * packed.b, 0.0, 1.0);
   float roughness = clamp(draw.factors.y * packed.g, 0.045, 1.0);
   float a = roughness * roughness;

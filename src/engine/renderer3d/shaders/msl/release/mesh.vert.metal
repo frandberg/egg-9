@@ -136,6 +136,7 @@ struct _39
     float _m16;
     float _m17;
     uint _m18;
+    uint _m19;
 };
 
 struct _40
@@ -172,39 +173,41 @@ struct main0_out
     float2 m_140 [[user(locn3)]];
     uint m_147 [[user(locn4)]];
     float3 m_149 [[user(locn5)]];
+    uint2 m_154 [[user(locn6)]];
     float4 gl_Position [[position]];
 };
 
 vertex main0_out main0(constant _27& _50 [[buffer(0)]], uint gl_VertexIndex [[vertex_id]], uint gl_InstanceIndex [[instance_id]])
 {
     main0_out out = {};
-    uint _172 = uint(int(gl_InstanceIndex));
-    _8 _177;
-    _177._m0 = _50._m1->_m0[int(gl_VertexIndex)]._m0;
-    _177._m1 = _50._m1->_m0[int(gl_VertexIndex)]._m1;
-    _177._m2 = _50._m1->_m0[int(gl_VertexIndex)]._m2;
-    _21 _194;
-    _194._m0 = _50._m2->_m0[_172]._m0;
-    _194._m1[0] = _50._m2->_m0[_172]._m1[0];
-    _194._m1[1] = _50._m2->_m0[_172]._m1[1];
-    _194._m1[2] = _50._m2->_m0[_172]._m1[2];
-    _194._m2 = _50._m2->_m0[_172]._m2;
-    _194._m3 = _50._m2->_m0[_172]._m3;
-    _194._m4 = _50._m2->_m0[_172]._m4;
-    _194._m5 = _50._m2->_m0[_172]._m5;
-    _194._m6 = _50._m2->_m0[_172]._m6;
-    _194._m7 = _50._m2->_m0[_172]._m7;
-    _194._m8 = _50._m2->_m0[_172]._m8;
-    _194._m9 = _50._m2->_m0[_172]._m9;
-    _194._m10 = _50._m2->_m0[_172]._m10;
-    float4 _204 = _194._m0 * float4(_177._m0.xyz, 1.0);
-    out.m_105 = _204.xyz;
-    out.m_108 = float3x3(float3(_194._m1[0].xyz), float3(_194._m1[1].xyz), float3(_194._m1[2].xyz)) * _177._m1.xyz;
-    out.m_115 = float4(float3x3(_194._m0[0].xyz, _194._m0[1].xyz, _194._m0[2].xyz) * _177._m2.xyz, _177._m2.w * _194._m1[0].w);
-    out.m_140 = float2(_177._m0.w, _177._m1.w);
-    out.m_147 = _172;
-    out.m_149 = _177._m0.xyz;
-    out.gl_Position = _50._m0 * _204;
+    uint _183 = uint(int(gl_InstanceIndex));
+    _8 _188;
+    _188._m0 = _50._m1->_m0[int(gl_VertexIndex)]._m0;
+    _188._m1 = _50._m1->_m0[int(gl_VertexIndex)]._m1;
+    _188._m2 = _50._m1->_m0[int(gl_VertexIndex)]._m2;
+    _21 _206;
+    _206._m0 = _50._m2->_m0[_183]._m0;
+    _206._m1[0] = _50._m2->_m0[_183]._m1[0];
+    _206._m1[1] = _50._m2->_m0[_183]._m1[1];
+    _206._m1[2] = _50._m2->_m0[_183]._m1[2];
+    _206._m2 = _50._m2->_m0[_183]._m2;
+    _206._m3 = _50._m2->_m0[_183]._m3;
+    _206._m4 = _50._m2->_m0[_183]._m4;
+    _206._m5 = _50._m2->_m0[_183]._m5;
+    _206._m6 = _50._m2->_m0[_183]._m6;
+    _206._m7 = _50._m2->_m0[_183]._m7;
+    _206._m8 = _50._m2->_m0[_183]._m8;
+    _206._m9 = _50._m2->_m0[_183]._m9;
+    _206._m10 = _50._m2->_m0[_183]._m10;
+    float4 _216 = _206._m0 * float4(_188._m0.xyz, 1.0);
+    out.m_105 = _216.xyz;
+    out.m_108 = float3x3(float3(_206._m1[0].xyz), float3(_206._m1[1].xyz), float3(_206._m1[2].xyz)) * _188._m1.xyz;
+    out.m_115 = float4(float3x3(_206._m0[0].xyz, _206._m0[1].xyz, _206._m0[2].xyz) * _188._m2.xyz, _188._m2.w * _206._m1[0].w);
+    out.m_140 = float2(_188._m0.w, _188._m1.w);
+    out.m_147 = _183;
+    out.m_149 = _188._m0.xyz;
+    out.m_154 = uint2(2147483648u | _206._m6.z, uint(int(gl_VertexIndex)));
+    out.gl_Position = _50._m0 * _216;
     out.gl_Position.y = -(out.gl_Position.y);    // Invert Y-axis for Metal
     return out;
 }
