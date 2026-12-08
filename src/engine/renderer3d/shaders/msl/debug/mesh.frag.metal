@@ -635,83 +635,84 @@ fragment main0_out main0(main0_in in [[stage_in]], const device spvDescriptorSet
         base.y = _1172.y;
         base.z = _1172.z;
     }
-    float alpha = 1.0;
     uint param_7 = draw.textures.y;
     uint param_8 = draw.samplers.y;
     float4 param_9 = float4(1.0);
     float4 _packed = sampleOr(param_7, param_8, param_9, u_textures, u_samplers, in.in_texcoord);
+    uint param_10 = draw.textures.w;
+    uint param_11 = draw.samplers.w;
+    float4 param_12 = float4(1.0);
+    float occlusion = 1.0 + (draw.factors.w * (sampleOr(param_10, param_11, param_12, u_textures, u_samplers, in.in_texcoord).x - 1.0));
+    Draw param_13 = draw;
+    Detail param_14 = detail;
+    float3 param_15 = at;
+    float3 n = findNormal(param_13, param_14, param_15, u_textures, u_samplers, in.in_texcoord, in.in_normal, in.in_tangent, gl_FrontFacing);
+    uint param_16 = draw.more_textures.x;
+    uint param_17 = draw.more_samplers.x;
+    float4 param_18 = float4(1.0);
+    float3 emissive = draw.emissive_cutoff.xyz * sampleOr(param_16, param_17, param_18, u_textures, u_samplers, in.in_texcoord).xyz;
+    float alpha = 1.0;
     float metallic = fast::clamp(draw.factors.x * _packed.z, 0.0, 1.0);
     float roughness = fast::clamp(draw.factors.y * _packed.y, 0.04500000178813934326171875, 1.0);
     float a = roughness * roughness;
-    Draw param_10 = draw;
-    Detail param_11 = detail;
-    float3 param_12 = at;
-    float3 n = findNormal(param_10, param_11, param_12, u_textures, u_samplers, in.in_texcoord, in.in_normal, in.in_tangent, gl_FrontFacing);
     float3 v = fast::normalize(frame.camera_position.xyz - in.in_world);
-    uint param_13 = draw.textures.w;
-    uint param_14 = draw.samplers.w;
-    float4 param_15 = float4(1.0);
-    float occlusion = 1.0 + (draw.factors.w * (sampleOr(param_13, param_14, param_15, u_textures, u_samplers, in.in_texcoord).x - 1.0));
     float3 color = (base.xyz * frame.ambient.xyz) * occlusion;
     if (frame.sun_direction.w != 0.0)
     {
         float3 surface = fast::normalize(in.in_normal) * (gl_FrontFacing ? 1.0 : (-1.0));
-        FrameData param_16 = frame;
-        float3 param_17 = in.in_world;
-        float3 param_18 = surface;
-        float sun = findSunLight(param_16, param_17, param_18, u_textures, u_samplers);
-        float3 param_19 = n;
-        float3 param_20 = v;
-        float3 param_21 = frame.sun_direction.xyz;
-        float3 param_22 = frame.sun_radiance.xyz * sun;
-        float3 param_23 = base.xyz;
-        float param_24 = metallic;
-        float param_25 = a;
-        color += shade(param_19, param_20, param_21, param_22, param_23, param_24, param_25);
+        FrameData param_19 = frame;
+        float3 param_20 = in.in_world;
+        float3 param_21 = surface;
+        float sun = findSunLight(param_19, param_20, param_21, u_textures, u_samplers);
+        float3 param_22 = n;
+        float3 param_23 = v;
+        float3 param_24 = frame.sun_direction.xyz;
+        float3 param_25 = frame.sun_radiance.xyz * sun;
+        float3 param_26 = base.xyz;
+        float param_27 = metallic;
+        float param_28 = a;
+        color += shade(param_22, param_23, param_24, param_25, param_26, param_27, param_28);
     }
     uint2 cell = uint2(0u);
     if (frame.light_count > 0u)
     {
         uint2 tile = min(uint2(gl_FragCoord.xy / frame.cluster_tile), uint2(15u, 8u));
         float depth = dot(frame.depth_axis.xyz, in.in_world) + frame.depth_axis.w;
-        float _1327;
+        float _1341;
         if (frame.cluster_logarithmic != 0u)
         {
-            _1327 = log(fast::max(depth, 9.9999999747524270787835121154785e-07));
+            _1341 = log(fast::max(depth, 9.9999999747524270787835121154785e-07));
         }
         else
         {
-            _1327 = depth;
+            _1341 = depth;
         }
-        float x = _1327;
+        float x = _1341;
         uint slice = uint(fast::clamp(floor((x * frame.cluster_slice_scale) - frame.cluster_slice_bias), 0.0, 23.0));
         cell = push_constants.frames->frame.cluster_cells->cells[(((slice * 9u) + tile.y) * 16u) + tile.x];
     }
     for (uint at_1 = 0u; at_1 < cell.y; at_1++)
     {
         uint index = push_constants.frames->frame.cluster_lights->indices[cell.x + at_1];
-        PointLight_1 _1407;
-        _1407.position_range = push_constants.frames->frame.lights->lights[index].position_range;
-        _1407.radiance = push_constants.frames->frame.lights->lights[index].radiance;
-        PointLight_1 light = _1407;
+        PointLight_1 _1421;
+        _1421.position_range = push_constants.frames->frame.lights->lights[index].position_range;
+        _1421.radiance = push_constants.frames->frame.lights->lights[index].radiance;
+        PointLight_1 light = _1421;
         float3 to_light = light.position_range.xyz - in.in_world;
         float distance_squared = fast::max(dot(to_light, to_light), 9.9999997473787516355514526367188e-05);
         float reach = distance_squared / (light.position_range.w * light.position_range.w);
         float window = fast::clamp(1.0 - (reach * reach), 0.0, 1.0);
         float3 radiance = light.radiance.xyz * ((window * window) / distance_squared);
-        float3 param_26 = n;
-        float3 param_27 = v;
-        float3 param_28 = to_light * rsqrt(distance_squared);
-        float3 param_29 = radiance;
-        float3 param_30 = base.xyz;
-        float param_31 = metallic;
-        float param_32 = a;
-        color += shade(param_26, param_27, param_28, param_29, param_30, param_31, param_32);
+        float3 param_29 = n;
+        float3 param_30 = v;
+        float3 param_31 = to_light * rsqrt(distance_squared);
+        float3 param_32 = radiance;
+        float3 param_33 = base.xyz;
+        float param_34 = metallic;
+        float param_35 = a;
+        color += shade(param_29, param_30, param_31, param_32, param_33, param_34, param_35);
     }
-    uint param_33 = draw.more_textures.x;
-    uint param_34 = draw.more_samplers.x;
-    float4 param_35 = float4(1.0);
-    color += (draw.emissive_cutoff.xyz * sampleOr(param_33, param_34, param_35, u_textures, u_samplers, in.in_texcoord).xyz);
+    color += emissive;
     out.frag_color = float4(color, alpha);
     return out;
 }

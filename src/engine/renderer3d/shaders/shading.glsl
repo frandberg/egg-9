@@ -211,6 +211,14 @@ void main() {
   vec3 at = in_local * draw.detail_factors.x;
   vec4 base = draw.base_color * sampleOr(draw.textures.x, draw.samplers.x, vec4(1.0));
   if (draw.detail.x != no_texture) base.rgb *= findDetailColor(draw, detail, at);
+  // Roughness in green, metallic in blue, as glTF packs them.
+  vec4 packed = sampleOr(draw.textures.y, draw.samplers.y, vec4(1.0));
+  // Occlusion darkens the ambient alone: it says how much of the sky a point sees.
+  float occlusion = 1.0 + draw.factors.w * (sampleOr(draw.textures.w, draw.samplers.w, vec4(1.0)).r - 1.0);
+  vec3 n = findNormal(draw, detail, at);
+  vec3 emissive = draw.emissive_cutoff.rgb * sampleOr(draw.more_textures.x, draw.more_samplers.x, vec4(1.0)).rgb;
+  // Every texture is read above, before a masked material's cut: a fragment it discards leaves its quad,
+  // whose derivatives choose the mip level each read takes.
   float alpha = 1.0;
 #ifdef ALPHA_MASK
   float cutoff = draw.emissive_cutoff.w;
@@ -223,16 +231,11 @@ void main() {
     discard;
   }
 #endif
-  // Roughness in green, metallic in blue, as glTF packs them.
-  vec4 packed = sampleOr(draw.textures.y, draw.samplers.y, vec4(1.0));
   float metallic = clamp(draw.factors.x * packed.b, 0.0, 1.0);
   float roughness = clamp(draw.factors.y * packed.g, 0.045, 1.0);
   float a = roughness * roughness;
-  vec3 n = findNormal(draw, detail, at);
   vec3 v = normalize(frame.camera_position.xyz - in_world);
 
-  // Occlusion darkens the ambient alone: it says how much of the sky a point sees.
-  float occlusion = 1.0 + draw.factors.w * (sampleOr(draw.textures.w, draw.samplers.w, vec4(1.0)).r - 1.0);
   vec3 color = base.rgb * frame.ambient.rgb * occlusion;
   if (frame.sun_direction.w != 0.0) {
     vec3 surface = normalize(in_normal) * (gl_FrontFacing ? 1.0 : -1.0);
@@ -261,6 +264,6 @@ void main() {
     vec3 radiance = light.radiance.rgb * (window * window / distance_squared);
     color += shade(n, v, to_light * inversesqrt(distance_squared), radiance, base.rgb, metallic, a);
   }
-  color += draw.emissive_cutoff.rgb * sampleOr(draw.more_textures.x, draw.more_samplers.x, vec4(1.0)).rgb;
+  color += emissive;
   frag_color = vec4(color, alpha);
 }
