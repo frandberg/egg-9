@@ -263,7 +263,8 @@ At the root:
   renderer — its scene's settings taken, its entities spawned into its systems with their ids, a
   turning body turning what is under it and a bodied grandchild moving once, a dynamic body under a
   moved parent left where physics put it, an entity slid placed
-  where its body went at once, a removal taking descendants and their drawables, a world's drawables
+  where its body went at once, a removal taking descendants and their drawables, a child removed leaving
+  its siblings under their parent, a world's drawables
   going with it and another's staying, a frame between steps drawing what the last step moved between
   where it was and where it is — two steps in a frame from where the last began, a teleport where it
   went at once, a removal drawn no more, the camera kept as each step began — a scene's prefab
@@ -601,7 +602,8 @@ piece of work is done and where new work goes. Every rule below protects that.
   counterpart sits beside it; `render_parts/` holds what more than one renderer is built from — the
   full-screen triangle, the pipeline cache, the per-frame record buffer, clip-space culling, the
   color encodes and tonemaps — never one renderer's internals another imports; `physics_parts/` the
-  same for the physics systems — the collision layers and the query filter. A system's directory holds its
+  same for the physics systems — the collision layers and the query filter; `world_parts/` for the live
+  worlds — their entities, placed with what is under them, removed with it and drawn between steps. A system's directory holds its
   parts and the components it consumes, each component in a file of its own, or a directory when it
   has parts (`renderer2d/sprite/`, `physics2d/BodyDesc.zig`). Nothing moves up a level because it is
   awkward to place.

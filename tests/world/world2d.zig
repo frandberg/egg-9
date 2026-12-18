@@ -171,8 +171,27 @@ test "an entity removed takes what is under it and its drawables, and a second r
     try std.testing.expectEqual(@as(?World2D.Id, null), world.findByUuid(testUuid(4)));
     try std.testing.expectEqual(@as(?math.Mat4f, null), fixture.renderer.transform(.{ .light = crate_glow }));
     // The lamp and its wick are left.
-    try std.testing.expectEqual(@as(u32, 2), world.entries.count());
+    try std.testing.expectEqual(@as(u32, 2), world.entities.entries.count());
     try std.testing.expectEqual(@as(u32, 0), world.physics.count());
+}
+
+// A child removed from the middle of its parent's children, then from the front, leaves the rest
+// following the parent: a sibling left linked to a removed entity would be reached and panic.
+test "a removed child leaves its siblings under their parent" {
+    var scene = try initTurningScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const spinner = world.findByUuid(testUuid(1)).?;
+    // The spinner's children, in uuid order: the glow, then the crate.
+    try std.testing.expect(world.remove(world.findByUuid(testUuid(3)).?));
+    world.place(spinner, at(3, 0));
+    try std.testing.expectEqual(@as(f32, 4), fixture.findLight(testUuid(2)).x);
+    try std.testing.expect(world.remove(world.findByUuid(testUuid(2)).?));
+    world.place(spinner, at(-3, 0));
+    try std.testing.expectEqual(@as(?World2D.Id, null), world.get(spinner).?.first_child);
 }
 
 test "a world's drawables go with it, and another world's in the same renderer stay" {

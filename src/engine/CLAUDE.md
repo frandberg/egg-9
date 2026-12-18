@@ -25,8 +25,8 @@ opt-in, above the scene and the systems: a scene's entities, the systems they mo
 drawables in a renderer it borrows, updated and rendered as one; `animation/`, an atlas sprite
 animated by an animator asset; and for 3D, `renderer3d/` (`Renderer3D`, its forward, shadow, post
 and lines passes, and its `mesh/` and `light/` components), `physics3d/`, `scene3d/` and `world3d/`,
-each the 2D system's counterpart; `render_parts/` and `physics_parts/`, what every renderer and every
-physics system is built from. What runs an
+each the 2D system's counterpart; `render_parts/`, `physics_parts/` and `world_parts/`, what every
+renderer, every physics system and both worlds are built from. What runs an
 app — a game among them — is not the engine's (`src/application/`). The engine forwards `math`, `utils` and the `asset` vocabulary, and
 `core`'s interfaces, alongside its own (`root.zig`; the module surface, below).
 
@@ -2164,8 +2164,8 @@ and their drawables in a renderer it borrows.** It loads a scene (`load`, or `in
 environment, clear color and backdrops on a renderer group of its own — and spawns every entity into
 the systems. It owns physics (`Simulation`), the animators (`AnimatorSet`) and physics'
 `TilemapColliderSet`, and borrows a `Renderer2D`. An entity is its tag, transform, local transform
-and parent (an `Id`), and its `Instance` — a handle into each system it is in — in a
-`SlotMap(.entity_2d, …)`. A step is `update`, which begins it, then the app's logic; a frame is the
+and parent (an `Id`), and its `Instance` — a handle into each system it is in — kept as
+`world_parts.Entities` keeps both worlds' (its section). A step is `update`, which begins it, then the app's logic; a frame is the
 steps its time owes, then `render`.
 
 - **The world, not the scene, is what runs.** `scene/` is the asset (its section); the world reads a
@@ -2206,7 +2206,6 @@ steps its time owes, then `render`.
   system that names an entity back — a contact says which entities touched (`contacts`, the last
   step's). Nothing else names an entity: an animator carries the renderer's sprite handle, which it
   never looks inside. The uuid is the authored identity, used to find the generated names.
-- **Every id is reserved before any is filled**, so a parent later in uuid order is an id.
 - **`place` moves an entity and what is under it** (each child's local transform composed on its
   parent's) — **except a child with a dynamic body**, which is physics' to move: it stays where it is,
   its local transform taken anew against the moved parent, and what is under it stays with it,
@@ -2248,6 +2247,21 @@ steps its time owes, then `render`.
   their drawables, a world's drawables going with it while another's in the same renderer stay, and a
   scene's prefab instances spawned over the real asset manager, the map their colliders came from
   held until the world goes.
+
+## world_parts/: what both worlds are built from
+
+- **One algorithm for an entity's place, whatever the world's kind** (`world_parts/entities.zig`,
+  `Entities(Scene, tag, World, Instance, systems)`): the entities spawned from a scene — every id
+  reserved before any is filled, so a parent later in uuid order is an id — found by uuid, placed with
+  what is under them, a dynamic child left where physics put it, removed with their descendants, and
+  drawn between steps. Generic over the scene's kind, whose transform it composes, and handed the
+  world's four answers about an instance — place it, draw it, remove it, whether physics moves it — as
+  functions known at compile time, so each is a direct call. Not a copy in each world, which drifts:
+  the next fix lands in one. Not exported: an app reaches entities through its world.
+- **A parent's children are a list through them** (`first_child`, `next_sibling`, in uuid order), so a
+  move walks an entity's own children and a removal its own descendants, never every entity of the
+  world per node. Parents are fixed at spawn — a live entity is never reparented — so the links are
+  made once and only a removal edits them.
 
 ## world3d/
 

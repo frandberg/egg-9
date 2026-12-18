@@ -207,6 +207,7 @@ test {
     _ = @import("camera/Orbit3D.zig");
     _ = @import("world2d/World2D.zig");
     _ = @import("world3d/World3D.zig");
+    _ = @import("world_parts/entities.zig");
     _ = @import("animation/animations.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics2d/physics2d.zig");
