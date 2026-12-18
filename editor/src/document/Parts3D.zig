@@ -69,7 +69,32 @@ pub fn refuseAdding(_: *Parts3D, _: Entity) engine.scene.storage.PutError!bool {
     return false;
 }
 
+pub fn isInstance(_: *const Parts3D, _: *const Scene, _: EntityUuid) bool {
+    return false;
+}
+
 pub fn isInstanceEntity(_: *const Parts3D, _: *const Scene, _: EntityUuid) bool {
+    return false;
+}
+
+/// An entity's own components are its own.
+pub fn findOwn(_: *const Parts3D, _: *const Scene, uuid: EntityUuid) ?EntityUuid {
+    return uuid;
+}
+
+pub fn ensureOwn(_: *Parts3D, _: *Scene, _: std.Random, uuid: EntityUuid) engine.scene.storage.PutError!EntityUuid {
+    return uuid;
+}
+
+pub fn removeOwn(_: *Parts3D, scene: *Scene, uuid: EntityUuid, comptime component: Scene.Component) void {
+    _ = scene.remove(uuid, component);
+}
+
+pub fn isFromPrefab(_: *const Parts3D, _: *const Scene, _: EntityUuid, comptime _: Scene.Component) bool {
+    return false;
+}
+
+pub fn isOverride(_: *const Parts3D, _: *const Scene, _: EntityUuid, comptime _: Scene.Component) bool {
     return false;
 }
 

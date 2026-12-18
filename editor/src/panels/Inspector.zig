@@ -92,7 +92,7 @@ fn For(comptime format: Format) type {
                 return null;
             };
             if (!document.scene.contains(primary) and !document.drawn().contains(primary)) return null;
-            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.parts.resolution, primary) else false;
+            const made = document.isInstanceEntity(primary);
             showHeading(document, primary, made);
 
             var widgets: Widgets = .{
@@ -223,7 +223,7 @@ fn For(comptime format: Format) type {
                         };
                     }
                     if (!keep) for (document.selection.uuids()) |uuid| {
-                        if (format == .scene2d) instances.removeOwn(&document.scene, &document.parts.resolution, uuid, component) else _ = document.scene.remove(uuid, component);
+                        document.removeOwn(uuid, component);
                     };
                     // A fit ticked or unticked is every selected entity's; the frame's refit then fits each to
                     // what it draws.
@@ -298,10 +298,10 @@ fn For(comptime format: Format) type {
                     {
                         for (document.selection.uuids()) |uuid| {
                             // An instance's entity takes it in its override entry, made if need be.
-                            const own = if (format == .scene2d) instances.ensureOwn(&document.scene, &document.parts.resolution, document.prng.random(), uuid) catch |err| {
+                            const own = document.ensureOwn(uuid) catch |err| {
                                 document.status.set("cannot add {s}: {t}", .{ name, err });
                                 break;
-                            } else uuid;
+                            };
                             if (document.scene.has(own, component)) continue;
                             var added = engine.scene.storage.makeDefault(T);
                             fillUnsetAssets(T, &added, registry_index);
@@ -407,7 +407,7 @@ fn For(comptime format: Format) type {
             ig.separator();
             // Every entity has a tag and a transform: neither is removed — but an override of an instance's
             // entity's transform is, which reverts it.
-            const removable = component != .tag and (component != .transform or (format == .scene2d and instances.isInstanceEntity(&document.scene, &document.parts.resolution, primary)));
+            const removable = component != .tag and (component != .transform or document.isInstanceEntity(primary));
             if (ig.menuItemEx("Remove", null, false, removable)) keep.* = false;
         }
 
@@ -490,8 +490,7 @@ fn For(comptime format: Format) type {
 
         /// `uuid`'s own `component`: the entity's, or, for an entity an instance made, its override entry's.
         fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: Document.Scene.Component) ?*Document.Scene.Type(component) {
-            if (format == .scene3d) return document.scene.get(uuid, component);
-            return document.scene.get(instances.findOwn(&document.scene, &document.parts.resolution, uuid) orelse return null, component);
+            return document.scene.get(document.findOwn(uuid) orelse return null, component);
         }
 
         /// Whether every selected entity draws `component`: its own, or its prefabs'.
@@ -506,10 +505,9 @@ fn For(comptime format: Format) type {
         /// Whether `component` comes from the prefab on every selected entity. Never in 3D, which has no
         /// prefabs.
         fn isAllFromPrefab(document: *Document, comptime component: Document.Scene.Component) bool {
-            if (format == .scene3d) return false;
             if (document.selection.count() == 0) return false;
             for (document.selection.uuids()) |uuid| {
-                if (!instances.isFromPrefab(&document.scene, &document.parts.resolution, uuid, component)) return false;
+                if (!document.isFromPrefab(uuid, component)) return false;
             }
             return true;
         }
@@ -518,7 +516,7 @@ fn For(comptime format: Format) type {
         fn isAllOverride(document: *Document, comptime component: Document.Scene.Component) bool {
             if (document.selection.count() == 0) return false;
             for (document.selection.uuids()) |uuid| {
-                if (!instances.isOverride(&document.scene, &document.parts.resolution, uuid, component)) return false;
+                if (!document.isOverride(uuid, component)) return false;
             }
             return true;
         }

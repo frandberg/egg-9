@@ -172,10 +172,32 @@ pub fn refuseAdding(self: *Parts2D, entity: Entity) engine.scene.storage.PutErro
     return true;
 }
 
-/// Whether `uuid` is an entity an instance made, which is its prefab's: where it is, and whether it
-/// exists.
+pub fn isInstance(_: *const Parts2D, scene: *const Scene, uuid: EntityUuid) bool {
+    return scene.has(uuid, .prefab);
+}
+
 pub fn isInstanceEntity(self: *const Parts2D, scene: *const Scene, uuid: EntityUuid) bool {
     return instances.isInstanceEntity(scene, &self.resolution, uuid);
+}
+
+pub fn findOwn(self: *const Parts2D, scene: *const Scene, uuid: EntityUuid) ?EntityUuid {
+    return instances.findOwn(scene, &self.resolution, uuid);
+}
+
+pub fn ensureOwn(self: *Parts2D, scene: *Scene, random: std.Random, uuid: EntityUuid) engine.scene.storage.PutError!EntityUuid {
+    return instances.ensureOwn(scene, &self.resolution, random, uuid);
+}
+
+pub fn removeOwn(self: *Parts2D, scene: *Scene, uuid: EntityUuid, comptime component: Scene.Component) void {
+    instances.removeOwn(scene, &self.resolution, uuid, component);
+}
+
+pub fn isFromPrefab(self: *const Parts2D, scene: *const Scene, uuid: EntityUuid, comptime component: Scene.Component) bool {
+    return instances.isFromPrefab(scene, &self.resolution, uuid, component);
+}
+
+pub fn isOverride(self: *const Parts2D, scene: *const Scene, uuid: EntityUuid, comptime component: Scene.Component) bool {
+    return instances.isOverride(scene, &self.resolution, uuid, component);
 }
 
 /// The override entries of every instance among `taken`, appended to `out`: what goes where an instance

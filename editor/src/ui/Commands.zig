@@ -324,7 +324,7 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
         .rename => .{ .enabled = document.selection.count() == 1 and !made and !root, .label = label },
         // One entity, not already an instance: a prefab whose root is another's instance is a variant,
         // not built.
-        .save_as_prefab => .{ .enabled = format == .scene2d and document.selection.count() == 1 and !made and !isInstance(format, document, document.selection.primary.?), .label = label },
+        .save_as_prefab => .{ .enabled = document.selection.count() == 1 and !made and !document.isInstance(document.selection.primary.?), .label = label },
         .unparent => .{ .enabled = !made and hasParented(format, document), .label = label },
         // The scene's own entities: an instance's are its prefab's, and listed by none.
         .new_collection => .{ .enabled = selected and !made, .label = label },
@@ -357,12 +357,6 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
 fn hasParented(comptime format: Format, document: *document_file.Document(format)) bool {
     for (document.selection.uuids()) |uuid| if (document.scene.has(uuid, .parent)) return true;
     return false;
-}
-
-/// Whether `uuid` is a prefab's instance, which only a 2D scene has.
-fn isInstance(comptime format: Format, document: *document_file.Document(format), uuid: engine.asset.EntityUuid) bool {
-    if (format != .scene2d) return false;
-    return document.scene.has(uuid, .prefab);
 }
 
 /// What `id` does: the one place each command's effect is written.

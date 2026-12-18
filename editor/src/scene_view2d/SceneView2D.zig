@@ -187,7 +187,7 @@ fn gizmoInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) 
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const primary = document.selection.primary orelse return;
     // An entity with a transform of its own, or an instance's entity, whose override of it a drag makes.
-    if (!document.scene.has(primary, .transform) and !instances.isInstanceEntity(&document.scene, &document.parts.resolution, primary)) return;
+    if (!document.scene.has(primary, .transform) and !document.isInstanceEntity(primary)) return;
     // The handles are where the entity shows: in the world, its parent's placement and its own; on
     // the screen layer, its pixels as the camera shows them, written back in points.
     const drawn = self.drawnOf(document);

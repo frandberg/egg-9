@@ -153,7 +153,7 @@ fn For(comptime format: Format) type {
             const children = try sortedChildren(allocator, document, uuid);
             defer allocator.free(children);
             const selected = document.selection.contains(uuid);
-            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.parts.resolution, uuid) else false;
+            const made = document.isInstanceEntity(uuid);
             const tag = document.findLabel(uuid) orelse if (made) "(an entity of its prefab)" else "(untagged)";
 
             // The uuid's bytes are the row's id: its tag may change under a rename, and two rows' tags may
@@ -172,7 +172,7 @@ fn For(comptime format: Format) type {
                 .draw_lines_to_nodes = true,
                 .nav_left_jumps_to_parent = true,
             };
-            const instance = made or if (format == .scene2d) document.scene.has(uuid, .prefab) else false;
+            const instance = made or document.isInstance(uuid);
             // Filtering, a row shown only for a match below it is dimmed.
             const context_only = frame.shown != null and std.ascii.findIgnoreCase(tag, std.mem.sliceTo(&self.filter, 0)) == null;
             const is_renaming = if (self.renaming) |renamed| renamed.eql(uuid) else false;

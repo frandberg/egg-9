@@ -222,6 +222,45 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             return self.parts.findPrefabRoot(&self.scene);
         }
 
+        /// Whether `uuid` is a prefab's instance, which only a 2D scene has.
+        pub fn isInstance(self: *const Self, uuid: EntityUuid) bool {
+            return self.parts.isInstance(&self.scene, uuid);
+        }
+
+        /// Whether `uuid` is an entity an instance made, which is its prefab's: where it is, and whether it
+        /// exists. Never in 3D.
+        pub fn isInstanceEntity(self: *const Self, uuid: EntityUuid) bool {
+            return self.parts.isInstanceEntity(&self.scene, uuid);
+        }
+
+        /// The authored entity holding `uuid`'s own components: the entity itself, or, for an entity an
+        /// instance made, its override entry — `null` while it has none.
+        pub fn findOwn(self: *const Self, uuid: EntityUuid) ?EntityUuid {
+            return self.parts.findOwn(&self.scene, uuid);
+        }
+
+        /// The authored entity holding `uuid`'s own components, an instance's entity's override entry made
+        /// if it has none: what a component is added to.
+        pub fn ensureOwn(self: *Self, uuid: EntityUuid) engine.scene.storage.PutError!EntityUuid {
+            return self.parts.ensureOwn(&self.scene, self.prng.random(), uuid);
+        }
+
+        /// `uuid`'s own `component` removed — for an instance's entity, from its override entry, which goes
+        /// once it overrides nothing.
+        pub fn removeOwn(self: *Self, uuid: EntityUuid, comptime component: Scene.Component) void {
+            self.parts.removeOwn(&self.scene, uuid, component);
+        }
+
+        /// Whether `uuid`'s `component` is its prefabs' alone, with none of its own. Never in 3D.
+        pub fn isFromPrefab(self: *const Self, uuid: EntityUuid, comptime component: Scene.Component) bool {
+            return self.parts.isFromPrefab(&self.scene, uuid, component);
+        }
+
+        /// Whether `uuid` has a `component` of its own that its prefabs also give: an override. Never in 3D.
+        pub fn isOverride(self: *const Self, uuid: EntityUuid, comptime component: Scene.Component) bool {
+            return self.parts.isOverride(&self.scene, uuid, component);
+        }
+
         /// Whether the selection holds a prefab's root, which is the prefab: not copied, deleted or renamed.
         pub fn hasPrefabRootSelected(self: *const Self) bool {
             const root = self.findPrefabRoot() orelse return false;
@@ -232,14 +271,14 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         /// where an instance's entity is, and whether it exists, is its prefab's. Commands that would are off
         /// on one already; this is for a drag or a drop, which are not commands.
         fn refuseInstanceEntity(self: *Self, uuid: EntityUuid, comptime action: []const u8) !bool {
-            if (!self.parts.isInstanceEntity(&self.scene, uuid)) return false;
+            if (!self.isInstanceEntity(uuid)) return false;
             self.status.set("cannot " ++ action ++ " an entity its prefab makes: edit the prefab", .{});
             return true;
         }
 
         /// Whether any selected entity is one an instance made — not the scene's to copy, delete or move.
         pub fn hasInstanceEntitySelected(self: *const Self) bool {
-            for (self.selection.uuids()) |uuid| if (self.parts.isInstanceEntity(&self.scene, uuid)) return true;
+            for (self.selection.uuids()) |uuid| if (self.isInstanceEntity(uuid)) return true;
             return false;
         }
 
