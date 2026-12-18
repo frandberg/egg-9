@@ -251,7 +251,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
     errdefer self.view2d.deinit();
     try self.view3d.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
     errdefer self.view3d.deinit();
-    try self.project.findCli(ctx.allocator, ctx.io);
+    try self.project.findCli(ctx.allocator, ctx.io, ctx.environ);
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
 }
 

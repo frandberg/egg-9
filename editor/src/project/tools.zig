@@ -57,6 +57,31 @@ test "egg9 is found beside the editor by the name its build gives it" {
     try std.testing.expectEqualStrings("/e/bin" ++ std.fs.path.sep_str ++ "egg9.exe", path);
 }
 
+/// `path` — egg-9's root or the `zig` the editor builds with, as its build named them
+/// (`editor_options`) — as an absolute path in `allocator`: as it is when absolute, a default install's,
+/// which names this checkout and this compiler where they are; else from the running executable's
+/// directory, a portable install's, which names what its bundle carries (`editor/build.zig`). Fails as
+/// `findFlags` does.
+pub fn resolveFromExecutable(allocator: std.mem.Allocator, io: std.Io, path: []const u8) FindError![:0]u8 {
+    if (std.fs.path.isAbsolute(path)) return allocator.dupeSentinel(u8, path, 0);
+    var buffer: [std.fs.max_path_bytes]u8 = undefined;
+    const length = try std.process.executableDirPath(io, &buffer);
+    return resolveFrom(allocator, buffer[0..length], path);
+}
+
+/// `path` from `directory`, `..` and `.` taken out.
+fn resolveFrom(allocator: std.mem.Allocator, directory: []const u8, path: []const u8) std.mem.Allocator.Error![:0]u8 {
+    const resolved = try std.fs.path.resolve(allocator, &.{ directory, path });
+    defer allocator.free(resolved);
+    return allocator.dupeSentinel(u8, resolved, 0);
+}
+
+test "a portable install's paths are found from the executable's directory, in its bundle" {
+    const engine = try resolveFrom(std.testing.allocator, "/Applications/egg-9 Editor.app/Contents/MacOS", "../Resources/egg-9");
+    defer std.testing.allocator.free(engine);
+    try std.testing.expectEqualStrings("/Applications/egg-9 Editor.app/Contents/Resources/egg-9", engine);
+}
+
 /// Frees what `findFlags` returned.
 pub fn freeFlags(allocator: std.mem.Allocator, flags: *const Flags) void {
     for (flags) |flag| allocator.free(flag);

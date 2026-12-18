@@ -30,11 +30,18 @@ const log = std.log.scoped(.editor);
 
 const Project = @This();
 
-/// egg-9's root, where `zig build new-project` runs.
+/// egg-9's root, where `zig build new-project` runs: as the build named it until `findCli`, which
+/// resolves a portable install's from the executable (`tools.resolveFromExecutable`).
 engine_root: [:0]const u8 = options.engine_root,
-/// The `zig` that built the editor: every build of a project runs it, so the game library it builds
-/// carries the editor's fingerprint.
+/// The `zig` that built the editor — or for a portable install, the release it carries: every build
+/// of a project runs it, so the game library it builds carries the editor's fingerprint. Resolved as
+/// `engine_root` is.
 zig: [:0]const u8 = options.zig_exe,
+/// Whether `engine_root` and `zig` are `findCli`'s, owned, rather than the build's.
+paths_owned: bool = false,
+/// The user's home: where a portable install offers to open or make a project with none open, since
+/// its egg-9 is inside its bundle. Owned; `null` before `findCli`, or with no `HOME`.
+home: ?[]u8 = null,
 /// `egg9`, the editor's command line, beside it: what every build of a project runs (`findCli`), which
 /// hands the build the editor's tools and ends it if the editor does; owned.
 cli: ?[:0]u8 = null,
@@ -175,16 +182,30 @@ pub const Event = union(enum) {
     open: Opened,
 };
 
-/// Find `egg9` beside the editor, for every build of a project to run through. When the platform will
+/// Find `egg9` beside the editor, for every build of a project to run through, and egg-9's root and the
+/// `zig` it builds with where the install says (`tools.resolveFromExecutable`). When the platform will
 /// not say where the editor is, that is logged and each build refuses for want of it.
-pub fn findCli(self: *Project, allocator: std.mem.Allocator, io: std.Io) std.mem.Allocator.Error!void {
-    self.cli = tools.findCli(allocator, io) catch |err| switch (err) {
+pub fn findCli(self: *Project, allocator: std.mem.Allocator, io: std.Io, environ: *const std.process.Environ.Map) std.mem.Allocator.Error!void {
+    if (environ.get("HOME")) |home| self.home = try allocator.dupe(u8, home);
+    const cli = tools.findCli(allocator, io) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
-        else => {
-            log.warn("cannot find {s} beside the editor ({t}): no project will build", .{ options.cli_name, err });
-            return;
-        },
+        else => return log.warn("cannot find {s} beside the editor ({t}): no project will build", .{ options.cli_name, err }),
     };
+    const engine_root = tools.resolveFromExecutable(allocator, io, options.engine_root) catch |err| {
+        allocator.free(cli);
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        return log.warn("cannot find egg-9 from where the editor is ({t}): no project will build", .{err});
+    };
+    const zig = tools.resolveFromExecutable(allocator, io, options.zig_exe) catch |err| {
+        allocator.free(cli);
+        allocator.free(engine_root);
+        if (err == error.OutOfMemory) return error.OutOfMemory;
+        return log.warn("cannot find zig from where the editor is ({t}): no project will build", .{err});
+    };
+    self.cli = cli;
+    self.engine_root = engine_root;
+    self.zig = zig;
+    self.paths_owned = true;
 }
 
 /// Stop what runs, waiting for it — a build, the watcher, the game — and forget the project.
@@ -197,6 +218,15 @@ pub fn deinit(self: *Project, allocator: std.mem.Allocator) void {
     self.open = null;
     if (self.cli) |cli| allocator.free(cli);
     self.cli = null;
+    if (self.paths_owned) {
+        allocator.free(self.engine_root);
+        allocator.free(self.zig);
+        self.engine_root = options.engine_root;
+        self.zig = options.zig_exe;
+        self.paths_owned = false;
+    }
+    if (self.home) |home| allocator.free(home);
+    self.home = null;
 }
 
 fn freeThen(allocator: std.mem.Allocator, then: *Then) void {
@@ -212,9 +242,12 @@ pub fn isBuilding(self: *const Project) bool {
     return self.build.isRunning();
 }
 
-/// The open project's folder, or egg-9's with none open.
+/// The open project's folder, or with none open egg-9's — or for a portable install, whose egg-9 is in
+/// its bundle, the user's home.
 pub fn findFolder(self: *const Project) []const u8 {
-    return if (self.open) |opened| opened.paths.build_root else self.engine_root;
+    if (self.open) |opened| return opened.paths.build_root;
+    if (options.portable) if (self.home) |home| return home;
+    return self.engine_root;
 }
 
 /// The folder the open project is in — or egg-9 is, with none open: where another project likely is,
@@ -329,6 +362,10 @@ pub fn exportGame(self: *Project, allocator: std.mem.Allocator, io: std.Io, stat
 /// Make a project named `name` in `folder`, build it, and open it in the editor's place: three steps,
 /// each waiting on the one before, so a failure at any of them is in the Log.
 pub fn createProject(self: *Project, allocator: std.mem.Allocator, io: std.Io, status: *Status, folder: []const u8, name: []const u8) std.mem.Allocator.Error!void {
+    // The generator makes a project on egg-9 by path: for a portable install that would be a path into
+    // its bundle, which the next update replaces. Until projects can be made on egg-9 by URL, the
+    // editor run from a checkout makes them.
+    if (options.portable) return status.set("New project is not in the installed editor yet: make it with the editor in an egg-9 checkout", .{});
     var argv: [max_argv][]const u8 = undefined;
     var name_flag: [96]u8 = undefined;
     const owned = try allocator.dupe(u8, folder);

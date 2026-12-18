@@ -96,6 +96,16 @@ the ImGui integration's rules.
 - **"egg-9 Editor"** (`editor/build.zig`'s `name`, passed as `editor_options.name`): its window, its
   one settings directory (the layout, the panels, the recent scenes and projects) and its bundle,
   whatever it has open. The executable is `Editor`.
+- **Installed on the system: a portable editor carries what it builds with** (`-Deditor-kind=portable`,
+  `editor/build.zig`'s `portableResources`). Its bundle's `Contents/Resources/` holds egg-9's sources
+  — exactly the package's `.paths`, so a project built against them hashes to the editor's fingerprint
+  — and the official Zig release (`zig_toolchain`, a lazy dependency only this asks for), so the app
+  needs nothing outside itself. `editor_options.engine_root` and `zig_exe` are then relative to the
+  executable's directory, resolved at startup by `tools.resolveFromExecutable` (`cli.zig`,
+  `Project.findCli`); a default install's stay absolute. A portable editor opens and makes nothing
+  inside its bundle: with no project open it offers the home directory, and New project is refused
+  there until projects can be made on egg-9 by URL — the generator makes them by path, and a path
+  into the bundle would break at the next update.
 - **It imports four modules the engine facade does not re-export**: `asset`, for the registry the
   index reads and a project's `project.zon`; `utils`, for the leaf tests that carry an edit across a
   selection; `registry_ops`, the registry's one write path; and `file_dialog`, the platform's folder

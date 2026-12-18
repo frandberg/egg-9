@@ -24,11 +24,16 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
 
     // Its name, and what it runs builds with — egg-9's root, for New project, and the `zig` that built
     // it, so a project's game library is built by the compiler its fingerprint names — the editor's
-    // own, whatever it opens.
+    // own, whatever it opens. A default install names this checkout and this compiler, where they
+    // are. A portable one carries both in its bundle (`portableResources`) and names them from its
+    // executable's directory, resolved at startup (`project/tools.zig`'s `resolveFromExecutable`), so
+    // the app needs nothing outside itself and nothing of the machine it was built on.
+    const portable = installation_kind == .portable;
     const editor_options = b.addOptions();
     editor_options.addOption([:0]const u8, "name", name);
-    editor_options.addOption([:0]const u8, "engine_root", b.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
-    editor_options.addOption([:0]const u8, "zig_exe", b.allocator.dupeSentinel(u8, b.graph.zig_exe, 0) catch @panic("OOM"));
+    editor_options.addOption(bool, "portable", portable);
+    editor_options.addOption([:0]const u8, "engine_root", if (portable) "../" ++ bundled_engine else b.root.joinStringZ(b.allocator, "") catch @panic("OOM"));
+    editor_options.addOption([:0]const u8, "zig_exe", if (portable) "../" ++ bundled_zig_exe else b.allocator.dupeSentinel(u8, b.graph.zig_exe, 0) catch @panic("OOM"));
     editor_options.addOption([]const []const u8, "tool_names", &tool_options);
     editor_options.addOption([]const u8, "cli_name", cli_name);
 
@@ -78,7 +83,56 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
         },
         .helpers = helpers,
         .macos_info_plist = .{ .generated = .{ .bundle_identifier = "dev.egg9.editor", .bundle_name = name } },
+        .resources = if (portable) portableResources(b) else &.{},
     });
+}
+
+/// Where a portable editor's bundle carries egg-9's sources and Zig, under `Contents/Resources/`, and
+/// where its executable in `Contents/MacOS/` finds them from: one directory up.
+const bundled_engine = "Resources/egg-9";
+const bundled_zig_exe = "Resources/zig/zig";
+
+/// What a portable editor carries to build projects with, nothing of this machine's:
+/// - **egg-9's sources**, exactly what a fetched egg-9 has — the package's `.paths` — so a project
+///   built against them (`--fork`, `project/tools.zig`) hashes to the editor's fingerprint, which is of
+///   those files under `src/` (`build/internal/fingerprint.zig`);
+/// - **the Zig release it builds them with** (`zig_toolchain`, fetched only here): the executable and
+///   its `lib/`, beside each other, where it looks for it.
+fn portableResources(b: *std.Build) []const App.Resource {
+    var resources: std.ArrayList(App.Resource) = .empty;
+    for (packagePaths(b)) |path| {
+        const stat = b.root.root_dir.handle.statFile(b.graph.io, path, .{}) catch |err|
+            std.debug.panic("build.zig.zon lists '{s}' in .paths, which cannot be read: {t}", .{ path, err });
+        resources.append(b.allocator, .{
+            .source = b.path(path),
+            .dest = b.pathJoin(&.{ std.fs.path.basename(bundled_engine), path }),
+            .kind = if (stat.kind == .directory) .directory else .file,
+        }) catch @panic("OOM");
+    }
+    // Configure runs again once it is fetched.
+    if (b.lazyDependency("zig_toolchain", .{})) |zig| {
+        resources.append(b.allocator, .{ .source = zig.path("zig"), .dest = "zig/zig", .kind = .file }) catch @panic("OOM");
+        resources.append(b.allocator, .{ .source = zig.path("lib"), .dest = "zig/lib", .kind = .directory }) catch @panic("OOM");
+    }
+    return resources.items;
+}
+
+/// The paths `build.zig.zon` says egg-9's package is: what a project fetching egg-9 gets.
+fn packagePaths(b: *std.Build) []const []const u8 {
+    const source = b.root.root_dir.handle.readFileAllocOptions(b.graph.io, "build.zig.zon", b.allocator, .limited(1 << 20), .of(u8), 0) catch |err|
+        std.debug.panic("cannot read build.zig.zon: {t}", .{err});
+    var diagnostics: std.zon.parse.Diagnostics = .{ .errors = &.{} };
+    const package = std.zon.parse.fromSlice(struct { paths: []const []const u8 }, .{
+        .gpa = b.allocator,
+        .arena = b.allocator,
+        .source = source,
+        .diagnostics = &diagnostics,
+        .ignore_unknown_fields = true,
+    }) catch |err| {
+        diagnostics.log("build.zig.zon");
+        std.debug.panic("cannot read build.zig.zon's .paths: {t}", .{err});
+    };
+    return package.paths;
 }
 
 /// The editor's unit tests, as a step: its logic that needs no window or device — viewport mappings,
@@ -88,6 +142,7 @@ pub fn addTests(b: *std.Build) *std.Build.Step {
     const engine = engineModule(b, "egg-9");
     const options = b.addOptions();
     options.addOption([:0]const u8, "name", name);
+    options.addOption(bool, "portable", false);
     inline for (.{ "engine_root", "zig_exe" }) |option| options.addOption([:0]const u8, option, "test-" ++ option);
     options.addOption([]const []const u8, "tool_names", &tool_options);
     options.addOption([]const u8, "cli_name", cli_name);

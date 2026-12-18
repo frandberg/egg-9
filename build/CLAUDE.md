@@ -130,7 +130,8 @@ by relative path.
   holds what a downstream consumer would never call directly (`createModules` isn't even
   cross-package callable: its `b.path("src/…")` would resolve against the *consumer's* tree).
 - `app/install.zig` — the packaging implementation (plain install, and portable: a macOS `.app`
-  bundle with Info.plist generation). Imports only `std` and
+  bundle with Info.plist generation, and any `App.Options.resources` under its `Resources/`: what a
+  packaged app reads at run time beside its assets — the editor's copy of egg-9 and its Zig). Imports only `std` and
   `assets.zig`; it must **not** import `App.zig`, or the two become an import cycle.
 - **Every install kind installs `manifest.json`; only the packaged kinds install the artifacts.**
   A `.default` build leaves them in the build cache and names them by absolute path inside the

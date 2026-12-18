@@ -99,6 +99,16 @@
             .url = "git+https://github.com/zeux/meshoptimizer?ref=v1.3#a225a5772c29aef9fc8c182791dcaba048817cf9",
             .hash = "N-V-__8AAKXXJgAXx0obOw6VrZIzgVAjHQpHi_odAUKdc9vK",
         },
+        // The Zig a portable editor carries, which builds every project it opens: ziglang.org's own
+        // release, which links nothing but the system's libraries, so the app needs nothing installed.
+        // The version egg-9 is built with (`minimum_zig_version`), so a game library it builds carries
+        // the editor's fingerprint. Lazy: only `-Deditor-kind=portable` asks for it
+        // (`editor/build.zig`), never a project depending on egg-9.
+        .zig_toolchain = .{
+            .url = "https://ziglang.org/download/0.17.0/zig-aarch64-macos-0.17.0.tar.xz",
+            .hash = "N-V-__8AANXWIBcbY8pXMVo7nWkTYbdlzcA0Fkfs8goGAzgS",
+            .lazy = true,
+        },
     },
     .paths = .{
         "build.zig",

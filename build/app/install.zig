@@ -56,6 +56,19 @@ pub const InstallInfo = struct {
     gpu: GpuApi,
     window_system: WindowSystemApi,
     macos_info_plist: ?MacOSInfoPlist,
+    /// What a packaged app carries in its bundle beside its assets (`App.Options.resources`).
+    resources: []const Resource = &.{},
+};
+
+/// A file or a directory a packaged app carries, installed under its bundle's `Resources/` at `dest`:
+/// what the app reads at run time that is neither its assets nor an executable — the editor's copy of
+/// egg-9's sources and the Zig it builds projects with. A default install carries none, since it runs
+/// where it was built and finds them where they are.
+pub const Resource = struct {
+    source: std.Build.LazyPath,
+    /// Its path under `Resources/`.
+    dest: []const u8,
+    kind: enum { file, directory },
 };
 
 pub const AssetInfo = struct {
@@ -152,7 +165,20 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, macos_info_pl
     installAssetManifest(step, b, install_root, paths.assets, info.assets, null);
     installAssetTree(step, b, install_root, artifacts);
 
+    installResources(step, b, info, install_root);
+
     installInfoPlist(step, b, info, install_root, macos_info_plist);
+}
+
+/// Installs each of the app's resources under its bundle's `Resources/`.
+fn installResources(step: *std.Build.Step, b: *std.Build, info: InstallInfo, install_root: std.Build.InstallDir) void {
+    for (info.resources) |resource| {
+        const dest = b.pathJoin(&.{ paths.resources, resource.dest });
+        step.dependOn(switch (resource.kind) {
+            .file => &b.addInstallFileWithDir(resource.source, install_root, dest).step,
+            .directory => &b.addInstallDirectory(.{ .source_dir = resource.source, .install_dir = install_root, .install_subdir = dest }).step,
+        });
+    }
 }
 
 /// Installs each of the app's helpers where its executable is: `dest_dir`, under `sub_dir` when the

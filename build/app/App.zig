@@ -24,6 +24,7 @@ helpers: []const *std.Build.Step.Compile,
 gpu: GpuApi,
 window_system: WindowSystemApi,
 macos_info_plist: ?MacOSInfoPlist,
+resources: []const Resource,
 
 pub const Options = struct {
     name: []const u8,
@@ -43,6 +44,9 @@ pub const Options = struct {
     /// build tools. Built for the app's target, since they run where it does.
     helpers: []const *std.Build.Step.Compile = &.{},
     macos_info_plist: ?MacOSInfoPlist = null,
+    /// Files and directories a packaged app carries in its bundle beside its assets, for it to read
+    /// at run time (`installation.Resource`). A default install carries none.
+    resources: []const Resource = &.{},
 };
 
 /// The install-facing vocabulary, re-exported so a caller needs only this file.
@@ -50,6 +54,7 @@ pub const InstallationKind = installation.InstallationKind;
 pub const MacOSBundleConfig = installation.MacOSBundleConfig;
 pub const MacOSInfoPlist = installation.MacOSInfoPlist;
 pub const AssetInfo = installation.AssetInfo;
+pub const Resource = installation.Resource;
 pub const GpuApi = installation.GpuApi;
 pub const WindowSystemApi = installation.WindowSystemApi;
 
@@ -107,6 +112,7 @@ pub fn create(b: *std.Build, options: Options) App {
         .gpu = gpu,
         .window_system = window_system,
         .macos_info_plist = options.macos_info_plist,
+        .resources = options.resources,
     };
     // Here rather than in `install`, so the executable compiles whichever step builds it.
     installation.addInstallOptions(app.installInfo());
@@ -131,5 +137,6 @@ fn installInfo(self: App) installation.InstallInfo {
         .gpu = self.gpu,
         .window_system = self.window_system,
         .macos_info_plist = self.macos_info_plist,
+        .resources = self.resources,
     };
 }
