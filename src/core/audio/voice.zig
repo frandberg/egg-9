@@ -59,7 +59,7 @@ pub const Placement = union(enum) {
 pub const Spatial = struct {
     /// Within this distance, heard at its whole volume. Greater than zero.
     min_distance: f32 = 1,
-    /// Past this distance, heard no quieter than at it. At least `min_distance`.
+    /// Past this distance, heard no quieter than at it. At least `min_distance`, and finite.
     max_distance: f32 = 100,
     rolloff: Rolloff = .inverse,
 };

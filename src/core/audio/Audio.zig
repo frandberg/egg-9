@@ -67,8 +67,8 @@ pub const Error = error{
     PitchOutOfRange,
     /// A pan outside -1 to 1.
     PanOutOfRange,
-    /// A `Voice.Spatial` whose `min_distance` is not greater than zero or whose `max_distance` is less
-    /// than it.
+    /// A `Voice.Spatial` whose `min_distance` is not greater than zero, or whose `max_distance` is less
+    /// than it or not finite.
     SpatialRangeInvalid,
     /// A position that is not a finite point.
     PositionInvalid,

@@ -727,6 +727,7 @@ test "each value out of its range is refused by name" {
     try testing.expectError(error.PanOutOfRange, audio_.play(.{ .sound = sound, .pan = 1.5 }));
     try testing.expectError(error.SpatialRangeInvalid, audio_.play(.{ .sound = sound, .spatial = .{ .min_distance = 0 } }));
     try testing.expectError(error.SpatialRangeInvalid, audio_.play(.{ .sound = sound, .spatial = .{ .min_distance = 5, .max_distance = 4 } }));
+    try testing.expectError(error.SpatialRangeInvalid, audio_.play(.{ .sound = sound, .spatial = .{ .max_distance = std.math.inf(f32) } }));
     try testing.expectError(error.PositionInvalid, audio_.play(.{ .sound = sound, .placement = .{ .at = .{ .x = std.math.nan(f32), .y = 0, .z = 0 } } }));
     try testing.expectError(error.BusNotFound, audio_.play(.{ .sound = sound, .bus = Bus.Handle.next() }));
     try testing.expectError(error.SoundNotFound, audio_.play(.{ .sound = Sound.Handle.next() }));
