@@ -98,6 +98,16 @@ pub fn setFrame(self: *SpriteSet, handle: Handle, frame: u32, mirrored: bool) vo
     showFrame(self.entries.get(handle) orelse return, frame, mirrored);
 }
 
+/// The sprite multiplied by `tint` from the next frame — white leaves it as drawn, a red one flashes
+/// it red — whatever frame it shows. Nothing for a removed one.
+pub fn setTint(self: *SpriteSet, handle: Handle, tint: math.Color) void {
+    const entry = self.entries.get(handle) orelse return;
+    entry.sprite.tint = tint;
+    // The quads carry it already resolved: set there, nothing else of them changes.
+    if (entry.local) |*local| local.data.tint = tint;
+    if (entry.placed) |*placed| placed.data.tint = tint;
+}
+
 /// The sprite drawn or not. Nothing for a removed one.
 pub fn setVisible(self: *SpriteSet, handle: Handle, visible: bool) void {
     (self.entries.get(handle) orelse return).visible = visible;
@@ -275,4 +285,21 @@ test "a mirrored frame draws as the frame turned over left to right under its pl
     set.setFrame(handle, 0, false);
     const plain = SpritePass.Placed.fromQuad(resolution.resolveFrame(atlas, 0, set.entries.get(handle).?.sprite.placeAt(at)).?);
     for (plain.data.affine.axes, set.entries.get(handle).?.placed.?.data.affine.axes) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
+}
+
+test "a new tint is drawn at once, and kept through a new frame and a move" {
+    const atlas: core.Assets.Atlas = .{ .page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .nearest };
+    var set: SpriteSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const handle = try set.entries.create(try testEntry(atlas, .{ .position = .{ .x = 1, .y = 2, .z = 0.5 } }));
+    set.setFrame(handle, 0, false);
+    const red: math.Color = .{ .r = 1, .g = 0.3, .b = 0.3, .a = 1 };
+    set.setTint(handle, red);
+    try std.testing.expectEqual(red, set.entries.get(handle).?.placed.?.data.tint);
+    set.setFrame(handle, 1, true);
+    try std.testing.expectEqual(red, set.entries.get(handle).?.placed.?.data.tint);
+    set.setTransform(handle, (math.Transform2D{ .position = .{ .x = 4, .y = 0, .z = 0.5 } }).mat4());
+    try std.testing.expectEqual(red, set.entries.get(handle).?.placed.?.data.tint);
+    set.setTint(handle, .white);
+    try std.testing.expectEqual(math.Color.white, set.entries.get(handle).?.placed.?.data.tint);
 }

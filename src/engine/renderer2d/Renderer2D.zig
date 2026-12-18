@@ -342,6 +342,12 @@ pub fn setFrame(self: *Renderer2D, sprite: SpriteHandle, frame: u32, mirrored: b
     self.sprites.setFrame(sprite, frame, mirrored);
 }
 
+/// The sprite multiplied by `tint` from the next `render`: white draws it as it is; a game flashes a
+/// sprite it hit red and back. Nothing for a removed sprite.
+pub fn setTint(self: *Renderer2D, sprite: SpriteHandle, tint: math.Color) void {
+    self.sprites.setTint(sprite, tint);
+}
+
 /// The text writing `string` from the next `render` — a score, a counter. `error.CapacityExceeded`
 /// for a string longer than a `Text` holds and `error.InvalidUtf8` for one that is not text, the old
 /// one kept either way; `error.HandleStale` for a removed text.

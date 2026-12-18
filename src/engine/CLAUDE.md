@@ -1152,7 +1152,8 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   question alone.
   - **Kept ready to draw, resolved when it changes, never per frame.** A sprite keeps its frame's
     quad in its own frame — texture, rectangle, size, trim, flags — found in its atlas when it is
-    added or shows another frame (`setFrame`), or a texture sprite the whole texture's, made once, and composed with its placement when it moves; a text
+    added or shows another frame (`setFrame`), or a texture sprite the whole texture's, made once, and composed with its placement when it moves — its tint
+    set on both quads in place (`setTint`, a hit's flash), nothing re-resolved; a text
     its glyphs laid out in its own frame, again when its string changes (`setString`), with the font
     it keeps — so a string is set with no assets; a shape its quads; a map its tiles in the map's
     own frame; a light the point light it casts. `render` copies them into the passes: no atlas
