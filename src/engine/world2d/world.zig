@@ -15,7 +15,9 @@
 //! **A frame is drawn between steps**: `render` draws each entity that moved in the last step, and the
 //! camera, `step_fraction` of the way from where it was when the step began to where it is
 //! (`math.Transform2D.lerp`), so motion is smooth on a display faster than the step. An entity put
-//! somewhere new — a respawn — is placed by `teleport`, which is drawn there at once. What one system does stays that system's, reached as a
+//! somewhere new — a respawn — is placed by `teleport`, which is drawn there at once. What an entity
+//! draws itself is drawn offset from where it is by `setDrawOffset` — a jump, a shake — its body and
+//! what is under it left where they are. What one system does stays that system's, reached as a
 //! field: physics queries and settings (`physics`), the camera (`camera`), an animator's parameters
 //! (`animators.setBool`), and for anything drawn, the renderer (`renderer.setString`, `renderer.lines`).
 //!
@@ -308,12 +310,12 @@ pub fn World(comptime GameComponents: type) type {
             return self.animators.add(atlas, &animator, animation.animator, animation.playing, drawn);
         }
 
-        /// Every instance moved, turned or scaled to `transform` — its body moved and turned, never rescaled
-        /// (`Simulation.setTransform`), its drawables by its matrix. A tilemap collider's bodies stay where
-        /// they were made.
-        fn placeInstance(self: *World2D, instance: Instance, transform: math.Transform2D) void {
+        /// Every instance moved, turned or scaled — its body to `transform`, moved and turned, never
+        /// rescaled (`Simulation.setTransform`), its drawables to `drawn` by its matrix. A tilemap
+        /// collider's bodies stay where they were made.
+        fn placeInstance(self: *World2D, instance: Instance, transform: math.Transform2D, drawn: math.Transform2D) void {
             if (instance.body) |body| self.physics.setTransform(body, transform);
-            self.drawInstanceAt(instance, transform);
+            self.drawInstanceAt(instance, drawn);
         }
 
         /// Every drawable of `instance` drawn at `transform`.
@@ -402,8 +404,26 @@ pub fn World(comptime GameComponents: type) type {
 
         /// `id` put at `transform` as `place` puts it, and drawn there from the next frame, with what moved
         /// under it, never between where it was and there: a respawn, a level's start, a door's other side.
+        /// A draw offset set in the same step arrives at once with it.
         pub fn teleport(self: *World2D, id: Id, transform: math.Transform2D) void {
             self.entities.place(self, id, transform, .at_once);
+        }
+
+        /// What `id` itself draws — its sprite, shape, text, light and tilemap — drawn at `offset` in its
+        /// own frame, composed after its transform (`math.Transform2D.compose`): its position moves the
+        /// drawables in the entity's turned and scaled axes, its rotation turns them, in radians, about
+        /// the entity's position, its scale squashes and stretches them. A jump, a hit's shake, a bob.
+        /// Its body, the entities under it — a shadow on the ground — and its transform stay where they
+        /// are, and what `place` and `update` move it by carries the offset along. **Its depth stays the
+        /// entity's**: `offset.position.z` is not read, so a jump never draws it behind what it rises
+        /// past. A frame drawn before the next step draws it between its offset when this step began and
+        /// `offset`, as `place` blends a move; `teleport` takes it at once. `.identity` draws it exactly
+        /// where it is, and is where every entity starts. Nothing for a removed entity.
+        pub fn setDrawOffset(self: *World2D, id: Id, offset: math.Transform2D) void {
+            var flat = offset;
+            // Depth adds through `compose`: none added, none changed.
+            flat.position.z = 0;
+            self.entities.setDrawOffset(self, id, flat);
         }
 
         /// `id`'s body slid by `velocity` for `dt` seconds (`Simulation.moveAndSlide`: where it can go, what
