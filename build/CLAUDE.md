@@ -313,7 +313,7 @@ in `std.json.Value` calls.
   - **`ReleaseSmall` embeds the `release` variant**, compiled `--optimize-perf` without
     `--optimize-size`: the size pass on a dozen small shaders is not worth a third variant.
 - **The conversion to MSL is SPIRV-Cross's command line** (`internal/spirv_cross.zig`, a plain source
-  package pinned by the Vulkan SDK tag of the glslang `mr_glsl` builds, lazy like it), its options in
+  package pinned by the commit of the Vulkan SDK tag of the glslang `mr_glsl` builds, lazy like it), its options in
   one place (`convertShader`):
   - **Each global table an argument buffer of its own**, in device memory, at tier 2 — the tier the
     Metal backend writes resource ids into (`src/metal/CLAUDE.md`): a table's length is unknown,
@@ -409,6 +409,11 @@ in `std.json.Value` calls.
   `App.install`'s grouping step is therefore a named top-level step, `zig build install-<App>`
   (`install-Platformer`, `install-Editor`) — a usable command in its own right.
 - **Arguments after `--` reach a `Run` through `addPassthruArgs`**; there is no `b.args`.
+- **A dependency is fetched by git commit (`git+https://…#<commit>`, its tag as `?ref=`), never as a
+  host's archive of it.** Zig hashes an archive with its top directory stripped but caches it with
+  that directory kept, so the first checkout to fetch it builds and every later one, unpacking the
+  cache, meets a tree its hash does not name. A git fetch has no top directory, and its cache unpacks
+  to what the hash names. It holds for whatever names egg-9 by URL as well (the examples).
 
 ## Known build-system hazards
 
