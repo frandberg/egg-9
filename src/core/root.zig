@@ -1,5 +1,5 @@
-//! The backend-agnostic contract: the GPU device and frame recording, the window system, input and the
-//! asset service. Games, apps and backends meet here; none of them names another's concrete types.
+//! The backend-agnostic contract: the GPU device and frame recording, the window system, input, audio
+//! and the asset service. Games, apps and backends meet here; none of them names another's concrete types.
 
 pub const WindowSystem = @import("window_system/window_system.zig");
 pub const Gpu = @import("gpu/gpu.zig");
@@ -11,6 +11,8 @@ pub const InputState = @import("input/InputState.zig");
 /// The asset service, and what it hands back: a loaded atlas is `Assets.Atlas`, a texture
 /// `Assets.Texture`, a font `Assets.Font` — one spelling each.
 pub const Assets = @import("assets/Assets.zig");
+/// Audio: sounds, voices, buses and the listener, as a view of a mixer rooted at one bus.
+pub const Audio = @import("audio/Audio.zig");
 /// Errors across a binary boundary: each interface's error set, narrowed where it is implemented and
 /// translated by name where it is received.
 pub const boundary = @import("boundary/boundary.zig");
@@ -55,4 +57,8 @@ test {
     _ = @import("window_system/event.zig");
     _ = @import("window_system/window.zig");
     _ = @import("boundary/boundary.zig");
+    _ = @import("audio/Audio.zig");
+    _ = @import("audio/sound.zig");
+    _ = @import("audio/voice.zig");
+    _ = @import("audio/bus.zig");
 }

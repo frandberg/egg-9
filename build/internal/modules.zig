@@ -31,8 +31,13 @@ pub const Modules = struct {
     math: *std.Build.Module,
     /// Exported for its test step, as `math` is: the backends merely import it.
     gpu_parts: *std.Build.Module,
+    /// `core.Audio`'s one implementation (`src/mixer/`), exported for its test step, as `math` is.
+    mixer: *std.Build.Module,
     /// The Cocoa window system, on a macOS target, exported for its test step: what needs no window.
     cocoa: ?*std.Build.Module,
+    /// The audio output (`src/coreaudio/`), on a macOS target, exported for its test steps: compiled by
+    /// `test`, run on the real default output by `test-audio`.
+    coreaudio: ?*std.Build.Module,
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui built by `imgui.zig`. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
@@ -246,14 +251,23 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const gpu_parts_import = std.Build.Module.Import{ .name = "gpu_parts", .module = gpu_parts };
 
-    // The Metal backend: darwin-zig generates its bindings from the SDK installed where it builds. Absent until the package is fetched, which the
-    // lazy dependency asks for, configure then running again. One instance of the bindings, AppKit's
-    // included, for every module on them: two would be two sets of types for one class.
+    // `core.Audio` in portable Zig: the mixer, rendered by whatever output calls it.
+    const mixer = b.addModule("mixer", .{
+        .root_source_file = b.path("src/mixer/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ core_import, math_import, utils_import },
+    });
+
+    // The Metal backend, Cocoa and the audio output: darwin-zig generates their bindings from the SDK
+    // installed where it builds. Absent until the package is fetched, which the lazy dependency asks
+    // for, configure then running again. One instance of the bindings, AppKit's included, for every
+    // module on them: two would be two sets of types for one class.
     const darwin: ?*std.Build.Module = darwin: {
         const darwin_zig = b.lazyDependency("darwin_zig", .{
             .target = target,
             .optimize = optimize,
-            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics" }),
+            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics", "AudioToolbox", "CoreAudio", "CoreAudioTypes" }),
             .@"clang-target" = b.fmt("{s}-apple-macos15.0", .{if (target.result.cpu.arch == .aarch64) "arm64" else @tagName(target.result.cpu.arch)}),
         }) orelse break :darwin null;
         break :darwin darwin_zig.module("darwin");
@@ -279,6 +293,14 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .optimize = optimize,
         .imports = &.{ .{ .name = "darwin", .module = darwin_module }, .{ .name = "cocoa_api", .module = cocoa_api.? } },
     });
+    // The audio output, on darwin-zig's AudioToolbox: the default output unit calling a render function.
+    // It names no mixer, and the mixer names no output: what runs a program wires the two (nothing yet).
+    const coreaudio_api: ?*std.Build.Module = if (darwin) |darwin_module| b.addModule("coreaudio_api", .{
+        .root_source_file = b.path("src/coreaudio/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "darwin", .module = darwin_module }},
+    }) else null;
 
     // `asset` for the manifest/handle types and the baked formats it reads. No window system or GPU
     // backend: `App.create` adds the ones the app is built on.
@@ -480,7 +502,9 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .core = core,
         .math = math,
         .gpu_parts = gpu_parts,
+        .mixer = mixer,
         .cocoa = cocoa_api,
+        .coreaudio = coreaudio_api,
         .repository = repository,
     };
 }

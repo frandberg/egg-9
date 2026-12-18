@@ -217,16 +217,16 @@ fn buildWithEgg9(b: *std.Build, egg9: std.Build.LazyPath, editor_install: *std.B
     return &build_project.step;
 }
 
-/// `test`, `test-gpu`, `test-golden` and `bench-physics`. `test` runs the modules that have tests,
-/// so it stays buildable while the rest of the tree is not; a module gets a line here when it gains
-/// tests.
+/// `test`, `test-gpu`, `test-golden`, `test-audio` and `bench-physics`. `test` runs the modules that
+/// have tests, so it stays buildable while the rest of the tree is not; a module gets a line here when
+/// it gains tests.
 ///
 /// Each `addTest` root is a *module*, and a module's tests are not collected by a root that merely
 /// imports it — which is why `registry_ops` needs its own line below even though `asset_registry` imports
 /// it. Miss that and the step builds, reports success and runs nothing.
 fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.Repository) *std.Build.Step {
     const roots = repository.tests;
-    const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, the engine's committed shaders, the ImGui integration and the editor");
+    const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the mixer, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, the engine's committed shaders, the ImGui integration and the editor");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
     // `utils`: the bounded containers, the slot map, uuids, steps and the log ring.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.utils })).step);
@@ -254,8 +254,15 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // `gpu_parts`: the destruction queue, the global tables' allocator and the interface's rules, which
     // every backend is built from and none needs a device to test.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_parts })).step);
+    // The mixer, rendered headless: what reaches the output is its `render`, called here as the audio
+    // thread calls it.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.mixer })).step);
     // Cocoa, on macOS: a key's code, the modifiers and which characters are text, which need no window.
     if (engine_modules.cocoa) |cocoa| test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cocoa })).step);
+    // The audio output, on macOS: compiled here, so a binding that moves fails `test`, and run by
+    // `test-audio` below, since its tests start the real default output.
+    const audio_tests: ?*std.Build.Step.Compile = if (engine_modules.coreaudio) |coreaudio| b.addTest(.{ .root_module = coreaudio }) else null;
+    if (audio_tests) |compile| test_step.dependOn(&compile.step);
     // `application`: `Hosted` and `check`, events mapped to canvases, steps in hertz, a game behind its
     // library api and its state layout, and each platform's settings directory.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.application })).step);
@@ -304,6 +311,16 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
             run.has_side_effects = true;
             golden_step.dependOn(&run.step);
         }
+    }
+
+    // The audio output on this machine's default output device. **Its run is never a dependency of
+    // `test`**, which must stay green on a machine with no output — without one its tests skip with a
+    // printed reason. Always run: the device is an input the cache cannot see.
+    const audio_step = b.step("test-audio", "Run the audio output's tests against this machine's real default output, rendering silence");
+    if (audio_tests) |compile| {
+        const run = b.addRunArtifact(compile);
+        run.has_side_effects = true;
+        audio_step.dependOn(&run.step);
     }
 
     // Benchmarks: run on demand, never part of `test`. Timed code is the engine module as configured,

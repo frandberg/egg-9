@@ -99,7 +99,7 @@ by relative path.
   Besides the modules an app links (`engine`, `application`, `asset`, `utils`, `core`, `imgui`), it
   holds the build tools (`Tools`: `shader_compiler`, `shader_converter`, `asset_registry`,
   `asset_baker`, `fingerprint`) built for the host, the `project_init` generator, the host instance of
-  the registry's operations and `math`, each only for a test step of its own, and `tests` —
+  the registry's operations, `math` and `mixer`, each only for a test step of its own, and `tests` —
   `TestRoots`, every test and benchmark root, which need `createModules`' private imports: `runtime`,
   `asset_pipeline`, `asset_set`, `committed_shaders`, `bench_physics` and `gpu` —
   each GPU backend's `DeviceRoots` (Metal's): the backend, its goldens and the live worlds on it. **Roots are
@@ -451,9 +451,13 @@ compile error: each is an invariant a copied line silently violates.
   is built for, free to disagree — shaders compiled `--debug` against a `ReleaseFast` binary. Read
   through the exe, the mode `install.zig` builds the assets in and the mode the executable is
   compiled in are the same value by construction.
-- **darwin-zig is the Metal backend's one dependency** (`createModules`): a lazy package, and its
-  bindings — Foundation, Metal, QuartzCore and AppKit — are generated only when something importing
-  `metal_api` or `cocoa_api` is compiled. It generates
+- **darwin-zig is the Metal backend's one dependency** (`createModules`), and Cocoa's and the audio
+  output's (`coreaudio_api`): a lazy package, and its bindings — Foundation, Metal, QuartzCore, AppKit,
+  CoreGraphics, AudioToolbox, CoreAudio and CoreAudioTypes — are generated only when something
+  importing them is compiled. **A framework is generated whole only when it is named**; one another
+  refers to only as far as it is referred to, so CoreAudioTypes — the stream format, the buffer list —
+  is named although AudioToolbox refers to it. Every module on the bindings links every framework named
+  that has a binary; CoreAudioTypes is headers alone, and darwin-zig links it to nothing. It generates
   from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or its command line tools;
   `clang-target` is the target's architecture at macOS 15, the backend's floor (`src/metal/CLAUDE.md`).
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,

@@ -79,6 +79,37 @@ At the root:
   - **`cocoa_api`**: a key by its code — each where its code puts it, no two codes one key —
     the modifiers, which characters are text, and an event there is no memory for reported by the next
     poll;
+  - **`mixer`**: the real mixer, rendered as the audio thread renders it, from commands applied — a
+    voice's samples exactly at its own rate, ending and saying so; volume by bus by root, a chain of
+    loud buses held at the loudest volume; a mute silencing what plays on down a straight ramp from
+    the gain its block starts at, a bus's volume ramp moving a block at a time, a pause holding it
+    where it was; a fade-in, a volume ramp and a stop's fade each landing on its target exactly, a
+    stop while paused or under a paused bus ending; a loop wrapping at the sample, at pitch 2 too;
+    pitch 2 and half the rate each read at their speed, a pitch set while playing stepping at its
+    sound's rate and a pan set moving it over a block; a stale generation's command dropped; an end
+    the full event ring could not take reported later, a released sound handed back after its voices
+    and held while there is no room for their ends and itself; a bus destroyed taking its voices; a
+    render of any length the frames of one in whole blocks, a bus's volume and a pan changed between
+    its pieces heard from the next block; a sound longer than a u32 counts; the ring in order across
+    its end and full by name; the Hermite curve within its bound of a sine and through the frames
+    round a loop's seam, and the pan laws; a placed voice heard by the nearest listener above it, a
+    placed stereo sound mixed to mono and moved, an unplaced one placed by a position; attenuation
+    whole within its near distance, held at its far one and falling between for each rolloff, and
+    whole by each at a range of one distance; a voice on the side of the listener it is on however the
+    listener turns; a 2D placement heard as the same layout on a 3D world's ground; and the mixer
+    through `core.Audio` — a sound played reaching `render`, a slot played into again only once its
+    end is collected and its old handle missing, a stopped voice no longer playing at once and ending
+    after its fade, a paused one giving its slot back, a full queue refusing each call and a batch
+    whole, changing nothing, a release the event ring has no room for waiting at the head of the queue
+    with what is behind it, a destroyed sound stopping its voices and freed only once the audio thread
+    lets it go, a bus destroyed taking what is under it and freeing its slots, a view making, playing
+    and listening under its root and refused the destruction of its root and every bus above it, each
+    value out of its range by name, a volume taken at its bound and refused past it, durations in
+    frames, each allocation failed in turn, and the audio thread rendering on a thread of its own
+    while the app's plays, stops and destroys, every voice ending once; the ring through two threads
+    in order;
+  - **`coreaudio_api`**: compiled, every test of it run by `test-audio` (below), which starts the
+    real default output — the module is one test binary, as the Metal backend's is `test-gpu`'s;
   - **`gpu_parts`**: a destroyed resource held until both timelines pass what it waits for, oldest
     first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
     reused and coalesced, a push of shader constants reaching every stage it overlaps, each
@@ -206,8 +237,8 @@ At the root:
     in a 3D document, colliders offered on a 3D scene, a turn carried whole across a selection — the registry index, text's
     drawing cache, a backdrop refused once until the assets reload, a texture dropped as a sprite of it, drawn whole and left standing by an animator, the Assets panel's texture refused once until a reload, a sprite added naming the registry's first atlas or texture through its source, an image suggested as sRGB, the commands the Game and File menus run on a project and the level of a build's line; a game's own components added to each selected entity lacking one at its default, an edit carried as the one field it changed, the last removed taking the game component with it, and drawn by the game's description, by their JSON without one, and as JSON where the game describes none.
 
-  What it leaves out needs a device or a window: the next two steps and the smoke tests. Add
-  roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
+  What it leaves out needs a device or a window: the next two steps, `test-audio` and the smoke
+  tests. Add roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
   they gain tests. **A module needs a `test { _ = @import(...); }` block in its `root.zig`** naming
   the files with tests — without it the test binary builds, reports success and runs nothing.
   - **Both halves are required, and the failure is silent twice over.** A module with no test step
@@ -288,6 +319,13 @@ At the root:
   nothing the load did not list. Always run, never cached: the device and its driver are inputs the
   cache cannot see. Never part of `test`. See `### Testing`
   below.
+- `zig build test-audio` — the audio output (`coreaudio_api`) on this Mac's **real default output**,
+  rendering silence, so nothing is heard: the unit taking the format it was made for — 48 kHz stereo
+  f32, interleaved — its render called with whole frames once started, never once stopped and again
+  once started again, a format the unit cannot take refused by name; and a buffer handed to the
+  callback rendered only in whole frames, the rest silenced, nothing rendered into memory no `f32`
+  can be read from. With no output device it prints why and reports *skipped*. Always run, never
+  cached: the device is an input the cache cannot see. Never part of `test`.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
   a static and a moving simulation, `Simulation.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
   `castRay` and one `castShape`; then what a tree in the broad phase would change — the bodies in a
@@ -418,6 +456,9 @@ and input have no automated coverage; those are verified by building and smoke-t
 - **Yes, and the subject is what reaches the screen → `zig build test-golden`**, in
   `tests/rendering/`. Orientation, blending order, color encoding, sub-rects: everything whose
   failure is a wrong picture rather than a wrong return value.
+- **Yes, and it needs an audio output → `zig build test-audio`**, in the output's `tests/`
+  (`src/coreaudio/tests/`), rendering silence: the format the unit takes, when its render is called
+  and when it is not. What is heard — a device change, a sound — is checked by hand.
 - **Yes, and it needs a window → the platformer's smoke test** below. Nothing else covers presentation.
 
 **Where a test file goes follows from what it tests, not from which tier it is in:**
@@ -457,7 +498,7 @@ The rules that come with it:
   error returns in `ResourceManager` do not log; a `void` cleanup path does (`src/core/CLAUDE.md`), so
   a test that destroys something twice will fail for the log, not the behavior.
 - **Skips must be loud.** Without a Metal device the backend can drive, both GPU steps print why and
-  report *skipped*, never passed. A skip that reads as a pass is "a test that passes is not a test that works" again.
+  report *skipped*, never passed; without an output device, so does `test-audio`. A skip that reads as a pass is "a test that passes is not a test that works" again.
 - **A golden test needs probes, not just a reference.** The reference is generated by the code under
   test, so on its own it pins whatever the code did the day it was written. `tests/rendering/renderer2d.zig`
   also asserts a handful of pixels whose values are derived by hand in the comments beside them —
@@ -518,8 +559,8 @@ The rules that come with it:
 
 - **A plan that touches more than one part of the tree says where each change lands.** Tag every
   item with its part — **[engine]**, **[core]**, **[application]**, **[runtime]**, **[metal]**,
-  **[assets]**, **[tools]** (`asset_registry`, `asset_baker`, the build), **[imgui]**, **[editor]**, **[examples]**,
-  **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
+  **[mixer]**, **[coreaudio]**, **[config]**, **[assets]**, **[tools]** (`asset_registry`,
+  `asset_baker`, the build), **[imgui]**, **[editor]**, **[examples]**, **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
   a glance what moves in the engine, what is editor behavior and what is only an example, and
   check each against the rule for its part: engine code an app other than the editor would call,
   editor code nothing else would, an example that only uses the engine.
@@ -574,15 +615,23 @@ math, utils                     leaf modules — no engine dependencies
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
 gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules, SPIR-V's group size, what writes, passes and targets may ask
+mixer                           core's audio interface in portable Zig, on core, math and utils: voices, buses, fades, pitch, placement (src/mixer/)
+coreaudio_api                   the audio output on darwin-zig, no mixer: AudioToolbox's default output unit calling a render function (src/coreaudio/)
 cocoa_api, metal_api            concrete backend implementations of core interfaces (Metal's on gpu_parts;
                                 GLFW's and Vulkan's, and where they meet, are the vulkan-glfw branch's)
   └─ metal_cocoa_integration    where Metal and Cocoa meet: a layer on a window's view, the display link
-       └─ runtime                glues backends + core + an application into one executable
+       └─ runtime                glues backends + core + an application into one executable; above coreaudio_api, which it does not wire yet
 ```
 
 The engine never names `application`, and the runtime never names the engine. An app — a game, the
 editor — imports both: the engine for what it builds with, the contract for what it is
 (`src/application/CLAUDE.md`).
+
+**Audio is one implementation and one output.** `core.Audio` is implemented once, by the `mixer`, in
+portable Zig — only the output is per platform, `coreaudio_api` on macOS. The output knows no mixer:
+it calls a render function it is handed on the platform's audio thread (`Mixer.render`), and the
+mixer knows no output. What runs a program wires the two, as it wires a window system to a GPU
+backend — no `*_integration` module, since neither side names the other. Nothing wires them yet.
 
 ### Structure
 
@@ -638,7 +687,10 @@ immediate-mode, drawn on `renderer2d`'s screen layer and above it as the worlds 
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
   none a subsystem of the others; `application` (the
   contract), `file_dialog` (the dialogs and the C library's entry points), `gpu_parts` (what every
-  GPU backend is built from: the destruction queue, the global tables' allocator, the constants' rules, what a write, a pass and a target may ask, and which frame a slot's readings are), `asset_registry`,
+  GPU backend is built from: the destruction queue, the global tables' allocator, the constants' rules, what a write, a pass and a target may ask, and which frame a slot's readings are),
+  `mixer` (the mixer and its parts: what runs on the audio thread, the rings between the threads, the
+  resampler and the placement's math), `coreaudio_api` (the output unit, its device tests beside it
+  in `tests/`), `asset_registry`,
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
   generated wrapper it reads, its templates and its config) are one concern of a few files — not
   `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, `collision_mesh/`, and sounds
@@ -729,7 +781,7 @@ when something in their tree enters context, so a change planned from the repo r
 and nothing else — **read the ones your change touches before you edit anything.**
 
 - `src/core/CLAUDE.md` — the backend-agnostic contract: `Gpu.Context`, the `Assets` service, the
-  `Frame`/`CommandBuffer` recording API, the window-system and input vocabulary. Read it before
+  `Frame`/`CommandBuffer` recording API, the window-system and input vocabulary, and `Audio`. Read it before
   changing any interface a game, an app or a backend sees.
 - `src/application/CLAUDE.md` — the app contract: what an app declares (`Declaration`), what it is
   handed (`Context`), what it may ask (`Request`), how something runs one (`Hosted`), what a program
@@ -748,8 +800,14 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `src/cocoa/CLAUDE.md` — the Cocoa window system: AppKit's run loop calling the program, the view
   that takes the input, text through the input method, the cursor. Read it before changing anything
   in `src/cocoa/`.
+- `src/coreaudio/CLAUDE.md` — the audio output: AudioToolbox's default output unit, the format it
+  is made for, its render callback and the real-time rules it keeps, and why Core Audio's unit rather
+  than AVAudioEngine. Read it before changing anything in `src/coreaudio/`.
 - `src/metal_cocoa/CLAUDE.md` — where Metal and Cocoa meet: a layer on a window's view, and the
   display link that hands each frame its drawable.
+- `src/mixer/CLAUDE.md` — the mixer: one rate, the resampler, gains moved a block at a time, the pan
+  laws, and the real-time rules of the audio thread it renders on. Read it before changing anything in
+  `src/mixer/`.
 - `src/runtime/CLAUDE.md` — the frame and the drivers that call it, `init`'s errdefer discipline, the
   asset loader and the color-space trap. Read it before changing startup, shutdown or asset loading.
 - `src/assets/CLAUDE.md` — the asset vocabulary, the registry, manifest, atlas, tilemap, scene, prefab
@@ -1202,6 +1260,14 @@ live`).
   at each contact's patch and the pushes kept across steps, islands that sleep, a `moveAndSlide` that
   steps up and snaps down, rays and shape casts, and its debug view through the 3D renderer's lines.
   The collision layers and the query filter are both systems' (`physics_parts/`).
+- **Audio** (`src/core/CLAUDE.md`, `src/mixer/CLAUDE.md`): `core.Audio` — sounds, the voices playing
+  them, a tree of buses made at run time and a listener placed voices are heard by — implemented once
+  by the `mixer` in portable Zig: every voice resampled to 48 kHz stereo, gains moved a block at a
+  time, fades and pitch, placed voices attenuated and panned in the listener's frame, the app's calls
+  queued on a lock-free ring to the audio thread and its ends collected by `pump`. Rendered headless
+  by its tests. The output is `coreaudio_api` (`src/coreaudio/CLAUDE.md`): AudioToolbox's default
+  output unit, taking the f32 format it is made for — the mixer's is 48 kHz stereo — and following the
+  system's device, calling a render function on Core Audio's real-time thread. Nothing wires the two yet, and no host provides audio to an app.
 - **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa — AppKit's
   run loop calling the program's frames from a display link, its input through the input method (GLFW
   is the `vulkan-glfw` branch's); the runtime drives a program as its window system does
