@@ -518,8 +518,8 @@ The rules that come with it:
 
 - **A plan that touches more than one part of the tree says where each change lands.** Tag every
   item with its part — **[engine]**, **[core]**, **[application]**, **[runtime]**, **[metal]**,
-  **[assets]**, **[tools]** (`asset_registry`, `asset_baker`, the build), **[imgui]**, **[editor]**, **[examples]**,
-  **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
+  **[mixer]**, **[coreaudio]**, **[config]**, **[assets]**, **[tools]** (`asset_registry`,
+  `asset_baker`, the build), **[imgui]**, **[editor]**, **[examples]**, **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
   a glance what moves in the engine, what is editor behavior and what is only an example, and
   check each against the rule for its part: engine code an app other than the editor would call,
   editor code nothing else would, an example that only uses the engine.
@@ -574,6 +574,8 @@ math, utils                     leaf modules — no engine dependencies
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
 gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules, SPIR-V's group size, what writes, passes and targets may ask
+mixer                           core's audio interface in portable Zig, on core, math and utils: voices, buses, fades, pitch, placement (src/mixer/)
+coreaudio_api                   the platform's audio output on darwin-zig: AudioToolbox's default output unit calling a render function (src/coreaudio/)
 cocoa_api, metal_api            concrete backend implementations of core interfaces (Metal's on gpu_parts;
                                 GLFW's and Vulkan's, and where they meet, are the vulkan-glfw branch's)
   └─ metal_cocoa_integration    where Metal and Cocoa meet: a layer on a window's view, the display link
@@ -583,6 +585,12 @@ cocoa_api, metal_api            concrete backend implementations of core interfa
 The engine never names `application`, and the runtime never names the engine. An app — a game, the
 editor — imports both: the engine for what it builds with, the contract for what it is
 (`src/application/CLAUDE.md`).
+
+**Audio is one implementation and one output.** `core.Audio` is implemented once, by the `mixer`, in
+portable Zig — only the output is per platform. The output (`coreaudio_api`) knows no mixer: it calls
+a render function it is handed on the platform's audio thread, and the mixer knows no output. The
+runtime wires the two, as it wires a window system to a GPU backend — no `*_integration` module, since
+neither side names the other.
 
 ### Structure
 
@@ -638,7 +646,9 @@ immediate-mode, drawn on `renderer2d`'s screen layer and above it as the worlds 
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
   none a subsystem of the others; `application` (the
   contract), `file_dialog` (the dialogs and the C library's entry points), `gpu_parts` (what every
-  GPU backend is built from: the destruction queue, the global tables' allocator, the constants' rules, what a write, a pass and a target may ask, and which frame a slot's readings are), `asset_registry`,
+  GPU backend is built from: the destruction queue, the global tables' allocator, the constants' rules, what a write, a pass and a target may ask, and which frame a slot's readings are),
+  `mixer` (the mixer and its parts: what runs on the audio thread, the rings between the threads, the
+  resampler and the placement's math), `coreaudio_api` (the output unit and its device tests), `asset_registry`,
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
   generated wrapper it reads, its templates and its config) are one concern of a few files — not
   `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, `collision_mesh/`, and sounds
