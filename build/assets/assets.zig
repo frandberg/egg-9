@@ -211,8 +211,12 @@ fn addArtifacts(
                 const msl = shaders.convertShader(b, shader_converter, spirv, shader_metadata.stage, shader_metadata.entry_point, std.fs.path.basename(msl_path));
                 _ = merged.addCopyFile(msl, msl_path);
             },
-            // The artifact is the source; processing, when a texture has any, is a tool run here.
-            .texture => _ = merged.addCopyFile(source, artifact_path),
+            // Baked, not copied: the image becomes an `asset.TextureImage`, its texels and mip levels
+            // ready to upload, so a load decodes nothing.
+            .texture => |texture_metadata| {
+                const baked = addTextureBake(b, asset_baker, spec.source_path, source, texture_metadata.color_space, texture_metadata.mipmaps, null, std.fs.path.basename(artifact_path));
+                _ = merged.addCopyFile(baked, artifact_path);
+            },
             // Copied as authored: its format belongs to `engine.scene`, which the build cannot import,
             // so the contents are checked where they are read — see `format/scene.zig`.
             .scene => _ = merged.addCopyFile(source, artifact_path),
@@ -226,20 +230,36 @@ fn addArtifacts(
                 checkTilemap(b, merged, registry_path, spec.source_path);
                 _ = merged.addCopyFile(source, artifact_path);
             },
-            // Its layout, the page image the layout names, and the page's normal map if the entry
-            // names one. One `addCopyFile` each, each cached per-artifact.
+            // Its layout copied, the page image the layout names baked beside it, and the page's normal
+            // map if the entry names one, baked linear. Each page is mipped only as deep as the
+            // layout's padding allows, so the layout is an input of its bake.
             .atlas => |atlas_metadata| {
                 _ = merged.addCopyFile(source, artifact_path);
 
                 const layout = readAtlasLayout(b, merged, registry_path, spec.source_path) orelse continue;
-                // `makePagePath` is the one definition of "the page sits beside its layout" — the
-                // runtime loader derives the page the same way, from the same function.
-                const pages = [_]?[]const u8{ layout.meta.image, atlas_metadata.normal_map };
-                for (pages) |maybe_page| {
-                    const page = maybe_page orelse continue;
-                    const page_source = format.makePagePath(b.allocator, spec.source_path, page) catch @panic("OOM");
-                    const page_artifact = format.makePagePath(b.allocator, artifact_path, page) catch @panic("OOM");
-                    _ = merged.addCopyFile(b.path(b.pathJoin(&.{ anchor(registry_path), page_source })), page_artifact);
+                // `makePagePath` is the one definition of "the page sits beside its layout", and
+                // `makeAtlasPagePath` of what its baked page is named — the runtime loader derives
+                // the page the same way, from the same function.
+                const Page = struct { image: ?[]const u8, color_space: format.texture.ColorSpace };
+                const pages = [_]Page{
+                    .{ .image = layout.meta.image, .color_space = atlas_metadata.color_space },
+                    .{ .image = atlas_metadata.normal_map, .color_space = .linear },
+                };
+                for (pages) |page| {
+                    const image = page.image orelse continue;
+                    const page_source = format.makePagePath(b.allocator, spec.source_path, image) catch @panic("OOM");
+                    const page_artifact = format.makeAtlasPagePath(b.allocator, artifact_path, image) catch @panic("OOM");
+                    const baked = addTextureBake(
+                        b,
+                        asset_baker,
+                        page_source,
+                        b.path(b.pathJoin(&.{ anchor(registry_path), page_source })),
+                        page.color_space,
+                        atlas_metadata.mipmaps,
+                        source,
+                        std.fs.path.basename(page_artifact),
+                    );
+                    _ = merged.addCopyFile(baked, page_artifact);
                 }
             },
             // Baked, not copied: the TrueType face becomes a layout and the page it names, both
@@ -291,6 +311,27 @@ fn addArtifacts(
             },
         }
     }
+}
+
+/// One image baked into a texture by `asset_baker texture`, a cached `Run` of its own: `source_path`
+/// names it in the step, `atlas` is the layout it is a page of, if it is one.
+fn addTextureBake(
+    b: *std.Build,
+    asset_baker: std.Build.LazyPath,
+    source_path: []const u8,
+    source: std.Build.LazyPath,
+    color_space: format.texture.ColorSpace,
+    mipmaps: bool,
+    atlas: ?std.Build.LazyPath,
+    out_name: []const u8,
+) std.Build.LazyPath {
+    const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker texture ({s})", .{source_path}));
+    bake.addFileArg(asset_baker);
+    bake.addArg("texture");
+    bake.addPrefixedFileArg("--source=", source);
+    bake.addArg(b.fmt("--color-space={t}", .{color_space}));
+    if (!mipmaps) bake.addArg("--no-mipmaps") else if (atlas) |layout| bake.addPrefixedFileArg("--atlas=", layout);
+    return bake.addPrefixedOutputFileArg("--out=", out_name);
 }
 
 /// A single directory holding every artifact (`shaders/<name>.spv`, `textures/<name>`,

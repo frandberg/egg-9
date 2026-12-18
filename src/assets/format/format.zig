@@ -65,6 +65,7 @@ pub const makeDefaultName = spec.makeDefaultName;
 pub const makeArtifactPath = artifact_path.makeArtifactPath;
 pub const isSameArtifact = artifact_path.isSameArtifact;
 pub const makePagePath = artifact_path.makePagePath;
+pub const makeAtlasPagePath = artifact_path.makeAtlasPagePath;
 pub const makeShaderMslPath = artifact_path.makeShaderMslPath;
 pub const makeFontPageName = artifact_path.makeFontPageName;
 pub const meshName = artifact_path.meshName;

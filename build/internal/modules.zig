@@ -145,7 +145,8 @@ pub fn fetchToolPackages(b: *std.Build) bool {
     const shader_compiler = b.lazyDependency("mr_glsl", .{ .target = b.graph.host, .optimize = tool_optimize });
     const shader_converter = b.lazyDependency("spirv_cross", .{});
     const clap = b.lazyDependency("clap", .{ .target = b.graph.host, .optimize = tool_optimize });
-    return shader_compiler != null and shader_converter != null and clap != null;
+    const zigimg = b.lazyDependency("zigimg", .{ .target = b.graph.host, .optimize = tool_optimize });
+    return shader_compiler != null and shader_converter != null and clap != null and zigimg != null;
 }
 
 /// The engine's modules, and — `is_root`, this repository's own build, its tool packages fetched
@@ -174,12 +175,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .optimize = optimize,
     });
     const config_import = std.Build.Module.Import{ .name = "config", .module = config };
-
-    const zigimg_dep = b.dependency("zigimg", .{
-        .target = target,
-        .optimize = optimize,
-    });
-    const zigimg_import = std.Build.Module.Import{ .name = "zigimg", .module = zigimg_dep.module("zigimg") };
 
     // `utils` for the uuid generic, which means this module is *not* relative-importable from a
     // build script — build.zig's own compilation can resolve nothing but `std`. The build graph
@@ -285,8 +280,8 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ .{ .name = "darwin", .module = darwin_module }, .{ .name = "cocoa_api", .module = cocoa_api.? } },
     });
 
-    // `asset` for the manifest/handle types, `zigimg` for `asset_manager/image_loader.zig`. No window
-    // system or GPU backend: `App.create` adds the ones the app is built on.
+    // `asset` for the manifest/handle types and the baked formats it reads. No window system or GPU
+    // backend: `App.create` adds the ones the app is built on.
     //
     // A *template*, not a module anything is built from: `App.create` resolves it by name through
     // `engine_builder.modules.get("runtime")` — the path a downstream consumer has too — and clones
@@ -295,7 +290,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/runtime/main.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ core_import, math_import, asset_import, zigimg_import, application_import, config_import },
+        .imports = &.{ core_import, math_import, asset_import, application_import, config_import },
     });
 
     const imgui = createImgui(b, target, optimize, engine_import, core_import, math_import, utils_import);
@@ -315,17 +310,18 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .fingerprint = createFingerprint(b, b.graph.host),
         };
 
+        // The image decoder, which the baker bakes textures with and the tests read and write their PNGs
+        // with — a reference, a model's image. Nothing a program runs decodes an image.
+        const zigimg_import = std.Build.Module.Import{ .name = "zigimg", .module = (b.lazyDependency("zigimg", .{ .target = target, .optimize = optimize }) orelse unreachable).module("zigimg") };
+
         const runtime_tests = b.createModule(.{
             .root_source_file = b.path("src/runtime/tests.zig"),
             .target = target,
             .optimize = optimize,
             // No `egg-9`: the runtime never names the engine, and neither do its tests. What crosses from
             // the engine into the manager is `asset_set_tests`, under `tests/`.
-            .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
+            .imports = &.{ core_import, asset_import, math_import, config_import },
         });
-        // A progressive JPEG for the image loader's decode test: a fixture beside the pipeline's,
-        // embedded since the test root's own directory cannot reach `tests/`.
-        runtime_tests.addAnonymousImport("progressive_jpeg_fixture", .{ .root_source_file = b.path("tests/assets/textures/progressive.jpg") });
 
         // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —
         // the runtime module itself is a per-app template no test can import.
@@ -333,7 +329,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .root_source_file = b.path("src/runtime/asset_manager/manager.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{ core_import, asset_import, math_import, zigimg_import, config_import },
+            .imports = &.{ core_import, asset_import, math_import, config_import },
         }) };
         const asset_set_tests = b.createModule(.{
             .root_source_file = b.path("tests/assets/asset_set.zig"),
@@ -425,7 +421,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
                     .root_source_file = b.path("tests/rendering/renderer2d.zig"),
                     .target = target,
                     .optimize = optimize,
-                    .imports = &.{ engine_import, backend_import, zigimg_import, golden_import, fixtures_import },
+                    .imports = &.{ engine_import, backend_import, asset_import, zigimg_import, golden_import, fixtures_import },
                 }),
                 .golden_imgui = b.createModule(.{
                     .root_source_file = b.path("tests/rendering/imgui.zig"),
@@ -528,13 +524,14 @@ fn createAssetRegistry(b: *std.Build, tools: ToolModules) struct {
 }
 
 /// What the build tools import, built for one target (`target`): private instances of `asset`,
-/// `utils`, `clap` and `zigimg`, made with `b.createModule` — never a second `b.addModule("asset", …)`,
+/// `utils`, `math`, `clap` and `zigimg`, made with `b.createModule` — never a second `b.addModule("asset", …)`,
 /// which would overwrite the public entry a consumer resolves. Handing a tool a module of another
 /// target miscompiles quietly on a cross-compile (`build/CLAUDE.md`, known hazards).
 const ToolModules = struct {
     target: std.Build.ResolvedTarget,
     asset: *std.Build.Module,
     utils: *std.Build.Module,
+    math: *std.Build.Module,
     clap: *std.Build.Module,
     zigimg: *std.Build.Module,
 };
@@ -554,10 +551,12 @@ fn createToolModules(b: *std.Build, target: std.Build.ResolvedTarget) ToolModule
             .imports = &.{.{ .name = "utils", .module = utils }},
         }),
         .utils = utils,
+        // The color curves a texture's mip levels are averaged through.
+        .math = b.createModule(.{ .root_source_file = b.path("src/math/root.zig"), .target = target, .optimize = tool_optimize }),
         // Argument parsing. A tool dependency only — nothing at runtime uses it.
         .clap = (b.lazyDependency("clap", .{ .target = target, .optimize = tool_optimize }) orelse unreachable).module("clap"),
-        // The baker writes a font's page as a PNG with the decoder the runtime reads it with.
-        .zigimg = b.dependency("zigimg", .{ .target = target, .optimize = tool_optimize }).module("zigimg"),
+        // The baker decodes the images it bakes into textures.
+        .zigimg = (b.lazyDependency("zigimg", .{ .target = target, .optimize = tool_optimize }) orelse unreachable).module("zigimg"),
     };
 }
 
@@ -613,9 +612,13 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
         .imports = &.{
             .{ .name = "asset", .module = tools.asset },
             .{ .name = "clap", .module = tools.clap },
+            .{ .name = "math", .module = tools.math },
             .{ .name = "zigimg", .module = tools.zigimg },
         },
     });
+    // A progressive JPEG for the image decoder's test: a fixture beside the pipeline's, embedded since
+    // the baker's own directory cannot reach `tests/`.
+    root_module.addAnonymousImport("progressive_jpeg_fixture", .{ .root_source_file = b.path("tests/assets/textures/progressive.jpg") });
     root_module.linkLibrary(truetype);
     root_module.linkLibrary(gltf);
     root_module.linkLibrary(meshopt);

@@ -16,8 +16,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   `grep -rn 'const .* = @import' src/assets/format/ | grep -v '"std"' | grep -v '\.zig")'` — it
   must report nothing. It matches the declaration rather than `@import("`, because that pattern also
   matches comments that mention an import. Formats only: *producing* artifacts is not here — the
-  build does it with its own cached primitives, a tool's `Run` for shaders and fonts and
-  `addCopyFile` for the rest (`build/assets/assets.zig`).
+  build does it with its own cached primitives, a tool's `Run` for shaders, images, fonts and models
+  and `addCopyFile` for the rest (`build/assets/assets.zig`).
 - **Everything above `format/` — the handles, `Registry`, `Manifest` — imports `utils` (for `Uuid`),
   so the build graph cannot see it at all.** It reaches those through `asset_registry` instead; see
   `src/tools/asset_registry/CLAUDE.md`. The directory split is what makes the purity rule checkable
@@ -44,8 +44,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - **Compiler inputs that aren't authored in the registry** (the target environment, the optimize
   mode) are decided by `build/internal/shaders.zig`, deliberately *not* `MetaData` fields, so they
   can't leak into `registry.json`.
-- **A metadata field has a reader.** `color_space` has one: the asset manager picks `r8g8b8a8_srgb`
-  versus `_unorm` from it, and it is the field the sRGB trap in `src/runtime/CLAUDE.md` is about.
+- **A metadata field has a reader.** `color_space` has one: the baker writes `rgba8_srgb` versus
+  `_unorm` from it, the asset manager checks the texture against it, and it is the field the sRGB trap
+  in `src/runtime/CLAUDE.md` is about.
   `shader.stage` has the build. A field nothing reads — a texture's intended usage, say — does not go
   in until something consumes it (compression is the likely first); adding one then is a field plus
   a generated flag, so leaving it out costs no capability.
@@ -64,8 +65,33 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   told it. Loaded, it is `Gpu.Sampler.Filter` on `core.Assets.Atlas` and `core.Assets.Texture`.
 - **And whether they are mipped: `mipmaps`** (default `true`), for the same reason — anything a camera
   can zoom out from wants mipmaps, an image only ever shown at its own size does not, and which it is
-  is the art's. The levels are made at load (`src/runtime/CLAUDE.md`); an atlas page gets only as
-  many as its padding allows.
+  is the art's. The levels are baked into the texture (below); an atlas page gets only as many as its
+  padding allows.
+
+## Baked textures
+
+- **Every image the runtime loads is a baked texture** (`format/TextureImage.zig`, `egg9.texture`): a
+  texture asset, an atlas's page and normal map, a font's page, a mesh's pages. Its texels ready to
+  upload — every mip level, largest first, rows top first, tightly packed — behind a header of eight
+  magic bytes and six little-endian `u32`s: version, format, width, height, levels, and a zero. The
+  baker writes it (`src/tools/asset_baker/CLAUDE.md`); the loader reads it in place and copies the
+  levels into one upload.
+  - **Binary, not JSON with a buffer beside it**: one file of texels, nothing in it a person edits, and
+    a header the loader checks with no parser. Its own envelope — magic and version — refuses what is
+    not one (`TextureImageUnrecognized`, a PNG where an artifact should be, say) and a version another
+    build wrote (`TextureImageVersionUnsupported`), as `format/envelope.zig` does for the JSON formats.
+  - **`parse` checks everything a reader relies on**: a known format, a size of at most `max_side` on
+    a side, no more levels than the chain has, and the length exactly what they make
+    (`TextureImageLengthMismatch`) — so `level` slices the bytes with no check of its own.
+  - **The format is the color space's, written in the file**: `rgba8_srgb` or `rgba8_unorm` for color,
+    `r8_unorm` for a distance field. The loader checks it against the asset's metadata rather than
+    trusting either alone (`src/runtime/CLAUDE.md`).
+  - **The mip chain is the one definition** (`computeLevelSize`, `countLevels`, `countBytes`): each
+    level half the last, rounded down, no side under one. `Gpu.Texture`'s chain arithmetic forwards
+    here, so what the baker lays out and what the device allocates agree.
+  - **Uncompressed for now.** A block-compressed format (BC7 on desktop) is a new `Format` and a
+    version: a quarter of the bytes on disk and on the device, which is where the next step for
+    textures lies.
 
 ## Scenes and prefabs
 
@@ -213,7 +239,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   (`font.zig`: `bake_size` pixels per em, `distance_range` pixels, `charset` — `ascii` or `latin1`,
   named sets so the flags stay reflective); `asset_baker` does it (`src/tools/asset_baker/CLAUDE.md`);
   what comes out is `FontLayout.zig`'s format.
-  - **`FontLayout.zig` is the baked font**: `{"format":"egg9.font","version":1,"page", "page_size",
+  - **`FontLayout.zig` is the baked font**: `{"format":"egg9.font","version":2,"page", "page_size",
     "bake_size","distance_range","line_height","ascent","descent","glyphs","kerning"}` — each glyph
     its codepoint, advance and, if it draws, its `ink`: a `plane` (its quad's box from the pen) and a
     `rect` in the page. **Metrics in em units, y up**, so a text's size is one number whatever it was
@@ -228,13 +254,14 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     so the answers sit a level below both rather than being written twice. A font's gap counts its
     glyphs' padding (`FontLayout.countMipLevels`): a glyph's padding holds its own distances, fading to
     nothing where its rect ends.
-  - **The artifact is not the source**: `fonts/<stem>.json` and `fonts/<stem>.png`
-    (`artifact_path.zig`, `makeFontPageName`), where every other kind keeps its source's name.
+  - **The artifact is not the source**: `fonts/<stem>.json` and its page, a baked texture,
+    `fonts/<stem>.texture` (`artifact_path.zig`, `makeFontPageName`), where every other kind keeps its
+    source's name, a texture with the baked texture's extension after it.
 
 ## Meshes
 
 - **A mesh is a model baked at build time into a layout, a binary buffer and texture pages beside it**
-  (`format/MeshLayout.zig`): `{"format":"egg9.mesh","version":4,"buffer","vertex_count","index_count",
+  (`format/MeshLayout.zig`): `{"format":"egg9.mesh","version":5,"buffer","vertex_count","index_count",
   "cluster_count","cluster_triangle_count","bounds","submeshes","materials","textures"}`. The source is glTF 2.0, read by the baker through
   cgltf (`src/tools/asset_baker/CLAUDE.md`); what comes out is ours, so the runtime parses no model
   file and a second source format would be a second reader writing the same layout.
@@ -271,8 +298,9 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **Materials are glTF's metallic-roughness model**, factors times textures, alpha `opaque` or `mask`.
     No `blend`: a translucent material is refused by the baker by name rather than drawn opaque.
   - **A mesh owns its buffer and pages**, named beside the layout and checked so (`pages.isBeside`), as a
-    font owns its page. Each texture says its color space by role — sRGB for base color and emissive,
-    linear for the data maps — since one image file says nothing of it.
+    font owns its page. Each page is a baked texture in the color space of its role — sRGB for base
+    color and emissive, linear for the data maps — since one image file says nothing of it; the page
+    carries it, so the layout's texture says only how it samples.
   - **`format/gltf.zig` finds the files a glTF reaches** (`findExternalFiles`: its buffers and images by
     `uri`, not embedded, percent-decoded, refused when not beside it), so the build can rebuild a mesh
     when one changes; reading the model is the baker's alone.
@@ -281,7 +309,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     artist owns — and whether its large submeshes get clusters (`clusters`, `true`). How its materials
     sample is the model's own, by the rule above.
   - **The artifact is not the source**, as a font's: `meshes/<stem>.json`, its buffer `<stem>.bin` and
-    its pages `<stem>_<image>.png` or `.jpg` beside it, all named after the source's stem
+    its pages `<stem>_<n>.texture` beside it, all named after the source's stem
     (`artifact_path.zig`, `meshName`), which the build hands the baker. So two meshes of one stem are
     one artifact, refused like any other pair (`isSameArtifact`).
 
@@ -329,14 +357,16 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   - **An atlas is one asset that owns its page**, not a texture plus a layout referencing it.
     `meta.image` names the page relative to the layout's own directory (the rule Spine documents),
     so one registry entry installs two artifacts and `Manifest.Entry` still carries one
-    `artifact_path`. The alternative has no referential integrity — a bare uuid the registry never
+    `artifact_path`. The page is baked beside the layout under its image's name and the texture's
+    extension (`makeAtlasPagePath`: `meta.image` `hero.png` is `hero.png.texture`), so the layout an
+    exporter wrote is installed as it is. The alternative has no referential integrity — a bare uuid the registry never
     validates — leaves the page separately addressable as a sprite, needs two names and two loads
     for one lifetime, and breaks under a future packer where the page is a build *output*.
     Godot's `AtlasTexture` and Unity's Sprite sub-assets do model each region as its own asset, but
     they generate those from an editor; a hand-authored central registry cannot.
   - **Its normal map is a second page, named in the registry** (`MetaData.normal_map`): an image the
-    page's size laid out as it is, beside the layout and checked so (`pages.isBeside`), installed
-    with it, loaded linear whatever `color_space` says. In the registry and not in the layout's
+    page's size laid out as it is, beside the layout and checked so (`pages.isBeside`), baked
+    beside it as the page is, linear whatever `color_space` says. In the registry and not in the layout's
     `meta`, because Aseprite and TexturePacker write the layout and know nothing of normals: it is how
     the art is imported, which is what metadata says. One page per atlas rather than a texture per
     sprite, so every sprite and every tile drawn from the atlas has its normal with no per-sprite data.
@@ -429,7 +459,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 ## The manifest
 
 - `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
-  and never hand-authored. The `shaders/<name>.spv` (its MSL beside it, `makeShaderMslPath`) / `textures/<name>` / `atlases/<name>` /
+  and never hand-authored. The `shaders/<name>.spv` (its MSL beside it, `makeShaderMslPath`) / `textures/<name>.texture` / `atlases/<name>` /
   `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `animators/<name>` / `fonts/<stem>.json` /
   `meshes/<stem>.json` / `collision_meshes/<stem>.json` scheme lives in
   `format/artifact_path.zig` (`makeArtifactPath`), beside `manifest_file_name` — **the single
@@ -441,7 +471,8 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     build's merged directory keeps whichever it copied last, with nothing saying so.
     `format.isSameArtifact` asks it of the scheme itself, allocating nothing, so `write` needs no
     allocator; `findSharedArtifact` names the pair for the tool's sentence.
-  - `makePagePath` (an atlas's or a font's page) is in the same file for the same reason, and because the
+  - `makePagePath` (a page or a buffer beside its layout) and `makeAtlasPagePath` (an atlas's baked
+    page) are in the same file for the same reason, and because the
     rule it encodes — the page image sits beside its layout, named by `meta.image` — has three callers
     that must agree: the build copying the page beside the layout artifact, the build resolving the
     page's *source*, and the asset manager deriving the page from `Entry.artifact_path` at load time.

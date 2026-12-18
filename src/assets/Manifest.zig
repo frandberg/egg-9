@@ -195,7 +195,7 @@ test "manifest round-trips through json byte-for-byte" {
         \\  },
         \\  {
         \\    "uuid": "59872d1c-8aad-4abd-8757-748038857e51",
-        \\    "artifact_path": "textures/test_texture.png",
+        \\    "artifact_path": "textures/test_texture.png.texture",
         \\    "metadata": {
         \\      "texture": {
         \\        "color_space": "linear",
@@ -300,7 +300,7 @@ test "the key carries the kind, so a wrong-kind lookup misses" {
     const texture_uuid = try handles.Uuid.parse("59872d1c-8aad-4abd-8757-748038857e51");
 
     const hit = manifest.get(.{ .texture = .fromInt(texture_uuid.value) }) orelse return error.AssetNotFound;
-    try std.testing.expectEqualStrings("textures/test_texture.png", hit.artifact_path);
+    try std.testing.expectEqualStrings("textures/test_texture.png.texture", hit.artifact_path);
     try std.testing.expectEqual(format.Kind.texture, hit.kind());
 
     // Same uuid, wrong kind: a miss rather than a hit needing a runtime check.

@@ -1,6 +1,6 @@
 //! A glTF 2.0 model baked into an `asset.MeshLayout`: its default scene's meshes, each node's placement
-//! in their vertices, in egg-9's space (`convert.zig`), its materials and the images they name written
-//! as they are, as pages beside the layout.
+//! in their vertices, in egg-9's space (`convert.zig`), its materials, and the images they name as pages
+//! beside the layout, each to be baked (`Page`) in the color space its textures read it in.
 //!
 //! What it cannot show as the model means is refused by name rather than baked wrong: a primitive of
 //! points or lines, a blended material, an extension the model requires, an image that is no PNG or
@@ -49,13 +49,17 @@ pub const Baked = struct {
     pages: []const Page,
 };
 
+/// A page the layout names, still to be baked into a texture (`texture/texture.zig`): the model's image
+/// as it holds it, PNG or JPEG, and how its textures read it.
 pub const Page = struct {
     name: []const u8,
-    bytes: []const u8,
+    image: []const u8,
+    color_space: asset.texture.ColorSpace,
+    mipmaps: bool,
 };
 
 /// Bakes `source`, a `.gltf` or `.glb` file, reading what it names beside it through `files`, its
-/// buffer and pages named after `name`: `<name>.bin`, `<name>_<image>.png` or `.jpg`, each submesh with
+/// buffer and pages named after `name`: `<name>.bin`, `<name>_<n>.texture`, each submesh with
 /// up to `metadata.max_simplified_levels` simpler levels of detail. Everything returned is in `arena`,
 /// the same bytes for the same model on every bake.
 pub fn bake(arena: std.mem.Allocator, source: []const u8, files: Gltf.Files, name: []const u8, metadata: asset.mesh.MetaData) BakeError!Baked {
@@ -121,8 +125,9 @@ const Baking = struct {
     material_indices: std.AutoHashMapUnmanaged(?usize, u32) = .empty,
     /// glTF's texture and the color space a role reads it in, to the layout's.
     texture_indices: std.AutoHashMapUnmanaged(struct { usize, asset.texture.ColorSpace }, u32) = .empty,
-    /// glTF's image to its page's name.
-    page_names: std.AutoHashMapUnmanaged(usize, []const u8) = .empty,
+    /// glTF's image, the color space its textures read it in and whether they are mipped, to its page's
+    /// name.
+    page_names: std.AutoHashMapUnmanaged(struct { usize, asset.texture.ColorSpace, bool }, []const u8) = .empty,
 
     fn addPrimitive(self: *Baking, mesh: usize, index: usize, world: [16]f32) BakeError!void {
         const arena = self.arena;
@@ -221,7 +226,7 @@ const Baking = struct {
     }
 
     /// The layout's texture for glTF's read in `color_space` — color sRGB, data linear — made the first
-    /// time a material names it so. One image read both ways is two textures of one page.
+    /// time a material names it so. One image read both ways is two textures, each of its own page.
     fn resolveTexture(self: *Baking, ref: Gltf.TextureRef, color_space: asset.texture.ColorSpace) BakeError!?u32 {
         const index = ref.index() orelse return null;
         if (ref.texcoord != 0) return error.ModelTexcoordSetUnsupported;
@@ -232,13 +237,12 @@ const Baking = struct {
         // plain filters.
         const nearest = 9728;
         const linear = 9729;
+        const mipmaps = from.min_filter != nearest and from.min_filter != linear;
         const texture: MeshLayout.Texture = .{
-            .page = try self.resolvePage(@intCast(from.image)),
-            .color_space = color_space,
+            .page = try self.resolvePage(@intCast(from.image), color_space, mipmaps),
             .filter = if (from.mag_filter == nearest) .nearest else .linear,
             .wrap_u = convertWrap(from.wrap_s),
             .wrap_v = convertWrap(from.wrap_t),
-            .mipmaps = from.min_filter != nearest and from.min_filter != linear,
         };
         const resolved: u32 = @intCast(self.textures.items.len);
         try self.textures.append(self.arena, texture);
@@ -246,19 +250,15 @@ const Baking = struct {
         return resolved;
     }
 
-    /// The page holding glTF's image, its bytes as they are, written the first time a texture names it.
-    fn resolvePage(self: *Baking, image: usize) BakeError![]const u8 {
-        if (self.page_names.get(image)) |found| return found;
+    /// The page holding glTF's image as `color_space` and `mipmaps` bake it, named the first time a
+    /// texture reads it so: a baked page holds its texels in one color space and its levels.
+    fn resolvePage(self: *Baking, image: usize, color_space: asset.texture.ColorSpace, mipmaps: bool) BakeError![]const u8 {
+        if (self.page_names.get(.{ image, color_space, mipmaps })) |found| return found;
         const bytes = try self.model.readImage(self.arena, image, self.files);
-        const extension = if (std.mem.startsWith(u8, bytes, "\x89PNG\r\n\x1a\n"))
-            "png"
-        else if (std.mem.startsWith(u8, bytes, "\xff\xd8\xff"))
-            "jpg"
-        else
-            return error.ModelImageFormatUnsupported;
-        const name = try std.fmt.allocPrint(self.arena, "{s}_{d}.{s}", .{ self.name, image, extension });
-        try self.pages.append(self.arena, .{ .name = name, .bytes = bytes });
-        try self.page_names.put(self.arena, image, name);
+        if (!std.mem.startsWith(u8, bytes, "\x89PNG\r\n\x1a\n") and !std.mem.startsWith(u8, bytes, "\xff\xd8\xff")) return error.ModelImageFormatUnsupported;
+        const name = try std.fmt.allocPrint(self.arena, "{s}_{d}{s}", .{ self.name, self.pages.items.len, asset.TextureImage.file_extension });
+        try self.pages.append(self.arena, .{ .name = name, .image = bytes, .color_space = color_space, .mipmaps = mipmaps });
+        try self.page_names.put(self.arena, .{ image, color_space, mipmaps }, name);
         return name;
     }
 };
@@ -561,7 +561,7 @@ test "a hierarchy is flattened depth first, each node placed by its parents, a m
     try convert.testing.expectFormatInvariants(read.vertices, read.indices, .{ 0, 1, 0 });
 }
 
-test "each texture is read in its role's color space, one image read both ways two textures of one page" {
+test "each texture is read in its role's color space, one image read both ways two textures of two pages" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const baked = try bakeModel(TestModel{
@@ -574,12 +574,10 @@ test "each texture is read in its role's color space, one image read both ways t
     }, arena.allocator());
     const textures = baked.layout.textures;
     try std.testing.expectEqual(@as(usize, 3), textures.len);
-    try std.testing.expectEqualStrings("model_0.png", textures[0].page);
-    try std.testing.expectEqual(asset.texture.ColorSpace.srgb, textures[0].color_space);
-    try std.testing.expectEqualStrings("model_0.png", textures[1].page);
-    try std.testing.expectEqual(asset.texture.ColorSpace.linear, textures[1].color_space);
-    try std.testing.expectEqual(MeshLayout.Texture{ .page = textures[2].page, .color_space = .srgb, .filter = .nearest, .wrap_u = .clamp_to_edge, .wrap_v = .mirrored_repeat, .mipmaps = false }, textures[2]);
-    try std.testing.expectEqualStrings("model_1.jpg", textures[2].page);
+    try std.testing.expectEqualStrings("model_0.texture", textures[0].page);
+    try std.testing.expectEqualStrings("model_1.texture", textures[1].page);
+    try std.testing.expectEqual(MeshLayout.Texture{ .page = textures[2].page, .filter = .nearest, .wrap_u = .clamp_to_edge, .wrap_v = .mirrored_repeat }, textures[2]);
+    try std.testing.expectEqualStrings("model_2.texture", textures[2].page);
     const material = baked.layout.materials[0];
     try std.testing.expectEqual(@as(?u32, 0), material.base_color_texture);
     try std.testing.expectEqual(@as(?u32, 1), material.normal_texture);
@@ -588,8 +586,15 @@ test "each texture is read in its role's color space, one image read both ways t
     try std.testing.expectEqual(@as(f32, 0.25), material.occlusion_strength);
     try std.testing.expectEqual(MeshLayout.Alpha.mask, material.alpha);
     try std.testing.expect(material.double_sided);
-    try std.testing.expectEqual(@as(usize, 2), baked.pages.len);
-    try std.testing.expectEqualStrings("\x89PNG\r\n\x1a\npng", baked.pages[0].bytes);
+    // The first image as color and as data, each a page baked its own way; the second as color, unmipped
+    // since its sampler's minification filter is a plain one.
+    const pages = baked.pages;
+    try std.testing.expectEqual(@as(usize, 3), pages.len);
+    for (pages, [_][]const u8{ "\x89PNG\r\n\x1a\npng", "\x89PNG\r\n\x1a\npng", "\xff\xd8\xffjpg" }) |page, image| try std.testing.expectEqualStrings(image, page.image);
+    try std.testing.expectEqual(asset.texture.ColorSpace.srgb, pages[0].color_space);
+    try std.testing.expectEqual(asset.texture.ColorSpace.linear, pages[1].color_space);
+    try std.testing.expectEqual(asset.texture.ColorSpace.srgb, pages[2].color_space);
+    try std.testing.expect(pages[0].mipmaps and pages[1].mipmaps and !pages[2].mipmaps);
 }
 
 test "a buffer and an image beside the model are read through its files, their names decoded" {
@@ -603,7 +608,7 @@ test "a buffer and an image beside the model are read through its files, their n
     const built = try model.build(arena.allocator());
     const files: TestFiles = .{ .names = &.{ "quad data.bin", "color map.png" }, .contents = &.{ built.buffer, "\x89PNG\r\n\x1a\nfile" } };
     const baked = try bake(arena.allocator(), built.file, files.files(), "model", .{});
-    try std.testing.expectEqualStrings("\x89PNG\r\n\x1a\nfile", baked.pages[0].bytes);
+    try std.testing.expectEqualStrings("\x89PNG\r\n\x1a\nfile", baked.pages[0].image);
     _ = try readBuffer(arena.allocator(), baked);
     // With no files, or a name reaching out of the model's directory, it is refused.
     try std.testing.expectError(error.ModelFileUnreadable, bake(arena.allocator(), built.file, .none, "model", .{}));

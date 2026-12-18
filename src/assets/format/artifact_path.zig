@@ -7,6 +7,7 @@
 const std = @import("std");
 
 const kind = @import("kind.zig");
+const TextureImage = @import("TextureImage.zig");
 
 /// The generated manifest's filename, at the artifact root beside what it names. A single definition
 /// because three places must agree: the build names the `Run` output, the installer names the
@@ -14,8 +15,8 @@ const kind = @import("kind.zig");
 pub const manifest_file_name = "manifest.json";
 
 /// `source_path`'s artifact, relative to the artifact root: `<kind's directory>/<basename>`, a shader
-/// gaining `.spv` unless it has it, and a font, a mesh and a collision mesh named for their stem,
-/// `.json`. Only the basename counts, so
+/// gaining `.spv` unless it has it, a texture `.texture` (`TextureImage.file_extension`), and a font, a
+/// mesh and a collision mesh named for their stem, `.json`. Only the basename counts, so
 /// two sources of one kind with one basename build to one file — which `Registry` refuses
 /// (`isSameArtifact`). The caller owns the result.
 pub fn makeArtifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) std.mem.Allocator.Error![]u8 {
@@ -66,10 +67,12 @@ fn artifactName(asset_kind: kind.Kind, source_path: []const u8) ArtifactName {
         // A collision mesh's the same way, its buffer beside it, in a directory of its own: one model
         // may be a mesh and a collision mesh both.
         .collision_mesh => .{ .base = meshName(source_path), .suffix = ".json" },
-        // A texture, a scene, a prefab and a tilemap are copied as authored (a tilemap once the build
-        // has parsed it). An atlas's is its *layout*: its page is named by `meta.image` inside the
-        // layout rather than derived here, and sits beside it, where the loader looks for it.
-        .texture, .atlas, .scene, .tilemap, .prefab, .animator => .{ .base = basename, .suffix = "" },
+        // Baked: the image's name, then what it became — so `hero.png` and `hero.jpg` stay two files.
+        .texture => .{ .base = basename, .suffix = TextureImage.file_extension },
+        // A scene, a prefab and a tilemap are copied as authored (a tilemap once the build has parsed
+        // it). An atlas's is its *layout*: its page is named by `meta.image` inside the layout rather
+        // than derived here, and baked beside it (`makeAtlasPagePath`), where the loader looks for it.
+        .atlas, .scene, .tilemap, .prefab, .animator => .{ .base = basename, .suffix = "" },
     };
 }
 
@@ -96,11 +99,11 @@ pub fn meshName(source_path: []const u8) []const u8 {
     return std.fs.path.stem(std.fs.path.basename(source_path));
 }
 
-/// The page image a font's source bakes to, as its layout names it: the source's stem, as a PNG. The
-/// build passes it to the baker, which writes it into the layout, so the layout and the file beside it
-/// agree by construction.
+/// The page a font's source bakes to, as its layout names it: the source's stem, as a baked texture.
+/// The build passes it to the baker, which writes it into the layout, so the layout and the file beside
+/// it agree by construction.
 pub fn makeFontPageName(allocator: std.mem.Allocator, source_path: []const u8) std.mem.Allocator.Error![]u8 {
-    return std.fmt.allocPrint(allocator, "{s}.png", .{std.fs.path.stem(source_path)});
+    return std.mem.concat(allocator, u8, &.{ std.fs.path.stem(source_path), TextureImage.file_extension });
 }
 
 /// Where a shader's Metal Shading Language sits, given its SPIR-V artifact's path: beside it, `.spv`
@@ -123,6 +126,16 @@ pub fn makePagePath(allocator: std.mem.Allocator, layout_path: []const u8, image
     return std.fs.path.join(allocator, &.{ dir, image });
 }
 
+/// Where an atlas's page is baked — its `meta.image`, or its normal map — given the layout's path: beside
+/// the layout, the image's name with `TextureImage.file_extension` after it. One definition because the
+/// build bakes it there and the runtime loader reads it from there, and the page's own name stays the
+/// one an exporter wrote into the layout. The caller owns the result.
+pub fn makeAtlasPagePath(allocator: std.mem.Allocator, layout_path: []const u8, image: []const u8) std.mem.Allocator.Error![]u8 {
+    const page = try makePagePath(allocator, layout_path, image);
+    defer allocator.free(page);
+    return std.mem.concat(allocator, u8, &.{ page, TextureImage.file_extension });
+}
+
 test "artifact paths follow the per-kind scheme" {
     const allocator = std.testing.allocator;
 
@@ -132,7 +145,7 @@ test "artifact paths follow the per-kind scheme" {
 
     const texture = try makeArtifactPath(allocator, .texture, "textures/test.png");
     defer allocator.free(texture);
-    try std.testing.expectEqualStrings("textures/test.png", texture);
+    try std.testing.expectEqualStrings("textures/test.png.texture", texture);
 
     const atlas = try makeArtifactPath(allocator, .atlas, "atlases/test_atlas.json");
     defer allocator.free(atlas);
@@ -166,12 +179,12 @@ test "artifact paths follow the per-kind scheme" {
 
     const font_page = try makeFontPageName(allocator, "fonts/Inter-Regular.ttf");
     defer allocator.free(font_page);
-    try std.testing.expectEqualStrings("Inter-Regular.png", font_page);
+    try std.testing.expectEqualStrings("Inter-Regular.texture", font_page);
 
     // Only the basename matters — nested source dirs collapse.
     const nested = try makeArtifactPath(allocator, .texture, "a/b/c/deep.png");
     defer allocator.free(nested);
-    try std.testing.expectEqualStrings("textures/deep.png", nested);
+    try std.testing.expectEqualStrings("textures/deep.png.texture", nested);
 }
 
 test "two sources build to one artifact exactly when their artifact paths are equal" {
@@ -229,4 +242,9 @@ test "a page resolves beside its layout" {
     const flat = try makePagePath(allocator, "test_atlas.json", "test_atlas.png");
     defer allocator.free(flat);
     try std.testing.expectEqualStrings("test_atlas.png", flat);
+
+    // Baked, an atlas's page keeps the name its layout gives it, the baked texture's after it.
+    const baked = try makeAtlasPagePath(allocator, "atlases/test_atlas.json", "pages/test_atlas.png");
+    defer allocator.free(baked);
+    try std.testing.expectEqualStrings("atlases/pages/test_atlas.png.texture", baked);
 }

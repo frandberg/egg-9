@@ -1,6 +1,7 @@
 //! The asset pipeline's baker: turns a source file into an artifact of another shape, at build time.
-//! A TrueType face into a distance-field page and its `asset.FontLayout`; a glTF model into an
-//! `asset.MeshLayout`, its buffer and its pages, or into an `asset.CollisionMeshLayout` and its buffer.
+//! An image into an `asset.TextureImage`, its texels and mip levels ready to upload; a TrueType face into
+//! a distance-field page and its `asset.FontLayout`; a glTF model into an `asset.MeshLayout`, its buffer
+//! and its pages, or into an `asset.CollisionMeshLayout` and its buffer.
 //!
 //! Driven by a cached `Run` per entry in `build/assets/assets.zig`, as `mr_glsl` is per shader, never
 //! typed. A tool apart from `asset_registry`, which edits the registry (`CLAUDE.md`).
@@ -8,14 +9,14 @@
 const std = @import("std");
 const clap = @import("clap");
 const asset = @import("asset");
-const zigimg = @import("zigimg");
 
+const texture = @import("texture/texture.zig");
 const font = @import("font/font.zig");
 const mesh = @import("mesh/mesh.zig");
 const collision = @import("collision_mesh/collision_mesh.zig");
 const Gltf = @import("model/Gltf.zig");
 
-const Command = enum { font, mesh, @"collision-mesh" };
+const Command = enum { texture, font, mesh, @"collision-mesh" };
 
 pub fn main(init: std.process.Init) !void {
     const allocator = init.arena.allocator();
@@ -28,10 +29,73 @@ pub fn main(init: std.process.Init) !void {
         return fail("unknown command '{s}'\n{s}", .{ command_text, usage });
 
     switch (command) {
+        .texture => try bakeTexture(init, allocator, &iter),
         .font => try bakeFont(init, allocator, &iter),
         .mesh => try bakeMesh(init, allocator, &iter),
         .@"collision-mesh" => try bakeCollisionMesh(init, allocator, &iter),
     }
+}
+
+const texture_usage =
+    \\-h, --help                 Show this help.
+    \\    --source <str>         The image, PNG or JPEG.
+    \\    --color-space <str>    How its color is encoded: srgb or linear.
+    \\    --no-mipmaps           Level 0 alone.
+    \\    --atlas <str>          The atlas layout it is a page of: mipped only as deep as its frames' padding allows.
+    \\    --out <str>            Where to write the baked texture.
+    \\
+;
+
+fn bakeTexture(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.process.Args.Iterator) !void {
+    const params = comptime clap.parseParamsComptime(texture_usage);
+    var diag: clap.Diagnostic = .{};
+    var res = clap.parseEx(clap.Help, &params, .{ .str = clap.parsers.string }, iter, .{
+        .allocator = allocator,
+        .diagnostic = &diag,
+    }) catch |err| {
+        var buffer: [512]u8 = undefined;
+        var stderr = std.Io.File.stderr().writerStreaming(init.io, &buffer);
+        diag.report(&stderr.interface, err) catch {};
+        stderr.interface.flush() catch {};
+        return fail("see `texture --help`", .{});
+    };
+    defer res.deinit();
+    if (res.args.help != 0) return printHelp(init.io, "texture", texture_usage);
+
+    const source = res.args.source orelse return fail("texture needs --source", .{});
+    const out_path = res.args.out orelse return fail("texture needs --out", .{});
+    const color_space_text = res.args.@"color-space" orelse return fail("texture needs --color-space", .{});
+    const color_space = std.meta.stringToEnum(asset.texture.ColorSpace, color_space_text) orelse
+        return fail("unknown color space '{s}'", .{color_space_text});
+
+    const cwd = std.Io.Dir.cwd();
+    var atlas: asset.AtlasLayout = undefined;
+    const mips: texture.Mips = if (res.args.@"no-mipmaps" != 0) .none else if (res.args.atlas) |atlas_path| mips: {
+        const bytes = cwd.readFileAlloc(init.io, atlas_path, allocator, .limited(asset.max_source_bytes)) catch |err| {
+            return fail("cannot read '{s}': {t}", .{ atlas_path, err });
+        };
+        atlas = asset.AtlasLayout.parse(allocator, bytes) catch |err| return fail("cannot parse '{s}': {t}", .{ atlas_path, err });
+        break :mips .{ .atlas = &atlas };
+    } else .full;
+
+    const encoded = cwd.readFileAlloc(init.io, source, allocator, .limited(asset.TextureImage.max_bytes)) catch |err| {
+        return fail("cannot read '{s}': {t}", .{ source, err });
+    };
+    const baked = texture.bake(allocator, encoded, .{ .color = color_space }, mips) catch |err| {
+        return fail("cannot bake '{s}': {t}", .{ source, err });
+    };
+    try writeTexture(init.io, out_path, baked);
+}
+
+/// A baked texture written to `path`, through a buffer of its own: what a texture, an atlas's page, a
+/// font's and a mesh's pages end as.
+fn writeTexture(io: std.Io, path: []const u8, baked: asset.TextureImage) !void {
+    const file = std.Io.Dir.cwd().createFile(io, path, .{}) catch |err| return fail("cannot write '{s}': {t}", .{ path, err });
+    defer file.close(io);
+    var buffer: [64 * 1024]u8 = undefined;
+    var writer = file.writerStreaming(io, &buffer);
+    baked.write(&writer.interface) catch return fail("cannot write '{s}': {t}", .{ path, writer.err orelse error.WriteFailed });
+    writer.interface.flush() catch return fail("cannot write '{s}': {t}", .{ path, writer.err orelse error.WriteFailed });
 }
 
 const font_usage =
@@ -42,7 +106,7 @@ const font_usage =
     \\    --charset <str>        Which codepoints: ascii or latin1.
     \\    --page-name <str>      The page's file name, as the layout names it.
     \\    --layout <str>         Where to write the layout.
-    \\    --page <str>           Where to write the page image.
+    \\    --page <str>           Where to write the page, a baked texture.
     \\
 ;
 
@@ -87,13 +151,13 @@ fn bakeFont(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
         return fail("cannot write '{s}': {t}", .{ layout_path, err });
     };
 
+    // Mipped as deep as its glyphs' padding allows, with nothing to switch it off: text is drawn at
+    // every size.
     const size = baked.layout.page_size;
-    var image = try zigimg.Image.fromRawPixels(allocator, size.w, size.h, baked.page, .grayscale8);
-    defer image.deinit(allocator);
-    var write_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-    image.writeToFilePath(allocator, init.io, page_path, &write_buffer, .{ .png = .{} }) catch |err| {
-        return fail("cannot write '{s}': {t}", .{ page_path, err });
+    const page = texture.bakePixels(allocator, baked.page, .{ .w = size.w, .h = size.h }, .distance, .{ .font = &baked.layout }) catch |err| {
+        return fail("cannot bake the page of '{s}': {t}", .{ source, err });
     };
+    try writeTexture(init.io, page_path, page);
 }
 
 const mesh_usage =
@@ -144,9 +208,14 @@ fn bakeMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
     var written: std.Io.Writer.Allocating = .init(allocator);
     try baked.layout.write(&written.writer);
     const layout_name = try std.fmt.allocPrint(allocator, "{s}.json", .{name});
-    const outputs = [_]mesh.Page{ .{ .name = layout_name, .bytes = written.written() }, .{ .name = baked.layout.buffer, .bytes = baked.buffer } };
+    const outputs = [_]Output{ .{ .name = layout_name, .bytes = written.written() }, .{ .name = baked.layout.buffer, .bytes = baked.buffer } };
     for (&outputs) |output| try writeOutput(init.io, out_dir, out_dir_path, output);
-    for (baked.pages) |page| try writeOutput(init.io, out_dir, out_dir_path, page);
+    for (baked.pages) |page| {
+        const baked_page = texture.bake(allocator, page.image, .{ .color = page.color_space }, if (page.mipmaps) .full else .none) catch |err| {
+            return fail("cannot bake the page '{s}' of '{s}': {t}", .{ page.name, source, err });
+        };
+        try writeTexture(init.io, try std.fs.path.join(allocator, &.{ out_dir_path, page.name }), baked_page);
+    }
 }
 
 const collision_usage =
@@ -195,7 +264,10 @@ fn bakeCollisionMesh(init: std.process.Init, allocator: std.mem.Allocator, iter:
     try writeOutput(init.io, out_dir, out_dir_path, .{ .name = baked.layout.buffer, .bytes = baked.buffer });
 }
 
-fn writeOutput(io: std.Io, dir: std.Io.Dir, dir_path: []const u8, output: mesh.Page) !void {
+/// A file a bake writes as it is, by name: a layout, a buffer.
+const Output = struct { name: []const u8, bytes: []const u8 };
+
+fn writeOutput(io: std.Io, dir: std.Io.Dir, dir_path: []const u8, output: Output) !void {
     dir.writeFile(io, .{ .sub_path = output.name, .data = output.bytes }) catch |err| {
         return fail("cannot write '{s}' in '{s}': {t}", .{ output.name, dir_path, err });
     };
@@ -224,6 +296,7 @@ const Beside = struct {
 const usage =
     \\usage: asset_baker <command> [options]
     \\
+    \\  texture Bake an image into a texture: its texels and mip levels, ready to upload.
     \\  font    Bake a TrueType face into a distance-field page and its layout.
     \\  mesh    Bake a glTF model into a mesh layout, its buffer and its pages.
     \\  collision-mesh
@@ -247,6 +320,7 @@ fn fail(comptime fmt: []const u8, fmt_args: anytype) error{BakeFailed} {
 }
 
 test {
+    _ = @import("texture/texture.zig");
     _ = @import("font/font.zig");
     _ = @import("mesh/mesh.zig");
     _ = @import("collision_mesh/collision_mesh.zig");

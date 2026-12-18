@@ -217,8 +217,8 @@ in `std.json.Value` calls.
     `mr_glsl` there would build the assets. Not a directory option: the build would assume the
     editor's layout. Not the arguments after `--`, which a build script never sees and which
     `asset-reg` already takes.
-  - **egg-9 as a dependency makes no tools**, and `mr_glsl` and `clap`, which only the tools use, are
-    lazy: the root build asks for them first (`modules.fetchToolPackages`) and configure runs again
+  - **egg-9 as a dependency makes no tools**, and `mr_glsl`, `spirv_cross`, `clap` and `zigimg`, which
+    only the tools and the root's tests use, are lazy: the root build asks for them first (`modules.fetchToolPackages`) and configure runs again
     once they are fetched. Zig 0.17 still unpacks a lazy package into a project's `zig-pkg/` when its
     tarball is in the global cache, but never fetches or compiles one.
 - **Every tool is run by path** (`Step.Run.create` then `addFileArg`), never `addRunArtifact`: what a
@@ -244,7 +244,10 @@ in `std.json.Value` calls.
     (`asset.scene.readEntityTags`). Each prefab's named entities likewise (`coin_entities`), its
     source a file argument too (`asset.scene.readPrefabEntityNames`).
 - `addArtifacts` uses **plain build primitives, one per entry**: a shader is a
-  `Run` of the compiler and one of the converter, its MSL beside its SPIR-V (`makeShaderMslPath`), a font one of the baker (`asset_baker font`, both its outputs
+  `Run` of the compiler and one of the converter, its MSL beside its SPIR-V (`makeShaderMslPath`), a
+  texture one of the baker (`asset_baker texture`), an atlas its layout copied and a bake per page —
+  its page and its normal map, the layout a file argument of each, which says how deep they are mipped
+  (`addTextureBake`) — a font one of the baker (`asset_baker font`, both its outputs
   copied to their artifact paths), a mesh one too (`asset_baker mesh`, below), anything else an
   `addCopyFile` of the source. Each is cached
   per-artifact by the build system itself, so editing one shader recompiles that shader and
@@ -428,10 +431,9 @@ compile error: each is an invariant a copied line silently violates.
   sets. `Module.CreateOptions` has eighteen more fields — `link_libc`, `single_threaded`, `strip`,
   `sanitize_thread`, … — so adding one to the template without adding it to the clone means the app
   silently builds with the default.
-  - Cloning rather than rebuilding by name is forced: all but one of the imports are `addModule`'d in
-    the engine and live in `engine_builder.modules`, but `zigimg` belongs to the zigimg
-    *dependency's* builder and is not registered there. Copying `import_table` is the only route
-    that gets all of them, and it needs nothing a consumer lacks. Sharing the imported module
+  - Cloning rather than rebuilding by name: every import is `addModule`'d in the engine and lives in
+    `engine_builder.modules`, so either would work, but copying `import_table` needs no list of names
+    kept in step with the template's, and nothing a consumer lacks. Sharing the imported module
     pointers is correct — none is app-specific, and module-level linkage rides along, which is what
     keeps a module's own `linkLibrary` attached.
 - **C goes in a library of its own, never into a module with tests** (`createAssetBaker`'s `truetype` and

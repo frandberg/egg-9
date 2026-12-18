@@ -25,8 +25,6 @@ const math = @import("math");
 const asset = @import("asset");
 
 const Gpu = core.Gpu;
-const image_loader = @import("image_loader.zig");
-const mipmaps = @import("mipmaps.zig");
 
 const Config = @import("config").Config;
 const log = std.log.scoped(.runtime);
@@ -144,7 +142,7 @@ pub fn Manager(comptime config: Config) type {
         /// mesh's layout and pages, and a mesh's buffer; without one, `AssetNeedsGpu` for what must be
         /// uploaded.
         pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, ShaderArtifactInvalid, TilemapInvalid } || (if (config.hasGpu())
-            Gpu.Context.Error || image_loader.LoadError || asset.MeshLayout.BufferError || error{ AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, MeshLayoutInvalid, MeshLayoutUnreadable, AtlasNormalPageSizeMismatch }
+            Gpu.Context.Error || asset.TextureImage.ParseError || asset.MeshLayout.BufferError || error{ TextureImageFormatMismatch, AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, MeshLayoutInvalid, MeshLayoutUnreadable, AtlasNormalPageSizeMismatch }
         else
             error{AssetNeedsGpu}) || asset.CollisionMeshLayout.BufferError || error{ CollisionMeshLayoutInvalid, CollisionMeshLayoutUnreadable };
         /// What `wait` and `status` fail with: the load's own error, the device's while it waits for
@@ -224,7 +222,7 @@ pub fn Manager(comptime config: Config) type {
             metadata: union(enum) {
                 none,
                 texture: asset.texture.MetaData,
-                atlas: struct { color_space: asset.texture.ColorSpace, mipmaps: bool, normal_map: ?[]u8 },
+                atlas: struct { color_space: asset.texture.ColorSpace, normal_map: ?[]u8 },
                 shader: [:0]u8,
             },
 
@@ -248,15 +246,13 @@ pub fn Manager(comptime config: Config) type {
             mesh: struct { arena: std.heap.ArenaAllocator, layout: *asset.MeshLayout, buffer: []u8, pages: []PreparedImage },
         };
 
-        /// An image decoded and its mip levels made, ready to upload.
+        /// A baked texture read and checked, ready to upload: `image` is a view of `bytes`.
         const PreparedImage = struct {
-            image: image_loader.DecodedImage,
-            below: []mipmaps.Level,
-            texels: mipmaps.Texels,
+            bytes: []u8,
+            image: asset.TextureImage,
 
             fn deinit(self: *PreparedImage, allocator: std.mem.Allocator) void {
-                mipmaps.freeLevels(allocator, self.below);
-                self.image.deinit(allocator);
+                allocator.free(self.bytes);
             }
         };
 
@@ -497,7 +493,6 @@ pub fn Manager(comptime config: Config) type {
                 .texture => |metadata| .{ .texture = metadata },
                 .atlas => |metadata| .{ .atlas = .{
                     .color_space = metadata.color_space,
-                    .mipmaps = metadata.mipmaps,
                     .normal_map = if (metadata.normal_map) |normal_map| try self.allocator.dupe(u8, normal_map) else null,
                 } },
                 .shader => |metadata| .{ .shader = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0) },
@@ -513,11 +508,11 @@ pub fn Manager(comptime config: Config) type {
             return self.upload(try prepare(self.allocator, self.io, &job));
         }
 
-        /// Everything a load does before the device: reading, decoding, parsing, mip levels.
+        /// Everything a load does before the device: reading and parsing.
         fn prepare(allocator: std.mem.Allocator, io: std.Io, job: *const Job) LoadError!Prepared {
             return switch (job.handle) {
                 .texture => if (comptime config.hasGpu()) .{
-                    .texture = try prepareImage(allocator, io, job.path, .{ .color = job.metadata.texture.color_space }, if (job.metadata.texture.mipmaps) .full else .none),
+                    .texture = try prepareImage(allocator, io, job.path, colorFormat(job.metadata.texture.color_space)),
                 } else error.AssetNeedsGpu,
                 .atlas => if (comptime config.hasGpu()) try prepareAtlas(allocator, io, job) else error.AssetNeedsGpu,
                 .font => if (comptime config.hasGpu()) try prepareFont(allocator, io, job) else error.AssetNeedsGpu,
@@ -609,38 +604,35 @@ pub fn Manager(comptime config: Config) type {
             }
         }
 
-        /// Which mip levels an image is loaded with: none, every level, or as many as a page's padding
-        /// keeps what is packed in it apart (`asset.AtlasLayout.countMipLevels`,
-        /// `asset.FontLayout.countMipLevels`).
-        const Mips = union(enum) {
-            none,
-            full,
-            atlas: *const asset.AtlasLayout,
-            font: *const asset.FontLayout,
-        };
-
-        /// Decode an image artifact and make its mip levels. Shared by textures, atlas pages and font
-        /// pages — a page is an ordinary image, it just belongs to the atlas or the font rather than to
-        /// an asset of its own.
+        /// Read a baked texture artifact (`asset.TextureImage`): its texels and every mip level are
+        /// the build's, so a load decodes and computes nothing. Shared by textures, atlas pages, font
+        /// pages and mesh pages — a page is an ordinary texture, it just belongs to the atlas, the font
+        /// or the mesh rather than to an asset of its own.
         ///
-        /// **A distance page is `r8_unorm`**, one byte a texel read as it was written: a distance is
-        /// data, not color, and decoding it as sRGB would move every edge (`src/runtime/CLAUDE.md`).
-        fn prepareImage(allocator: std.mem.Allocator, io: std.Io, path: []const u8, texels: mipmaps.Texels, mips: Mips) !PreparedImage {
-            var image = switch (texels) {
-                .color => try image_loader.loadRgba8(allocator, io, path),
-                .distance => try image_loader.loadR8(allocator, io, path),
+        /// `expected` is the format the asset's metadata says the texture is in — its color space, or
+        /// `r8_unorm` for a font's distance page — or null where the texture says it alone (a mesh's
+        /// page, baked in its role's color space). An artifact in another format was baked from other
+        /// metadata, and is refused rather than drawn in the wrong encoding.
+        fn prepareImage(allocator: std.mem.Allocator, io: std.Io, path: []const u8, expected: ?asset.TextureImage.Format) !PreparedImage {
+            const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset.TextureImage.max_bytes));
+            errdefer allocator.free(bytes);
+            const image = asset.TextureImage.parse(bytes) catch |err| {
+                log.warn("texture '{s}' is no texture this build reads: {t}", .{ path, err });
+                return err;
             };
-            errdefer image.deinit(allocator);
+            if (expected) |format| if (image.format != format) {
+                log.warn("texture '{s}' is {t}, its asset {t}: it was baked from other metadata", .{ path, image.format, format });
+                return error.TextureImageFormatMismatch;
+            };
+            return .{ .bytes = bytes, .image = image };
+        }
 
-            const full = Gpu.Texture.countLevels(image.size);
-            const levels = switch (mips) {
-                .none => 1,
-                .full => full,
-                .atlas => |layout| layout.countMipLevels(full),
-                .font => |layout| layout.countMipLevels(full),
+        /// The format a color texture of `color_space` is baked in.
+        fn colorFormat(color_space: asset.texture.ColorSpace) asset.TextureImage.Format {
+            return switch (color_space) {
+                .srgb => .rgba8_srgb,
+                .linear => .rgba8_unorm,
             };
-            const below = try mipmaps.buildLevels(allocator, image.pixels, image.size, texels, levels);
-            return .{ .image = image, .below = below, .texels = texels };
         }
 
         /// Create the texture an image becomes and stage the upload of every level in one write.
@@ -648,24 +640,24 @@ pub fn Manager(comptime config: Config) type {
             if (comptime !config.hasGpu()) {
                 @compileError("Texture assets require gpu to be configured.");
             }
+            const image = prepared.image;
+            const size: math.Size2Du = .{ .width = image.size.w, .height = image.size.h };
             const gpu_texture = try self.gpu.createTexture(.{
-                .size = prepared.image.size,
-                .format = switch (prepared.texels) {
-                    .color => |color_space| switch (color_space) {
-                        .srgb => .r8g8b8a8_srgb,
-                        .linear => .r8g8b8a8_unorm,
-                    },
-                    .distance => .r8_unorm,
+                .size = size,
+                .format = switch (image.format) {
+                    .rgba8_srgb => .r8g8b8a8_srgb,
+                    .rgba8_unorm => .r8g8b8a8_unorm,
+                    .r8_unorm => .r8_unorm,
                 },
-                .mip_levels = @intCast(prepared.below.len + 1),
+                .mip_levels = image.levels,
             });
             errdefer self.gpu.destroyTexture(gpu_texture);
 
-            try self.uploadLevels(gpu_texture, prepared.image, prepared.below);
+            try self.uploadLevels(gpu_texture, image);
 
             // Staged, not yet copied. The ticket names the batch this upload rides in, so access can tell
             // whether the GPU has actually finished with it.
-            return .{ .handle = gpu_texture, .size = prepared.image.size, .upload_ticket = self.gpu.pendingUploadTicket() };
+            return .{ .handle = gpu_texture, .size = size, .upload_ticket = self.gpu.pendingUploadTicket() };
         }
 
         /// Reads an atlas's layout and uploads the page image the layout names. Counted, like
@@ -702,25 +694,26 @@ pub fn Manager(comptime config: Config) type {
             };
 
             // `meta.image` is relative to the directory holding the layout, which is the rule this family
-            // of formats documents — so the page artifact sits beside the layout artifact. The build copies
+            // of formats documents — so the baked page sits beside the layout artifact. The build bakes
             // it there using this same function, which is why it is shared rather than written out twice.
-            const page_path = try asset.makePagePath(allocator, job.path, layout.meta.image);
+            const page_path = try asset.makeAtlasPagePath(allocator, job.path, layout.meta.image);
             defer allocator.free(page_path);
 
-            const mips: Mips = if (metadata.mipmaps) .{ .atlas = layout } else .none;
-            var page = try prepareImage(allocator, io, page_path, .{ .color = metadata.color_space }, mips);
+            var page = try prepareImage(allocator, io, page_path, colorFormat(metadata.color_space));
             errdefer page.deinit(allocator);
 
             // The normal map is data, not color: linear whatever the page's color space says, or a
             // normal's bytes would be decoded as light and every surface would face the wrong way
-            // (`src/runtime/CLAUDE.md`). Mipped as deep as the page, since the sprites sit alike in it.
+            // (`src/runtime/CLAUDE.md`). Baked as deep as the page, since the sprites sit alike in it.
             const normal_page: ?PreparedImage = if (metadata.normal_map) |normal_map| made: {
-                const normal_path = try asset.makePagePath(allocator, job.path, normal_map);
+                const normal_path = try asset.makeAtlasPagePath(allocator, job.path, normal_map);
                 defer allocator.free(normal_path);
-                var normals = try prepareImage(allocator, io, normal_path, .{ .color = .linear }, mips);
-                if (!normals.image.size.eql(page.image.size)) {
+                var normals = try prepareImage(allocator, io, normal_path, .rgba8_unorm);
+                const normal_size = normals.image.size;
+                const page_size = page.image.size;
+                if (normal_size.w != page_size.w or normal_size.h != page_size.h) {
                     normals.deinit(allocator);
-                    log.warn("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ job.path, normals.image.size.width, normals.image.size.height, page.image.size.width, page.image.size.height });
+                    log.warn("atlas '{s}': its normal map is {d}x{d}, its page {d}x{d}", .{ job.path, normal_size.w, normal_size.h, page_size.w, page_size.h });
                     return error.AtlasNormalPageSizeMismatch;
                 }
                 break :made normals;
@@ -782,7 +775,9 @@ pub fn Manager(comptime config: Config) type {
             // Beside the layout, as the build put it (`makePagePath`).
             const page_path = try asset.makePagePath(allocator, job.path, layout.page);
             defer allocator.free(page_path);
-            const page = try prepareImage(allocator, io, page_path, .distance, .{ .font = layout });
+            // A distance page is `r8_unorm`, one byte a texel read as it was written: a distance is data,
+            // not color, and decoding it as sRGB would move every edge (`src/runtime/CLAUDE.md`).
+            const page = try prepareImage(allocator, io, page_path, .r8_unorm);
             return .{ .font = .{ .arena = arena, .layout = layout, .page = page } };
         }
 
@@ -823,7 +818,7 @@ pub fn Manager(comptime config: Config) type {
             for (layout.textures) |texture_page| {
                 const page_path = try asset.makePagePath(allocator, job.path, texture_page.page);
                 defer allocator.free(page_path);
-                pages[made] = try prepareImage(allocator, io, page_path, .{ .color = texture_page.color_space }, if (texture_page.mipmaps) .full else .none);
+                pages[made] = try prepareImage(allocator, io, page_path, null);
                 made += 1;
             }
             return .{ .mesh = .{ .arena = arena, .layout = layout, .buffer = buffer, .pages = pages } };
@@ -964,11 +959,10 @@ pub fn Manager(comptime config: Config) type {
             try self.gpu.waitForUploads(self.gpu.pendingUploadTicket());
         }
 
-        /// Every level in one write — the image as level 0, `below` after it — each copied row by row
-        /// using the pitch the backend handed back. A flat `@memcpy` only works while the staging pitch
-        /// happens to be tight.
-        fn uploadLevels(self: *Self, gpu_texture: Gpu.Texture.Handle, image: image_loader.DecodedImage, below: []const mipmaps.Level) !void {
-            const desc: Gpu.Texture.UploadDesc = .{ .chain = .{ .levels = @intCast(below.len + 1) } };
+        /// Every level of `image` in one write, each copied row by row using the pitch the backend
+        /// handed back. A flat `@memcpy` only works while the staging pitch happens to be tight.
+        fn uploadLevels(self: *Self, gpu_texture: Gpu.Texture.Handle, image: asset.TextureImage) !void {
+            const desc: Gpu.Texture.UploadDesc = .{ .chain = .{ .levels = image.levels } };
             const write = self.gpu.beginTextureWrite(gpu_texture, desc) catch |err| switch (err) {
                 error.StagingMemoryBudgetExceeded => retry: {
                     try self.waitForStaging();
@@ -979,8 +973,8 @@ pub fn Manager(comptime config: Config) type {
             errdefer self.gpu.cancelTextureWrite(write);
 
             for (write.levels.constSlice(), 0..) |level, index| {
-                const source = if (index == 0) image.pixels else below[index - 1].pixels;
-                const source_pitch: usize = @as(usize, level.size.width) * image.texel_bytes;
+                const source = image.level(@intCast(index));
+                const source_pitch: usize = @as(usize, level.size.width) * image.format.bytesPerTexel();
                 for (0..level.size.height) |row| {
                     @memcpy(level.bytes[row * level.bytes_per_row ..][0..source_pitch], source[row * source_pitch ..][0..source_pitch]);
                 }
@@ -1477,8 +1471,8 @@ pub fn Manager(comptime config: Config) type {
             if (!try self.isSameFile(old.artifact_path, new.artifact_path)) return false;
             switch (resource) {
                 .atlas => |loaded_atlas| {
-                    if (!try self.isSamePage(old, new, loaded_atlas.layout.meta.image)) return false;
-                    if (old.metadata.atlas.normal_map) |normal_map| if (!try self.isSamePage(old, new, normal_map)) return false;
+                    if (!try self.isSameAtlasPage(old, new, loaded_atlas.layout.meta.image)) return false;
+                    if (old.metadata.atlas.normal_map) |normal_map| if (!try self.isSameAtlasPage(old, new, normal_map)) return false;
                 },
                 .font => |loaded_font| if (!try self.isSamePage(old, new, loaded_font.layout.page)) return false,
                 .mesh => |loaded_mesh| {
@@ -1506,6 +1500,16 @@ pub fn Manager(comptime config: Config) type {
             const old_page = try asset.makePagePath(self.allocator, old.artifact_path, page);
             defer self.allocator.free(old_page);
             const new_page = try asset.makePagePath(self.allocator, new.artifact_path, page);
+            defer self.allocator.free(new_page);
+            return self.isSameFile(old_page, new_page);
+        }
+
+        /// `isSamePage` for an atlas's page, which the build bakes under a name of its own
+        /// (`asset.makeAtlasPagePath`).
+        fn isSameAtlasPage(self: *Self, old: *const asset.Manifest.Entry, new: *const asset.Manifest.Entry, image: []const u8) !bool {
+            const old_page = try asset.makeAtlasPagePath(self.allocator, old.artifact_path, image);
+            defer self.allocator.free(old_page);
+            const new_page = try asset.makeAtlasPagePath(self.allocator, new.artifact_path, image);
             defer self.allocator.free(new_page);
             return self.isSameFile(old_page, new_page);
         }

@@ -17,7 +17,7 @@ const pages = @import("pages.zig");
 const texture = @import("texture.zig");
 
 pub const format_name = "egg9.mesh";
-pub const format_version = 4;
+pub const format_version = 5;
 
 const MeshLayout = @This();
 
@@ -177,14 +177,12 @@ pub const Alpha = enum {
 
 /// A texture page beside the layout, as its materials sample it.
 pub const Texture = struct {
+    /// A baked texture (`TextureImage`), which holds its own color space — sRGB for color, a base color
+    /// or an emissive; linear for data, normals, occlusion, metallic and roughness — and its mip levels.
     page: []const u8,
-    /// sRGB for color — a base color, an emissive — and linear for data — normals, occlusion,
-    /// metallic and roughness.
-    color_space: texture.ColorSpace,
     filter: texture.Filter = .linear,
     wrap_u: Wrap = .repeat,
     wrap_v: Wrap = .repeat,
-    mipmaps: bool = true,
 };
 
 /// What sampling does past a texture's edge.
@@ -343,8 +341,8 @@ fn testLayout() MeshLayout {
         .submeshes = &.{.{ .levels = &.{ .{ .first_index = 0, .index_count = 6 }, .{ .first_index = 6, .index_count = 3, .deviation = 0.5 } }, .material = 0, .bounds = unit_bounds }},
         .materials = &.{.{ .base_color = .{ 1, 0.5, 0.25, 1 }, .metallic = 0, .roughness = 0.75, .base_color_texture = 0, .normal_texture = 1, .alpha = .mask }},
         .textures = &.{
-            .{ .page = "quad_color.png", .color_space = .srgb },
-            .{ .page = "quad_normal.png", .color_space = .linear, .wrap_u = .clamp_to_edge },
+            .{ .page = "quad_0.texture" },
+            .{ .page = "quad_1.texture", .wrap_u = .clamp_to_edge },
         },
     };
 }
@@ -377,7 +375,7 @@ test "a file that is not a mesh, or of another version, is refused by name" {
     defer arena.deinit();
     try std.testing.expectError(error.MeshFileUnrecognized, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":1}"));
     try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":3}"));
-    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":5}"));
+    try std.testing.expectError(error.MeshVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.mesh\",\"version\":6}"));
 }
 
 test "each thing a layout must keep is refused by name when it is broken" {
@@ -385,7 +383,7 @@ test "each thing a layout must keep is refused by name when it is broken" {
     layout.buffer = "../quad.bin";
     try std.testing.expectError(error.MeshPageNotBeside, layout.validate());
     layout = testLayout();
-    layout.textures = &.{.{ .page = "/abs/quad.png", .color_space = .srgb }};
+    layout.textures = &.{.{ .page = "/abs/quad.texture" }};
     try std.testing.expectError(error.MeshPageNotBeside, layout.validate());
     layout = testLayout();
     layout.submeshes = &.{};

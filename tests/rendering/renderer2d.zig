@@ -30,10 +30,10 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const asset = @import("asset");
 const gpu_backend = @import("gpu_backend");
 const reference = @import("reference.zig");
 const pipeline_fixtures = @import("fixtures");
-const zigimg = @import("zigimg");
 
 const math = engine.math;
 const Gpu = engine.Gpu;
@@ -742,13 +742,13 @@ test "text is written in a baked font, each glyph where the layout puts it" {
     const layout_path = pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.json";
     const layout_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, layout_path, arena, .limited(1 << 20));
     const layout = try engine.asset.FontLayout.parse(arena, layout_bytes);
-    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-    var page_image = try zigimg.Image.fromFilePath(arena, std.testing.io, pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.png", &read_buffer);
-    defer page_image.deinit(arena);
+    // Its first level alone, as the text is drawn at its bake size.
+    const page_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.texture", arena, .limited(16 << 20));
+    const page_image = try asset.TextureImage.parse(page_bytes);
     const page_size: math.Size2Du = .{ .width = layout.page_size.w, .height = layout.page_size.h };
     const page = try gpu.createTexture(.{ .size = page_size, .format = .r8_unorm });
     defer gpu.destroyTexture(page);
-    try gpu.uploadTextureSlice(page, page_size, std.mem.sliceAsBytes(page_image.pixels.grayscale8));
+    try gpu.uploadTextureSlice(page, page_size, page_image.level(0));
     try Fixtures.waitForUploads(gpu);
     const font: engine.Assets.Font = .{ .page = page, .layout = &layout };
 
@@ -799,13 +799,13 @@ test "a text's shadow is written under it, on the screen layer" {
     const arena = arena_state.allocator();
     const layout_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.json", arena, .limited(1 << 20));
     const layout = try engine.asset.FontLayout.parse(arena, layout_bytes);
-    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-    var page_image = try zigimg.Image.fromFilePath(arena, std.testing.io, pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.png", &read_buffer);
-    defer page_image.deinit(arena);
+    // Its first level alone, as the text is drawn at its bake size.
+    const page_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, pipeline_fixtures.artifact_root ++ "/fonts/Inter-Regular.texture", arena, .limited(16 << 20));
+    const page_image = try asset.TextureImage.parse(page_bytes);
     const page_size: math.Size2Du = .{ .width = layout.page_size.w, .height = layout.page_size.h };
     const page = try gpu.createTexture(.{ .size = page_size, .format = .r8_unorm });
     defer gpu.destroyTexture(page);
-    try gpu.uploadTextureSlice(page, page_size, std.mem.sliceAsBytes(page_image.pixels.grayscale8));
+    try gpu.uploadTextureSlice(page, page_size, page_image.level(0));
     try Fixtures.waitForUploads(gpu);
     const font: engine.Assets.Font = .{ .page = page, .layout = &layout };
 

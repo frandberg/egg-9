@@ -67,8 +67,9 @@ there is to learn here.
   being played: requested, polled each update, and spawned once it and everything it draws is ready.
 - **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs, animators, fonts,
   meshes and collision meshes, built
-  into artifacts by `zig build`; every asset, sprite and tagged entity named in generated code, so a
-  rename breaks the build instead of the game. Loaded through Zig's `std.Io` — read and decoded on
+  into artifacts by `zig build` — images baked into textures with their mip levels, uploaded as they
+  are read; every asset, sprite and tagged entity named in generated code, so a
+  rename breaks the build instead of the game. Loaded through Zig's `std.Io` — read and parsed on
   its threads, or within the call on a single thread — and freed once the last owner lets go, with
   no stall.
 - **The editor** — 2D and 3D scenes in a dockable scene view with a gizmo, grid, multi-selection, undo,
@@ -182,6 +183,9 @@ Per area, as a game needs them:
   `World3D` are two types today (a system that only reads a placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
   in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from
   are reloaded (`Assets.revision`), which a world does not support yet.
+- **Textures**: block compression at build time — BC7 for color, BC4 for a distance page — a
+  quarter of a color texture's bytes on disk and on the device; the next step before a game with
+  large atlases ships.
 - **Loading**: streaming a large world's regions around the camera, by the app or the world, on
   `SceneLoad` and counted loads; assets kept past their last owner, under a memory budget, once a game
   switching back and forth between levels shows it reloads too much (until then an asset is freed at

@@ -53,9 +53,12 @@
             .hash = "darwin_zig-0.1.0-wTD_RDwNAwD8uM_3Wtq-jA95kMYVaTtqJvv708ESJfTT",
             .lazy = true,
         },
+        // The image decoder the baker bakes textures with, and the tests' PNGs: a tool's and a test's, so
+        // lazy, as `clap` is — nothing a program runs decodes an image.
         .zigimg = .{
             .url = "git+https://github.com/zigimg/zigimg#083d0304840a3f5fd547c2e2005148a18886c401",
             .hash = "zigimg-0.1.0-8_eo2j1pGAA3ArMKhXcipNR-tdjmeWmByLJhOff2A_X4",
+            .lazy = true,
         },
         // Used only by the build tools, which only egg-9's own build makes, so lazy: a project depending
         // on egg-9 never fetches it (`modules.fetchToolPackages`).

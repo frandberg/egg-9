@@ -1,20 +1,24 @@
 # src/tools/asset_baker/
 
-The pipeline's baker: a source file into an artifact of another shape, at build time — a TrueType face
-into a distance-field page and its `asset.FontLayout`, a glTF model into an `asset.MeshLayout`, its
-buffer and its pages, or into an `asset.CollisionMeshLayout` and its buffer. The root `CLAUDE.md` holds
+The pipeline's baker: a source file into an artifact of another shape, at build time — an image into an
+`asset.TextureImage`, its texels and mip levels ready to upload, a TrueType face into a distance-field
+page and its `asset.FontLayout`, a glTF model into an `asset.MeshLayout`, its buffer and its pages, or
+into an `asset.CollisionMeshLayout` and its buffer. The root `CLAUDE.md` holds
 the build commands; `src/assets/CLAUDE.md` the formats it writes; `build/CLAUDE.md` the graph that runs
 it.
 
 - **Run by the build, one cached `Run` per registry entry, never typed** — as `mr_glsl` is per
-  shader (`build/assets/assets.zig`, `addArtifacts`' `.font` arm). Its outputs are both of the entry's
-  artifacts, so editing the face or its metadata re-bakes that font alone. Installed beside the
+  shader (`build/assets/assets.zig`, `addArtifacts`). A font's outputs are both of the entry's
+  artifacts, so editing the face or its metadata re-bakes that font alone; an atlas is a `Run` per
+  page, its layout an input, so a new layout re-bakes its pages. Installed beside the
   editor, as the registry tool is, which passes it to a project's build (`build/CLAUDE.md`).
 - **A tool of its own, not a subcommand of `asset_registry`.** This one links C (stb_truetype, cgltf, MikkTSpace, meshoptimizer), which
   the registry tool has no reason to carry, and turns sources into artifacts; that one edits the
   registry and generates what is read from it. It is also where other build-time processing goes
-  when it comes — baked mips, compressed textures.
-- **Files by concern**: `main.zig` parses the command and writes the outputs; `font/` is fonts —
+  when it comes — compressed textures.
+- **Files by concern**: `main.zig` parses the command and writes the outputs; `texture/` is images —
+  `texture.zig` bakes, `image.zig` decodes a PNG or a JPEG through zigimg, `mipmaps.zig` makes the
+  levels; `font/` is fonts —
   `font.zig` bakes, `pack.zig` places glyphs on the page, `TrueType.zig` is the face through
   `truetype_shim.c`, and `sfnt.zig`/`gpos.zig` read what stb reads too little of; `model/` is a glTF
   model read and placed, which every bake from a model starts from — `Gltf.zig` the model through
@@ -143,9 +147,11 @@ it.
 - **Welded by the bits**: a vertex equal to one already in the mesh, every float to the bit, is that
   one, in the order first named — so a bake is deterministic, and an unwelded primitive goes back to
   its shared corners.
-- **Images are copied as they are, PNG or JPEG**, a page per image, read by role in a color space — the
-  base color and emissive sRGB, the data maps linear — one image read both ways two textures of one
-  page. The loader decodes them; the baker reads only their signatures.
+- **Images are baked as textures, a page per image and color space**, read by role — the base color and
+  emissive sRGB, the data maps linear — one image read both ways two pages; mipped unless its sampler's
+  minification filter is plain nearest or linear, as glTF says a texture without mipmaps is. `mesh.zig`
+  reads only their signatures, so a model's bake and its fuzzing decode nothing; `main.zig` bakes each
+  page it names (`texture.bake`).
 - **Refused by name, never baked wrong**: a primitive not of triangles, a blended material, any
   required extension, an image that is no PNG or JPEG, a textured primitive with no texture coordinates
   or a texture reading a second set, a value that is not finite, more than a `u32` counts — checked
@@ -181,3 +187,30 @@ it.
   format's `max_depth`. Ties go by order, so the same model bakes to the same bytes.
 - **Fuzzed from the test model** as the mesh bake is: any model either refused or baked to a layout and a
   buffer the format accepts.
+
+## Textures
+
+- **An image is decoded and its mip levels made here, once, at build time** (`texture/`), never by the
+  runtime: the decode and the filter are the work a load would repeat every run — seconds in a debug
+  build for a large atlas — and a build's tool runs `ReleaseSafe` whatever the app's mode. What
+  comes out is `asset.TextureImage`, the bytes the loader uploads (`src/assets/CLAUDE.md`).
+- **zigimg decodes**, PNG and JPEG — progressive JPEG with subsampled color among them, tested on a
+  fixture — and an eight-bit image is copied as its bytes, expanded to RGBA or cut to red, rather than
+  read through float colors (`image.copyTexels`); any other layout goes through zigimg's float
+  iterator. It is the baker's alone: no runtime module imports it, and it is a lazy package the root
+  build fetches with the tools' (`build/CLAUDE.md`).
+- **Each texel is its four parents averaged, color weighted by alpha** (`mipmaps.zig`), so a
+  transparent texel's color does not darken an edge, **and sRGB art averaged as light** — averaging
+  encoded bytes comes out too dark: black and sRGB 188 average to 137, not 94. Through two tables,
+  not a `pow` per channel: each byte's light, and the 255 lights halfway between bytes, searched — the
+  byte nearest a light exactly as rounding the curve gives it, but where the curve's own float error
+  puts a light on a half step. A distance page is plain averages, one byte a texel.
+- **How deep is the asset's**: a texture's every level unless its metadata says `mipmaps: false`; an
+  atlas's page and normal map only as deep as half the smallest gap between its frames
+  (`--atlas`, `asset.AtlasLayout.countMipLevels`) — at a deeper level, a sprite's edge texel and the
+  filter's neighbor of it cover its neighbor's pixels — assuming each frame's padding is its own
+  extrusion, split evenly, as packers write it; a font page as deep as its glyphs' padding allows,
+  always, since text is drawn at every size.
+- **Uncompressed.** Block compression — BC7 for color, BC4 for a distance page — is the next step:
+  a quarter of the bytes on disk and on the device for color, half for a distance page, which a large
+  atlas needs (a 4096×3140 page and its levels are some 65 MB). It goes here, after the levels are made, since a compressed level cannot be filtered.

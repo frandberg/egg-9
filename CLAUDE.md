@@ -48,13 +48,16 @@ At the root:
   analyzes only what its tests call**, so without the last a rename could pass every test and leave
   the editor unbuildable. The examples' games are `test-project`'s:
   - **`asset`, `asset_registry`/`registry_ops`, `asset_baker`**: the registry, manifest, atlas-layout,
-    tilemap, font-layout, mesh-layout, collision-mesh-layout and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
+    tilemap, font-layout, mesh-layout, collision-mesh-layout, baked-texture and collections formats round-tripped, each refusal by the error it names — the tilemap fuzzed, any map it
     accepts written and read back to the byte, a sprite name not UTF-8 refused — the page rules both pages share, the
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
     other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
     the registry's operations failing with an error and a sentence and writing nothing;
-    the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
+    the baker's image baked as a texture — its texels, as many levels as asked, an atlas page's as its
+    frames' padding allows, each the alpha-weighted average of four, sRGB through tables that are the
+    curve, an eight-bit image's bytes copied, a progressive JPEG with subsampled color and a part block
+    decoded to its pixels; the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
     its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
     never a crash, and a coverage index past 65535 refused — and the table directory, any table it
     gives inside the font where its record says; the mesh format round-tripped, each refusal by name,
@@ -149,17 +152,16 @@ At the root:
     font or mesh load refused by name and a collision mesh read in place, a broken one refused by name, a
     mesh's triangles read into memory — counted apart from the mesh, holding another root back, a
     clustered one's its own, a broken one refused by name, out of memory leaving nothing, read again when
-    a build changed only their buffer —
-    mip levels made on the CPU, and a progressive JPEG with subsampled color and a part block decoded to
-    its pixels; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
+    a build changed only their buffer; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
     their own, and a time before the latest owing nothing — and the loop driver's waits: a frame shown
     followed no sooner than nine tenths of the display's period, one no window showed once a step is owed;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
-    from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; a hand-made atlas installed with
-    its page and its normal map; two hand-made models baked — a `.gltf` quad whose buffer and images
-    sit beside it, its pages copied in their roles' color spaces and its tangents MikkTSpace's, and a
+    from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; each texture baked from its image, every
+    level deep; a hand-made atlas installed with its page and its normal map baked, as deep as its
+    padding allows; two hand-made models baked — a `.gltf` quad whose buffer and images
+    sit beside it, its pages baked in their roles' color spaces and its tangents MikkTSpace's, and a
     `.glb` cube placed by its nodes — each triangle facing its normal — and the cube baked as a
     collision mesh, its corners welded to eight, its twelve edges real and no diagonal; and a `.glb`
     sphere of 8192 triangles, the smallest cut into clusters, baked with them), and the
@@ -271,8 +273,8 @@ At the root:
   instances spawned over the real asset
   manager, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
-  sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used and a normal
-  map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
+  sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
+  no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
   drawables placed at their hierarchy's matrices, a parent moved carrying what is under it, a frame
   between steps drawing a moved and turned entity and what is under it halfway, a teleport at once, a removal
   taking descendants and their drawables, two worlds in one renderer, its scene's settings taken, a 2D
@@ -1114,7 +1116,8 @@ live`).
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset
   manager behind it — counted loads, started and then waited for or polled, their work run through
   the program's `std.Io` and finished on the manager's thread, a failed load's error kept until its
-  last unload, residency per resource, mip chains made on the CPU at load. A
+  last unload, residency per resource, every image a texture baked at build time with its mip chain,
+  uploaded as it is read. A
   host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
 - **The GPU** (`src/core/CLAUDE.md`, `src/metal/CLAUDE.md`): `Gpu.Context` and

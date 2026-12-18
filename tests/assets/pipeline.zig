@@ -6,11 +6,11 @@
 //! and `asset_registry manifest` writes the same function's answer into the manifest, but nothing in
 //! the build compares the two outcomes — a manifest naming a file the artifact directory does not hold
 //! fails only when an app asks for that asset. So every entry is opened, and each kind's bytes are
-//! checked to be what the pipeline makes of it: SPIR-V for a shader, the PNG it copied for a texture,
-//! and for a font what the baker made of the TrueType file — a layout naming a page beside it, and a
-//! distance field in it; for an atlas, its layout and both pages, the color and the normal map,
-//! beside it; for a mesh, what the baker made of the model — a layout naming a buffer and pages beside
-//! it, each triangle facing where its normal does.
+//! checked to be what the pipeline makes of it: SPIR-V for a shader, a texture baked from the image —
+//! its source's texels and every mip level; for a font what the baker made of the TrueType file — a
+//! layout naming a page beside it, and a distance field in it; for an atlas, its layout and both pages,
+//! the color and the normal map, baked beside it; for a mesh, what the baker made of the model — a
+//! layout naming a buffer and pages beside it, each triangle facing where its normal does.
 
 const std = @import("std");
 const asset = @import("asset");
@@ -59,11 +59,13 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
                 shaders += 1;
             },
             .texture => {
-                // Byte for byte the source of its own name: the fixtures' two textures differ, so one
-                // copied in the other's place fails too.
-                const source_path = try std.fs.path.join(arena, &.{ fixtures.source_root, "textures", std.fs.path.basename(entry.artifact_path) });
-                const source = try std.Io.Dir.cwd().readFileAlloc(io, source_path, arena, .limited(16 << 20));
-                try std.testing.expectEqualSlices(u8, source, bytes);
+                // Level 0 the texels of the source of its own name: the fixtures' two textures differ,
+                // so one baked in the other's place fails too.
+                const source_name = std.fs.path.stem(entry.artifact_path);
+                const image = try asset.TextureImage.parse(bytes);
+                try std.testing.expectEqual(asset.TextureImage.Format.rgba8_srgb, image.format);
+                try std.testing.expectEqual(asset.TextureImage.countLevels(image.size), image.levels);
+                try expectSourceTexels(arena, try std.fs.path.join(arena, &.{ fixtures.source_root, "textures", source_name }), image);
                 textures += 1;
             },
             .font => {
@@ -182,12 +184,12 @@ fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
     try std.testing.expectEqual(@as(u32, 4), layout.vertex_count);
     try std.testing.expectEqual(@as(usize, 2), layout.textures.len);
     const sources = [_][]const u8{ "quad_color.png", "quad normal.png" };
-    const spaces = [_]asset.texture.ColorSpace{ .srgb, .linear };
-    for (layout.textures, sources, spaces) |texture, source_name, space| {
-        try std.testing.expectEqual(space, texture.color_space);
+    const formats = [_]asset.TextureImage.Format{ .rgba8_srgb, .rgba8_unorm };
+    for (layout.textures, sources, formats) |texture, source_name, format| {
         const page = try std.Io.Dir.cwd().readFileAlloc(io, try asset.makePagePath(arena, layout_path, texture.page), arena, .limited(1 << 20));
-        const source = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ fixtures.source_root, "meshes", source_name }), arena, .limited(1 << 20));
-        try std.testing.expectEqualSlices(u8, source, page);
+        const image = try asset.TextureImage.parse(page);
+        try std.testing.expectEqual(format, image.format);
+        try expectSourceTexels(arena, try std.fs.path.join(arena, &.{ fixtures.source_root, "meshes", source_name }), image);
     }
     for (vertices) |vertex| {
         const green = Math.cross(vertex.normal, vertex.tangent[0..3].*) * @as(@Vector(3, f32), @splat(vertex.tangent[3]));
@@ -195,24 +197,39 @@ fn expectBakedMesh(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
     }
 }
 
+/// Level 0 of `image` is the texels of the image at `source_path`, decoded.
+fn expectSourceTexels(arena: std.mem.Allocator, source_path: []const u8, image: asset.TextureImage) !void {
+    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
+    var source = try zigimg.Image.fromFilePath(arena, std.testing.io, source_path, &read_buffer);
+    defer source.deinit(arena);
+    try source.convert(arena, .rgba32);
+    try std.testing.expectEqual(asset.TextureImage.Size{ .w = @intCast(source.width), .h = @intCast(source.height) }, image.size);
+    try std.testing.expectEqualSlices(u8, source.rawBytes(), image.level(0));
+}
+
 /// The hand-made `bumps` atlas: its layout, and beside it the page and the normal map its registry
-/// entry names, each at the size the layout says — the normal map copied as authored, its tilted
-/// frame's texel the normal it was painted.
+/// entry names, each baked at the size the layout says and as many levels deep as its padding allows
+/// — the page in the atlas's color space, the normal map linear, its tilted frame's texel the normal
+/// it was painted.
 fn expectAtlasPages(arena: std.mem.Allocator, layout_path: []const u8, bytes: []const u8, metadata: asset.AtlasLayout.MetaData) !void {
     const layout = try asset.AtlasLayout.parse(arena, bytes);
     try std.testing.expectEqual(@as(usize, 2), layout.frames.len);
     const normal_map = metadata.normal_map orelse return error.TestExpectedNormalMap;
-    for ([_][]const u8{ layout.meta.image, normal_map }) |name| {
-        const page_path = try asset.makePagePath(arena, layout_path, name);
-        var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-        var page = try zigimg.Image.fromFilePath(arena, std.testing.io, page_path, &read_buffer);
-        defer page.deinit(arena);
-        try std.testing.expectEqual(@as(usize, layout.meta.size.w), page.width);
-        try std.testing.expectEqual(@as(usize, layout.meta.size.h), page.height);
+    const page_format: asset.TextureImage.Format = switch (metadata.color_space) {
+        .srgb => .rgba8_srgb,
+        .linear => .rgba8_unorm,
+    };
+    for ([_][]const u8{ layout.meta.image, normal_map }, [_]asset.TextureImage.Format{ page_format, .rgba8_unorm }) |name, format| {
+        const page_path = try asset.makeAtlasPagePath(arena, layout_path, name);
+        const page_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, page_path, arena, .limited(1 << 20));
+        const page = try asset.TextureImage.parse(page_bytes);
+        try std.testing.expectEqual(format, page.format);
+        try std.testing.expectEqual(asset.TextureImage.Size{ .w = layout.meta.size.w, .h = layout.meta.size.h }, page.size);
+        try std.testing.expectEqual(layout.countMipLevels(asset.TextureImage.countLevels(page.size)), page.levels);
         if (name.ptr != normal_map.ptr) continue;
         const tilted = layout.frames[layout.find("tilted").?].frame;
-        const texel = page.pixels.rgba32[(tilted.y + 1) * page.width + tilted.x + 1];
-        try std.testing.expectEqual([4]u8{ 37, 128, 218, 255 }, [4]u8{ texel.r, texel.g, texel.b, texel.a });
+        const at = ((tilted.y + 1) * page.size.w + tilted.x + 1) * 4;
+        try std.testing.expectEqualSlices(u8, &.{ 37, 128, 218, 255 }, page.level(0)[at..][0..4]);
     }
 }
 
@@ -231,21 +248,22 @@ fn expectBakedFont(arena: std.mem.Allocator, layout_path: []const u8, bytes: []c
     // level made for it (the baker's `mip_gap`).
     try std.testing.expectEqual(@as(u32, 5), layout.countMipLevels(10));
 
-    // The page sits beside the layout, at the size the layout says, one byte a texel.
+    // The page sits beside the layout, baked at the size the layout says, one byte a texel, and
+    // those five levels deep.
     const page_path = try asset.makePagePath(arena, layout_path, layout.page);
-    var read_buffer: [zigimg.io.DEFAULT_BUFFER_SIZE]u8 = undefined;
-    var page = try zigimg.Image.fromFilePath(arena, std.testing.io, page_path, &read_buffer);
-    defer page.deinit(arena);
-    try std.testing.expectEqual(@as(usize, layout.page_size.w), page.width);
-    try std.testing.expectEqual(@as(usize, layout.page_size.h), page.height);
-    try std.testing.expect(page.pixels == .grayscale8);
-    const texels = page.pixels.grayscale8;
+    const page_bytes = try std.Io.Dir.cwd().readFileAlloc(std.testing.io, page_path, arena, .limited(16 << 20));
+    const page = try asset.TextureImage.parse(page_bytes);
+    try std.testing.expectEqual(asset.TextureImage.Format.r8_unorm, page.format);
+    try std.testing.expectEqual(asset.TextureImage.Size{ .w = layout.page_size.w, .h = layout.page_size.h }, page.size);
+    try std.testing.expectEqual(@as(u32, 5), page.levels);
+    const texels = page.level(0);
+    const width = page.size.w;
 
     // `I` is one upright stroke: its field's center is inside it (above 128, the edge), and the corner
     // of its field — the padding, four pixels past the outline — is outside.
     const stem = layout.find('I').?.ink.?.rect;
-    const center = texels[(stem.y + stem.h / 2) * page.width + stem.x + stem.w / 2].value;
-    const corner = texels[stem.y * page.width + stem.x].value;
+    const center = texels[(stem.y + stem.h / 2) * width + stem.x + stem.w / 2];
+    const corner = texels[stem.y * width + stem.x];
     try std.testing.expect(center > 128);
     try std.testing.expect(corner < 128);
 }

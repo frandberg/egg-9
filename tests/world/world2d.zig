@@ -594,7 +594,7 @@ fn writeClusteredQuad(arena: std.mem.Allocator, dir: std.Io.Dir, straying: bool)
     const io = std.testing.io;
     const built = std.fs.path.dirname(try findFixtureArtifact(arena, .{ .mesh = quad })).?;
     try dir.createDirPath(io, "mesh");
-    for ([_][]const u8{ "quad_0.png", "quad_1.png" }) |name| {
+    for ([_][]const u8{ "quad_0.texture", "quad_1.texture" }) |name| {
         const bytes = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, name }), arena, .limited(1 << 20));
         try dir.writeFile(io, .{ .sub_path = try std.fs.path.join(arena, &.{ "mesh", name }), .data = bytes });
     }
@@ -674,7 +674,7 @@ test "a mesh whose cluster strays more than its parent is refused by name" {
     try std.testing.expectError(error.MeshClusterInvalid, manager.wait(.{ .mesh = quad }));
 }
 
-test "an atlas or a font whose layout cannot be read or used is refused by name, and a normal map not its page's size" {
+test "an atlas or a font whose layout cannot be read or used, a texture no baked texture or baked from other metadata, and a normal map not its page's size are refused by name" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -684,27 +684,45 @@ test "an atlas or a font whose layout cannot be read or used is refused by name,
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
 
-    const Case = struct { handle: asset.Handle, artifact: []const u8, expected: anyerror };
+    // The atlas as built: its layout, its sRGB page and its linear normal map, 20x10 both.
+    const built = std.fs.path.dirname(try findFixtureArtifact(arena, .{ .atlas = bumps })).?;
+    const read = struct {
+        fn read(allocator: std.mem.Allocator, dir: []const u8, name: []const u8) ![]u8 {
+            return std.Io.Dir.cwd().readFileAlloc(std.testing.io, try std.fs.path.join(allocator, &.{ dir, name }), allocator, .limited(1 << 20));
+        }
+    }.read;
+    const layout = try read(arena, built, "bumps.json");
+    const page = try read(arena, built, "bumps.png.texture");
+    const normal_map = try read(arena, built, "bumps_n.png.texture");
+    // A linear texture of 4x4, one level: baked right, but not the page's size.
+    var small: std.Io.Writer.Allocating = .init(arena);
+    const small_texels: [4 * 4 * 4]u8 = @splat(128);
+    try (asset.TextureImage{ .format = .rgba8_unorm, .size = .{ .w = 4, .h = 4 }, .levels = 1, .texels = &small_texels }).write(&small.writer);
+
+    const Case = struct { handle: asset.Handle, artifact: []const u8, page: []const u8, normal_map: []const u8, expected: anyerror };
     const cases = [_]Case{
-        .{ .handle = .{ .atlas = bumps }, .artifact = "missing.json", .expected = error.AtlasLayoutUnreadable },
-        .{ .handle = .{ .atlas = bumps }, .artifact = "garbage.json", .expected = error.AtlasLayoutInvalid },
-        .{ .handle = .{ .font = inter }, .artifact = "missing.json", .expected = error.FontLayoutUnreadable },
-        .{ .handle = .{ .font = inter }, .artifact = "garbage.json", .expected = error.FontLayoutInvalid },
-        .{ .handle = .{ .atlas = bumps }, .artifact = "atlas/bumps.json", .expected = error.AtlasNormalPageSizeMismatch },
+        .{ .handle = .{ .atlas = bumps }, .artifact = "missing.json", .page = page, .normal_map = normal_map, .expected = error.AtlasLayoutUnreadable },
+        .{ .handle = .{ .atlas = bumps }, .artifact = "garbage.json", .page = page, .normal_map = normal_map, .expected = error.AtlasLayoutInvalid },
+        .{ .handle = .{ .font = inter }, .artifact = "missing.json", .page = page, .normal_map = normal_map, .expected = error.FontLayoutUnreadable },
+        .{ .handle = .{ .font = inter }, .artifact = "garbage.json", .page = page, .normal_map = normal_map, .expected = error.FontLayoutInvalid },
+        .{ .handle = .{ .atlas = bumps }, .artifact = "atlas/bumps.json", .page = page, .normal_map = small.written(), .expected = error.AtlasNormalPageSizeMismatch },
+        // A page that is the image itself, as an artifact not baked would be.
+        .{ .handle = .{ .atlas = bumps }, .artifact = "atlas/bumps.json", .page = "\x89PNG\r\n\x1a\n", .normal_map = normal_map, .expected = error.TextureImageUnrecognized },
+        // The sRGB page as the normal map, which is linear whatever the page is.
+        .{ .handle = .{ .atlas = bumps }, .artifact = "atlas/bumps.json", .page = page, .normal_map = page, .expected = error.TextureImageFormatMismatch },
+        // A texture asset naming the font's distance page, one byte a texel where its metadata says sRGB color.
+        .{ .handle = .{ .texture = test_texture }, .artifact = "inter.texture", .page = page, .normal_map = normal_map, .expected = error.TextureImageFormatMismatch },
     };
+    const font_page = try read(arena, std.fs.path.dirname(try findFixtureArtifact(arena, .{ .font = inter })).?, "Inter-Regular.texture");
     for (cases) |case| {
         var tmp = std.testing.tmpDir(.{});
         defer tmp.cleanup();
         try tmp.dir.writeFile(io, .{ .sub_path = "garbage.json", .data = "not a layout" });
-        // The atlas whole, but its normal map a 4x4 image beside its 20x10 page.
-        const built = std.fs.path.dirname(try findFixtureArtifact(arena, .{ .atlas = bumps })).?;
+        try tmp.dir.writeFile(io, .{ .sub_path = "inter.texture", .data = font_page });
         try tmp.dir.createDirPath(io, "atlas");
-        for ([_][]const u8{ "bumps.json", "bumps.png" }) |name| {
-            const bytes = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, name }), arena, .limited(1 << 20));
-            try tmp.dir.writeFile(io, .{ .sub_path = try std.fs.path.join(arena, &.{ "atlas", name }), .data = bytes });
-        }
-        const small = try std.Io.Dir.cwd().readFileAlloc(io, "tests/assets/textures/test_texture.png", arena, .limited(1 << 20));
-        try tmp.dir.writeFile(io, .{ .sub_path = "atlas/bumps_n.png", .data = small });
+        try tmp.dir.writeFile(io, .{ .sub_path = "atlas/bumps.json", .data = layout });
+        try tmp.dir.writeFile(io, .{ .sub_path = "atlas/bumps.png.texture", .data = case.page });
+        try tmp.dir.writeFile(io, .{ .sub_path = "atlas/bumps_n.png.texture", .data = case.normal_map });
 
         var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try makeFixtureRoot(arena, &tmp, case.handle, case.artifact));
         defer manager.deinit();
@@ -712,6 +730,7 @@ test "an atlas or a font whose layout cannot be read or used is refused by name,
         switch (case.handle) {
             .atlas => |handle| try manager.loadAtlas(handle),
             .font => |handle| try manager.loadFont(handle),
+            .texture => |handle| try manager.loadTexture(handle),
             else => unreachable,
         }
         defer manager.unload(case.handle);
@@ -749,7 +768,7 @@ test "a mesh whose layout cannot be read or used, or whose buffer holds other th
         try tmp.dir.writeFile(io, .{ .sub_path = "garbage.json", .data = "not a layout" });
         // The quad whole — its layout and pages as built — but for its buffer.
         try tmp.dir.createDirPath(io, "mesh");
-        for ([_][]const u8{ "quad.json", "quad_0.png", "quad_1.png" }) |name| {
+        for ([_][]const u8{ "quad.json", "quad_0.texture", "quad_1.texture" }) |name| {
             const bytes = try std.Io.Dir.cwd().readFileAlloc(io, try std.fs.path.join(arena, &.{ built, name }), arena, .limited(1 << 20));
             try tmp.dir.writeFile(io, .{ .sub_path = try std.fs.path.join(arena, &.{ "mesh", name }), .data = bytes });
         }

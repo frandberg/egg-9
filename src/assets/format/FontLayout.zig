@@ -14,7 +14,7 @@ const envelope = @import("envelope.zig");
 const pages = @import("pages.zig");
 
 pub const format_name = "egg9.font";
-pub const format_version = 1;
+pub const format_version = 2;
 
 pub const Rect = pages.Rect;
 pub const Size = pages.Size;
@@ -42,7 +42,8 @@ pub const Pair = struct { left: u21, right: u21, advance: f32 };
 
 const FontLayout = @This();
 
-/// The page image, relative to the directory holding this file.
+/// The page, a baked texture of one byte a texel (`TextureImage`, `r8_unorm`) with its mip levels,
+/// relative to the directory holding this file.
 page: []const u8,
 page_size: Size,
 /// Pixels per em the field was baked at.
@@ -187,7 +188,7 @@ pub fn write(self: FontLayout, writer: *std.Io.Writer) std.Io.Writer.Error!void 
 /// Two inked glyphs four pixels apart, a space, and one kerning pair.
 fn testLayout() FontLayout {
     return .{
-        .page = "test.png",
+        .page = "test.texture",
         .page_size = .{ .w = 64, .h = 32 },
         .bake_size = 16,
         .distance_range = 4,
@@ -222,7 +223,7 @@ test "a file that is not a font, or of another version, is refused by name" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     try std.testing.expectError(error.FontFileUnrecognized, parse(arena.allocator(), "{\"format\":\"egg9.tilemap\",\"version\":1}"));
-    try std.testing.expectError(error.FontVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":2}"));
+    try std.testing.expectError(error.FontVersionUnsupported, parse(arena.allocator(), "{\"format\":\"egg9.font\",\"version\":3}"));
 }
 
 test "glyphs and pairs are found by binary search, and an absent pair kerns nothing" {
@@ -244,7 +245,7 @@ test "an inconsistent font layout is refused" {
     try std.testing.expectError(error.FontGlyphOutOfBounds, outside.validate());
 
     var escaping = testLayout();
-    escaping.page = "../test.png";
+    escaping.page = "../test.texture";
     try std.testing.expectError(error.FontPageNotBeside, escaping.validate());
 
     var kerned_twice = testLayout();

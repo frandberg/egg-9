@@ -174,7 +174,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   `runtime.* = …`, since `gpuContext()` is a fat pointer into `runtime.gpu`.
 - **A load's work runs through `std.Io`, never a thread pool of the manager's own.** The first
   `load*` copies what it needs of its manifest entry (`Job`: the resolved path, the metadata it
-  reads) and starts `io.async(work, …)`, which reads, decodes, parses and makes mip levels into a
+  reads) and starts `io.async(work, …)`, which reads and parses into a
   `Pending` entry and sets its `done` flag last. Whatever `Io` the program runs on decides where:
   a threaded one's pool, or within the call when no thread is free or the `Io` is single-threaded —
   today's synchronous loading, exactly; an event loop's fibers, which the frame loop lets run at
@@ -217,21 +217,25 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     look reasonable, and the result is a plausible image that is merely *wrong* — most visibly on art
     with real mid-tones. That is why `asset-reg add` prints every field it wrote, `color_space`
     (which defaults to `linear`) included (`src/tools/asset_registry/CLAUDE.md`).
+- **Every image is a baked texture, read in the format it was baked in** (`asset.TextureImage`,
+  `prepareImage`): the format is the color space's, checked against what the asset's metadata says —
+  a texture's or an atlas's `color_space`, a normal map's linear, a font page's `r8_unorm` — and an
+  artifact in another was baked from other metadata, refused as `error.TextureImageFormatMismatch`
+  rather than drawn in the wrong encoding; one that is no baked texture at all — a PNG where an
+  artifact should be — is refused by the format's own error (`TextureImageUnrecognized`, …), each
+  logged with the file. A mesh's pages are checked by nothing but themselves: their role decided the
+  format (below).
 - **An atlas's normal map is loaded linear whatever its atlas's `color_space` says**
   (`atlas.MetaData.normal_map`): the page beside it is color and the normal map never is, so one
-  setting cannot serve both. It is mipped as deep as the page, refused if its size is not the page's
+  setting cannot serve both. It is baked as deep as the page, refused if its size is not the page's
   (`error.AtlasNormalPageSizeMismatch`, logged with both), and owned by the atlas — destroyed with it,
   waited for with it, and `atlas()` is `null` until both are resident.
-- **A font's page is `r8_unorm`, mipped by plain averages** (`mipmaps.Texels.distance`,
-  `image_loader.loadR8`): a distance is data, not color — decoding it as sRGB would move every edge,
-  the color-space trap in the other direction — and one byte a texel, since it is one number. Mipped
-  as deep as its glyphs' padding allows (`asset.FontLayout.countMipLevels`), with no metadata to
-  switch it off: text is drawn at every size. Headless, a font load is `error.AssetNeedsGpu`, as an
-  atlas's.
-- **A mesh's pages are each read in its texture's color space** (`asset.MeshLayout.Texture`): the
-  baker decided it by the page's role — sRGB for a base color or an emissive, linear for normals,
-  occlusion, metallic and roughness — since one image file says nothing of it. Mipped fully unless the
-  texture says not, as a texture is.
+- **A font's page is `r8_unorm`**: a distance is data, not color — decoding it as sRGB would move
+  every edge, the color-space trap in the other direction — and one byte a texel, since it is one
+  number. Headless, a font load is `error.AssetNeedsGpu`, as an atlas's.
+- **A mesh's pages are each in the color space their role says**: the baker decided it — sRGB for a
+  base color or an emissive, linear for normals, occlusion, metallic and roughness — since one image
+  file says nothing of it, and wrote it into the page.
 - **A mesh's buffer is checked before anything reaches the device** (`MeshLayout.validateBuffer`):
   read one byte past the size its counts make, so a longer file is told from one of the right size,
   then every index against its vertices and every cluster against the indices — the size refused as
@@ -261,21 +265,13 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 
 ### Mip levels
 
-- **Textures and atlas pages are mipped at load, on the CPU** (`asset_manager/mipmaps.zig`), unless
-  their metadata says `mipmaps: false`. Each texel is its four parents averaged, color weighted by
-  alpha so a transparent texel's color does not darken an edge, and sRGB art averaged as light
-  (`math.srgbToLinear`) — averaging encoded bytes comes out too dark: black and sRGB 188 average to
-  137, not 94. Every level goes up in one write.
-  - **Not a blit chain on the GPU.** The loader already holds the decoded pixels — a box filter is a
-    few milliseconds for a page — and every level goes up in the one write the transfer queue copies,
-    where levels made on the GPU need an operation the interface has not got, filtered as the driver
-    chooses rather than weighted by alpha. Build time is their home once textures are
-    compressed, since a compressed format cannot be filtered at load.
-- **An atlas page is mipped only as deep as half the smallest gap between its frames**
-  (`asset.AtlasLayout.countMipLevels`, the layout's own question): at a deeper level, a sprite's edge
-  texel — and the filter's neighbor of it — covers its neighbor's pixels. It assumes each frame's
-  padding is its own extrusion, split evenly, as packers write it. The platformer's 4 px gaps give two
-  levels.
+- **A texture's mip levels are in its artifact, made by the baker** (`src/tools/asset_baker/CLAUDE.md`,
+  textures): the load reads the file, checks it and copies every level into the one write the
+  transfer queue makes. Nothing is decoded or filtered at load, so a debug build loads as fast as a
+  release one — what a build makes once is not made again by every run.
+  - **Not a blit chain on the GPU.** Levels made on the GPU need an operation the interface has not
+    got, filtered as the driver chooses rather than weighted by alpha, and a compressed format — the
+    next step for textures — cannot be filtered at load at all.
 
 ### Reloading
 

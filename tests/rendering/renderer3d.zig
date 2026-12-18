@@ -661,7 +661,7 @@ fn makeScatteredPage() [64][4]u8 {
 }
 
 /// `page`, of `side` texels, a mip level down: each texel the average of four, to the nearest byte, as
-/// the asset manager makes a linear texture's levels.
+/// the baker makes an opaque linear texture's levels.
 fn averageLevel(comptime side: usize, page: [side * side][4]u8) [side * side / 4][4]u8 {
     var level: [side * side / 4][4]u8 = undefined;
     for (0..side / 2) |y| for (0..side / 2) |x| for (0..4) |c| {
@@ -1494,10 +1494,8 @@ const Stage = struct {
         };
         const textures = try arena.alloc(MeshLayout.Texture, model.textures.len);
         for (textures, model.textures, 0..) |*texture, made, index| {
-            texture.* = .{ .page = try std.fmt.allocPrint(arena, "{s}_{d}.png", .{ name, index }), .color_space = made.color_space, .filter = made.filter, .wrap_u = .clamp_to_edge, .wrap_v = .clamp_to_edge, .mipmaps = false };
-            const page_path = try std.fs.path.join(arena, &.{ try self.root(), texture.page });
-            const page_size, const bytes = made.written();
-            try reference.writePng(arena, page_size, page_path, bytes);
+            texture.* = .{ .page = try std.fmt.allocPrint(arena, "{s}_{d}.texture", .{ name, index }), .filter = made.filter, .wrap_u = .clamp_to_edge, .wrap_v = .clamp_to_edge };
+            try self.writeTexture(texture.page, made, 1);
         }
         const layout: MeshLayout = .{
             .buffer = try std.fmt.allocPrint(arena, "{s}.bin", .{name}),
@@ -1519,17 +1517,49 @@ const Stage = struct {
         return handle;
     }
 
-    /// `made` written as `<name>.png` and registered as a texture asset with its mip levels, under a
-    /// handle of its own.
+    /// `made` written as `<name>.texture` with every mip level and registered as a texture asset, under
+    /// a handle of its own.
     fn addTexture(self: *Stage, name: []const u8, made: Model.Texture) !asset.TextureHandle {
         const arena = self.arena.allocator();
-        const page = try std.fmt.allocPrint(arena, "{s}.png", .{name});
-        const page_size, const bytes = made.written();
-        try reference.writePng(arena, page_size, try std.fs.path.join(arena, &.{ try self.root(), page }), bytes);
+        const page = try std.fmt.allocPrint(arena, "{s}.texture", .{name});
+        const page_size, _ = made.written();
+        try self.writeTexture(page, made, asset.TextureImage.countLevels(.{ .w = page_size.width, .h = page_size.height }));
         self.count += 1;
         const handle: asset.TextureHandle = .fromInt(0x00000000_0000_4000_8000_000000000000 | @as(u128, self.count));
         try self.manifest.entries.put(arena, .{ .texture = handle }, .{ .artifact_path = page, .metadata = .{ .texture = .{ .color_space = made.color_space, .filter = made.filter } } });
         return handle;
+    }
+
+    /// `made` baked as `name`, `levels` deep, in its color space: each level below the first the
+    /// average of four texels of the one above, to the nearest byte (`averageLevel`), as the baker makes
+    /// an opaque texture's levels — what a test's linear textures are.
+    fn writeTexture(self: *Stage, name: []const u8, made: Model.Texture, levels: u32) !void {
+        const arena = self.arena.allocator();
+        const page_size, const bytes = made.written();
+        const level_0: asset.TextureImage.Size = .{ .w = page_size.width, .h = page_size.height };
+        const format: asset.TextureImage.Format = switch (made.color_space) {
+            .srgb => .rgba8_srgb,
+            .linear => .rgba8_unorm,
+        };
+        const chain = try arena.alloc(u8, asset.TextureImage.countBytes(format, level_0, levels));
+        @memcpy(chain[0..bytes.len], bytes);
+        const image: asset.TextureImage = .{ .format = format, .size = level_0, .levels = levels, .texels = chain };
+        for (1..levels) |index| {
+            const above = image.level(@intCast(index - 1));
+            const above_size = asset.TextureImage.computeLevelSize(level_0, @intCast(index - 1));
+            const below_size = asset.TextureImage.computeLevelSize(level_0, @intCast(index));
+            const below: []u8 = @constCast(image.level(@intCast(index)));
+            for (0..below_size.h) |y| for (0..below_size.w) |x| for (0..4) |c| {
+                var sum: f32 = 0;
+                for ([_]usize{ 0, 1 }) |dy| for ([_]usize{ 0, 1 }) |dx| {
+                    sum += @floatFromInt(above[((y * 2 + dy) * above_size.w + x * 2 + dx) * 4 + c]);
+                };
+                below[(y * below_size.w + x) * 4 + c] = @intFromFloat(@round(sum / 4));
+            };
+        }
+        var written: std.Io.Writer.Allocating = .init(arena);
+        try image.write(&written.writer);
+        try self.tmp.dir.writeFile(std.testing.io, .{ .sub_path = name, .data = written.written() });
     }
 
     /// The fixtures' sphere (`tests/assets/meshes/sphere.glb`) as the real pipeline baked it: a unit sphere

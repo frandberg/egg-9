@@ -60,6 +60,8 @@ pub const makeDefaultName = format.makeDefaultName;
 /// Where an atlas's or a font's page sits, given its layout's artifact path. (`makeArtifactPath` is not
 /// exported here: `Manifest` and the build call it from `format/` directly.)
 pub const makePagePath = format.makePagePath;
+/// Where an atlas's page and normal map are baked, given its layout's artifact path and the image named.
+pub const makeAtlasPagePath = format.makeAtlasPagePath;
 
 /// Where a shader's MSL sits, given its SPIR-V artifact's path.
 pub const makeShaderMslPath = format.makeShaderMslPath;
