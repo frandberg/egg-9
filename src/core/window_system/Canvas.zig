@@ -44,6 +44,21 @@ pub fn windowSize(self: Canvas) Error!math.Size2Du {
     return self.vtab.window_size(self.ctx) catch |err| return boundary.receive(Error, err);
 }
 
+/// The pixel under `point`, a position in screen coordinates — a cursor's — scaled by
+/// `framebufferSize / windowSize`, so a pick lands where the pointer is on a high-DPI display too.
+/// Pixels count from the canvas's top-left, as its target is addressed (`Camera.pixelToWorld`).
+pub fn pixelAt(self: Canvas, point: math.Vec2f) Error!math.Vec2f {
+    return scaleToPixels(point, try self.windowSize(), try self.framebufferSize());
+}
+
+fn scaleToPixels(point: math.Vec2f, screen: math.Size2Du, pixels: math.Size2Du) math.Vec2f {
+    if (screen.width == 0 or screen.height == 0) return point;
+    return .{
+        .x = point.x * @as(f32, @floatFromInt(pixels.width)) / @as(f32, @floatFromInt(screen.width)),
+        .y = point.y * @as(f32, @floatFromInt(pixels.height)) / @as(f32, @floatFromInt(screen.height)),
+    };
+}
+
 /// The display's scale: what text and UI measured in points multiply by. Not always
 /// `framebufferSize / windowSize` — see `WindowSystem.Context.contentScale`.
 pub fn contentScale(self: Canvas) Error!math.Vec2f {
@@ -70,3 +85,11 @@ pub const VTab = struct {
     set_cursor_mode: *const fn (*anyopaque, cursor.CursorMode) Error!void,
     set_cursor_shape: *const fn (*anyopaque, cursor.CursorShape) Error!void,
 };
+
+test "a point in screen coordinates is the pixel it covers, twice as far on a 2x display" {
+    const std = @import("std");
+    try std.testing.expectEqual(math.Vec2f{ .x = 200, .y = 50 }, scaleToPixels(.{ .x = 100, .y = 25 }, .{ .width = 800, .height = 600 }, .{ .width = 1600, .height = 1200 }));
+    try std.testing.expectEqual(math.Vec2f{ .x = 100, .y = 25 }, scaleToPixels(.{ .x = 100, .y = 25 }, .{ .width = 800, .height = 600 }, .{ .width = 800, .height = 600 }));
+    // A canvas with no size yet: the point as it is, never a division by zero.
+    try std.testing.expectEqual(math.Vec2f{ .x = 3, .y = 4 }, scaleToPixels(.{ .x = 3, .y = 4 }, .{ .width = 0, .height = 0 }, .{ .width = 0, .height = 0 }));
+}

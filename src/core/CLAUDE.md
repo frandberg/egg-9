@@ -356,6 +356,9 @@ Key pieces:
     created on first use and destroyed with the backend.
   - Losing focus releases everything held: no window system reports a key coming up while
     unfocused, so without `window_focus_changed` a key held at that moment stays down forever.
+  - **`Canvas.pixelAt` turns a cursor's screen coordinates into the canvas's pixels**
+    (`framebufferSize / windowSize`); `engine.camera.Camera.cursorToWorld(input, canvas)` goes on to
+    the world point under the pointer, which is what a game picking with the mouse asks for.
   - **`Canvas` is a place an app draws, as its host provides it — an interface, not the backend's
     window.** Its target (asked for each frame, never kept, since a host may replace it), its sizes
     and scale, its cursor, and an `id` the events for it carry. It is named for what the app sees, as

@@ -14,6 +14,7 @@
 //! target's pixels count from its top-left; world units have y up.
 
 const math = @import("math");
+const core = @import("core");
 const Orthographic = @import("Orthographic.zig");
 const Perspective = @import("Perspective.zig");
 const NdcToWorld = @import("NdcToWorld.zig");
@@ -102,6 +103,13 @@ pub const Camera = union(enum) {
         return switch (self) {
             inline else => |kind| kind.pixelToWorld(pixel, target_size),
         };
+    }
+
+    /// The point of its focus plane under the pointer, in world x and y: `input`'s cursor, on the
+    /// canvas it is over — the one this camera is drawn to — scaled to that canvas's pixels. What
+    /// clicking on the world needs: placing, selecting, aiming at the mouse.
+    pub fn cursorToWorld(self: Camera, input: core.Input, canvas: core.WindowSystem.Canvas) core.WindowSystem.Canvas.Error!math.Vec2f {
+        return self.pixelToWorld(try canvas.pixelAt(input.cursorPosition()), try canvas.framebufferSize());
     }
 
     /// The pixel `world` lands on, on a target of `target_size` — the inverse of `pixelToWorld`.
