@@ -13,6 +13,7 @@ const SceneView3D = @import("../scene_view3d/SceneView3D.zig");
 const SceneDrawing2D = @import("../scene_view2d/SceneDrawing2D.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const Widgets = @import("widgets.zig").Widgets;
+const ScenePanel = @import("ScenePanel.zig");
 const panels = @import("../ui/panels.zig");
 const icons = @import("../ui/icons.zig");
 const theme = @import("../ui/theme.zig");
@@ -33,11 +34,8 @@ add_filter: [32:0]u8 = @splat(0),
 /// of a 2D scene, and of a 3D one.
 copied_2d: Scene2D.Entity = .{},
 copied_3d: engine.scene3d.Scene3D.Entity = .{},
-/// The collection being renamed in the Scene panel, and the name being typed for it.
-renaming_collection: ?usize = null,
-collection_text: [64:0]u8 = @splat(0),
-/// The rename field takes the keyboard the frame after it opens.
-collection_focus: bool = false,
+/// What it shows with nothing selected in a scene.
+scene_panel: ScenePanel = .{},
 
 /// What the inspector asks of the application: a prefab to edit, over the scene.
 pub const Request = union(enum) {
@@ -63,6 +61,8 @@ fn For(comptime format: Format) type {
             .scene3d => engine.scene3d.Components,
         };
 
+        const info = @typeInfo(Components).@"struct";
+
         /// Where a header's menu copies this kind's components to.
         fn copiedOf(self: *Inspector) *Document.Scene.Entity {
             return if (format == .scene2d) &self.copied_2d else &self.copied_3d;
@@ -73,7 +73,6 @@ fn For(comptime format: Format) type {
         fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view2d: *SceneView2D, view3d: *const SceneView3D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
             defer ig.end();
             if (!ig.begin(panels.title(.inspector), open, .{})) return null;
-            var request: ?Request = null;
             const primary = document.selection.primary orelse {
                 if (!document.isPrefab()) {
                     var widgets: Widgets = .{
@@ -84,7 +83,7 @@ fn For(comptime format: Format) type {
                         .brush = &view2d.brush,
                         .tile_edits = if (format == .scene2d) &document.tile_edits else null,
                     };
-                    showSettings(self, document, &widgets, &view2d.drawing);
+                    self.scene_panel.show(format, document, &widgets, &view2d.drawing);
                     return null;
                 }
                 ig.textDisabled(icons.inspector ++ "  Nothing selected.");
@@ -93,30 +92,7 @@ fn For(comptime format: Format) type {
             };
             if (!document.scene.contains(primary) and !document.drawn().contains(primary)) return null;
             const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.resolution, primary) else false;
-            // Which entity, with its uuid on hover.
-            var text: [96]u8 = undefined;
-            const is_root = if (document.findPrefabRoot()) |root| root.eql(primary) else false;
-            const named: [:0]const u8 = if (made)
-                std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  {s}", .{document.findLabel(primary) orelse "(an entity of its prefab)"}, 0) catch "?"
-            else if (is_root)
-                std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  Prefab {s}", .{document.findName()}, 0) catch "?"
-            else
-                std.fmt.bufPrintSentinel(&text, icons.entity ++ "  {s}", .{document.findLabel(primary) orelse "(untagged)"}, 0) catch "?";
-            ig.text("%s", named.ptr);
-            var uuid_text: [40]u8 = undefined;
-            ig.setItemTooltip("%s", (std.fmt.bufPrintSentinel(&uuid_text, "{f}", .{primary}, 0) catch unreachable).ptr);
-            if (document.selection.count() > 1) {
-                ig.sameLine();
-                ig.textDisabled("and %d more", @as(c_int, @intCast(document.selection.count() - 1)));
-            }
-            // A prefab's root has no parent — where an instance is placed is the instance's — and where an
-            // instance's entity hangs is its prefab's.
-            if (made) {
-                ig.pushStyleColorImVec4(.text, ig.getStyle().?.colors[@backingInt(ig.Col.text_disabled)]);
-                ig.textWrapped("Made by its instance from the prefab: values can be overridden here, its place in the tree is the prefab's.");
-                ig.popStyleColor();
-            } else if (!document.isPrefab() or document.scene.has(primary, .parent)) pickParent(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
-            showMembership(document, primary);
+            showHeading(document, primary, made);
 
             var widgets: Widgets = .{
                 .registry_index = registry_index,
@@ -142,10 +118,51 @@ fn For(comptime format: Format) type {
             };
             const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
 
-            // One header per component every selected entity has, showing the primary's. An edit is made to
-            // the primary and carried to the others leaf by leaf (`copyChanged`), so dragging X moves each
-            // along X and leaves its own Y. Closing a header removes the component from all of them.
-            const info = @typeInfo(Components).@"struct";
+            showComponents(self, document, primary, made, inspector, &widgets, registry_index);
+
+            const request = if (format == .scene2d) showFromPrefab(document, primary, inspector, registry_index) else null;
+
+            // The animator the primary's sprite is drawn by, as drawn: an instance's is its prefab's.
+            if (format == .scene2d) if (document.resolved.get(primary, .animation)) |animation| showAnimator(document, inspector, registry_index, animation.animator);
+
+            showAddComponent(self, document, registry_index);
+            showDrawFailures(document, primary, view2d, view3d, owned);
+            return request;
+        }
+
+        /// Which entity, with its uuid on hover, and how many more are selected; its parent, or why an
+        /// instance's entity has none of its own; and the collections it is in.
+        fn showHeading(document: *Document, primary: engine.asset.EntityUuid, made: bool) void {
+            // Which entity, with its uuid on hover.
+            var text: [96]u8 = undefined;
+            const is_root = if (document.findPrefabRoot()) |root| root.eql(primary) else false;
+            const named: [:0]const u8 = if (made)
+                std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  {s}", .{document.findLabel(primary) orelse "(an entity of its prefab)"}, 0) catch "?"
+            else if (is_root)
+                std.fmt.bufPrintSentinel(&text, icons.prefab ++ "  Prefab {s}", .{document.findName()}, 0) catch "?"
+            else
+                std.fmt.bufPrintSentinel(&text, icons.entity ++ "  {s}", .{document.findLabel(primary) orelse "(untagged)"}, 0) catch "?";
+            ig.text("%s", named.ptr);
+            var uuid_text: [40]u8 = undefined;
+            ig.setItemTooltip("%s", (std.fmt.bufPrintSentinel(&uuid_text, "{f}", .{primary}, 0) catch unreachable).ptr);
+            if (document.selection.count() > 1) {
+                ig.sameLine();
+                ig.textDisabled("and %d more", @as(c_int, @intCast(document.selection.count() - 1)));
+            }
+            // A prefab's root has no parent — where an instance is placed is the instance's — and where an
+            // instance's entity hangs is its prefab's.
+            if (made) {
+                ig.pushStyleColorImVec4(.text, ig.getStyle().?.colors[@backingInt(ig.Col.text_disabled)]);
+                ig.textWrapped("Made by its instance from the prefab: values can be overridden here, its place in the tree is the prefab's.");
+                ig.popStyleColor();
+            } else if (!document.isPrefab() or document.scene.has(primary, .parent)) pickParent(document, primary) catch |err| document.status.set("cannot reparent: {t}", .{err});
+            showMembership(document, primary);
+        }
+
+        /// One header per component every selected entity has, showing the primary's. An edit is made to the
+        /// primary and carried to the others leaf by leaf (`copyChanged`), so dragging X moves each along X and
+        /// leaves its own Y. Closing a header removes the component from all of them.
+        fn showComponents(self: *Inspector, document: *Document, primary: engine.asset.EntityUuid, made: bool, inspector: imgui.inspector.Inspector(Widgets), widgets: *Widgets, registry_index: *const RegistryIndex) void {
             inline for (info.field_names, info.field_types) |name, T| {
                 const component = @field(Document.Scene.Component, name);
                 // The parent is the picker above: setting it keeps the entity where it is, which editing the
@@ -217,46 +234,50 @@ fn For(comptime format: Format) type {
                     };
                 };
             }
+        }
 
-            // What its prefabs give: shown as the game will see it, read-only, each with "Override" to make it
-            // its own. Only while every selected entity has prefabs giving it values, which is what each would
-            // be overridden from — each its own; the primary's are shown.
-            if (format == .scene2d) if (findDefiningPrefab(document)) |prefab_handle| if (document.resolution.origins.get(primary)) |origin| {
-                const prefab = origin.inherited;
-                var title: [64:0]u8 = undefined;
-                const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
-                const heading: [:0]const u8 = std.fmt.bufPrintSentinel(&title, "From {s}", .{prefab_name}, 0) catch "From its prefab";
-                ig.separatorText(heading.ptr);
-                if (ig.smallButton(icons.prefab ++ "  Edit prefab")) request = .{ .edit_prefab = prefab_handle };
-                ig.setItemTooltip("Open the prefab that defines it, over the scene: everything made from it follows when it is saved");
-                inline for (info.field_names, info.field_types) |name, T| {
-                    const component = @field(Document.Scene.Component, name);
-                    if (comptime engine.scene2d.isOverridable(component)) {
-                        if (isAllFromPrefab(document, component)) {
-                            ig.pushID("from_prefab_" ++ name);
-                            defer ig.popID();
-                            if (ig.collapsingHeader(comptime imgui.inspector.title(name), .{})) {
-                                var shown = @field(prefab, name).?;
-                                ig.beginDisabled(true);
-                                _ = inspector.editFields(T, &shown);
-                                ig.endDisabled();
-                            }
-                            if (ig.smallButton("Override")) {
-                                instances.override(&document.scene, &document.resolution, document.prng.random(), document.selection.uuids(), component) catch |err| {
-                                    document.status.set("cannot override {s}: {t}", .{ name, err });
-                                };
-                            }
+        /// What its prefabs give: shown as the game will see it, read-only, each with "Override" to make it its
+        /// own. Only while every selected entity has prefabs giving it values, which is what each would be
+        /// overridden from — each its own; the primary's are shown. A request to edit the prefab, if asked.
+        fn showFromPrefab(document: *Document, primary: engine.asset.EntityUuid, inspector: imgui.inspector.Inspector(Widgets), registry_index: *const RegistryIndex) ?Request {
+            const prefab_handle = findDefiningPrefab(document) orelse return null;
+            const origin = document.resolution.origins.get(primary) orelse return null;
+            var request: ?Request = null;
+            const prefab = origin.inherited;
+            var title: [64:0]u8 = undefined;
+            const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
+            const heading: [:0]const u8 = std.fmt.bufPrintSentinel(&title, "From {s}", .{prefab_name}, 0) catch "From its prefab";
+            ig.separatorText(heading.ptr);
+            if (ig.smallButton(icons.prefab ++ "  Edit prefab")) request = .{ .edit_prefab = prefab_handle };
+            ig.setItemTooltip("Open the prefab that defines it, over the scene: everything made from it follows when it is saved");
+            inline for (info.field_names, info.field_types) |name, T| {
+                const component = @field(Document.Scene.Component, name);
+                if (comptime engine.scene2d.isOverridable(component)) {
+                    if (isAllFromPrefab(document, component)) {
+                        ig.pushID("from_prefab_" ++ name);
+                        defer ig.popID();
+                        if (ig.collapsingHeader(comptime imgui.inspector.title(name), .{})) {
+                            var shown = @field(prefab, name).?;
+                            ig.beginDisabled(true);
+                            _ = inspector.editFields(T, &shown);
+                            ig.endDisabled();
+                        }
+                        if (ig.smallButton("Override")) {
+                            instances.override(&document.scene, &document.resolution, document.prng.random(), document.selection.uuids(), component) catch |err| {
+                                document.status.set("cannot override {s}: {t}", .{ name, err });
+                            };
                         }
                     }
                 }
-            };
+            }
+            return request;
+        }
 
-            // The animator the primary's sprite is drawn by, as drawn: an instance's is its prefab's.
-            if (format == .scene2d) if (document.resolved.get(primary, .animation)) |animation| showAnimator(document, inspector, registry_index, animation.animator);
-
+        /// "Add component": what some selected entity lacks, adding it giving each that lacks it the default;
+        /// and a line saying how many components only some of the selection has.
+        fn showAddComponent(self: *Inspector, document: *Document, registry_index: *const RegistryIndex) void {
             ig.separator();
-            // What some selected entity lacks; adding it gives each that lacks it the default. A filter at
-            // the top, as the list grows with a game's needs.
+            // A filter at the top, as the list grows with a game's needs.
             if (ig.beginCombo("##add", icons.add ++ "  Add component", .{})) {
                 defer ig.endCombo();
                 if (ig.isWindowAppearing()) {
@@ -300,11 +321,15 @@ fn For(comptime format: Format) type {
                 }
                 if (partial > 0) ig.textDisabled("%d %s on only some of the selection %s not shown.", @as(c_int, @intCast(partial)), Status.pluralize(partial, "component", "components").ptr, Status.pluralize(partial, "is", "are").ptr);
             }
+        }
 
+        /// Why the primary draws nothing, where the edit view could not draw it, and a light in an unlit
+        /// scene, which would otherwise look like a light that does not work.
+        fn showDrawFailures(document: *Document, primary: engine.asset.EntityUuid, view2d: *SceneView2D, view3d: *const SceneView3D, owned: *engine.AssetSet) void {
             if (format == .scene3d) {
                 // A mesh its view could not draw would otherwise show only as nothing where it stands.
                 if (view3d.drawing.findFailure(primary)) |err| ig.textColored(theme.error_text, "Cannot draw: %s", @errorName(err).ptr);
-                return request;
+                return;
             }
             // A name the atlas lacks — the atlas re-exported, or typed into the file — would otherwise show
             // only as the sprite vanishing from the viewport. As drawn: an instance's sprite may be its
@@ -335,7 +360,6 @@ fn For(comptime format: Format) type {
                 if (ig.button(icons.lighting ++ "  Light the scene")) lightScene(&document.scene.settings);
                 ig.setItemTooltip("Set the ambient to white: the scene looks as it does now, its lights added on top. Darker, under the Scene's Environment, dims it so they stand out.");
             }
-            return request;
         }
 
         /// The animator `handle` under a header of its own: an asset, so every entity drawn by it follows an
@@ -386,120 +410,6 @@ fn For(comptime format: Format) type {
             if (ig.menuItemEx("Remove", null, false, removable)) keep.* = false;
         }
 
-        /// The scene's settings (`engine.scene2d.Settings`, `engine.scene3d.Settings`): what it has one of,
-        /// each part under a header of its own, and its collections. Edited in place, inside the frame's history
-        /// session, so each edit is one undo step. A backdrop the edit view could not draw says why (`drawing`).
-        fn showSettings(self: *Inspector, document: *Document, widgets: *Widgets, drawing: *const SceneDrawing2D) void {
-            const settings = &document.scene.settings;
-            const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = widgets };
-            ig.text(icons.environment ++ "  Scene %s", document.findName().ptr);
-            ig.pushStyleColorImVec4(.text, ig.getStyle().?.colors[@backingInt(ig.Col.text_disabled)]);
-            ig.textWrapped("What the scene has one of. Select an entity to edit it instead.");
-            ig.popStyleColor();
-            if (ig.collapsingHeader(icons.camera ++ "  Camera", .{ .default_open = true })) pickCamera(document);
-            if (format == .scene3d) {
-                if (ig.collapsingHeader(icons.lighting ++ "  Environment", .{ .default_open = true })) _ = inspector.editFields(@TypeOf(settings.environment), &settings.environment);
-                if (ig.collapsingHeader(icons.palette ++ "  Clear color", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
-                if (ig.collapsingHeader(icons.body ++ "  Gravity", .{ .default_open = true })) _ = inspector.editFields(engine.math.Vec3f, &settings.gravity);
-                if (ig.collapsingHeader(icons.collection ++ "  Collections", .{ .default_open = true })) showCollections(self, document);
-                return;
-            }
-            if (ig.collapsingHeader(icons.lighting ++ "  Environment", .{ .default_open = true })) _ = inspector.editFields(engine.renderer2d.light.Environment, &settings.environment);
-            if (ig.collapsingHeader(icons.palette ++ "  Clear color", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
-            if (ig.collapsingHeader(icons.body ++ "  Gravity", .{ .default_open = true })) _ = inspector.editFields(engine.math.Vec2f, &settings.gravity);
-            if (ig.collapsingHeader(icons.sprite ++ "  Backdrops", .{ .default_open = true })) {
-                ig.textDisabled("Farthest first, drawn behind everything.");
-                var index: usize = 0;
-                while (index < settings.backdrops.len) {
-                    ig.pushIDInt(@intCast(index));
-                    defer ig.popID();
-                    var label: [24]u8 = undefined;
-                    ig.separatorText((std.fmt.bufPrintSentinel(&label, "Backdrop {d}", .{index + 1}, 0) catch unreachable).ptr);
-                    const backdrop = &settings.backdrops.slice()[index];
-                    _ = inspector.editFields(engine.renderer2d.background.Backdrop, backdrop);
-                    if (drawing.findBackdropFailure(backdrop.texture)) |err| ig.textColored(theme.error_text, "Cannot draw: %s", @errorName(err).ptr);
-                    if (ig.smallButton(icons.delete ++ "  Remove")) {
-                        _ = settings.backdrops.orderedRemove(index);
-                        continue;
-                    }
-                    index += 1;
-                }
-                const room = settings.backdrops.len < engine.scene2d.Settings.max_backdrops;
-                const texture = document.registry_index.findFirst(engine.asset.TextureHandle);
-                ig.beginDisabled(!room or texture == null);
-                if (ig.button(icons.add ++ "  Add backdrop")) settings.backdrops.append(.{ .texture = texture.? }) catch {};
-                ig.endDisabled();
-                if (texture == null) ig.setItemTooltip("The registry lists no texture to make one of");
-            }
-            if (ig.collapsingHeader(icons.collection ++ "  Collections", .{ .default_open = true })) showCollections(self, document);
-        }
-
-        /// The scene's collections, each renamable, its members in order — moved up or down, or taken out —
-        /// and the collection removable. Made from a selection: Edit → Add to collection ▸ New….
-        fn showCollections(self: *Inspector, document: *Document) void {
-            const collections = &document.collections;
-            if (collections.list.items.len == 0) {
-                ig.textDisabled("None. Select entities, then Edit → Add to collection ▸ New…");
-                return;
-            }
-            var index: usize = 0;
-            while (index < collections.list.items.len) {
-                ig.pushIDInt(@intCast(index));
-                defer ig.popID();
-                if (self.renaming_collection == index) {
-                    if (self.collection_focus) {
-                        ig.setKeyboardFocusHere();
-                        self.collection_focus = false;
-                    }
-                    _ = ig.inputText("##name", &self.collection_text[0], self.collection_text.len + 1, .{ .auto_select_all = true });
-                    if (ig.isItemDeactivated()) {
-                        self.renaming_collection = null;
-                        const typed = std.mem.trim(u8, std.mem.sliceTo(&self.collection_text, 0), " ");
-                        if (!ig.isKeyPressed(.escape)) collections.rename(index, typed) catch |err| document.status.set("'{s}' cannot name the collection: {t}", .{ typed, err });
-                    }
-                } else {
-                    var name: [72:0]u8 = undefined;
-                    ig.separatorText(imgui.c_string.terminate(&name, collections.list.items[index].name.text()).ptr);
-                    if (ig.smallButton("Rename")) {
-                        self.renaming_collection = index;
-                        self.collection_focus = true;
-                        _ = imgui.c_string.terminate(&self.collection_text, collections.list.items[index].name.text());
-                    }
-                    ig.sameLine();
-                    if (ig.smallButton(icons.delete ++ "  Remove collection")) {
-                        collections.remove(index);
-                        continue;
-                    }
-                }
-                const members = collections.list.items[index].members.items;
-                if (members.len == 0) ig.textDisabled("No entities.");
-                var at: usize = 0;
-                while (at < members.len) : (at += 1) {
-                    ig.pushIDInt(@intCast(at));
-                    defer ig.popID();
-                    var label: [80:0]u8 = undefined;
-                    const shown = std.fmt.bufPrintSentinel(&label, "{d}. {s}", .{ at, document.findLabel(members[at]) orelse "(untagged)" }, 0) catch "?";
-                    ig.text("%s", shown.ptr);
-                    ig.sameLine();
-                    ig.beginDisabled(at == 0);
-                    const up = ig.smallButton("Up");
-                    ig.endDisabled();
-                    ig.sameLine();
-                    ig.beginDisabled(at + 1 == members.len);
-                    const down = ig.smallButton("Down");
-                    ig.endDisabled();
-                    ig.sameLine();
-                    const out = ig.smallButton(icons.delete);
-                    ig.setItemTooltip("Take it out of the collection; it stays in the scene");
-                    if (up) collections.moveMember(index, at, at - 1) catch {};
-                    if (down) collections.moveMember(index, at, at + 1) catch {};
-                    if (out) collections.removeMember(index, members[at]);
-                    if (up or down or out) break;
-                }
-                index += 1;
-            }
-        }
-
         /// Which collections the entity is in, under its name: a line, nothing when it is in none.
         fn showMembership(document: *Document, uuid: engine.asset.EntityUuid) void {
             const collections = &document.collections;
@@ -514,29 +424,6 @@ fn For(comptime format: Format) type {
             if (written == 0) return;
             var line: [160:0]u8 = undefined;
             ig.textDisabled("%s", (std.fmt.bufPrintSentinel(&line, icons.collection ++ "  In {s}", .{names[0..written]}, 0) catch return).ptr);
-        }
-
-        /// The camera the scene starts with: none, or an entity with a `camera` component.
-        fn pickCamera(document: *Document) void {
-            const settings = &document.scene.settings;
-            var preview_buffer: [64:0]u8 = undefined;
-            const preview: [:0]const u8 = if (settings.camera) |uuid| preview: {
-                if (!document.scene.has(uuid, .camera)) break :preview "(an entity with no camera)";
-                break :preview imgui.c_string.terminate(&preview_buffer, document.findLabel(uuid) orelse "(untagged)");
-            } else "None";
-            ig.setNextItemWidth(-std.math.floatMin(f32));
-            if (ig.beginCombo("##camera", preview, .{})) {
-                defer ig.endCombo();
-                if (ig.selectableEx("None", settings.camera == null, .{}, .{ .x = 0, .y = 0 })) settings.camera = null;
-                var cameras = document.scene.constQuery(&.{.camera});
-                while (cameras.next()) |entry| {
-                    var label: [80:0]u8 = undefined;
-                    const text = std.fmt.bufPrintSentinel(&label, "{s}##{f}", .{ document.findLabel(entry.uuid) orelse "(untagged)", entry.uuid }, 0) catch continue;
-                    const chosen = if (settings.camera) |uuid| uuid.eql(entry.uuid) else false;
-                    if (ig.selectableEx(text, chosen, .{}, .{ .x = 0, .y = 0 })) settings.camera = entry.uuid;
-                }
-            }
-            ig.setItemTooltip("The camera the game first sees the scene through: an entity with a Camera component");
         }
 
         /// The selection's parent, as a list of every entity it may have: none — the world — or any entity but

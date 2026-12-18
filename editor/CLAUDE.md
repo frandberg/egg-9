@@ -64,7 +64,7 @@ the ImGui integration's rules.
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
   hand back), `scene_view3d/` (`SceneView3D`, `SceneDrawing3D`, `framing`, `overlays`, `picking`,
   `MeshTriangles`, `gizmo`), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`, and `GameLibraries` — the one loaded and those a play still runs on), `project/`
-  (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `MetaDataForm`, the registration
+  (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `ScenePanel`, what it shows with nothing selected; `MetaDataForm`, the registration
   form; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
   directory by concern: `assets/` — the `RegistryIndex`, `SourceAssets`, `registering`, `unregistered`
   and `assets_overlay` (the one way the editor serves an `Assets` over another, for `TileEdits`,
@@ -992,7 +992,7 @@ what it is fitted to.
   2D scene's alone — prefab instances and overrides, animators, why a sprite draws nothing — only for
   a 2D one. A 3D scene's settings are its camera, environment, clear color, gravity
   and collections, and a mesh it cannot draw says why under it.
-- **With nothing selected in a scene, it is the Scene panel**: the scene's settings
+- **With nothing selected in a scene, it is the Scene panel** (`panels/ScenePanel.zig`): the scene's settings
   (`engine.scene2d.Settings`), a header each — the starting camera, picked among the entities with a
   `camera`; the environment, the clear color and gravity by reflection; the backdrops, farthest first,
   each a texture picker (`RegistryIndex.textures`) and its placement, with Add and Remove of its own:

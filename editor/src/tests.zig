@@ -23,7 +23,9 @@ test {
     _ = @import("document/parenting.zig");
     _ = @import("play/play_session.zig");
     _ = @import("play/ServedScene.zig");
+    _ = @import("play/GameLibraries.zig");
     _ = @import("panels/Inspector.zig");
+    _ = @import("panels/ScenePanel.zig");
     _ = @import("assets/assets_overlay.zig");
     _ = @import("assets/SourceAssets.zig");
     _ = @import("assets/registering.zig");
