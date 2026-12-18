@@ -128,7 +128,7 @@ pub fn showWindow(self: *SceneView2D, gui: *imgui.Gui, document: *Document, owne
     if (self.options.show_grid) self.drawGrid(draw_list);
     // Lit as the game will light it (the scene's settings), unless the toolbar says not; behind it, the
     // scene's clear color and backdrops, as the game draws them.
-    const settings = &document.resolved.settings;
+    const settings = &document.parts.resolved.settings;
     self.renderer.setEnvironment(self.look, if (self.options.show_lighting) settings.environment else .{});
     self.renderer.setClearColor(self.look, settings.clear_color);
     for (settings.backdrops.constSlice()) |backdrop| {
@@ -139,7 +139,7 @@ pub fn showWindow(self: *SceneView2D, gui: *imgui.Gui, document: *Document, owne
         };
         try self.renderer.drawBackground(layer);
     }
-    // Every instance made whole from its prefab, as the game will load it (`Document.resolved`): what is
+    // Every instance made whole from its prefab, as the game will load it (`Parts2D.resolved`): what is
     // drawn, picked and outlined. Edits go to `document.scene`, as authored.
     try self.drawing.draw(self.drawnOf(document), owned, &self.renderer);
     // Once, as soon as there is a size to fit to, and after the draw has loaded what the bounds need.
@@ -187,7 +187,7 @@ fn gizmoInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) 
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
     const primary = document.selection.primary orelse return;
     // An entity with a transform of its own, or an instance's entity, whose override of it a drag makes.
-    if (!document.scene.has(primary, .transform) and !instances.isInstanceEntity(&document.scene, &document.resolution, primary)) return;
+    if (!document.scene.has(primary, .transform) and !instances.isInstanceEntity(&document.scene, &document.parts.resolution, primary)) return;
     // The handles are where the entity shows: in the world, its parent's placement and its own; on
     // the screen layer, its pixels as the camera shows them, written back in points.
     const drawn = self.drawnOf(document);
@@ -309,10 +309,10 @@ fn viewportInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSe
 /// through the view's camera.
 pub fn drawnOf(self: *const SceneView2D, document: *const Document) SceneDrawing2D.Drawn {
     return .{
-        .scene = &document.resolved,
+        .scene = &document.parts.resolved,
         .hierarchy = &document.hierarchy,
-        .edits = &document.tile_edits,
-        .animator_edits = &document.animator_edits,
+        .edits = &document.parts.tile_edits,
+        .animator_edits = &document.parts.animator_edits,
         .shown = .{ .view = .{ .size = self.viewport.size, .content_scale = self.viewport.content_scale.y }, .camera = self.camera },
     };
 }
@@ -328,7 +328,7 @@ pub fn frameSelection(self: *SceneView2D, document: *Document, owned: *engine.As
 /// Center the view on everything the scene draws (`engine.scene2d.measureDrawnBounds`, over the scene as
 /// drawn), zoomed to fit it — how the editor opens. An empty scene stays at `default_scale`.
 fn frameScene(self: *SceneView2D, document: *Document, owned: *engine.AssetSet) !void {
-    const bounds = try engine.scene2d.measureDrawnBounds(&document.resolved, &document.hierarchy, owned);
+    const bounds = try engine.scene2d.measureDrawnBounds(&document.parts.resolved, &document.hierarchy, owned);
     framing.frame(&self.camera, self.viewport.size, bounds, .fit, self.camera_control.zoom_range);
 }
 
@@ -383,7 +383,7 @@ fn drawLightOverlay(self: *SceneView2D, draw_list: *ig.DrawList, document: *cons
 /// when played here — the scene's starting camera stronger, a selected one in the selection's color.
 fn drawCameraOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *const Document) void {
     if (self.viewport.size.width == 0 or self.viewport.size.height == 0) return;
-    var cameras = document.resolved.constQuery(&.{.camera});
+    var cameras = document.parts.resolved.constQuery(&.{.camera});
     while (cameras.next()) |entry| {
         // Its frame is the rectangle it shows at its depth.
         const placed = document.hierarchy.world(entry.uuid);
@@ -394,7 +394,7 @@ fn drawCameraOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *co
             .scale = .{ .x = extent.width * placed.scale.x, .y = extent.height * placed.scale.y },
         };
         const selected = document.selection.contains(entry.uuid);
-        const active = if (document.resolved.settings.camera) |uuid| uuid.eql(entry.uuid) else false;
+        const active = if (document.parts.resolved.settings.camera) |uuid| uuid.eql(entry.uuid) else false;
         const color: u32 = if (selected) theme.selection else if (active) theme.camera else theme.camera_other;
         self.outline(draw_list, &frame.corners(), color, if (selected) outlineWidth(document, entry.uuid) else 1.5);
     }
@@ -473,7 +473,7 @@ fn findInBox(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, a
         const center = self.toScreen(.{ .x = drawn.position.x, .y = drawn.position.y });
         if (!box.contains(.{ .x = center.x, .y = center.y })) continue;
         // An instance's entity is boxed as its instance, once.
-        const whole = if (document.resolution.origins.get(item.uuid)) |origin| origin.instance else item.uuid;
+        const whole = if (document.parts.resolution.origins.get(item.uuid)) |origin| origin.instance else item.uuid;
         for (found.items) |already| {
             if (already.eql(whole)) break;
         } else try found.append(self.allocator, whole);
@@ -498,16 +498,16 @@ fn paintInput(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document) 
         try document.endStroke();
         return false;
     };
-    const map = document.tile_edits.get(target.tilemap.map) orelse return false;
+    const map = document.parts.tile_edits.get(target.tilemap.map) orelse return false;
     const io = ig.getIO().?;
     const world = self.camera.pixelToWorld(self.viewport.pixelAt(.{ .x = io.mouse_pos.x, .y = io.mouse_pos.y }), self.viewport.size);
     const cells: math.Grid = .{ .placement = target.world, .pitch = map.current().cell_size };
     const cell = cells.cellAt(world, map.current().width, map.current().height);
     const erasing = ig.isMouseDown(.right) or io.key_shift;
 
-    if (self.viewport.hovered and (ig.isMouseClicked(.left) or ig.isMouseClicked(.right))) try document.beginStroke(target.tilemap.map);
-    if (document.stroke != null and (ig.isMouseDown(.left) or ig.isMouseDown(.right))) {
-        if (cell) |at| document.paint(at.x, at.y, if (erasing) 0 else self.brush.tile);
+    if (self.viewport.hovered and (ig.isMouseClicked(.left) or ig.isMouseClicked(.right))) try document.parts.beginStroke(target.tilemap.map);
+    if (document.parts.stroke != null and (ig.isMouseDown(.left) or ig.isMouseDown(.right))) {
+        if (cell) |at| document.parts.paint(at.x, at.y, if (erasing) 0 else self.brush.tile);
     } else try document.endStroke();
 
     if (cell) |at| {
@@ -529,8 +529,8 @@ fn findPaintTarget(self: *const SceneView2D, document: *Document) ?struct { tile
     if (!self.brush.painting) return null;
     const primary = document.selection.primary orelse return null;
     // The map as drawn — an instance's may be its prefab's — where it is drawn in the world.
-    const tilemap = document.resolved.get(primary, .tilemap) orelse return null;
+    const tilemap = document.parts.resolved.get(primary, .tilemap) orelse return null;
     if (!document.scene.has(primary, .transform)) return null;
-    if (document.tile_edits.get(tilemap.map) == null) return null;
+    if (document.parts.tile_edits.get(tilemap.map) == null) return null;
     return .{ .tilemap = tilemap.*, .world = document.hierarchy.world(primary) };
 }

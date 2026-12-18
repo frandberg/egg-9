@@ -153,7 +153,7 @@ fn For(comptime format: Format) type {
             const children = try sortedChildren(allocator, document, uuid);
             defer allocator.free(children);
             const selected = document.selection.contains(uuid);
-            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.resolution, uuid) else false;
+            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.parts.resolution, uuid) else false;
             const tag = document.findLabel(uuid) orelse if (made) "(an entity of its prefab)" else "(untagged)";
 
             // The uuid's bytes are the row's id: its tag may change under a rename, and two rows' tags may

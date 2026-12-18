@@ -8,6 +8,7 @@ const utils = @import("utils");
 const imgui = @import("imgui_integration");
 const instances = @import("../document/instances.zig");
 const document_file = @import("../document/document.zig");
+const Parts2D = @import("../document/Parts2D.zig");
 const SceneView2D = @import("../scene_view2d/SceneView2D.zig");
 const SceneView3D = @import("../scene_view3d/SceneView3D.zig");
 const SceneDrawing2D = @import("../scene_view2d/SceneDrawing2D.zig");
@@ -81,7 +82,7 @@ fn For(comptime format: Format) type {
                         .gui = gui,
                         .filter = &self.sprite_filter,
                         .brush = &view2d.brush,
-                        .tile_edits = if (format == .scene2d) &document.tile_edits else null,
+                        .tile_edits = if (format == .scene2d) &document.parts.tile_edits else null,
                     };
                     self.scene_panel.show(format, document, &widgets, &view2d.drawing);
                     return null;
@@ -91,7 +92,7 @@ fn For(comptime format: Format) type {
                 return null;
             };
             if (!document.scene.contains(primary) and !document.drawn().contains(primary)) return null;
-            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.resolution, primary) else false;
+            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.parts.resolution, primary) else false;
             showHeading(document, primary, made);
 
             var widgets: Widgets = .{
@@ -100,9 +101,9 @@ fn For(comptime format: Format) type {
                 .gui = gui,
                 .filter = &self.sprite_filter,
                 .brush = &view2d.brush,
-                .tile_edits = if (format == .scene2d) &document.tile_edits else null,
+                .tile_edits = if (format == .scene2d) &document.parts.tile_edits else null,
                 // An animation is named in its sprite's atlas: as drawn, so an instance's is its prefab's.
-                .sprite_atlas = if (format == .scene2d) if (document.resolved.get(primary, .sprite)) |drawn| switch (drawn.source) {
+                .sprite_atlas = if (format == .scene2d) if (document.parts.resolved.get(primary, .sprite)) |drawn| switch (drawn.source) {
                     .atlas_sprite => |ref| ref.atlas,
                     .texture => null,
                 } else null else null,
@@ -123,7 +124,7 @@ fn For(comptime format: Format) type {
             const request = if (format == .scene2d) showFromPrefab(document, primary, inspector, registry_index) else null;
 
             // The animator the primary's sprite is drawn by, as drawn: an instance's is its prefab's.
-            if (format == .scene2d) if (document.resolved.get(primary, .animation)) |animation| showAnimator(document, inspector, registry_index, animation.animator);
+            if (format == .scene2d) if (document.parts.resolved.get(primary, .animation)) |animation| showAnimator(document, inspector, registry_index, animation.animator);
 
             showAddComponent(self, document, registry_index);
             showDrawFailures(document, primary, view2d, view3d, owned);
@@ -200,9 +201,9 @@ fn For(comptime format: Format) type {
                             const reverting = ig.smallButton("Revert to prefab");
                             // One entity's value: which of several would become the prefab's is not a question
                             // to guess at. One button per prefab its value could go to, outermost first.
-                            var applying: ?Document.ApplyTarget = null;
+                            var applying: ?Parts2D.ApplyTarget = null;
                             if (document.selection.count() == 1) {
-                                const targets = document.findApplyTargets(primary);
+                                const targets = document.parts.findApplyTargets(&document.scene, primary);
                                 for (targets.constSlice(), 0..) |target, index| {
                                     ig.sameLine();
                                     ig.pushIDInt(@intCast(index));
@@ -215,14 +216,14 @@ fn For(comptime format: Format) type {
                                 }
                             }
                             if (reverting) {
-                                instances.revert(&document.scene, &document.resolution, document.selection.uuids(), component);
+                                instances.revert(&document.scene, &document.parts.resolution, document.selection.uuids(), component);
                             } else if (applying) |target| {
-                                document.applyToPrefab(primary, component, target) catch |err| document.status.set("cannot apply {s}: {t}", .{ name, err });
+                                document.parts.applyToPrefab(&document.scene, document.prng.random(), primary, component, target) catch |err| document.status.set("cannot apply {s}: {t}", .{ name, err });
                             }
                         };
                     }
                     if (!keep) for (document.selection.uuids()) |uuid| {
-                        if (format == .scene2d) instances.removeOwn(&document.scene, &document.resolution, uuid, component) else _ = document.scene.remove(uuid, component);
+                        if (format == .scene2d) instances.removeOwn(&document.scene, &document.parts.resolution, uuid, component) else _ = document.scene.remove(uuid, component);
                     };
                     // A fit ticked or unticked is every selected entity's; the frame's refit then fits each to
                     // what it draws.
@@ -241,7 +242,7 @@ fn For(comptime format: Format) type {
         /// overridden from — each its own; the primary's are shown. A request to edit the prefab, if asked.
         fn showFromPrefab(document: *Document, primary: engine.asset.EntityUuid, inspector: imgui.inspector.Inspector(Widgets), registry_index: *const RegistryIndex) ?Request {
             const prefab_handle = findDefiningPrefab(document) orelse return null;
-            const origin = document.resolution.origins.get(primary) orelse return null;
+            const origin = document.parts.resolution.origins.get(primary) orelse return null;
             var request: ?Request = null;
             const prefab = origin.inherited;
             var title: [64:0]u8 = undefined;
@@ -263,7 +264,7 @@ fn For(comptime format: Format) type {
                             ig.endDisabled();
                         }
                         if (ig.smallButton("Override")) {
-                            instances.override(&document.scene, &document.resolution, document.prng.random(), document.selection.uuids(), component) catch |err| {
+                            instances.override(&document.scene, &document.parts.resolution, document.prng.random(), document.selection.uuids(), component) catch |err| {
                                 document.status.set("cannot override {s}: {t}", .{ name, err });
                             };
                         }
@@ -297,7 +298,7 @@ fn For(comptime format: Format) type {
                     {
                         for (document.selection.uuids()) |uuid| {
                             // An instance's entity takes it in its override entry, made if need be.
-                            const own = if (format == .scene2d) instances.ensureOwn(&document.scene, &document.resolution, document.prng.random(), uuid) catch |err| {
+                            const own = if (format == .scene2d) instances.ensureOwn(&document.scene, &document.parts.resolution, document.prng.random(), uuid) catch |err| {
                                 document.status.set("cannot add {s}: {t}", .{ name, err });
                                 break;
                             } else uuid;
@@ -334,28 +335,28 @@ fn For(comptime format: Format) type {
             // A name the atlas lacks — the atlas re-exported, or typed into the file — would otherwise show
             // only as the sprite vanishing from the viewport. As drawn: an instance's sprite may be its
             // prefab's.
-            if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
+            if (document.parts.resolved.has(primary, .transform) and document.parts.resolved.has(primary, .sprite)) {
                 if (view2d.drawing.resolveSprite(view2d.drawnOf(document), owned, primary)) |_| {} else |err| {
                     ig.textColored(theme.error_text, "Cannot draw: %s", @errorName(err).ptr);
                 }
                 // An animator plays an atlas's frame tags; a whole texture stands still, in the game as here.
-                if (document.resolved.get(primary, .sprite).?.source == .texture and document.resolved.has(primary, .animation)) {
+                if (document.parts.resolved.get(primary, .sprite).?.source == .texture and document.parts.resolved.has(primary, .animation)) {
                     ig.textColored(theme.error_text, "Not animated: an animator plays an atlas's frames, and this sprite is a whole texture.");
                 }
             }
-            if (document.resolved.has(primary, .tilemap) and document.resolved.has(primary, .transform)) {
+            if (document.parts.resolved.has(primary, .tilemap) and document.parts.resolved.has(primary, .transform)) {
                 if (view2d.drawing.findFailure(primary, .tilemap)) |err| {
                     ig.textColored(theme.error_text, "Cannot draw the tilemap: %s", @errorName(err).ptr);
                 }
             }
-            if (document.resolved.has(primary, .text) and document.resolved.has(primary, .transform)) {
+            if (document.parts.resolved.has(primary, .text) and document.parts.resolved.has(primary, .transform)) {
                 if (view2d.drawing.findFailure(primary, .text)) |err| {
                     ig.textColored(theme.error_text, "Cannot draw the text: %s", @errorName(err).ptr);
                 }
             }
             // An unlit scene draws no light at all, which would otherwise look like a light that does not
             // work. A prefab has no settings: its lights show in the scenes it is placed in.
-            if (!document.isPrefab() and document.resolved.has(primary, .light) and document.scene.settings.environment.ambient == null) {
+            if (!document.isPrefab() and document.parts.resolved.has(primary, .light) and document.scene.settings.environment.ambient == null) {
                 ig.textColored(theme.error_text, "This scene is unlit: lights show once its Environment has an ambient.");
                 if (ig.button(icons.lighting ++ "  Light the scene")) lightScene(&document.scene.settings);
                 ig.setItemTooltip("Set the ambient to white: the scene looks as it does now, its lights added on top. Darker, under the Scene's Environment, dims it so they stand out.");
@@ -374,8 +375,8 @@ fn For(comptime format: Format) type {
             if (!ig.collapsingHeader(heading.ptr, .{ .default_open = true })) return;
             ig.setItemTooltip("The animator asset: every entity it animates follows an edit, and Save writes its file");
             if (document.isPrefab()) return ig.textDisabled("Edited from a scene it animates, which a prefab is drawn through.");
-            const edited = document.animator_edits.get(handle) orelse {
-                if (document.animator_edits.isKnown(handle)) return ig.textDisabled("Its source could not be read: the Log has why.");
+            const edited = document.parts.animator_edits.get(handle) orelse {
+                if (document.parts.animator_edits.isKnown(handle)) return ig.textDisabled("Its source could not be read: the Log has why.");
                 return ig.textDisabled("Being read.");
             };
             if (inspector.editFields(engine.animation.Animator, &edited.animator)) edited.touch();
@@ -406,7 +407,7 @@ fn For(comptime format: Format) type {
             ig.separator();
             // Every entity has a tag and a transform: neither is removed — but an override of an instance's
             // entity's transform is, which reverts it.
-            const removable = component != .tag and (component != .transform or (format == .scene2d and instances.isInstanceEntity(&document.scene, &document.resolution, primary)));
+            const removable = component != .tag and (component != .transform or (format == .scene2d and instances.isInstanceEntity(&document.scene, &document.parts.resolution, primary)));
             if (ig.menuItemEx("Remove", null, false, removable)) keep.* = false;
         }
 
@@ -474,8 +475,8 @@ fn For(comptime format: Format) type {
         /// The prefab that defines the primary — an instance's own, or, for an instance's entity, the one its
         /// prefab entity is in — when every selected entity has prefabs giving it values; `null` otherwise.
         fn findDefiningPrefab(document: *Document) ?engine.asset.PrefabHandle {
-            for (document.selection.uuids()) |uuid| if (!document.resolution.origins.contains(uuid)) return null;
-            const targets = document.findApplyTargets(document.selection.primary orelse return null);
+            for (document.selection.uuids()) |uuid| if (!document.parts.resolution.origins.contains(uuid)) return null;
+            const targets = document.parts.findApplyTargets(&document.scene, document.selection.primary orelse return null);
             var defining: ?engine.asset.PrefabHandle = null;
             for (targets.constSlice()) |target| switch (target.place) {
                 .root, .entity => {
@@ -490,7 +491,7 @@ fn For(comptime format: Format) type {
         /// `uuid`'s own `component`: the entity's, or, for an entity an instance made, its override entry's.
         fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: Document.Scene.Component) ?*Document.Scene.Type(component) {
             if (format == .scene3d) return document.scene.get(uuid, component);
-            return document.scene.get(instances.findOwn(&document.scene, &document.resolution, uuid) orelse return null, component);
+            return document.scene.get(instances.findOwn(&document.scene, &document.parts.resolution, uuid) orelse return null, component);
         }
 
         /// Whether every selected entity draws `component`: its own, or its prefabs'.
@@ -508,7 +509,7 @@ fn For(comptime format: Format) type {
             if (format == .scene3d) return false;
             if (document.selection.count() == 0) return false;
             for (document.selection.uuids()) |uuid| {
-                if (!instances.isFromPrefab(&document.scene, &document.resolution, uuid, component)) return false;
+                if (!instances.isFromPrefab(&document.scene, &document.parts.resolution, uuid, component)) return false;
             }
             return true;
         }
@@ -517,7 +518,7 @@ fn For(comptime format: Format) type {
         fn isAllOverride(document: *Document, comptime component: Document.Scene.Component) bool {
             if (document.selection.count() == 0) return false;
             for (document.selection.uuids()) |uuid| {
-                if (!instances.isOverride(&document.scene, &document.resolution, uuid, component)) return false;
+                if (!instances.isOverride(&document.scene, &document.parts.resolution, uuid, component)) return false;
             }
             return true;
         }

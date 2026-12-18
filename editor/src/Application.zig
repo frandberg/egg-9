@@ -28,6 +28,7 @@ const RecentProjects = @import("settings/RecentProjects.zig");
 const asset_module = @import("asset");
 const ViewOptions = @import("ui/ViewOptions.zig");
 const document_file = @import("document/document.zig");
+const Parts2D = @import("document/Parts2D.zig");
 const Document2D = document_file.Document(.scene2d);
 const Document3D = document_file.Document(.scene3d);
 const clipboard = @import("document/clipboard.zig");
@@ -410,7 +411,7 @@ fn destroyDocument(self: *Application, opened: Opened) void {
 /// painted, and under them the animators being edited — or, for a 3D scene, the sources alone.
 fn servedBy(self: *Application, opened: Opened) engine.Assets {
     return switch (opened) {
-        .scene2d => |document| document.tile_edits.assets(),
+        .scene2d => |document| document.parts.tile_edits.assets(),
         .scene3d => self.sources.assets(),
     };
 }
@@ -494,16 +495,16 @@ pub fn createAnimator(self: *Application, name: []const u8) std.mem.Allocator.Er
     self.status.set("made {s}: name it in an entity's Animation to edit it there", .{made.source});
 }
 
-/// The selected entity and everything under it as a prefab named `name` (`Document.makePrefabFile`),
+/// The selected entity and everything under it as a prefab named `name` (`Parts2D.makePrefabFile`),
 /// registered (`registering.createFile`), and the entity made its first instance in their place
 /// (`Document.replaceWithInstance`). An entity that is itself an instance would make a variant, which
 /// is not built (the command is off for one).
-pub fn saveAsPrefab(self: *Application, name: []const u8) Document2D.PrefabFileError!void {
+pub fn saveAsPrefab(self: *Application, name: []const u8) Parts2D.PrefabFileError!void {
     // The command is a 2D scene's alone (`Spec.only_2d`).
     const document = self.scene2d() orelse return;
     const uuid = document.selection.primary orelse return;
     const tag = if (document.scene.get(uuid, .tag)) |t| t.text() else "the entity";
-    var made = document.makePrefabFile(uuid) catch |err| switch (err) {
+    var made = document.parts.makePrefabFile(&document.scene, document.prng.random(), uuid) catch |err| switch (err) {
         error.PrefabEmpty => return self.status.set("nothing to make a prefab of: it has only a tag, a place and a parent", .{}),
         else => return err,
     };
@@ -512,7 +513,7 @@ pub fn saveAsPrefab(self: *Application, name: []const u8) Document2D.PrefabFileE
     var source_buffer: [96]u8 = undefined;
     const created = registering.createFile(self.ctx.allocator, self.ctx.io, &self.status, &self.registry_index, self.paths().registry_path, &source_buffer, .{ .prefab = &made.file }, name) orelse return;
     try self.reloadRegistry();
-    try document.replaceWithInstance(uuid, created.handle.prefab);
+    try document.parts.replaceWithInstance(&document.scene, uuid, created.handle.prefab);
     if (made.under > 0) {
         self.status.set("saved {s} and {d} {s} under it as the prefab {s}: code naming them now names them through the prefab", .{ tag, made.under, Status.pluralize(made.under, "entity", "entities"), created.stem });
     } else self.status.set("saved {s} as the prefab {s}", .{ tag, created.stem });
@@ -546,7 +547,7 @@ fn watchAssets(self: *Application) void {
     self.assets_revision = revision;
     self.view2d.forgetBuilt();
     self.view3d.forgetBuilt();
-    if (self.scene2d()) |document| document.prefabs.forgetAll();
+    if (self.scene2d()) |document| document.parts.prefabs.forgetAll();
     if (self.play.isPlaying()) {
         self.stopPlay("the assets changed; playing again", .{});
         self.play.pending = .play;
@@ -863,7 +864,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
     const editing_document = self.editing();
     // The animators the scene's sprites are drawn by, read before the session that may edit one: from
     // the scene as last drawn, so one first drawn this frame is read at the next.
-    if (self.scene2d()) |document| try document.seedAnimators();
+    if (self.scene2d()) |document| try document.parts.seedAnimators();
     // Every edit this frame — and on until no widget is held — is one session of the history.
     switch (editing_document) {
         inline else => |document| try document.beginEdit(),
@@ -894,7 +895,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
     switch (editing_document) {
         .scene2d => |document| {
             try document.refreshView();
-            try document.seedTilemaps();
+            try document.parts.seedTilemaps();
         },
         .scene3d => |document| try document.refreshView(),
     }
@@ -1018,7 +1019,7 @@ pub fn openPrefab(self: *Application, handle: engine.asset.PrefabHandle, asked: 
     // A prefab is a 2D scene's, edited over one.
     if (self.scene2d() == null) return self.status.set("a prefab is edited over a 2D scene", .{});
     if (self.prefab_document) |*open| {
-        if (open.kind.prefab.eql(handle)) return;
+        if (open.parts.role.prefab.eql(handle)) return;
         if (open.history.isDirty() and !asked) {
             self.clearConfirm();
             self.confirm = .{ .open_prefab = handle };
@@ -1048,7 +1049,7 @@ fn applyPrefabChange(self: *Application) !void {
     const change = self.prefab_change orelse return;
     self.prefab_change = null;
     if (self.prefab_document) |*open| {
-        if (self.scene2d()) |document| document.prefabs.forget(open.kind.prefab);
+        if (self.scene2d()) |document| document.parts.prefabs.forget(open.parts.role.prefab);
         open.deinit();
         self.prefab_document = null;
     }

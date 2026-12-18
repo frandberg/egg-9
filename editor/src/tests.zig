@@ -31,6 +31,8 @@ test {
     _ = @import("assets/registering.zig");
     _ = @import("assets/unregistered.zig");
     _ = @import("document/document.zig");
+    _ = @import("document/Parts2D.zig");
+    _ = @import("document/Parts3D.zig");
     _ = @import("panels/AssetBrowser.zig");
     _ = @import("panels/MetaDataForm.zig");
     _ = @import("panels/Log.zig");
