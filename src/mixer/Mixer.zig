@@ -546,6 +546,22 @@ test "a stopped voice is no longer playing at once, and ends after its fade" {
     try testing.expectEqual(0, mixer.voices.count());
 }
 
+test "a paused voice stopped with a fade gives its slot back" {
+    var mixer: Mixer = try .init(testing.allocator, .{ .max_voices = 1 });
+    defer mixer.deinit();
+    const audio_ = mixer.audio();
+    const samples = steadyStereo(4800, 16384, 16384);
+    const sound = try audio_.createSound(.{ .channels = 2, .rate = rate, .samples = &samples });
+
+    const voice = try audio_.play(.{ .sound = sound, .start_paused = true });
+    try audio_.stop(voice, .fromMilliseconds(100));
+    const out = try renderFrames(&mixer, 10);
+    defer testing.allocator.free(out);
+    mixer.pump();
+    try testing.expectEqual(0, mixer.voices.count());
+    _ = try audio_.play(.{ .sound = sound });
+}
+
 test "a full command queue refuses a call by name and changes nothing" {
     var mixer: Mixer = try .init(testing.allocator, .{ .command_capacity = 2 });
     defer mixer.deinit();

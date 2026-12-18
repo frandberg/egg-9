@@ -47,6 +47,9 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
     at z 0, which is the same layout as on a 3D world's ground (`spatial.zig`'s test).
 - **Paused freezes, muted only silences**: a paused voice, or one under a paused bus, holds its
   position and its ramps; a muted one plays on unheard, as a radio turned down does.
+  - **A stopping voice held silent ends at its next block**: a held fade never advances, so waiting
+    for it would keep the voice — and its slot, which `isPlaying` already calls free — for as long as
+    the pause lasts. It makes no sound, so ending it is no click.
 - **The real-time rules** (`Graph.zig`): on the audio thread nothing allocates, locks, logs, waits or
   calls into Objective-C, and no input reaches a panic. Everything the graph touches — its voices up
   to their most, its buses, its per-block arrays — is allocated at `init`. A command with an index

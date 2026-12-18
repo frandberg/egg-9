@@ -79,21 +79,22 @@ At the root:
   - **`cocoa_api`**: a key by its code — each where its code puts it, no two codes one key —
     the modifiers, which characters are text, and an event there is no memory for reported by the next
     poll;
-  - **`mixer`**: the real mixer, rendered as the audio thread renders it, from commands applied —
-    a voice's samples exactly at its own rate, ending and saying so; volume by bus by root; a mute
+  - **`mixer`**: the real mixer, rendered as the audio thread renders it, from commands applied — a
+    voice's samples exactly at its own rate, ending and saying so; volume by bus by root; a mute
     silencing what plays on, a pause holding it where it was; a fade-in, a volume ramp and a stop's
-    fade each landing on its target exactly; a loop wrapping at the sample, at pitch 2 too; pitch 2
-    and half the rate each read at their speed; a stale generation's command dropped; an end the full
-    event ring could not take reported later, a released sound handed back after its voices and held
-    while there is no room for their ends and itself; a bus destroyed taking its voices; a render of any length the
-    frames of one in whole blocks; the ring in order across its end and full by name; the Hermite
-    curve within its bound of a sine, and the pan laws; a placed voice heard by the nearest listener
-    above it, a placed stereo sound mixed to mono and moved, an unplaced one placed by a position;
-    attenuation whole within its near distance, held at its far one and falling between for each
-    rolloff; a voice on the side of the listener it is on however the listener turns; a 2D placement
-    heard as the same layout on a 3D world's ground; and the mixer through `core.Audio` — a sound
-    played reaching `render`, a slot played into again only once its end is collected and its old
-    handle missing, a stopped voice no longer playing at once and ending after its fade, a full queue
+    fade each landing on its target exactly, a stop while paused or under a paused bus ending; a loop
+    wrapping at the sample, at pitch 2 too; pitch 2 and half the rate each read at their speed; a
+    stale generation's command dropped; an end the full event ring could not take reported later, a
+    released sound handed back after its voices and held while there is no room for their ends and
+    itself; a bus destroyed taking its voices; a render of any length the frames of one in whole
+    blocks; the ring in order across its end and full by name; the Hermite curve within its bound of a
+    sine, and the pan laws; a placed voice heard by the nearest listener above it, a placed stereo
+    sound mixed to mono and moved, an unplaced one placed by a position; attenuation whole within its
+    near distance, held at its far one and falling between for each rolloff; a voice on the side of
+    the listener it is on however the listener turns; a 2D placement heard as the same layout on a 3D
+    world's ground; and the mixer through `core.Audio` — a sound played reaching `render`, a slot
+    played into again only once its end is collected and its old handle missing, a stopped voice no
+    longer playing at once and ending after its fade, a paused one giving its slot back, a full queue
     refusing a call and a batch whole, a destroyed sound stopping its voices and freed only once the
     audio thread lets it go, a bus destroyed taking what is under it and freeing its slots, a view
     making, playing and listening under its root and refused its root's destruction, each value out of

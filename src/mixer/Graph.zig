@@ -282,7 +282,12 @@ fn renderBlock(self: *Graph, out: []f32, frames: u32, events: *Events) void {
     }
 
     for (self.voices) |*voice| {
-        if (!voice.active or voice.paused or self.chain_paused[voice.bus]) continue;
+        if (!voice.active) continue;
+        if (voice.paused or self.chain_paused[voice.bus]) {
+            // Held silent, a stopping voice has no fade left to hear: it ends.
+            if (voice.stopping) self.end(voice, events);
+            continue;
+        }
         const start = voice.last_gains;
         const finish = self.gainsOf(voice, self.chain_gains[voice.bus]);
         const span: f32 = @floatFromInt(frames);
@@ -560,6 +565,29 @@ test "a stop's fade ends the voice where it reaches silence" {
     try testing.expectApproxEqAbs(0.25, out[2 * 32], 1e-6);
     for (out[2 * 64 ..]) |sample| try testing.expectEqual(0, sample);
     try testing.expectEqual(Event{ .voice_ended = play.voice }, t.events.pop().?);
+}
+
+test "a voice stopped with a fade while it is paused, or its bus is, ends" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    var paused = testPlay(0, 0, &sound);
+    paused.paused = true;
+    try t.apply(.{ .play = paused });
+    try t.apply(.{ .create_bus = .{ .bus = 1, .parent = root_bus } });
+    try t.apply(.{ .set_bus_paused = .{ .bus = 1, .paused = true } });
+    var under_paused = testPlay(1, 0, &sound);
+    under_paused.bus = 1;
+    try t.apply(.{ .play = under_paused });
+
+    try t.apply(.{ .stop = .{ .voice = paused.voice, .fade_frames = 64 } });
+    try t.apply(.{ .stop = .{ .voice = under_paused.voice, .fade_frames = 64 } });
+    const out = try t.render(10);
+    defer testing.allocator.free(out);
+    for (out) |sample| try testing.expectEqual(0, sample);
+    try testing.expectEqual(Event{ .voice_ended = paused.voice }, t.events.pop().?);
+    try testing.expectEqual(Event{ .voice_ended = under_paused.voice }, t.events.pop().?);
 }
 
 test "a stop with no fade ends the voice at once" {
