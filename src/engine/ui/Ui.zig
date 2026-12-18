@@ -1,5 +1,5 @@
-//! A game's own UI: windows, text, buttons, icons, progress bars, item slots and tooltips, drawn on
-//! the screen layer in the game's font and art (`Style`). Immediate-mode: each step the game says what
+//! A game's own UI: windows, text, buttons, icons, progress bars, item slots and tooltips holding any
+//! widgets, drawn on the screen layer in the game's font and art (`Style`). Immediate-mode: each step the game says what
 //! is on screen, and a button's call answers whether it was clicked — there is no widget tree to keep
 //! in step with the game.
 //!
@@ -44,6 +44,10 @@
 //! same points. A window's `offset` is the screen layer's (points from its anchor, y up). Widgets are
 //! known by the nearest window's title and their label: text after `##` in either is not shown, so
 //! buttons "Use##1" and "Use##2" both read "Use".
+//!
+//! **A tooltip is a popup of the widget declared last** (`beginTooltip`): while the pointer is over
+//! that widget it holds whatever follows until `endTooltip` — an icon, a name, a row of costs — drawn
+//! over everything by the pointer; `tooltip` is one holding a text alone.
 //!
 //! **A label is kept at a point of the world** (`label`): a name or a health bar over a head, laid out
 //! as a window's contents are, with no panel, taking no input.
@@ -104,8 +108,6 @@ decls: std.ArrayList(Decl) = .empty,
 quads: std.ArrayList(Renderer2D.Quad) = .empty,
 /// Where a text is formatted before it is laid out.
 scratch: std.ArrayList(u8) = .empty,
-/// The step's tooltip, formatted.
-tooltip_text: std.ArrayList(u8) = .empty,
 /// Each box of the last step, by id: where it was, and the root whose pointer it answers to.
 boxes: std.AutoHashMapUnmanaged(Id, Remembered) = .empty,
 /// The boxes that took the pointer in the last step — each drawn with a background — in the order
@@ -188,7 +190,8 @@ const Frame = struct {
     open: utils.BoundedArray(Open, Layout.max_depth) = .{},
     /// The box closed last — what `tooltip` asks about.
     last: Id = none,
-    tooltip: bool = false,
+    /// The widget the open tooltip is of: what `last` is again once it ends.
+    tooltip_of: Id = none,
     /// The pointer is over a scroll area: the wheel is the UI's.
     wheel_taken: bool = false,
 };
@@ -206,7 +209,7 @@ const Open = struct {
     children: u32 = 0,
     grid: ?Grid = null,
 
-    const Kind = enum { canvas, window, label, row, grid, grid_row, scroll, element, widget };
+    const Kind = enum { canvas, window, label, row, grid, grid_row, scroll, element, widget, tooltip };
 
     const Grid = struct {
         columns: u32,
@@ -297,6 +300,12 @@ pub const SlotItem = struct {
     count: u32 = 1,
 };
 
+/// What a tooltip is, beside its style.
+pub const TooltipOptions = struct {
+    /// Its greatest width in points; `null` is `Style.tooltip_max_width`.
+    max_width: ?f32 = null,
+};
+
 pub const SlotOptions = struct {
     /// Drawn in `Style.slot_selected_color`: the slot in hand.
     selected: bool = false,
@@ -313,7 +322,6 @@ pub fn deinit(self: *Ui) void {
     self.decls.deinit(self.allocator);
     self.quads.deinit(self.allocator);
     self.scratch.deinit(self.allocator);
-    self.tooltip_text.deinit(self.allocator);
     self.boxes.deinit(self.allocator);
     self.takers.deinit(self.allocator);
     self.scrolls.deinit(self.allocator);
@@ -370,7 +378,6 @@ fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2
 /// held back from `input()`.
 pub fn end(self: *Ui) void {
     std.debug.assert(self.frame.source != null and self.frame.open.len == 1); // every box closed
-    if (self.frame.tooltip) self.writeTooltip();
     if (self.frame.open.constSlice()[0].node != null) self.drawLayout();
     self.forgetScrolls();
     self.filterInput();
@@ -606,18 +613,63 @@ pub fn slot(self: *Ui, index: u32, item: ?SlotItem, options: SlotOptions) bool {
     return state.clicked;
 }
 
-/// Text shown by the pointer while it is over the widget declared last, formatted as `text`'s, drawn
-/// over everything. The last one asked for in a step is shown.
+/// Text shown by the pointer while it is over the widget declared last, formatted as `text`'s: a
+/// tooltip holding the text alone (`beginTooltip`).
 pub fn tooltip(self: *Ui, comptime format: []const u8, args: anytype) void {
-    if (!self.isHoveredId(self.frame.last)) return;
-    self.tooltip_text.clearRetainingCapacity();
-    self.tooltip_text.print(self.allocator, format, args) catch return;
-    self.frame.tooltip = true;
+    if (!self.beginTooltip(.{})) return;
+    self.text(format, args);
+    self.endTooltip();
 }
 
-/// Tags a slot's id apart from a box known by its place, whose index it might share.
+/// Opens a tooltip of the widget declared last, while the pointer is over it: whether it is, and then
+/// what follows until `endTooltip` — icons, text, bars, rows of them — is inside it, down a column.
+/// It is drawn over everything in `Style.tooltip_panel`, by the pointer and kept on the canvas, no
+/// wider than its greatest width, its text wrapped to it. It takes no input: a button in it is never
+/// clicked. Call `endTooltip` only when it returns `true`:
+///
+/// ```zig
+/// _ = ui.slot(index, item, .{});
+/// if (ui.beginTooltip(.{})) {
+///     ui.text("{s}", .{name});
+///     ui.endTooltip();
+/// }
+/// ```
+pub fn beginTooltip(self: *Ui, options: TooltipOptions) bool {
+    const widget = self.frame.last;
+    if (!self.isHoveredId(widget)) return false;
+    const padding = self.style.tooltip_padding;
+    const offset = self.style.tooltip_offset;
+    const parent = self.topMut();
+    // Out of the place count, so what follows is known by the same place whether it shows or not.
+    const place = parent.children;
+    self.openNode(.{
+        .width = .{ .fit = .{ .max = options.max_width orelse self.style.tooltip_max_width } },
+        .padding = .symmetric(padding.x, padding.y),
+        .gap = self.style.spacing,
+        .direction = .top_to_bottom,
+        .floating = .{
+            .to = .{ .point = .{ .x = self.frame.pointer.x + offset.x, .y = self.frame.pointer.y + offset.y } },
+            .z = std.math.maxInt(i16),
+            .stay_on_canvas = true,
+        },
+    }, makeIndexId(widget, tooltip_tag, 0), .{ .background = .{ .color = self.style.tooltip_color, .panel = self.style.tooltip_panel } }, false, .tooltip);
+    parent.children = place;
+    self.frame.tooltip_of = widget;
+    return true;
+}
+
+/// Closes the tooltip `beginTooltip` opened.
+pub fn endTooltip(self: *Ui) void {
+    std.debug.assert(self.top().kind == .tooltip); // `beginTooltip` returned `true`, and every row in it ended
+    self.closeNode();
+    self.frame.last = self.frame.tooltip_of;
+}
+
+/// Tags a slot's id apart from a box known by its place, whose index it might share, and a tooltip's
+/// from both.
 const slot_tag: u8 = 0;
 const place_tag: u8 = 1;
+const tooltip_tag: u8 = 2;
 
 fn top(self: *const Ui) Open {
     return self.frame.open.constSlice()[self.frame.open.len - 1];
@@ -836,22 +888,6 @@ fn filterInput(self: *Ui) void {
         self.filtered.buttons_released[button_index] = false;
         if (!source.buttons_down[button_index]) captured.* = false;
     }
-}
-
-/// The tooltip's box by the pointer, kept on the canvas, over everything.
-fn writeTooltip(self: *Ui) void {
-    const padding = self.style.button_padding;
-    const offset = self.style.tooltip_offset;
-    self.openNode(.{
-        .padding = .symmetric(padding.x, padding.y),
-        .floating = .{
-            .to = .{ .point = .{ .x = self.frame.pointer.x + offset.x, .y = self.frame.pointer.y + offset.y } },
-            .z = std.math.maxInt(i16),
-            .stay_on_canvas = true,
-        },
-    }, null, .{ .background = .{ .color = self.style.window_color, .panel = self.style.window_panel } }, false, .element);
-    self.addTextNode(self.tooltip_text.items, self.style.text_color, .newlines);
-    self.closeNode();
 }
 
 /// The text box at `index`'s lines, each placed in its box by the text's alignment.
@@ -1380,6 +1416,85 @@ test "slots in a grid are clicked by their index, a row of them side by side, a 
     // slot's bottom-right: its box an advance of 6.4 wide, from 54 - 6.4, its ink 8 wide from there.
     try std.testing.expectEqual(@as(usize, 1 + 3 * 2 + 3), ui.quads.items.len);
     try std.testing.expectApproxEqAbs(@as(f32, 54 - 6.4 + 4), ui.quads.items[7].transform.position.x, 1e-3);
+}
+
+test "a tooltip holds any widgets, by the pointer and kept on the canvas, while its widget is hovered" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    // A window at the top-right, 16 points in: its button "AA" from (732, 28) to (772, 59.2).
+    for (0..3) |step| {
+        state.beginFrame();
+        if (step == 1) testing.moveTo(&state, 760, 40);
+        if (step == 2) testing.moveTo(&state, 300, 300);
+        testing.begin(&ui, state.input(), testing.view);
+        ui.window("##w", .{ .anchor = .top_right, .offset = .{ .x = -16, .y = -16 } });
+        _ = ui.button("AA", .{});
+        if (ui.beginTooltip(.{})) {
+            ui.text("A", .{});
+            if (ui.button("AA##in", .{})) return error.TestUnexpectedResult; // a tooltip takes no input
+            ui.endTooltip();
+        }
+        ui.endWindow();
+        ui.end();
+        switch (step) {
+            // Not hovered on the step it appears: the window, the button and its glyphs.
+            0, 2 => try std.testing.expectEqual(@as(usize, 4), ui.quads.items.len),
+            1 => {
+                // Then the tooltip's box, its "A", the button in it and its glyphs.
+                try std.testing.expectEqual(@as(usize, 4 + 1 + 1 + 3), ui.quads.items.len);
+                // "A" and a button 40 wide, 6 apart, inside 12 by 6 of padding: 64 by 19.2 + 6 +
+                // 31.2 + 12. Due 16 right and down of the pointer, from x 776 it would leave the
+                // 800-wide canvas, so it is moved back to end at its edge.
+                try testing.expectQuad(ui.quads.items[4], .{ .x = 800 - 32, .y = 600 - (56 + 34.2) }, .{ .x = 64, .y = 68.4 });
+            },
+            else => unreachable,
+        }
+    }
+}
+
+test "a tooltip wraps its text at its words to its greatest width" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    for (0..2) |_| {
+        testing.moveTo(&state, 40, 40);
+        testing.begin(&ui, state.input(), testing.view);
+        ui.window("##w", .{ .anchor = .top_left, .offset = .{ .x = 16, .y = -16 } });
+        _ = ui.button("AA", .{});
+        if (ui.beginTooltip(.{ .max_width = 40 })) {
+            ui.text("AA AA AA", .{});
+            ui.endTooltip();
+        }
+        ui.endWindow();
+        ui.end();
+    }
+    // 16 points inside its padding: one "AA" to a line, three lines of 19.2.
+    try testing.expectQuad(ui.quads.items[4], .{ .x = 56 + 20, .y = 600 - (56 + (3 * 19.2 + 12) / 2.0) }, .{ .x = 40, .y = 3 * 19.2 + 12 });
+}
+
+test "a box after a tooltip is known by the same place whether the tooltip shows or not" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    var hovered = false;
+    // Over the button the step before, so its tooltip shows in the step the box is pointed at.
+    for ([_]f32{ 40, 40, 100 }) |x| {
+        state.beginFrame();
+        testing.moveTo(&state, x, 40);
+        testing.begin(&ui, state.input(), testing.view);
+        ui.window("##w", .{ .anchor = .top_left, .offset = .{ .x = 16, .y = -16 } });
+        ui.row();
+        _ = ui.button("AA", .{});
+        ui.tooltip("A", .{});
+        ui.open(.{ .layout = .{ .width = .{ .fixed = 40 }, .height = .{ .fixed = 30 } }, .background = .{ .color = .white } });
+        hovered = ui.isHovered();
+        ui.close();
+        ui.endRow();
+        ui.endWindow();
+        ui.end();
+    }
+    try std.testing.expect(hovered);
 }
 
 test "a progress bar fills its fraction of a window of a width, from the left" {

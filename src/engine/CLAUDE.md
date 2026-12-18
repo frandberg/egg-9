@@ -1281,6 +1281,12 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   no input — its root is none — so the pointer passes through it to the game and a button in it is
   never clicked. Not a window anchored to the canvas, which would take the pointer from the game over
   every name and health bar.
+- **A tooltip is a floating box declared where its widget is** (`beginTooltip`), attached to the
+  pointer at the top z and kept on the canvas, its root none so nothing in it takes the pointer. Not
+  a box written at `end` as the text-only one could be: what it holds is declared by the game's calls
+  in the middle of the step, so it is opened there, and left out of its parent's place count, so a box
+  after it is known by the same id whether it shows or not. It is known by its widget's id, which a
+  popup holding a scroll area or a named box needs to keep their state while it shows.
 - **Ids are a label hashed with its window's title**; `##` hides the rest of a label, as Dear ImGui's
   do, slots are known by index, and a box with no name by its place in its parent. Two widgets of one
   label in one window share their state.

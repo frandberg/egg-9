@@ -56,7 +56,16 @@ bar_width: f32 = 160,
 bar_height: f32 = 10,
 /// An item slot's side.
 slot_size: f32 = 48,
-/// How far the tooltip is from the pointer, right and down.
+
+/// The art behind every tooltip, sliced and tinted by `tooltip_color`; `null` draws a plain rectangle.
+tooltip_panel: ?Panel = null,
+/// A tooltip's fill, or its art's tint.
+tooltip_color: math.Color = math.Color.fromSrgb8(22, 24, 30, 230),
+/// Between a tooltip's edge and what is in it.
+tooltip_padding: math.Vec2f = .{ .x = 12, .y = 6 },
+/// A tooltip's greatest width: its text wraps at its words to fit it.
+tooltip_max_width: f32 = 320,
+/// How far a tooltip is from the pointer, right and down.
 tooltip_offset: math.Vec2f = .{ .x = 16, .y = 16 },
 /// How far a notch of the wheel scrolls a scroll area, in points.
 scroll_speed: f32 = 48,
