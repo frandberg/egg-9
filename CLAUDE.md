@@ -739,7 +739,7 @@ when something in their tree enters context, so a change planned from the repo r
 and nothing else — **read the ones your change touches before you edit anything.**
 
 - `src/core/CLAUDE.md` — the backend-agnostic contract: `Gpu.Context`, the `Assets` service, the
-  `Frame`/`CommandBuffer` recording API, the window-system and input vocabulary. Read it before
+  `Frame`/`CommandBuffer` recording API, the window-system and input vocabulary, and `Audio`. Read it before
   changing any interface a game, an app or a backend sees.
 - `src/application/CLAUDE.md` — the app contract: what an app declares (`Declaration`), what it is
   handed (`Context`), what it may ask (`Request`), how something runs one (`Hosted`), what a program

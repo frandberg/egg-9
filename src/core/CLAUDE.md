@@ -159,6 +159,29 @@ Key pieces:
     It matches `srgb` as a whole segment, not a suffix, for `a8b8g8r8_srgb_pack32` — a legal surface
     format whose name does not end in it. It is the one answer for every pass that
     writes a surface (the renderer's post pass, the ImGui renderer).
+- `audio/` — `Audio`, the audio interface an app is handed: sounds, voices, buses and the listener.
+  Implemented once, by the `mixer` (`src/mixer/CLAUDE.md`); only the output under it is per platform.
+  - **Shaped like `Gpu.Context`**: a context, a vtable, one `Audio.Error`, wrappers through
+    `boundary.receive`, and the handles minted by the implementation, so a game loaded as a library
+    calls its host's mixer and gets handles that are the host's.
+  - **An `Audio` is a view rooted at a bus** (`root`, `master`, `viewAt`): the entries that would
+    otherwise reach "the" master — a bus or a voice with no parent, the listener — are handed the
+    view's root. That is what lets a host lend what it runs a bus of its own mixer — pause it, silence
+    it, destroy it and everything under it when the run ends — with no second interface and nothing
+    the app does differently. Not a second mixer per app: one output calls one render function.
+  - **Buses are made at run time, not declared**: they are the game's data, which nothing above the
+    game names, and they nest, which is the isolation a host needs.
+  - **A voice's handle is a `utils.SlotHandle`, and a call on a voice that ended does nothing**: a
+    voice ends on the audio thread, when its sound runs out, so no caller can know the moment, and an
+    error for it would be one every caller ignores. A generation keeps an old handle from reaching a
+    voice played later into its slot. A sound's and a bus's are `DistinctInt`s, never reused, and a
+    stale one is an error by name: those end only when their caller says so.
+  - **Positions are 3D, never 2D-specific**: a voice at a `math.Vec3f`, the listener a
+    `math.Transform3D`, as both worlds place their cameras. A 2D world places at z 0 and listens from
+    `Transform3D.fromTransform2D(camera)`; the math is the same.
+  - **`setPositions` takes a batch** (`PositionUpdate`): it is called for every moving voice every
+    frame, so the call through the vtable is paid once a frame, and the batch is queued whole or
+    refused whole.
 - `assets/` — `Assets`, the asset service an app is handed (`application.Context.assets`). A
   fat-pointer interface, implemented by the runtime's manager (`src/runtime/`) — `core` cannot import
   `runtime`, so the interface has to live here — and by whatever a host serves what it runs over that:
@@ -262,7 +285,8 @@ Key pieces:
   naming some other error — or none, and `@errorName` reads past the library's table. So each
   interface a game calls declares **one explicit error set** — `Gpu.Context.Error`,
   `CommandBuffer.Error` (the device's and the recorder's), `Frame.Error`, `Assets.Error` (the device's,
-  reading and decoding a file, and the asset's own), `Canvas.Error` — and every vtable entry returns it.
+  reading and decoding a file, and the asset's own), `Canvas.Error`, `Audio.Error` — and every vtable
+  entry returns it.
   The window system's context, which only a host calls, has one too (`WindowSystem.Context.Error`), by
   the rule every public function's set is named by (root `CLAUDE.md`, Code practices); a wrapper's set
   is its interface's whole set, since `receive` may hand back any member.
