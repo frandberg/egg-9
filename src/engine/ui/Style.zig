@@ -58,6 +58,12 @@ bar_height: f32 = 10,
 slot_size: f32 = 48,
 /// How far the tooltip is from the pointer, right and down.
 tooltip_offset: math.Vec2f = .{ .x = 16, .y = 16 },
+/// How far a notch of the wheel scrolls a scroll area, in points.
+scroll_speed: f32 = 48,
+/// The bar along a scroll area's right edge showing what of it is in view, while it holds more than
+/// it shows.
+scroll_bar_width: f32 = 4,
+scroll_bar_color: math.Color = math.Color.fromSrgb8(200, 200, 210, 140),
 
 /// A sprite drawn sliced behind a widget: its border kept, its middle stretched
 /// (`renderer2d.sprite.makeSlicedQuads`), one of the sprite's pixels to a point.

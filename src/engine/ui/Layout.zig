@@ -25,8 +25,12 @@
 //! what each needs at least — a text its longest word. Texts are then wrapped to their widths, and
 //! heights are solved the same way from the wrapped lines.
 //!
-//! Not supported yet: scrolling and clipping, and a floating box attached to a box other than its
-//! parent.
+//! **A box may clip what it holds** (`Box.clip`): along the axes it clips, what it holds may run past
+//! its edges — it is never shrunk to fit, and the box itself may shrink to its padding — it is moved
+//! back by the clip's offset, and its drawing is cut to the box (`Node.clip`). A scroll area is one,
+//! its offset how far it is scrolled, clamped by its user to what it holds (`Node.content`).
+//!
+//! Not supported yet: a floating box attached to a box other than its parent.
 
 const std = @import("std");
 const math = @import("math");
@@ -101,6 +105,17 @@ pub const Box = struct {
     alignment: Alignment = .{},
     /// Outside its parent's flow, placed against what it is attached to; `null` in the flow.
     floating: ?Floating = null,
+    /// What it holds cut to its edges and moved by an offset — a scroll area; `null` cuts nothing.
+    clip: ?Clip = null,
+};
+
+/// Which axes a box cuts what it holds along, and how far it moves it back along them.
+pub const Clip = struct {
+    x: bool = false,
+    y: bool = false,
+    /// Points what it holds is moved back along the axes it clips, left and up: how far it is
+    /// scrolled. Its floating boxes stay where they are.
+    offset: math.Vec2f = .{ .x = 0, .y = 0 },
 };
 
 /// Where a floating box is: its own `anchor` put at `target_anchor` of what it is attached to, moved
@@ -157,6 +172,12 @@ pub const Node = struct {
     min: math.Vec2f = .{ .x = 0, .y = 0 },
     /// Its top-left, in points from the canvas's.
     position: math.Vec2f = .{ .x = 0, .y = 0 },
+    /// What it holds in its flow and its padding, once placed: past its size where it clips and they
+    /// run over. A scroll area's offset goes up to this less its size.
+    content: math.Vec2f = .{ .x = 0, .y = 0 },
+    /// What its drawing is cut to — every clipping box it is inside, in points — or `null` for none. A
+    /// clip of no area hides it.
+    clip: ?math.AABB2f = null,
 
     pub fn rect(self: Node) math.AABB2f {
         return .{ .min = self.position, .max = .{ .x = self.position.x + self.size.x, .y = self.position.y + self.size.y } };
@@ -454,7 +475,9 @@ fn fitSizes(self: *Layout, axis: Axis) void {
         switch (sizing(node.box, axis)) {
             .fit, .grow => |range| {
                 set(&node.size, axis, clamp(content, range));
-                set(&node.min, axis, @min(content_min, range.max));
+                // What it holds runs past a box that clips it, which may then shrink to its padding.
+                const least = if (clips(node.box, axis)) padTotal(node.box, axis) else content_min;
+                set(&node.min, axis, @min(least, range.max));
             },
             .fixed => |value| {
                 set(&node.size, axis, value);
@@ -486,7 +509,7 @@ fn distribute(self: *Layout, axis: Axis) void {
                     .grow => |range| set(&child.size, axis, clamp(inner, range)),
                     .fixed, .fit => {},
                 }
-                if (isShrinkable(child.box, axis) and get(child.size, axis) > inner)
+                if (!clips(node.box, axis) and isShrinkable(child.box, axis) and get(child.size, axis) > inner)
                     set(&child.size, axis, @max(get(child.min, axis), inner));
             }
             continue;
@@ -501,7 +524,11 @@ fn distribute(self: *Layout, axis: Axis) void {
             used += get(child.size, axis);
         }
         const remaining = inner - used;
-        if (remaining > 0) growChildren(nodes, @intCast(index), axis, remaining) else if (remaining < 0) shrinkChildren(nodes, @intCast(index), axis, remaining);
+        if (remaining > 0) {
+            growChildren(nodes, @intCast(index), axis, remaining);
+        } else if (remaining < 0 and !clips(node.box, axis)) {
+            shrinkChildren(nodes, @intCast(index), axis, remaining);
+        }
     }
 }
 
@@ -617,6 +644,29 @@ fn shrinkChildren(nodes: []Node, parent: u32, axis: Axis, remaining_start: f32) 
     }
 }
 
+fn clips(box: Box, axis: Axis) bool {
+    const clip = box.clip orelse return false;
+    return switch (axis) {
+        .x => clip.x,
+        .y => clip.y,
+    };
+}
+
+/// `clip` cut to `box` along the axes `by` clips.
+fn cutClip(clip: ?math.AABB2f, box: math.AABB2f, by: Clip) ?math.AABB2f {
+    const inf = std.math.inf(f32);
+    var cut = clip orelse math.AABB2f{ .min = .{ .x = -inf, .y = -inf }, .max = .{ .x = inf, .y = inf } };
+    if (by.x) {
+        cut.min.x = @max(cut.min.x, box.min.x);
+        cut.max.x = @min(cut.max.x, box.max.x);
+    }
+    if (by.y) {
+        cut.min.y = @max(cut.min.y, box.min.y);
+        cut.max.y = @min(cut.max.y, box.max.y);
+    }
+    return cut;
+}
+
 fn isShrinkable(box: Box, axis: Axis) bool {
     return switch (sizing(box, axis)) {
         .fit, .grow => true,
@@ -693,21 +743,32 @@ fn place(self: *Layout) void {
             },
         };
         var used: f32 = 0;
+        var widest: f32 = 0;
         var count: u32 = 0;
         var children: FlowChildren = .init(nodes, @intCast(index));
         while (children.next()) |child| {
             used += get(child.size, along);
+            widest = @max(widest, get(child.size, across));
             count += 1;
         }
         if (count > 1) used += node.box.gap * @as(f32, @floatFromInt(count - 1));
+        set(&nodes[index].content, along, used + padTotal(node.box, along));
+        set(&nodes[index].content, across, widest + padTotal(node.box, across));
+        // Where what it holds is cut: its own clip, cut to it along the axes it clips.
+        const inner_clip = if (node.box.clip) |clip| cutClip(node.clip, node.rect(), clip) else node.clip;
+        const offset = if (node.box.clip) |clip| math.Vec2f{
+            .x = if (clip.x) clip.offset.x else 0,
+            .y = if (clip.y) clip.offset.y else 0,
+        } else math.Vec2f{ .x = 0, .y = 0 };
         const inner_along = get(node.size, along) - padTotal(node.box, along);
         const inner_across = get(node.size, across) - padTotal(node.box, across);
-        var cursor = get(node.position, along) + padStart(node.box, along) + @max(inner_along - used, 0) * get(alignment, along);
-        const across_start = get(node.position, across) + padStart(node.box, across);
+        var cursor = get(node.position, along) + padStart(node.box, along) + @max(inner_along - used, 0) * get(alignment, along) - get(offset, along);
+        const across_start = get(node.position, across) + padStart(node.box, across) - get(offset, across);
         children = .init(nodes, @intCast(index));
         while (children.next()) |child| {
             set(&child.position, along, cursor);
             set(&child.position, across, across_start + @max(inner_across - get(child.size, across), 0) * get(alignment, across));
+            child.clip = inner_clip;
             cursor += get(child.size, along) + node.box.gap;
         }
         // Its floating children, against it or the canvas.
@@ -716,6 +777,8 @@ fn place(self: *Layout) void {
             const child = &nodes[child_index];
             child_index = child.end;
             const floating = child.box.floating orelse continue;
+            // Attached to its parent, it is cut as the parent's flow is; elsewhere, by nothing.
+            child.clip = if (floating.to == .parent) inner_clip else null;
             const target: math.AABB2f = switch (floating.to) {
                 .parent => node.rect(),
                 .canvas => .{ .min = .{ .x = 0, .y = 0 }, .max = self.canvas },
@@ -934,6 +997,71 @@ test "a floating box is placed against what it is attached to, outside the flow,
     try testing.expectRect(.{ 170, 90, 200, 100 }, testing.rectOf(&layout, tip));
     // Grown across the canvas it is attached to.
     try testing.expectRect(.{ 0, 96, 200, 100 }, testing.rectOf(&layout, wide));
+}
+
+test "a box that clips lets what it holds run past its edge, moved by its offset, and shrinks to its padding" {
+    var layout: Layout = .init(std.testing.allocator);
+    defer layout.deinit();
+    try layout.reset(.{ .x = 800, .y = 600 });
+    _ = try layout.open(.{ .width = .{ .fixed = 100 }, .height = .{ .fixed = 50 }, .direction = .top_to_bottom });
+    _ = try layout.open(testing.fixed(10, 10));
+    layout.close();
+    const area = try layout.open(.{
+        .width = .{ .grow = .{} },
+        .height = .{ .grow = .{} },
+        .padding = .{ .top = 2 },
+        .direction = .top_to_bottom,
+        .clip = .{ .y = true, .offset = .{ .x = 0, .y = 15 } },
+    });
+    var rows: [3]u32 = undefined;
+    for (&rows) |*row| {
+        row.* = try layout.open(.{ .width = .{ .grow = .{} }, .height = .{ .fixed = 20 } });
+        layout.close();
+    }
+    // A box that could shrink to nothing, never shrunk by the area that clips it.
+    const spare = try layout.open(.{ .width = .{ .grow = .{} }, .height = .{ .grow = .{ .min = 30 } } });
+    layout.close();
+    const badge = try layout.open(.{ .width = .{ .fixed = 4 }, .height = .{ .fixed = 4 }, .floating = .{} });
+    layout.close();
+    const tip = try layout.open(.{ .width = .{ .fixed = 4 }, .height = .{ .fixed = 4 }, .floating = .{ .to = .canvas } });
+    layout.close();
+    layout.close();
+    layout.close();
+    try layout.solve();
+    // What it holds is 2 + 60 + 30 tall, more than the 40 its parent leaves: it shrinks to 40, they
+    // keep their sizes, 15 points up from where they would start.
+    try testing.expectRect(.{ 0, 10, 100, 50 }, testing.rectOf(&layout, area));
+    try std.testing.expectApproxEqAbs(@as(f32, 92), layout.nodes.items[area].content.y, 1e-3);
+    try testing.expectRect(.{ 0, 57, 100, 87 }, testing.rectOf(&layout, spare));
+    for (rows, 0..) |row, at| {
+        const top = 10 + 2 - 15 + 20 * @as(f32, @floatFromInt(at));
+        try testing.expectRect(.{ 0, top, 100, top + 20 }, testing.rectOf(&layout, row));
+        // Cut to the area along y alone.
+        const clip = layout.nodes.items[row].clip.?;
+        try std.testing.expectEqual(@as(f32, 10), clip.min.y);
+        try std.testing.expectEqual(@as(f32, 50), clip.max.y);
+        try std.testing.expect(std.math.isInf(clip.max.x) and std.math.isInf(clip.min.x));
+    }
+    // Its floating box attached to it stays put and is cut with what it holds; one on the canvas is cut
+    // by nothing; the area itself, by nothing.
+    try testing.expectRect(.{ 0, 10, 4, 14 }, testing.rectOf(&layout, badge));
+    try std.testing.expect(layout.nodes.items[badge].clip != null);
+    try std.testing.expectEqual(@as(?math.AABB2f, null), layout.nodes.items[tip].clip);
+    try std.testing.expectEqual(@as(?math.AABB2f, null), layout.nodes.items[area].clip);
+}
+
+test "a box inside two that clip is cut to both" {
+    var layout: Layout = .init(std.testing.allocator);
+    defer layout.deinit();
+    try layout.reset(.{ .x = 800, .y = 600 });
+    _ = try layout.open(.{ .width = .{ .fixed = 50 }, .height = .{ .fixed = 50 }, .clip = .{ .x = true, .y = true } });
+    _ = try layout.open(.{ .width = .{ .fixed = 100 }, .height = .{ .fixed = 30 }, .padding = .{ .left = 20 }, .clip = .{ .y = true, .offset = .{ .x = 0, .y = 0 } } });
+    const inner = try layout.open(testing.fixed(100, 100));
+    layout.close();
+    layout.close();
+    layout.close();
+    try layout.solve();
+    try testing.expectRect(.{ 0, 0, 50, 30 }, layout.nodes.items[inner].clip.?);
 }
 
 test "roots are drawn by their z, among one z in the order declared, each without its floating boxes" {

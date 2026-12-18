@@ -1198,9 +1198,10 @@ live`).
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **Game UI** (`src/engine/CLAUDE.md`, `ui/`): `engine.ui.Ui`, immediate-mode on the screen layer in
   the game's font and sliced art — windows anchored to the canvas, labels kept at points of the world,
-  text wrapped at its words, buttons, icons, progress bars, item slots in grids, tooltips, and boxes of
-  the game's own — laid out in Clay's model (`engine.ui.Layout`: boxes that fit, grow, take a fixed size
-  or a share, and float), taking the clicks it uses before the game's input sees them. `World2D.pick` finds the entity drawn under a world point.
+  text wrapped at its words, buttons, icons, progress bars, item slots in grids, tooltips, scroll areas
+  clipped to their edges, and boxes of the game's own — laid out in Clay's model (`engine.ui.Layout`:
+  boxes that fit, grow, take a fixed size or a share, float and clip), taking the clicks and the wheel
+  it uses before the game's input sees them. `World2D.pick` finds the entity drawn under a world point.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
   inspector, ImGuizmo's handles, viewports that are canvases.
 - **The editor** (`editor/CLAUDE.md`): a project's scenes, 2D or 3D — one document type per kind, what

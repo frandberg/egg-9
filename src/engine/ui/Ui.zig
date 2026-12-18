@@ -48,8 +48,21 @@
 //! **A label is kept at a point of the world** (`label`): a name or a health bar over a head, laid out
 //! as a window's contents are, with no panel, taking no input.
 //!
-//! Not supported yet: text fields and keyboard focus, scrolling and clipping, and dragging items
-//! between slots.
+//! **A scroll area shows part of what it holds** (`scrollArea`): what runs past its edges is cut off,
+//! the wheel over it scrolls it, no further than its end, and a bar along its right edge shows what of
+//! it is in view. It fills the room its parent leaves, so a window of a height or a `max_height`
+//! scrolls what does not fit:
+//!
+//! ```zig
+//! ui.window("Log", .{ .anchor = .bottom_left, .width = 320, .max_height = 200 });
+//! ui.scrollArea("lines", .{});
+//! for (log.lines()) |line| ui.text("{s}", .{line});
+//! ui.endScrollArea();
+//! ui.endWindow();
+//! ```
+//!
+//! Not supported yet: text fields and keyboard focus, scrolling sideways, dragging a scroll bar,
+//! scrolling to a widget, and dragging items between slots.
 
 const std = @import("std");
 const math = @import("math");
@@ -98,6 +111,12 @@ boxes: std.AutoHashMapUnmanaged(Id, Remembered) = .empty,
 /// The boxes that took the pointer in the last step — each drawn with a background — in the order
 /// drawn.
 takers: std.ArrayList(Remembered) = .empty,
+/// Each scroll area's place in what it holds, by id, kept while it is declared each step.
+scrolls: std.AutoHashMapUnmanaged(Id, Scroll) = .empty,
+/// The boxes that clipped in the last step, in the order drawn: what the wheel scrolls.
+scrollers: std.ArrayList(Scroller) = .empty,
+/// Counts steps, so a scroll area not declared in one is forgotten.
+step: u32 = 0,
 /// The widget a press began on, until the button comes up.
 active: Id = none,
 /// Buttons pressed on the UI and not yet up: held back from `input()` until they are.
@@ -131,7 +150,28 @@ const Art = struct {
     tint: math.Color,
 };
 
+/// Where a box was, cut to what clipped it.
 const Remembered = struct {
+    rect: math.AABB2f,
+    root: Id,
+};
+
+/// A scroll area's place in what it holds, and its size and what it held when last laid out, in
+/// points along y.
+const Scroll = struct {
+    offset: f32 = 0,
+    size: f32 = 0,
+    content: f32 = 0,
+    /// The step it was last declared in.
+    step: u32,
+
+    fn findMax(self: Scroll) f32 {
+        return @max(self.content - self.size, 0);
+    }
+};
+
+const Scroller = struct {
+    id: Id,
     rect: math.AABB2f,
     root: Id,
 };
@@ -149,6 +189,8 @@ const Frame = struct {
     /// The box closed last — what `tooltip` asks about.
     last: Id = none,
     tooltip: bool = false,
+    /// The pointer is over a scroll area: the wheel is the UI's.
+    wheel_taken: bool = false,
 };
 
 /// A box open.
@@ -164,7 +206,7 @@ const Open = struct {
     children: u32 = 0,
     grid: ?Grid = null,
 
-    const Kind = enum { canvas, window, label, row, grid, grid_row, element, widget };
+    const Kind = enum { canvas, window, label, row, grid, grid_row, scroll, element, widget };
 
     const Grid = struct {
         columns: u32,
@@ -201,6 +243,19 @@ pub const WindowOptions = struct {
     offset: math.Vec2f = .{ .x = 0, .y = 0 },
     /// Its width in points, what it holds wrapped to it; `null` fits what it holds.
     width: ?f32 = null,
+    /// Its height in points; `null` fits what it holds, no taller than `max_height`. A scroll area in
+    /// it shows what does not fit.
+    height: ?f32 = null,
+    max_height: f32 = std.math.inf(f32),
+};
+
+/// How large a scroll area is.
+pub const ScrollOptions = struct {
+    /// Its width in points; `null` grows into the room its parent leaves.
+    width: ?f32 = null,
+    /// Its height in points; `null` grows into the room its parent leaves — as tall as what it holds,
+    /// in a window fitting what it holds.
+    height: ?f32 = null,
 };
 
 /// Where a label is, from its point of the world.
@@ -261,6 +316,8 @@ pub fn deinit(self: *Ui) void {
     self.tooltip_text.deinit(self.allocator);
     self.boxes.deinit(self.allocator);
     self.takers.deinit(self.allocator);
+    self.scrolls.deinit(self.allocator);
+    self.scrollers.deinit(self.allocator);
 }
 
 /// What `begin` fails with: asking `canvas` its size, its content scale and its window's.
@@ -291,6 +348,13 @@ fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2
         .pointer_pressed = polled.wasMouseButtonPressed(.left),
         .hovered_root = self.findRootAt(pointer),
     };
+    self.step +%= 1;
+    // The wheel scrolls the innermost scroll area under the pointer that has more to show.
+    if (self.findScrollerAt(pointer)) |scroll| {
+        self.frame.wheel_taken = true;
+        // Held to what it holds when the area is declared.
+        scroll.offset -= polled.scrollDelta().y * self.style.scroll_speed;
+    }
     const canvas: math.Vec2f = .{ .x = @as(f32, @floatFromInt(view.size.width)) / scale, .y = @as(f32, @floatFromInt(view.size.height)) / scale };
     // Out of memory goes without the whole step: nothing is laid out or drawn.
     const made = made: {
@@ -308,6 +372,7 @@ pub fn end(self: *Ui) void {
     std.debug.assert(self.frame.source != null and self.frame.open.len == 1); // every box closed
     if (self.frame.tooltip) self.writeTooltip();
     if (self.frame.open.constSlice()[0].node != null) self.drawLayout();
+    self.forgetScrolls();
     self.filterInput();
     if (!self.frame.pointer_down) self.active = none;
     self.frame.source = null;
@@ -352,6 +417,7 @@ pub fn window(self: *Ui, title: []const u8, options: WindowOptions) void {
     std.debug.assert(self.frame.source != null); // inside `begin`
     self.openNode(.{
         .width = if (options.width) |width| .{ .fixed = width } else .{ .fit = .{} },
+        .height = if (options.height) |height| .{ .fixed = height } else .{ .fit = .{ .max = options.max_height } },
         .padding = .all(self.style.padding),
         .gap = self.style.spacing,
         .direction = .top_to_bottom,
@@ -385,6 +451,48 @@ pub fn label(self: *Ui, camera: Camera, point: math.Vec2f, options: LabelOptions
 /// Closes the label `label` opened.
 pub fn endLabel(self: *Ui) void {
     std.debug.assert(self.top().kind == .label); // `label` first, and every row or grid in it ended
+    self.closeNode();
+}
+
+/// Opens a scroll area known by `name` in its window: what follows until `endScrollArea` is down a
+/// column, cut to the area and scrolled by the wheel over it, which keeps its place while it is
+/// declared each step.
+pub fn scrollArea(self: *Ui, name: []const u8, options: ScrollOptions) void {
+    self.enterGridCell();
+    const id = makeId(self.top().scope, name);
+    // Out of memory goes without a place for a new area: it shows its start this step.
+    const scroll: ?*Scroll = scroll: {
+        const entry = self.scrolls.getOrPut(self.allocator, id) catch break :scroll null;
+        if (!entry.found_existing) entry.value_ptr.* = .{ .step = self.step };
+        entry.value_ptr.step = self.step;
+        entry.value_ptr.offset = std.math.clamp(entry.value_ptr.offset, 0, entry.value_ptr.findMax());
+        break :scroll entry.value_ptr;
+    };
+    const offset = if (scroll) |kept| kept.offset else 0;
+    self.openNode(.{
+        .width = if (options.width) |width| .{ .fixed = width } else .{ .grow = .{} },
+        .height = if (options.height) |height| .{ .fixed = height } else .{ .grow = .{} },
+        .gap = self.style.spacing,
+        .direction = .top_to_bottom,
+        .clip = .{ .y = true, .offset = .{ .x = 0, .y = offset } },
+    }, id, .none, true, .scroll);
+    const kept = scroll orelse return;
+    if (kept.content <= kept.size) return;
+    // The bar: as tall against the area as the area against what it holds, as far down it as the
+    // area is through what it can scroll. Where they were last laid out.
+    const length = kept.size * kept.size / kept.content;
+    const down = offset / kept.findMax() * (kept.size - length);
+    self.openNode(.{
+        .width = .{ .fixed = self.style.scroll_bar_width },
+        .height = .{ .fixed = length },
+        .floating = .{ .anchor = .top_right, .target_anchor = .top_right, .offset = .{ .x = 0, .y = down } },
+    }, null, .{ .background = .{ .color = self.style.scroll_bar_color } }, false, .widget);
+    self.closeNode();
+}
+
+/// Closes the scroll area `scrollArea` opened.
+pub fn endScrollArea(self: *Ui) void {
+    std.debug.assert(self.top().kind == .scroll); // `scrollArea` first, and every row or grid in it ended
     self.closeNode();
 }
 
@@ -579,23 +687,90 @@ fn drawLayout(self: *Ui) void {
     self.layout.solve() catch return;
     self.boxes.clearRetainingCapacity();
     self.takers.clearRetainingCapacity();
+    self.scrollers.clearRetainingCapacity();
     for (self.layout.roots.items) |root| {
         var index: ?u32 = root;
         while (index) |at| : (index = self.layout.nextInRoot(root, at)) {
-            const rect = self.layout.nodes.items[at].rect();
+            const node = self.layout.nodes.items[at];
+            const rect = node.rect();
             const decl = self.decls.items[at];
-            self.boxes.put(self.allocator, decl.id, .{ .rect = rect, .root = decl.root }) catch {};
+            // What the pointer meets of it is what is drawn of it.
+            const seen = if (node.clip) |clip| cutRect(rect, clip) else rect;
+            self.boxes.put(self.allocator, decl.id, .{ .rect = seen, .root = decl.root }) catch {};
+            if (node.box.clip != null) {
+                self.scrollers.append(self.allocator, .{ .id = decl.id, .rect = seen, .root = decl.root }) catch {};
+                if (self.scrolls.getPtr(decl.id)) |scroll| {
+                    scroll.size = node.size.y;
+                    scroll.content = node.content.y;
+                }
+            }
+            // Wholly cut off, it draws nothing.
+            if (node.clip != null and (seen.min.x >= seen.max.x or seen.min.y >= seen.max.y)) continue;
+            const first = self.quads.items.len;
             switch (decl.paint) {
                 .none => {},
                 .background => |background| {
                     self.writePanel(background.panel, rect, background.color);
-                    if (decl.root != none) self.takers.append(self.allocator, .{ .rect = rect, .root = decl.root }) catch {};
+                    if (decl.root != none) self.takers.append(self.allocator, .{ .rect = seen, .root = decl.root }) catch {};
                 },
                 .sprite => |art| self.writeSprite(art.atlas, art.sprite, rect, art.tint),
                 .text => |color| self.writeLines(at, color),
             }
+            if (node.clip) |clip| {
+                const pixels = self.placeClip(clip);
+                for (self.quads.items[first..]) |*quad| quad.clip = pixels;
+            }
         }
     }
+}
+
+/// `rect` cut to `clip`, perhaps to nothing: a minimum past its maximum.
+fn cutRect(rect: math.AABB2f, clip: math.AABB2f) math.AABB2f {
+    return .{
+        .min = .{ .x = @max(rect.min.x, clip.min.x), .y = @max(rect.min.y, clip.min.y) },
+        .max = .{ .x = @min(rect.max.x, clip.max.x), .y = @min(rect.max.y, clip.max.y) },
+    };
+}
+
+/// `clip`, in points from the canvas's top-left, as the output's pixels a quad is cut to; an
+/// unbounded side reaches far past the output.
+fn placeClip(self: *const Ui, clip: math.AABB2f) math.Recti {
+    const scale = self.frame.view.content_scale;
+    const limit: f32 = 1 << 29; // twice it still fits an `i32`
+    const x0: i32 = @intFromFloat(std.math.clamp(@round(clip.min.x * scale), -limit, limit));
+    const y0: i32 = @intFromFloat(std.math.clamp(@round(clip.min.y * scale), -limit, limit));
+    const x1: i32 = @intFromFloat(std.math.clamp(@round(clip.max.x * scale), -limit, limit));
+    const y1: i32 = @intFromFloat(std.math.clamp(@round(clip.max.y * scale), -limit, limit));
+    return .{
+        .origin = .{ .x = x0, .y = y0 },
+        .size = .{ .width = @intCast(@max(x1 - x0, 0)), .height = @intCast(@max(y1 - y0, 0)) },
+    };
+}
+
+/// The scroll area the wheel scrolls at `pointer`: the last drawn of those under it last step — the
+/// innermost — that answer to the root under the pointer and hold more than they show.
+fn findScrollerAt(self: *Ui, pointer: math.Vec2f) ?*Scroll {
+    var index = self.scrollers.items.len;
+    while (index > 0) {
+        index -= 1;
+        const scroller = self.scrollers.items[index];
+        if (!scroller.rect.contains(pointer)) continue;
+        if (self.frame.hovered_root != none and scroller.root != self.frame.hovered_root) continue;
+        const scroll = self.scrolls.getPtr(scroller.id) orelse continue;
+        if (scroll.findMax() > 0) return scroll;
+    }
+    return null;
+}
+
+/// Forgets the scroll areas not declared this step, a few a step.
+fn forgetScrolls(self: *Ui) void {
+    var stale: utils.BoundedArray(Id, 16) = .{};
+    var entries = self.scrolls.iterator();
+    while (entries.next()) |entry| {
+        if (entry.value_ptr.step == self.step) continue;
+        stale.append(entry.key_ptr.*) catch break;
+    }
+    for (stale.constSlice()) |id| _ = self.scrolls.remove(id);
 }
 
 /// The root of the topmost box that took the pointer at `pointer` last step, or `none`.
@@ -653,6 +828,7 @@ fn filterInput(self: *Ui) void {
         self.filtered.buttons_pressed = @splat(false);
         self.filtered.scroll_delta = .{ .x = 0, .y = 0 };
     }
+    if (self.frame.wheel_taken) self.filtered.scroll_delta = .{ .x = 0, .y = 0 };
     for (&self.captured, 0..) |*captured, button_index| {
         if (!captured.*) continue;
         self.filtered.buttons_down[button_index] = false;
@@ -808,6 +984,31 @@ const testing = struct {
         ui.endWindow();
         ui.end();
         return clicked;
+    }
+
+    /// One step of a window at the canvas's top-left, no taller than 100 points, scrolling six buttons
+    /// "AA": whether the first was clicked.
+    fn stepScroll(ui: *Ui, state: *const InputState) bool {
+        testing.begin(ui, state.input(), view);
+        ui.window("##log", .{ .anchor = .top_left, .max_height = 100 });
+        ui.scrollArea("lines", .{});
+        var clicked = false;
+        for (0..6) |index| {
+            var name: [8]u8 = undefined;
+            const pressed = ui.button(std.fmt.bufPrint(&name, "AA##{d}", .{index}) catch unreachable, .{});
+            if (index == 0) clicked = pressed;
+        }
+        ui.endScrollArea();
+        ui.endWindow();
+        ui.window("##short", .{ .anchor = .top_right, .max_height = 100 });
+        _ = ui.button("AA", .{});
+        ui.endWindow();
+        ui.end();
+        return clicked;
+    }
+
+    fn wheel(state: *InputState, notches: f32) void {
+        state.apply(.{ .scrolled = .{ .window = window_handle, .delta = .{ .x = 0, .y = notches } } });
     }
 
     fn expectQuad(quad: Renderer2D.Quad, center: math.Vec2f, size: math.Vec2f) !void {
@@ -1205,6 +1406,127 @@ test "a progress bar fills its fraction of a window of a width, from the left" {
     try std.testing.expectEqual(@as(usize, 7), ui.quads.items.len);
 }
 
+// The scrolled window: no taller than 100 points, so its scroll area is 76 tall inside its padding,
+// from y = 12 to 88, and 40 wide from x = 12. Its six buttons, 31.2 tall and 6 apart, hold
+// 6 × 31.2 + 5 × 6 = 217.2 points, so it scrolls 141.2 at most; button k's top is 12 + 37.2k less
+// the offset.
+
+test "a scroll area cuts what it holds to its edges, and the wheel scrolls it no further than its end" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    _ = testing.stepScroll(&ui, &state);
+    // Held to 100 points, where the short window fits its one button.
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 32, .y = 600 - 50 }, .{ .x = 64, .y = 100 });
+    const short = ui.quads.items[ui.quads.items.len - 4];
+    try std.testing.expectApproxEqAbs(@as(f32, 55.2), short.transform.scale.y, 1e-3);
+    // A button's quads cut to the area's 76 points from y = 12; the window's own, to nothing.
+    try std.testing.expectEqual(@as(?math.Recti, null), ui.quads.items[0].clip);
+    const clip = ui.quads.items[1].clip.?;
+    try std.testing.expectEqual(@as(i32, 12), clip.origin.y);
+    try std.testing.expectEqual(@as(u32, 76), clip.size.height);
+    // Three buttons reach into the area; the rest are cut off whole and draw nothing: the window,
+    // two buttons and their labels, the third's top, then the short window, its button and label.
+    try std.testing.expectEqual(@as(usize, 1 + 3 + 3 + 1 + 4), ui.quads.items.len);
+
+    // A notch down over it: 48 points. The first button is cut off whole, the second starts 1.2 down.
+    state.beginFrame();
+    testing.moveTo(&state, 30, 50);
+    testing.wheel(&state, -1);
+    _ = testing.stepScroll(&ui, &state);
+    try testing.expectQuad(ui.quads.items[1], .{ .x = 32, .y = 600 - (1.2 + 32.4) / 2.0 }, .{ .x = 40, .y = 31.2 });
+    try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, ui.input().scrollDelta());
+
+    // Ten more: held at its end, the last button's bottom at the area's.
+    state.beginFrame();
+    testing.wheel(&state, -10);
+    _ = testing.stepScroll(&ui, &state);
+    const last = ui.boxes.get(makeId(makeId(none, "##log"), "AA##5")).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 88), last.rect.max.y, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 56.8), last.rect.min.y, 1e-3);
+    // Its bar along its right edge, drawn over it and under the short window declared after it:
+    // 76 × 76 / 217.2 tall, at the bottom of the area.
+    const bar = ui.quads.items[ui.quads.items.len - 5];
+    try testing.expectQuad(bar, .{ .x = 52 - 2, .y = 600 - (88 - 76.0 * 76.0 / 217.2 / 2.0) }, .{ .x = 4, .y = 76.0 * 76.0 / 217.2 });
+
+    // Back up past its start: held at it.
+    state.beginFrame();
+    testing.wheel(&state, 20);
+    _ = testing.stepScroll(&ui, &state);
+    try std.testing.expectApproxEqAbs(@as(f32, 12), ui.boxes.get(makeId(makeId(none, "##log"), "AA##0")).?.rect.min.y, 1e-3);
+
+    // A step without it forgets its place.
+    testing.begin(&ui, state.input(), testing.view);
+    ui.end();
+    try std.testing.expectEqual(@as(u32, 0), ui.scrolls.count());
+}
+
+test "a scroll area outside any window takes the wheel over it while it has more to show, and no press" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    // Down the canvas: an area 40 tall holding three lines of "AA", 3 × 19.2 + 2 × 6 = 69.6, so it
+    // scrolls 29.6; then one holding a single line, from y = 40 to 80, with nothing to scroll.
+    for (0..3) |step| {
+        state.beginFrame();
+        switch (step) {
+            1 => {
+                testing.moveTo(&state, 10, 10);
+                testing.wheel(&state, -1);
+                testing.click(&state, .press);
+            },
+            2 => {
+                testing.moveTo(&state, 10, 60);
+                testing.wheel(&state, -1);
+            },
+            else => {},
+        }
+        testing.begin(&ui, state.input(), testing.view);
+        ui.scrollArea("feed", .{ .width = 100, .height = 40 });
+        for (0..3) |_| ui.text("AA", .{});
+        ui.endScrollArea();
+        ui.scrollArea("quiet", .{ .width = 100, .height = 40 });
+        ui.text("AA", .{});
+        ui.endScrollArea();
+        ui.end();
+        switch (step) {
+            1 => {
+                try std.testing.expectApproxEqAbs(@as(f32, 29.6), ui.scrolls.get(makeId(canvas_id, "feed")).?.offset, 1e-3);
+                try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 0 }, ui.input().scrollDelta());
+                // It has no background: the press is the game's.
+                try std.testing.expect(ui.input().wasMouseButtonPressed(.left));
+            },
+            2 => try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = -1 }, ui.input().scrollDelta()),
+            else => {},
+        }
+    }
+}
+
+test "a widget is not clicked where its scroll area cuts it off" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    _ = testing.stepScroll(&ui, &state);
+    // Half a notch: 24 points, the first button from y = -12 to 19.2, cut off above 12.
+    state.beginFrame();
+    testing.moveTo(&state, 30, 50);
+    testing.wheel(&state, -0.5);
+    _ = testing.stepScroll(&ui, &state);
+    // Clicked at y = 8, on the button where it is cut off: the window's padding takes it.
+    state.beginFrame();
+    testing.moveTo(&state, 30, 8);
+    testing.click(&state, .press);
+    testing.click(&state, .release);
+    try std.testing.expect(!testing.stepScroll(&ui, &state));
+    try std.testing.expect(!ui.input().wasMouseButtonPressed(.left));
+    // At y = 15, where it shows.
+    state.beginFrame();
+    testing.moveTo(&state, 30, 15);
+    testing.click(&state, .press);
+    testing.click(&state, .release);
+    try std.testing.expect(testing.stepScroll(&ui, &state));
+}
+
 test "out of memory at any allocation goes without, never fails or leaks" {
     var state: InputState = .{};
     var fail_index: usize = 0;
@@ -1214,6 +1536,7 @@ test "out of memory at any allocation goes without, never fails or leaks" {
         defer ui.deinit();
         for (0..2) |_| {
             _ = testing.stepButton(&ui, &state, true);
+            _ = testing.stepScroll(&ui, &state);
             testing.begin(&ui, state.input(), testing.view);
             ui.window("##more", .{ .width = 30 });
             ui.grid(2);

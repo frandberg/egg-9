@@ -1250,6 +1250,12 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     `Style.bar_width`, is what it takes in a window fitting what it holds, and it fills a narrower
     window of a width rather than overflowing it. What a box holds at least — a text's longest word —
     never yields.
+  - **A box may clip what it holds** (`Box.clip`): along an axis it clips, what it holds runs past its
+    edge and is never shrunk to fit — a scroll area's lines keep their height — while the box itself
+    may shrink to its padding, so it takes what its parent leaves; what it holds is moved back by the
+    clip's offset, and each box records the rectangle its drawing is cut to (`Node.clip`) and what it
+    holds (`Node.content`). A floating box attached to its parent is cut with it, one attached to the
+    canvas or a point by nothing.
   - **Room is shared the smallest first, and taken the largest first** — boxes that grow even out
     before any grows past another, boxes that lack room shrink evenly from the top — as Clay does: what
     is left is never split in proportion to a box's size, which would leave a small box small.
@@ -1262,6 +1268,14 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   bar, a box the game opens with one — under a root that takes it; the topmost of those under the
   pointer in the last step decides the root a widget must answer to (`hovered_root`), so a window drawn
   over another takes the pointer from it, and the empty canvas between windows takes none.
+- **A scroll area is a box that clips along y, its offset kept by id** (`scrollArea`): the wheel over
+  it, found in the last step's places as a widget is — the innermost under the pointer that has more to
+  show — moves its offset, clamped to what it held when it is next declared; an area not declared for a
+  step is forgotten. What is cut off is neither drawn — a box wholly outside its clip writes no quads,
+  so a long list costs what shows — nor pointed at: a box's remembered place is cut to its clip. Its
+  quads carry the clip to the renderer (`Quad.clip`, the sprite pass's section). Its bar is a floating
+  box sized from the last step, taking no input. A scroll area with no background takes the wheel over
+  it but no press.
 - **A label is a floating box at a point of the world** (`label`, `endLabel`): the camera puts the point
   in the canvas's pixels (`Camera.worldToPixel`), and the label is kept there by its anchor. It takes
   no input — its root is none — so the pointer passes through it to the game and a button in it is
