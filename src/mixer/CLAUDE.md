@@ -30,6 +30,10 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
     call would end its ramps at the call's end — one frame long, a step, on a device asking a frame at
     a time. A change made between calls is heard from the next block, a few milliseconds at most, and
     a render of any length is the same frames as one in whole blocks (its test).
+- **A volume is bounded, and so is a chain's** (`Voice.max_volume`, 1000, +60 dB): buses multiply
+  down a chain, and a chain of buses each at any finite bound still reaches infinity at enough depth
+  — thirteen at +60 dB — and then NaN in every voice under it. So a volume past the bound is refused
+  by name, and the product down a chain is held at it on the audio thread.
 - **Pan by an equal-power law for a mono voice, by balance for a stereo one** (`spatial.zig`): a mono
   voice is as loud wherever it is panned, both gains √½ at the middle; a stereo voice at the middle is
   its two channels as they are, which equal power would turn down by 3 dB.

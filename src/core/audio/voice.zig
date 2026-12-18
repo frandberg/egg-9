@@ -18,11 +18,15 @@ pub const Handle = utils.SlotHandle(.voice);
 pub const min_pitch: f32 = 1.0 / 16.0;
 pub const max_pitch: f32 = 16.0;
 
+/// The loudest a voice's volume or a bus's may be, as a gain: 1000, +60 dB. Buses multiply down a
+/// chain, and what a chain multiplies to is held at it too.
+pub const max_volume: f32 = 1000;
+
 pub const Desc = struct {
     sound: Sound.Handle,
     /// The bus it plays into; `null` is the root of the view it is played through.
     bus: ?Bus.Handle = null,
-    /// A gain, 0 silent and 1 the sound as it is; more is louder. Not negative.
+    /// A gain, 0 silent and 1 the sound as it is; more is louder, up to `max_volume`.
     volume: f32 = 1,
     /// A rate, `min_pitch` to `max_pitch`.
     pitch: f32 = 1,

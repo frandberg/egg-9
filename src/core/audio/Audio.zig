@@ -60,7 +60,7 @@ pub const Error = error{
     BusCapacityExceeded,
     /// As many voices playing as the mixer holds.
     VoiceCapacityExceeded,
-    /// A volume that is negative or not a number.
+    /// A volume outside 0 to `Voice.max_volume`, or not a number.
     VolumeOutOfRange,
     /// A pitch outside `Voice.min_pitch` to `Voice.max_pitch`.
     PitchOutOfRange,
@@ -123,7 +123,7 @@ pub fn setPaused(self: Audio, voice: Voice.Handle, paused: bool) Error!void {
     return self.vtab.setPaused(self.ctx, voice, paused) catch |err| return boundary.receive(Error, err);
 }
 
-/// Move `voice`'s volume to `volume` over `ramp`; zero is at once.
+/// Move `voice`'s volume to `volume`, 0 to `Voice.max_volume`, over `ramp`; zero is at once.
 pub fn setVolume(self: Audio, voice: Voice.Handle, volume: f32, ramp: std.Io.Duration) Error!void {
     return self.vtab.setVolume(self.ctx, voice, volume, ramp) catch |err| return boundary.receive(Error, err);
 }
@@ -162,7 +162,8 @@ pub fn destroyBus(self: Audio, bus: Bus.Handle) Error!void {
     return self.vtab.destroyBus(self.ctx, self.root, bus) catch |err| return boundary.receive(Error, err);
 }
 
-/// Move `bus`'s volume, which multiplies everything under it, to `volume` over `ramp`.
+/// Move `bus`'s volume, which multiplies everything under it, to `volume` over `ramp`: a gain, 0 to
+/// `Voice.max_volume`, as a voice's is.
 pub fn setBusVolume(self: Audio, bus: Bus.Handle, volume: f32, ramp: std.Io.Duration) Error!void {
     return self.vtab.setBusVolume(self.ctx, bus, volume, ramp) catch |err| return boundary.receive(Error, err);
 }

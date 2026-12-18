@@ -362,7 +362,8 @@ fn findListener(self: *const Graph, bus: BusIndex) math.Transform3D {
     return self.buses[root_bus].listener orelse .identity;
 }
 
-/// A bus's gain through every bus above it as they are now, mute included, and whether any is paused.
+/// A bus's gain through every bus above it as they are now, mute included and held at
+/// `Voice.max_volume`, and whether any is paused.
 fn walkChain(self: *const Graph, bus: BusIndex) struct { gain: f32, paused: bool } {
     var gain: f32 = 1;
     var paused = false;
@@ -370,7 +371,7 @@ fn walkChain(self: *const Graph, bus: BusIndex) struct { gain: f32, paused: bool
     // Up to the root; a chain longer than there are buses is a cycle no command makes, cut short.
     for (0..self.buses.len) |_| {
         const above = self.buses[at];
-        gain *= if (above.muted) 0 else above.volume.value;
+        gain = @min(gain * if (above.muted) 0 else above.volume.value, Voice.max_volume);
         paused = paused or above.paused;
         if (at == root_bus) break;
         at = above.parent;
@@ -476,6 +477,28 @@ test "a voice's volume, its bus's and the root's multiply" {
     defer testing.allocator.free(out);
     // 0.5 × 0.5 × 0.5 × 0.5, every frame, from the first.
     for (out) |sample| try testing.expectEqual(0.0625, sample);
+}
+
+test "a chain of loud buses is held at the loudest volume, however deep" {
+    var graph: Graph = try .init(testing.allocator, 1, 16);
+    defer graph.deinit(testing.allocator);
+    var events: Events = try .init(testing.allocator, 4);
+    defer events.deinit(testing.allocator);
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([400]i16, @splat(16384)) };
+
+    // Fifteen buses at the bound under a root at it: 1000¹⁶ is past any f32.
+    try testing.expect(graph.apply(.{ .set_bus_volume = .{ .bus = root_bus, .volume = Voice.max_volume, .ramp_frames = 0 } }, &events));
+    for (1..16) |bus| {
+        try testing.expect(graph.apply(.{ .create_bus = .{ .bus = @intCast(bus), .parent = @intCast(bus - 1) } }, &events));
+        try testing.expect(graph.apply(.{ .set_bus_volume = .{ .bus = @intCast(bus), .volume = Voice.max_volume, .ramp_frames = 0 } }, &events));
+    }
+    var play = testPlay(0, 0, &sound);
+    play.bus = 15;
+    try testing.expect(graph.apply(.{ .play = play }, &events));
+    var out: [2 * 100]f32 = undefined;
+    graph.render(&out, &events);
+    // 0.5 × 1000: the chain at the bound, every frame.
+    for (out) |sample| try testing.expectEqual(500, sample);
 }
 
 test "a muted bus silences its voices while they play on" {

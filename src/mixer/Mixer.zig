@@ -207,7 +207,7 @@ fn framesOf(duration: std.Io.Duration) u32 {
 }
 
 fn checkVolume(volume: f32) error{VolumeOutOfRange}!void {
-    if (!(volume >= 0) or !std.math.isFinite(volume)) return error.VolumeOutOfRange;
+    if (!(volume >= 0 and volume <= Voice.max_volume)) return error.VolumeOutOfRange;
 }
 
 fn checkPitch(pitch: f32) error{PitchOutOfRange}!void {
@@ -721,6 +721,23 @@ test "each value out of its range is refused by name" {
     try testing.expectError(error.ListenerInvalid, audio_.setListener(.{ .position = .{ .x = 0, .y = 0, .z = 0 }, .rotation = .{ .x = 1, .y = 1, .z = 0, .w = 0 } }));
     try testing.expectError(error.ListenerInvalid, audio_.setListener(.{ .position = .{ .x = std.math.nan(f32), .y = 0, .z = 0 } }));
     try testing.expectError(error.BusNotFound, audio_.viewAt(Bus.Handle.next()).setListener(.identity));
+}
+
+test "a volume is taken up to its bound and refused by name past it" {
+    var mixer: Mixer = try .init(testing.allocator, .{});
+    defer mixer.deinit();
+    const audio_ = mixer.audio();
+    const samples = steadyStereo(10, 0, 0);
+    const sound = try audio_.createSound(.{ .channels = 2, .rate = rate, .samples = &samples });
+    const past = std.math.nextAfter(f32, Voice.max_volume, std.math.inf(f32));
+
+    const voice = try audio_.play(.{ .sound = sound, .volume = Voice.max_volume });
+    try testing.expectError(error.VolumeOutOfRange, audio_.play(.{ .sound = sound, .volume = past }));
+    try audio_.setVolume(voice, Voice.max_volume, .zero);
+    try testing.expectError(error.VolumeOutOfRange, audio_.setVolume(voice, past, .zero));
+    try audio_.setBusVolume(audio_.master(), Voice.max_volume, .zero);
+    try testing.expectError(error.VolumeOutOfRange, audio_.setBusVolume(audio_.master(), past, .zero));
+    try testing.expectEqual(1, mixer.voices.count());
 }
 
 test "a duration is the mixer's frames to the nearest" {
