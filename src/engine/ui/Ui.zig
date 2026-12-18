@@ -53,6 +53,12 @@
 //! **A slot's shape is the style's** (`Style.slot_shape`): a hexagonal slot is clicked inside its
 //! hexagon, not its box's corners, and `hexGrid` lays such slots out as a honeycomb.
 //!
+//! **Widgets move over the steps `begin` is handed.** A slot rises, grows and leans under the
+//! pointer when the style says (`Style.slot_lift`), springing up and settling back, where it rests
+//! still meeting the pointer; a window hidden (`WindowOptions.shown`) slides toward its anchor's edge
+//! and fades, and comes back the same way; a follower (`follower`) holds what is in hand by the
+//! pointer, perhaps easing there from the slot it was picked from.
+//!
 //! **A label is kept at a point of the world** (`label`): a name or a health bar over a head, laid out
 //! as a window's contents are, with no panel, taking no input.
 //!
@@ -121,6 +127,13 @@ takers: std.ArrayList(Remembered) = .empty,
 scrolls: std.AutoHashMapUnmanaged(Id, Scroll) = .empty,
 /// The boxes that clipped in the last step, in the order drawn: what the wheel scrolls.
 scrollers: std.ArrayList(Scroller) = .empty,
+/// Each widget's motion over time — a slot rising, a window sliding, a follower easing — by id, kept
+/// while it is declared each step.
+motions: std.AutoHashMapUnmanaged(Id, Motion) = .empty,
+/// A risen slot's quads, held back while its root is drawn so they are drawn over the rest of it.
+risen: std.ArrayList(Renderer2D.Quad) = .empty,
+/// Where the widget clicked last was, its center in points: where a follower may start.
+clicked_at: ?math.Vec2f = null,
 /// Counts steps, so a scroll area not declared in one is forgotten.
 step: u32 = 0,
 /// The steps' durations added up: what a tooltip's delay is counted in.
@@ -147,6 +160,27 @@ const Decl = struct {
     paint: Paint,
     /// What of its box the pointer meets.
     shape: Style.Shape = .square,
+    /// How far it has risen, 1 fully (`Style.slot_lift`): it and all it holds drawn moved, grown and
+    /// turned by as much.
+    lift: f32 = 0,
+    /// Which way a risen slot leans, from −1, its top fully left, to 1, fully right.
+    lean: f32 = 0,
+    /// How opaque it and all it holds are drawn: a window fading in or away.
+    fade: f32 = 1,
+};
+
+/// A widget's motion: a value moving toward a target, and its velocity, as a spring moves them — or
+/// for a window, how far through its transition it is and its size when last laid out; for a
+/// follower, where it started.
+const Motion = struct {
+    value: f32,
+    velocity: f32 = 0,
+    start: math.Vec2f = .{ .x = 0, .y = 0 },
+    /// A slot's lean toward the pointer, moved by the same spring.
+    lean: f32 = 0,
+    lean_velocity: f32 = 0,
+    /// The step it was last declared in.
+    step: u32,
 };
 
 /// What a box draws.
@@ -204,6 +238,8 @@ const Scroller = struct {
 const Frame = struct {
     source: ?*const InputState = null,
     view: screen.View = .{ .size = .{ .width = 0, .height = 0 } },
+    /// How long the step is.
+    time_step: std.Io.Duration = .zero,
     pointer: math.Vec2f = .{ .x = 0, .y = 0 },
     pointer_down: bool = false,
     pointer_pressed: bool = false,
@@ -233,7 +269,7 @@ const Open = struct {
     children: u32 = 0,
     grid: ?Grid = null,
 
-    const Kind = enum { canvas, window, label, row, grid, grid_row, grid_cell, scroll, element, widget, tooltip };
+    const Kind = enum { canvas, window, label, row, grid, grid_row, grid_cell, scroll, element, widget, tooltip, follower };
 
     const Grid = struct {
         columns: u32,
@@ -277,6 +313,24 @@ pub const WindowOptions = struct {
     /// it shows what does not fit.
     height: ?f32 = null,
     max_height: f32 = std.math.inf(f32),
+    /// `false` slides it toward the edge its anchor is on and fades it, over
+    /// `Style.window_transition`, taking no input; once gone, what it holds is declared as ever but
+    /// neither laid out nor drawn. `true` brings it back the same way. A window first declared hidden
+    /// starts gone, and one first declared shown starts in place.
+    shown: bool = true,
+};
+
+/// Where a follower is, beside the pointer.
+pub const FollowerOptions = struct {
+    /// Its own corner, edge or center put at the pointer: `.center` holds it centered on the pointer.
+    anchor: screen.Anchor = .center,
+    /// Points from the pointer, y up as the screen layer's.
+    offset: math.Vec2f = .{ .x = 0, .y = 0 },
+    /// Where it is on the step it appears: by the pointer, or at the widget clicked last, from which it
+    /// eases to the pointer by `Style.follower_spring` — an item lifted out of its slot into the hand.
+    start: Start = .at_pointer,
+
+    pub const Start = enum { at_pointer, at_clicked };
 };
 
 /// How large a scroll area is.
@@ -353,6 +407,8 @@ pub fn deinit(self: *Ui) void {
     self.takers.deinit(self.allocator);
     self.scrolls.deinit(self.allocator);
     self.scrollers.deinit(self.allocator);
+    self.motions.deinit(self.allocator);
+    self.risen.deinit(self.allocator);
 }
 
 /// What `begin` fails with: asking `canvas` its size, its content scale and its window's.
@@ -386,6 +442,7 @@ fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2
         .hovered_root = self.findRootAt(pointer),
     };
     self.step +%= 1;
+    self.frame.time_step = time_step;
     // The wheel scrolls the innermost scroll area under the pointer that has more to show.
     if (self.findScrollerAt(pointer)) |scroll| {
         self.frame.wheel_taken = true;
@@ -408,7 +465,8 @@ fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2
 pub fn end(self: *Ui) void {
     std.debug.assert(self.frame.source != null and self.frame.open.len == 1); // every box closed
     if (self.frame.open.constSlice()[0].node != null) self.drawLayout();
-    self.forgetScrolls();
+    forgetStale(&self.scrolls, self.step);
+    forgetStale(&self.motions, self.step);
     if (!self.frame.rested) self.resting = none;
     self.filterInput();
     if (!self.frame.pointer_down) self.active = none;
@@ -452,14 +510,56 @@ pub fn isHovered(self: *const Ui) bool {
 /// pointer first.
 pub fn window(self: *Ui, title: []const u8, options: WindowOptions) void {
     std.debug.assert(self.frame.source != null); // inside `begin`
+    const id = makeId(none, title);
+    // How far through showing it is, 0 gone and 1 in place. Out of memory goes without the transition:
+    // it is where it is asked to be.
+    var through: f32 = if (options.shown) 1 else 0;
+    // Its size where it was last laid out, kept while it is gone.
+    var size: math.Vec2f = if (self.boxes.get(id)) |known| .{ .x = known.bounds.max.x - known.bounds.min.x, .y = known.bounds.max.y - known.bounds.min.y } else .{ .x = 0, .y = 0 };
+    if (self.motions.getOrPut(self.allocator, id)) |entry| {
+        if (!entry.found_existing) entry.value_ptr.* = .{ .value = through, .step = self.step };
+        entry.value_ptr.step = self.step;
+        const duration = self.style.window_transition.nanoseconds;
+        const advance: f32 = if (duration <= 0) 1 else @floatCast(@as(f64, @floatFromInt(self.frame.time_step.nanoseconds)) / @as(f64, @floatFromInt(duration)));
+        const kept = &entry.value_ptr.value;
+        kept.* = if (options.shown) @min(kept.* + advance, 1) else @max(kept.* - advance, 0);
+        through = kept.*;
+        if (self.boxes.contains(id)) entry.value_ptr.start = size else size = entry.value_ptr.start;
+    } else |_| {}
+    if (through == 0) {
+        // Gone: what it holds is declared into no box, known as ever.
+        const parent = self.topMut();
+        parent.children += 1;
+        self.frame.open.append(.{ .node = null, .id = id, .scope = id, .root = none, .kind = .window }) catch unreachable; // boxes nested deeper than `Layout.max_depth`
+        return;
+    }
+    const eased = through * through * (3 - 2 * through);
+    // Toward the edge its anchor is on, by its size where it was last laid out and its offset from
+    // that edge: off the canvas when gone.
+    const toward: math.Vec2f = switch (options.anchor) {
+        .top_left => .{ .x = -1, .y = -1 },
+        .top => .{ .x = 0, .y = -1 },
+        .top_right => .{ .x = 1, .y = -1 },
+        .left => .{ .x = -1, .y = 0 },
+        .center => .{ .x = 0, .y = 0 },
+        .right => .{ .x = 1, .y = 0 },
+        .bottom_left => .{ .x = -1, .y = 1 },
+        .bottom => .{ .x = 0, .y = 1 },
+        .bottom_right => .{ .x = 1, .y = 1 },
+    };
+    const away = 1 - eased;
     self.openNode(.{
         .width = if (options.width) |width| .{ .fixed = width } else .{ .fit = .{} },
         .height = if (options.height) |height| .{ .fixed = height } else .{ .fit = .{ .max = options.max_height } },
         .padding = .all(self.style.padding),
         .gap = self.style.spacing,
         .direction = .top_to_bottom,
-        .floating = .{ .to = .canvas, .anchor = options.anchor, .target_anchor = options.anchor, .offset = .{ .x = options.offset.x, .y = -options.offset.y } },
-    }, makeId(none, title), .{ .background = .{ .color = self.style.window_color, .panel = self.style.window_panel } }, true, .window);
+        .floating = .{ .to = .canvas, .anchor = options.anchor, .target_anchor = options.anchor, .offset = .{
+            .x = options.offset.x + toward.x * (size.x + @abs(options.offset.x)) * away,
+            .y = -options.offset.y + toward.y * (size.y + @abs(options.offset.y)) * away,
+        } },
+    }, id, .{ .background = .{ .color = self.style.window_color, .panel = self.style.window_panel } }, options.shown, .window);
+    if (self.top().node) |node| self.decls.items[node].fade = eased;
     const shown = visibleLabel(title);
     if (shown.len > 0) self.addTextNode(shown, self.style.title_color, .words);
 }
@@ -647,7 +747,13 @@ pub fn slot(self: *Ui, index: u32, item: ?SlotItem, options: SlotOptions) bool {
         .height = .{ .fixed = size.y },
         .alignment = .{ .x = .center, .y = .center },
     }, id, .{ .background = .{ .color = color, .panel = self.style.slot_panel } }, true, .widget);
-    if (self.top().node) |node| self.decls.items[node].shape = shape;
+    if (self.top().node) |node| {
+        const decl = &self.decls.items[node];
+        decl.shape = shape;
+        const motion = self.liftSlot(id, state.hovered, options.selected and self.style.slot_selected_lifted);
+        decl.lift = motion.value;
+        decl.lean = motion.lean;
+    }
     defer self.closeNode();
     const held = item orelse return state.clicked;
     const sprite = held.atlas.sprite(held.sprite) orelse return state.clicked;
@@ -731,6 +837,64 @@ pub fn endTooltip(self: *Ui) void {
     std.debug.assert(self.top().kind == .tooltip); // `beginTooltip` returned `true`, and every row in it ended
     self.closeNode();
     self.frame.last = self.frame.tooltip_of;
+}
+
+/// Opens a follower known by `name`: what follows until `endFollower` — the item in hand — is drawn by
+/// the pointer, over everything but a tooltip, down a column. It takes no input: the pointer's
+/// presses pass through it, to what is beneath and to the game. Declared each step it is wanted;
+/// one not declared for a step is forgotten, so it starts again where its options say.
+pub fn follower(self: *Ui, name: []const u8, options: FollowerOptions) void {
+    std.debug.assert(self.frame.source != null); // inside `begin`
+    const id = makeId(makeId(none, "##follower"), name);
+    const target: math.Vec2f = .{ .x = self.frame.pointer.x + options.offset.x, .y = self.frame.pointer.y - options.offset.y };
+    // Out of memory goes without the ease: it is by the pointer.
+    var at = target;
+    if (self.motions.getOrPut(self.allocator, id)) |entry| {
+        const motion = entry.value_ptr;
+        if (!entry.found_existing) {
+            const start = if (options.start == .at_clicked) self.clicked_at orelse target else target;
+            motion.* = .{ .value = 0, .start = start, .step = self.step };
+        } else {
+            self.style.follower_spring.step(&motion.value, &motion.velocity, 1, self.frame.time_step);
+        }
+        motion.step = self.step;
+        at = .{ .x = motion.start.x + (target.x - motion.start.x) * motion.value, .y = motion.start.y + (target.y - motion.start.y) * motion.value };
+    } else |_| {}
+    self.openNode(.{
+        .gap = self.style.spacing,
+        .direction = .top_to_bottom,
+        .floating = .{ .to = .{ .point = at }, .anchor = options.anchor, .z = std.math.maxInt(i16) - 1 },
+    }, id, .none, false, .follower);
+}
+
+/// Closes the follower `follower` opened.
+pub fn endFollower(self: *Ui) void {
+    std.debug.assert(self.top().kind == .follower); // `follower` first, and every row in it ended
+    self.closeNode();
+}
+
+/// How far the slot `id` has risen this step, and which way it leans, each moved by
+/// `Style.slot_spring`: toward fully risen while `hovered` or `held_up`, else toward resting; toward
+/// the pointer's side of it while `hovered`, else upright. Resting when the style keeps slots still,
+/// or for want of memory.
+fn liftSlot(self: *Ui, id: Id, hovered: bool, held_up: bool) Motion {
+    const resting: Motion = .{ .value = 0, .step = self.step };
+    if (self.style.slot_lift == 0 and self.style.slot_lift_scale == 1 and self.style.slot_lift_tilt == 0) return resting;
+    const entry = self.motions.getOrPut(self.allocator, id) catch return resting;
+    const motion = entry.value_ptr;
+    if (!entry.found_existing) motion.* = resting;
+    motion.step = self.step;
+    const spring = self.style.slot_spring;
+    spring.step(&motion.value, &motion.velocity, if (hovered or held_up) 1 else 0, self.frame.time_step);
+    // Hovered, so where it rests is remembered.
+    const lean_target: f32 = if (!hovered) 0 else lean: {
+        const bounds = (self.boxes.get(id) orelse unreachable).bounds;
+        const half_width = (bounds.max.x - bounds.min.x) / 2;
+        if (!(half_width > 0)) break :lean 0;
+        break :lean std.math.clamp((self.frame.pointer.x - (bounds.min.x + half_width)) / half_width, -1, 1);
+    };
+    spring.step(&motion.lean, &motion.lean_velocity, lean_target, self.frame.time_step);
+    return motion.*;
 }
 
 /// Tags a slot's id apart from a box known by its place, whose index it might share, and a tooltip's
@@ -838,7 +1002,10 @@ fn drawLayout(self: *Ui) void {
     self.boxes.clearRetainingCapacity();
     self.takers.clearRetainingCapacity();
     self.scrollers.clearRetainingCapacity();
+    const effects = self.findEffects();
     for (self.layout.roots.items) |root| {
+        self.risen.clearRetainingCapacity();
+        defer self.quads.appendSlice(self.allocator, self.risen.items) catch {};
         var index: ?u32 = root;
         while (index) |at| : (index = self.layout.nextInRoot(root, at)) {
             const node = self.layout.nodes.items[at];
@@ -875,8 +1042,80 @@ fn drawLayout(self: *Ui) void {
                 const pixels = self.placeClip(clip);
                 for (self.quads.items[first..]) |*quad| quad.clip = pixels;
             }
+            // Moved, grown, turned and faded by what it is inside of; a risen slot's own quads held
+            // back to be drawn over the rest of its root.
+            var lifted: ?Effect = null;
+            var fade: f32 = 1;
+            for (effects.constSlice()) |effect| {
+                if (at < effect.start or at >= effect.end) continue;
+                if (effect.lift) lifted = effect;
+                fade *= effect.fade;
+            }
+            const written = self.quads.items[first..];
+            if (fade < 1) for (written) |*quad| {
+                quad.tint.a *= fade;
+            };
+            const effect = lifted orelse continue;
+            for (written) |*quad| effect.apply(quad);
+            if (at == root) continue;
+            self.risen.appendSlice(self.allocator, written) catch continue;
+            self.quads.shrinkRetainingCapacity(first);
         }
     }
+}
+
+/// What a box draws inside of — a risen slot, a fading window — applied to its quads and its
+/// descendants', each a floating root of its own included.
+const Effect = struct {
+    /// The box's subtree: `start..end` in the layout.
+    start: u32,
+    end: u32,
+    fade: f32 = 1,
+    lift: bool = false,
+    /// A risen slot's center, in the screen layer's pixels, which its quads turn and grow about.
+    center: math.Vec2f = .{ .x = 0, .y = 0 },
+    /// How far up its quads move, in pixels; how much larger they are; how far they turn, in radians
+    /// counterclockwise.
+    rise: f32 = 0,
+    scale: f32 = 1,
+    rotation: f32 = 0,
+
+    fn apply(self: Effect, quad: *Renderer2D.Quad) void {
+        const cos = @cos(self.rotation);
+        const sin = @sin(self.rotation);
+        const dx = quad.transform.position.x - self.center.x;
+        const dy = quad.transform.position.y - self.center.y;
+        quad.transform.position.x = self.center.x + (cos * dx - sin * dy) * self.scale;
+        quad.transform.position.y = self.center.y + (sin * dx + cos * dy) * self.scale + self.rise;
+        quad.transform.scale.x *= self.scale;
+        quad.transform.scale.y *= self.scale;
+        quad.transform.rotation += self.rotation;
+    }
+};
+
+/// The step's effects: each risen slot's and each fading window's. Past as many as are kept, a box is
+/// drawn as it rests.
+fn findEffects(self: *const Ui) utils.BoundedArray(Effect, 64) {
+    var effects: utils.BoundedArray(Effect, 64) = .{};
+    const scale = self.frame.view.content_scale;
+    for (self.decls.items, self.layout.nodes.items, 0..) |decl, node, index| {
+        const at: u32 = @intCast(index);
+        if (decl.fade < 1) effects.append(.{ .start = at, .end = node.end, .fade = decl.fade }) catch break;
+        // A slot settled to within a thousandth of resting is drawn resting.
+        if (@abs(decl.lift) < 1e-3) continue;
+        const rect = node.rect();
+        effects.append(.{
+            .start = at,
+            .end = node.end,
+            .lift = true,
+            .center = self.placeInPixels(rect).xy(),
+            .rise = self.style.slot_lift * decl.lift * scale,
+            .scale = 1 + (self.style.slot_lift_scale - 1) * decl.lift,
+            // Its top toward the side it leans to: clockwise for the right.
+            .rotation = -self.style.slot_lift_tilt * decl.lift * decl.lean,
+        }) catch break;
+    }
+    return effects;
 }
 
 /// `rect` cut to `clip`, perhaps to nothing: a minimum past its maximum.
@@ -917,15 +1156,15 @@ fn findScrollerAt(self: *Ui, pointer: math.Vec2f) ?*Scroll {
     return null;
 }
 
-/// Forgets the scroll areas not declared this step, a few a step.
-fn forgetScrolls(self: *Ui) void {
+/// Forgets what of `map` — scroll areas, motions — was not declared in `step`, a few a step.
+fn forgetStale(map: anytype, step: u32) void {
     var stale: utils.BoundedArray(Id, 16) = .{};
-    var entries = self.scrolls.iterator();
+    var entries = map.iterator();
     while (entries.next()) |entry| {
-        if (entry.value_ptr.step == self.step) continue;
+        if (entry.value_ptr.step == step) continue;
         stale.append(entry.key_ptr.*) catch break;
     }
-    for (stale.constSlice()) |id| _ = self.scrolls.remove(id);
+    for (stale.constSlice()) |id| _ = map.remove(id);
 }
 
 /// The root of the topmost box that took the pointer at `pointer` last step, or `none`.
@@ -972,7 +1211,12 @@ fn interact(self: *Ui, id: Id, enabled: bool) Interaction {
     if (!enabled) return .{ .hovered = hovered };
     if (hovered and self.frame.pointer_pressed) self.active = id;
     const mine = self.active == id;
-    return .{ .hovered = hovered, .held = mine and self.frame.pointer_down, .clicked = mine and hovered and !self.frame.pointer_down };
+    const clicked = mine and hovered and !self.frame.pointer_down;
+    if (clicked) {
+        const bounds = (self.boxes.get(id) orelse unreachable).bounds; // hovered, so remembered
+        self.clicked_at = .{ .x = (bounds.min.x + bounds.max.x) / 2, .y = (bounds.min.y + bounds.max.y) / 2 };
+    }
+    return .{ .hovered = hovered, .held = mine and self.frame.pointer_down, .clicked = clicked };
 }
 
 fn pickColor(states: Style.States, state: Interaction, enabled: bool) math.Color {
@@ -1747,6 +1991,159 @@ test "a honeycomb puts every other column half a slot down, each slot its spacin
     try testing.expectQuad(ui.quads.items[0], .{ .x = (48 + 2 * across + 24) / 2, .y = 600 - (height + 1.5 * apart + 24) / 2 }, .{ .x = 48 + 2 * across + 24, .y = height + 1.5 * apart + 24 });
 }
 
+/// A style whose slots rise 10 points and grow by a fifth under the pointer, settling within a second
+/// and never overshooting.
+fn liftingStyle() Style {
+    var style = testing.style();
+    style.slot_lift = 10;
+    style.slot_lift_scale = 1.2;
+    style.slot_spring = .{ .frequency = 8, .damping_ratio = 1 };
+    return style;
+}
+
+/// `steps` steps of a row of two empty slots on the canvas, from (0, 0) and (54, 0), the pointer at
+/// (`x`, `y`); the first selected when `selected`.
+fn stepSlots(ui: *Ui, state: *InputState, x: f32, y: f32, selected: bool, steps: usize) void {
+    for (0..steps) |_| {
+        state.beginFrame();
+        testing.moveTo(state, x, y);
+        testing.begin(ui, state.input(), testing.view);
+        ui.row();
+        _ = ui.slot(0, null, .{ .selected = selected });
+        _ = ui.slot(1, null, .{});
+        ui.endRow();
+        ui.end();
+    }
+}
+
+test "a slot rises under the pointer, drawn over its neighbors, where it rests still meeting the pointer" {
+    var ui: Ui = .init(std.testing.allocator, liftingStyle());
+    defer ui.deinit();
+    var state: InputState = .{};
+    // Near the first slot's bottom edge: risen 10 and grown to 57.6, it is drawn from y −14.8 to 42.8,
+    // above the pointer, which still meets the slot where it rests and keeps it risen.
+    stepSlots(&ui, &state, 24, 44, false, 60);
+    try std.testing.expectEqual(@as(usize, 2), ui.quads.items.len);
+    // The second slot first, at rest; then the first over it, its center 10 points up.
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 54 + 24, .y = 600 - 24 }, .{ .x = 48, .y = 48 });
+    try testing.expectQuad(ui.quads.items[1], .{ .x = 24, .y = 600 - 24 + 10 }, .{ .x = 57.6, .y = 57.6 });
+    // Away from both, it settles back where it rests, in its place in the row.
+    stepSlots(&ui, &state, 300, 300, false, 60);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 24, .y = 600 - 24 }, .{ .x = 48, .y = 48 });
+}
+
+test "a risen slot leans toward the pointer, and a selected one stays risen when the style says" {
+    var style = liftingStyle();
+    style.slot_lift_tilt = 0.2;
+    style.slot_selected_lifted = true;
+    var ui: Ui = .init(std.testing.allocator, style);
+    defer ui.deinit();
+    var state: InputState = .{};
+    // Two thirds of the way from its center to its right edge: leaning two thirds of 0.2, clockwise.
+    stepSlots(&ui, &state, 40, 24, false, 60);
+    try std.testing.expectApproxEqAbs(@as(f32, -0.2 * 2.0 / 3.0), ui.quads.items[1].transform.rotation, 1e-3);
+    // Selected and the pointer away: risen still, upright.
+    stepSlots(&ui, &state, 300, 300, true, 60);
+    try testing.expectQuad(ui.quads.items[1], .{ .x = 24, .y = 600 - 24 + 10 }, .{ .x = 57.6, .y = 57.6 });
+    try std.testing.expectApproxEqAbs(@as(f32, 0), ui.quads.items[1].transform.rotation, 1e-3);
+}
+
+test "a style that keeps slots still keeps no motion for them" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    stepSlots(&ui, &state, 24, 24, true, 3);
+    try std.testing.expectEqual(@as(u32, 0), ui.motions.count());
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 24, .y = 600 - 24 }, .{ .x = 48, .y = 48 });
+}
+
+/// One step of a window at the canvas's bottom holding "AA", 40 by 43.2, shown or not; and another,
+/// "##late", first declared hidden.
+fn stepSliding(ui: *Ui, state: *InputState, shown: bool) void {
+    defer state.beginFrame();
+    testing.begin(ui, state.input(), testing.view);
+    ui.window("##bar", .{ .anchor = .bottom, .shown = shown });
+    ui.text("AA", .{});
+    ui.endWindow();
+    ui.window("##late", .{ .anchor = .top, .shown = false });
+    ui.text("AA", .{});
+    ui.endWindow();
+    ui.end();
+}
+
+test "a window hidden slides toward its anchor's edge and fades, taking no input, then is gone" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    // First shown: in place at once, its center 21.6 up from the bottom. The one first hidden: gone.
+    stepSliding(&ui, &state, true);
+    try std.testing.expectEqual(@as(usize, 3), ui.quads.items.len);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 400, .y = 21.6 }, .{ .x = 40, .y = 43.2 });
+    const opaque_alpha = ui.quads.items[0].tint.a;
+    // Hidden, from the step after — a widget answers by where it was the step before — a press on it
+    // is the game's.
+    testing.moveTo(&state, 400, 600 - 21.6);
+    stepSliding(&ui, &state, false);
+    testing.click(&state, .press);
+    stepSliding(&ui, &state, false);
+    try std.testing.expect(ui.input().wasMouseButtonPressed(.left));
+    testing.click(&state, .release);
+    // Six 60ths of a second make half of the 200 ms, and half eased is half: moved down by half its
+    // height and its offset of 0, half as opaque, glyphs too.
+    for (0..4) |_| stepSliding(&ui, &state, false);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 400, .y = 21.6 - 21.6 }, .{ .x = 40, .y = 43.2 });
+    try std.testing.expectApproxEqAbs(opaque_alpha / 2, ui.quads.items[0].tint.a, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.5), ui.quads.items[1].tint.a, 1e-3);
+    // The rest of the way, and it is gone, what it holds not drawn.
+    for (0..7) |_| stepSliding(&ui, &state, false);
+    try std.testing.expectEqual(@as(usize, 0), ui.quads.items.len);
+    // Shown again, it is on its way back.
+    stepSliding(&ui, &state, true);
+    try std.testing.expectEqual(@as(usize, 3), ui.quads.items.len);
+    try std.testing.expect(ui.quads.items[0].transform.position.y < 21.6 - 1);
+}
+
+test "a follower is drawn by the pointer, takes no press, and may start at the widget clicked last" {
+    var style = testing.style();
+    style.follower_spring = .{ .frequency = 4, .damping_ratio = 1 };
+    var ui: Ui = .init(std.testing.allocator, style);
+    defer ui.deinit();
+    var state: InputState = .{};
+    var clicked = false;
+    // A slot from (0, 0) to (48, 48), clicked at (40, 40): its center is at (24, 24).
+    for (0..122) |step| {
+        state.beginFrame();
+        testing.moveTo(&state, 40, 40);
+        if (step == 1) testing.click(&state, .press);
+        if (step == 2) testing.click(&state, .release);
+        testing.begin(&ui, state.input(), testing.view);
+        if (ui.slot(0, null, .{})) clicked = true;
+        if (clicked) {
+            ui.follower("hand", .{ .start = .at_clicked });
+            ui.open(.{ .layout = .{ .width = .{ .fixed = 20 }, .height = .{ .fixed = 20 } }, .background = .{ .color = .white } });
+            ui.close();
+            ui.endFollower();
+        }
+        ui.end();
+        // On the step it appears, centered where the slot is; then eased to the pointer.
+        if (step == 2) try testing.expectQuad(ui.quads.items[1], .{ .x = 24, .y = 600 - 24 }, .{ .x = 20, .y = 20 });
+    }
+    try testing.expectQuad(ui.quads.items[1], .{ .x = 40, .y = 600 - 40 }, .{ .x = 20, .y = 20 });
+    // Its box takes no press: away from the slot, a press under it is the game's.
+    state.beginFrame();
+    testing.moveTo(&state, 200, 200);
+    for (0..2) |_| {
+        testing.begin(&ui, state.input(), testing.view);
+        ui.follower("hand", .{});
+        ui.open(.{ .layout = .{ .width = .{ .fixed = 20 }, .height = .{ .fixed = 20 } }, .background = .{ .color = .white } });
+        ui.close();
+        ui.endFollower();
+        ui.end();
+        testing.click(&state, .press);
+    }
+    try std.testing.expect(ui.input().wasMouseButtonPressed(.left));
+}
+
 test "a progress bar fills its fraction of a window of a width, from the left" {
     var ui: Ui = .init(std.testing.allocator, testing.style());
     defer ui.deinit();
@@ -1912,6 +2309,12 @@ test "out of memory at any allocation goes without, never fails or leaks" {
             for (0..3) |index| _ = ui.slot(@intCast(index), null, .{});
             ui.endGrid();
             ui.endWindow();
+            ui.window("##away", .{ .shown = false });
+            ui.text("AA", .{});
+            ui.endWindow();
+            ui.follower("hand", .{ .start = .at_clicked });
+            ui.text("A", .{});
+            ui.endFollower();
             ui.end();
         }
         if (!failing.has_induced_failure) break;

@@ -139,6 +139,8 @@ pub const ui = struct {
     pub const Ui = @import("ui/Ui.zig");
     /// How a `Ui` looks: its font, its panels' art, colors and spacing.
     pub const Style = @import("ui/Style.zig");
+    /// A damped spring pulling a value toward a target: how a `Ui`'s widgets move.
+    pub const Spring = @import("ui/Spring.zig");
     /// Boxes sized to fit, grow, a fixed size or a share, laid out in Clay's model: what a `Ui`'s
     /// elements are placed by.
     pub const Layout = @import("ui/Layout.zig");
@@ -233,5 +235,6 @@ test {
     _ = @import("scene3d/scene3d.zig");
     _ = @import("ui/Ui.zig");
     _ = @import("ui/Style.zig");
+    _ = @import("ui/Spring.zig");
     _ = @import("ui/Layout.zig");
 }
