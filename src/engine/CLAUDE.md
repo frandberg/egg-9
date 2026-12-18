@@ -2477,9 +2477,31 @@ steps its time owes, then `render`.
     moved in the last step, and puts back what it blended the frame before and is still since
     (`unsettled`, a list with room for every entity kept at `init`, so `place` never allocates). A
     still entity's drawables are never touched.
+  - **A draw offset is blended as a move is** (below): its value as the step began is kept beside
+    `previous`, and `teleport` takes it at once. One set after a teleport in the same step blends from
+    its value as the entity arrived, as a `place` after it does from where it arrived: one rule for
+    both, so a respawn clears a jump's offset before it teleports.
   - **What is drawn for one frame is not blended**: the physics view (`drawDebug`) and an app's own
     draws are where things are, up to a step ahead of what the world draws. An app wanting them
     blended has the fraction.
+- **`setDrawOffset` draws what an entity draws itself apart from where it is** — a jump, a hit's
+  shake, a bob — as a `math.Transform2D` in the entity's own frame, composed after its transform, so
+  its position follows the entity's turn and scale, its rotation turns the drawables and its scale
+  squashes them. Its body, its children and its transform are placed by the transform alone: a
+  player's shadow, a child, stays on the ground while its sprite rises, and its body neither leaves
+  the floor nor collides where it is drawn.
+  - **A transform in the entity's frame, not a vector**: a hop, a squash and a wobble are one value,
+    and one with no meaning for an axis is that axis at identity.
+  - **Not on the sprite or any drawable component**: an entity draws several things — a sprite, its
+    light, its text — and they move together; an offset per component would be several values to keep
+    in step, and the authored component would carry a run-time state the scene never holds.
+  - **Its depth is the entity's**: `compose` adds depth, so `setDrawOffset` writes the offset's `z` as
+    zero and a jumping sprite never sorts behind what it rises past.
+  - **`.identity` draws the entity by its transform itself, not by an identity composed**, which
+    rounds a turned and stretched transform in the last bit: no offset draws exactly as a world
+    without the feature, including between steps, where a blend of two identities is one to the bit
+    (`Transform2D.lerp`, `Quat.slerp`) — a `slerp` that stopped being so fails
+    `tests/world/world3d.zig`.
 - **`render` is the world's group through its camera, onto a canvas**, whose size and content scale
   the screen layer is placed by. The app's own one-frame draws — a debug view (`drawDebug`) — go
   into the renderer first, and are drawn over the world's at an equal depth.
@@ -2494,7 +2516,9 @@ steps its time owes, then `render`.
   scene's prefab instances spawned over the real asset manager, the map their colliders came from
   held until the world goes; a nested prefab spawned twice at run time, placed, moved and removed
   whole, and a missing one refused leaving the world as it was; and a game's own components read typed
-  from a scene, an instance overriding one and a prefab spawned, queried, and gone with their entity.
+  from a scene, an instance overriding one and a prefab spawned, queried, and gone with their entity;
+  and a draw offset moving the entity's own sprite alone, not its body, its shadow child or its
+  depth, drawn halfway between steps and at once by a teleport.
 
 ## world_parts/: what both worlds are built from
 
@@ -2507,6 +2531,13 @@ steps its time owes, then `render`.
   game components a 2D world drops), whether physics moves it — as
   functions known at compile time, so each is a direct call. Not a copy in each world, which drifts:
   the next fix lands in one. Not exported: an app reaches entities through its world.
+- **An entity's draw offset is kept here, beside its transform** (`Entity.offset`, `setDrawOffset`),
+  so both worlds have it written once: a placement hands the world's `place` the entity's transform,
+  for its body, and the transform with the offset composed after it, for its drawables, in one call —
+  never a second write of the drawables after the first — and `drawBetweenSteps` blends the offset
+  beside the transform. Children compose on the parent's transform, never its drawn one. Its
+  blending is unit-tested in the file against a world of one recording system, since `Entities`'
+  logic needs no device.
 - **A parent's children are a list through them** (`first_child`, `next_sibling`, in uuid order), so a
   move walks an entity's own children and a removal its own descendants, never every entity of the
   world per node. Parents are fixed at spawn — a live entity is never reparented — so the links are
@@ -2521,7 +2552,8 @@ clear color and gravity applied. `load`, `init`, `deinit`, `get`, `findByUuid`, 
 it follows, a body with it), `remove` (what is under it goes), `update` (the step, then each body that
 moved carried back to its entity), `moveAndSlide` (the entity put where its body went at once),
 `render` — drawn between steps as `World2D`'s is, `update` beginning the step, `teleport` arriving at
-once (`math.Transform3D.lerp`, `Quat.slerp`) — and its `camera` for the app to move (`camera.Fly3D`). A
+once (`math.Transform3D.lerp`, `Quat.slerp`) — `setDrawOffset` (`World2D`'s, a `math.Transform3D`, with
+no depth to keep) and its `camera` for the app to move (`camera.Fly3D`). A
 body with a mesh shape has its
 collision mesh loaded through the world's `AssetSet`, held while the body is. Its rules are `World2D`'s —
 the world carries every result, the entity owns its transform, an app moves an entity through the world
@@ -2529,8 +2561,10 @@ and never its body, a dynamic child stays where physics put it when its parent m
 means is the app's. An animator is a sprite's. Tested on a real device (`tests/world/world3d.zig`):
 drawables placed at their hierarchy's matrices, a parent moved carrying what is under it, a removal
 taking descendants and their drawables, two worlds in one renderer, the settings taken, a 2D scene
-refused by name, a kinematic platform carrying its child, a walker slid onto a collision mesh, and a
-dynamic crate landing on one, staying where it landed when its parent moves.
+refused by name, a kinematic platform carrying its child, a walker slid onto a collision mesh, a
+dynamic crate landing on one, staying where it landed when its parent moves, and a draw offset moving
+the entity's own mesh alone, drawn halfway between steps and at once by a teleport, none drawing the
+blend of its transforms to the bit.
 
 ## Live entities: `SlotMap`
 

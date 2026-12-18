@@ -161,6 +161,98 @@ test "a teleport is drawn where it went at once, with what is under it" {
     try expectPlacedAt(at(9, 2.5, 0), fixture.renderer.transform(.{ .light = lamp.instance.light.? }));
 }
 
+/// A jumper drawing a cube with a kinematic body at (1, 0, 0), and its shadow a unit below it drawing a
+/// quad with a body of its own.
+fn makeJumperYard() !Scene3D {
+    var scene: Scene3D = .init(std.testing.allocator);
+    errdefer scene.deinit();
+    const body: engine.physics3d.BodyDesc = .{ .collider = .{ .shape = .{ .box = .{ .size = .{ .x = 1, .y = 1, .z = 1 } } } }, .kind = .kinematic };
+    try scene.put(testUuid(1), .{ .tag = try .fromText("jumper"), .transform = at(1, 0, 0), .mesh = .{ .mesh = cube }, .body = body });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("shadow"), .transform = at(0, -1, 0), .parent = testUuid(1), .mesh = .{ .mesh = quad }, .body = body });
+    return scene;
+}
+
+/// Where the body of the entity spawned from `uuid` is.
+fn findBody(world: *World3D, uuid: EntityUuid) math.Vec3f {
+    const entity = world.get(world.findByUuid(uuid).?).?;
+    return world.physics.get(entity.instance.body.?).?.position;
+}
+
+test "a draw offset moves what the entity draws itself, never its body or what is under it" {
+    var scene = try makeJumperYard();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer world.deinit();
+    const jumper = world.findByUuid(testUuid(1)).?;
+
+    // A unit up, turned a quarter about +y and squashed to half its height, in its own frame.
+    const offset: math.Transform3D = .{
+        .position = .{ .x = 0, .y = 1, .z = 0 },
+        .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 2.0),
+        .scale = .{ .x = 1, .y = 0.5, .z = 1 },
+    };
+    world.setDrawOffset(jumper, offset);
+    try expectPlacedAt(.{ .position = .{ .x = 1, .y = 1, .z = 0 }, .rotation = offset.rotation, .scale = offset.scale }, fixture.meshAt(&world, testUuid(1)));
+    // Its body, its transform, and its shadow — drawn and colliding — stay where they are.
+    try std.testing.expectEqual(math.Vec3f{ .x = 1, .y = 0, .z = 0 }, findBody(&world, testUuid(1)));
+    try std.testing.expectEqual(at(1, 0, 0), world.get(jumper).?.transform);
+    try expectPlacedAt(at(1, -1, 0), fixture.meshAt(&world, testUuid(2)));
+    try std.testing.expectEqual(math.Vec3f{ .x = 1, .y = -1, .z = 0 }, findBody(&world, testUuid(2)));
+
+    // Moved, it carries the offset along; its shadow follows where it is.
+    world.place(jumper, at(3, 0, 0));
+    try expectPlacedAt(.{ .position = .{ .x = 3, .y = 1, .z = 0 }, .rotation = offset.rotation, .scale = offset.scale }, fixture.meshAt(&world, testUuid(1)));
+    try std.testing.expectEqual(math.Vec3f{ .x = 3, .y = 0, .z = 0 }, findBody(&world, testUuid(1)));
+    try expectPlacedAt(at(3, -1, 0), fixture.meshAt(&world, testUuid(2)));
+    try std.testing.expectEqual(math.Vec3f{ .x = 3, .y = -1, .z = 0 }, findBody(&world, testUuid(2)));
+
+    // Set back, it draws exactly where it is.
+    world.setDrawOffset(jumper, .identity);
+    try std.testing.expectEqual(at(3, 0, 0).mat4(), fixture.meshAt(&world, testUuid(1)).?);
+}
+
+test "a frame between steps draws a draw offset from where it was as the step began, a teleport takes it at once, and none draws the blend exactly" {
+    var scene = try makeJumperYard();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    var world: World3D = try .init(std.testing.allocator, fixture.manager.assets(), &fixture.renderer, &scene);
+    defer world.deinit();
+    const jumper = world.findByUuid(testUuid(1)).?;
+
+    // Moved and turned with no offset: drawn at the blend of its transforms itself, to the bit.
+    try world.update(1.0 / 60.0);
+    const turned: math.Transform3D = .{ .position = .{ .x = 5, .y = 0, .z = 0 }, .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi / 2.0) };
+    world.place(jumper, turned);
+    try renderAt(&world, 0.3);
+    try std.testing.expectEqual(math.Transform3D.lerp(at(1, 0, 0), turned, 0.3).mat4(), fixture.meshAt(&world, testUuid(1)).?);
+
+    // Risen four in a step, then put back unturned: halfway up half a step past it, its shadow on the
+    // ground.
+    try world.update(1.0 / 60.0);
+    world.teleport(jumper, at(1, 0, 0));
+    world.setDrawOffset(jumper, at(0, 4, 0));
+    try renderAt(&world, 0.5);
+    try expectPlacedAt(at(1, 2, 0), fixture.meshAt(&world, testUuid(1)));
+    try expectPlacedAt(at(1, -1, 0), fixture.meshAt(&world, testUuid(2)));
+    // The next step leaves it up: drawn there, whatever the fraction.
+    try world.update(1.0 / 60.0);
+    try renderAt(&world, 0.5);
+    try expectPlacedAt(at(1, 4, 0), fixture.meshAt(&world, testUuid(1)));
+
+    // Coming down to two and teleported in one step: drawn there at once, its shadow with it.
+    try world.update(1.0 / 60.0);
+    world.setDrawOffset(jumper, at(0, 2, 0));
+    world.teleport(jumper, at(9, 0, 0));
+    try renderAt(&world, 0.5);
+    try expectPlacedAt(at(9, 2, 0), fixture.meshAt(&world, testUuid(1)));
+    try expectPlacedAt(at(9, -1, 0), fixture.meshAt(&world, testUuid(2)));
+}
+
 test "moving a parent moves what is under it, their drawables with them" {
     var scene = try makeYard();
     defer scene.deinit();

@@ -12,6 +12,8 @@
 //! **A frame is drawn between steps**: `render` draws each entity that moved in the last step, and the
 //! camera, `step_fraction` of the way from where it was when the step began to where it is
 //! (`math.Transform3D.lerp`). An entity put somewhere new is placed by `teleport`, drawn there at once.
+//! What an entity draws itself is drawn offset from where it is by `setDrawOffset`, its body and what
+//! is under it left where they are.
 //!
 //! **The renderer is borrowed, not owned**: one renderer draws several worlds, each its own group. It
 //! must outlive the world and stay where it is while the world keeps a pointer to it.
@@ -167,8 +169,9 @@ fn instantiate(self: *World3D, components: Scene3D.Entity, transform: math.Trans
     return instance;
 }
 
-fn placeInstance(self: *World3D, instance: Instance, transform: math.Transform3D) void {
-    self.drawInstanceAt(instance, transform);
+/// Every drawable of `instance` drawn at `drawn`, and its body moved to `transform`.
+fn placeInstance(self: *World3D, instance: Instance, transform: math.Transform3D, drawn: math.Transform3D) void {
+    self.drawInstanceAt(instance, drawn);
     if (instance.body) |body| self.physics.setTransform(body, transform);
 }
 
@@ -216,8 +219,23 @@ pub fn place(self: *World3D, id: Id, transform: math.Transform3D) void {
 
 /// `id` put at `transform` as `place` puts it, and drawn there from the next frame, with what moved
 /// under it, never between where it was and there: a respawn, a level's start, a door's other side.
+/// A draw offset set before it in the step arrives at once with it; one set after it is drawn from
+/// its value as the entity arrived, as a `place` after it is drawn from where it arrived — so a
+/// respawn clears a jump's offset before it teleports.
 pub fn teleport(self: *World3D, id: Id, transform: math.Transform3D) void {
     self.entities.place(self, id, transform, .at_once);
+}
+
+/// What `id` itself draws — its mesh and its light — drawn at `offset` in its own frame, composed after
+/// its transform (`math.Transform3D.compose`): its position moves the drawables in the entity's turned
+/// and scaled axes, its rotation turns them about where they are drawn — the entity's position moved
+/// by the offset's — its scale squashes and stretches them. A jump, a hit's shake, a bob. Its body, the entities under it and its transform
+/// stay where they are, and what `place` and `update` move it by carries the offset along. A frame
+/// drawn before the next step draws it between its offset when this step began and `offset`, as
+/// `place` blends a move; `teleport` takes it at once. `.identity` draws it exactly where it is, and is
+/// where every entity starts. Nothing for a removed entity.
+pub fn setDrawOffset(self: *World3D, id: Id, offset: math.Transform3D) void {
+    self.entities.setDrawOffset(self, id, offset);
 }
 
 /// `id` removed, with everything under it, their drawables from the renderer. Returns whether anything

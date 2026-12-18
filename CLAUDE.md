@@ -142,7 +142,7 @@ At the root:
     the same bytes, refused in a prefab, its starting camera one — tags, prefab resolution and its cache — a prefab's
     rules, an instance's entities under derived uuids and found through a prefab's entity, an instance of another prefab refused, nesting and its cycles, each file's override
     entries and the stale ones — a
-    hierarchy's world placements, order and broken parents; a live world's game components read typed — a field left out its default, a component the game lacks skipped, a value its type refuses failing the read and keeping nothing — found, queried, given only to a live entity and dropped with it; text laid
+    hierarchy's world placements, order and broken parents; a live world's game components read typed — a field left out its default, a component the game lacks skipped, a value its type refuses failing the read and keeping nothing — found, queried, given only to a live entity and dropped with it; an entity's draw offset composed after its transform for its drawables alone — its body and what is under it placed by the transform, identity drawing it where it is to the bit — blended between steps from its value as the step began, and taken at once by a teleport; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; a clip matching its atlas
     animation to the last bit, an animator's transitions — first match, from any state, after a finish —
     a trigger spent once, a parameter of the wrong kind or another animator refused, a first state the atlas lacks refused by name, a frame reported
@@ -300,14 +300,20 @@ At the root:
   its siblings under their parent, a world's drawables
   going with it and another's staying, a frame between steps drawing what the last step moved between
   where it was and where it is — two steps in a frame from where the last began, a teleport where it
-  went at once, a removal drawn no more, the camera kept as each step began — a scene's prefab
+  went at once, a removal drawn no more, the camera kept as each step began — an entity's draw offset
+  moving its own sprite alone, never its body, its child's sprite and body or its depth, carried by a
+  move, drawn halfway between steps and taken at once by a teleport, identity drawing it where it
+  is — a scene's prefab
   instances spawned over the real asset
   manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
   no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
   drawables placed at their hierarchy's matrices, a parent moved carrying what is under it, a frame
-  between steps drawing a moved and turned entity and what is under it halfway, a teleport at once, a removal
+  between steps drawing a moved and turned entity and what is under it halfway — with no draw offset
+  at the blend of its transforms to the bit — a teleport at once, a draw offset moving its own mesh
+  alone, never its body or its child's mesh and body, carried by a move, drawn halfway between steps
+  and taken at once by a teleport, a removal
   taking descendants and their drawables, two worlds in one renderer, its scene's settings taken, a 2D
   scene refused by name, its bodies — a kinematic platform carrying its child, a walker slid onto a
   collision mesh, a dynamic crate landing on one and left where it landed when its parent moves, the

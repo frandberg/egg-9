@@ -1000,6 +1000,121 @@ test "a texture sprite spawns drawn, and one an animator names stands still" {
     try std.testing.expectEqual(null, animated.instance.animator);
 }
 
+/// A jumper drawing the fixtures' texture with a kinematic body, at depth 0.5, and its shadow a unit
+/// below it drawing the texture with a body of its own, in a world over the fixtures' manager.
+const JumperFixture = struct {
+    arena: std.heap.ArenaAllocator,
+    tmp: std.testing.TmpDir,
+    manager: GpuManager,
+    fixture: Fixture,
+
+    const depth: f32 = 0.5;
+
+    /// Made where it lives: its world keeps a pointer to its renderer.
+    fn init(self: *JumperFixture) !void {
+        self.arena = .init(std.testing.allocator);
+        errdefer self.arena.deinit();
+        self.tmp = std.testing.tmpDir(.{});
+        errdefer self.tmp.cleanup();
+        const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+        self.manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(self.arena.allocator(), &self.tmp, null, ""));
+        errdefer self.manager.deinit();
+        var scene: Scene2D = .init(std.testing.allocator);
+        defer scene.deinit();
+        const photo: engine.renderer2d.sprite.Sprite = .{ .source = .{ .texture = test_texture } };
+        const body: engine.physics2d.BodyDesc = .{ .collider = unit_box, .kind = .kinematic };
+        try scene.put(testUuid(1), .{ .tag = try .fromText("jumper"), .transform = .{ .position = .{ .x = 2, .y = 0, .z = depth } }, .sprite = photo, .body = body });
+        try scene.put(testUuid(2), .{ .tag = try .fromText("shadow"), .parent = testUuid(1), .transform = at(0, -1), .sprite = photo, .body = body });
+        try self.fixture.initWith(self.manager.assets(), &scene);
+    }
+
+    fn deinit(self: *JumperFixture) void {
+        self.fixture.deinit();
+        self.manager.deinit();
+        self.tmp.cleanup();
+        self.arena.deinit();
+    }
+
+    fn jumper(self: *const JumperFixture) World2D.Id {
+        return self.fixture.world.findByUuid(testUuid(1)).?;
+    }
+
+    /// Where the sprite of the entity spawned from `uuid` is drawn: what the renderer was last handed.
+    fn findSprite(self: *const JumperFixture, uuid: EntityUuid) math.Mat4f {
+        const entity = self.fixture.world.get(self.fixture.world.findByUuid(uuid).?).?;
+        return self.fixture.renderer.transform(.{ .sprite = entity.instance.sprite.? }).?;
+    }
+
+    /// Where the body of the entity spawned from `uuid` is.
+    fn findBody(self: *JumperFixture, uuid: EntityUuid) math.Vec2f {
+        const entity = self.fixture.world.get(self.fixture.world.findByUuid(uuid).?).?;
+        return self.fixture.world.physics.get(entity.instance.body.?).?.position;
+    }
+};
+
+test "a draw offset moves what the entity draws itself, never its body, what is under it or its depth" {
+    var jumper: JumperFixture = undefined;
+    try jumper.init();
+    defer jumper.deinit();
+    const world = &jumper.fixture.world;
+    const id = jumper.jumper();
+
+    // Three up and squashed to half its height, in its own frame; the 7 asked of its depth is not read.
+    world.setDrawOffset(id, .{ .position = .{ .x = 0, .y = 3, .z = 7 }, .scale = .{ .x = 1, .y = 0.5 } });
+    const drawn = jumper.findSprite(testUuid(1));
+    try std.testing.expectEqual(@as(f32, 2), drawn[3][0]);
+    try std.testing.expectEqual(@as(f32, 3), drawn[3][1]);
+    try std.testing.expectEqual(JumperFixture.depth, drawn[3][2]);
+    try std.testing.expectEqual(@as(f32, 0.5), drawn[1][1]);
+    // Its body, its transform, and its shadow — drawn and colliding — stay where they are.
+    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = 0 }, jumper.findBody(testUuid(1)));
+    try std.testing.expectEqual(@as(f32, 0), world.get(id).?.transform.position.y);
+    try std.testing.expectEqual(@as(f32, -1), jumper.findSprite(testUuid(2))[3][1]);
+    try std.testing.expectEqual(math.Vec2f{ .x = 2, .y = -1 }, jumper.findBody(testUuid(2)));
+
+    // Moved, it carries the offset along; its shadow follows where it is.
+    world.place(id, .{ .position = .{ .x = 4, .y = 0, .z = JumperFixture.depth } });
+    try std.testing.expectEqual(@as(f32, 4), jumper.findSprite(testUuid(1))[3][0]);
+    try std.testing.expectEqual(@as(f32, 3), jumper.findSprite(testUuid(1))[3][1]);
+    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 0 }, jumper.findBody(testUuid(1)));
+    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = -1 }, jumper.findBody(testUuid(2)));
+    try std.testing.expectEqual(@as(f32, -1), jumper.findSprite(testUuid(2))[3][1]);
+
+    // Set back, it draws where it is.
+    world.setDrawOffset(id, .identity);
+    try std.testing.expectEqual(world.get(id).?.transform.mat4(), jumper.findSprite(testUuid(1)));
+}
+
+test "a frame between steps draws a draw offset from where it was as the step began, and a teleport takes it at once" {
+    var jumper: JumperFixture = undefined;
+    try jumper.init();
+    defer jumper.deinit();
+    const world = &jumper.fixture.world;
+    const id = jumper.jumper();
+
+    // Risen four in a step: halfway up half a step past it, its shadow on the ground.
+    try world.update(1.0 / 60.0);
+    world.setDrawOffset(id, at(0, 4));
+    try jumper.fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(f32, 2), jumper.findSprite(testUuid(1))[3][1]);
+    try std.testing.expectEqual(JumperFixture.depth, jumper.findSprite(testUuid(1))[3][2]);
+    try std.testing.expectEqual(@as(f32, -1), jumper.findSprite(testUuid(2))[3][1]);
+    // The next step leaves it up: drawn there, whatever the fraction.
+    try world.update(1.0 / 60.0);
+    try jumper.fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(f32, 4), jumper.findSprite(testUuid(1))[3][1]);
+
+    // Coming down to two and teleported in one step: drawn there at once, its shadow with it.
+    try world.update(1.0 / 60.0);
+    world.setDrawOffset(id, at(0, 2));
+    world.teleport(id, .{ .position = .{ .x = 10, .y = 0, .z = JumperFixture.depth } });
+    try jumper.fixture.renderAt(0.5);
+    try std.testing.expectEqual(@as(f32, 10), jumper.findSprite(testUuid(1))[3][0]);
+    try std.testing.expectEqual(@as(f32, 2), jumper.findSprite(testUuid(1))[3][1]);
+    try std.testing.expectEqual(@as(f32, 10), jumper.findSprite(testUuid(2))[3][0]);
+    try std.testing.expectEqual(@as(f32, -1), jumper.findSprite(testUuid(2))[3][1]);
+}
+
 test "a world made from a scene requested without blocking loads nothing it did not list" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
