@@ -109,18 +109,69 @@ fn downsampleDistance(parent: []const u8, parent_size: math.Size2Du, child: []u8
 }
 
 fn decode(channel: u8, color_space: asset.texture.ColorSpace) f32 {
-    const value = @as(f32, @floatFromInt(channel)) / 255;
     return switch (color_space) {
-        .srgb => math.srgbToLinear(value),
-        .linear => value,
+        .srgb => srgb_light[channel],
+        .linear => @as(f32, @floatFromInt(channel)) / 255,
     };
 }
 
 fn encode(value: f32, color_space: asset.texture.ColorSpace) u8 {
-    return quantizeChannel(switch (color_space) {
-        .srgb => math.linearToSrgb(value),
-        .linear => value,
-    });
+    return switch (color_space) {
+        .srgb => encodeSrgb(value),
+        .linear => quantizeChannel(value),
+    };
+}
+
+/// Each sRGB byte's light (`math.srgbToLinear`), by table: a `pow` per channel is most of what mipping
+/// a page costs.
+const srgb_light: [256]f32 = table: {
+    @setEvalBranchQuota(100_000);
+    var light: [256]f32 = undefined;
+    for (&light, 0..) |*value, byte| value.* = math.srgbToLinear(@as(f32, @floatFromInt(byte)) / 255);
+    break :table light;
+};
+
+/// The light at which each sRGB byte after the first begins: `k + 1` is the nearest byte from
+/// `srgb_steps[k]` up, where `math.linearToSrgb` reaches `k + 0.5` of 255.
+const srgb_steps: [255]f32 = table: {
+    @setEvalBranchQuota(100_000);
+    var steps: [255]f32 = undefined;
+    for (&steps, 0..) |*step, byte| step.* = math.srgbToLinear((@as(f32, @floatFromInt(byte)) + 0.5) / 255);
+    break :table steps;
+};
+
+/// The sRGB byte nearest a light in `[0, 1]`, clamped — `quantizeChannel(math.linearToSrgb(value))` —
+/// as the number of bytes' steps at or below it, searched in eight comparisons rather than a `pow`.
+fn encodeSrgb(value: f32) u8 {
+    var low: usize = 0;
+    var high: usize = srgb_steps.len;
+    while (low < high) {
+        const middle = (low + high) / 2;
+        if (srgb_steps[middle] <= value) low = middle + 1 else high = middle;
+    }
+    return @intCast(low);
+}
+
+test "sRGB by table is the curve: each byte's light, and the byte nearest any light" {
+    for (srgb_light, 0..) |light, byte| {
+        try std.testing.expectEqual(math.srgbToLinear(@as(f32, @floatFromInt(byte)) / 255), light);
+        try std.testing.expectEqual(@as(u8, @intCast(byte)), encodeSrgb(light));
+    }
+    // Every light a step of 2^-20 apart, and past either end: the search lands where rounding the
+    // curve does — off by one, every mip level drifts a shade — except a light the curve puts within
+    // its own float error of halfway between two bytes, where either is as near.
+    var index: u32 = 0;
+    while (index <= 1 << 20) : (index += 1) {
+        const light = @as(f32, @floatFromInt(index)) / (1 << 20);
+        const encoded = math.linearToSrgb(light) * 255;
+        const curve = quantizeChannel(encoded / 255);
+        const searched = encodeSrgb(light);
+        if (searched == curve) continue;
+        try std.testing.expect(@abs(encoded - @round(encoded - 0.5) - 0.5) < 1e-4);
+        try std.testing.expect(@max(searched, curve) - @min(searched, curve) == 1);
+    }
+    try std.testing.expectEqual(@as(u8, 0), encodeSrgb(-0.5));
+    try std.testing.expectEqual(@as(u8, 255), encodeSrgb(1.5));
 }
 
 test "a sRGB checker averages to half its light, encoded 188; the same bytes as linear average to 128" {
