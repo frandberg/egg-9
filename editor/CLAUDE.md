@@ -26,9 +26,9 @@ the ImGui integration's rules.
   callbacks, holding only what every part shares: its context and the UI, the `RegistryIndex`, the
   scenes, prefabs and animators served from source (`SourceAssets`), the editor's `AssetSet`, the `Status` line
   and the game's library. The parts:
-  - `document/document` — `Document(format)`, one per kind of scene: the scene, the selection, the history, the tilemaps being painted
-    (`TileEdits`), the animators being edited (`AnimatorEdits`) and a brush stroke under way, and what
-    changes them as a whole: the clipboard, undo, redo, save, revert, opening another scene, seeding
+  - `document/document` — `Document(format)`, one per kind of scene: the scene, the selection, the history, and,
+    in its kind's part (`Parts2D`), the tilemaps being painted (`TileEdits`), the animators being edited
+    (`AnimatorEdits`) and a brush stroke under way, and what changes them as a whole: the clipboard, undo, redo, save, revert, opening another scene, seeding
     the tilemaps and animators it draws — each file read and written by what keeps it: `TileEdits` and
     `AnimatorEdits` their sources, `Collections` and `Authoring` the files beside the scene;
   - `scene_view2d/SceneView2D` — a 2D scene seen through the viewport: the edit view's renderer and
@@ -57,14 +57,20 @@ the ImGui integration's rules.
   or, where it keeps one, a pointer set at init (the `*Status`, the registry index), which in-place
   init makes safe (`src/application/CLAUDE.md`). Nothing keeps a pointer into a document, which is
   replaced by one of another kind when a scene of the other kind opens.
+- **Code every kind of scene uses names no kind.** What only one kind has — its state, its steps, its
+  UI — is in that kind's file (`document/Parts2D`, `Parts3D`; `panels/inspector2d`, `inspector3d`;
+  `scene_view2d/`, `scene_view3d/`), and shared code asks it through a hook both kinds answer. A kind is
+  chosen where the open document is switched on — `Application.Opened`, `inline else` — and in what is
+  per-kind data read there: `Application.view`, `registering`'s kinds, `payload_kinds`, the Palette, the
+  Hierarchy's icons, `Spec.only_2d`.
 - **Each part sits in its directory, with the helpers it owns** (root `CLAUDE.md`, Structure):
-  `document/` (`Document`, `Selection`, `history` — `History(Scene)`, over either kind's store — `clipboard`, `tags`, `instances`, `parenting`,
+  `document/` (`Document`, its kinds' parts `Parts2D` and `Parts3D`, `Selection`, `history` — `History(Scene)`, over either kind's store — `clipboard`, `tags`, `instances`, `parenting`,
   `TileEdits`, `AnimatorEdits`, `Collections` — a scene's named lists of entities — `Authoring` —
   what the editor keeps beside a scene or prefab — and `fitting`, bodies fitted to what they draw), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
   hand back), `scene_view3d/` (`SceneView3D`, `SceneDrawing3D`, `framing`, `overlays`, `picking`,
   `MeshTriangles`, `gizmo`), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`, and `GameLibraries` — the one loaded and those a play still runs on), `project/`
-  (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `ScenePanel`, what it shows with nothing selected; `MetaDataForm`, the registration
+  (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `inspector2d` and `inspector3d`, what it shows of one kind alone; `ScenePanel`, what it shows with nothing selected; `MetaDataForm`, the registration
   form; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
   directory by concern: `assets/` — the `RegistryIndex`, `SourceAssets`, `registering`, `unregistered`
   and `assets_overlay` (the one way the editor serves an `Assets` over another, for `TileEdits`,
@@ -325,15 +331,29 @@ stopped: what that means is the host's to decide.
 - **One document type per kind of scene, from one file** (`document.zig`'s `Document(format)`, by
   `asset.scene.Format`): what every kind has — the scene, its selection, history, collections,
   clipboard, tags, parents, fitted bodies (`authoring`), opening, saving and reverting — is written
-  once, and what only a 2D scene has — prefab instances (`resolved`, `prefabs`, `resolution`) and
-  prefab documents, the tilemaps painted and the stroke, the animators edited — is a field of the 2D
-  document alone, `void` in a 3D one (`Only2D`), so a 3D path reaching for one is a compile error, not a
-  branch that does nothing. What the view and the panels read is `drawn()`: `resolved` in 2D, the scene
-  itself in 3D. Not a runtime union inside one document, whose every 2D feature would be an arm a 3D
-  scene must refuse at run time; nor a 3D document of its own, a second undo, selection and clipboard.
-  - **A 3D save refuses what a 3D load would** (`engine.scene3d.check`): beside the tags, transforms and
-    parents every kind checks, a starting camera that is no camera, two suns, a turn that is not unit
-    length.
+  once in `document.zig`, which names no kind. What only one kind has is its **part** (`parts`, of
+  type `Parts2D` or `Parts3D`, chosen by the format): `Parts2D` holds prefab instances (`resolved`,
+  `prefabs`, `resolution`), the document's role — a scene, or a prefab's file (`Role`) — the tilemaps
+  painted and the stroke, and the animators edited, with the steps only they take; `Parts3D` what a 3D
+  scene's save refuses, its refit and where a copy lands. So a 3D path reaching for a 2D field is a
+  compile error, not a branch that does nothing. What the view and the panels read is `drawn()`:
+  `resolved` in 2D, the scene itself in 3D. Not a runtime union inside one document, whose every 2D
+  feature would be an arm a 3D scene must refuse at run time; nor a 3D document of its own, a second
+  undo, selection and clipboard.
+  - **The document asks its part at fixed points, and both parts answer every question**: what is
+    drawn and its refresh, an entity refused before it is added, the save — a prefab's by its rules, a
+    scene's refused by the kind's checks, then what the kind keeps beside the scene — a revert, the
+    refit, what the history diffs, a stroke ended; and the questions about prefab instances
+    (`isInstanceEntity`, `findOwn`, `ensureOwn`, `removeOwn`, `isFromPrefab`, `isOverride`), which a 3D
+    part answers as a scene with no prefabs. A hook one part lacks is a compile error at the document's
+    call. Prefabs in a 3D scene are then `Parts3D`'s to answer, with no change to the panels.
+  - **A part takes what it works on as arguments** — the scene, the history, the authoring — never the
+    document: one that took the document would make the two types define each other and could reach
+    anything the document holds. What a part keeps of its own is set at init (the registry index, the
+    status), as any part's pointer is.
+  - **A 3D save refuses what a 3D load would** (`engine.scene3d.check`, `Parts3D.refuseSaving`): beside
+    the tags, transforms and parents every kind checks, a starting camera that is no camera, two suns, a
+    turn that is not unit length.
 
 - **It edits the scene *source* file and saves back to it.** Loading the built artifact through
   `Assets` would edit a copy in the build cache; the next `zig build` turns the saved source into the
@@ -397,7 +417,7 @@ Every change can be undone — Edit → Undo/Redo, Ctrl+Z, Ctrl+Shift+Z or Ctrl+
   one and a commit compares it (`History.Subject`, what a session diffs), so an inspector edit to one
   is undone, redone and counted unsaved with nothing reporting it. One read during a session is in no
   snapshot, being no change, so the document reads them before the frame's session begins
-  (`Document.seedAnimators`).
+  (`Parts2D.seedAnimators`).
 - **So is the editor file** (`Authoring`, fitted bodies below), a fourth thing a session snapshots and a
   commit compares beside the entities, the settings and the collections — a prefab's document's too.
 - **A session is a gesture**: opened as the frame's UI starts, committed once no widget is held
@@ -435,7 +455,7 @@ undone, copied, tagged and reparented by the same code as a 2D one.
   parser's own error, in the status bar. Not a private clipboard of `Entity` values, which would do none of that.
   - **Pasted entities are copies**: fresh uuids (`Scene.insertCopies`), with references among the
     pasted entities following them and references to anything else kept. Pasting twice gives two sets.
-  - **Copies land beside their originals** (`Document.copy_offset`, half a unit right and down) and
+  - **Copies land beside their originals** (`Document.copy_offset`, the part's: half a unit right and down in 2D, along x and z in 3D) and
     become the selection, so a paste is seen rather than hidden exactly on top, and can be dragged away
     at once.
   - **Duplicate is copy-and-paste that leaves the clipboard alone** — the same fragment, never handed
@@ -514,7 +534,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
 
 - **An instance's entities are edited like the instance** — the entities its prefab's entities make
   under it, nested prefabs' too (`src/engine/CLAUDE.md`, `scene/`). They are in `resolved` only, under
-  uuids derived from the instance, and the resolution's origins (`Document.resolution`) say what their
+  uuids derived from the instance, and the resolution's origins (`Parts2D.resolution`) say what their
   prefabs give each. Each entity's **own** components are on an authored entity of the scene
   (`instances.findOwn`): the entity itself, or, for an instance's entity, its **override entry**, made
   the first time one of its components is overridden or added to, and removed once it overrides
@@ -529,7 +549,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     (`instances.appendEntriesOf`) — and are never selected, listed or moved: paste leaves them out of
     the selection and out of its offset, since an entry's transform is its entity's, relative to where
     the prefab hangs it.
-  - **Apply offers each prefab on the entity's way down** (`Document.findApplyTargets`): "Apply to lamp"
+  - **Apply offers each prefab on the entity's way down** (`Parts2D.findApplyTargets`): "Apply to lamp"
     writes an override entry into the lamp over its torch's flame, "Apply to torch" the flame itself in
     the torch — where each prefab defines the entity. A path's elements are `PrefabEntityUuid`s; a
     prefab document keys the same entities as `EntityUuid`s, and `as` is where one is read as the
@@ -546,7 +566,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   component" offers neither `prefab` — an instance is made by placing — nor what the prefab gives,
   which is "Override". The `prefab` field is a registry picker.
 - **An override is applied to its prefab** ("Apply to <prefab>", beside "Revert to prefab", with one
-  entity selected; `Document.applyToPrefab`), so every instance without an override of its own
+  entity selected; `Parts2D.applyToPrefab`), so every instance without an override of its own
   follows at once and in play, prefabs being served from source. What is written is checked by the
   rules a prefab's load applies (`engine.scene2d.parsePrefab`). **The file is not the history's**, which
   diffs the scene alone: an undo is the scene's, as for Save as prefab below.
@@ -563,9 +583,9 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   unsaved edits are asked about first, as for Edit prefab.
 - **A prefab is edited over its scene** (Edit prefab: a double-click on it in the Assets panel, its
   context menu, or the button under "From <prefab>"): its file opened as a document of its own
-  (`Document.kind`, `Application.prefab_document`), its root drawn, framed and picked at the world's
+  (`Parts2D.role`, `Application.prefab_document`), its root drawn, framed and picked at the world's
   origin, which only `resolved` holds, its entities under it, and saved to the prefab's file by a prefab's rules
-  (`writePrefab`, the same write Apply makes). **The scene stays open behind it**, its unsaved edits,
+  (`Parts2D.writePrefab`, the same write Apply makes). **The scene stays open behind it**, its unsaved edits,
   selection and undo as they were and its camera put back on Back; `Application.editing` is the
   document in front, which the panels, the commands, the palette and the frame's history are about,
   and what is the project's — the view's tile edits, `owned`, play — stays the scene's.
@@ -853,7 +873,7 @@ An animator is an asset of its own, shared by every entity whose `animation` nam
 (`src/engine/CLAUDE.md`, `animation/`), so it is edited as one: in place, every entity it animates
 following at once, and saved to its own file.
 
-- **Read from its source the first time a scene's sprite is drawn by it** (`Document.seedAnimators`),
+- **Read from its source the first time a scene's sprite is drawn by it** (`Parts2D.seedAnimators`),
   as a map is: what is shown, edited, played and saved is the committed file, whatever the last build
   made of it. One whose source cannot be read is drawn as built and not edited, with a warning.
 - **Edited in the inspector, under a header of its own** below the selected entity's components
@@ -976,10 +996,14 @@ what it is fitted to.
 
 ## The inspector (`panels/Inspector.zig`)
 
-- **The Hierarchy and the Inspector are written once for either kind** (`For(format)` in each): what is a
-  2D scene's alone — prefab instances and overrides, animators, why a sprite draws nothing — only for
-  a 2D one. A 3D scene's settings are its camera, environment, clear color, gravity
-  and collections, and a mesh it cannot draw says why under it.
+- **The Hierarchy and the Inspector are written once for either kind** (`For(format)` in each), and
+  what only one kind shows is that kind's file: `panels/inspector2d.zig` — an override's Revert and
+  Apply, "From <prefab>", the animator, why a sprite, a tilemap or a text draws nothing, a light in an
+  unlit scene, the backdrops — and `panels/inspector3d.zig`, why a mesh draws nothing. The Inspector and
+  the Scene panel call the kind's file at the same points (`fillWidgets`, `showOverride`,
+  `showSections`, `showDrawFailures`, `showSettings`). Not sections inside the document's parts: the
+  parts hold state and steps, and drawing is the panels'. A 3D scene's settings are its camera,
+  environment, clear color, gravity and collections.
 - **With nothing selected in a scene, it is the Scene panel** (`panels/ScenePanel.zig`): the scene's settings
   (`engine.scene2d.Settings`), a header each — the starting camera, picked among the entities with a
   `camera`; the environment, the clear color and gravity by reflection; the backdrops, farthest first,

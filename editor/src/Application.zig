@@ -497,7 +497,7 @@ pub fn createAnimator(self: *Application, name: []const u8) std.mem.Allocator.Er
 
 /// The selected entity and everything under it as a prefab named `name` (`Parts2D.makePrefabFile`),
 /// registered (`registering.createFile`), and the entity made its first instance in their place
-/// (`Document.replaceWithInstance`). An entity that is itself an instance would make a variant, which
+/// (`Parts2D.replaceWithInstance`). An entity that is itself an instance would make a variant, which
 /// is not built (the command is off for one).
 pub fn saveAsPrefab(self: *Application, name: []const u8) Parts2D.PrefabFileError!void {
     // The command is a 2D scene's alone (`Spec.only_2d`).
