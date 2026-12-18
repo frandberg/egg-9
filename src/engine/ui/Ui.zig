@@ -1,6 +1,6 @@
-//! A game's own UI: windows, text, buttons, icons, progress bars, item slots — square or hexagonal,
-//! in grids or a honeycomb — and tooltips holding any widgets, drawn on the screen layer in the
-//! game's font and art (`Style`). Immediate-mode: each step the game says what
+//! A game's own UI: windows, text, buttons, icons, progress bars, item slots — square, round or
+//! hexagonal, in grids or a honeycomb — and tooltips holding any widgets, drawn on the screen layer
+//! in the game's font and art (`Style`). Immediate-mode: each step the game says what
 //! is on screen, and a button's call answers whether it was clicked — there is no widget tree to keep
 //! in step with the game.
 //!
@@ -50,8 +50,9 @@
 //! that widget it holds whatever follows until `endTooltip` — an icon, a name, a row of costs — drawn
 //! over everything by the pointer; `tooltip` is one holding a text alone.
 //!
-//! **A slot's shape is the style's** (`Style.slot_shape`): a hexagonal slot is clicked inside its
-//! hexagon, not its box's corners, and `hexGrid` lays such slots out as a honeycomb.
+//! **A slot's shape is the style's** (`Style.slot_shape`): a hexagonal or round slot is clicked inside
+//! its hexagon or its circle, not its box's corners, and `hexGrid` lays hexagonal slots out as a
+//! honeycomb.
 //!
 //! **Elements move, over the steps `begin` is handed.** Each is drawn in a `Pose` — moved, scaled,
 //! turned and faded beside where it rests — eased toward a target by a spring or a timed curve
@@ -161,8 +162,8 @@ const Decl = struct {
     /// the pointer through.
     root: Id,
     paint: Paint,
-    /// What of its box the pointer meets.
-    shape: Style.Shape = .square,
+    /// What of its box the pointer meets, and what a background without art draws.
+    shape: Style.Shape = .rectangle,
     /// How it and all it holds are drawn beside where they are laid out.
     pose: Pose = .rest,
 };
@@ -201,8 +202,9 @@ const Remembered = struct {
     fn contains(self: Remembered, point: math.Vec2f) bool {
         if (!self.rect.contains(point)) return false;
         return switch (self.shape) {
-            .square => true,
+            .rectangle => true,
             .hexagon_flat => isInHexagon(self.bounds, point),
+            .ellipse => isInEllipse(self.bounds, point),
         };
     }
 };
@@ -759,11 +761,11 @@ pub fn slot(self: *Ui, index: u32, item: ?SlotItem, options: SlotOptions) bool {
     if (held.count > 1) {
         self.scratch.clearRetainingCapacity();
         self.scratch.print(self.allocator, "{d}", .{held.count}) catch return state.clicked;
-        // In a square's corner, or at the right end of a hexagon's bottom edge, a quarter of its
-        // width in from its box's.
+        // In a square's corner, or a quarter of its width in from its box's: at the right end of a
+        // hexagon's bottom edge, inside a circle's.
         const in_x = switch (shape) {
-            .square => inset,
-            .hexagon_flat => size.x / 4,
+            .rectangle => inset,
+            .hexagon_flat, .ellipse => size.x / 4,
         };
         self.openNode(.{ .floating = .{ .anchor = .bottom_right, .target_anchor = .bottom_right, .offset = .{ .x = -in_x, .y = -inset } } }, null, .none, false, .widget);
         self.addTextNode(self.scratch.items, self.style.text_color, .newlines);
@@ -1035,7 +1037,7 @@ fn enterGridCell(self: *Ui) void {
 fn findSlotSize(self: *const Ui) math.Vec2f {
     const side = self.style.slot_size;
     return switch (self.style.slot_shape) {
-        .square => .{ .x = side, .y = side },
+        .rectangle, .ellipse => .{ .x = side, .y = side },
         .hexagon_flat => .{ .x = side, .y = side * @sqrt(3.0) / 2 },
     };
 }
@@ -1080,10 +1082,13 @@ fn drawLayout(self: *Ui) void {
             switch (decl.paint) {
                 .none => {},
                 .background => |background| {
-                    if (decl.shape == .hexagon_flat and background.panel == null) {
-                        self.writeHexagon(rect, background.color);
-                    } else {
+                    // Art draws its shape exactly; without it, the shape is drawn.
+                    if (background.panel != null) {
                         self.writePanel(background.panel, rect, background.color);
+                    } else switch (decl.shape) {
+                        .rectangle => self.writeRect(rect, background.color),
+                        .hexagon_flat => self.writeHexagon(rect, background.color),
+                        .ellipse => self.writeEllipse(rect, background.color),
                     }
                     if (decl.root != none) self.takers.append(self.allocator, remembered) catch {};
                 },
@@ -1234,6 +1239,16 @@ fn isInHexagon(box: math.AABB2f, point: math.Vec2f) bool {
     return v <= 1 and u + v / 2 <= 1;
 }
 
+/// Whether `point` is inside the ellipse inscribed in `box`.
+fn isInEllipse(box: math.AABB2f, point: math.Vec2f) bool {
+    const half_x = (box.max.x - box.min.x) / 2;
+    const half_y = (box.max.y - box.min.y) / 2;
+    if (half_x <= 0 or half_y <= 0) return false;
+    const u = (point.x - (box.min.x + half_x)) / half_x;
+    const v = (point.y - (box.min.y + half_y)) / half_y;
+    return u * u + v * v <= 1;
+}
+
 const Interaction = struct {
     hovered: bool = false,
     held: bool = false,
@@ -1335,6 +1350,11 @@ fn writeHexagon(self: *Ui, rect: math.AABB2f, color: math.Color) void {
         transform.rotation = rotation;
         self.quads.append(self.allocator, .{ .transform = transform, .texture = null, .tint = color }) catch return;
     }
+}
+
+/// The ellipse of `color` inscribed in `rect`: one quad cut to it by the renderer.
+fn writeEllipse(self: *Ui, rect: math.AABB2f, color: math.Color) void {
+    self.quads.append(self.allocator, .{ .transform = self.placeInPixels(rect), .texture = null, .tint = color, .coverage = .{ .ellipse = .{} } }) catch {};
 }
 
 /// `panel`'s art sliced over `rect` and tinted `color`, or a plain rectangle of `color` without art —
@@ -1976,6 +1996,36 @@ test "a hexagonal slot is clicked inside its hexagon, and its box's corners are 
         try testing.expectQuad(quad, .{ .x = 24, .y = 600 - height / 2 }, .{ .x = 24, .y = height });
         try std.testing.expectApproxEqAbs(rotation, quad.transform.rotation, 1e-6);
     }
+}
+
+test "a round slot is clicked inside its circle, its box's corners the game's, and drawn cut to it" {
+    var style = testing.style();
+    style.slot_shape = .ellipse;
+    var ui: Ui = .init(std.testing.allocator, style);
+    defer ui.deinit();
+    var state: InputState = .{};
+    // On the canvas's own flow, from (0, 0) to (48, 48), a circle of 24 about (24, 24): (6, 6) is
+    // 18√2 ≈ 25.5 from its center, outside it and inside its box; (10, 24) inside it.
+    for ([_]math.Vec2f{ .{ .x = 6, .y = 6 }, .{ .x = 10, .y = 24 } }, [_]bool{ false, true }) |at, inside| {
+        var clicked = false;
+        for (0..2) |step| {
+            state.beginFrame();
+            if (step == 1) {
+                testing.moveTo(&state, at.x, at.y);
+                testing.click(&state, .press);
+                testing.click(&state, .release);
+            }
+            testing.begin(&ui, state.input(), testing.view);
+            if (ui.slot(0, null, .{})) clicked = true;
+            ui.end();
+        }
+        try std.testing.expectEqual(inside, clicked);
+        try std.testing.expectEqual(!inside, ui.input().wasMouseButtonPressed(.left));
+    }
+    // One quad over its box, cut by the renderer to the ellipse inscribed in it, filled.
+    try std.testing.expectEqual(@as(usize, 1), ui.quads.items.len);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 24, .y = 600 - 24 }, .{ .x = 48, .y = 48 });
+    try std.testing.expectEqual(Renderer2D.Quad.Coverage{ .ellipse = .{} }, ui.quads.items[0].coverage);
 }
 
 test "a honeycomb puts every other column half a slot down, each slot its spacing from its neighbors" {

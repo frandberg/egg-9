@@ -1291,11 +1291,12 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   from the step the pointer first rests on its widget. Not a clock the UI reads: the step is the
   game's own time, so a host holding its game still holds its tooltips still with it, and a test
   steps it exactly.
-- **What of a box the pointer meets is its shape** (`Decl.shape`, remembered with the box): a
-  hexagonal slot answers inside its hexagon, so neighbors in a honeycomb, whose boxes overlap, never
-  both answer, and a box's corners outside it pass to what is beneath — to the game on the canvas.
-  A hexagon without art is three rectangles across its pairs of opposite edges, so the shape drawn
-  is the shape that answers; art draws it exactly.
+- **What of a box the pointer meets is its shape** (`Style.Shape`: the box, a hexagon or an ellipse,
+  fitted to it; `Decl.shape`, remembered with the box): a hexagonal slot answers inside its hexagon,
+  so neighbors in a honeycomb, whose boxes overlap, never both answer, and a box's corners outside it
+  pass to what is beneath — to the game on the canvas. Without art the shape is drawn as the shape
+  that answers: a hexagon as three rectangles across its pairs of opposite edges, an ellipse as one
+  quad cut to it by the renderer (`Quad.Coverage.ellipse`); art draws it exactly.
 - **A honeycomb is a grid of cell boxes with negative gaps** (`hexGrid`): each cell half a step
   taller than a slot, holding it at its top in even columns and its bottom in odd ones, its row and
   the rows overlapping by negative gaps (`Layout.Box.gap`) so each slot is the spacing from the six

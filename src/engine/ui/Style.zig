@@ -39,8 +39,9 @@ button_colors: States = .{
 /// The art behind every item slot, sliced and tinted by `slot_colors`; `null` draws plain shapes of
 /// `slot_shape`.
 slot_panel: ?Panel = null,
-/// What every item slot is: the box its art is drawn over, and what of it the pointer meets.
-slot_shape: Shape = .square,
+/// What every item slot is: the box its art is drawn over, and what of it the pointer meets — a
+/// `slot_size` square for `.rectangle` and `.ellipse`, a circle then.
+slot_shape: Shape = .rectangle,
 slot_colors: States = .{
     .idle = math.Color.fromSrgb8(36, 40, 50, 255),
     .hovered = math.Color.fromSrgb8(62, 68, 86, 255),
@@ -125,14 +126,19 @@ pub const Motion = struct {
     }
 };
 
-/// The shape of an item slot.
+/// What of a box the pointer meets, and what a background without art draws there: an item slot's
+/// (`slot_shape`), or an interactive box's (`Ui.Interact.shape`), fitted to its box. The box's
+/// corners outside it are not the box's: the pointer there meets what is beneath.
 pub const Shape = enum {
-    /// `slot_size` square.
-    square,
-    /// A regular hexagon with flat top and bottom edges, `slot_size` wide from its left corner to its
-    /// right and `slot_size` × √3/2 tall, in a box of that size: the box's corners outside it are not
-    /// the slot's. `Ui.hexGrid` lays such slots out as a honeycomb.
+    /// The whole box.
+    rectangle,
+    /// A hexagon with flat top and bottom edges, its left and right corners at the middles of the
+    /// box's sides and its top and bottom edges the middle halves of the box's: regular in a box
+    /// √3/2 as tall as it is wide, as a slot's is — `slot_size` wide and `slot_size` × √3/2 tall.
+    /// `Ui.hexGrid` lays such slots out as a honeycomb.
     hexagon_flat,
+    /// The ellipse inscribed in the box: a circle in a square one.
+    ellipse,
 };
 
 /// A widget's color in each of its states.
