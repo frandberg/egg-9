@@ -23,7 +23,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const application = @import("application");
 const imgui = @import("imgui_integration");
-const GameLibrary = @import("play/GameLibrary.zig");
+const GameLibraries = @import("play/GameLibraries.zig");
 const RecentProjects = @import("settings/RecentProjects.zig");
 const asset_module = @import("asset");
 const ViewOptions = @import("ui/ViewOptions.zig");
@@ -113,25 +113,15 @@ sources: SourceAssets,
 /// When the registry's file was last seen to change, polled every second (`watchRegistry`): an asset
 /// added with `asset-reg` while the editor runs is listed without a restart.
 registry_changed: ?std.Io.Timestamp = null,
-/// Updates since the registry was last looked at.
-registry_watch: u32 = 0,
+/// The steps' time since the registry and the game's library were last looked at (`onUpdate`).
+since_watched: std.Io.Duration = .zero,
 /// The assets' revision as last seen (`watchAssets`): a reload after a build moves it.
 assets_revision: u64 = 0,
 /// The game, loaded from the library its project builds: what Play plays, reloaded when it is built
-/// again (`watchGame`). `null` until one is built, or while one cannot be loaded.
-game: ?GameLibrary = null,
+/// again (`watchGame`). Only while a project is open.
+games: GameLibraries = undefined,
 /// Why play is about to start again, for the status line once it has: set with a pending play.
 play_again: ?[]const u8 = null,
-/// Libraries a play ran on before its code was swapped for a rebuilt one's (`watchGame`), kept loaded
-/// until it stops: the game's state may point into any of them — a vtable, a literal, a function.
-retired: std.ArrayList(GameLibrary) = .empty,
-/// Where the game's library is installed: absolute, owned.
-game_path: []u8 = &.{},
-/// Updates since the game's library was last looked at.
-game_watch: u32 = 0,
-/// The build of the library last loaded or refused, as its file's time: tried once each, so a library
-/// refused — built by another engine — is not tried again until it is built again.
-game_built: ?std.Io.Timestamp = null,
 /// The editor's own references to what it draws — atlases, tilemaps, meshes — never whether something
 /// is loaded: a map a hosted game loaded is gone when the game unloads it (`engine.AssetSet`). Loaded
 /// through what the document serves (`servedBy`): a 2D scene's tile edits, so a map being painted is
@@ -336,13 +326,13 @@ fn openProjectNow(self: *Application, opened: Project.Opened) !void {
     // are served as painted.
     self.owned = .init(allocator, self.servedBy(self.document));
     errdefer self.owned.deinit();
-    self.game_path = try std.fs.path.join(allocator, &.{ opened_paths.install_prefix, opened_paths.game_library });
+    const game_path = try std.fs.path.join(allocator, &.{ opened_paths.install_prefix, opened_paths.game_library });
     self.view2d.framed = false;
     self.view3d.framed = false;
     self.project.open = owned_opened;
     self.project.startWatching(self.ctx.io, &self.status);
-    GameLibrary.deleteStaleCopies(allocator, self.ctx.io, self.game_path);
-    self.game = self.loadBuilt();
+    self.games = .init(allocator, self.ctx.io, game_path);
+    self.games.current = self.games.loadBuilt(&self.status);
     self.recent_projects.remember(allocator, self.ctx.io, opened_paths.build_root);
     self.status.set("opened {s}: {s}", .{ opened_paths.name, self.scenePath() });
     self.settings.rememberScene(allocator, self.scenePath()) catch {};
@@ -356,12 +346,7 @@ fn closeProject(self: *Application) void {
     const allocator = self.ctx.allocator;
     self.project.stopWatching();
     self.play.stop(allocator);
-    self.releaseRetired();
-    if (self.game) |*game| game.unload(allocator, self.ctx.io);
-    self.game = null;
-    self.game_built = null;
-    allocator.free(self.game_path);
-    self.game_path = &.{};
+    self.games.deinit();
     self.clearConfirm();
     self.view2d.forgetBuilt();
     self.view3d.forgetBuilt();
@@ -546,9 +531,6 @@ pub fn reloadRegistry(self: *Application) std.mem.Allocator.Error!void {
 /// Once a second: the registry reread when its file changed — written by `asset-reg`, by hand, or by
 /// a checkout.
 fn watchRegistry(self: *Application) !void {
-    self.registry_watch += 1;
-    if (self.registry_watch < 60) return;
-    self.registry_watch = 0;
     const changed = self.readRegistryTime(self.paths().registry_path) orelse return;
     if (self.registry_changed) |seen| if (seen.nanoseconds == changed.nanoseconds) return;
     try self.reloadRegistry();
@@ -571,19 +553,6 @@ fn watchAssets(self: *Application) void {
     } else self.status.set("the assets changed; drawn again", .{});
 }
 
-/// The game's library as built now, loaded; `null`, with why in the status line, when it cannot be.
-fn loadBuilt(self: *Application) ?GameLibrary {
-    self.game_built = GameLibrary.readBuildTime(self.ctx.io, self.game_path);
-    const loaded = GameLibrary.load(self.ctx.allocator, self.ctx.io, self.game_path) catch |err| {
-        if (err == error.LibraryNotBuilt) {
-            log.info("{s} is not built yet: it is loaded once its build finishes", .{self.game_path});
-        } else self.status.set("cannot load the game ({t}): {s}", .{ err, self.game_path });
-        return null;
-    };
-    log.info("loaded the game from {s}", .{self.game_path});
-    return loaded;
-}
-
 /// Once a second: the game's library loaded again when it was built again — by the watcher keeping it
 /// built (`Project.keepWatching`), or a build in a terminal — so the game's new code plays with the editor still open. The rebuilt library is loaded
 /// before the running one goes, so one that cannot be loaded leaves the game as it was. While the game
@@ -591,21 +560,15 @@ fn loadBuilt(self: *Application) ?GameLibrary {
 /// (`PlaySession.swap`), the old library kept until play stops; otherwise play starts again on the new
 /// code, saying why. The edits, the history and the selection are never touched.
 fn watchGame(self: *Application) void {
-    self.game_watch += 1;
-    if (self.game_watch < 60) return;
-    self.game_watch = 0;
-    const built = GameLibrary.readBuildTime(self.ctx.io, self.game_path) orelse return;
-    if (self.game_built) |tried| if (tried.nanoseconds == built.nanoseconds) return;
-    const fresh = self.loadBuilt() orelse return;
-    var old = self.game;
-    self.game = fresh;
+    const fresh = self.games.loadRebuilt(&self.status) orelse return;
+    var old = self.games.replace(fresh);
     if (!self.play.isPlaying()) {
         if (old) |*library| library.unload(self.ctx.allocator, self.ctx.io);
         self.status.set("the game was rebuilt; reloaded", .{});
         return;
     }
     if (self.play.swap(fresh.api)) |_| {
-        if (old) |library| self.retired.append(self.ctx.allocator, library) catch {
+        if (old) |library| self.games.retire(library) catch {
             // Nowhere to keep it: the game's state may point into it, so play stops before it goes.
             self.stopPlay("the game was rebuilt; playing again", .{});
             var unkept = library;
@@ -634,13 +597,6 @@ fn watchGame(self: *Application) void {
         if (old) |*library| library.unload(self.ctx.allocator, self.ctx.io);
         if (err != error.GameFailed) self.play.pending = .play;
     }
-}
-
-/// Close every library a stopped play ran on before the one it ended on. After the game has stopped:
-/// its state may have pointed into them.
-fn releaseRetired(self: *Application) void {
-    for (self.retired.items) |*library| library.unload(self.ctx.allocator, self.ctx.io);
-    self.retired.clearRetainingCapacity();
 }
 
 fn readRegistryTime(self: *Application, registry_path: []const u8) ?std.Io.Timestamp {
@@ -777,7 +733,6 @@ pub fn onDeinit(self: *Application) void {
     // no pointer may outlive — then the builds and the game run as programs of their own: interrupted,
     // and waited for.
     self.closeProject();
-    self.retired.deinit(self.ctx.allocator);
     self.project.deinit(self.ctx.allocator);
     self.clearConfirm();
     if (self.built_to_open) |*waiting| waiting.deinit();
@@ -833,9 +788,13 @@ pub fn onUpdate(self: *Application, _: engine.Input, time_step: std.Io.Duration)
     };
     if (!self.isOpen()) return .none;
     self.project.keepWatching(self.ctx.io, &self.status);
-    try self.watchRegistry();
     self.watchAssets();
-    self.watchGame();
+    self.since_watched = .fromNanoseconds(self.since_watched.nanoseconds + time_step.nanoseconds);
+    if (self.since_watched.nanoseconds >= std.Io.Duration.fromSeconds(1).nanoseconds) {
+        self.since_watched = .zero;
+        try self.watchRegistry();
+        self.watchGame();
+    }
     // Here, between frames, because a frame draws into the target it took: see `applyResize`.
     self.viewport.applyResize() catch |err| log.err("viewport: {t}", .{err});
     self.play.applyResizes();
@@ -1138,7 +1097,7 @@ fn restoreSceneCamera(self: *Application) void {
 /// (`PlaySession.start`), and the maps being painted served as painted.
 fn startPlay(self: *Application) void {
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    const game = if (self.game) |*game| game else return self.status.set("no game to play yet: it plays once its build finishes, and the Log has why it has not", .{});
+    const game = if (self.games.current) |*game| game else return self.status.set("no game to play yet: it plays once its build finishes, and the Log has why it has not", .{});
     const scene = self.findEditedScene() catch |err| {
         return self.status.set("cannot play: finding {s} in the registry: {t}", .{ std.fs.path.basename(self.scenePath()), err });
     };
@@ -1173,7 +1132,7 @@ fn failureOf(self: *Application, err: anyerror) []const u8 {
 fn stopPlay(self: *Application, comptime format: []const u8, args: anytype) void {
     if (!self.play.isPlaying()) return;
     self.play.stop(self.ctx.allocator);
-    self.releaseRetired();
+    self.games.releaseRetired();
     self.status.set(format, args);
 }
 

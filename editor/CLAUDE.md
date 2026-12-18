@@ -63,7 +63,7 @@ the ImGui integration's rules.
   what the editor keeps beside a scene or prefab — and `fitting`, bodies fitted to what they draw), `scene_view2d/` (`SceneView2D`, `SceneDrawing2D`, `framing`, `grid`, `Brush` — the tile
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
   hand back), `scene_view3d/` (`SceneView3D`, `SceneDrawing3D`, `framing`, `overlays`, `picking`,
-  `MeshTriangles`, `gizmo`), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`), `project/`
+  `MeshTriangles`, `gizmo`), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`, and `GameLibraries` — the one loaded and those a play still runs on), `project/`
   (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `MetaDataForm`, the registration
   form; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
   directory by concern: `assets/` — the `RegistryIndex`, `SourceAssets`, `registering`, `unregistered`
@@ -230,13 +230,13 @@ editor.
   whether or not anything reloads (the GPU driver's), so a footprint is no measure of a reload's cost.
 
 **Reloaded when it is rebuilt** — by the watcher, or by a terminal: the editor looks at the library's time
-once a second (`Application.watchGame`) and loads the rebuilt one before the running one goes, so one
+once a second of the steps' time (`Application.watchGame`, `GameLibraries.loadRebuilt`) and loads the rebuilt one before the running one goes, so one
 that cannot be loaded leaves the game as it was. Each build is tried once, so a refused one is not
 retried every second. **While the game plays, its code is swapped under its state** when the rebuilt
 library lays the state out the same and declares the same canvases, step and device
 (`PlaySession.swap`, `application.library`'s `state_layout`): the game goes on where it was on the new
 code, its `onReload` run once, and the library it ran on is kept loaded until play stops
-(`Application.retired`), since its state may point into it. Otherwise play starts again on the new
+(`GameLibraries.retired`), since its state may point into it. Otherwise play starts again on the new
 code, and the status line says why. **Restart play** (Ctrl+F5) is the developer's answer to a state
 the new code reads differently. The scene, its unsaved edits, the history, the selection and the
 panels are never touched.
