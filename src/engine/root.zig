@@ -139,7 +139,11 @@ pub const ui = struct {
     pub const Ui = @import("ui/Ui.zig");
     /// How a `Ui` looks: its font, its panels' art, colors and spacing.
     pub const Style = @import("ui/Style.zig");
-    /// A damped spring pulling a value toward a target: how a `Ui`'s widgets move.
+    /// How an element is drawn beside where it rests: moved, scaled, turned and faded.
+    pub const Pose = @import("ui/Pose.zig");
+    /// How a pose moves toward its target: by a spring, or along a curve over a fixed time.
+    pub const Easing = @import("ui/easing.zig").Easing;
+    /// A damped spring pulling a value toward a target.
     pub const Spring = @import("ui/Spring.zig");
     /// Boxes sized to fit, grow, a fixed size or a share, laid out in Clay's model: what a `Ui`'s
     /// elements are placed by.
@@ -236,5 +240,8 @@ test {
     _ = @import("ui/Ui.zig");
     _ = @import("ui/Style.zig");
     _ = @import("ui/Spring.zig");
+    _ = @import("ui/Pose.zig");
+    _ = @import("ui/easing.zig");
+    _ = @import("ui/Animation.zig");
     _ = @import("ui/Layout.zig");
 }

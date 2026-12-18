@@ -5,7 +5,7 @@ goes here is the root `CLAUDE.md`'s Structure section**: this directory holds sy
 component lives under the system that consumes it, and the root holds `root.zig` alone.
 
 The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom2D`, `Follow2D`, `Fly3D` and
-`Orbit3D` controllers); `ui/`, a game's own UI on the screen layer (`Ui`, `Style`, the `Layout` it is placed by and the `Spring` its widgets move by); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
+`Orbit3D` controllers); `ui/`, a game's own UI on the screen layer (`Ui`, `Style`, the `Layout` it is placed by, and the `Pose`, `Easing`, `Spring` and `Animation` its elements move by); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
 `SpritePass`, `LightPass`, `PostPass`, and bloom through `render_parts/BloomPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
 it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
@@ -1300,27 +1300,33 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   taller than a slot, holding it at its top in even columns and its bottom in odd ones, its row and
   the rows overlapping by negative gaps (`Layout.Box.gap`) so each slot is the spacing from the six
   around it. Not floating cells placed by hand: the layout would then not size the window to them.
-- **A widget's motion is kept by its id while it is declared** (`motions`, forgotten as a scroll
-  area is), moved each step by the step `begin` is handed: a slot's rise and lean by a damped spring
-  (`Spring`, the style's), a window's transition by its share of `Style.window_transition`, a
-  follower's ease by a spring. Nothing moves, and nothing is kept, while the style keeps slots still.
-- **A risen slot is drawn moved, its box left where it rests**: its quads — and its descendants',
-  its count among them — are raised, grown and turned about its center after layout (`Effect`), and
-  drawn last in their root so it is over its neighbors. Not its box moved in the layout, which would
-  push the row about; and the pointer meets it where it rests, so a slot risen off the pointer does
-  not drop back and rise again at its bottom edge. **Its effects reach by subtree** (`start..end`), not
-  by walking its root, because a floating box inside it is a root of its own, as a window's children
-  that float are for a window's fade.
-- **A hidden window is declared into no box** (`WindowOptions.shown`): once its transition is over it
-  is opened with no layout node, as a box gone without for want of memory is, so the game declares
-  what it holds the same whether it shows or not, and nothing of it is laid out, drawn or pointed at.
-  While it goes it takes no input — its root is none — and it slides by its size kept from when it
-  was last laid out, so it comes back from where it went. First declared, it is where it is asked to
-  be, with no transition: a window that appears is not an event the game asked to animate.
-- **A follower is a floating box at the pointer** (`follower`), below a tooltip's z and taking no
-  input. It may start at the widget clicked last (`clicked_at`, the center of the last click on any
-  widget) and spring to the pointer, then follow it exactly — not a spring chasing the pointer, whose
-  lag would put a building down where the pointer was a moment before.
+- **Motion is one thing: an element drawn in a `Pose`, eased toward a target** — moved, scaled and
+  turned about its center and faded, by a spring (`Spring`, which carries its speed into a target that
+  changes on the way) or a timed curve (`Easing`, started again from where it is when its target
+  changes) — over the steps `begin` is handed, its `Animation` kept by its id while it is declared,
+  forgotten as a scroll area is. Every case is a target and an easing: a widget's state's pose
+  (`Style.Motion`: a slot's or a button's pop under the pointer, plain style data), the game's
+  (`animate`, on top of the state's), a window or a box shown or hidden (`transition`), a follower
+  easing from where it started to its point. Not a mode per case — a slot's lift, a window's slide —
+  each a second copy of easing a value over time with its own fields to keep in step.
+- **A pose is drawing only**: an element's quads, and its descendants', are posed about its center
+  after layout (`Effect`) and drawn last in their root, so a popped slot is over its neighbors. Not its
+  box moved in the layout, which would push the row about; and the pointer meets it where it rests,
+  so a slot risen off the pointer does not drop back and rise again at its bottom edge. **Effects
+  reach by subtree** (`start..end`), not by walking a root, because a floating box inside an element is
+  a root of its own — a slot's count, a window's floating children — and they compose, the innermost
+  first. **Nothing is kept for what never moves**: a still `Style.Motion`, an element always shown.
+- **A hidden window or box is declared into no box once it is out** (`WindowOptions.shown`,
+  `Element.shown`): opened with no layout node, as a box gone without for want of memory is, so the
+  game declares what it holds the same whether it shows or not, and nothing of it is laid out, drawn
+  or pointed at. While it goes it takes no input — its root is none. A window's out pose is toward its
+  anchor's edge by its size, kept from when it was last laid out, so it stays out and comes back from
+  where it went; a box's is the game's (`Element.out`). First declared, it is where it is asked to be:
+  appearing is not an event the game asked to animate.
+- **A follower is a floating box at a point** (`follower`: the pointer or any point), below a tooltip's
+  z and taking no input, starting where another element was (`FollowerOptions.from`, from `lastBounds`)
+  and easing to rest at its point — drawn there exactly once it has, so a building is put down where the
+  pointer is, not where it was a moment before.
 - **Ids are a label hashed with its window's title**; `##` hides the rest of a label, as Dear ImGui's
   do, slots are known by index, and a box with no name by its place in its parent. Two widgets of one
   label in one window share their state.

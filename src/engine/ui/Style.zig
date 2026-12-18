@@ -9,7 +9,8 @@ const std = @import("std");
 const core = @import("core");
 const math = @import("math");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
-const Spring = @import("Spring.zig");
+const Pose = @import("Pose.zig");
+const Easing = @import("easing.zig").Easing;
 
 /// The font every text is written in.
 font: core.Assets.Font,
@@ -25,6 +26,8 @@ disabled_text_color: math.Color = math.Color.fromSrgb8(140, 140, 140, 255),
 window_panel: ?Panel = null,
 /// A window's fill, or its art's tint.
 window_color: math.Color = math.Color.fromSrgb8(22, 24, 30, 230),
+/// How every button moves, by its state.
+button_motion: Motion = .{},
 /// The art behind every button, sliced and tinted by `button_colors`; `null` draws plain rectangles.
 button_panel: ?Panel = null,
 button_colors: States = .{
@@ -61,19 +64,9 @@ bar_width: f32 = 160,
 bar_height: f32 = 10,
 /// An item slot's side; a hexagonal slot's width, from corner to corner (`Shape`).
 slot_size: f32 = 48,
-/// How far a slot rises under the pointer, in points, its art and item together; zero, with
-/// `slot_lift_scale` 1 and `slot_lift_tilt` 0, keeps slots still. Where the pointer meets it stays
-/// where it rests.
-slot_lift: f32 = 0,
-/// A risen slot's size, times its own: 1.1 grows it by a tenth.
-slot_lift_scale: f32 = 1,
-/// How far a risen slot leans its top toward the pointer at most, in radians, when the pointer is at
-/// its side.
-slot_lift_tilt: f32 = 0,
-/// A selected slot stays risen, as one under the pointer is.
-slot_selected_lifted: bool = false,
-/// How a slot rises and settles back: below a damping ratio of 1 it overshoots and swings back.
-slot_spring: Spring = .{ .frequency = 4, .damping_ratio = 0.55 },
+/// How every slot moves, by its state: a card's pop under the pointer is
+/// `.{ .hovered = .{ .offset = .{ .x = 0, .y = 6 }, .scale = 1.08 }, .tilt = 0.1 }`.
+slot_motion: Motion = .{},
 
 /// The art behind every tooltip, sliced and tinted by `tooltip_color`; `null` draws a plain rectangle.
 tooltip_panel: ?Panel = null,
@@ -88,10 +81,11 @@ tooltip_offset: math.Vec2f = .{ .x = 16, .y = 16 },
 /// How long the pointer rests on a widget before its tooltip shows, counted in the steps `Ui.begin`
 /// is handed; zero shows it on the first step the pointer is over the widget.
 tooltip_delay: std.Io.Duration = .zero,
-/// How long a window takes to slide in or away and fade (`WindowOptions.shown`).
-window_transition: std.Io.Duration = .fromMilliseconds(200),
-/// How a follower that starts at a clicked widget eases to the pointer (`Ui.follower`).
-follower_spring: Spring = .{ .frequency = 3, .damping_ratio = 0.6 },
+/// How a window or a box shown or hidden moves between in and out (`WindowOptions.shown`,
+/// `Ui.Element.shown`).
+transition: Easing = .{ .timed = .{ .duration = .fromMilliseconds(200), .curve = .ease_in_out } },
+/// How a follower moves from where it starts to its point (`Ui.follower`).
+follower_easing: Easing = .{ .spring = .{ .frequency = 3, .damping_ratio = 0.6 } },
 
 /// How far a notch of the wheel scrolls a scroll area, in points.
 scroll_speed: f32 = 48,
@@ -107,6 +101,28 @@ pub const Panel = struct {
     /// The sprite's index in the atlas — the generated `<atlas>_sprites` namespace's.
     sprite: u32,
     slice: sprites.Slice,
+};
+
+/// How a kind of widget is drawn in each of its states, eased from one to the next: drawing only, the
+/// pointer meeting it where it rests. One state at a time, the first of disabled, pressed, hovered,
+/// selected and idle that holds. All at rest, with no tilt, it stays still and nothing is kept.
+pub const Motion = struct {
+    idle: Pose = .rest,
+    hovered: Pose = .rest,
+    pressed: Pose = .rest,
+    selected: Pose = .rest,
+    disabled: Pose = .rest,
+    /// How it moves from one state's pose to the next: by default a spring that overshoots a little.
+    easing: Easing = .{ .spring = .{ .frequency = 4, .damping_ratio = 0.55 } },
+    /// How far it leans its top toward the pointer while hovered, at most, in radians — when the
+    /// pointer is at its side — on top of its state's pose.
+    tilt: f32 = 0,
+
+    /// Whether it never moves.
+    pub fn isStill(self: Motion) bool {
+        return self.tilt == 0 and std.meta.eql(self.idle, Pose.rest) and std.meta.eql(self.hovered, Pose.rest) and
+            std.meta.eql(self.pressed, Pose.rest) and std.meta.eql(self.selected, Pose.rest) and std.meta.eql(self.disabled, Pose.rest);
+    }
 };
 
 /// The shape of an item slot.

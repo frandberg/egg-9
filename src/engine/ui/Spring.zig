@@ -1,6 +1,6 @@
-//! A damped spring pulling a value toward a target: how a `Ui` moves a slot rising under the pointer
-//! and a follower easing into the hand. Below a damping ratio of 1 it overshoots its target and
-//! swings back, settling sooner the higher its frequency.
+//! A damped spring pulling a value toward a target: one way a `Ui` eases an element's pose
+//! (`Easing.spring`). Below a damping ratio of 1 it overshoots its target and swings back, settling
+//! sooner the higher its frequency.
 
 const std = @import("std");
 
