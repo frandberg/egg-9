@@ -469,6 +469,46 @@ test "a screen quad lands on the output's pixels whatever the camera does, encod
     }
 }
 
+test "a clipped quad draws only inside its clip, and what follows unclipped draws everywhere again" {
+    // On the screen layer of a 32x16 sRGB output, in this order:
+    // - a white quad over the whole output, clipped to columns 4..11 and rows 2..7 from the top;
+    // - another, clipped to a rectangle from (-10, -10) 12 by 13, which the target cuts to columns
+    //   0..1 and rows 0..2;
+    // - a 2x2 red quad, unclipped, centered on (21, 3) from the bottom-left: columns 20..21 and rows
+    //   12..13 from the top — drawn only if the scissor goes back to the whole target;
+    // - a white quad over the whole output, clipped to a rectangle wholly off it: nothing.
+    // Probes, by hand: white (255) inside each clip, red (255, 0, 0) where the red quad is, and the
+    // clear, (89, 89, 89), just outside each clip's edges.
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    const gpu = backend.gpuContext();
+    const allocator = std.testing.allocator;
+    const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 1.0 } }) };
+    var renderer = try engine.renderer2d.Renderer2D.init(allocator, gpu, .{});
+    defer renderer.deinit();
+    const group = try renderer.createGroup();
+    const whole: math.Transform2D = .{ .position = .{ .x = 16, .y = 8, .z = 0 }, .scale = .{ .x = 32, .y = 16 }, .rotation = 0 };
+    try renderer.drawScreen(.{ .transform = whole, .texture = null, .clip = .{ .origin = .{ .x = 4, .y = 2 }, .size = .{ .width = 8, .height = 6 } } });
+    try renderer.drawScreen(.{ .transform = whole, .texture = null, .clip = .{ .origin = .{ .x = -10, .y = -10 }, .size = .{ .width = 12, .height = 13 } } });
+    try renderer.drawScreen(.{ .transform = quad(21, 3, 0, 2), .texture = null, .tint = .{ .r = 1, .g = 0, .b = 0, .a = 1 } });
+    try renderer.drawScreen(.{ .transform = whole, .texture = null, .clip = .{ .origin = .{ .x = 40, .y = 0 }, .size = .{ .width = 8, .height = 8 } } });
+    var pixels: [filter_size.width * filter_size.height * 4]u8 = undefined;
+    try renderSized(backend, &renderer, group, camera, filter_size, .r8g8b8a8_srgb, &pixels);
+    try expectProbeSet(&pixels, filter_size.width, &.{
+        .{ .column = 4, .row = 2, .rgba = .{ 255, 255, 255, 255 }, .what = "the first clip's top-left pixel" },
+        .{ .column = 11, .row = 7, .rgba = .{ 255, 255, 255, 255 }, .what = "the first clip's bottom-right pixel" },
+        .{ .column = 3, .row = 2, .rgba = .{ 89, 89, 89, 255 }, .what = "left of the first clip" },
+        .{ .column = 12, .row = 7, .rgba = .{ 89, 89, 89, 255 }, .what = "right of the first clip" },
+        .{ .column = 4, .row = 8, .rgba = .{ 89, 89, 89, 255 }, .what = "below the first clip" },
+        .{ .column = 0, .row = 0, .rgba = .{ 255, 255, 255, 255 }, .what = "the cut clip's top-left pixel" },
+        .{ .column = 1, .row = 2, .rgba = .{ 255, 255, 255, 255 }, .what = "the cut clip's bottom-right pixel" },
+        .{ .column = 2, .row = 0, .rgba = .{ 89, 89, 89, 255 }, .what = "right of the cut clip" },
+        .{ .column = 0, .row = 3, .rgba = .{ 89, 89, 89, 255 }, .what = "below the cut clip" },
+        .{ .column = 20, .row = 12, .rgba = .{ 255, 0, 0, 255 }, .what = "the unclipped quad after the clipped ones" },
+        .{ .column = 21, .row = 13, .rgba = .{ 255, 0, 0, 255 }, .what = "the unclipped quad, its other corner" },
+        .{ .column = 30, .row = 14, .rgba = .{ 89, 89, 89, 255 }, .what = "nothing from the clip off the output" },
+    });
+}
+
 test "a frame that fails draws nothing it recorded in the next" {
     // A screen quad recorded, then a `render` onto a depth output, which fails at the output's format
     // — after the world's passes ran, before the screen layer's. The next frame records nothing, so

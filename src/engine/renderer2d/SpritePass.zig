@@ -150,6 +150,11 @@ pub const Quad = struct {
     /// pass turns them into the world with the quad — turned, flipped and, for a `source_rotated`
     /// sprite, turned back with its texcoords. A non-uniform scale is not applied to them.
     normal_map: ?Gpu.Texture.Handle = null,
+    /// Only what falls inside this rectangle of the target is drawn, in its pixels from its top-left —
+    /// a scroll area's edges; `null` draws everywhere. It may reach past the target, which cuts it
+    /// there. Quads in a row of the draw order with one clip are drawn together, so a clip costs a
+    /// draw where it changes.
+    clip: ?math.Recti = null,
 
     pub const Coverage = union(enum) {
         /// The texel is a color, multiplied by `tint`.
@@ -197,6 +202,8 @@ const Draw = struct {
     /// Resolved to a table index by `render`, so `draw` makes no device call.
     texture: ?Gpu.Texture.Handle,
     normal_map: ?Gpu.Texture.Handle,
+    /// Read once per quad, where the draws are split into runs of one clip.
+    clip: ?math.Recti,
     quad_data: QuadData,
 };
 
@@ -262,6 +269,8 @@ pub const Placed = struct {
     texture: ?Gpu.Texture.Handle,
     normal_map: ?Gpu.Texture.Handle = null,
     sort_order: i16 = 0,
+    /// `Quad.clip`.
+    clip: ?math.Recti = null,
     data: QuadData,
 
     pub fn fromQuad(quad: Quad) Placed {
@@ -269,6 +278,7 @@ pub const Placed = struct {
             .texture = quad.texture,
             .normal_map = quad.normal_map,
             .sort_order = quad.sort_order,
+            .clip = quad.clip,
             .data = .{
                 .affine = .fromTransform(quad.transform),
                 .source = quad.source,
@@ -456,6 +466,7 @@ fn append(self: *SpritePass, placed: Placed, immediate: bool) !void {
         .sort_key = .{ .depth = placed.data.affine.depth(), .sort_order = placed.sort_order, .immediate = immediate },
         .texture = placed.texture,
         .normal_map = placed.normal_map,
+        .clip = placed.clip,
         .quad_data = placed.data,
     });
 }
@@ -580,8 +591,40 @@ pub fn render(self: *SpritePass, frame: Frame, view_projection: math.Mat4f, targ
     // The global tables came with the pipeline; there is nothing else to bind.
     try cmd_buffer.setShaderConstants(self.pipeline_layout, 0, std.mem.asBytes(&push_constants));
     // Six vertices per quad and no buffers bound: `batch.vert` derives the quad and the corner from
-    // `gl_VertexIndex`.
-    try cmd_buffer.draw(@intCast(quad_count * 6), 1, 0, 0);
+    // `gl_VertexIndex`. One draw per run of quads with one clip, each under its scissor.
+    const clips = self.draws.items(.clip);
+    const whole: math.Recti = .{ .origin = .{ .x = 0, .y = 0 }, .size = target.size };
+    var scissor: ?math.Recti = null; // `beginRenderPass` set the whole target
+    var start: usize = 0;
+    while (start < quad_count) {
+        const clip = clips[self.order.items[start]];
+        var end = start + 1;
+        while (end < quad_count and std.meta.eql(clips[self.order.items[end]], clip)) end += 1;
+        defer start = end;
+        const wanted = if (clip) |rect| cutToTarget(rect, target.size) orelse continue else whole;
+        if (!std.meta.eql(scissor orelse whole, wanted)) try cmd_buffer.setScissor(wanted);
+        scissor = wanted;
+        try cmd_buffer.draw(@intCast((end - start) * 6), 1, @intCast(start * 6), 0);
+    }
+}
+
+/// `clip` cut to a target of `size`, or `null` where none of it is on the target.
+fn cutToTarget(clip: math.Recti, size: math.Size2Du) ?math.Recti {
+    const right = @min(@as(i64, clip.origin.x) + clip.size.width, size.width);
+    const bottom = @min(@as(i64, clip.origin.y) + clip.size.height, size.height);
+    const left = @max(clip.origin.x, 0);
+    const top = @max(clip.origin.y, 0);
+    if (right <= left or bottom <= top) return null;
+    return .{ .origin = .{ .x = left, .y = top }, .size = .{ .width = @intCast(right - left), .height = @intCast(bottom - top) } };
+}
+
+test "a clip is cut to the target, and one wholly off it is nothing" {
+    const size: math.Size2Du = .{ .width = 100, .height = 50 };
+    try std.testing.expectEqual(math.Recti{ .origin = .{ .x = 0, .y = 10 }, .size = .{ .width = 20, .height = 40 } }, cutToTarget(.{ .origin = .{ .x = -10, .y = 10 }, .size = .{ .width = 30, .height = 90 } }, size).?);
+    try std.testing.expectEqual(math.Recti{ .origin = .{ .x = 5, .y = 5 }, .size = .{ .width = 10, .height = 10 } }, cutToTarget(.{ .origin = .{ .x = 5, .y = 5 }, .size = .{ .width = 10, .height = 10 } }, size).?);
+    try std.testing.expectEqual(@as(?math.Recti, null), cutToTarget(.{ .origin = .{ .x = 100, .y = 0 }, .size = .{ .width = 10, .height = 10 } }, size));
+    try std.testing.expectEqual(@as(?math.Recti, null), cutToTarget(.{ .origin = .{ .x = -20, .y = 0 }, .size = .{ .width = 20, .height = 10 } }, size));
+    try std.testing.expectEqual(@as(?math.Recti, null), cutToTarget(.{ .origin = .{ .x = 0, .y = 0 }, .size = .{ .width = 0, .height = 10 } }, size));
 }
 
 /// One quad as `batch.vert` reads it. Everything per-vertex — the corners, the V flip, the rotated

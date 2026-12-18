@@ -395,6 +395,15 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     golden test `"an ellipse quad covers the ellipse inscribed in it…"` checks a disc, a ring and a
     textured quad drawn from part of its texture: the tint inside and the clear outside exactly, a
     pixel on the edge between.
+- **A quad may be clipped to a rectangle of the target** (`Quad.clip`, in its pixels from its top-left):
+  `render` splits its one draw into a draw per run of quads with one clip in the draw order, each under
+  `CommandBuffer.setScissor`, and the scissor back to the whole target where a run has none. What a
+  scroll area clips with, and what every ImGui draw command carries. Not a rectangle in each quad's
+  record discarded in the fragment shader, which would grow every quad, world sprites included, by a
+  sixth for what a few UI quads use; nor quads cut on the CPU, right only for quads that do not turn.
+  A clip costs a draw where it changes, and a clip wholly off the target draws nothing. The golden
+  test `"a clipped quad draws only inside its clip…"` probes each edge, a clip the target cuts, and an
+  unclipped quad after clipped ones.
 - **Capacity grows; it is not a cap.** `Desc.max_quads` (default 1024) sizes the quad buffer, and
   `render` doubles it when a frame submits more (`record_buffer.zig`'s `reserve`) rather than failing.
   `draw` grows its own columns, so the only fixed size is the GPU buffer's. 100k quads render
