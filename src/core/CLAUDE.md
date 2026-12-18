@@ -393,6 +393,15 @@ Key pieces:
     the scene, folds only the events meant for the game into a second one — not the keys typed into
     an inspector field — and hands the game its `input()`. The fold is identical either way; what
     differs is who feeds it.
+  - **A game reads actions, not keys** (`input/actions.zig`, `Input.Actions(Action)`): it names what
+    the player does in an enum, gives each a `Control` — a button (any of its bindings) or a vector
+    (four directions of bindings) — and asks `pressed`/`down`/`released`/`vector` of a per-step view
+    over its `Input`. **Bindings are data stored inline** (`utils.BoundedArray`, at most four a set),
+    so a player's own set is a copy of the defaults the game changes, and a settings screen or file
+    can write them. A button is *pressed* when it starts — a second binding pressed while one is held
+    is not a new press — and *released* only when its last binding comes up. Actions read the `Input`
+    they are handed and nothing else, so whatever decides what a game is fed (`forwards`, a UI that
+    took a click) decides for its actions too. Raw key reads (`isAnyDown`) stay, for tools and tests.
   - **Mouse buttons have release edges** like keys (`wasMouseButtonReleased`), and like keys only a
     button that was held comes up.
   - **`Input` has no `setCursorMode`.** A forward to `WindowSystem.Context.setCursorMode` would be a

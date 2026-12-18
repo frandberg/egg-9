@@ -40,6 +40,7 @@ test {
     _ = @import("gpu/surface.zig");
     _ = @import("gpu/write.zig");
     _ = @import("input/Input.zig");
+    _ = @import("input/actions.zig");
     _ = @import("input/keys.zig");
     _ = @import("rendering/rendering.zig");
     _ = @import("rendering/CommandBuffer.zig");

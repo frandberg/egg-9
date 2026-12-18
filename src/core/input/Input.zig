@@ -14,6 +14,9 @@ pub const Key = vocabulary.Key;
 pub const KeyAction = vocabulary.KeyAction;
 pub const MouseButton = vocabulary.MouseButton;
 pub const Modifiers = vocabulary.Modifiers;
+/// A game's input as the actions it names — move, attack, pause — bound to keys and buttons as data.
+/// See `actions.zig`.
+pub const Actions = @import("actions.zig").Actions;
 
 const Input = @This();
 
