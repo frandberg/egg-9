@@ -972,7 +972,7 @@ test "a backdrop whose texture cannot be loaded is asked again only once the ass
         fn loadTexture(ctx: *anyopaque, _: engine.asset.TextureHandle) anyerror!void {
             const self: *@This() = @ptrCast(@alignCast(ctx));
             self.loads += 1;
-            return error.Unsupported;
+            return error.TextureImageUnrecognized;
         }
     };
     const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {
@@ -990,13 +990,13 @@ test "a backdrop whose texture cannot be loaded is asked again only once the ass
     const backdrop: engine.renderer2d.background.Backdrop = .{ .texture = .fromInt(0x00000000_0000_4000_8000_0000000000a4) };
 
     try std.testing.expectEqual(@as(?anyerror, null), drawing.findBackdropFailure(backdrop.texture));
-    for (0..3) |_| try std.testing.expectError(error.Unsupported, drawing.resolveBackdrop(&owned, backdrop));
+    for (0..3) |_| try std.testing.expectError(error.TextureImageUnrecognized, drawing.resolveBackdrop(&owned, backdrop));
     try std.testing.expectEqual(@as(u32, 1), undecodable.loads);
-    try std.testing.expectEqual(@as(?anyerror, error.Unsupported), drawing.findBackdropFailure(backdrop.texture));
+    try std.testing.expectEqual(@as(?anyerror, error.TextureImageUnrecognized), drawing.findBackdropFailure(backdrop.texture));
     // A reload may have brought a texture that decodes.
     drawing.forgetBuilt();
     try std.testing.expectEqual(@as(?anyerror, null), drawing.findBackdropFailure(backdrop.texture));
-    try std.testing.expectError(error.Unsupported, drawing.resolveBackdrop(&owned, backdrop));
+    try std.testing.expectError(error.TextureImageUnrecognized, drawing.resolveBackdrop(&owned, backdrop));
     try std.testing.expectEqual(@as(u32, 2), undecodable.loads);
 }
 
