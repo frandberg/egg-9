@@ -38,6 +38,9 @@ buses: []BusState,
 chain_gains: []f32,
 /// Whether a bus, or one above it, is paused, in the block being mixed.
 chain_paused: []bool,
+/// How many times an end or a release has had to wait for room in the event ring: the app's thread
+/// collecting less often than the audio thread fills it. Read from the app's thread.
+waits: std.atomic.Value(u32) = .init(0),
 
 const VoiceState = struct {
     /// Playing or paused; a free slot is not.
@@ -181,7 +184,10 @@ pub fn apply(self: *Graph, cmd: Command, events: *Events) bool {
             self.buses[set.bus].listener = set.listener;
         },
         .release_sound => |sound| {
-            if (events.freeCount() == 0) return false;
+            if (events.freeCount() == 0) {
+                _ = self.waits.fetchAdd(1, .monotonic);
+                return false;
+            }
             for (self.voices) |*voice| {
                 if (voice.active and voice.sound == sound) self.end(voice, events);
             }
@@ -233,6 +239,7 @@ fn end(self: *Graph, voice: *VoiceState, events: *Events) void {
     voice.stopping = false;
     const index = (@intFromPtr(voice) - @intFromPtr(self.voices.ptr)) / @sizeOf(VoiceState);
     voice.ended_unreported = !events.push(.{ .voice_ended = .{ .index = @intCast(index), .generation = voice.generation } });
+    if (voice.ended_unreported) _ = self.waits.fetchAdd(1, .monotonic);
 }
 
 /// Mix the next `out.len / channels` frames into `out`, interleaved left and right, overwriting it,

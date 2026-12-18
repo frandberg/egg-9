@@ -7,8 +7,8 @@ pub const Handle = utils.DistinctInt(.sound, u32);
 
 /// The rates a sound may have, in frames per second: from a telephone's to a studio's. A voice
 /// resamples whatever its sound's rate is to the mixer's, so any rate between plays at its pitch.
-pub const min_rate = 8_000;
-pub const max_rate = 192_000;
+pub const min_rate: u32 = 8_000;
+pub const max_rate: u32 = 192_000;
 
 pub const Desc = struct {
     /// One (mono) or two (stereo, left first in each frame).

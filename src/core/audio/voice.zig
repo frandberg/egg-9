@@ -15,8 +15,8 @@ pub const Handle = utils.SlotHandle(.voice);
 
 /// The pitches a voice may play at, as a rate: 2 is an octave up and twice as fast, 0.5 an octave
 /// down.
-pub const min_pitch = 1.0 / 16.0;
-pub const max_pitch = 16.0;
+pub const min_pitch: f32 = 1.0 / 16.0;
+pub const max_pitch: f32 = 16.0;
 
 pub const Desc = struct {
     sound: Sound.Handle,

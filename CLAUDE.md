@@ -91,7 +91,15 @@ At the root:
     above it, a placed stereo sound mixed to mono and moved, an unplaced one placed by a position;
     attenuation whole within its near distance, held at its far one and falling between for each
     rolloff; a voice on the side of the listener it is on however the listener turns; a 2D placement
-    heard as the same layout on a 3D world's ground;
+    heard as the same layout on a 3D world's ground; and the mixer through `core.Audio` — a sound
+    played reaching `render`, a slot played into again only once its end is collected and its old
+    handle missing, a stopped voice no longer playing at once and ending after its fade, a full queue
+    refusing a call and a batch whole, a destroyed sound stopping its voices and freed only once the
+    audio thread lets it go, a bus destroyed taking what is under it and freeing its slots, a view
+    making, playing and listening under its root and refused its root's destruction, each value out of
+    its range by name, durations in frames, each allocation failed in turn, and the audio thread
+    rendering on a thread of its own while the app's plays, stops and destroys, every voice ending
+    once; the ring through two threads in order;
   - **`gpu_parts`**: a destroyed resource held until both timelines pass what it waits for, oldest
     first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
     reused and coalesced, a push of shader constants reaching every stage it overlaps, each

@@ -4,7 +4,8 @@ Module name `mixer` — `core.Audio`'s one implementation, in portable Zig, on `
 `utils`. Only the output that calls it is per platform (`src/coreaudio/`, `coreaudio_api`); this file
 holds what is the mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
 
-- **Layout**: `Graph.zig` (the audio thread's side: voices, buses, `render`), `command.zig` (what
+- **Layout**: `Mixer.zig` (the principal type: `core.Audio` on the app's thread, `render` for the
+  output, `pump`), `Graph.zig` (the audio thread's side: voices, buses, `render`), `command.zig` (what
   passes between the threads), `ring.zig` (the queue they pass through), `SoundData.zig` (a sound's
   frames as both threads hold them), `resample.zig` (a sound read between its frames), `spatial.zig`
   (a voice's gain in each speaker).
@@ -57,3 +58,35 @@ holds what is the mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
 - **A released sound waits for room to say so** (`Graph.apply` returning `false`): its frames are
   freed only once the app's thread hears they are let go, so a release that cannot be reported is not
   carried out, and the commands behind it wait with it. The order of commands is never broken.
+- **Two threads, two rings, no lock** (`Mixer.zig`): every call queues a fixed-size command on a
+  single-producer, single-consumer ring, which `render` takes at the top of its next block; the audio
+  thread reports back on a second ring, which `pump` collects once a frame. A release store on push and
+  an acquire load on pop are the whole of the synchronization. A full command ring is
+  `error.CommandQueueFull`, nothing queued — a batch is checked for room whole before any of it is.
+  - **One caller thread, asserted** (`Mixer.owner`, the thread `init` ran on): a second producer would
+    need a ring that takes several, and nothing calls from two threads yet.
+- **The app's thread mirrors the voice pool** (`Mixer.voices`, a `utils.SlotMap`): `play` mints the
+  slot and its generation at once, so a handle is returned without waiting for the audio thread, and
+  the slot is freed — its generation moved on — only when `pump` collects the voice's end. Live voices
+  are capped at `max_voices`, so the map's slots never outnumber the graph's.
+  - **`isPlaying` is the mirror's answer**: false at once after a call that stops the voice — `stop`, a
+    destroyed sound or bus above it — even while the audio thread fades it out, and false after a
+    one-shot ran out only once `pump` has collected that. A caller asks whether its voice is still
+    going, not whether the audio thread has a sample of it left.
+- **Buses' slots are the app's thread's to reuse at once; sounds' frames are not.** A bus is created
+  and destroyed only by commands, in order, so a slot destroyed and made again is two commands the
+  audio thread meets in that order. A sound's frames are read by the audio thread while any voice
+  plays them, so `destroySound` queues a release, and the frames are freed when the release comes back
+  (`Event.sound_released`) — the GPU's rule that a destroy never waits, kept here by the same protocol
+  the voices' ends use.
+- **`deinit` drains its own queues** once the output has stopped: a destroyed sound is either still in
+  the command ring or, released, in the event ring, never both, so the frames of each are found and
+  freed with the live ones.
+- **Problems on the audio thread are counted, never logged there** (`Graph.waits`): an end or a release
+  that had to wait for room in the event ring. `pump` warns of it once, under `mixer` — it means `pump`
+  is called less often than the audio thread fills the ring.
+- **How much a mixer holds is `Mixer.Options`**: voices, buses and the command ring's length, all
+  allocated at `init`. The runtime's configuration names these when audio is declared (`[config]`, a
+  later step); until then the options are the mixer's own.
+- **Hazard: with no device the output stops calling**, so voices hold where they were and `isPlaying`
+  stays true; nothing ends until the output calls again.

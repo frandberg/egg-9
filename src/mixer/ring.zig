@@ -94,3 +94,28 @@ test "a full ring refuses a push and keeps what it holds" {
     try std.testing.expect(ring.push(4));
     for (1..5) |i| try std.testing.expectEqual(@as(u32, @intCast(i)), ring.pop().?);
 }
+
+test "two threads pass every item through a small ring in order, none lost or seen twice" {
+    var ring: Ring(u64) = try .init(std.testing.allocator, 8);
+    defer ring.deinit(std.testing.allocator);
+    const count = 200_000;
+
+    const Producer = struct {
+        fn run(target: *Ring(u64)) void {
+            var next: u64 = 0;
+            while (next < count) {
+                if (target.push(next)) next += 1 else std.atomic.spinLoopHint();
+            }
+        }
+    };
+    const thread = try std.Thread.spawn(.{}, Producer.run, .{&ring});
+    var expected: u64 = 0;
+    while (expected < count) {
+        if (ring.pop()) |item| {
+            try std.testing.expectEqual(expected, item);
+            expected += 1;
+        } else std.atomic.spinLoopHint();
+    }
+    thread.join();
+    try std.testing.expectEqual(null, ring.pop());
+}
