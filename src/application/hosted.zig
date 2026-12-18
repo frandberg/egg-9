@@ -34,10 +34,18 @@ pub fn Hosted(comptime App: type) type {
         pub const ReloadError = if (@hasDecl(App, "onReload")) ErrorSetOf(@TypeOf(App.onReload)) else error{};
 
         /// Start `App` where it will live: the app may keep pointers into itself, so it is initialized
-        /// in place rather than returned and moved — `self` must not move afterwards. `start_scene` is
-        /// the scene it starts on, for an app declaring `start_scene`, else `{}`.
+        /// in place rather than returned and moved — `self` must not move afterwards. Every field of
+        /// the app that has a default holds it when `onInit` is called; the rest are undefined until
+        /// `onInit` sets them. `start_scene` is the scene it starts on, for an app declaring
+        /// `start_scene`, else `{}`.
         pub fn start(self: *Self, ctx: interface.Context(App.declaration), start_scene: interface.StartScene(App.declaration)) StartError!void {
             self.* = .{ .app = undefined };
+            const info = @typeInfo(App).@"struct";
+            inline for (info.field_names, info.field_types, info.field_attrs) |name, FieldType, attrs| {
+                if (comptime !attrs.@"comptime") {
+                    if (comptime attrs.defaultValue(FieldType)) |default| @field(self.app, name) = default;
+                }
+            }
             if (comptime App.declaration.start_scene) {
                 try App.onInit(&self.app, ctx, start_scene);
             } else {
@@ -97,12 +105,10 @@ const Counter = struct {
     quit_next: bool = false,
     /// Where `onInit` ran.
     address: usize = 0,
-    /// Field by field, as an app initializing itself in place may: what `Hosted` holds beside the app
-    /// is then `Hosted`'s to have set, which is what the first test checks.
+    /// One field alone, as an app initializing itself in place may: its other fields' defaults and
+    /// what `Hosted` holds beside the app are then `Hosted`'s to have set, which the first two tests
+    /// check.
     pub fn onInit(self: *Counter, _: interface.Context(declaration)) !void {
-        self.updates = 0;
-        self.saw_press = false;
-        self.quit_next = false;
         self.address = @intFromPtr(self);
     }
     pub fn onDeinit(_: *Counter) void {}
@@ -133,6 +139,15 @@ test "an app is initialized where it lives, and what it reads starts at its defa
     const input = hosted.input.input();
     try std.testing.expectEqual(@as(@TypeOf(input.scrollDelta()), .{ .x = 0, .y = 0 }), input.scrollDelta());
     try std.testing.expectEqual(@as(@TypeOf(input.cursorDelta()), .{ .x = 0, .y = 0 }), input.cursorDelta());
+}
+
+test "an app's fields hold their defaults when its onInit sets only some" {
+    var hosted: Hosted(Counter) = undefined;
+    // Debug's undefined bytes are 0xaa: an `updates` never given its default reads as 0xaaaaaaaa.
+    @memset(std.mem.asBytes(&hosted), 0xaa);
+    try hosted.start(testContext(), {});
+    defer hosted.stop();
+    try std.testing.expectEqual(@as(u32, 0), hosted.app.updates);
 }
 
 /// A fake app starting on the scene its host names: what `onInit` was handed.

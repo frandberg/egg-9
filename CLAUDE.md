@@ -90,7 +90,7 @@ At the root:
     against a mesh's triangles — the nearest from either side — texel
     sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
     interface's set, the
-    input fold's edges and focus rules; an app initialized where it lives, its declaration checked —
+    input fold's edges and focus rules; an app initialized where it lives, at its fields' defaults, its declaration checked —
     `onInit` against its start scene, a program's start scene against its app — and started on the
     scene its host names, the settings directory in Application Support, a game behind its library api — the description of its own components carried — started
     in the host's memory, on the scene lent or refused without one,

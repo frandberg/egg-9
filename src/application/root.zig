@@ -28,11 +28,11 @@
 //! **Each callback names its error set**, exactly what it can return (`pub const InitError = …`), as
 //! every public function does; a host passes it on as it is (`Hosted`'s `StartError` and the rest).
 //!
-//! **`onInit` initializes the app where it lives**, so the app may keep pointers into itself. `self`
-//! is undefined memory on entry, so a field-by-field `onInit` silently drops every field's default:
-//! build what can fail into locals with their `errdefer`s, then assign the struct whole, once —
-//! `self.* = .{ ... }`, a literal, which applies the defaults — and never one that reads `self.x`,
-//! since a result location may alias what it is built from.
+//! **`onInit` initializes the app where it lives**, so the app may keep pointers into itself. On
+//! entry every field that has a default holds it, and every other field is undefined until `onInit`
+//! sets it. Build what can fail into locals with their `errdefer`s, then assign them — field by field,
+//! or the struct whole, `self.* = .{ ... }`, a literal that never reads `self.x`, since a result
+//! location may alias what it is built from.
 //!
 //! **An app declaring `start_scene` is handed the scene it starts on**, which its host chooses, and
 //! loads it itself; one it has no use for is its to refuse, as an error from `onInit`.

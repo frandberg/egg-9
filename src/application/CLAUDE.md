@@ -173,10 +173,14 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   app's job (`core.InputState.forwards`).
 - **An app is initialized where it lives: `onInit(self: *App, …)`.** Not `onInit` returning the app
   by value for the host to copy: nothing in the app could then point into itself, and doing so anyway
-  is undefined behavior with no error. `check` refuses that shape by name. The slot is undefined
-  memory, which is why `onInit` must write the struct whole, once (`root.zig`); `Hosted.start` sets
-  what it holds beside the app itself, and `Hosted`'s
-  `"an app is initialized where it lives, and what it reads starts at its defaults"` pins that.
+  is undefined behavior with no error. `check` refuses that shape by name.
+- **`Hosted.start` gives each field with a default its default before `onInit`**, and sets what it
+  holds beside the app itself. The slot is otherwise undefined memory, and an `onInit` that sets
+  fields one by one would leave a defaulted field it never names as garbage — a field the app's author
+  believes set, which no compile error and no test of the app's own catches. Not a `check` refusing
+  apps with defaults: that would name the trap and keep it. `Hosted`'s
+  `"an app is initialized where it lives, and what it reads starts at its defaults"` and
+  `"an app's fields hold their defaults when its onInit sets only some"` pin both.
 
 ## How something runs an app (`Hosted`)
 
