@@ -31,6 +31,9 @@ pub const Modules = struct {
     math: *std.Build.Module,
     /// Exported for its test step, as `math` is: the backends merely import it.
     gpu_parts: *std.Build.Module,
+    /// `core.Audio`'s one implementation (`src/mixer/`), exported for its test step: what runs a
+    /// program resolves it by name.
+    mixer: *std.Build.Module,
     /// The Cocoa window system, on a macOS target, exported for its test step: what needs no window.
     cocoa: ?*std.Build.Module,
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui built by `imgui.zig`. What the editor builds its
@@ -245,6 +248,14 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ core_import, math_import, utils_import },
     });
     const gpu_parts_import = std.Build.Module.Import{ .name = "gpu_parts", .module = gpu_parts };
+
+    // `core.Audio` in portable Zig: the mixer every program's audio is, whatever output calls it.
+    const mixer = b.addModule("mixer", .{
+        .root_source_file = b.path("src/mixer/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{ core_import, math_import, utils_import },
+    });
 
     // The Metal backend: darwin-zig generates its bindings from the SDK installed where it builds. Absent until the package is fetched, which the
     // lazy dependency asks for, configure then running again. One instance of the bindings, AppKit's
@@ -480,6 +491,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .core = core,
         .math = math,
         .gpu_parts = gpu_parts,
+        .mixer = mixer,
         .cocoa = cocoa_api,
         .repository = repository,
     };

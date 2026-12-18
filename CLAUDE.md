@@ -79,6 +79,15 @@ At the root:
   - **`cocoa_api`**: a key by its code — each where its code puts it, no two codes one key —
     the modifiers, which characters are text, and an event there is no memory for reported by the next
     poll;
+  - **`mixer`**: the real mixer, rendered as the audio thread renders it, from commands applied —
+    a voice's samples exactly at its own rate, ending and saying so; volume by bus by root; a mute
+    silencing what plays on, a pause holding it where it was; a fade-in, a volume ramp and a stop's
+    fade each landing on its target exactly; a loop wrapping at the sample, at pitch 2 too; pitch 2
+    and half the rate each read at their speed; a stale generation's command dropped; an end the full
+    event ring could not take reported later, a released sound handed back after its voices and held
+    while there is no room to say so; a bus destroyed taking its voices; a render of any length the
+    frames of one in whole blocks; the ring in order across its end and full by name; the Hermite
+    curve within its bound of a sine, and the pan laws;
   - **`gpu_parts`**: a destroyed resource held until both timelines pass what it waits for, oldest
     first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
     reused and coalesced, a push of shader constants reaching every stage it overlaps, each
@@ -760,6 +769,9 @@ and nothing else — **read the ones your change touches before you edit anythin
   in `src/cocoa/`.
 - `src/metal_cocoa/CLAUDE.md` — where Metal and Cocoa meet: a layer on a window's view, and the
   display link that hands each frame its drawable.
+- `src/mixer/CLAUDE.md` — the mixer: one rate, the resampler, gains moved a block at a time, the pan
+  laws, and the real-time rules of the audio thread it renders on. Read it before changing anything in
+  `src/mixer/`.
 - `src/runtime/CLAUDE.md` — the frame and the drivers that call it, `init`'s errdefer discipline, the
   asset loader and the color-space trap. Read it before changing startup, shutdown or asset loading.
 - `src/assets/CLAUDE.md` — the asset vocabulary, the registry, manifest, atlas, tilemap, scene, prefab

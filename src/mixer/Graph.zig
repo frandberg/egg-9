@@ -1,0 +1,693 @@
+//! The mixer's audio-thread side: its voices and buses, which commands change and `render` mixes into
+//! the output, a block at a time.
+//!
+//! **Nothing here allocates, locks, logs or waits once `init` returns**, and no input reaches a panic:
+//! it runs on the platform's real-time audio thread (`src/mixer/CLAUDE.md`).
+
+const std = @import("std");
+const core = @import("core");
+const command = @import("command.zig");
+const resample = @import("resample.zig");
+const spatial = @import("spatial.zig");
+const Ring = @import("ring.zig").Ring;
+const SoundData = @import("SoundData.zig");
+
+const Voice = core.Audio.Voice;
+const Command = command.Command;
+const Event = command.Event;
+const BusIndex = command.BusIndex;
+const Events = Ring(Event);
+
+const Graph = @This();
+
+/// The mixer's rate, in frames per second: every voice is resampled to it, and the output converts it
+/// to the device's.
+pub const rate = 48_000;
+/// Left and right, interleaved in what `render` writes.
+pub const channels = 2;
+/// The most frames mixed with one set of gains, each gain moving linearly across it: long enough to
+/// cost little, short enough that a change is heard at once and never as a step.
+pub const block_frames = 128;
+/// The root bus's slot, made with the graph and never destroyed.
+pub const root_bus: BusIndex = 0;
+
+voices: []VoiceState,
+buses: []BusState,
+/// Each bus's gain through every bus above it, mute included, at the end of the block being mixed.
+chain_gains: []f32,
+/// Whether a bus, or one above it, is paused, in the block being mixed.
+chain_paused: []bool,
+
+const VoiceState = struct {
+    /// Playing or paused; a free slot is not.
+    active: bool = false,
+    /// Ended, its event waiting for room in the ring: the slot stays the app's thread's until it is told.
+    ended_unreported: bool = false,
+    /// The generation the app's thread gave its slot, which a command must name.
+    generation: u32 = 0,
+    sound: *const SoundData = undefined,
+    bus: BusIndex = root_bus,
+    /// Where it is in its sound, in the sound's frames.
+    position: f64 = 0,
+    /// How far each of the mixer's frames moves it: the sound's rate × the pitch over the mixer's.
+    step: f64 = 1,
+    looping: bool = false,
+    paused: bool = false,
+    volume: Ramp = .{},
+    /// Its fade, 0 to 1: rising after a fade-in, falling to its end after a stop.
+    fade: Ramp = .{},
+    /// Stopped: it ends when its fade reaches zero.
+    stopping: bool = false,
+    pan: f32 = 0,
+    /// Its gain in each channel at the end of the last block it was mixed in — its pan by its buses —
+    /// which the next block moves from.
+    last_gains: [2]f32 = .{ 0, 0 },
+};
+
+const BusState = struct {
+    alive: bool = false,
+    parent: BusIndex = root_bus,
+    volume: Ramp = .{},
+    muted: bool = false,
+    paused: bool = false,
+};
+
+/// A value moving linearly to a target over a number of frames, landing on it exactly.
+const Ramp = struct {
+    value: f32 = 1,
+    target: f32 = 1,
+    step: f32 = 0,
+    remaining: u32 = 0,
+
+    fn moveTo(self: *Ramp, target: f32, frames: u32) void {
+        self.target = target;
+        if (frames == 0) {
+            self.value = target;
+            self.remaining = 0;
+        } else {
+            self.step = (target - self.value) / @as(f32, @floatFromInt(frames));
+            self.remaining = frames;
+        }
+    }
+
+    /// Move `frames` frames on: by the step, or onto the target exactly where it ends.
+    fn advance(self: *Ramp, frames: u32) void {
+        if (self.remaining == 0) return;
+        if (frames >= self.remaining) {
+            self.value = self.target;
+            self.remaining = 0;
+        } else {
+            self.value += self.step * @as(f32, @floatFromInt(frames));
+            self.remaining -= frames;
+        }
+    }
+};
+
+/// A graph of `max_voices` voices and `max_buses` buses, the root bus among them, holding everything it
+/// will ever touch.
+pub fn init(allocator: std.mem.Allocator, max_voices: u32, max_buses: BusIndex) std.mem.Allocator.Error!Graph {
+    std.debug.assert(max_buses >= 1);
+    const voices = try allocator.alloc(VoiceState, max_voices);
+    errdefer allocator.free(voices);
+    @memset(voices, .{});
+    const buses = try allocator.alloc(BusState, max_buses);
+    errdefer allocator.free(buses);
+    @memset(buses, .{});
+    buses[root_bus].alive = true;
+    const chain_gains = try allocator.alloc(f32, max_buses);
+    errdefer allocator.free(chain_gains);
+    const chain_paused = try allocator.alloc(bool, max_buses);
+    return .{ .voices = voices, .buses = buses, .chain_gains = chain_gains, .chain_paused = chain_paused };
+}
+
+pub fn deinit(self: *Graph, allocator: std.mem.Allocator) void {
+    allocator.free(self.voices);
+    allocator.free(self.buses);
+    allocator.free(self.chain_gains);
+    allocator.free(self.chain_paused);
+}
+
+/// Carry out `cmd`, reporting what it ends into `events`. `false`, nothing done, for a command that
+/// needs room in `events` there is none of — a released sound, which must be reported before its
+/// frames can be freed: the caller leaves it queued and asks again next block.
+pub fn apply(self: *Graph, cmd: Command, events: *Events) bool {
+    switch (cmd) {
+        .play => |desc| self.startVoice(desc),
+        .stop => |stop| if (self.findVoice(stop.voice)) |voice| {
+            if (stop.fade_frames == 0) {
+                self.end(voice, events);
+            } else {
+                voice.stopping = true;
+                voice.fade.moveTo(0, stop.fade_frames);
+            }
+        },
+        .set_paused => |set| if (self.findVoice(set.voice)) |voice| {
+            voice.paused = set.paused;
+        },
+        .set_volume => |set| if (self.findVoice(set.voice)) |voice| voice.volume.moveTo(set.volume, set.ramp_frames),
+        .set_pitch => |set| if (self.findVoice(set.voice)) |voice| {
+            voice.step = stepOf(voice.sound, set.pitch);
+        },
+        .set_pan => |set| if (self.findVoice(set.voice)) |voice| {
+            voice.pan = set.pan;
+        },
+        .create_bus => |create| if (create.bus < self.buses.len and create.parent < self.buses.len) {
+            self.buses[create.bus] = .{ .alive = true, .parent = create.parent };
+        },
+        .destroy_bus => |bus| if (bus < self.buses.len and bus != root_bus) {
+            self.buses[bus].alive = false;
+            for (self.voices) |*voice| {
+                if (voice.active and voice.bus == bus) self.end(voice, events);
+            }
+        },
+        .set_bus_volume => |set| if (set.bus < self.buses.len) self.buses[set.bus].volume.moveTo(set.volume, set.ramp_frames),
+        .set_bus_muted => |set| if (set.bus < self.buses.len) {
+            self.buses[set.bus].muted = set.muted;
+        },
+        .set_bus_paused => |set| if (set.bus < self.buses.len) {
+            self.buses[set.bus].paused = set.paused;
+        },
+        .release_sound => |sound| {
+            if (events.freeCount() == 0) return false;
+            for (self.voices) |*voice| {
+                if (voice.active and voice.sound == sound) self.end(voice, events);
+            }
+            std.debug.assert(events.push(.{ .sound_released = sound }));
+        },
+    }
+    return true;
+}
+
+fn startVoice(self: *Graph, desc: command.Play) void {
+    if (desc.voice.index >= self.voices.len or desc.bus >= self.buses.len) return;
+    const voice = &self.voices[desc.voice.index];
+    voice.* = .{
+        .active = true,
+        .generation = desc.voice.generation,
+        .sound = desc.sound,
+        .bus = desc.bus,
+        .step = stepOf(desc.sound, desc.pitch),
+        .looping = desc.looping,
+        .paused = desc.paused,
+        .volume = .{ .value = desc.volume, .target = desc.volume },
+        .fade = .{},
+        .pan = desc.pan,
+    };
+    if (desc.fade_in_frames > 0) {
+        voice.fade.value = 0;
+        voice.fade.moveTo(1, desc.fade_in_frames);
+    }
+    // Its first block starts where it means to be, rather than rising from silence.
+    voice.last_gains = self.gainsOf(voice, self.walkChain(desc.bus).gain);
+}
+
+fn stepOf(sound: *const SoundData, pitch: f32) f64 {
+    return @as(f64, @floatFromInt(sound.rate)) * pitch / rate;
+}
+
+fn findVoice(self: *Graph, handle: Voice.Handle) ?*VoiceState {
+    if (handle.index >= self.voices.len) return null;
+    const voice = &self.voices[handle.index];
+    if (!voice.active or voice.generation != handle.generation) return null;
+    return voice;
+}
+
+/// End `voice` and report it, or mark it to be reported once the ring has room.
+fn end(self: *Graph, voice: *VoiceState, events: *Events) void {
+    voice.active = false;
+    voice.stopping = false;
+    const index = (@intFromPtr(voice) - @intFromPtr(self.voices.ptr)) / @sizeOf(VoiceState);
+    voice.ended_unreported = !events.push(.{ .voice_ended = .{ .index = @intCast(index), .generation = voice.generation } });
+}
+
+/// Mix the next `out.len / channels` frames into `out`, interleaved left and right, overwriting it,
+/// and report into `events` every voice that ended. Any length.
+pub fn render(self: *Graph, out: []f32, events: *Events) void {
+    self.reportDeferred(events);
+    @memset(out, 0);
+    var rest = out;
+    while (rest.len >= channels) {
+        const frames: u32 = @intCast(@min(rest.len / channels, block_frames));
+        self.renderBlock(rest[0 .. frames * channels], frames, events);
+        rest = rest[frames * channels ..];
+    }
+}
+
+/// Report the voices that ended while the ring was full, as far as it now has room.
+fn reportDeferred(self: *Graph, events: *Events) void {
+    for (self.voices, 0..) |*voice, index| {
+        if (!voice.ended_unreported) continue;
+        if (!events.push(.{ .voice_ended = .{ .index = @intCast(index), .generation = voice.generation } })) return;
+        voice.ended_unreported = false;
+    }
+}
+
+fn renderBlock(self: *Graph, out: []f32, frames: u32, events: *Events) void {
+    for (self.buses) |*bus| {
+        if (bus.alive) bus.volume.advance(frames);
+    }
+    for (self.buses, 0..) |bus, index| {
+        if (!bus.alive) continue;
+        const chain = self.walkChain(@intCast(index));
+        self.chain_gains[index] = chain.gain;
+        self.chain_paused[index] = chain.paused;
+    }
+
+    for (self.voices) |*voice| {
+        if (!voice.active or voice.paused or self.chain_paused[voice.bus]) continue;
+        const start = voice.last_gains;
+        const finish = self.gainsOf(voice, self.chain_gains[voice.bus]);
+        const span: f32 = @floatFromInt(frames);
+        const frame_count: f64 = @floatFromInt(voice.sound.frameCount());
+        for (0..frames) |k| {
+            const t = @as(f32, @floatFromInt(k)) / span;
+            const envelope = voice.volume.value * voice.fade.value;
+            const sample = resample.frameAt(voice.sound, voice.position, voice.looping);
+            out[k * channels] += sample[0] * envelope * (start[0] + (finish[0] - start[0]) * t);
+            out[k * channels + 1] += sample[1] * envelope * (start[1] + (finish[1] - start[1]) * t);
+
+            voice.volume.advance(1);
+            voice.fade.advance(1);
+            voice.position += voice.step;
+            if (voice.position >= frame_count) {
+                if (!voice.looping) {
+                    self.end(voice, events);
+                    break;
+                }
+                voice.position = @mod(voice.position, frame_count);
+            }
+            if (voice.stopping and voice.fade.remaining == 0) {
+                self.end(voice, events);
+                break;
+            }
+        }
+        voice.last_gains = finish;
+    }
+}
+
+/// A voice's gain in each channel by its pan, its buses' gain `chain_gain` included.
+fn gainsOf(self: *const Graph, voice: *const VoiceState, chain_gain: f32) [2]f32 {
+    _ = self;
+    const pan = if (voice.sound.channels == 1) spatial.equalPower(voice.pan) else spatial.balance(voice.pan);
+    return .{ pan[0] * chain_gain, pan[1] * chain_gain };
+}
+
+/// A bus's gain through every bus above it as they are now, mute included, and whether any is paused.
+fn walkChain(self: *const Graph, bus: BusIndex) struct { gain: f32, paused: bool } {
+    var gain: f32 = 1;
+    var paused = false;
+    var at = bus;
+    // Up to the root; a chain longer than there are buses is a cycle no command makes, cut short.
+    for (0..self.buses.len) |_| {
+        const above = self.buses[at];
+        gain *= if (above.muted) 0 else above.volume.value;
+        paused = paused or above.paused;
+        if (at == root_bus) break;
+        at = above.parent;
+    }
+    return .{ .gain = gain, .paused = paused };
+}
+
+const testing = std.testing;
+
+/// A graph and its event ring for a test, with a ring of `event_capacity`.
+const TestGraph = struct {
+    graph: Graph,
+    events: Events,
+
+    fn init(event_capacity: usize) !TestGraph {
+        var graph: Graph = try .init(testing.allocator, 8, 4);
+        errdefer graph.deinit(testing.allocator);
+        return .{ .graph = graph, .events = try .init(testing.allocator, event_capacity) };
+    }
+
+    fn deinit(self: *TestGraph) void {
+        self.events.deinit(testing.allocator);
+        self.graph.deinit(testing.allocator);
+    }
+
+    fn apply(self: *TestGraph, cmd: Command) !void {
+        try testing.expect(self.graph.apply(cmd, &self.events));
+    }
+
+    /// The next `frames` frames, in a buffer the caller frees.
+    fn render(self: *TestGraph, frames: usize) ![]f32 {
+        const out = try testing.allocator.alloc(f32, frames * channels);
+        self.graph.render(out, &self.events);
+        return out;
+    }
+};
+
+fn testPlay(index: u32, generation: u32, sound: *const SoundData) command.Play {
+    return .{
+        .voice = .{ .index = index, .generation = generation },
+        .sound = sound,
+        .bus = root_bus,
+        .volume = 1,
+        .pitch = 1,
+        .looping = false,
+        .paused = false,
+        .fade_in_frames = 0,
+        .pan = 0,
+    };
+}
+
+/// A mono sound whose frame i is i / 32768: where a voice is in it reads off its output.
+fn countingSamples(comptime frames: usize) [frames]i16 {
+    var samples: [frames]i16 = undefined;
+    for (&samples, 0..) |*sample, i| sample.* = @intCast(i);
+    return samples;
+}
+
+/// What frame i of `countingSamples` plays as through an unplaced mono voice at pan 0: i / 32768 by
+/// the equal-power middle, √½.
+fn countingAt(i: usize) f32 {
+    return @as(f32, @floatFromInt(i)) / 32768 * @cos(@as(f32, std.math.pi / 4.0));
+}
+
+test "a stereo voice at the mixer's rate plays its samples exactly, then ends and says so" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    // 200 frames of 0.5 left and -0.25 right; a stereo voice at pan 0 is its channels unchanged.
+    var samples: [400]i16 = undefined;
+    for (0..200) |i| {
+        samples[2 * i] = 16384;
+        samples[2 * i + 1] = -8192;
+    }
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &samples };
+
+    try t.apply(.{ .play = testPlay(3, 7, &sound) });
+    const out = try t.render(300);
+    defer testing.allocator.free(out);
+    for (0..200) |i| {
+        try testing.expectEqual(0.5, out[2 * i]);
+        try testing.expectEqual(-0.25, out[2 * i + 1]);
+    }
+    for (out[400..]) |sample| try testing.expectEqual(0, sample);
+    try testing.expectEqual(Event{ .voice_ended = .{ .index = 3, .generation = 7 } }, t.events.pop().?);
+    try testing.expectEqual(null, t.events.pop());
+}
+
+test "a voice's volume, its bus's and the root's multiply" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([600]i16, @splat(16384)) };
+
+    try t.apply(.{ .create_bus = .{ .bus = 1, .parent = root_bus } });
+    try t.apply(.{ .set_bus_volume = .{ .bus = 1, .volume = 0.5, .ramp_frames = 0 } });
+    try t.apply(.{ .set_bus_volume = .{ .bus = root_bus, .volume = 0.5, .ramp_frames = 0 } });
+    var play = testPlay(0, 0, &sound);
+    play.bus = 1;
+    play.volume = 0.5;
+    try t.apply(.{ .play = play });
+    const out = try t.render(200);
+    defer testing.allocator.free(out);
+    // 0.5 × 0.5 × 0.5 × 0.5, every frame, from the first.
+    for (out) |sample| try testing.expectEqual(0.0625, sample);
+}
+
+test "a muted bus silences its voices while they play on" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const samples = countingSamples(2000);
+    const sound: SoundData = .{ .channels = 1, .rate = rate, .samples = &samples };
+
+    try t.apply(.{ .create_bus = .{ .bus = 1, .parent = root_bus } });
+    var play = testPlay(0, 0, &sound);
+    play.bus = 1;
+    try t.apply(.{ .play = play });
+    try t.apply(.{ .set_bus_muted = .{ .bus = 1, .muted = true } });
+    // The first block fades to silence, so a mute is never a click; then nothing.
+    const muted = try t.render(512);
+    defer testing.allocator.free(muted);
+    try testing.expect(muted[2 * 10] > 0);
+    for (muted[2 * block_frames ..]) |sample| try testing.expectEqual(0, sample);
+
+    // Unmuted, it is where it would have been unmuted all along: the next block rises back in from
+    // frame 512.
+    try t.apply(.{ .set_bus_muted = .{ .bus = 1, .muted = false } });
+    const unmuted = try t.render(2 * block_frames);
+    defer testing.allocator.free(unmuted);
+    try testing.expectEqual(countingAt(512 + block_frames), unmuted[2 * block_frames]);
+}
+
+test "a paused bus or voice holds the voice where it was" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const samples = countingSamples(2000);
+    const sound: SoundData = .{ .channels = 1, .rate = rate, .samples = &samples };
+
+    try t.apply(.{ .create_bus = .{ .bus = 1, .parent = root_bus } });
+    var play = testPlay(0, 0, &sound);
+    play.bus = 1;
+    play.paused = true;
+    try t.apply(.{ .play = play });
+    // Made paused: silent, at its first frame.
+    const waiting = try t.render(100);
+    defer testing.allocator.free(waiting);
+    for (waiting) |sample| try testing.expectEqual(0, sample);
+
+    try t.apply(.{ .set_paused = .{ .voice = play.voice, .paused = false } });
+    const first = try t.render(100);
+    defer testing.allocator.free(first);
+    try testing.expectEqual(countingAt(0), first[0]);
+    try testing.expectEqual(countingAt(99), first[2 * 99]);
+
+    try t.apply(.{ .set_bus_paused = .{ .bus = 1, .paused = true } });
+    const held = try t.render(300);
+    defer testing.allocator.free(held);
+    for (held) |sample| try testing.expectEqual(0, sample);
+
+    try t.apply(.{ .set_bus_paused = .{ .bus = 1, .paused = false } });
+    const resumed = try t.render(1);
+    defer testing.allocator.free(resumed);
+    try testing.expectEqual(countingAt(100), resumed[0]);
+}
+
+test "a fade-in rises from silence and lands on the voice's volume exactly" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([800]i16, @splat(16384)) };
+
+    var play = testPlay(0, 0, &sound);
+    play.fade_in_frames = 200;
+    try t.apply(.{ .play = play });
+    const out = try t.render(300);
+    defer testing.allocator.free(out);
+    try testing.expectEqual(0, out[0]);
+    // Halfway, half: 0.5 × 100 / 200.
+    try testing.expectApproxEqAbs(0.25, out[2 * 100], 1e-6);
+    try testing.expect(out[2 * 199] < 0.5);
+    for (out[2 * 200 ..]) |sample| try testing.expectEqual(0.5, sample);
+}
+
+test "a volume set over a ramp lands on its target exactly" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([800]i16, @splat(16384)) };
+
+    const play = testPlay(0, 0, &sound);
+    try t.apply(.{ .play = play });
+    try t.apply(.{ .set_volume = .{ .voice = play.voice, .volume = 0.3, .ramp_frames = 150 } });
+    const out = try t.render(300);
+    defer testing.allocator.free(out);
+    try testing.expectEqual(0.5, out[0]);
+    try testing.expect(out[2 * 149] > 0.15);
+    for (out[2 * 150 ..]) |sample| try testing.expectEqual(0.5 * @as(f32, 0.3), sample);
+}
+
+test "a stop's fade ends the voice where it reaches silence" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    const play = testPlay(2, 0, &sound);
+    try t.apply(.{ .play = play });
+    const before = try t.render(50);
+    defer testing.allocator.free(before);
+    try t.apply(.{ .stop = .{ .voice = play.voice, .fade_frames = 64 } });
+    const out = try t.render(200);
+    defer testing.allocator.free(out);
+    try testing.expectEqual(0.5, out[0]);
+    try testing.expectApproxEqAbs(0.25, out[2 * 32], 1e-6);
+    for (out[2 * 64 ..]) |sample| try testing.expectEqual(0, sample);
+    try testing.expectEqual(Event{ .voice_ended = play.voice }, t.events.pop().?);
+}
+
+test "a stop with no fade ends the voice at once" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    const play = testPlay(0, 0, &sound);
+    try t.apply(.{ .play = play });
+    try t.apply(.{ .stop = .{ .voice = play.voice, .fade_frames = 0 } });
+    try testing.expectEqual(Event{ .voice_ended = play.voice }, t.events.pop().?);
+    const out = try t.render(10);
+    defer testing.allocator.free(out);
+    for (out) |sample| try testing.expectEqual(0, sample);
+}
+
+test "a looping voice wraps from its last frame to its first at the sample" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const samples = countingSamples(5);
+    const sound: SoundData = .{ .channels = 1, .rate = rate, .samples = &samples };
+
+    var play = testPlay(0, 0, &sound);
+    play.looping = true;
+    try t.apply(.{ .play = play });
+    const out = try t.render(300);
+    defer testing.allocator.free(out);
+    for (0..300) |i| try testing.expectEqual(countingAt(i % 5), out[2 * i]);
+
+    // Two frames a step: from frame 4 to frame 1, carrying the step past the end round.
+    try t.apply(.{ .stop = .{ .voice = play.voice, .fade_frames = 0 } });
+    play.voice = .{ .index = 1, .generation = 0 };
+    play.pitch = 2;
+    try t.apply(.{ .play = play });
+    const faster = try t.render(30);
+    defer testing.allocator.free(faster);
+    for (0..30) |i| try testing.expectEqual(countingAt(2 * i % 5), faster[2 * i]);
+    try testing.expectEqual(Event{ .voice_ended = .{ .index = 0, .generation = 0 } }, t.events.pop().?);
+    try testing.expectEqual(null, t.events.pop());
+}
+
+test "a voice at pitch 2 reads its sound twice as fast and ends in half the frames" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const samples = countingSamples(100);
+    const sound: SoundData = .{ .channels = 1, .rate = rate, .samples = &samples };
+
+    var play = testPlay(0, 0, &sound);
+    play.pitch = 2;
+    try t.apply(.{ .play = play });
+    const out = try t.render(80);
+    defer testing.allocator.free(out);
+    for (0..50) |i| try testing.expectEqual(countingAt(2 * i), out[2 * i]);
+    for (out[2 * 50 ..]) |sample| try testing.expectEqual(0, sample);
+    try testing.expectEqual(Event{ .voice_ended = play.voice }, t.events.pop().?);
+}
+
+test "a sound at half the mixer's rate lasts twice its frames" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const samples = countingSamples(100);
+    const sound: SoundData = .{ .channels = 1, .rate = rate / 2, .samples = &samples };
+
+    try t.apply(.{ .play = testPlay(0, 0, &sound) });
+    const out = try t.render(250);
+    defer testing.allocator.free(out);
+    // Every other mixer frame is one of the sound's own; between, a point on the curve through them.
+    for (0..100) |i| try testing.expectEqual(countingAt(i), out[4 * i]);
+    try testing.expectApproxEqAbs(countingAt(10) + (countingAt(11) - countingAt(10)) / 2, out[2 * 21], 1e-6);
+    try testing.expect(out[2 * 199] != 0);
+    for (out[2 * 200 ..]) |sample| try testing.expectEqual(0, sample);
+}
+
+test "a command naming a voice's old generation is dropped" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([20]i16, @splat(16384)) };
+    const long: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    try t.apply(.{ .play = testPlay(0, 0, &sound) });
+    const first = try t.render(20);
+    defer testing.allocator.free(first);
+    try testing.expectEqual(Event{ .voice_ended = .{ .index = 0, .generation = 0 } }, t.events.pop().?);
+
+    // The slot played again, at the next generation: a stop for the first misses it.
+    try t.apply(.{ .play = testPlay(0, 1, &long) });
+    try t.apply(.{ .stop = .{ .voice = .{ .index = 0, .generation = 0 }, .fade_frames = 0 } });
+    try t.apply(.{ .set_volume = .{ .voice = .{ .index = 0, .generation = 0 }, .volume = 0, .ramp_frames = 0 } });
+    const second = try t.render(20);
+    defer testing.allocator.free(second);
+    for (second) |sample| try testing.expectEqual(0.5, sample);
+    try testing.expectEqual(null, t.events.pop());
+}
+
+test "a voice that ends while the event ring is full is reported once it has room" {
+    var t: TestGraph = try .init(1);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([20]i16, @splat(16384)) };
+
+    try t.apply(.{ .play = testPlay(0, 0, &sound) });
+    try t.apply(.{ .play = testPlay(1, 0, &sound) });
+    const out = try t.render(20);
+    defer testing.allocator.free(out);
+    try testing.expectEqual(Event{ .voice_ended = .{ .index = 0, .generation = 0 } }, t.events.pop().?);
+    try testing.expectEqual(null, t.events.pop());
+
+    const next = try t.render(1);
+    defer testing.allocator.free(next);
+    try testing.expectEqual(Event{ .voice_ended = .{ .index = 1, .generation = 0 } }, t.events.pop().?);
+}
+
+test "a released sound stops its voices and is handed back after them" {
+    var t: TestGraph = try .init(4);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+    const other: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([2000]i16, @splat(8192)) };
+
+    try t.apply(.{ .play = testPlay(0, 0, &sound) });
+    try t.apply(.{ .play = testPlay(1, 0, &other) });
+    try t.apply(.{ .release_sound = &sound });
+    try testing.expectEqual(Event{ .voice_ended = .{ .index = 0, .generation = 0 } }, t.events.pop().?);
+    try testing.expectEqual(Event{ .sound_released = &sound }, t.events.pop().?);
+    const out = try t.render(10);
+    defer testing.allocator.free(out);
+    for (out) |sample| try testing.expectEqual(0.25, sample);
+}
+
+test "a sound is not released while there is no room to say so" {
+    var t: TestGraph = try .init(1);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    try testing.expect(t.events.push(.{ .voice_ended = .{ .index = 7, .generation = 0 } }));
+    try t.apply(.{ .play = testPlay(0, 0, &sound) });
+    try testing.expect(!t.graph.apply(.{ .release_sound = &sound }, &t.events));
+    // Nothing done: the voice plays on.
+    const out = try t.render(10);
+    defer testing.allocator.free(out);
+    for (out) |sample| try testing.expectEqual(0.5, sample);
+}
+
+test "destroying a bus ends the voices playing into it" {
+    var t: TestGraph = try .init(4);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    try t.apply(.{ .create_bus = .{ .bus = 2, .parent = root_bus } });
+    var on_bus = testPlay(0, 0, &sound);
+    on_bus.bus = 2;
+    try t.apply(.{ .play = on_bus });
+    try t.apply(.{ .play = testPlay(1, 0, &sound) });
+    try t.apply(.{ .destroy_bus = 2 });
+    try testing.expectEqual(Event{ .voice_ended = on_bus.voice }, t.events.pop().?);
+    try testing.expectEqual(null, t.events.pop());
+}
+
+test "a render of any length is the same frames as one in whole blocks" {
+    const samples = countingSamples(4000);
+    const sound: SoundData = .{ .channels = 1, .rate = rate, .samples = &samples };
+    var whole: TestGraph = try .init(4);
+    defer whole.deinit();
+    var pieces: TestGraph = try .init(4);
+    defer pieces.deinit();
+    var play = testPlay(0, 0, &sound);
+    play.fade_in_frames = 300;
+    play.pitch = 0.75;
+    try whole.apply(.{ .play = play });
+    try pieces.apply(.{ .play = play });
+
+    const expected = try whole.render(1000);
+    defer testing.allocator.free(expected);
+    var got: [2000]f32 = undefined;
+    var at: usize = 0;
+    for ([_]usize{ 7, 128, 300, 1, 64, 500 }) |frames| {
+        pieces.graph.render(got[2 * at .. 2 * (at + frames)], &pieces.events);
+        at += frames;
+    }
+    try testing.expectEqualSlices(f32, expected, &got);
+}

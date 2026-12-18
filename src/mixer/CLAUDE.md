@@ -1,0 +1,42 @@
+# src/mixer/
+
+Module name `mixer` — `core.Audio`'s one implementation, in portable Zig, on `core`, `math` and
+`utils`. Only the output that calls it is per platform (`src/coreaudio/`, `coreaudio_api`); this file
+holds what is the mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
+
+- **Layout**: `Graph.zig` (the audio thread's side: voices, buses, `render`), `command.zig` (what
+  passes between the threads), `ring.zig` (the queue they pass through), `SoundData.zig` (a sound's
+  frames as both threads hold them), `resample.zig` (a sound read between its frames), `spatial.zig`
+  (a voice's gain in each speaker).
+- **Ours, not the platform's mixer** (`AVAudioEngine`'s): one mixer on every platform, so a game sounds
+  the same on each, and its tests run the real mixer with no device. The output is a render callback
+  and nothing more.
+- **One rate, 48 kHz, stereo f32 interleaved** (`Graph.rate`), whatever the device's: every voice is
+  resampled to it — which pitch needs anyway — and the output converts it to the device's, after a
+  device change too. Not the device's rate, which would make every voice's step depend on hardware that
+  changes under it.
+- **A voice resamples by a 4-point Hermite curve** (`resample.zig`): exactly the sound's frames at a
+  whole position, so a sound at 48 kHz and pitch 1 plays its samples untouched, and within 1e-4 of the
+  true curve for a 1 kHz sine read anywhere between (its test). Outside a one-shot sound is silence,
+  and a looping one goes round, so the curve is smooth across the loop.
+- **Gains move a block at a time, 128 frames** (`Graph.block_frames`): a voice's pan and its buses'
+  gain are worked out at each block's end and moved linearly across it from the last block's, so a
+  change — a mute, a bus's volume, a moved voice — is never a step that clicks. A voice's own volume
+  and fade move frame by frame, landing on their target exactly where they end, since a stop's fade
+  is what ends the voice.
+- **Pan by an equal-power law for a mono voice, by balance for a stereo one** (`spatial.zig`): a mono
+  voice is as loud wherever it is panned, both gains √½ at the middle; a stereo voice at the middle is
+  its two channels as they are, which equal power would turn down by 3 dB.
+- **Paused freezes, muted only silences**: a paused voice, or one under a paused bus, holds its
+  position and its ramps; a muted one plays on unheard, as a radio turned down does.
+- **The real-time rules** (`Graph.zig`): on the audio thread nothing allocates, locks, logs, waits or
+  calls into Objective-C, and no input reaches a panic. Everything the graph touches — its voices up
+  to their most, its buses, its per-block arrays — is allocated at `init`. A command with an index
+  out of range is dropped rather than trusted.
+- **A voice ends on the audio thread and the app's thread is told** (`Event.voice_ended`): a voice's
+  slot stays the app's thread's — not played into again — until it has been told, so a generation can
+  never be reused under a command still in flight. An end that finds the event ring full is kept and
+  reported at the next block that has room, never dropped: a dropped end would leak its slot for good.
+- **A released sound waits for room to say so** (`Graph.apply` returning `false`): its frames are
+  freed only once the app's thread hears they are let go, so a release that cannot be reported is not
+  carried out, and the commands behind it wait with it. The order of commands is never broken.

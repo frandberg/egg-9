@@ -99,7 +99,7 @@ by relative path.
   Besides the modules an app links (`engine`, `application`, `asset`, `utils`, `core`, `imgui`), it
   holds the build tools (`Tools`: `shader_compiler`, `shader_converter`, `asset_registry`,
   `asset_baker`, `fingerprint`) built for the host, the `project_init` generator, the host instance of
-  the registry's operations and `math`, each only for a test step of its own, and `tests` —
+  the registry's operations, `math` and `mixer`, each only for a test step of its own, and `tests` —
   `TestRoots`, every test and benchmark root, which need `createModules`' private imports: `runtime`,
   `asset_pipeline`, `asset_set`, `committed_shaders`, `bench_physics` and `gpu` —
   each GPU backend's `DeviceRoots` (Metal's): the backend, its goldens and the live worlds on it. **Roots are

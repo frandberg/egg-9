@@ -226,7 +226,7 @@ fn buildWithEgg9(b: *std.Build, egg9: std.Build.LazyPath, editor_install: *std.B
 /// it. Miss that and the step builds, reports success and runs nothing.
 fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.Repository) *std.Build.Step {
     const roots = repository.tests;
-    const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, the engine's committed shaders, the ImGui integration and the editor");
+    const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the mixer, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, the engine's committed shaders, the ImGui integration and the editor");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
     // `utils`: the bounded containers, the slot map, uuids, steps and the log ring.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.utils })).step);
@@ -254,6 +254,9 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // `gpu_parts`: the destruction queue, the global tables' allocator and the interface's rules, which
     // every backend is built from and none needs a device to test.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.gpu_parts })).step);
+    // The mixer, rendered headless: what reaches the output is its `render`, called here as the audio
+    // thread calls it.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.mixer })).step);
     // Cocoa, on macOS: a key's code, the modifiers and which characters are text, which need no window.
     if (engine_modules.cocoa) |cocoa| test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = cocoa })).step);
     // `application`: `Hosted` and `check`, events mapped to canvases, steps in hertz, a game behind its
