@@ -204,7 +204,7 @@ At the root:
     fit and kept in the editor's file beside the scene or prefab, in uuid order — or a mesh, a box
     holding its corners at any turn and stretch, a sphere and a capsule kept, undone, saved and copied
     in a 3D document, colliders offered on a 3D scene, a turn carried whole across a selection — the registry index, text's
-    drawing cache, a backdrop refused once until the assets reload, a texture dropped as a sprite of it, drawn whole and left standing by an animator, the Assets panel's texture refused once until a reload, a sprite added naming the registry's first atlas or texture through its source, an image suggested as sRGB, the commands the Game and File menus run on a project and the level of a build's line.
+    drawing cache, a backdrop refused once until the assets reload, a texture dropped as a sprite of it, drawn whole and left standing by an animator, the Assets panel's texture refused once until a reload, a sprite added naming the registry's first atlas or texture through its source, an image suggested as sRGB, the commands the Game and File menus run on a project and the level of a build's line; a game's own components added to each selected entity lacking one at its default, an edit carried as the one field it changed, the last removed taking the game component with it, and drawn by the game's description, by their JSON without one, and as JSON where the game describes none.
 
   What it leaves out needs a device or a window: the next two steps and the smoke tests. Add
   roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as

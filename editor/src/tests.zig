@@ -27,6 +27,7 @@ test {
     _ = @import("panels/Inspector.zig");
     _ = @import("panels/inspector2d.zig");
     _ = @import("panels/inspector3d.zig");
+    _ = @import("panels/game_components.zig");
     _ = @import("panels/ScenePanel.zig");
     _ = @import("assets/assets_overlay.zig");
     _ = @import("assets/SourceAssets.zig");

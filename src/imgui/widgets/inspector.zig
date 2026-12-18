@@ -317,7 +317,10 @@ pub fn endGroup(label: ?[:0]const u8) void {
     if (label != null) ig.treePop();
 }
 
-fn beginTable() bool {
+/// Open the two-column table of fields that `row`, `beginGroup` and `edit` draw into, for an app drawing
+/// fields it knows only at run time; `ig.endTable()` after, when it returns true. `editFields` opens
+/// its own.
+pub fn beginTable() bool {
     if (!ig.beginTable("##fields", 2, .{})) return false;
     ig.tableSetupColumnEx("Field", .{ .width_stretch = true }, 0.4, 0);
     ig.tableSetupColumnEx("Value", .{ .width_stretch = true }, 0.6, 0);
@@ -685,7 +688,6 @@ fn editText(comptime T: type, value: *T) bool {
 /// when what is typed is JSON and fits — what a tool shows of types it does not know. An app that
 /// knows them draws its own (`Inspector`).
 pub fn editGameComponents(label: ?[:0]const u8, value: *engine.scene.GameComponents) bool {
-    const GameComponents = engine.scene.GameComponents;
     if (!beginGroup(label)) return false;
     defer endGroup(label);
     if (value.count() == 0) {
@@ -702,22 +704,28 @@ pub fn editGameComponents(label: ?[:0]const u8, value: *engine.scene.GameCompone
         const name_text = c_string.terminate(&name, member.name);
         ig.pushID(name_text);
         defer ig.popID();
-        row(name_text);
-        var buffer: [GameComponents.capacity:0]u8 = undefined;
-        _ = c_string.terminate(&buffer, member.json);
-        ig.setNextItemWidth(fill_width);
-        if (!ig.inputText("##value", &buffer[0], buffer.len + 1, .{})) continue;
-        // Made compact, as the component holds it; what does not parse is not a value yet.
-        var scratch: [8 * GameComponents.capacity]u8 = undefined;
-        var fixed: std.heap.FixedBufferAllocator = .init(&scratch);
-        const parsed = std.json.parseFromSliceLeaky(std.json.Value, fixed.allocator(), std.mem.sliceTo(&buffer, 0), .{ .parse_numbers = false }) catch continue;
-        var compact: [GameComponents.capacity]u8 = undefined;
-        var writer: std.Io.Writer = .fixed(&compact);
-        std.json.Stringify.value(parsed, .{}, &writer) catch continue;
-        value.put(member.name, writer.buffered()) catch continue;
+        var compact: [engine.scene.GameComponents.capacity]u8 = undefined;
+        const edited = editJson(name_text, member.json, &compact) orelse continue;
+        value.put(member.name, edited) catch continue;
         changed = true;
     }
     return changed;
+}
+
+/// `json` as its text in the row `label`, of the table `beginTable` or `editFields` opened: what is
+/// typed, made compact into `out`, once it parses — a half-typed value is not one yet — else `null`.
+/// For a value whose shape is known only as JSON: a game's own component, or a field of one.
+pub fn editJson(label: [:0]const u8, json: []const u8, out: *[engine.scene.GameComponents.capacity]u8) ?[]const u8 {
+    row(label);
+    var buffer: [engine.scene.GameComponents.capacity:0]u8 = undefined;
+    _ = c_string.terminate(&buffer, json);
+    if (!ig.inputText("##json", &buffer[0], buffer.len + 1, .{})) return null;
+    var scratch: [8 * engine.scene.GameComponents.capacity]u8 = undefined;
+    var fixed: std.heap.FixedBufferAllocator = .init(&scratch);
+    const parsed = std.json.parseFromSliceLeaky(std.json.Value, fixed.allocator(), std.mem.sliceTo(&buffer, 0), .{ .parse_numbers = false }) catch return null;
+    var writer: std.Io.Writer = .fixed(out);
+    std.json.Stringify.value(parsed, .{}, &writer) catch return null;
+    return writer.buffered();
 }
 
 /// A uuid as its text, committed only when what is typed parses — a half-typed uuid is not a value.

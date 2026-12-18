@@ -70,7 +70,7 @@ the ImGui integration's rules.
   brush's settings — and `gizmo` — the grid snap and carrying a selection, which ImGuizmo's handles
   hand back), `scene_view3d/` (`SceneView3D`, `SceneDrawing3D`, `framing`, `overlays`, `picking`,
   `MeshTriangles`, `gizmo`), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`, and `GameLibraries` — the one loaded and those a play still runs on), `project/`
-  (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `inspector2d` and `inspector3d`, what it shows of one kind alone; `ScenePanel`, what it shows with nothing selected; `MetaDataForm`, the registration
+  (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `inspector2d` and `inspector3d`, what it shows of one kind alone; `game_components`, a 2D entity's own game components drawn by the game's description of them; `ScenePanel`, what it shows with nothing selected; `MetaDataForm`, the registration
   form; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
   directory by concern: `assets/` — the `RegistryIndex`, `SourceAssets`, `registering`, `unregistered`
   and `assets_overlay` (the one way the editor serves an `Assets` over another, for `TileEdits`,
@@ -1056,6 +1056,24 @@ what it is fitted to.
   removes the component from all of them, "Add component" adds it to each that lacks it, and a line says
   how many components only some of them have. **Mixed values are not shown**: the fields show the
   primary's, and only a changed field is carried.
+- **A 2D entity's game components are each a header of their own, after the engine's**
+  (`panels/game_components.zig`): drawn from the game library's description of its types
+  (`GameApi.game_components`, read from the library loaded each frame, never kept — a rebuilt library
+  replaces it) as widgets by each field's kind, and written back into the entity's `game` component as
+  the JSON the game reads. A field the file leaves out shows at its default and is written once
+  edited. **An edit is the field it changed, written into each selected entity's own JSON** — the
+  others keep their own elsewhere, as an engine component's leaf is carried — one axis of a vector
+  alone. "Add component" lists the game's components under the engine's, each added with the value
+  an instance's prefabs give it, else its default (`asset.game_components.writeDefault`); closing a
+  header removes it, and the `game` component with the last one, so a file keeps no empty one.
+  - **With no library built, each is its JSON as text** (`imgui.inspector.editJson`), and so is a
+    component the library does not describe, saying the game skips it — the editor edits a scene
+    with nothing of the game, as it always has; only the widgets need it. So is a field of a shape the
+    description does not cover — a union, a list.
+  - **Not reflection over the game's types**: the editor is built without the game, so what it knows
+    of them is the description, data, trusted within one fingerprint as the rest of `GameApi` is.
+  - What an instance's prefabs give is shown under "From <prefab>" as their JSON, read-only, and the
+    whole `game` component is overridden and reverted there, as any engine component is.
 - **The editor's own widgets are what needs the game's assets (`panels/widgets.zig`)**, handed to the
   inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a list
   with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map, a

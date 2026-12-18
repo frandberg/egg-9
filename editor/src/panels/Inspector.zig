@@ -15,6 +15,7 @@ const Widgets = @import("widgets.zig").Widgets;
 const ScenePanel = @import("ScenePanel.zig");
 const inspector2d = @import("inspector2d.zig");
 const inspector3d = @import("inspector3d.zig");
+const game_components = @import("game_components.zig");
 const panels = @import("../ui/panels.zig");
 const icons = @import("../ui/icons.zig");
 const theme = @import("../ui/theme.zig");
@@ -23,7 +24,8 @@ const Status = @import("../ui/Status.zig");
 const ig = imgui.ig;
 
 const Scene2D = engine.scene2d.Scene2D;
-const Format = @import("asset").scene.Format;
+const asset = @import("asset");
+const Format = asset.scene.Format;
 
 const Inspector = @This();
 
@@ -50,9 +52,10 @@ pub const Request = union(enum) {
 
 /// The selection's components — or, with nothing selected in a scene, its settings — in a document of
 /// `format`, a 2D or a 3D scene. `view` is asked why an entity draws nothing, `owned` holds what the
-/// pickers load.
-pub fn show(self: *Inspector, gui: *imgui.Gui, comptime format: Format, document: *document_file.Document(format), view2d: *SceneView2D, view3d: *const SceneView3D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
-    return For(format).show(self, gui, document, view2d, view3d, registry_index, owned, open);
+/// pickers load, and `described` is the game's own components as its library describes them, `null`
+/// without one loaded — read each frame, since a rebuilt library replaces it.
+pub fn show(self: *Inspector, gui: *imgui.Gui, comptime format: Format, document: *document_file.Document(format), view2d: *SceneView2D, view3d: *const SceneView3D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, described: ?[]const asset.game_components.Component, open: *bool) ?Request {
+    return For(format).show(self, gui, document, view2d, view3d, registry_index, owned, described, open);
 }
 
 /// The panel's work on a document of `format`, written once for every kind: what is a 2D scene's alone
@@ -68,6 +71,9 @@ fn For(comptime format: Format) type {
         };
 
         const info = @typeInfo(Components).@"struct";
+        /// Whether this kind's entities hold a game's own components (`game`), which are shown by the
+        /// game's description of them rather than as one engine component.
+        const has_game = @hasField(Components, "game");
         /// What only this kind's scene shows.
         const Kind = switch (format) {
             .scene2d => inspector2d,
@@ -81,7 +87,7 @@ fn For(comptime format: Format) type {
 
         /// The selection's components, an edit to the primary carried to the rest. `view` is asked why an
         /// entity draws nothing, `owned` holds what the pickers load.
-        fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view2d: *SceneView2D, view3d: *const SceneView3D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, open: *bool) ?Request {
+        fn show(self: *Inspector, gui: *imgui.Gui, document: *Document, view2d: *SceneView2D, view3d: *const SceneView3D, registry_index: *const RegistryIndex, owned: *engine.AssetSet, described: ?[]const asset.game_components.Component, open: *bool) ?Request {
             defer ig.end();
             if (!ig.begin(panels.title(.inspector), open, .{})) return null;
             const primary = document.selection.primary orelse {
@@ -116,10 +122,15 @@ fn For(comptime format: Format) type {
             const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
 
             showComponents(self, document, primary, made, inspector, &widgets, registry_index);
+            // The game's own, after the engine's: each a header of its own, as an engine component's is.
+            if (comptime has_game) {
+                game_components.show(Document, document, primary, described, registry_index);
+                if (findSelectionCoverage(document, .game) == .all) Kind.showOverride(document, primary, .game, registry_index);
+            }
 
             const request = Kind.showSections(document, primary, inspector, registry_index);
 
-            showAddComponent(self, document, registry_index);
+            showAddComponent(self, document, registry_index, described);
             showDrawFailures(document, primary, view2d, view3d, owned);
             return request;
         }
@@ -162,7 +173,8 @@ fn For(comptime format: Format) type {
                 // The parent is the picker above: setting it keeps the entity where it is, which editing the
                 // uuid would not.
                 // Nor what makes an override entry one: which entity it overrides is not a value to edit.
-                if (comptime !isNamed(name, &.{ "parent", "override_entry" })) if (findSelectionCoverage(document, component) == .all) {
+                // Nor the game's own components, each a header of its own (`game_components`).
+                if (comptime !isNamed(name, &.{ "parent", "override_entry", "game" })) if (findSelectionCoverage(document, component) == .all) {
                     // Each entity's own components: the entity's, or an instance's entity's override entry's.
                     const value = findOwnValue(document, primary, component).?;
                     ig.pushID(name);
@@ -208,7 +220,7 @@ fn For(comptime format: Format) type {
 
         /// "Add component": what some selected entity lacks, adding it giving each that lacks it the default;
         /// and a line saying how many components only some of the selection has.
-        fn showAddComponent(self: *Inspector, document: *Document, registry_index: *const RegistryIndex) void {
+        fn showAddComponent(self: *Inspector, document: *Document, registry_index: *const RegistryIndex, described: ?[]const asset.game_components.Component) void {
             ig.separator();
             // A filter at the top, as the list grows with a game's needs.
             if (ig.beginCombo("##add", icons.add ++ "  Add component", .{})) {
@@ -223,8 +235,8 @@ fn For(comptime format: Format) type {
                     const component = @field(Document.Scene.Component, name);
                     // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
                     // placing a prefab; nor `parent`, which is the picker's; nor a tag or a transform, which
-                    // every entity has.
-                    if (comptime !isNamed(name, &.{ "prefab", "parent", "tag", "transform", "override_entry" })) if (findSelectionCoverage(document, component) != .all and !document.isSelectionFromPrefab(component) and
+                    // every entity has; nor the game's components as one, each listed below.
+                    if (comptime !isNamed(name, &.{ "prefab", "parent", "tag", "transform", "override_entry", "game" })) if (findSelectionCoverage(document, component) != .all and !document.isSelectionFromPrefab(component) and
                         (filter.len == 0 or std.ascii.findIgnoreCase(comptime imgui.inspector.title(name), filter) != null) and
                         ig.selectable(comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name)))
                     {
@@ -244,14 +256,21 @@ fn For(comptime format: Format) type {
                         }
                     };
                 }
+                if (comptime has_game) {
+                    ig.separatorText("The game's");
+                    game_components.listAddable(Document, document, described, filter);
+                }
             }
             if (document.selection.count() > 1) {
                 // Components only some of the selection has are not shown, so say so rather than let them seem
                 // missing.
                 var partial: usize = 0;
                 inline for (info.field_names) |name| {
-                    if (findSelectionCoverage(document, @field(Document.Scene.Component, name)) == .some) partial += 1;
+                    if (comptime !isNamed(name, &.{"game"})) if (findSelectionCoverage(document, @field(Document.Scene.Component, name)) == .some) {
+                        partial += 1;
+                    };
                 }
+                if (comptime has_game) partial += game_components.countPartial(Document, document);
                 if (partial > 0) ig.textDisabled("%d %s on only some of the selection %s not shown.", @as(c_int, @intCast(partial)), Status.pluralize(partial, "component", "components").ptr, Status.pluralize(partial, "is", "are").ptr);
             }
         }

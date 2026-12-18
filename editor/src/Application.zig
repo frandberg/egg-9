@@ -952,7 +952,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
             inline else => |document, format| try self.hierarchy_panel.show(format, document, &self.commands, &self.registry_index, open),
         },
         .inspector => switch (self.editing()) {
-            inline else => |document, format| if (self.inspector.show(self.gui, format, document, &self.view2d, &self.view3d, &self.registry_index, &self.owned, open)) |request| switch (request) {
+            inline else => |document, format| if (self.inspector.show(self.gui, format, document, &self.view2d, &self.view3d, &self.registry_index, &self.owned, if (self.games.current) |library| library.api.game_components else null, open)) |request| switch (request) {
                 .edit_prefab => |handle| self.openPrefab(handle, false),
             },
         },
