@@ -110,6 +110,19 @@ fn measureLineWidth(font: Font, codepoints: *std.unicode.Utf8Iterator) f32 {
     return width;
 }
 
+/// How far the pen moves along `string`'s widest line, in em: advances and kerning, the room a line
+/// takes beside what follows it — not its ink, which `measureBounds` gives. Missing codepoints are
+/// measured as their fallback, as they are drawn.
+pub fn measureWidth(font: Font, string: []const u8) Layout.Error!f32 {
+    const view = std.unicode.Utf8View.init(string) catch return error.InvalidUtf8;
+    var codepoints = view.iterator();
+    var widest: f32 = 0;
+    while (true) {
+        widest = @max(widest, measureLineWidth(font, &codepoints));
+        if (codepoints.i >= string.len) return widest;
+    }
+}
+
 /// The box around every glyph `string` draws, in em from its origin — `empty` when it draws nothing.
 pub fn measureBounds(font: Font, string: []const u8, alignment: Alignment) Layout.Error!math.AABB2f {
     var layout = try Layout.init(font, string, alignment);
@@ -145,6 +158,17 @@ pub const testing = if (builtin.is_test) struct {
         return .{ .page = .next(), .layout = &layout };
     }
 } else @compileError("text layout's testing font is for test builds");
+
+test "a width is the widest line's advances and kerning, a missing codepoint its fallback's" {
+    const font = testing.font();
+    // "AV" is 0.5 + 0.5 less 0.1 kerned; " A" a space's 0.25 and an A's 0.5.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.9), try measureWidth(font, "AV"), 1e-6);
+    try std.testing.expectApproxEqAbs(@as(f32, 0.9), try measureWidth(font, " A\nAV\nA"), 1e-6);
+    // An unknown codepoint is measured as the '?' drawn for it.
+    try std.testing.expectApproxEqAbs(@as(f32, 0.4), try measureWidth(font, "z"), 1e-6);
+    try std.testing.expectEqual(@as(f32, 0), try measureWidth(font, ""));
+    try std.testing.expectError(error.InvalidUtf8, measureWidth(font, "\xff"));
+}
 
 fn expectStarts(string: []const u8, alignment: Alignment, expected: []const math.Vec2f) !void {
     var layout = try Layout.init(testing.font(), string, alignment);
