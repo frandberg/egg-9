@@ -152,7 +152,7 @@ pub fn showWindow(self: *SceneView2D, gui: *imgui.Gui, document: *Document, owne
     // was the gizmo's. While the brush is on, the left button is the brush's instead.
     const painting = try self.paintInput(draw_list, document);
     if (!painting) try self.gizmoInput(draw_list, document);
-    self.viewportInput(document, owned, dt, painting);
+    try self.viewportInput(document, owned, dt, painting);
 }
 
 /// The edit view into the viewport's image, if it has one.
@@ -272,12 +272,12 @@ fn measurePixelsPerUnit(self: *SceneView2D) f32 {
 /// The edit view's controls, over the viewport: the wheel zooms about the cursor, a middle- or
 /// right-button drag carries the view with the cursor, the arrow keys pan while the window has the
 /// keyboard, and a left click picks.
-fn viewportInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, dt: f32, painting: bool) void {
+fn viewportInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, dt: f32, painting: bool) std.mem.Allocator.Error!void {
     const io = ig.getIO().?;
     const mouse = math.Vec2f{ .x = io.mouse_pos.x, .y = io.mouse_pos.y };
     // While painting the left button and the right are the brush's: no picking, and only the middle
     // button pans.
-    if (!painting) self.selectInput(document, owned, mouse);
+    if (!painting) try self.selectInput(document, owned, mouse);
     if (self.viewport.hovered) {
         if (io.mouse_wheel != 0) self.camera_control.apply(&self.camera, .{
             .scroll = io.mouse_wheel,
@@ -425,7 +425,7 @@ fn toScreen(self: *SceneView2D, world: math.Vec2f) ig.Vec2 {
 /// A left press in the viewport: released where it started, it picks — plain, Shift to add, Ctrl or
 /// Cmd to toggle; dragged, it draws a box that selects everything whose center it holds — Shift, Ctrl
 /// or Cmd to add to what was selected.
-fn selectInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, mouse: math.Vec2f) void {
+fn selectInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, mouse: math.Vec2f) std.mem.Allocator.Error!void {
     const io = ig.getIO().?;
     const allocator = self.allocator;
     // A click on a handle is the gizmo's.
@@ -443,9 +443,9 @@ fn selectInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet,
     defer self.select_drag = null;
     const modified = io.key_ctrl or io.key_super or io.key_shift;
     if (drag.boxing) {
-        const boxed = self.findInBox(document, owned, drag.start, mouse) catch return;
+        const boxed = try self.findInBox(document, owned, drag.start, mouse);
         defer allocator.free(boxed);
-        document.selection.setMany(allocator, boxed, modified) catch {};
+        try document.selection.setMany(allocator, boxed, modified);
         return;
     }
     const picked = self.pick(document, owned, drag.start) orelse {
@@ -453,12 +453,12 @@ fn selectInput(self: *SceneView2D, document: *Document, owned: *engine.AssetSet,
         return;
     };
     const hit = document.findPicked(picked);
-    (if (io.key_ctrl or io.key_super)
+    try (if (io.key_ctrl or io.key_super)
         document.selection.toggle(allocator, hit)
     else if (io.key_shift)
         document.selection.add(allocator, hit)
     else
-        document.selection.set(allocator, hit)) catch {};
+        document.selection.set(allocator, hit));
 }
 
 /// Every entity whose center — on screen, as drawn — lies in the box between two points of ImGui's
