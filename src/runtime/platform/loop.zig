@@ -7,7 +7,10 @@ const std = @import("std");
 
 const Duration = std.Io.Duration;
 
-/// Runs `Program` (a `Runtime`) from start to end on this thread. After a frame shown it waits until
+/// Runs `Program` from start to end on this thread: a `Runtime`, or any type declaring what this calls
+/// of one — `InitError` and `FrameError`, `init` returning a `*Program`, `deinit`, `isRunning`,
+/// `runFrame` taking when its frame is shown and returning whether a window showed it, and
+/// `nextStepTime`. After a frame shown it waits until
 /// the display period `findDisplayPeriod` returns, less a tenth, has passed since the frame started:
 /// presenting waits for the display only while a window is on screen, and a window covered, or on a
 /// screen locked, would otherwise be drawn as fast as the processor can. A tenth less, so a display a
