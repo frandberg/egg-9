@@ -257,14 +257,15 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ core_import, math_import, utils_import },
     });
 
-    // The Metal backend: darwin-zig generates its bindings from the SDK installed where it builds. Absent until the package is fetched, which the
-    // lazy dependency asks for, configure then running again. One instance of the bindings, AppKit's
-    // included, for every module on them: two would be two sets of types for one class.
+    // The Metal backend, Cocoa and the audio output: darwin-zig generates their bindings from the SDK
+    // installed where it builds. Absent until the package is fetched, which the lazy dependency asks
+    // for, configure then running again. One instance of the bindings, AppKit's included, for every
+    // module on them: two would be two sets of types for one class.
     const darwin: ?*std.Build.Module = darwin: {
         const darwin_zig = b.lazyDependency("darwin_zig", .{
             .target = target,
             .optimize = optimize,
-            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics" }),
+            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics", "AudioToolbox", "CoreAudio" }),
             .@"clang-target" = b.fmt("{s}-apple-macos15.0", .{if (target.result.cpu.arch == .aarch64) "arm64" else @tagName(target.result.cpu.arch)}),
         }) orelse break :darwin null;
         break :darwin darwin_zig.module("darwin");
