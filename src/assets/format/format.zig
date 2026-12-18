@@ -40,6 +40,9 @@ pub const collision_mesh = @import("collision_mesh.zig");
 pub const CollisionMeshLayout = @import("CollisionMeshLayout.zig");
 /// The files a glTF model reaches beside it. See `gltf.zig`.
 pub const gltf = @import("gltf.zig");
+/// A texture baked for the GPU — every image the runtime loads: its texels and mip levels, ready to
+/// upload. See `TextureImage.zig`.
+pub const TextureImage = @import("TextureImage.zig");
 /// What every page shares — an atlas's, a font's and a mesh's.
 pub const pages = @import("pages.zig");
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with, checked once for all.
@@ -85,6 +88,7 @@ test {
     _ = @import("collision_mesh.zig");
     _ = @import("gltf.zig");
     _ = @import("pages.zig");
+    _ = @import("TextureImage.zig");
     _ = @import("Project.zig");
     _ = @import("envelope.zig");
     _ = @import("Collections.zig");

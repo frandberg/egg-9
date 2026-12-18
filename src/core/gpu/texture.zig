@@ -1,6 +1,7 @@
 const std = @import("std");
 const math = @import("math");
 const utils = @import("utils");
+const TextureImage = @import("asset").TextureImage;
 const fmt = @import("format.zig");
 const Format = fmt.Format;
 const Write = @import("write.zig");
@@ -51,19 +52,16 @@ pub const WriteDesc = struct {
     levels: utils.BoundedArray(Level, max_levels),
 };
 
-/// Level `level`'s size for a level-0 `size`: each side halved per level, never below 1.
+/// Level `level`'s size for a level-0 `size`: each side halved per level, never below 1 — the chain a
+/// baked texture holds (`asset.TextureImage.computeLevelSize`), so a file's levels are a texture's.
 pub fn computeLevelSize(size: math.Size2Du, level: u32) math.Size2Du {
-    return .{
-        .width = @max(1, size.width >> @intCast(level)),
-        .height = @max(1, size.height >> @intCast(level)),
-    };
+    const level_size = TextureImage.computeLevelSize(.{ .w = size.width, .h = size.height }, level);
+    return .{ .width = level_size.w, .height = level_size.h };
 }
 
 /// The levels of a full chain for `size`, down to 1×1: `floor(log2(max(w, h))) + 1`.
 pub fn countLevels(size: math.Size2Du) u32 {
-    const largest = @max(size.width, size.height);
-    if (largest == 0) return 0;
-    return std.math.log2_int(u32, largest) + 1;
+    return TextureImage.countLevels(.{ .w = size.width, .h = size.height });
 }
 
 test "a chain halves each side to 1, the longer side setting its length" {

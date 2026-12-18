@@ -42,6 +42,8 @@ pub const CollisionMeshLayout = format.CollisionMeshLayout;
 pub const gltf = format.gltf;
 /// What every page shares — an atlas's, a font's and a mesh's.
 pub const pages = format.pages;
+/// A texture baked for the GPU: its texels and mip levels, ready to upload.
+pub const TextureImage = format.TextureImage;
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with — this module's, and an
 /// app's own files — checked by one function.
 pub const envelope = format.envelope;
