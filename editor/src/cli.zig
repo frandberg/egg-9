@@ -1,5 +1,7 @@
-//! `egg9`, the editor's command line: a project built as the editor builds it, with no window, for CI,
-//! scripts and a terminal. `egg9 build <project> [zig build arguments…]` runs `zig build` in the
+//! `egg9`, the editor's command line. Its own install is its too: `egg9 system-install` installs a
+//! portable editor on the system (`system_install.zig`).
+//!
+//! Mostly, a project built as the editor builds it, with no window, for CI, scripts and a terminal. `egg9 build <project> [zig build arguments…]` runs `zig build` in the
 //! project with the build tools installed beside it (`project/tools.zig`), as the editor hands them to
 //! every build it runs — and, for a project naming egg-9 by URL, its fork onto the egg-9 `egg9` was built
 //! from (`tools.findForkFlag`) — and exits as the build does:
@@ -18,13 +20,21 @@
 const std = @import("std");
 const options = @import("editor_options");
 const tools = @import("project/tools.zig");
+const system_install = @import("system_install.zig");
+
+const usage =
+    \\usage: egg9 build <project> [zig build arguments…]
+    \\       egg9 system-install [--checkout <dir>] [--to <dir>] [--allow-dirty]
+    \\
+;
 
 pub fn main(init: std.process.Init) !u8 {
     const arena = init.arena.allocator();
     const io = init.io;
     const args = try init.minimal.args.toSlice(arena);
+    if (args.len >= 2 and std.mem.eql(u8, args[1], "system-install")) return system_install.systemInstall(arena, io, args[2..]);
     if (args.len < 3 or !std.mem.eql(u8, args[1], "build")) {
-        std.debug.print("usage: egg9 build <project> [zig build arguments…]\n", .{});
+        std.debug.print(usage, .{});
         return 2;
     }
     const flags = tools.findFlags(arena, io) catch |err| switch (err) {
@@ -34,13 +44,21 @@ pub fn main(init: std.process.Init) !u8 {
             return 1;
         },
     };
-    const fork = try tools.findForkFlag(init.gpa, arena, io, args[2], options.engine_root);
+    const engine_root = tools.resolveFromExecutable(arena, io, options.engine_root) catch |err| switch (err) {
+        error.OutOfMemory => return error.OutOfMemory,
+        else => {
+            std.debug.print("egg9: cannot find egg-9 from where it is: {t}\n", .{err});
+            return 1;
+        },
+    };
+    const zig = try tools.resolveFromExecutable(arena, io, options.zig_exe);
+    const fork = try tools.findForkFlag(init.gpa, arena, io, args[2], engine_root);
     const forked: []const []const u8 = if (fork) |flag| &.{flag} else &.{};
-    const argv = try buildCommand(arena, options.zig_exe, try std.mem.concat(arena, []const u8, &.{ &flags, forked }), args[3..]);
+    const argv = try buildCommand(arena, zig, try std.mem.concat(arena, []const u8, &.{ &flags, forked }), args[3..]);
     // Its parent before the build starts, so a parent gone before the watch begins is seen too.
     const parent = std.posix.getppid();
     var child = std.process.spawn(io, .{ .argv = argv, .cwd = .{ .path = args[2] } }) catch |err| {
-        std.debug.print("egg9: cannot run {s} in {s}: {t}\n", .{ options.zig_exe, args[2], err });
+        std.debug.print("egg9: cannot run {s} in {s}: {t}\n", .{ zig, args[2], err });
         return 1;
     };
     // Detached: it ends with the process, once the build has.
@@ -74,6 +92,10 @@ fn buildCommand(allocator: std.mem.Allocator, zig: []const u8, flags: []const []
     @memcpy(argv[2..][0..flags.len], flags);
     @memcpy(argv[2 + flags.len ..], given);
     return argv;
+}
+
+test {
+    _ = system_install;
 }
 
 test "the tools' options come before what was given, so a step's arguments after -- stay its own" {

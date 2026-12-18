@@ -106,6 +106,13 @@ the ImGui integration's rules.
   inside its bundle: with no project open it offers the home directory, and New project is refused
   there until projects can be made on egg-9 by URL — the generator makes them by path, and a path
   into the bundle would break at the next update.
+- **Installing it** (`system_install.zig`, through `egg9`). `zig build system-install
+  -Deditor-kind=portable` runs the built app's own `egg9 system-install`: refused for a checkout with
+  changes not committed unless `-Dallow-dirty`, it copies the bundle beside the installed one
+  (`/Applications`, or `-Dapp-dir`), swaps the two in one rename (`renamex_np`'s `RENAME_SWAP`), so a
+  running editor is never half replaced, and records the commit in `Contents/Resources/install.json`.
+  The installed editor is updated by running it again: it does not update itself. Locally built, so
+  never quarantined: the linker's ad-hoc signature is all macOS asks for.
 - **It imports four modules the engine facade does not re-export**: `asset`, for the registry the
   index reads and a project's `project.zon`; `utils`, for the leaf tests that carry an edit across a
   selection; `registry_ops`, the registry's one write path; and `file_dialog`, the platform's folder

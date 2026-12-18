@@ -61,6 +61,8 @@ pub fn add(b: *std.Build, host_tools: modules.Tools) App {
             .root_source_file = b.path("editor/src/cli.zig"),
             .target = engine.resolved_target.?,
             .optimize = engine.optimize.?,
+            // `renamex_np`, swapping an installed editor for a new one (`system_install.zig`).
+            .link_libc = true,
         }),
     });
     cli.root_module.addOptions("editor_options", editor_options);
@@ -186,7 +188,7 @@ fn toolsArray(tools: modules.Tools) [tool_names.len]*std.Build.Step.Compile {
 const tool_names = @typeInfo(modules.Tools).@"struct".field_names;
 
 /// `egg9`'s executable: what the editor runs every build of a project through, found beside it.
-const cli_name = "egg9";
+pub const cli_name = "egg9";
 
 /// The tools by the names the editor passes them under, which a project's build reads them by
 /// (`asset_pipeline.artifact_names`), in the order of `modules.Tools`.

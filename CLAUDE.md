@@ -358,6 +358,10 @@ At the root:
   ImGui and dear_bindings; needs a `python3` with `ply`. What moving ImGui to a new version starts with
   (`src/tools/imgui_bindings/CLAUDE.md`). Writes committed sources; never part of the default build.
 - `zig build --fetch` — fetch all `build.zig.zon` dependencies (needed once for offline builds).
+- `zig build system-install -Deditor-kind=portable` — install the editor as an app in `/Applications`
+  (`-Dapp-dir=<dir>` elsewhere), from a checkout with every change committed (`-Dallow-dirty` to
+  install anyway). Run it again to update the installed editor (`editor/CLAUDE.md`, "Installed on
+  the system").
 
 In a project (an example, or one `new-project` made), each step run by the editor or through
 `egg9 build <project> <step…>`, which runs `zig build <step…>` there with the editor's tools — `egg9`

@@ -66,6 +66,7 @@ pub fn build(b: *std.Build) void {
     b.step("editor", "Run the editor: on the project given after --, else the one opened last").dependOn(&run_editor.step);
 
     addProjectSteps(b, repository.project_init, editor.installation_kind, editor_install);
+    addSystemInstall(b, editor.installation_kind, editor_install);
     addDocs(b, engine_modules);
     // Root-only and opt-in: it writes committed sources (`build/internal/imgui.zig`).
     // Root-only and opt-in, as `imgui-bindings` below: it writes the engine's committed shaders
@@ -120,6 +121,31 @@ fn addProgramCheck(b: *std.Build, step: *std.Build.Step, program: *std.Build.Ste
 /// `new-project`, the generator as typed, and `test-project`, a generated project built against this
 /// checkout by the editor's command line, installed by `editor_install` as `editor_kind` says.
 /// Root-only: a project's own build has no use for either.
+/// `system-install`: the portable editor built in `zig-out` installed on the system, by the `egg9` it
+/// carries (`editor/src/system_install.zig`), which swaps it into `-Dapp-dir` in one step and records
+/// the commit it is. It compiles nothing of its own: it installs what `install` built. Opt-in, and
+/// only by name: it writes outside the build's own directories. Refused for a default install, which
+/// is a bare executable built against this checkout, and for a checkout with changes not committed
+/// unless `-Dallow-dirty`, so what is installed is a commit.
+fn addSystemInstall(b: *std.Build, editor_kind: App.InstallationKind, editor_install: *std.Build.Step) void {
+    const app_dir = b.option([]const u8, "app-dir", "Where system-install puts the editor's app (default /Applications)") orelse "/Applications";
+    const allow_dirty = b.option(bool, "allow-dirty", "Let system-install install a checkout with changes not committed") orelse false;
+    const step = b.step("system-install", "Install the portable editor built in zig-out into /Applications (or -Dapp-dir); needs -Deditor-kind=portable");
+    if (editor_kind != .portable) {
+        step.dependOn(&b.addFail("system-install installs the portable editor's app: pass -Deditor-kind=portable").step);
+        return;
+    }
+    const egg9: std.Build.LazyPath = .{ .relative = .{ .base = .install_prefix, .sub_path = editor_build.name ++ ".app/Contents/MacOS/" ++ editor_build.cli_name } };
+    const run = std.Build.Step.Run.create(b, "egg9 system-install");
+    run.addFileArg(egg9);
+    run.addArgs(&.{ "system-install", "--checkout", b.root.joinString(b.allocator, "") catch @panic("OOM"), "--to", app_dir });
+    if (allow_dirty) run.addArg("--allow-dirty");
+    // Every run: what is installed, and the checkout's state, are not inputs the cache can see.
+    run.has_side_effects = true;
+    run.step.dependOn(editor_install);
+    step.dependOn(&run.step);
+}
+
 fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile, editor_kind: App.InstallationKind, editor_install: *std.Build.Step) void {
     // Where the project points at egg-9 from: this checkout. A string, not a directory argument, which
     // would hash the whole tree into the step's cache key.
