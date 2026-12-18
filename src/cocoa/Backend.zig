@@ -25,6 +25,8 @@ allocator: std.mem.Allocator,
 windows: std.AutoArrayHashMapUnmanaged(WindowHandle, *Window) = .empty,
 /// What happened since the last poll, in order.
 events: std.ArrayList(Event) = .empty,
+/// An event could not be queued for want of memory: the next poll fails with it (`pollEvents`).
+events_lost: bool = false,
 /// The clipboard's text as last read, which `clipboardText` hands out.
 clipboard: std.ArrayList(u8) = .empty,
 /// Hands each key's release with Command held to the key window: AppKit sends the view none.
@@ -79,8 +81,13 @@ const vtab = core.boundary.implement(WindowSystem.Context.VTab, .{
 
 /// Every event since the last poll, in the order AppKit reported them, in a slice `allocator` owns.
 /// When that allocation fails the events are kept for the next poll. AppKit's own run loop delivers
-/// them, so polling takes what it has already delivered.
+/// them, so polling takes what it has already delivered. `error.OutOfMemory` as well, once, when an
+/// event since the last poll could not be queued and was lost; what was queued is kept for the next.
 pub fn pollEvents(self: *Backend, allocator: std.mem.Allocator) std.mem.Allocator.Error![]const Event {
+    if (self.events_lost) {
+        self.events_lost = false;
+        return error.OutOfMemory;
+    }
     const events = try allocator.dupe(Event, self.events.items);
     self.events.clearRetainingCapacity();
     return events;
@@ -93,9 +100,27 @@ pub fn nativeWindow(self: *const Backend, handle: WindowHandle) error{WindowNotF
     return window.ns_window;
 }
 
-/// Queue `event` for the next poll.
+/// Queue `event` for the next poll. AppKit's callbacks cannot fail, so an event there is no memory for
+/// is lost, and the next poll says so.
 pub fn push(self: *Backend, event: Event) void {
-    self.events.append(self.allocator, event) catch @panic("OOM queueing a window system event");
+    self.events.append(self.allocator, event) catch {
+        self.events_lost = true;
+    };
+}
+
+test "an event there is no memory for is lost, the next poll failing with it and the one after taking the rest" {
+    var failing: std.testing.FailingAllocator = .init(std.testing.allocator, .{ .fail_index = 0 });
+    var backend: Backend = .{ .allocator = failing.allocator(), .key_up_monitor = null };
+    defer backend.events.deinit(backend.allocator);
+    backend.push(.{ .window_focus_changed = .{ .window = .next(), .focused = true } });
+    // Memory again: the next event is queued.
+    backend.allocator = std.testing.allocator;
+    backend.push(.window_quit);
+    try std.testing.expectError(error.OutOfMemory, backend.pollEvents(std.testing.allocator));
+    const events = try backend.pollEvents(std.testing.allocator);
+    defer std.testing.allocator.free(events);
+    try std.testing.expectEqual(@as(usize, 1), events.len);
+    try std.testing.expect(events[0] == .window_quit);
 }
 
 /// Hide or show the cursor, once whatever the count of AppKit's.

@@ -272,7 +272,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             // From the frame arena, which was just reset — input makes this path busy enough that
             // a per-frame alloc/free through the general allocator is not worth it.
             const events = self.windowSystemBackend().pollEvents(self.frame_arena.allocator()) catch |err| {
-                log.warn("polling events: {t}; they are kept for the next frame", .{err});
+                log.warn("polling events: {t}; what was queued is kept for the next frame", .{err});
                 return;
             };
             for (events) |event| {

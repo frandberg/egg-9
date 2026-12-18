@@ -76,7 +76,8 @@ At the root:
     cross-compiles for Windows (`tests/windows/`), and fuzzed: any image refused, or only its record's
     path changed, to the file name;
   - **`cocoa_api`**, on macOS: a key by its code — each where its code puts it, no two codes one key —
-    the modifiers, and which characters are text;
+    the modifiers, which characters are text, and an event there is no memory for reported by the next
+    poll;
   - **`gpu_parts`**: a destroyed resource held until both timelines pass what it waits for, oldest
     first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
     reused and coalesced, a push of shader constants reaching every stage it overlaps, each
