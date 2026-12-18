@@ -31,8 +31,11 @@ button_colors: States = .{
     .pressed = math.Color.fromSrgb8(40, 44, 56, 255),
     .disabled = math.Color.fromSrgb8(44, 46, 52, 255),
 },
-/// The art behind every item slot, sliced and tinted by `slot_colors`; `null` draws plain squares.
+/// The art behind every item slot, sliced and tinted by `slot_colors`; `null` draws plain shapes of
+/// `slot_shape`.
 slot_panel: ?Panel = null,
+/// What every item slot is: the box its art is drawn over, and what of it the pointer meets.
+slot_shape: Shape = .square,
 slot_colors: States = .{
     .idle = math.Color.fromSrgb8(36, 40, 50, 255),
     .hovered = math.Color.fromSrgb8(62, 68, 86, 255),
@@ -54,7 +57,7 @@ button_padding: math.Vec2f = .{ .x = 12, .y = 6 },
 /// A progress bar's size, where neither the call nor a fixed-width window says its width.
 bar_width: f32 = 160,
 bar_height: f32 = 10,
-/// An item slot's side.
+/// An item slot's side; a hexagonal slot's width, from corner to corner (`Shape`).
 slot_size: f32 = 48,
 
 /// The art behind every tooltip, sliced and tinted by `tooltip_color`; `null` draws a plain rectangle.
@@ -81,6 +84,16 @@ pub const Panel = struct {
     /// The sprite's index in the atlas — the generated `<atlas>_sprites` namespace's.
     sprite: u32,
     slice: sprites.Slice,
+};
+
+/// The shape of an item slot.
+pub const Shape = enum {
+    /// `slot_size` square.
+    square,
+    /// A regular hexagon with flat top and bottom edges, `slot_size` wide from its left corner to its
+    /// right and `slot_size` × √3/2 tall, in a box of that size: the box's corners outside it are not
+    /// the slot's. `Ui.hexGrid` lays such slots out as a honeycomb.
+    hexagon_flat,
 };
 
 /// A widget's color in each of its states.

@@ -99,7 +99,7 @@ pub const Box = struct {
     width: Sizing = .{ .fit = .{} },
     height: Sizing = .{ .fit = .{} },
     padding: Padding = .{},
-    /// Between one child and the next, along `direction`.
+    /// Between one child and the next, along `direction`; a negative gap overlaps them.
     gap: f32 = 0,
     direction: Direction = .left_to_right,
     alignment: Alignment = .{},

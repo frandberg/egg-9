@@ -1,5 +1,6 @@
-//! A game's own UI: windows, text, buttons, icons, progress bars, item slots and tooltips holding any
-//! widgets, drawn on the screen layer in the game's font and art (`Style`). Immediate-mode: each step the game says what
+//! A game's own UI: windows, text, buttons, icons, progress bars, item slots — square or hexagonal,
+//! in grids or a honeycomb — and tooltips holding any widgets, drawn on the screen layer in the
+//! game's font and art (`Style`). Immediate-mode: each step the game says what
 //! is on screen, and a button's call answers whether it was clicked — there is no widget tree to keep
 //! in step with the game.
 //!
@@ -48,6 +49,9 @@
 //! **A tooltip is a popup of the widget declared last** (`beginTooltip`): while the pointer is over
 //! that widget it holds whatever follows until `endTooltip` — an icon, a name, a row of costs — drawn
 //! over everything by the pointer; `tooltip` is one holding a text alone.
+//!
+//! **A slot's shape is the style's** (`Style.slot_shape`): a hexagonal slot is clicked inside its
+//! hexagon, not its box's corners, and `hexGrid` lays such slots out as a honeycomb.
 //!
 //! **A label is kept at a point of the world** (`label`): a name or a health bar over a head, laid out
 //! as a window's contents are, with no panel, taking no input.
@@ -136,6 +140,8 @@ const Decl = struct {
     /// the pointer through.
     root: Id,
     paint: Paint,
+    /// What of its box the pointer meets.
+    shape: Style.Shape = .square,
 };
 
 /// What a box draws.
@@ -152,10 +158,21 @@ const Art = struct {
     tint: math.Color,
 };
 
-/// Where a box was, cut to what clipped it.
+/// Where a box was: its rectangle cut to what clipped it, and the whole of it and its shape.
 const Remembered = struct {
     rect: math.AABB2f,
     root: Id,
+    bounds: math.AABB2f,
+    shape: Style.Shape,
+
+    /// Whether `point` is on what was drawn of the box.
+    fn contains(self: Remembered, point: math.Vec2f) bool {
+        if (!self.rect.contains(point)) return false;
+        return switch (self.shape) {
+            .square => true,
+            .hexagon_flat => isInHexagon(self.bounds, point),
+        };
+    }
 };
 
 /// A scroll area's place in what it holds, and its size and what it held when last laid out, in
@@ -209,12 +226,15 @@ const Open = struct {
     children: u32 = 0,
     grid: ?Grid = null,
 
-    const Kind = enum { canvas, window, label, row, grid, grid_row, scroll, element, widget, tooltip };
+    const Kind = enum { canvas, window, label, row, grid, grid_row, grid_cell, scroll, element, widget, tooltip };
 
     const Grid = struct {
         columns: u32,
         /// Cells declared so far.
         count: u32 = 0,
+        /// Laid out as a honeycomb (`hexGrid`): each cell in a box of its own, every other column's
+        /// half a cell down.
+        honeycomb: bool = false,
     };
 };
 
@@ -522,7 +542,24 @@ pub fn grid(self: *Ui, columns: u32) void {
     self.topMut().grid = .{ .columns = columns };
 }
 
+/// What follows until `endGrid` is a honeycomb of hexagonal slots (`Style.Shape.hexagon_flat`),
+/// `columns` to a row: every other column half a slot down, so each slot shares its edges with its
+/// neighbors' with `Style.spacing` between them. Each cell is a slot's box; a widget of another size
+/// in one sits in its top-left.
+pub fn hexGrid(self: *Ui, columns: u32) void {
+    std.debug.assert(columns > 0);
+    self.enterGridCell();
+    const step = self.findHoneycombStep();
+    // A row of cells half a step taller than a slot, each the next a step down: rows overlap by what
+    // a cell is taller than the step.
+    const cell_height = self.findSlotSize().y + step.y / 2;
+    self.openNode(.{ .gap = step.y - cell_height, .direction = .top_to_bottom }, null, .none, true, .grid);
+    self.topMut().grid = .{ .columns = columns, .honeycomb = true };
+}
+
+/// Ends the grid `grid` or `hexGrid` opened.
 pub fn endGrid(self: *Ui) void {
+    if (self.top().kind == .grid_cell) self.closeNode();
     if (self.top().kind == .grid_row) self.closeNode();
     std.debug.assert(self.top().kind == .grid); // `grid` first
     self.closeNode();
@@ -580,33 +617,42 @@ pub fn icon(self: *Ui, atlas: core.Assets.Atlas, index: u32, options: IconOption
     self.closeNode();
 }
 
-/// An item slot, `Style.slot_size` square, holding `item` or empty: whether it was clicked this
-/// step. Slots are known by `index` within their window, so an inventory's are its indices.
+/// An item slot of `Style.slot_shape`, holding `item` or empty: whether it was clicked this step —
+/// pressed and released inside its shape. Slots are known by `index` within their window, so an
+/// inventory's are its indices.
 pub fn slot(self: *Ui, index: u32, item: ?SlotItem, options: SlotOptions) bool {
     self.enterGridCell();
     const id = makeIndexId(self.top().scope, slot_tag, index);
     const state = self.interact(id, options.enabled);
-    const side = self.style.slot_size;
+    const size = self.findSlotSize();
+    const shape = self.style.slot_shape;
     const color = if (options.selected) self.style.slot_selected_color else pickColor(self.style.slot_colors, state, options.enabled);
     self.openNode(.{
-        .width = .{ .fixed = side },
-        .height = .{ .fixed = side },
+        .width = .{ .fixed = size.x },
+        .height = .{ .fixed = size.y },
         .alignment = .{ .x = .center, .y = .center },
     }, id, .{ .background = .{ .color = color, .panel = self.style.slot_panel } }, true, .widget);
+    if (self.top().node) |node| self.decls.items[node].shape = shape;
     defer self.closeNode();
     const held = item orelse return state.clicked;
     const sprite = held.atlas.sprite(held.sprite) orelse return state.clicked;
     // The sprite fits inside the slot's padding, keeping its shape.
     const inset = self.style.spacing;
-    const room = @max(side - 2 * inset, 0);
+    const room: math.Vec2f = .{ .x = @max(size.x - 2 * inset, 0), .y = @max(size.y - 2 * inset, 0) };
     const natural = spriteSize(sprite);
-    const fit = if (natural.x > 0 and natural.y > 0) @min(room / natural.x, room / natural.y) else 0;
+    const fit = if (natural.x > 0 and natural.y > 0) @min(room.x / natural.x, room.y / natural.y) else 0;
     self.openNode(.{ .width = .{ .fixed = natural.x * fit }, .height = .{ .fixed = natural.y * fit } }, null, .{ .sprite = .{ .atlas = held.atlas, .sprite = sprite, .tint = .white } }, true, .widget);
     self.closeNode();
     if (held.count > 1) {
         self.scratch.clearRetainingCapacity();
         self.scratch.print(self.allocator, "{d}", .{held.count}) catch return state.clicked;
-        self.openNode(.{ .floating = .{ .anchor = .bottom_right, .target_anchor = .bottom_right, .offset = .{ .x = -inset, .y = -inset } } }, null, .none, false, .widget);
+        // In a square's corner, or at the right end of a hexagon's bottom edge, a quarter of its
+        // width in from its box's.
+        const in_x = switch (shape) {
+            .square => inset,
+            .hexagon_flat => size.x / 4,
+        };
+        self.openNode(.{ .floating = .{ .anchor = .bottom_right, .target_anchor = .bottom_right, .offset = .{ .x = -in_x, .y = -inset } } }, null, .none, false, .widget);
         self.addTextNode(self.scratch.items, self.style.text_color, .newlines);
         self.closeNode();
     }
@@ -720,17 +766,47 @@ fn addTextNode(self: *Ui, string: []const u8, color: math.Color, wrap: Layout.Te
     self.decls.appendAssumeCapacity(.{ .id = id, .root = parent.root, .paint = .{ .text = color } });
 }
 
-/// Inside a grid, the next cell: a new row of it opened when the last is full.
+/// Inside a grid, the next cell: a new row of it opened when the last is full, and in a honeycomb
+/// the cell's own box, the last one's closed.
 fn enterGridCell(self: *Ui) void {
+    if (self.top().kind == .grid_cell) self.closeNode();
     const opened = self.frame.open.slice();
     const in_row = opened[opened.len - 1].kind == .grid_row;
     const holder = &opened[if (in_row) opened.len - 2 else opened.len - 1];
     const cells = &(holder.grid orelse return);
-    if (cells.count % cells.columns == 0) {
-        if (in_row) self.closeNode();
-        self.openNode(.{ .gap = self.style.spacing }, null, .none, true, .grid_row);
-    }
+    const column = cells.count % cells.columns;
     cells.count += 1;
+    const step: math.Vec2f = if (cells.honeycomb) self.findHoneycombStep() else .{ .x = 0, .y = 0 };
+    const slot_size = self.findSlotSize();
+    if (column == 0) {
+        if (in_row) self.closeNode();
+        // In a honeycomb, each cell the next a step across: neighbors' boxes overlap.
+        self.openNode(.{ .gap = if (cells.honeycomb) step.x - slot_size.x else self.style.spacing }, null, .none, true, .grid_row);
+    }
+    if (!cells.honeycomb) return;
+    // Half a step taller than a slot, what it holds at its top in an even column and its bottom in an
+    // odd one.
+    self.openNode(.{
+        .width = .{ .fixed = slot_size.x },
+        .height = .{ .fixed = slot_size.y + step.y / 2 },
+        .alignment = .{ .y = if (column % 2 == 0) .top else .bottom },
+    }, null, .none, true, .grid_cell);
+}
+
+/// An item slot's box, by `Style.slot_shape`.
+fn findSlotSize(self: *const Ui) math.Vec2f {
+    const side = self.style.slot_size;
+    return switch (self.style.slot_shape) {
+        .square => .{ .x = side, .y = side },
+        .hexagon_flat => .{ .x = side, .y = side * @sqrt(3.0) / 2 },
+    };
+}
+
+/// From a cell of a honeycomb to the next across and the next down: hexagonal slots sharing an edge
+/// are their height and the spacing apart, center to center — straight down, or 30° from across.
+fn findHoneycombStep(self: *const Ui) math.Vec2f {
+    const apart = self.style.slot_size * @sqrt(3.0) / 2 + self.style.spacing;
+    return .{ .x = apart * @sqrt(3.0) / 2, .y = apart };
 }
 
 /// The step's layout solved and drawn, root by root, and where each box went remembered for the next.
@@ -748,7 +824,8 @@ fn drawLayout(self: *Ui) void {
             const decl = self.decls.items[at];
             // What the pointer meets of it is what is drawn of it.
             const seen = if (node.clip) |clip| cutRect(rect, clip) else rect;
-            self.boxes.put(self.allocator, decl.id, .{ .rect = seen, .root = decl.root }) catch {};
+            const remembered: Remembered = .{ .rect = seen, .root = decl.root, .bounds = rect, .shape = decl.shape };
+            self.boxes.put(self.allocator, decl.id, remembered) catch {};
             if (node.box.clip != null) {
                 self.scrollers.append(self.allocator, .{ .id = decl.id, .rect = seen, .root = decl.root }) catch {};
                 if (self.scrolls.getPtr(decl.id)) |scroll| {
@@ -762,8 +839,12 @@ fn drawLayout(self: *Ui) void {
             switch (decl.paint) {
                 .none => {},
                 .background => |background| {
-                    self.writePanel(background.panel, rect, background.color);
-                    if (decl.root != none) self.takers.append(self.allocator, .{ .rect = seen, .root = decl.root }) catch {};
+                    if (decl.shape == .hexagon_flat and background.panel == null) {
+                        self.writeHexagon(rect, background.color);
+                    } else {
+                        self.writePanel(background.panel, rect, background.color);
+                    }
+                    if (decl.root != none) self.takers.append(self.allocator, remembered) catch {};
                 },
                 .sprite => |art| self.writeSprite(art.atlas, art.sprite, rect, art.tint),
                 .text => |color| self.writeLines(at, color),
@@ -831,7 +912,7 @@ fn findRootAt(self: *const Ui, pointer: math.Vec2f) Id {
     while (index > 0) {
         index -= 1;
         const taker = self.takers.items[index];
-        if (taker.rect.contains(pointer)) return taker.root;
+        if (taker.contains(pointer)) return taker.root;
     }
     return none;
 }
@@ -841,7 +922,19 @@ fn findRootAt(self: *const Ui, pointer: math.Vec2f) Id {
 fn isHoveredId(self: *const Ui, id: Id) bool {
     if (self.frame.hovered_root == none) return false;
     const known = self.boxes.get(id) orelse return false;
-    return known.root == self.frame.hovered_root and known.rect.contains(self.frame.pointer);
+    return known.root == self.frame.hovered_root and known.contains(self.frame.pointer);
+}
+
+/// Whether `point` is inside the hexagon with flat top and bottom edges whose corners touch the
+/// middles of `box`'s left and right sides, its top and bottom edges the middle halves of the box's.
+fn isInHexagon(box: math.AABB2f, point: math.Vec2f) bool {
+    const half_x = (box.max.x - box.min.x) / 2;
+    const half_y = (box.max.y - box.min.y) / 2;
+    if (half_x <= 0 or half_y <= 0) return false;
+    // As a share of the half sizes from the center: the slanted edges run from (1, 0) to (½, ±1).
+    const u = @abs(point.x - (box.min.x + half_x)) / half_x;
+    const v = @abs(point.y - (box.min.y + half_y)) / half_y;
+    return v <= 1 and u + v / 2 <= 1;
 }
 
 const Interaction = struct {
@@ -932,6 +1025,19 @@ fn placeInPixels(self: *const Ui, rect: math.AABB2f) math.Transform2D {
 
 fn writeRect(self: *Ui, rect: math.AABB2f, color: math.Color) void {
     self.quads.append(self.allocator, .{ .transform = self.placeInPixels(rect), .texture = null, .tint = color }) catch {};
+}
+
+/// A hexagon of `color` with flat top and bottom edges in `rect`, a box as wide against its height as
+/// a regular one: three rectangles across its pairs of opposite edges, which overlap, so a translucent
+/// color is deeper in the middle.
+fn writeHexagon(self: *Ui, rect: math.AABB2f, color: math.Color) void {
+    const pixels = self.placeInPixels(rect);
+    for ([_]f32{ 0, std.math.pi / 3.0, -std.math.pi / 3.0 }) |rotation| {
+        var transform = pixels;
+        transform.scale.x /= 2;
+        transform.rotation = rotation;
+        self.quads.append(self.allocator, .{ .transform = transform, .texture = null, .tint = color }) catch return;
+    }
 }
 
 /// `panel`'s art sliced over `rect` and tinted `color`, or a plain rectangle of `color` without art —
@@ -1497,6 +1603,89 @@ test "a box after a tooltip is known by the same place whether the tooltip shows
     try std.testing.expect(hovered);
 }
 
+/// A style whose slots are hexagons, drawn without art.
+fn hexagonStyle() Style {
+    var style = testing.style();
+    style.slot_shape = .hexagon_flat;
+    return style;
+}
+
+test "a hexagonal slot is clicked inside its hexagon, and its box's corners are the game's" {
+    var ui: Ui = .init(std.testing.allocator, hexagonStyle());
+    defer ui.deinit();
+    var state: InputState = .{};
+    // On the canvas's own flow, from (0, 0) to (48, 24√3): its top-left corner is outside the hexagon,
+    // its middle inside.
+    for ([_]math.Vec2f{ .{ .x = 3, .y = 3 }, .{ .x = 24, .y = 20 } }, [_]bool{ false, true }) |at, inside| {
+        var clicked = false;
+        for (0..2) |step| {
+            state.beginFrame();
+            if (step == 1) {
+                testing.moveTo(&state, at.x, at.y);
+                testing.click(&state, .press);
+                testing.click(&state, .release);
+            }
+            testing.begin(&ui, state.input(), testing.view);
+            if (ui.slot(0, null, .{})) clicked = true;
+            ui.end();
+        }
+        try std.testing.expectEqual(inside, clicked);
+        try std.testing.expectEqual(!inside, ui.input().wasMouseButtonPressed(.left));
+    }
+    // Drawn as three rectangles across its pairs of opposite edges: each half its width by its
+    // height, turned by 0 and ±60°, about its center.
+    try std.testing.expectEqual(@as(usize, 3), ui.quads.items.len);
+    const height: f32 = 24 * @sqrt(3.0);
+    for (ui.quads.items, [_]f32{ 0, std.math.pi / 3.0, -std.math.pi / 3.0 }) |quad, rotation| {
+        try testing.expectQuad(quad, .{ .x = 24, .y = 600 - height / 2 }, .{ .x = 24, .y = height });
+        try std.testing.expectApproxEqAbs(rotation, quad.transform.rotation, 1e-6);
+    }
+}
+
+test "a honeycomb puts every other column half a slot down, each slot its spacing from its neighbors" {
+    var ui: Ui = .init(std.testing.allocator, hexagonStyle());
+    defer ui.deinit();
+    var state: InputState = .{};
+    var clicked: ?u32 = null;
+    // A slot is 48 wide and h = 24√3 tall. Slots sharing an edge are h + 6 apart center to center:
+    // straight down, or 30° from across — (h + 6)·√3/2 across and (h + 6)/2 down.
+    const height: f32 = 24 * @sqrt(3.0);
+    const apart = height + 6;
+    const across = apart * @sqrt(3.0) / 2;
+    for (0..2) |step| {
+        state.beginFrame();
+        if (step == 1) {
+            // Inside the first slot's box but outside its hexagon, and inside the second's hexagon:
+            // the second is clicked, though the press meets the first first.
+            testing.moveTo(&state, 58, 50);
+            testing.click(&state, .press);
+            testing.click(&state, .release);
+        }
+        testing.begin(&ui, state.input(), testing.view);
+        ui.window("##bag", .{ .anchor = .top_left });
+        ui.hexGrid(3);
+        for (0..5) |index| {
+            if (ui.slot(@intCast(index), null, .{})) clicked = @intCast(index);
+        }
+        ui.endGrid();
+        ui.endWindow();
+        ui.end();
+    }
+    try std.testing.expectEqual(@as(?u32, 1), clicked);
+    // Each slot's first rectangle is centered on its box: the window's padding of 12, then its column
+    // across and its row down, an odd column's half a step further.
+    for (0..5) |index| {
+        const column: f32 = @floatFromInt(index % 3);
+        const line: f32 = @floatFromInt(index / 3);
+        const down: f32 = if (index % 3 == 1) apart / 2 else 0;
+        const center: math.Vec2f = .{ .x = 12 + 24 + column * across, .y = 12 + height / 2 + line * apart + down };
+        try testing.expectQuad(ui.quads.items[1 + 3 * index], .{ .x = center.x, .y = 600 - center.y }, .{ .x = 24, .y = height });
+    }
+    // The window holds three columns across and, under the middle one, the second row half a step
+    // down: 48 + 2 across, and h + 1.5 (h + 6), inside its padding.
+    try testing.expectQuad(ui.quads.items[0], .{ .x = (48 + 2 * across + 24) / 2, .y = 600 - (height + 1.5 * apart + 24) / 2 }, .{ .x = 48 + 2 * across + 24, .y = height + 1.5 * apart + 24 });
+}
+
 test "a progress bar fills its fraction of a window of a width, from the left" {
     var ui: Ui = .init(std.testing.allocator, testing.style());
     defer ui.deinit();
@@ -1658,6 +1847,9 @@ test "out of memory at any allocation goes without, never fails or leaks" {
             for (0..3) |index| _ = ui.slot(@intCast(index), null, .{});
             ui.endGrid();
             ui.text("A{d} AA AA", .{12});
+            ui.hexGrid(2);
+            for (0..3) |index| _ = ui.slot(@intCast(index), null, .{});
+            ui.endGrid();
             ui.endWindow();
             ui.end();
         }

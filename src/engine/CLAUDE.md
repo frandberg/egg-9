@@ -1287,6 +1287,15 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   in the middle of the step, so it is opened there, and left out of its parent's place count, so a box
   after it is known by the same id whether it shows or not. It is known by its widget's id, which a
   popup holding a scroll area or a named box needs to keep their state while it shows.
+- **What of a box the pointer meets is its shape** (`Decl.shape`, remembered with the box): a
+  hexagonal slot answers inside its hexagon, so neighbors in a honeycomb, whose boxes overlap, never
+  both answer, and a box's corners outside it pass to what is beneath — to the game on the canvas.
+  A hexagon without art is three rectangles across its pairs of opposite edges, so the shape drawn
+  is the shape that answers; art draws it exactly.
+- **A honeycomb is a grid of cell boxes with negative gaps** (`hexGrid`): each cell half a step
+  taller than a slot, holding it at its top in even columns and its bottom in odd ones, its row and
+  the rows overlapping by negative gaps (`Layout.Box.gap`) so each slot is the spacing from the six
+  around it. Not floating cells placed by hand: the layout would then not size the window to them.
 - **Ids are a label hashed with its window's title**; `##` hides the rest of a label, as Dear ImGui's
   do, slots are known by index, and a box with no name by its place in its parent. Two widgets of one
   label in one window share their state.
