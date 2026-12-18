@@ -540,6 +540,22 @@ The rules that come with it:
 - **A design decision this file gives no basis for is asked, not guessed.** Where what the owner would
   want is unclear — a new kind of code, a convention not written here — ask before writing it.
 
+### Sessions
+
+- **egg-9 has one Claude session, the engine session**, and it is the only one that edits this
+  repository. A game built on egg-9 has a session of its own, which never edits egg-9, as the engine
+  session never edits the game.
+- **Requests come from game sessions by message.** The engine session works out the API — asking the
+  owner where these files give no basis — builds and tests it here, ships it and replies.
+- **`main` is pushed once `zig build test`, `test-gpu`, `test-golden` and `test-project` all pass**,
+  with no further ask.
+- **After each push** the editor app is reinstalled from the clean checkout
+  (`zig build system-install -Deditor-kind=portable`), and the game session is sent the commit, its
+  package hash (`zig fetch "git+https://github.com/frandberg/egg-9#<full sha>"`) and what it offers,
+  so the game can move its pin at once.
+- **Independent requests run in parallel as agents in git worktrees** inside the engine session, each
+  merged into `main` when it is green — never as more sessions.
+
 ## Architecture
 
 The codebase is layered strictly bottom-up; each layer only depends on the ones below it, and higher
