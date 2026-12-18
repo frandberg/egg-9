@@ -1,6 +1,7 @@
 //! Loading a 3D scene asset: its file's bytes read into a `Scene3D` and checked.
 
 const std = @import("std");
+const physics3d = @import("../physics3d/physics3d.zig");
 const core = @import("core");
 const asset = @import("asset");
 const storage = @import("../scene/storage/storage.zig");
@@ -19,7 +20,7 @@ const log = std.log.scoped(.engine);
 pub const LoadError = core.Assets.Error || storage.LoadError || Hierarchy.BuildError || CheckError;
 
 /// What `check` fails with.
-pub const CheckError = error{ EntityUntagged, EntityUntransformed, CameraUnknown, DirectionalLightRepeated, RotationNotUnit, MeshBodyMoving, StaticBodyTurning, DynamicBodyMassless };
+pub const CheckError = physics3d.BodyDesc.CheckError || error{ EntityUntagged, EntityUntransformed, CameraUnknown, DirectionalLightRepeated, RotationNotUnit };
 
 /// The 3D scene asset `handle`, deserialized and checked. Nothing is spawned: what its entities become
 /// is the app's, or `engine.World3D`'s. The caller owns the result; the file is unloaded on every path.
@@ -107,11 +108,7 @@ pub fn check(allocator: std.mem.Allocator, of: *const Scene3D, culprit: ?*?asset
     var bodies = of.constQuery(&.{.body});
     while (bodies.next()) |entity| {
         about = entity.uuid;
-        const body = entity.body;
-        if (body.collider.shape == .mesh and body.kind != .static) return error.MeshBodyMoving;
-        const spin = body.angular_velocity;
-        if (body.kind == .static and (spin.x != 0 or spin.y != 0 or spin.z != 0)) return error.StaticBodyTurning;
-        if (body.kind == .dynamic and !(body.collider.density > 0)) return error.DynamicBodyMassless;
+        try entity.body.check();
     }
     about = null;
 }

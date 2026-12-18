@@ -31,6 +31,18 @@ angular_damping: f32 = 0,
 /// Never turned by contacts, forces or its spin: a character, a crate that must stay upright.
 fixed_rotation: bool = false,
 
+pub const CheckError = error{ StaticBodyTurning, MeshBodyMoving, DynamicBodyMassless };
+
+/// What a simulation refuses of a body, whether made from a description or not: a static one that
+/// turns (`error.StaticBodyTurning`), a mesh shape on one that moves — a surface has no inside to push
+/// (`error.MeshBodyMoving`) — and a dynamic one with no mass, a density of zero or less
+/// (`error.DynamicBodyMassless`).
+pub fn check(self: BodyDesc) CheckError!void {
+    if (self.collider.shape == .mesh and self.kind != .static) return error.MeshBodyMoving;
+    if (self.kind == .static and !math.Vector.eql(self.angular_velocity, math.Vec3f{ .x = 0, .y = 0, .z = 0 })) return error.StaticBodyTurning;
+    if (self.kind == .dynamic and !(self.collider.density > 0)) return error.DynamicBodyMassless;
+}
+
 /// What spawning the body loads: a mesh shape's collision mesh.
 pub fn listAssets(self: BodyDesc, allocator: std.mem.Allocator, handles: *std.ArrayList(asset.Handle)) std.mem.Allocator.Error!void {
     switch (self.collider.shape) {

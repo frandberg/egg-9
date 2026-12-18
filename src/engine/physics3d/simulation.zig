@@ -154,9 +154,9 @@ pub fn Simulation(comptime User: type) type {
             }
         };
 
-        /// What `add` refuses: a static body that turns, a mesh on a body that moves or with no
-        /// triangles given, and a dynamic body with no mass — a density of zero or less.
-        pub const AddError = std.mem.Allocator.Error || error{ StaticBodyTurning, MeshBodyMoving, CollisionMeshMissing, DynamicBodyMassless };
+        /// What `add` refuses: what a body may not be (`BodyDesc.check`), and a mesh shape with no
+        /// triangles given.
+        pub const AddError = std.mem.Allocator.Error || BodyDesc.CheckError || error{CollisionMeshMissing};
 
         allocator: std.mem.Allocator,
         bodies: Bodies,
@@ -360,15 +360,8 @@ pub fn Simulation(comptime User: type) type {
         }
 
         pub fn add(self: *Self, body: Body) AddError!BodyHandle {
-            switch (body.collider.shape) {
-                .mesh => {
-                    if (body.kind != .static) return error.MeshBodyMoving;
-                    if (body.mesh == null) return error.CollisionMeshMissing;
-                },
-                else => {},
-            }
-            if (body.kind == .static and Vector.length(body.angular_velocity) != 0) return error.StaticBodyTurning;
-            if (body.kind == .dynamic and !(body.collider.density > 0)) return error.DynamicBodyMassless;
+            try (BodyDesc{ .collider = body.collider, .kind = body.kind, .angular_velocity = body.angular_velocity }).check();
+            if (body.collider.shape == .mesh and body.mesh == null) return error.CollisionMeshMissing;
             const handle = try self.bodies.create(.{ .body = body, .proxy = undefined });
             errdefer self.bodies.destroy(handle);
             const entry = self.bodies.get(handle).?;

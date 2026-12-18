@@ -1994,8 +1994,9 @@ file.
 Store(Components, Settings, .scene3d)`, and its load with the rules a 3D scene keeps (`check`):
 every entity tagged and placed, parents naming entities with no cycle, a starting camera that is one,
 one directional light at most — the renderer shades by one sun — every rotation unit length, since a
-quaternion that is not stretches what it turns, and no body the simulation would refuse: a mesh shape
-that moves, a static body that turns. A tag two
+quaternion that is not stretches what it turns, and no body the simulation would refuse, asked of
+physics itself (`physics3d.BodyDesc.check`): a mesh shape that moves, a static body that turns, a dynamic
+one with no mass. A tag two
 entities share is the build's to refuse, as for a 2D scene. **No prefabs yet**: 2D's are a resolution
 over 2D's components, and a 3D one waits for a scene to need it.
 - **What a scene needs loaded is listed once for every kind** (`scene/dependencies.zig`): each kind
