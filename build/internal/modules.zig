@@ -35,6 +35,9 @@ pub const Modules = struct {
     mixer: *std.Build.Module,
     /// The Cocoa window system, on a macOS target, exported for its test step: what needs no window.
     cocoa: ?*std.Build.Module,
+    /// The audio output (`src/coreaudio/`), on a macOS target, exported for its test steps: compiled by
+    /// `test`, run on the real default output by `test-audio`.
+    coreaudio: ?*std.Build.Module,
     /// Dear ImGui on the engine — `src/imgui/`, with ImGui built by `imgui.zig`. What the editor builds its
     /// UI on; any app can import it.
     imgui: *std.Build.Module,
@@ -264,7 +267,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         const darwin_zig = b.lazyDependency("darwin_zig", .{
             .target = target,
             .optimize = optimize,
-            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics", "AudioToolbox", "CoreAudio" }),
+            .frameworks = @as([]const []const u8, &.{ "Foundation", "Metal", "QuartzCore", "AppKit", "CoreGraphics", "AudioToolbox", "CoreAudio", "CoreAudioTypes" }),
             .@"clang-target" = b.fmt("{s}-apple-macos15.0", .{if (target.result.cpu.arch == .aarch64) "arm64" else @tagName(target.result.cpu.arch)}),
         }) orelse break :darwin null;
         break :darwin darwin_zig.module("darwin");
@@ -290,6 +293,14 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .optimize = optimize,
         .imports = &.{ .{ .name = "darwin", .module = darwin_module }, .{ .name = "cocoa_api", .module = cocoa_api.? } },
     });
+    // The audio output, on darwin-zig's AudioToolbox: the default output unit calling a render function.
+    // It names no mixer, and the mixer names no output: what runs a program wires the two (nothing yet).
+    const coreaudio_api: ?*std.Build.Module = if (darwin) |darwin_module| b.addModule("coreaudio_api", .{
+        .root_source_file = b.path("src/coreaudio/root.zig"),
+        .target = target,
+        .optimize = optimize,
+        .imports = &.{.{ .name = "darwin", .module = darwin_module }},
+    }) else null;
 
     // `asset` for the manifest/handle types and the baked formats it reads. No window system or GPU
     // backend: `App.create` adds the ones the app is built on.
@@ -493,6 +504,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .gpu_parts = gpu_parts,
         .mixer = mixer,
         .cocoa = cocoa_api,
+        .coreaudio = coreaudio_api,
         .repository = repository,
     };
 }

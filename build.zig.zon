@@ -46,11 +46,12 @@
             .hash = "N-V-__8AAM1LrwArbIBXY51sJ4gz-Avc0VuTdP5LekRJ2TEV",
             .lazy = true,
         },
-        // Apple's frameworks as Zig, generated from the SDK at build time: the Metal backend's bindings.
+        // Apple's frameworks as Zig, generated from the SDK at build time: the Metal backend's, Cocoa's
+        // and the audio output's bindings.
         // Lazy: only a build for macOS asks for it (`build/internal/modules.zig`).
         .darwin_zig = .{
-            .url = "git+https://github.com/frandberg/darwin-zig.git#7d61d77a1239e3ee0c73c11e331693e4d609e938",
-            .hash = "darwin_zig-0.1.0-wTD_RDwNAwD8uM_3Wtq-jA95kMYVaTtqJvv708ESJfTT",
+            .url = "git+https://github.com/frandberg/darwin-zig.git#e67ebb0ed1b6df8cd58dc1a44957100f2c65ce31",
+            .hash = "darwin_zig-0.1.0-wTD_RE4VAwBWjQsiOEmfA3mTr68RKbVU-U28joVAh16R",
             .lazy = true,
         },
         // The image decoder the baker bakes textures with, and the tests' PNGs: a tool's and a test's, so
