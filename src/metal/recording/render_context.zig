@@ -215,26 +215,25 @@ pub fn RenderContext(comptime frames: u32) type {
 
             // Every reason to refuse the pass is checked before anything is recorded, so a refused pass
             // leaves the targets it named as they were.
+            try gpu_parts.render_pass.checkSampledTargets(desc);
             for (desc.sampled_targets) |target| {
-                if (isAttachment(desc, target)) return error.TargetIsBothAttachmentAndSampled;
                 if (resources.getOffscreenTarget(target) == null) return error.OffscreenTargetNotFound;
             }
-            // Every attachment has the samples of the first.
-            var samples: ?Gpu.Samples = null;
+            var samples: gpu_parts.render_pass.Samples = .{};
             const colors = try recorder.arena.alloc(Attachment, desc.color_attachments.len);
             const color_resolves = try recorder.arena.alloc(?Attachment, desc.color_attachments.len);
             for (desc.color_attachments, colors, color_resolves) |attachment, *color, *resolve| {
                 color.* = try acquire(recorder, attachment.target) orelse return error.AttachmentUnavailable;
                 if (color.kind != .color) return error.TargetNotColorAttachment;
                 if (!color.size.eql(desc.size)) return error.RenderPassSizeInvalid;
-                try checkSamples(&samples, color.samples);
+                try samples.check(color.samples);
                 resolve.* = if (attachment.resolve) |target| try acquireResolve(recorder, color.*, target) else null;
             }
             const depth: ?Attachment, const depth_resolve: ?Attachment = if (desc.depth_stencil_attachment) |attachment| depth: {
                 const acquired = try acquire(recorder, attachment.target) orelse return error.AttachmentUnavailable;
                 if (acquired.kind != .depth) return error.TargetNotDepthStencilAttachment;
                 if (!acquired.size.eql(desc.size)) return error.RenderPassSizeInvalid;
-                try checkSamples(&samples, acquired.samples);
+                try samples.check(acquired.samples);
                 const resolve = if (attachment.resolve) |target| try acquireResolve(recorder, acquired, target) else null;
                 break :depth .{ acquired, resolve };
             } else .{ null, null };
@@ -338,12 +337,12 @@ pub fn RenderContext(comptime frames: u32) type {
             if (named.index >= set.count) return error.PassTimesSlotOutOfRange;
             // Named by an earlier pass of this frame; what an earlier frame on the slot named is forgotten
             // when this frame first names one.
-            if (set.recording[recorder.frame_index] and set.namedIn(recorder.frame_index)[named.index]) return error.PassTimesSlotRepeated;
+            if (set.readings.isRecording(recorder.frame_index) and set.namedIn(recorder.frame_index)[named.index]) return error.PassTimesSlotRepeated;
             return set;
         }
 
         fn markTimed(recorder: *Recorder, set: *resource_manager.PassTimes(frames), index: u32) void {
-            if (!set.recording[recorder.frame_index]) set.beginNaming(recorder.frame_index);
+            if (!set.readings.isRecording(recorder.frame_index)) set.beginNaming(recorder.frame_index);
             set.namedIn(recorder.frame_index)[index] = true;
         }
 
@@ -471,26 +470,6 @@ pub fn RenderContext(comptime frames: u32) type {
             if (resolve.kind != attachment.kind or !resolve.size.eql(attachment.size)) return error.ResolveTargetInvalid;
             if (resolve.texture.pixelFormat() != attachment.texture.pixelFormat()) return error.ResolveTargetInvalid;
             return resolve;
-        }
-
-        fn checkSamples(pass: *?Gpu.Samples, samples: Gpu.Samples) error{RenderPassSamplesInvalid}!void {
-            if (pass.*) |first| {
-                if (first != samples) return error.RenderPassSamplesInvalid;
-            } else pass.* = samples;
-        }
-
-        fn isAttachment(desc: rendering.RenderPass.Desc, target: Gpu.OffscreenTarget.Handle) bool {
-            for (desc.color_attachments) |attachment| {
-                if (names(attachment.target, target) or (attachment.resolve != null and names(attachment.resolve.?, target))) return true;
-            }
-            if (desc.depth_stencil_attachment) |attachment| {
-                if (names(attachment.target, target) or (attachment.resolve != null and names(attachment.resolve.?, target))) return true;
-            }
-            return false;
-        }
-
-        fn names(target: rendering.RenderTarget, handle: Gpu.OffscreenTarget.Handle) bool {
-            return target == .offscreen and target.offscreen.eql(handle);
         }
 
         /// Tolerant of there being no pass, so a caller reaching it on an unusual path ends nothing.
@@ -649,7 +628,7 @@ pub fn RenderContext(comptime frames: u32) type {
         fn countersAddress(ctx: *anyopaque, handle: Gpu.Counters.Handle) !u64 {
             const recorder = recorderFrom(ctx);
             const set = recorder.resources.getCounters(handle) orelse return error.CountersNotFound;
-            if (!set.recording[recorder.frame_index]) set.beginCounting(recorder.frame_index);
+            if (!set.readings.isRecording(recorder.frame_index)) set.beginCounting(recorder.frame_index);
             return set.buffers[recorder.frame_index].gpuAddress();
         }
 

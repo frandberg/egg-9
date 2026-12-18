@@ -23,6 +23,10 @@ pub const Completed = struct {
     transfer: u64,
 };
 
+/// What a creation that found its global table full may wait for the destroyed resources holding
+/// (`DestructionQueue.findNewestSubmitted`): the texture table's elements or the sampler table's.
+pub const Holding = enum { texture_elements, sampler_elements };
+
 /// Destroyed `Resource`s, oldest first, each with the submissions it waits for.
 pub fn DestructionQueue(comptime Resource: type) type {
     return struct {

@@ -9,7 +9,8 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   manager, the global tables, pipelines and the format conversions), `transfer/` (uploads),
   `recording/` (frames and their recorders), `tests/` (the device tests, on the shared device of
   `tests/harness.zig`, `metal.testing` to code outside the module). What every backend keeps alike —
-  the destruction queue, the tables' allocator, the constants' rules — is `gpu_parts`'.
+  the destruction queue, the tables' allocator, the constants' rules, what a write, a texture upload,
+  a pass and a target may ask, which frame a slot's readings are — is `gpu_parts`'.
 - **The interface's rules are Vulkan's, kept the same way**: every refusal by the same name at the
   same point, destroyed resources waiting for their submissions on two timelines, a full table waiting
   for what was destroyed, a texture written once, a dynamic buffer one allocation per slot. The device
@@ -82,11 +83,11 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   per frame slot of the device's timestamp counter set, two samples a slot — the pass's first stage
   starting and its last ending, sampled at stage boundaries, the one place every Apple GPU samples
   (`Device.timestamps`, `null` on a device that cannot). Which slots a frame named is kept per frame
-  slot and committed with the frame (`commitFrameUsages`), so a canceled frame's samples, never
-  written, are never read. **A finished frame's times are kept when its slot is recorded again**
-  (`PassTimes.beginNaming`): a program running frames ahead of the GPU reuses each slot the moment its
-  frame finishes, so read after its next submit the frame would always be gone, and a GPU-bound
-  program would read nothing. The samples are the GPU's ticks; they are made nanoseconds by the ratio of
+  slot and committed with the frame (`commitFrameUsages`, `gpu_parts.FrameReadings`), so a canceled
+  frame's samples, never written, are never read. **A finished frame's times are kept when its slot is
+  recorded again** (`PassTimes.beginNaming`): a program running frames ahead of the GPU reuses each slot
+  the moment its frame finishes, so read after its next submit the frame would always be gone, and a
+  GPU-bound program would read nothing. The samples are the GPU's ticks; they are made nanoseconds by the ratio of
   the two clocks between the device's start and the read (`Device.ticksToNanoseconds`, from
   `sampleTimestamps`).
 - **Counters are a shared buffer per frame slot** (`resources/resource_manager.zig`'s `Counters`),

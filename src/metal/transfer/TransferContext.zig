@@ -6,6 +6,7 @@ const std = @import("std");
 const darwin = @import("darwin");
 const math = @import("math");
 const core = @import("core");
+const gpu_parts = @import("gpu_parts");
 const Queue = @import("../device/Queue.zig");
 
 const metal = darwin.metal;
@@ -50,9 +51,9 @@ pub const Staging = struct {
 /// What staging fails with: an upload larger than the budget allows, or than it has left, and memory.
 pub const StagingError = std.mem.Allocator.Error || error{ UploadTooLarge, StagingMemoryBudgetExceeded, OutOfDeviceMemory };
 
-/// What `beginTextureWrite` refuses beyond staging: an upload of nothing, past the texture, of a mip
-/// level it lacks, or in a size, format or row pitch it cannot take.
-pub const BeginTextureWriteError = StagingError || error{ MipLevelsInvalid, UploadEmpty, UploadOutOfBounds, TextureUploadSizeInvalid, TextureUploadFormatUnsupported, TextureRowPitchInvalid };
+/// What `beginTextureWrite` refuses beyond staging: what the texture cannot take
+/// (`gpu_parts.texture_upload.layOut`).
+pub const BeginTextureWriteError = StagingError || gpu_parts.texture_upload.LayOutError;
 
 /// What ending a write fails with: out of memory, and no command buffer to encode into.
 pub const EndWriteError = std.mem.Allocator.Error || error{OutOfDeviceMemory};
@@ -99,55 +100,24 @@ pub fn endBufferWrite(self: *TransferContext, queue: *Queue, dst: *metal.Buffer,
     batch.staging.appendAssumeCapacity(staging.buffer);
 }
 
-/// One level of a texture write: where its rows are in the staging, and how many.
-pub const TextureLevel = struct {
-    offset: usize,
-    row_pitch: usize,
-    size: math.Size2Du,
-};
-
 pub const TextureWrite = struct {
     staging: Staging,
-    levels: @import("utils").BoundedArray(TextureLevel, Gpu.Texture.max_levels),
+    /// Each level's place in `staging`, level 0 first.
+    layout: gpu_parts.texture_upload.Layout,
 };
 
-/// Staging for every level a write fills, each level's rows as the caller lays them out. As Vulkan's
-/// refuses: a size of nothing or past the texture, levels it lacks, a format without whole texels, a
-/// pitch shorter than a row or not a whole number of texels.
+/// Staging for every level a write fills, each level's rows as the caller lays them out and its offset
+/// a whole number of texels, as a copy's source offset is.
 pub fn beginTextureWrite(self: *TransferContext, queue: *const Queue, texture_size: math.Size2Du, mip_levels: u32, texture_format: Gpu.Format.Color, desc: Gpu.Texture.UploadDesc) BeginTextureWriteError!TextureWrite {
-    const size: math.Size2Du, const level_count: u32, const pitch: ?usize = switch (desc) {
-        .region => |region| .{ region.size, 1, region.bytes_per_row },
-        .chain => |chain| .{ texture_size, chain.levels, null },
-    };
-    if (size.width == 0 or size.height == 0) return error.TextureUploadSizeInvalid;
-    if (size.width > texture_size.width or size.height > texture_size.height) return error.UploadOutOfBounds;
-    if (level_count == 0 or level_count > mip_levels) return error.MipLevelsInvalid;
-
-    const texel_size = texture_format.texelSize() orelse return error.TextureUploadFormatUnsupported;
-    var write: TextureWrite = .{ .staging = undefined, .levels = .{} };
-    var upload_size: usize = 0;
-    for (0..level_count) |level| {
-        const level_size = Gpu.Texture.computeLevelSize(size, @intCast(level));
-        const row_size = @as(usize, level_size.width) * texel_size;
-        const row_pitch = pitch orelse row_size;
-        if (row_pitch < row_size) return error.TextureRowPitchInvalid;
-        if (row_pitch % texel_size != 0) return error.TextureRowPitchInvalid;
-        // A copy's source offset is a whole number of texels.
-        upload_size = std.mem.alignForward(usize, upload_size, texel_size);
-        write.levels.append(.{ .offset = upload_size, .row_pitch = row_pitch, .size = level_size }) catch unreachable;
-        upload_size += row_pitch * @as(usize, level_size.height);
-    }
-    if (upload_size == 0) return error.UploadEmpty;
-
-    write.staging = try self.allocateStaging(queue, upload_size);
-    return write;
+    const layout = try gpu_parts.texture_upload.layOut(texture_size, mip_levels, texture_format, desc, 1);
+    return .{ .staging = try self.allocateStaging(queue, layout.size), .layout = layout };
 }
 
 /// Copy every level of `write` into `dst`, in the batch open on `queue`.
 pub fn endTextureWrite(self: *TransferContext, queue: *Queue, dst: *metal.Texture, write: TextureWrite) EndWriteError!void {
     const batch = try self.openBatch(queue);
     try batch.staging.ensureUnusedCapacity(self.allocator, 1);
-    for (write.levels.constSlice(), 0..) |level, index| {
+    for (write.layout.levels.constSlice(), 0..) |level, index| {
         batch.encoder.copyFromBufferSourceOffsetSourceBytesPerRowSourceBytesPerImageSourceSizeToTextureDestinationSliceDestinationLevelDestinationOrigin(
             write.staging.buffer,
             level.offset,

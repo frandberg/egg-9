@@ -1,5 +1,6 @@
 const vk = @import("vulkan");
 const math = @import("math");
+const gpu_parts = @import("gpu_parts");
 const core = @import("core");
 
 const device = @import("../device/device.zig");
@@ -19,7 +20,7 @@ const assert = utils.assert;
 /// `GpuConfig.max_frames_in_flight` long.
 /// What `create` fails with: allocating each slot's image and view, and a size of no area, a stencil
 /// format, a readback of a format that cannot be read, and a multisampled target sampled or read.
-pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || error{ OffscreenTargetSizeInvalid, StencilUnsupported, ReadbackFormatUnsupported, MultisampledReadUnsupported };
+pub const CreateError = vma.Error || vk.DeviceWrapper.CreateImageViewError || gpu_parts.offscreen_target.CheckError;
 
 pub fn OffscreenTarget(comptime frames: u32) type {
     return struct {
@@ -37,20 +38,7 @@ pub fn OffscreenTarget(comptime frames: u32) type {
         const Self = @This();
 
         pub fn create(core_handles: *const device.Handles, desc: Gpu.OffscreenTarget.Desc) CreateError!Self {
-            if (desc.size.width == 0 or desc.size.height == 0) return error.OffscreenTargetSizeInvalid;
-            switch (desc.format) {
-                .color, .depth => {},
-                // No pipeline declares a stencil format or stencil state, so nothing could draw into
-                // a pass attaching one, and a sampled one would need a view per aspect.
-                .stencil, .depth_stencil => return error.StencilUnsupported,
-            }
-            // No table element can name a multisampled image, and a copy reads one sample.
-            if (desc.samples != .one and (desc.sampled or desc.readable)) return error.MultisampledReadUnsupported;
-            // Checked here, at creation, rather than at the copy: a target that can never be read
-            // back should not be creatable as one.
-            if (desc.readable and Gpu.OffscreenTarget.computeReadbackSize(desc.size, desc.format) == null) {
-                return error.ReadbackFormatUnsupported;
-            }
+            try gpu_parts.offscreen_target.checkDesc(desc);
 
             const format = vk_format.attachmentToVulkan(desc.format);
 

@@ -9,6 +9,7 @@ const resource_manager_file = @import("resources/resource_manager.zig");
 const ResourceManager = resource_manager_file.ResourceManager;
 const GlobalTables = @import("resources/GlobalTables.zig");
 const swapchain = @import("resources/swapchain.zig");
+const gpu_parts = @import("gpu_parts");
 const core = @import("core");
 const math = @import("math");
 const Queue = @import("device/Queue.zig");
@@ -336,7 +337,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         /// A creation found no room: wait for the destroyed resources `holding` it whose frames were
         /// submitted, and release them. `false` when there are none, and waiting would free nothing.
-        fn waitForRetired(self: *VulkanBackend, holding: resource_manager_file.Holding) Queue.WaitError!bool {
+        fn waitForRetired(self: *VulkanBackend, holding: gpu_parts.Holding) Queue.WaitError!bool {
             const retire = self.resource_manager.findRetiredHolding(holding) orelse return false;
             const forever = std.math.maxInt(u64);
             const graphics: Queue.SubmissionTicket = .{ .semaphore = self.core.graphicsQueue().timelineSemaphore(), .value = retire.graphics.? };

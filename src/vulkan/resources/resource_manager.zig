@@ -33,13 +33,9 @@ const log = std.log.scoped(.vulkan);
 pub const AcquireSurfaceImageError = swapchain_file.AcquireError || error{SurfaceMissing};
 /// What creating a buffer fails with: allocating it, and out of memory.
 pub const CreateBufferError = std.mem.Allocator.Error || vma.Error;
-/// What a frame-scoped write's handle refuses: one never issued, one spent, or one of another kind.
-pub const WriteHandleError = error{ HandleInvalid, HandleStale, WriteKindInvalid };
 /// The submissions a destroyed resource waits for, and what the queues have reached.
 pub const Retire = gpu_parts.Retire;
 pub const Completed = gpu_parts.Completed;
-/// What a creation that found no room may wait for the destroyed resources holding.
-pub const Holding = enum { texture_elements, sampler_elements };
 
 pub fn ResourceManager(comptime frames: u32) type {
     return struct {
@@ -63,7 +59,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         samplers: SamplerMap = .empty,
         swapchains: SwapchainMap = .empty,
         /// The writes begun and not yet ended or canceled, behind the handles a `WriteDesc` carries.
-        active_writes: ActiveWriteStore,
+        active_writes: ActiveWrite.Store,
         pipeline_layouts: PipelineLayoutMap = .empty,
         pipelines: PipelineMap = .empty,
         offscreen_targets: OffscreenTargetMap = .empty,
@@ -262,7 +258,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn destroyBuffer(self: *Self, buffer_handle: BufferHandle, retire: Retire) void {
             // A caller can break this, so it is a logged refusal rather than an assert — in ReleaseFast
             // an assert is nothing, and destroying here would leave the open write's bytes dangling.
-            if (self.hasOpenBufferWrite(buffer_handle)) {
+            if (ActiveWrite.isBufferWritten(&self.active_writes, buffer_handle)) {
                 log.err("cannot destroy buffer {f} while it has an open write; end or cancel the write first", .{buffer_handle});
                 return;
             }
@@ -295,11 +291,8 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// `frame_index` names the slot to write. Null means "not inside a frame", which is legal only for
         /// a buffer with a single slot — a per-frame buffer rejects it rather than defaulting to slot 0.
         pub fn beginBufferWrite(self: *Self, transfer_ctx: *TransferContext, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: ?usize) (TransferContext.BeginBufferWriteError || error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound })!Gpu.Buffer.WriteDesc {
-            if (size == 0) return error.UploadEmpty;
-
             const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
-            const offset_usize: usize = @intCast(offset);
-            if (offset_usize > buffer.size or size > buffer.size - offset_usize) return error.UploadOutOfBounds;
+            const offset_usize = try gpu_parts.writes.checkRange(offset, size, buffer.size);
 
             if (buffer.mapped_data) |mapped_memory| {
                 const handle = try self.active_writes.create(.{ .mapped_buffer = buffer_handle });
@@ -313,7 +306,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const handle = self.active_writes.create(.{ .staged_buffer = .{
                 .buffer_handle = buffer_handle,
                 .offset = offset,
-                .allocation = allocation,
+                .staging = allocation,
             } }) catch |err| {
                 transfer_ctx.cancelWrite(allocation);
                 return err;
@@ -325,7 +318,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
         }
 
-        pub fn endBufferWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Buffer.WriteDesc) (TransferContext.EndWriteError || WriteHandleError || error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound })!void {
+        pub fn endBufferWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Buffer.WriteDesc) (TransferContext.EndWriteError || gpu_parts.writes.HandleError || error{ DynamicBufferNeedsFrameScopedWrite, BufferNotFound })!void {
             const active_write = (try self.active_writes.validate(write.handle)).*;
 
             switch (active_write) {
@@ -334,7 +327,7 @@ pub fn ResourceManager(comptime frames: u32) type {
                     // Staged writes only ever target static buffers: staging means device-local, and a
                     // dynamic buffer is host-visible by construction. So there is no slot to resolve.
                     const buffer = (try self.getBuffer(staged.buffer_handle, null)) orelse return error.BufferNotFound;
-                    try transfer_ctx.endBufferWrite(buffer, staged.offset, staged.allocation);
+                    try transfer_ctx.endBufferWrite(buffer, staged.offset, staged.staging);
                 },
                 .staged_texture => return error.WriteKindInvalid,
             }
@@ -349,7 +342,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
             switch (active_write) {
                 .mapped_buffer => {},
-                .staged_buffer => |staged| transfer_ctx.cancelWrite(staged.allocation),
+                .staged_buffer => |staged| transfer_ctx.cancelWrite(staged.staging),
                 // Not reachable from a correct caller, and it leaks the staging allocation if it ever is
                 // — which is why it says so rather than asserting into nothing in a release build.
                 .staged_texture => log.err("texture write {f} passed to cancelBufferWrite; staging not released", .{write.handle}),
@@ -362,11 +355,8 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// no staging, no transfer queue, and hence no `TransferContext` and no upload lock. A buffer that
         /// would need staging is device-local, which makes it static — those go through `beginBufferWrite`.
         pub fn beginFrameBufferWrite(self: *Self, buffer_handle: BufferHandle, offset: u64, size: usize, frame_index: usize) (std.mem.Allocator.Error || error{ UploadEmpty, UploadOutOfBounds, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotHostVisible })!Gpu.Buffer.WriteDesc {
-            if (size == 0) return error.UploadEmpty;
-
             const buffer = (try self.getBuffer(buffer_handle, frame_index)) orelse return error.BufferNotFound;
-            const offset_usize: usize = @intCast(offset);
-            if (offset_usize > buffer.size or size > buffer.size - offset_usize) return error.UploadOutOfBounds;
+            const offset_usize = try gpu_parts.writes.checkRange(offset, size, buffer.size);
 
             const mapped_memory = buffer.mapped_data orelse return error.BufferNotHostVisible;
 
@@ -378,7 +368,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
         }
 
-        pub fn endFrameBufferWrite(self: *Self, write: Gpu.Buffer.WriteDesc) WriteHandleError!void {
+        pub fn endFrameBufferWrite(self: *Self, write: Gpu.Buffer.WriteDesc) gpu_parts.writes.HandleError!void {
             switch ((try self.active_writes.validate(write.handle)).*) {
                 .mapped_buffer => {},
                 .staged_buffer, .staged_texture => return error.WriteKindInvalid,
@@ -418,7 +408,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn destroyTexture(self: *Self, texture_handle: Gpu.Texture.Handle, retire: Retire) void {
-            if (self.hasOpenTextureWrite(texture_handle)) {
+            if (ActiveWrite.isTextureWritten(&self.active_writes, texture_handle)) {
                 log.err("cannot destroy texture {f} while it has an open write; end or cancel the write first", .{texture_handle});
                 return;
             }
@@ -436,7 +426,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             const texture = self.getTexture(texture_handle) orelse return error.TextureNotFound;
             // Written once: a later copy on the transfer queue could not be ordered against the frames
             // sampling the texture by then.
-            if (texture.image.last_usage != .undefined or self.hasOpenTextureWrite(texture_handle)) return error.TextureAlreadyWritten;
+            if (texture.image.last_usage != .undefined or ActiveWrite.isTextureWritten(&self.active_writes, texture_handle)) return error.TextureAlreadyWritten;
             const transfer_write = try transfer_ctx.beginTextureWrite(texture, desc);
             const handle = self.active_writes.create(.{ .staged_texture = .{
                 .texture_handle = texture_handle,
@@ -447,7 +437,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             };
 
             var written: Gpu.Texture.WriteDesc = .{ .handle = handle, .levels = .{} };
-            for (transfer_write.levels.constSlice()) |level| {
+            for (transfer_write.layout.levels.constSlice()) |level| {
                 // As many as the transfer write holds, of the same capacity.
                 written.levels.append(.{
                     .bytes = transfer_write.allocation.bytes[level.offset..][0 .. level.row_pitch * level.size.height],
@@ -458,7 +448,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             return written;
         }
 
-        pub fn endTextureWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Texture.WriteDesc) (TransferContext.EndWriteError || WriteHandleError || error{TextureNotFound})!void {
+        pub fn endTextureWrite(self: *Self, transfer_ctx: *TransferContext, write: Gpu.Texture.WriteDesc) (TransferContext.EndWriteError || gpu_parts.writes.HandleError || error{TextureNotFound})!void {
             const active_write = (try self.active_writes.validate(write.handle)).*;
 
             switch (active_write) {
@@ -812,7 +802,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         /// What to wait for to release every destroyed resource `holding` what a creation found no
         /// room for, among those whose frames were submitted; `null` when none is.
-        pub fn findRetiredHolding(self: *const Self, holding: Holding) ?Retire {
+        pub fn findRetiredHolding(self: *const Self, holding: gpu_parts.Holding) ?Retire {
             return self.retired.findNewestSubmitted(switch (holding) {
                 .texture_elements => &Retired.holdsTextureElements,
                 .sampler_elements => &Retired.holdsSamplerElement,
@@ -853,40 +843,6 @@ pub fn ResourceManager(comptime frames: u32) type {
             }
         }
 
-        const ActiveWrite = union(enum) {
-            mapped_buffer: Gpu.Buffer.Handle,
-            staged_buffer: struct {
-                buffer_handle: Gpu.Buffer.Handle,
-                offset: u64,
-                allocation: TransferContext.StagingAllocation,
-            },
-            staged_texture: struct {
-                texture_handle: Gpu.Texture.Handle,
-                write: TransferContext.TextureWrite,
-            },
-        };
-
-        /// The one generational container (`utils.SlotMap`), under the handle type `core` names for a
-        /// write.
-        const ActiveWriteStore = utils.SlotMap(.gpu_write, ActiveWrite);
-
-        fn hasOpenBufferWrite(self: *const Self, buffer_handle: Gpu.Buffer.Handle) bool {
-            var it = self.active_writes.constIterator();
-            while (it.next()) |entry| switch (entry.value.*) {
-                .mapped_buffer => |mapped| if (mapped.eql(buffer_handle)) return true,
-                .staged_buffer => |write| if (write.buffer_handle.eql(buffer_handle)) return true,
-                .staged_texture => {},
-            };
-            return false;
-        }
-
-        fn hasOpenTextureWrite(self: *const Self, texture_handle: Gpu.Texture.Handle) bool {
-            var it = self.active_writes.constIterator();
-            while (it.next()) |entry| switch (entry.value.*) {
-                .mapped_buffer, .staged_buffer => {},
-                .staged_texture => |write| if (write.texture_handle.eql(texture_handle)) return true,
-            };
-            return false;
-        }
+        const ActiveWrite = gpu_parts.writes.Write(TransferContext.StagingAllocation, TransferContext.TextureWrite);
     };
 }

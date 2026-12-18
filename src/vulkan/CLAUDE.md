@@ -19,7 +19,8 @@ The root holds the backend and nothing else (root `CLAUDE.md`, Structure): `root
   `PerFrameCommandPool` only they use.
 - **`transfer/`** — the upload side, apart from frames: `TransferContext`.
 - **`resources/`** — what the resource manager creates and tracks — its queue of what was destroyed
-  and waits for its submissions is `gpu_parts.DestructionQueue`, shared with every backend — the global
+  and waits for its submissions is `gpu_parts.DestructionQueue`, shared with every backend, as are what
+  a write, a texture upload, a pass and a target may ask (`gpu_parts`) — the global
   tables, and `format`,
   the core ↔ Vulkan conversions: each Vulkan format question, such as an image's aspects, is
   answered once there. A texel's size is not a Vulkan question, and is `core`'s

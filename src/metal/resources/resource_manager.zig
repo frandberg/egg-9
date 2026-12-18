@@ -20,13 +20,9 @@ const objc = darwin.objc;
 const Gpu = core.Gpu;
 const log = std.log.scoped(.metal);
 
-/// What a frame-scoped write's handle refuses: one never issued, one spent, or one of another kind.
-pub const WriteHandleError = error{ HandleInvalid, HandleStale, WriteKindInvalid };
 /// The submissions a destroyed resource waits for, and what the queues have reached.
 pub const Retire = gpu_parts.Retire;
 pub const Completed = gpu_parts.Completed;
-/// What a creation that found no room may wait for the destroyed resources holding.
-pub const Holding = enum { texture_elements, sampler_elements };
 
 /// A pipeline layout: its constants ranges, and how many bytes they reach.
 pub const PipelineLayout = struct {
@@ -116,22 +112,11 @@ pub fn PassTimes(comptime frames: u32) type {
         samples: [frames]*metal.CounterSampleBuffer,
         /// Per frame slot, `count` each: which slots the frame recorded or submitted there named.
         named: []bool,
-        /// Per frame slot: whether the frame recording names a slot.
-        recording: [frames]bool = @splat(false),
-        /// Per frame slot: the submitted frame that named a slot there, once it was submitted.
-        submitted: [frames]?Submitted = @splat(null),
-        /// The newest finished frame whose slot was recorded again before it was read: its number and
-        /// each slot's time in the GPU's ticks, `null` for one it did not name — so a program running
-        /// frames ahead of the GPU, whose slots are reused as soon as they finish, still reads one.
-        kept_frame: ?u64 = null,
+        /// Which frame each frame slot's samples are.
+        readings: gpu_parts.FrameReadings(frames) = .{},
+        /// The kept frame's time in each slot (`FrameReadings.keep`), in the GPU's ticks, `null` for one
+        /// it did not name.
         kept: []?u64,
-
-        pub const Submitted = struct {
-            /// The graphics queue's value its submission signals.
-            ticket: u64,
-            /// The frame's number.
-            frame: u64,
-        };
 
         fn release(self: *const @This(), allocator: std.mem.Allocator) void {
             for (self.samples) |buffer| buffer.release();
@@ -159,15 +144,9 @@ pub fn PassTimes(comptime frames: u32) type {
         /// frame before it there named is kept when it is the newest, and forgotten. That frame has
         /// finished: a frame begins on a slot only once the one before it there has.
         pub fn beginNaming(self: *@This(), frame_index: usize) void {
-            if (self.submitted[frame_index]) |done| {
-                if (self.kept_frame == null or done.frame > self.kept_frame.?) {
-                    if (self.readTicks(frame_index, self.kept)) |_| {
-                        self.kept_frame = done.frame;
-                    } else |_| {}
-                }
+            if (self.readings.begin(frame_index)) |frame| {
+                if (self.readTicks(frame_index, self.kept)) |_| self.readings.keep(frame) else |_| {}
             }
-            self.recording[frame_index] = true;
-            self.submitted[frame_index] = null;
             @memset(self.namedIn(frame_index), false);
         }
 
@@ -183,16 +162,10 @@ pub fn Counters(comptime frames: u32) type {
     return struct {
         count: u32,
         buffers: [frames]*metal.Buffer,
-        /// Per frame slot: whether the frame recording asked for the set.
-        recording: [frames]bool = @splat(false),
-        /// Per frame slot: the submitted frame that asked for the set there, once it was submitted.
-        submitted: [frames]?Submitted = @splat(null),
-        /// The newest finished frame whose slot was asked for again before it was read, and its values,
-        /// as `PassTimes.kept` is.
-        kept_frame: ?u64 = null,
+        /// Which frame each frame slot's values are.
+        readings: gpu_parts.FrameReadings(frames) = .{},
+        /// The kept frame's values (`FrameReadings.keep`).
         kept: []u32,
-
-        pub const Submitted = PassTimes(frames).Submitted;
 
         fn release(self: *const @This(), allocator: std.mem.Allocator) void {
             for (self.buffers) |buffer| buffer.release();
@@ -209,15 +182,11 @@ pub fn Counters(comptime frames: u32) type {
         /// before it there counted is kept when it is the newest, and the slot zeroed. That frame has
         /// finished: a frame begins on a slot only once the one before it there has.
         pub fn beginCounting(self: *@This(), frame_index: usize) void {
-            if (self.submitted[frame_index]) |done| {
-                if (self.kept_frame == null or done.frame > self.kept_frame.?) {
-                    @memcpy(self.kept, self.values(frame_index));
-                    self.kept_frame = done.frame;
-                }
+            if (self.readings.begin(frame_index)) |frame| {
+                @memcpy(self.kept, self.values(frame_index));
+                self.readings.keep(frame);
             }
             @memset(self.values(frame_index), 0);
-            self.recording[frame_index] = true;
-            self.submitted[frame_index] = null;
         }
     };
 }
@@ -255,7 +224,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pass_times: std.AutoHashMapUnmanaged(Gpu.PassTimes.Handle, PassTimes(frames)) = .empty,
         counters: std.AutoHashMapUnmanaged(Gpu.Counters.Handle, Counters(frames)) = .empty,
         /// The writes begun and not yet ended or canceled, behind the handles a `WriteDesc` carries.
-        active_writes: ActiveWriteStore,
+        active_writes: ActiveWrite.Store,
         global_tables: GlobalTables,
         /// Every live buffer and texture, made resident for each command buffer the graphics queue runs:
         /// a shader reaches them through addresses and table elements, which Metal cannot see.
@@ -396,7 +365,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn destroyBuffer(self: *Self, handle: Gpu.Buffer.Handle, retire: Retire) void {
-            if (self.hasOpenBufferWrite(handle)) {
+            if (ActiveWrite.isBufferWritten(&self.active_writes, handle)) {
                 log.err("cannot destroy buffer {f} while it has an open write; end or cancel the write first", .{handle});
                 return;
             }
@@ -410,11 +379,9 @@ pub fn ResourceManager(comptime frames: u32) type {
         /// A write into a static buffer: in place when it is shared, staged on the transfer queue when
         /// it is private. `frame_index` is `null`: a dynamic buffer is written in its frame.
         pub fn beginBufferWrite(self: *Self, transfer: *TransferContext, transfer_queue: *const Queue, handle: Gpu.Buffer.Handle, offset: u64, size: usize) (TransferContext.StagingError || error{ UploadEmpty, UploadOutOfBounds, DynamicBufferNeedsFrameScopedWrite, BufferNotFound })!Gpu.Buffer.WriteDesc {
-            if (size == 0) return error.UploadEmpty;
             const buffer = self.getBuffer(handle) orelse return error.BufferNotFound;
             const allocation = try buffer.forFrame(null);
-            const start: usize = @intCast(offset);
-            if (start > buffer.size or size > buffer.size - start) return error.UploadOutOfBounds;
+            const start = try gpu_parts.writes.checkRange(offset, size, buffer.size);
 
             if (buffer.host != .none) {
                 const contents: [*]u8 = @ptrCast(allocation.contents());
@@ -429,7 +396,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             return .{ .handle = write_handle, .bytes = staging.bytes };
         }
 
-        pub fn endBufferWrite(self: *Self, transfer: *TransferContext, transfer_queue: *Queue, write: Gpu.Buffer.WriteDesc) (TransferContext.EndWriteError || WriteHandleError || error{BufferNotFound})!void {
+        pub fn endBufferWrite(self: *Self, transfer: *TransferContext, transfer_queue: *Queue, write: Gpu.Buffer.WriteDesc) (TransferContext.EndWriteError || gpu_parts.writes.HandleError || error{BufferNotFound})!void {
             switch ((try self.active_writes.validate(write.handle)).*) {
                 .mapped_buffer => {},
                 .staged_buffer => |staged| {
@@ -455,17 +422,15 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         /// A write into the recording frame's slot of a shared buffer: its bytes in place.
         pub fn beginFrameBufferWrite(self: *Self, handle: Gpu.Buffer.Handle, offset: u64, size: usize, frame_index: usize) (std.mem.Allocator.Error || error{ UploadEmpty, UploadOutOfBounds, DynamicBufferNeedsFrameScopedWrite, BufferNotFound, BufferNotHostVisible })!Gpu.Buffer.WriteDesc {
-            if (size == 0) return error.UploadEmpty;
             const buffer = self.getBuffer(handle) orelse return error.BufferNotFound;
             const allocation = try buffer.forFrame(frame_index);
-            const start: usize = @intCast(offset);
-            if (start > buffer.size or size > buffer.size - start) return error.UploadOutOfBounds;
+            const start = try gpu_parts.writes.checkRange(offset, size, buffer.size);
             if (buffer.host == .none) return error.BufferNotHostVisible;
             const contents: [*]u8 = @ptrCast(allocation.contents());
             return .{ .handle = try self.active_writes.create(.{ .mapped_buffer = handle }), .bytes = contents[start..][0..size] };
         }
 
-        pub fn endFrameBufferWrite(self: *Self, write: Gpu.Buffer.WriteDesc) WriteHandleError!void {
+        pub fn endFrameBufferWrite(self: *Self, write: Gpu.Buffer.WriteDesc) gpu_parts.writes.HandleError!void {
             switch ((try self.active_writes.validate(write.handle)).*) {
                 .mapped_buffer => {},
                 .staged_buffer, .staged_texture => return error.WriteKindInvalid,
@@ -525,7 +490,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         }
 
         pub fn destroyTexture(self: *Self, handle: Gpu.Texture.Handle, retire: Retire) void {
-            if (self.hasOpenTextureWrite(handle)) {
+            if (ActiveWrite.isTextureWritten(&self.active_writes, handle)) {
                 log.err("cannot destroy texture {f} while it has an open write; end or cancel the write first", .{handle});
                 return;
             }
@@ -540,14 +505,14 @@ pub fn ResourceManager(comptime frames: u32) type {
             const texture = self.textures.getPtr(handle) orelse return error.TextureNotFound;
             // Written once: a later copy on the transfer queue could not be ordered against the frames
             // sampling the texture by then.
-            if (texture.written or self.hasOpenTextureWrite(handle)) return error.TextureAlreadyWritten;
+            if (texture.written or ActiveWrite.isTextureWritten(&self.active_writes, handle)) return error.TextureAlreadyWritten;
             const transfer_write = try transfer.beginTextureWrite(transfer_queue, texture.size, texture.mip_levels, texture.format, desc);
             const write_handle = self.active_writes.create(.{ .staged_texture = .{ .texture_handle = handle, .write = transfer_write } }) catch |err| {
                 transfer.cancelWrite(transfer_write.staging);
                 return err;
             };
             var written: Gpu.Texture.WriteDesc = .{ .handle = write_handle, .levels = .{} };
-            for (transfer_write.levels.constSlice()) |level| {
+            for (transfer_write.layout.levels.constSlice()) |level| {
                 written.levels.append(.{
                     .bytes = transfer_write.staging.bytes[level.offset..][0 .. level.row_pitch * level.size.height],
                     .bytes_per_row = level.row_pitch,
@@ -557,7 +522,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             return written;
         }
 
-        pub fn endTextureWrite(self: *Self, transfer: *TransferContext, transfer_queue: *Queue, write: Gpu.Texture.WriteDesc) (TransferContext.EndWriteError || WriteHandleError || error{TextureNotFound})!void {
+        pub fn endTextureWrite(self: *Self, transfer: *TransferContext, transfer_queue: *Queue, write: Gpu.Texture.WriteDesc) (TransferContext.EndWriteError || gpu_parts.writes.HandleError || error{TextureNotFound})!void {
             switch ((try self.active_writes.validate(write.handle)).*) {
                 .mapped_buffer, .staged_buffer => return error.WriteKindInvalid,
                 .staged_texture => |staged| {
@@ -622,19 +587,11 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         //############ Offscreen targets ##########################################################
 
-        pub const CreateTargetError = std.mem.Allocator.Error || error{ OffscreenTargetSizeInvalid, StencilUnsupported, ReadbackFormatUnsupported, MultisampledReadUnsupported, FormatNotSupported, OutOfDeviceMemory, TextureTableFull };
+        pub const CreateTargetError = std.mem.Allocator.Error || gpu_parts.offscreen_target.CheckError || error{ FormatNotSupported, OutOfDeviceMemory, TextureTableFull };
 
         pub fn createOffscreenTarget(self: *Self, handle: Gpu.OffscreenTarget.Handle, desc: Gpu.OffscreenTarget.Desc) CreateTargetError!void {
             std.debug.assert(!self.offscreen_targets.contains(handle));
-            if (desc.size.width == 0 or desc.size.height == 0) return error.OffscreenTargetSizeInvalid;
-            switch (desc.format) {
-                .color, .depth => {},
-                // No pipeline declares a stencil format or stencil state, so nothing could draw into it.
-                .stencil, .depth_stencil => return error.StencilUnsupported,
-            }
-            if (desc.readable and Gpu.OffscreenTarget.computeReadbackSize(desc.size, desc.format) == null) return error.ReadbackFormatUnsupported;
-            // No table element can name a multisampled texture, and a copy reads one sample.
-            if (desc.samples != .one and (desc.sampled or desc.readable)) return error.MultisampledReadUnsupported;
+            try gpu_parts.offscreen_target.checkDesc(desc);
             const pixel_format = format.toMetalAttachment(desc.format) orelse return error.FormatNotSupported;
 
             const descriptor = metal.TextureDescriptor.new();
@@ -696,17 +653,9 @@ pub fn ResourceManager(comptime frames: u32) type {
             var targets = self.offscreen_targets.valueIterator();
             while (targets.next()) |target| target.submitted_rendered = target.rendered;
             var times = self.pass_times.valueIterator();
-            while (times.next()) |set| for (&set.recording, &set.submitted) |*recording, *submitted| {
-                if (!recording.*) continue;
-                submitted.* = .{ .ticket = ticket, .frame = frame };
-                recording.* = false;
-            };
+            while (times.next()) |set| set.readings.commit(ticket, frame);
             var counter_sets = self.counters.valueIterator();
-            while (counter_sets.next()) |set| for (&set.recording, &set.submitted) |*recording, *submitted| {
-                if (!recording.*) continue;
-                submitted.* = .{ .ticket = ticket, .frame = frame };
-                recording.* = false;
-            };
+            while (counter_sets.next()) |set| set.readings.commit(ticket, frame);
         }
 
         /// The frame recording was canceled: its passes never ran, and timed and counted nothing.
@@ -714,9 +663,9 @@ pub fn ResourceManager(comptime frames: u32) type {
             var targets = self.offscreen_targets.valueIterator();
             while (targets.next()) |target| target.rendered = target.submitted_rendered;
             var times = self.pass_times.valueIterator();
-            while (times.next()) |set| set.recording = @splat(false);
+            while (times.next()) |set| set.readings.cancel();
             var counter_sets = self.counters.valueIterator();
-            while (counter_sets.next()) |set| set.recording = @splat(false);
+            while (counter_sets.next()) |set| set.readings.cancel();
         }
 
         //############ Pass times #################################################################
@@ -981,7 +930,7 @@ pub fn ResourceManager(comptime frames: u32) type {
             self.retired.resolveFrame(graphics);
         }
 
-        pub fn findRetiredHolding(self: *const Self, holding: Holding) ?Retire {
+        pub fn findRetiredHolding(self: *const Self, holding: gpu_parts.Holding) ?Retire {
             return self.retired.findNewestSubmitted(switch (holding) {
                 .texture_elements => &Retired.holdsTextureElements,
                 .sampler_elements => &Retired.holdsSamplerElement,
@@ -1035,39 +984,7 @@ pub fn ResourceManager(comptime frames: u32) type {
 
         //############ Writes #####################################################################
 
-        const ActiveWrite = union(enum) {
-            mapped_buffer: Gpu.Buffer.Handle,
-            staged_buffer: struct {
-                buffer_handle: Gpu.Buffer.Handle,
-                offset: u64,
-                staging: TransferContext.Staging,
-            },
-            staged_texture: struct {
-                texture_handle: Gpu.Texture.Handle,
-                write: TransferContext.TextureWrite,
-            },
-        };
-
-        const ActiveWriteStore = utils.SlotMap(.gpu_write, ActiveWrite);
-
-        fn hasOpenBufferWrite(self: *const Self, handle: Gpu.Buffer.Handle) bool {
-            var it = self.active_writes.constIterator();
-            while (it.next()) |entry| switch (entry.value.*) {
-                .mapped_buffer => |mapped| if (mapped.eql(handle)) return true,
-                .staged_buffer => |write| if (write.buffer_handle.eql(handle)) return true,
-                .staged_texture => {},
-            };
-            return false;
-        }
-
-        fn hasOpenTextureWrite(self: *const Self, handle: Gpu.Texture.Handle) bool {
-            var it = self.active_writes.constIterator();
-            while (it.next()) |entry| switch (entry.value.*) {
-                .mapped_buffer, .staged_buffer => {},
-                .staged_texture => |write| if (write.texture_handle.eql(handle)) return true,
-            };
-            return false;
-        }
+        const ActiveWrite = gpu_parts.writes.Write(TransferContext.Staging, TransferContext.TextureWrite);
     };
 }
 

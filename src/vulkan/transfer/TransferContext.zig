@@ -7,6 +7,7 @@ const vk = @import("vulkan");
 const vma = @import("vma");
 const math = @import("math");
 const utils = @import("utils");
+const gpu_parts = @import("gpu_parts");
 
 const device = @import("../device/device.zig");
 const Queue = @import("../device/Queue.zig");
@@ -49,9 +50,9 @@ pub const InitError = StagingError || error{TransferConfigInvalid};
 /// What `beginBufferWrite` refuses: `StagingError`, and an upload of nothing or past the buffer's end.
 pub const BeginBufferWriteError = StagingError || error{ UploadEmpty, UploadOutOfBounds };
 
-/// What `beginTextureWrite` refuses: `StagingError`, and an upload of nothing, past the texture, of a
-/// mip level it lacks, or in a size, format or row pitch it cannot take.
-pub const BeginTextureWriteError = StagingError || error{ MipLevelsInvalid, UploadEmpty, UploadOutOfBounds, TextureUploadSizeInvalid, TextureUploadFormatUnsupported, TextureRowPitchInvalid, CapacityExceeded };
+/// What `beginTextureWrite` refuses: `StagingError`, and what the texture cannot take
+/// (`gpu_parts.texture_upload.layOut`).
+pub const BeginTextureWriteError = StagingError || gpu_parts.texture_upload.LayOutError;
 
 /// What ending a write fails with: out of memory, asking the queue, and every batch slot still on the
 /// device (`error.TransferBatchSlotsFull` — the transfer queue that far behind, which only its
@@ -127,10 +128,7 @@ pub fn deinit(self: *Self) void {
 }
 
 pub fn beginBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, size: usize) BeginBufferWriteError!StagingAllocation {
-    if (size == 0) return error.UploadEmpty;
-
-    const size_u64: u64 = @intCast(size);
-    if (dst_offset > dst.size or size_u64 > dst.size - dst_offset) return error.UploadOutOfBounds;
+    _ = try gpu_parts.writes.checkRange(dst_offset, size, @intCast(dst.size));
     utils.assert(dst.supportsUsage(.transfer_dst), "a staged write's buffer is no transfer destination", .{});
 
     return try self.allocateStaging(size, 1);
@@ -172,55 +170,16 @@ pub fn endBufferWrite(self: *Self, dst: *Buffer, dst_offset: u64, allocation: St
 pub const TextureWrite = struct {
     allocation: StagingAllocation,
     /// Each level's place in `allocation`, level 0 first.
-    levels: utils.BoundedArray(TextureLevel, Gpu.Texture.max_levels),
-    texel_size: usize,
+    layout: gpu_parts.texture_upload.Layout,
 };
 
-/// One level of a texture write: where its rows start in the staging allocation, and their pitch.
-pub const TextureLevel = struct {
-    offset: usize,
-    row_pitch: usize,
-    size: math.Size2Du,
-};
-
-/// One staging allocation for every level a write fills, each level's rows tight and its offset
-/// aligned as a copy region requires (`computeCopyAlignment`).
+/// One staging allocation for every level a write fills, each level's offset a multiple of 4 as well
+/// as of the texel: a buffer-to-image copy's `bufferOffset` must be both on a queue without graphics or
+/// compute, which a dedicated transfer family is. Staging is shared with buffer writes of any size, so
+/// an allocation that did not align would land a texture's rows wherever the last buffer write ended.
 pub fn beginTextureWrite(self: *Self, dst: *Texture, desc: Gpu.Texture.UploadDesc) BeginTextureWriteError!TextureWrite {
-    // A chain is the texture's whole size, tight: what a region may say differently is checked here.
-    const size: math.Size2Du, const level_count: u32, const pitch: ?usize = switch (desc) {
-        .region => |region| .{ region.size, 1, region.bytes_per_row },
-        .chain => |chain| .{ dst.image.size, chain.levels, null },
-    };
-    if (size.width == 0 or size.height == 0) return error.TextureUploadSizeInvalid;
-    if (size.width > dst.image.size.width or size.height > dst.image.size.height) return error.UploadOutOfBounds;
-    if (level_count == 0 or level_count > dst.image.mip_levels) return error.MipLevelsInvalid;
-
-    const texel_size = dst.format.texelSize() orelse return error.TextureUploadFormatUnsupported;
-    const alignment = computeCopyAlignment(texel_size);
-    var write: TextureWrite = .{ .allocation = undefined, .levels = .{}, .texel_size = texel_size };
-    var upload_size: usize = 0;
-    for (0..level_count) |level| {
-        const level_size = Gpu.Texture.computeLevelSize(size, @intCast(level));
-        const row_size = @as(usize, level_size.width) * texel_size;
-        const row_pitch = pitch orelse row_size;
-        if (row_pitch < row_size) return error.TextureRowPitchInvalid;
-        if (row_pitch % texel_size != 0) return error.TextureRowPitchInvalid;
-        upload_size = std.mem.alignForward(usize, upload_size, alignment);
-        try write.levels.append(.{ .offset = upload_size, .row_pitch = row_pitch, .size = level_size });
-        upload_size += row_pitch * @as(usize, level_size.height);
-    }
-    if (upload_size == 0) return error.UploadEmpty;
-
-    write.allocation = try self.allocateStaging(upload_size, alignment);
-    return write;
-}
-
-/// What a buffer-to-image copy's `bufferOffset` must be a multiple of: the texel's size, and 4 on a
-/// queue without graphics or compute — a dedicated transfer family is one. Their least common multiple
-/// satisfies both on any queue. Staging is shared with buffer writes of any size, so an allocation
-/// that did not align would land a texture's rows wherever the last buffer write ended.
-fn computeCopyAlignment(texel_size: usize) usize {
-    return texel_size / std.math.gcd(texel_size, 4) * 4;
+    const layout = try gpu_parts.texture_upload.layOut(dst.image.size, dst.image.mip_levels, dst.format, desc, 4);
+    return .{ .allocation = try self.allocateStaging(layout.size, layout.alignment), .layout = layout };
 }
 
 pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) EndWriteError!void {
@@ -228,10 +187,10 @@ pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) EndWrite
     const slot = &self.batch_slots[slot_index];
     const allocation = write.allocation;
     var regions: [Gpu.Texture.max_levels]vk.BufferImageCopy = undefined;
-    for (write.levels.constSlice(), 0..) |level, index| {
+    for (write.layout.levels.constSlice(), 0..) |level, index| {
         regions[index] = .{
             .buffer_offset = @intCast(allocation.offset + level.offset),
-            .buffer_row_length = @intCast(level.row_pitch / write.texel_size),
+            .buffer_row_length = @intCast(level.row_pitch / write.layout.texel_size),
             .buffer_image_height = 0,
             .image_subresource = .{
                 .aspect_mask = .{ .color = true },
@@ -252,7 +211,7 @@ pub fn endTextureWrite(self: *Self, dst: *Texture, write: TextureWrite) EndWrite
     // Every level at once: the image is transitioned whole (`Image.mip_levels`), so levels this write
     // does not fill keep whatever they held — nothing, for a texture never written below level 0.
     dst.image.transition(slot.cmd_buffer, .transfer_dst);
-    slot.cmd_buffer.copyBufferToImage(page.buffer.handle, dst.image.handle, .transfer_dst_optimal, regions[0..write.levels.len]);
+    slot.cmd_buffer.copyBufferToImage(page.buffer.handle, dst.image.handle, .transfer_dst_optimal, regions[0..write.layout.levels.len]);
     // Release-shaped: the layout must change, but `shader_read`'s stage belongs to the graphics
     // queue and cannot be named on this one.
     dst.image.release(slot.cmd_buffer, .shader_read);
@@ -423,7 +382,8 @@ const StagingPool = struct {
     /// `size` bytes at an offset that is a multiple of `alignment` within its page — a page's own
     /// start is aligned far beyond any texel.
     fn allocate(self: *StagingPool, allocator: std.mem.Allocator, core_handles: *const device.Handles, size: usize, alignment: usize) !StagingAllocation {
-        if (size == 0) return error.UploadEmpty;
+        // Every write is refused empty before it stages (`gpu_parts.writes.checkRange`, `texture_upload`).
+        std.debug.assert(size > 0);
         if (size > self.config.max_resident_bytes) return error.UploadTooLarge;
 
         if (self.findWritablePage(size, alignment)) |page_index| {

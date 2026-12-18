@@ -1,6 +1,7 @@
 const math = @import("math");
 const std = @import("std");
 const vk = @import("vulkan");
+const gpu_parts = @import("gpu_parts");
 const core = @import("core");
 
 const Gpu = core.Gpu;
@@ -55,13 +56,12 @@ pub fn RenderPass(comptime frames: u32) type {
             // Nothing here writes a buffer a pass reads but the transfer queue, whose writes are ordered
             // already, so a buffer a pass names needs no barrier: only to be one.
             for (desc.read_buffers) |handle| if (try resource_manager.getBuffer(handle, frame_index) == null) return error.BufferNotFound;
+            try gpu_parts.render_pass.checkSampledTargets(desc);
             for (desc.sampled_targets) |target_handle| {
-                if (isAttachment(desc, target_handle)) return error.TargetIsBothAttachmentAndSampled;
                 if (resource_manager.getOffscreenTarget(target_handle) == null) return error.OffscreenTargetNotFound;
             }
 
-            // Every attachment has the samples of the first.
-            var samples: ?Gpu.Samples = null;
+            var samples: gpu_parts.render_pass.Samples = .{};
 
             const color_images = try allocator.alloc(*Image, desc.color_attachments.len);
             const color_resolves = try allocator.alloc(?*Image, desc.color_attachments.len);
@@ -69,7 +69,7 @@ pub fn RenderPass(comptime frames: u32) type {
                 const acquired = try acquireOwed(resource_manager, frame, attachment.target, frame_index);
                 if (acquired.attachment_usage != .color_attachment) return error.TargetNotColorAttachment;
                 if (!acquired.image.size.eql(desc.size)) return error.RenderPassSizeInvalid;
-                try checkSamples(&samples, acquired.samples);
+                try samples.check(acquired.samples);
                 image.* = acquired.image;
                 resolve.* = if (attachment.resolve) |target| try acquireResolve(resource_manager, frame, acquired, target, frame_index) else null;
             }
@@ -78,7 +78,7 @@ pub fn RenderPass(comptime frames: u32) type {
                 const acquired = try acquireOwed(resource_manager, frame, attachment.target, frame_index);
                 if (acquired.attachment_usage != .depth_attachment) return error.TargetNotDepthStencilAttachment;
                 if (!acquired.image.size.eql(desc.size)) return error.RenderPassSizeInvalid;
-                try checkSamples(&samples, acquired.samples);
+                try samples.check(acquired.samples);
                 const resolve = if (attachment.resolve) |target| try acquireResolve(resource_manager, frame, acquired, target, frame_index) else null;
                 break :blk .{ acquired.image, resolve };
             } else .{ null, null };
@@ -264,12 +264,6 @@ pub fn RenderPass(comptime frames: u32) type {
             return resolve.image;
         }
 
-        fn checkSamples(pass: *?Gpu.Samples, samples: Gpu.Samples) error{RenderPassSamplesInvalid}!void {
-            if (pass.*) |first| {
-                if (first != samples) return error.RenderPassSamplesInvalid;
-            } else pass.* = samples;
-        }
-
         fn acquireAttachment(
             resource_manager: *ResourceManager(frames),
             target: rendering.RenderTarget,
@@ -290,20 +284,6 @@ pub fn RenderPass(comptime frames: u32) type {
                     };
                 },
             };
-        }
-
-        fn isAttachment(desc: rendering.RenderPass.Desc, target_handle: Gpu.OffscreenTarget.Handle) bool {
-            for (desc.color_attachments) |attachment| {
-                if (names(attachment.target, target_handle) or (attachment.resolve != null and names(attachment.resolve.?, target_handle))) return true;
-            }
-            if (desc.depth_stencil_attachment) |attachment| {
-                if (names(attachment.target, target_handle) or (attachment.resolve != null and names(attachment.resolve.?, target_handle))) return true;
-            }
-            return false;
-        }
-
-        fn names(target: rendering.RenderTarget, handle: Gpu.OffscreenTarget.Handle) bool {
-            return target == .offscreen and target.offscreen.eql(handle);
         }
 
         fn acquireSurfaceAttachment(

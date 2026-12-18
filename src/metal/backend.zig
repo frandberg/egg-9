@@ -3,6 +3,7 @@ const darwin = @import("darwin");
 const core = @import("core");
 const math = @import("math");
 const config = @import("config");
+const gpu_parts = @import("gpu_parts");
 const Device = @import("device/Device.zig");
 const Queue = @import("device/Queue.zig");
 const resource_manager_file = @import("resources/resource_manager.zig");
@@ -249,7 +250,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
 
         /// A creation found no room: wait for the destroyed resources `holding` it whose frames were
         /// submitted, and release them. `false` when there are none.
-        fn waitForRetired(self: *MetalBackend, holding: resource_manager_file.Holding) Queue.WaitError!bool {
+        fn waitForRetired(self: *MetalBackend, holding: gpu_parts.Holding) Queue.WaitError!bool {
             const retire = self.resources.findRetiredHolding(holding) orelse return false;
             try self.graphics.wait(retire.graphics.?);
             try self.transfer.wait(retire.transfer);
@@ -499,20 +500,16 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             const self = from(ctx);
             const set = self.resources.getCounters(handle) orelse return error.CountersNotFound;
             if (out.len != set.count) return error.CountersOutputInvalid;
-            const completed = self.graphics.completedValue();
-            var newest: ?usize = null;
-            for (set.submitted, 0..) |submitted, frame_index| {
-                const done = submitted orelse continue;
-                if (done.ticket > completed) continue;
-                if (newest == null or done.frame > set.submitted[newest.?].?.frame) newest = frame_index;
+            switch (set.readings.findNewest(self.graphics.completedValue()) orelse return null) {
+                .kept => |frame| {
+                    @memcpy(out, set.kept);
+                    return frame;
+                },
+                .slot => |slot| {
+                    @memcpy(out, set.values(slot.index));
+                    return slot.frame;
+                },
             }
-            if (set.kept_frame != null and (newest == null or set.kept_frame.? > set.submitted[newest.?].?.frame)) {
-                @memcpy(out, set.kept);
-                return set.kept_frame.?;
-            }
-            const frame_index = newest orelse return null;
-            @memcpy(out, set.values(frame_index));
-            return set.submitted[frame_index].?.frame;
         }
 
         /// The newest frame that named a slot and has finished — a submitted one still on its slot, or
@@ -522,25 +519,20 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
             const self = from(ctx);
             const set = self.resources.getPassTimes(handle) orelse return error.PassTimesNotFound;
             if (out.len != set.count) return error.PassTimesOutputInvalid;
-            const completed = self.graphics.completedValue();
-            var newest: ?usize = null;
-            for (set.submitted, 0..) |submitted, frame_index| {
-                const done = submitted orelse continue;
-                if (done.ticket > completed) continue;
-                if (newest == null or done.frame > set.submitted[newest.?].?.frame) newest = frame_index;
-            }
+            const newest = set.readings.findNewest(self.graphics.completedValue()) orelse return null;
             const now = self.device.sampleClocks();
-            const kept_is_newer = set.kept_frame != null and (newest == null or set.kept_frame.? > set.submitted[newest.?].?.frame);
-            if (kept_is_newer) {
-                for (out, set.kept) |*time, ticks| time.* = if (ticks) |t| .fromNanoseconds(self.device.ticksToNanoseconds(t, now)) else null;
-                return set.kept_frame.?;
-            }
-            const frame_index = newest orelse return null;
-            const ticks = try self.allocator.alloc(?u64, set.count);
-            defer self.allocator.free(ticks);
-            try set.readTicks(frame_index, ticks);
+            const ticks, const frame = switch (newest) {
+                .kept => |frame| .{ set.kept, frame },
+                .slot => |slot| slot: {
+                    const ticks = try self.allocator.alloc(?u64, set.count);
+                    errdefer self.allocator.free(ticks);
+                    try set.readTicks(slot.index, ticks);
+                    break :slot .{ ticks, slot.frame };
+                },
+            };
+            defer if (newest == .slot) self.allocator.free(ticks);
             for (out, ticks) |*time, slot| time.* = if (slot) |t| .fromNanoseconds(self.device.ticksToNanoseconds(t, now)) else null;
-            return set.submitted[frame_index].?.frame;
+            return frame;
         }
 
         //############ Frame interface ############################################################

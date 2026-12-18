@@ -267,7 +267,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/gpu_parts/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{core_import},
+        .imports = &.{ core_import, math_import, utils_import },
     });
     const gpu_parts_import = std.Build.Module.Import{ .name = "gpu_parts", .module = gpu_parts };
 

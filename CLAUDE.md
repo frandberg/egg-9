@@ -79,8 +79,11 @@ At the root:
     the modifiers, and which characters are text;
   - **`gpu_parts`**: a destroyed resource held until both timelines pass what it waits for, oldest
     first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
-    reused and coalesced, and a push of shader constants reaching every stage it overlaps, each
-    covering all of it;
+    reused and coalesced, a push of shader constants reaching every stage it overlaps, each
+    covering all of it, a write's range and the writes open on a buffer or texture, a texture
+    write's levels each at a multiple of its texel and its copy's, a pass refusing mixed samples and a
+    target both sampled and drawn or resolved into, and a frame slot's readings a finished frame's —
+    none while it runs or once it was canceled — the newest read, a slot's or the one kept;
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
     sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
     interface's set, the
@@ -544,7 +547,7 @@ math, utils                     leaf modules — no engine dependencies
             └─ editor           scene editor app, on imgui_integration and file_dialog; plays a project's game
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
-gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules, SPIR-V's group size
+gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules, SPIR-V's group size, what writes, passes and targets may ask
 glfw_api, cocoa_api,           concrete backend implementations of core interfaces (Cocoa's and Metal's on macOS,
 vulkan_api, metal_api           GLFW's elsewhere; the GPU two on gpu_parts)
   └─ vulkan_glfw_integration    where Vulkan and GLFW meet: the loader hint, WSI, surfaces (neither imports the other)
@@ -608,7 +611,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
   none a subsystem of the others; `glfw` (a backend and the two parts it owns), `application` (the
   contract), `file_dialog` (the dialogs and the C library's entry points), `gpu_parts` (what every
-  GPU backend is built from: the destruction queue, the global tables' allocator, the constants' rules), `asset_registry`,
+  GPU backend is built from: the destruction queue, the global tables' allocator, the constants' rules, what a write, a pass and a target may ask, and which frame a slot's readings are), `asset_registry`,
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
   generated wrapper it reads, its templates and its config) are one concern of a few files — not
   `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, `collision_mesh/`, and sounds
