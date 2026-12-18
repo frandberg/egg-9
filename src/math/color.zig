@@ -21,11 +21,16 @@ pub const Color = extern struct {
     /// linear already), as linear light — converted at compile time, so a color named in code reads as
     /// the numbers a person picked rather than their linear values worked out by hand.
     pub fn fromSrgb8(comptime r: u8, comptime g: u8, comptime b: u8, comptime a: u8) Color {
-        return comptime .{
-            .r = srgbToLinear(@as(f32, r) / 255),
-            .g = srgbToLinear(@as(f32, g) / 255),
-            .b = srgbToLinear(@as(f32, b) / 255),
-            .a = @as(f32, a) / 255,
+        return comptime converted: {
+            // Three `pow`s use most of the default quota, which every comptime call in the caller's
+            // scope shares: a struct naming a few colors as defaults would run out.
+            @setEvalBranchQuota(10_000);
+            break :converted .{
+                .r = srgbToLinear(@as(f32, r) / 255),
+                .g = srgbToLinear(@as(f32, g) / 255),
+                .b = srgbToLinear(@as(f32, b) / 255),
+                .a = @as(f32, a) / 255,
+            };
         };
     }
 
