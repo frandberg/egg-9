@@ -228,7 +228,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     const roots = repository.tests;
     const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the mixer, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, the engine's committed shaders, the ImGui integration and the editor");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
-    // `utils`: the bounded containers, the slot map, uuids, steps and the log ring.
+    // `utils`: the bounded containers, the slot map, uuids, steps, the log ring and the PNG writer.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.utils })).step);
     // `core` for what in it is logic rather than interface: the atlas's pixels-to-texcoords conversion
     // (where its rotation and trim conventions live), texel and mip chain sizes, and the input fold.
@@ -280,6 +280,8 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // The engine's committed shaders against their sources, as `zig fmt --check` below holds the
     // sources to their form (`zig build engine-shaders` rewrites them).
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.committed_shaders })).step);
+    // `utils.png`'s images read back by a decoder, which `utils` itself cannot see.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.png })).step);
     // Every source egg-9 owns is in `zig fmt`'s form.
     test_step.dependOn(&b.addFmt(.{
         .paths = &.{ b.path("build.zig"), b.path("build"), b.path("src"), b.path("editor"), b.path("tests"), b.path("bench") },
