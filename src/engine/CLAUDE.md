@@ -2478,7 +2478,9 @@ steps its time owes, then `render`.
     (`unsettled`, a list with room for every entity kept at `init`, so `place` never allocates). A
     still entity's drawables are never touched.
   - **A draw offset is blended as a move is** (below): its value as the step began is kept beside
-    `previous`, and `teleport` takes it at once.
+    `previous`, and `teleport` takes it at once. One set after a teleport in the same step blends from
+    its value as the entity arrived, as a `place` after it does from where it arrived: one rule for
+    both, so a respawn clears a jump's offset before it teleports.
   - **What is drawn for one frame is not blended**: the physics view (`drawDebug`) and an app's own
     draws are where things are, up to a step ahead of what the world draws. An app wanting them
     blended has the fraction.

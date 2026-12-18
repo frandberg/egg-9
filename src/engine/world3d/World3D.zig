@@ -219,15 +219,17 @@ pub fn place(self: *World3D, id: Id, transform: math.Transform3D) void {
 
 /// `id` put at `transform` as `place` puts it, and drawn there from the next frame, with what moved
 /// under it, never between where it was and there: a respawn, a level's start, a door's other side.
-/// A draw offset set in the same step arrives at once with it.
+/// A draw offset set before it in the step arrives at once with it; one set after it is drawn from
+/// its value as the entity arrived, as a `place` after it is drawn from where it arrived — so a
+/// respawn clears a jump's offset before it teleports.
 pub fn teleport(self: *World3D, id: Id, transform: math.Transform3D) void {
     self.entities.place(self, id, transform, .at_once);
 }
 
 /// What `id` itself draws — its mesh and its light — drawn at `offset` in its own frame, composed after
 /// its transform (`math.Transform3D.compose`): its position moves the drawables in the entity's turned
-/// and scaled axes, its rotation turns them about the entity's position, its scale squashes and
-/// stretches them. A jump, a hit's shake, a bob. Its body, the entities under it and its transform
+/// and scaled axes, its rotation turns them about where they are drawn — the entity's position moved
+/// by the offset's — its scale squashes and stretches them. A jump, a hit's shake, a bob. Its body, the entities under it and its transform
 /// stay where they are, and what `place` and `update` move it by carries the offset along. A frame
 /// drawn before the next step draws it between its offset when this step began and `offset`, as
 /// `place` blends a move; `teleport` takes it at once. `.identity` draws it exactly where it is, and is
