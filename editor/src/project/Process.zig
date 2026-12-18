@@ -10,7 +10,6 @@
 //! well as the build runner — and a Ctrl+C in the editor's terminal reaches the editor alone.
 
 const std = @import("std");
-const builtin = @import("builtin");
 
 const Process = @This();
 
@@ -57,7 +56,7 @@ pub fn start(self: *Process, io: std.Io, argv: []const []const u8, cwd: []const 
         .stdin = .ignore,
         .stdout = .ignore,
         .stderr = .pipe,
-        .pgid = if (builtin.os.tag == .windows) null else 0,
+        .pgid = 0,
     });
     self.id = self.child.id;
     self.done.store(false, .release);
@@ -104,12 +103,8 @@ pub fn collect(self: *Process) ?End {
 pub fn interrupt(self: *Process) void {
     const id = self.id orelse return;
     if (self.done.load(.acquire)) return;
-    if (builtin.os.tag == .windows) {
-        _ = std.os.windows.ntdll.NtTerminateProcess(id, @fromBackingInt(@intCast(1)));
-    } else {
-        // The group: its leader's id, negated.
-        std.posix.kill(-id, .INT) catch {};
-    }
+    // The group: its leader's id, negated.
+    std.posix.kill(-id, .INT) catch {};
 }
 
 /// Interrupt it if it runs and wait for the end: for shutdown.
@@ -155,7 +150,7 @@ fn levelOf(line: []const u8) std.log.Level {
 
 test "a line is logged at the level it was written at" {
     try std.testing.expectEqual(.err, levelOf("error(game): no scene"));
-    try std.testing.expectEqual(.warn, levelOf("warning(vulkan_context): no loader"));
+    try std.testing.expectEqual(.warn, levelOf("warning(metal): no device"));
     try std.testing.expectEqual(.debug, levelOf("debug(physics): 3 contacts"));
     try std.testing.expectEqual(.info, levelOf("info(editor): opened"));
     try std.testing.expectEqual(.err, levelOf("src/game/Game.zig:4:5: error: use of undeclared identifier"));
@@ -165,8 +160,6 @@ test "a line is logged at the level it was written at" {
 }
 
 test "a second program is refused while one runs" {
-    // A shell that waits: one on every platform but Windows, which is not tried here.
-    if (builtin.os.tag == .windows) return error.SkipZigTest;
     const io = std.testing.io;
     var process: Process = .{ .source = .build };
     try process.start(io, &.{ "/bin/sh", "-c", "sleep 2" }, ".");

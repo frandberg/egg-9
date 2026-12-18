@@ -24,7 +24,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   root, so without the forward no app could see its own log; the editor's Log panel is the case. A
   `logFn` has no context argument, so whatever it feeds is global by necessity.
 - **And it appends the GPU backend's default levels** (`platform/gpu_backend.zig`'s
-  `default_log_scope_levels`: Vulkan at `warn`) after the app's own `log_scope_levels`, so an app
+  `default_log_scope_levels`: Metal's at `warn`) after the app's own `log_scope_levels`, so an app
   naming a backend's scope wins — `std.log` takes the first match. A per-scope level is a root's to
   set, like a `logFn`. The runtime's own lines are under `runtime`, its asset manager's included.
 
@@ -36,20 +36,22 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   enabled. It owns program lifecycle and the canvases the app declared — no game types, no scene data.
   `context()` is where services are handed to the app; add one there and on `application.Context`.
 - **A driver calls the frames, not the runtime**: `init`, `runFrame` for as long as `isRunning`, then
-  `deinit`. Where the platform leaves the loop to the program — headless, and GLFW, whose events are
-  polled — the driver is a loop of its own (`platform/loop.zig`): frames as fast as presenting lets
-  them, which is the display's pace (FIFO on Vulkan) while a window is on screen, and after a frame no
+  `deinit`. Where the platform leaves the loop to the program — headless, or a window system whose
+  events are polled (the `vulkan-glfw` branch's GLFW) — the driver is a loop of its own
+  (`platform/loop.zig`): frames as fast as presenting lets them, which is the display's pace while a
+  window is on screen, and after a frame no
   window showed — headless, every window minimized — a wait until the next step is owed
   (`nextStepTime`), so it never spins. A platform whose run loop calls the program (Cocoa's, UIKit's,
   a browser's) drives it from that loop's callbacks instead — Cocoa's below. The driver owns the whole lifecycle, `init`
   included, because on such a platform the program may only start inside a callback (UIKit's launch).
   - **A frame shown is followed no sooner than the fastest display's refresh period after it started,
-    less a tenth** (GLFW's monitors, `Backend.findShortestRefreshPeriod`). Presenting waits for the
+    less a tenth** (`findDisplayPeriod`, which the window system's driver passes; a headless program
+    has none). Presenting waits for the
     display only while a window is on screen: a window covered, or on a screen locked or asleep, is
     presented to at once on some drivers, and drawn as fast as the processor can. The floor costs a
     visible window nothing, its frames already a period apart; a tenth less, so a display a little
-    faster than the whole hertz GLFW reports is never held back. Not a wait for the present itself
-    (`VK_KHR_present_wait`), which a driver may not have and which only paces what is shown. A covered
+    faster than the whole hertz it reports is never held back. Not a wait for the present itself,
+    which a driver may not have and which only paces what is shown. A covered
     window still draws at the display's rate, where Cocoa's display link stops calling.
   - **Not a loop the runtime owns, with a callback platform made to fit**: a loop can be written as
     frames called again and again, but a run loop cannot be written as a loop without a second thread,
@@ -66,7 +68,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     Cocoa's display link says when the display shows its frame, and frames timed by it step evenly,
     where frames timed by when they start would carry the callback's lateness into the fraction as a
     fine stutter. The loop driver passes a frame's start: a window system it polls has no time its frame
-    is shown (Vulkan's `VK_GOOGLE_display_timing` and `present_wait` are not on every driver).
+    is shown.
     A frame timed before the latest — a timer frame after a link's, which lies ahead of the clock — owes
     nothing and changes nothing, so the app's time never runs backward. **At most 100 ms is carried** (`max_lag`): a frame
   further behind drops the rest and the app's time runs slow through the hitch, since catching up in a
@@ -133,29 +135,31 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   - The unwind path waits for device idle, matching `deinit`. The app submits nothing during
     `onInit`, but it does create GPU resources and the unwind destroys the device.
 - **Startup order: the GPU library, the window system told where it is, the window system, the GPU
-  backend.** GLFW reads the Vulkan loader as an *init* hint, so it is handed over
-  (`platform/gpu/vulkan.zig`, `connectWindowSystem`) before the window system starts — afterwards it is
-  ignored and GLFW opens the loader by name itself, which need not be the library the runtime opened. The GPU backend
-  comes last because it needs the window system's instance extensions. Teardown is the reverse, the
-  library last.
-- **`gpu_bootstrap` is a field, not a local.** It owns the dynamic library every Vulkan entry point
-  was resolved from, so it must outlive `gpu` and be closed after it; a local would go out of scope at
-  the end of `init` and leave the library open for the process's life. `deinit` closes it after
+  backend.** A backend whose entry points are resolved from a library it opens hands that library to
+  the window system before the window system starts (`connectWindowSystem`), and the GPU backend comes
+  last because it is started with the window system. Teardown is the reverse, the library last.
+  Metal is a framework the program links, so its `open` and `connectWindowSystem` do nothing
+  (`platform/gpu/metal.zig`).
+- **`gpu_bootstrap` is a field, not a local.** It owns what the backend opened first — a library its
+  entry points are resolved from, where it has one — so it must outlive `gpu` and be closed after it;
+  a local would go out of scope at the end of `init` and leave the library open for the process's
+  life. `deinit` closes it after
   `gpu.deinit()`; closing it earlier would unload the code behind every function pointer still
   reachable.
 - **A program is built on one GPU backend, its target's** (`install_options.gpu`, `build/app/App.zig`):
-  `platform/gpu_backend.zig` selects that backend's part (`platform/gpu/vulkan.zig`,
-  `platform/gpu/metal.zig`), which opens its library — Metal's is linked, and opens nothing — starts it, and meets each window system — the loader hint, the WSI description, surfaces
-  from windows — through the `*_integration` module for the pair. Every part has the same
+  Metal, on macOS, the one target `main` builds for — Vulkan, on Windows and Linux, is the
+  `vulkan-glfw` branch's. `platform/gpu_backend.zig` selects that backend's part in `platform/gpu/`
+  (`metal.zig`), which opens its library where it has one, starts it, and meets the window system —
+  surfaces from windows — through the `*_integration` module for the pair. Every part has the same
   declarations, and the runtime holds the backend's own type, never a union of every backend: a union
   names every backend's types, so a program would compile and link every backend, their libraries
   included. `App.create` gives the runtime the chosen backend's modules alone (`build/CLAUDE.md`).
   **The window system is chosen the same way** (`install_options.window_system`):
-  `platform/window_system.zig` selects its part (`platform/window_system/glfw.zig`,
-  `platform/window_system/cocoa.zig`) — its backend and the driver that runs the program on it — and
+  `platform/window_system.zig` selects its part in `platform/window_system/` (`cocoa.zig`; GLFW's is
+  the `vulkan-glfw` branch's) — its backend and the driver that runs the program on it — and
   a program's `Desc` says only that it has one (`.window_system = .{}`).
-- **`platform/shutdown.zig` installs a signal handler** so `SIGINT` or `SIGTERM` (on Windows, Ctrl-C
-  or the console closing) flips `is_running`, which the driver reads after each frame — what the
+- **`platform/shutdown.zig` installs a signal handler** so `SIGINT` or `SIGTERM` flips `is_running`,
+  which the driver reads after each frame — what the
   smoke test under `### Verifying changes` in the root `CLAUDE.md` relies on.
 
 ## The asset manager (`asset_manager/`)
@@ -262,10 +266,10 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   alpha so a transparent texel's color does not darken an edge, and sRGB art averaged as light
   (`math.srgbToLinear`) — averaging encoded bytes comes out too dark: black and sRGB 188 average to
   137, not 94. Every level goes up in one write.
-  - **Not a blit chain on the GPU.** `vkCmdBlitImage` needs a graphics-capable queue; uploads go to a
-    transfer-only family where one exists, and blitting on the graphics queue would tie uploads back to
-    frames. The loader already holds the decoded pixels — a box filter is a few milliseconds for a
-    page — and a copy per level works on any queue. Build time is their home once textures are
+  - **Not a blit chain on the GPU.** The loader already holds the decoded pixels — a box filter is a
+    few milliseconds for a page — and every level goes up in the one write the transfer queue copies,
+    where levels made on the GPU need an operation the interface has not got, filtered as the driver
+    chooses rather than weighted by alpha. Build time is their home once textures are
     compressed, since a compressed format cannot be filtered at load.
 - **An atlas page is mipped only as deep as half the smallest gap between its frames**
   (`asset.AtlasLayout.countMipLevels`, the layout's own question): at a deeper level, a sprite's edge

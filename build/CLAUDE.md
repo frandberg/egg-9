@@ -97,8 +97,8 @@ by relative path.
   `asset_baker`, `fingerprint`) built for the host, the `project_init` generator, the host instance of
   the registry's operations and `math`, each only for a test step of its own, and `tests` —
   `TestRoots`, every test and benchmark root, which need `createModules`' private imports: `runtime`,
-  `asset_pipeline`, `asset_set`, `windows_debug_info`, `committed_shaders`, `bench_physics` and `gpu` —
-  each GPU backend's `DeviceRoots`: the backend, its goldens and the live worlds on it. **Roots are
+  `asset_pipeline`, `asset_set`, `committed_shaders`, `bench_physics` and `gpu` —
+  each GPU backend's `DeviceRoots` (Metal's): the backend, its goldens and the live worlds on it. **Roots are
   built here; `build.zig` only wires steps to them** — the pipeline's fixture module and the
   benchmark's root included.
 - `app/App.zig` — an app *and how it is installed*. Installation isn't a separate concern: every
@@ -106,33 +106,31 @@ by relative path.
   so `app.install()` is a method rather than a second namespace re-describing the same thing.
   **The installation kind is decided at `App.create`**, not at `install`: the executable is compiled
   for it — `create` attaches the `install_options` module the runtime reads (where the assets sit,
-  whether Vulkan comes from a bundle, the GPU backend) — so an exe built by any step compiles.
+  the GPU backend and the window system) — so an exe built by any step compiles.
   Supplied by `install`, an exe built by another step would fail from inside the engine, with nothing in the type system
   saying the two were coupled. Holding `name` as a field is what stops the executable name,
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
-  - **The GPU backend and the window system are the target's** (`App.choosePlatform`): Metal on Cocoa
-    on macOS, Vulkan on GLFW on Linux and Windows — never an option, since each platform has one of
-    each — and `create` adds the window system's module, the backend's and the one where the two meet
-    alone to the runtime's clone (`cocoa_api`, `metal_api`, `metal_cocoa_integration`; or `glfw_api`,
-    `vulkan_api`, `vulkan_glfw_integration`): a module imported is a module whose libraries are linked,
-    used or not. Metal's and Cocoa's are made for a macOS target alone, and GLFW's for any other
-    (`createModules`). **Vulkan on macOS is the device tests' alone**, on MoltenVK headless: a window
-    is Cocoa's there, and Cocoa presents through Metal. So `zig build test` on a Mac compiles no GLFW
-    and no Vulkan presentation; a cross-compile for Windows does (`-Dtarget=x86_64-windows-gnu`).
-    **One instance of darwin-zig's bindings serves both** (`createModules`): two would be two
-    sets of types for one class, and the layer one makes would not be the layer the other takes. A
-    program names no backend; `GpuApi` is `src/config/gpu.zig`'s, which the build reads by relative
-    path. **No install bundles a Vulkan library**: Windows' and Linux's loader is the system's, and a
-    program for macOS is Metal's (`install.zig`).
+  - **The GPU backend and the window system are the target's** (`App.choosePlatform`): Metal on
+    Cocoa — never an option, since the platform has one of each — and `create` adds the window
+    system's module, the backend's and the one where the two meet alone to the runtime's clone
+    (`cocoa_api`, `metal_api`, `metal_cocoa_integration`): a module imported is a module whose
+    libraries are linked, used or not. **A target other than macOS is refused at configure time**
+    (`createModules`, with `std.process.fatal`), naming the `vulkan-glfw` branch, where Windows and
+    Linux build on Vulkan and GLFW; the selection points keep their shape with one arm each —
+    `choosePlatform`, `GpuApi` and `WindowSystemApi`, and the runtime's switch on them — so the
+    branch adds an arm rather than a mechanism. **One instance of darwin-zig's bindings serves both**
+    (`createModules`): two would be two sets of types for one class, and the layer one makes would
+    not be the layer the other takes. A program names no backend; `GpuApi` is `src/config/gpu.zig`'s,
+    which the build reads by relative path.
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader` and the
   engine's own shaders (below); `internal/fingerprint.zig` — the fingerprint (above);
   `internal/imgui.zig` — Dear ImGui's C build and its bindings, and `internal/file_dialog.zig` — the
   file dialogs' C library (both below). `internal/`
   holds what a downstream consumer would never call directly (`createModules` isn't even
   cross-package callable: its `b.path("src/…")` would resolve against the *consumer's* tree).
-- `app/install.zig` — the packaging implementation (plain install, portable, macOS `.app` bundle
-  with Info.plist generation). Imports only `std` and
+- `app/install.zig` — the packaging implementation (plain install, and portable: a macOS `.app`
+  bundle with Info.plist generation). Imports only `std` and
   `assets.zig`; it must **not** import `App.zig`, or the two become an import cycle.
 - **Every install kind installs `manifest.json`; only the packaged kinds install the artifacts.**
   A `.default` build leaves them in the build cache and names them by absolute path inside the
@@ -166,8 +164,8 @@ by relative path.
   one graph shares one `zig-out`, and one `Resources/Assets/manifest.json` would be whichever app
   installed last — the other app then looks up its uuids in the wrong registry. `assetsDir` is the
   single definition and `assetsSubpath` derives the runtime's relative path from it. Packaged kinds
-  keep `Resources/Assets`: each already installs into a root of its own (a `.app` bundle, or a
-  directory named for the app), so there is nothing to collide with.
+  keep `Resources/Assets`: each already installs into a root of its own, its `.app` bundle, so there
+  is nothing to collide with.
 
 ## assets/ — the asset build graph
 
@@ -323,8 +321,8 @@ in `std.json.Value` calls.
     of them in one (`src/core/gpu/bindless.glsl`, a set each). Sets 0 and 1 are buffers 0 and 1; the
     push constants follow at 2.
   - **y flipped at the end of every vertex shader**: Metal's clip space is y up, where the interface's
-    target pixels count down (`src/core/CLAUDE.md`), so each triangle lands where Vulkan draws it,
-    wound the same (`src/metal/CLAUDE.md`).
+    target pixels count down (`src/core/CLAUDE.md`), so each triangle lands where the interface puts
+    it, wound the same (`src/metal/CLAUDE.md`).
   - **Every entry point renamed `main0`** (`asset.shader.msl_entry_point`), since MSL reserves `main`:
     one name a backend asks for, whatever the SPIR-V's is.
   - **A mesh shader is compiled to SPIR-V 1.5, every other stage to 1.6** (`compileShader`): at 1.6
@@ -387,16 +385,9 @@ in `std.json.Value` calls.
   library and linked into the public `file_dialog` module (`src/file_dialog/CLAUDE.md`), as
   ImGuizmo is into `imgui_integration`: whatever imports the module links it. The editor does, by
   name; nothing in the engine does.
-- **One source per OS, as its own CMake build picks**: `nfd_cocoa.m` and AppKit on macOS, compiled with
+- **macOS's source, as its own CMake build picks it**: `nfd_cocoa.m` and AppKit, compiled with
   `NFD_MACOS_ALLOWEDCONTENTTYPES=0` — no type filters are asked for, so those of macOS 11 and their
-  framework go unused; `nfd_win.cpp` with `ole32`, `uuid` and `shell32` on Windows; `nfd_portal.cpp`
-  with `NFD_PORTAL` on Linux, the XDG desktop portal over D-Bus. The C++ ones as its CMake build
-  compiles them with Clang, `-fno-exceptions -fno-rtti`; `ReleaseSafe` in a debug build, as ImGuizmo.
-  An OS with none of the three is a configure-time panic naming it.
-- **Hazard: `dbus-1` is a system library**, found by pkg-config, so the editor built for Linux needs
-  its headers where it is built — on Linux, a distribution's `libdbus-1-dev`; cross-compiling the
-  editor to Linux, a sysroot that has it. A game never links it; only what imports `file_dialog`
-  does.
+  framework go unused; `ReleaseSafe` in a debug build, as ImGuizmo.
 
 ## Zig 0.17's build system
 
@@ -413,8 +404,7 @@ in `std.json.Value` calls.
     poisoned so the next build reads it again). `install`, `run` and the manifest fail naming the file;
     `asset-reg` and `zig build -l` still run — which is what repoints an entry at a source that moved,
     since the old one is gone by then. The registry itself still panics: nothing runs without it. An input the cache cannot track (an environment variable)
-  calls `b.graph.poisonCache()` instead, which is what the portable macOS install does for
-  `VULKAN_SDK`.
+  calls `b.graph.poisonCache()` instead.
 - **There is no custom step kind.** Steps are a fixed set of tags serialized for the make phase.
   `App.install`'s grouping step is therefore a named top-level step, `zig build install-<App>`
   (`install-Platformer`, `install-Editor`) — a usable command in its own right.
@@ -437,7 +427,7 @@ compile error: each is an invariant a copied line silently violates.
     *dependency's* builder and is not registered there. Copying `import_table` is the only route
     that gets all of them, and it needs nothing a consumer lacks. Sharing the imported module
     pointers is correct — none is app-specific, and module-level linkage rides along, which is what
-    keeps `glfw_api`'s `linkLibrary(glfw)` attached.
+    keeps a module's own `linkLibrary` attached.
 - **C goes in a library of its own, never into a module with tests** (`createAssetBaker`'s `truetype` and
   `gltf`, as ImGuizmo and nfd are). `zig build test --fuzz` rebuilds a test's own compilation with coverage,
   its C sources included, and the fuzzer defines none of the hooks C's coverage calls: the link fails
@@ -446,19 +436,17 @@ compile error: each is an invariant a copied line silently violates.
   fuzz run fails.
 - **The app's target and optimize mode come off `exe.root_module`, never from fields beside it.**
   A `target` on `App` or an `optimize` on `AssetInfo` would be a second copy of what the executable
-  is built for, free to disagree — shaders compiled `--debug` against a `ReleaseFast` binary, a macOS
-  bundle wrapped around a Linux executable. Read through the exe, `install.zig`'s configure-time
-  platform check and `vulkan/device/Loader.zig`'s compile-time `builtin.os.tag` are the same value by
-  construction.
-- **darwin-zig is the Metal backend's one dependency, asked for by a macOS target alone**
-  (`createModules`): a lazy package, so a build for another platform never fetches it, and its bindings
-  — Foundation, Metal, QuartzCore and AppKit — are generated only when something importing `metal_api`
-  or `cocoa_api` is compiled: a Vulkan program never runs its generator. It generates
+  is built for, free to disagree — shaders compiled `--debug` against a `ReleaseFast` binary. Read
+  through the exe, the mode `install.zig` builds the assets in and the mode the executable is
+  compiled in are the same value by construction.
+- **darwin-zig is the Metal backend's one dependency** (`createModules`): a lazy package, and its
+  bindings — Foundation, Metal, QuartzCore and AppKit — are generated only when something importing
+  `metal_api` or `cocoa_api` is compiled. It generates
   from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or its command line tools;
   `clang-target` is the target's architecture at macOS 15, the backend's floor (`src/metal/CLAUDE.md`).
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,
-  `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg`, stb_truetype, cgltf and MikkTSpace) and vulkan-zig's
-  generator are built with `b.graph.host`, not the app's `target`. They *run* during the build, so
+  `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg`, stb_truetype, cgltf and MikkTSpace)
+  are built with `b.graph.host`, not the app's `target`. They *run* during the build, so
   targeting the app's platform makes every cross-compile fail with "unable to execute binaries from
   the target" before any of your own code is compiled. This is easy to reintroduce by copying the
   surrounding `.target = target` lines.

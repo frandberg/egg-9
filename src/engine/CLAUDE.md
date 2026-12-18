@@ -228,8 +228,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     its drawables, written by those calls and read by its thread drawing the frame before. Not a
     render thread in the runtime or `World2D`: what crosses between the two threads is the shape of the
     renderer's data, which only the renderer lays out (root `CLAUDE.md`, systems own their data). The
-    GPU already runs frames behind the CPU (`src/vulkan/CLAUDE.md`), so only CPU-side render work
-    would move. Not built: nothing measured needs it yet.
+    GPU already runs frames behind the CPU (`GpuConfig.max_frames_in_flight`), so only CPU-side
+    render work would move. Not built: nothing measured needs it yet.
   - **`render` is the last scene call, not the last call of the frame.** Command buffers are
     submitted in the order they are vended, so an overlay recorded after it — an editor's UI — lands
     on top of the same output. That is why there is no overlay hook.
@@ -325,7 +325,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   global index (`Gpu.Context.textureIndex`) in its `GpuQuad`, and the pass's two samplers travel as
   push constants by their global indices. Nothing is written per frame, per batch or per texture, and
   `render` issues **one** `draw` however many textures a frame uses. `src/core/CLAUDE.md` has why the
-  table sits below the interface, and `src/vulkan/CLAUDE.md` how it is kept.
+  table sits below the interface, and `src/metal/CLAUDE.md` how it is kept.
   - Resolution happens in `render`, not `draw`. `draw` stays a plain append with no device call,
     which is what keeps the ordering and culling logic testable without a GPU, and only quads that
     survived culling cost a lookup.
@@ -347,13 +347,10 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   index type capping the quad count, no staging upload, no flush a growth must wait behind — for four
   multiply-adds per vertex, free on any GPU.
   - **A GPU address, not a descriptor, is how the per-frame buffer reaches the shader.** The buffer
-    is one allocation per frame slot, so a descriptor naming it would be frame-scoped, and per-frame
-    *buffer* descriptors are unsupported (`getBuffer` rejects a descriptor naming a dynamic buffer).
-    Not a bindless *buffer* table with a per-frame run per buffer either, which is the
-    offscreen-target machinery again for a second resource kind. An address is a value pushed with
+    is one allocation per frame slot, so a binding naming it would be frame-scoped. Not a bindless
+    *buffer* table with a per-frame run per buffer either, which is the offscreen-target machinery again for a second resource kind. An address is a value pushed with
     the draw: nothing is written ahead of the frame, nothing goes stale, and `reserve` replacing the
     buffer needs no rebinding because the next frame simply asks again.
-    `Features.buffer_device_address` is required for it, as `descriptor_indexing` is for the table.
   - **`GpuQuad`'s layout is asserted at comptime against the std430 offsets of `Quad` in
     `batch.vert`.** A field reordered on one side only draws garbage with no error anywhere.
   - **The flags ride in the texture word's top six bits** — ellipse in bit 26, unlit in 27, distance
@@ -400,7 +397,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
 - **Capacity grows; it is not a cap.** `Desc.max_quads` (default 1024) sizes the quad buffer, and
   `render` doubles it when a frame submits more (`record_buffer.zig`'s `reserve`) rather than failing.
   `draw` grows its own columns, so the only fixed size is the GPU buffer's. 100k quads render
-  from the 1024 default by growth, with no validation complaints. Budget it — a quad is 80 B and the
+  from the 1024 default by growth. Budget it — a quad is 80 B and the
   buffer is *dynamic*, so 100k quads is 24 MB at a frame depth of 3. It never shrinks: a scene that
   peaked once will peak again, and shrinking means another buffer made and the old one held until
   its frames finish.
@@ -470,8 +467,8 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   must survive a resize, are built against the formats, which never change.
   - **The scene format is the engine's choice, never the output's**, and defaults to
     `r16g16b16a16_sfloat` — linear, 16-bit float. Every pipeline that draws into a scene is built
-    against it, so inheriting the swapchain's would make all of them depend on whatever the driver
-    offered; `Swapchain.selectSurfaceFormat` even falls back to `formats[0]`. Pinning it leaves only
+    against it, so inheriting the output's would make all of them depend on whatever format a surface
+    or a caller's target has. Pinning it leaves only
     what draws onto the output coping with its format — the post pass and the screen layer — which
     is their job.
   - Linear float rather than an 8-bit display format because a scene is **scene-referred**:
@@ -503,27 +500,27 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     pinned.** The scene is linear fp16; the output is whatever the device gave us. Against an sRGB
     attachment the hardware encodes on write and the shader must *not*, or the curve is applied
     twice; against any other format the shader must. The pass decides per output format
-    (`Format.Color.isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling and the backend maps it
-    by reflection, so an enumerated list would be a second thing to keep in step) and passes the
-    answer as a push constant.
+    (`Format.Color.isSrgb`, by name — `Format.Color` mirrors Vulkan's spelling, so an enumerated list
+    would be a second thing to keep in step) and passes the answer as a push constant.
     - **`srgb` is matched as a name *segment*, not a suffix.** `endsWith(…, "_srgb")` is right for
-      `b8g8r8a8_srgb` and wrong for `a8b8g8r8_srgb_pack32` — a legal surface format that
-      `selectSurfaceFormat`'s `formats[0]` fallback can reach. Wrong in the worse direction:
+      `b8g8r8a8_srgb` and wrong for `a8b8g8r8_srgb_pack32`, a legal surface format. Wrong in the
+      worse direction:
       `encode_srgb` goes true, the shader applies the curve, the hardware applies it again, and the
       only symptom is a washed-out image. A test pins the segment match.
   - The non-sRGB branch is **explicit rather than implicit** precisely because it would otherwise
-    rot: `Swapchain` prefers sRGB and virtually every device offers it, so that path rarely runs. The
+    rot: a surface is sRGB (Metal's layer is `bgra8_unorm_srgb`), so that path runs only for an
+    output of another format. The
     golden test encodes through an sRGB and a unorm output both.
   - The encode is the exact sRGB transfer function, not a 2.2 gamma approximation — the linear toe
     below 0.0031308 is what keeps darks from crushing, and it is what the hardware path does, so
     the two agree.
   - Orientation is the identity, without a flip, unlike `batch.vert`: `uv.y = 0` maps to NDC
-    `y = -1`, which is the top in Vulkan, and samples texel row 0, which is also the top. The quad
+    `y = -1`, which is the top in the interface's clip space, and samples texel row 0, which is also the top. The quad
     path needs its V inversion because `Orthographic` negates Y so world +y is up; the triangle writes
     NDC directly and needs none.
-  - **`AttachmentUnavailable` is the only error that skips a frame** — a swapchain out of date
-    mid-resize, which rebuilds itself. Anything else is a fault and returns: swallowed, it would be a
-    silently successful `render`.
+  - **`AttachmentUnavailable` is the only error that skips a frame** — a surface with nothing to draw
+    into this frame: a window hidden or minimized, handed no drawable. Anything else is a fault and
+    returns: swallowed, it would be a silently successful `render`.
 
 ## render_parts/: what every renderer is built from
 
@@ -670,11 +667,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     ms) but which costs 1.5 KB of indices a cluster drawn, every frame, in a buffer sized for every
     cluster the instances hold: about 120 MB a frame slot a pass for the cove's 78 thousand.
   - **Each address is read through the chain from the push constants**, never from a copy of a record
-    holding it (`cluster.glsl`), the MoltenVK finding below. A cluster pipeline's push constants put
+    holding it (`cluster.glsl`), as the lights are (below). A cluster pipeline's push constants put
     its visible list where a submesh's put its vertices and its instances after the frame, so the
     fragment stages read the draws and the frame alike (`mesh.glsl`'s `CLUSTERS`).
-  - **Vulkan draws such a submesh by its levels**, having no compute or mesh shaders
-    (`src/vulkan/CLAUDE.md`).
+  - **A device without compute or mesh shaders draws such a submesh by its levels**
+    (`Limits.compute`, `Limits.mesh_shaders`).
   - **What it costs** (`bench-render`'s spheres, M4 Pro, 1920×1080, four samples: 2 025 of the
     fixtures' sphere of 8 192 triangles): 8.1 ms on the GPU whole, 1.23 at its levels and 0.82 by its
     clusters — the forward pass 0.61 against 0.42, the shadow 0.44 against 0.13, the two culls 0.07
@@ -689,7 +686,7 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   which a cluster pipeline's fragment stages read (`cluster.frag`, `cluster_mask.frag`); an indexed
   draw's corner gives only its own vertex, as a flat output, so a triangle drawn by its levels takes
   the color of the corner its flat values come from, and two sharing it share a color. Not `gl_PrimitiveID`, which in a fragment
-  stage needs Vulkan's geometry shader feature, which MoltenVK has not got. The level a submesh is
+  stage needs Vulkan's geometry shader feature, which MoltenVK lacks. The level a submesh is
   drawn at rides in its draw's record (`Material.more_textures`), written when the level is chosen.
   **Shaded by how squarely the triangle faces along the view**, not toward the eye, so a triangle is
   one color however a perspective view meets it, which its golden tests compare.
@@ -728,10 +725,11 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
     once its tile is sorted, a prepass changed the city's forward pass not at all (5.39 ms against
     5.41 at 256 lights) and added its own pass and 0.16 ms of the CPU's recording. A GPU that shades as
     it rasterizes would gain from one; measure there before adding it.
-  - **MoltenVK reads nothing through a buffer address copied out of a buffer within a struct** — the
-    frame record copied into a local, its light list's address read from the copy — though the copy's
-    other members arrive. The lights are read through the push constants' chain, which the shader's
-    comment protects; the point light's golden probe is what catches it.
+  - **Every address is read through the push constants' chain, never through a copy of a record
+    holding it**: a buffer address copied out of a buffer within a struct — the frame record copied
+    into a local, its light list's address read from the copy — reads nothing under MoltenVK, though
+    the copy's other members arrive. The shader's comment protects it; the point light's golden probe
+    is what catches it.
   - **Each probe's value is derived by hand beside it**: at roughness 1 GGX's distribution is 1/π and
     the masking term 0.5 / (n·l + n·v), and a light of π cancels Lambert's 1/π, so a sun square on, at
     60°, on a metal of (1, 0.5, 0), a point light 2 away, a normal texture's normal from either side
@@ -2292,7 +2290,7 @@ dynamic crate landing on one, staying where it landed when its parent moves.
   container, re-exported as `engine.utils.SlotMap`. Optional, opted into by using it, like
   `Renderer2D`, and never in `src/runtime/`: the runtime runs the loop and knows no entity type.
 - **One container for every generational store**: live entities, the physics simulation's bodies and
-  the Vulkan backend's staged writes. A tag on the handle type (`SlotHandle(.entity)`, `.body`,
+  the GPU backend's writes (`gpu_parts`' write store). A tag on the handle type (`SlotHandle(.entity)`, `.body`,
   `.gpu_write`) gives each its own handle type with one implementation, so a body handle and an
   entity handle cannot be swapped. Its free slots are threaded through themselves, so removing never
   allocates and has no out-of-memory path to leak a slot on.

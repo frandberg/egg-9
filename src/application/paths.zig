@@ -2,67 +2,24 @@
 
 const std = @import("std");
 
-/// The per-user directory an application keeps its settings in — key bindings, a window layout — by each
-/// platform's own convention:
+/// The per-user directory an application keeps its settings in — key bindings, a window layout — by
+/// macOS's convention: `$HOME/Library/Application Support/<app>`.
 ///
-/// - macOS: `$HOME/Library/Application Support/<app>`
-/// - Windows: `%APPDATA%\<app>`
-/// - elsewhere: `$XDG_CONFIG_HOME/<app>`, or `$HOME/.config/<app>` when that is unset or relative —
-///   the XDG spec says a relative value is invalid and to be ignored
-///
-/// Pure: the OS and the environment are arguments, so every platform's rule runs on any host. The
-/// directory is not created. Caller owns the path. `error.HomeNotFound` or `error.AppDataNotFound`
-/// when the variable the platform's convention needs is unset.
-pub const UserConfigDirError = std.mem.Allocator.Error || error{ HomeNotFound, AppDataNotFound };
+/// Pure: the environment is an argument. The directory is not created. Caller owns the path.
+/// `error.HomeNotFound` when `HOME` is unset.
+pub const UserConfigDirError = std.mem.Allocator.Error || error{HomeNotFound};
 
-pub fn userConfigDir(
-    allocator: std.mem.Allocator,
-    os: std.Target.Os.Tag,
-    environ: *const std.process.Environ.Map,
-    app: []const u8,
-) UserConfigDirError![]u8 {
-    switch (os) {
-        .macos => {
-            const home = environ.get("HOME") orelse return error.HomeNotFound;
-            return std.mem.join(allocator, "/", &.{ home, "Library", "Application Support", app });
-        },
-        .windows => {
-            const app_data = environ.get("APPDATA") orelse return error.AppDataNotFound;
-            return std.mem.join(allocator, "\\", &.{ app_data, app });
-        },
-        else => {
-            if (environ.get("XDG_CONFIG_HOME")) |config| {
-                if (std.fs.path.isAbsolutePosix(config)) return std.mem.join(allocator, "/", &.{ config, app });
-            }
-            const home = environ.get("HOME") orelse return error.HomeNotFound;
-            return std.mem.join(allocator, "/", &.{ home, ".config", app });
-        },
-    }
+pub fn userConfigDir(allocator: std.mem.Allocator, environ: *const std.process.Environ.Map, app: []const u8) UserConfigDirError![]u8 {
+    const home = environ.get("HOME") orelse return error.HomeNotFound;
+    return std.mem.join(allocator, "/", &.{ home, "Library", "Application Support", app });
 }
 
-fn expectDir(expected: []const u8, os: std.Target.Os.Tag, pairs: []const [2][]const u8) !void {
+test "settings are kept in Application Support, and with no home the variable is named in the error" {
     var environ = std.process.Environ.Map.init(std.testing.allocator);
     defer environ.deinit();
-    for (pairs) |pair| try environ.put(pair[0], pair[1]);
-    const dir = try userConfigDir(std.testing.allocator, os, &environ, "egg-9");
+    try std.testing.expectError(error.HomeNotFound, userConfigDir(std.testing.allocator, &environ, "egg-9"));
+    try environ.put("HOME", "/Users/me");
+    const dir = try userConfigDir(std.testing.allocator, &environ, "egg-9");
     defer std.testing.allocator.free(dir);
-    try std.testing.expectEqualStrings(expected, dir);
-}
-
-test "each platform keeps settings where its users look for them" {
-    try expectDir("/Users/me/Library/Application Support/egg-9", .macos, &.{.{ "HOME", "/Users/me" }});
-    try expectDir("C:\\Users\\me\\AppData\\Roaming\\egg-9", .windows, &.{.{ "APPDATA", "C:\\Users\\me\\AppData\\Roaming" }});
-    try expectDir("/home/me/.config/egg-9", .linux, &.{.{ "HOME", "/home/me" }});
-}
-
-test "XDG_CONFIG_HOME wins over HOME, unless it is relative" {
-    try expectDir("/xdg/egg-9", .linux, &.{ .{ "HOME", "/home/me" }, .{ "XDG_CONFIG_HOME", "/xdg" } });
-    try expectDir("/home/me/.config/egg-9", .linux, &.{ .{ "HOME", "/home/me" }, .{ "XDG_CONFIG_HOME", "relative/path" } });
-}
-
-test "with nowhere to put it, the platform's variable is named in the error" {
-    var environ = std.process.Environ.Map.init(std.testing.allocator);
-    defer environ.deinit();
-    try std.testing.expectError(error.HomeNotFound, userConfigDir(std.testing.allocator, .macos, &environ, "egg-9"));
-    try std.testing.expectError(error.AppDataNotFound, userConfigDir(std.testing.allocator, .windows, &environ, "egg-9"));
+    try std.testing.expectEqualStrings("/Users/me/Library/Application Support/egg-9", dir);
 }

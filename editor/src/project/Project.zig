@@ -20,7 +20,6 @@
 //! would run with that compiler.
 
 const std = @import("std");
-const builtin = @import("builtin");
 const asset = @import("asset");
 const options = @import("editor_options");
 const Status = @import("../ui/Status.zig");
@@ -128,7 +127,7 @@ pub fn read(allocator: std.mem.Allocator, io: std.Io, directory: []const u8) (as
         if (err == error.ProjectFileInvalid) for (diagnostics.errors) |problem| log.warn("{s}: {s}", .{ file, problem.msg });
         return err;
     };
-    const installed = try asset.Project.findInstalled(arena, description.name, builtin.os.tag);
+    const installed = try asset.Project.findInstalled(arena, description.name);
     const prefix = try std.fs.path.join(arena, &.{ root, "zig-out" });
     return .{ .arena = arena_state, .paths = .{
         .name = try arena.dupeSentinel(u8, description.name, 0),
@@ -416,22 +415,16 @@ fn reportGame(status: *Status, end: Process.End) void {
     }
 }
 
-/// What every build of a project from the editor passes `zig build` beside its steps and the tools'
-/// options: `-fincremental` where Zig's incremental compilation runs, x86_64 Linux. On macOS Zig
-/// 0.17's compiler panics with it (`editor/CLAUDE.md`).
-const compile_flags: []const []const u8 = if (builtin.os.tag == .linux and builtin.cpu.arch == .x86_64) &.{"-fincremental"} else &.{};
-
 /// The most a whole command line holds.
-const max_argv = 8 + compile_flags.len;
+const max_argv = 8;
 
-/// `cli build <project> <steps…> <compile_flags>` in `argv`: `steps` built by `egg9` (`cli`) in the
+/// `cli build <project> <steps…>` in `argv`: `steps` built by `egg9` (`cli`) in the
 /// project, with the editor's tools, against its egg-9 for a project naming egg-9 by URL, ended if the
 /// editor ends (`src/cli.zig`).
 fn makeBuildCommand(cli: []const u8, paths: Paths, steps: []const []const u8, argv: *[max_argv][]const u8) []const []const u8 {
     argv[0..3].* = .{ cli, "build", paths.build_root };
     @memcpy(argv[3..][0..steps.len], steps);
-    @memcpy(argv[3 + steps.len ..][0..compile_flags.len], compile_flags);
-    return argv[0 .. 3 + steps.len + compile_flags.len];
+    return argv[0 .. 3 + steps.len];
 }
 
 /// `install-<name>-assets game-library --prefix <prefix>`: the game as the library Play loads, and its
@@ -483,28 +476,25 @@ fn expectArgv(expected: []const []const u8, actual: []const []const u8) !void {
     for (expected, actual) |a, b| try std.testing.expectEqualStrings(a, b);
 }
 
-test "a build is the game's library and its assets, built by egg9 in the project into its own zig-out, the compile flags after" {
+test "a build is the game's library and its assets, built by egg9 in the project into its own zig-out" {
     var argv: [max_argv][]const u8 = undefined;
-    try expectArgv(&(.{ "/e/egg9", "build", "/p", "install-Game-assets", "game-library", "--prefix", "/p/zig-out" } ++ compile_flags_array), buildCommand("/e/egg9", test_paths, &argv));
+    try expectArgv(&.{ "/e/egg9", "build", "/p", "install-Game-assets", "game-library", "--prefix", "/p/zig-out" }, buildCommand("/e/egg9", test_paths, &argv));
 }
 
 test "the game is kept built by the same steps, watched" {
     var argv: [max_argv][]const u8 = undefined;
-    try expectArgv(&(.{ "/e/egg9", "build", "/p", "install-Game-assets", "game-library", "--prefix", "/p/zig-out", "--watch" } ++ compile_flags_array), watchCommand("/e/egg9", test_paths, &argv));
+    try expectArgv(&.{ "/e/egg9", "build", "/p", "install-Game-assets", "game-library", "--prefix", "/p/zig-out", "--watch" }, watchCommand("/e/egg9", test_paths, &argv));
 }
 
 test "a build to run is the game's install step alone, into the project's own zig-out" {
     var argv: [max_argv][]const u8 = undefined;
-    try expectArgv(&(.{ "/e/egg9", "build", "/p", "install-Game", "--prefix", "/p/zig-out" } ++ compile_flags_array), runCommand("/e/egg9", test_paths, &argv));
+    try expectArgv(&.{ "/e/egg9", "build", "/p", "install-Game", "--prefix", "/p/zig-out" }, runCommand("/e/egg9", test_paths, &argv));
 }
 
 test "an export names its folder" {
     var argv: [max_argv][]const u8 = undefined;
-    try expectArgv(&(.{ "/e/egg9", "build", "/p", "export", "--prefix", "/out" } ++ compile_flags_array), exportCommand("/e/egg9", test_paths, &argv, "/out"));
+    try expectArgv(&.{ "/e/egg9", "build", "/p", "export", "--prefix", "/out" }, exportCommand("/e/egg9", test_paths, &argv, "/out"));
 }
-
-/// `compile_flags` as an array, for a test's expected command line.
-const compile_flags_array: [compile_flags.len][]const u8 = compile_flags[0..compile_flags.len].*;
 
 test "a new project is made by the generator's step, its folder and name after the separator" {
     var argv: [max_argv][]const u8 = undefined;

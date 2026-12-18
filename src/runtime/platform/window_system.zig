@@ -6,7 +6,6 @@
 const install_options = @import("install_options");
 
 const chosen = switch (install_options.window_system) {
-    .glfw => @import("window_system/glfw.zig"),
     .cocoa => @import("window_system/cocoa.zig"),
 };
 

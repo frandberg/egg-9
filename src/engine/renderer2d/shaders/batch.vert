@@ -1,8 +1,7 @@
 #version 450
 // Vertex pulling: no vertex or index buffer is bound. Each quad is one `Quad` record in a storage
 // buffer that the sprite pass rewrites every frame, reached through its GPU address pushed as a
-// constant — so the per-frame-slot buffer needs no descriptor. The device's
-// `buffer_device_address` feature (`src/vulkan/device/device.zig`) is what makes this legal.
+// constant — so the per-frame-slot buffer needs no descriptor.
 #extension GL_EXT_buffer_reference : require
 #extension GL_ARB_shading_language_include : require
 #include "quad.glsl"

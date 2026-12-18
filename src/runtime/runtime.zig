@@ -59,9 +59,9 @@ pub fn Runtime(comptime desc: application.Desc) type {
 
         window_system: if (config.hasWindowSystem()) WindowSystemBackend else void,
         gpu: if (config.hasGpu()) GpuBackend else void,
-        /// What the backend opened first — Vulkan's loader — held for its whole life rather than
-        /// dropped at the end of `init`: it owns the dynamic library every entry point was resolved
-        /// from, so it has to outlive `gpu` and be closed after it.
+        /// What the backend opened first, before the window system starts — a library its entry points
+        /// are resolved from, where it has one — held for its whole life rather than dropped at the end
+        /// of `init`, so it outlives `gpu` and is closed after it.
         gpu_bootstrap: if (config.hasGpu()) gpu_backend.Bootstrap else void,
         asset_manager: AssetManager(config),
         /// Steps since the manifest was last looked at, for an app that declared `reload_assets`.
@@ -121,9 +121,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             errdefer runtime.frame_arena.deinit();
 
             // The GPU library, then the window system told where it is, then the window system, then
-            // the GPU backend presenting through it: GLFW reads the Vulkan loader only as an *init*
-            // hint, and the GPU backend needs the window system's instance extensions
-            // (`src/runtime/CLAUDE.md`).
+            // the GPU backend presenting through it (`src/runtime/CLAUDE.md`).
             if (comptime config.hasGpu()) {
                 runtime.gpu_bootstrap = try gpu_backend.open(allocator, environ);
             }
@@ -190,8 +188,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
             shutdown.uninstall(&self.shutdown, &self.is_running);
             self.frame_arena.deinit();
             // The reverse of `init`: the backend, the window system that was handed the library, then
-            // the library — closing it while any Vulkan function pointer resolved from it is still
-            // reachable would be a use-after-unload.
+            // the library — closing it while a function resolved from it is still reachable would be a
+            // use-after-unload.
             if (config.gpu != null) self.gpu.deinit();
             if (config.window_system != null) self.window_system.deinit();
             if (config.gpu != null) self.gpu_bootstrap.deinit();

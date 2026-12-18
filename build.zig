@@ -200,9 +200,9 @@ fn buildWithEgg9(b: *std.Build, egg9: std.Build.LazyPath, editor_install: *std.B
 /// it. Miss that and the step builds, reports success and runs nothing.
 fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.Repository) *std.Build.Step {
     const roots = repository.tests;
-    const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, a Windows DLL's debug info, the engine's committed shaders, the ImGui integration and the editor");
+    const test_step = b.step("test", "Run every test that needs no device: asset formats, the registry tool and its ops, the baker, the project generator, maths and utils, core, the app contract, the engine, the asset manager, the asset pipeline on its fixtures, the engine's committed shaders, the ImGui integration and the editor");
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.asset })).step);
-    // `utils`: the bounded containers, the slot map, uuids, steps, the log ring and PE debug records.
+    // `utils`: the bounded containers, the slot map, uuids, steps and the log ring.
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = engine_modules.utils })).step);
     // `core` for what in it is logic rather than interface: the atlas's pixels-to-texcoords conversion
     // (where its rotation and trim conventions live), texel and mip chain sizes, and the input fold.
@@ -244,8 +244,6 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // The engine's `AssetSet` and scene format against the runtime's real asset manager: tests that
     // cross modules, under `tests/` (root `CLAUDE.md`, Testing).
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.asset_set })).step);
-    // `utils.pe` on a DLL cross-compiled for Windows: what a game library built there carries.
-    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.windows_debug_info })).step);
     // The engine's committed shaders against their sources, as `zig fmt --check` below holds the
     // sources to their form (`zig build engine-shaders` rewrites them).
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.committed_shaders })).step);
@@ -255,17 +253,16 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
         .check = true,
     }).step);
 
-    // The two device-backed steps. **Never dependencies of `test`**: they need a Vulkan device and,
-    // on macOS, `VULKAN_SDK`, and a machine without either must still get a green `zig build test`.
-    // Without a device they skip with a printed reason rather than fail — see `src/vulkan/tests/harness.zig`.
-    const gpu_step = b.step("test-gpu", "Run each GPU backend's tests and the live worlds against a real headless device: Vulkan's (needs VULKAN_SDK on macOS), and Metal's on macOS");
+    // The two device-backed steps. **Never dependencies of `test`**: they need a Metal device, and a
+    // machine without one must still get a green `zig build test`. Without a device they skip with a
+    // printed reason rather than fail — see `src/metal/tests/harness.zig`.
+    const gpu_step = b.step("test-gpu", "Run the GPU backend's tests and the live worlds against a real headless Metal device");
     // Not folded into `test-gpu`: the golden tests are roots of their own (the engine sits above
     // the backends, which cannot import it), and they read and write reference images on disk.
-    const golden_step = b.step("test-golden", "Render fixed scenes headlessly on each GPU backend and compare them against tests/rendering/references/ (EGG9_UPDATE_GOLDEN=1 rewrites them)");
+    const golden_step = b.step("test-golden", "Render fixed scenes headlessly on the GPU backend and compare them against tests/rendering/references/ (EGG9_UPDATE_GOLDEN=1 rewrites them)");
     for (roots.gpu) |device_roots| {
         // The backend's own tests, then the engine's live worlds, which draw through a renderer: the
-        // engine on a device. Always run: the device, its driver and `EGG9_TRANSFER_QUEUE` are inputs
-        // the cache cannot see, so a cached "passed" may be another queue's.
+        // engine on a device. Always run: the device and its driver are inputs the cache cannot see.
         for ([_]*std.Build.Module{ device_roots.backend, device_roots.world, device_roots.world3d }) |root| {
             const run = b.addRunArtifact(b.addTest(.{ .root_module = root }));
             run.has_side_effects = true;
@@ -297,7 +294,7 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
         // Its artifact root is written under `.zig-cache`, beside this build's.
         run.setCwd(b.path("."));
         bench_render_step.dependOn(&run.step);
-    } else bench_render_step.dependOn(&b.addFail("bench-render runs on Metal alone: Vulkan does not time a pass yet").step);
+    }
 
     return test_step;
 }

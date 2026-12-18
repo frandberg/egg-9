@@ -816,7 +816,7 @@ pub fn ResourceManager(comptime frames: u32) type {
         pub fn createSurface(self: *Self, handle: Gpu.Surface.Handle, layer: *quartzcore.MetalLayer, size: math.Size2Du) (std.mem.Allocator.Error || error{SurfaceAlreadyExists})!void {
             if (self.surfaces.contains(handle)) return error.SurfaceAlreadyExists;
             layer.setDevice(self.device);
-            // An sRGB format, so the hardware encodes on write, as the Vulkan backend's swapchain prefers.
+            // An sRGB format, so the hardware encodes on write and a pass encodes nothing itself.
             layer.setPixelFormat(.bgra8_unorm_srgb);
             layer.setDrawableSize(.{ .width = @floatFromInt(size.width), .height = @floatFromInt(size.height) });
             try self.surfaces.put(self.allocator, handle, .{ .layer = objc.retainObject(layer), .size = size, .format = .b8g8r8a8_srgb });

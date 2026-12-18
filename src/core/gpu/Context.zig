@@ -43,7 +43,7 @@ const boundary = @import("../boundary/boundary.zig");
 const Context = @This();
 
 /// What the device's calls can fail with: one set for the interface, so an error crosses a binary
-/// boundary by name (`core.boundary`). A backend's own errors past these — Vulkan's extension results —
+/// boundary by name (`core.boundary`). A backend's own errors past these — a driver's own results —
 /// arrive as `error.Unexpected`, their names logged where they happened.
 pub const Error = error{
     OutOfMemory,

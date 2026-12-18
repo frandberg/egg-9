@@ -10,10 +10,10 @@ any app may import it.
   out) — and `dock_flags.zig`. `widgets/` holds what an app builds UI from: `inspector.zig`,
   `Viewport.zig`, `payload.zig`, and `c_string.zig`, Zig text copied into a C string ImGui takes,
   cut at a whole character. `gizmo/` is ImGuizmo: `gizmo.zig` and the C shim beside it.
-- **No stock backends.** Not `imgui_impl_glfw`, because it installs its own callbacks on the native
-  window, which would fight the engine's for the same window and tie the UI to GLFW; not
-  `imgui_impl_vulkan`, because it wants the raw device, queue and descriptor pool, which `core` does
-  not hand out. `Platform` translates engine events and canvas queries instead, and `Renderer` draws
+- **No stock backends.** Not ImGui's platform backends (`imgui_impl_osx`), because they install their
+  own handlers on the native window, which would fight the engine's for the same window and tie the UI
+  to one window system; not its renderer backends (`imgui_impl_metal`), because they want the raw
+  device and its queue, which `core` does not hand out. `Platform` translates engine events and canvas queries instead, and `Renderer` draws
   on `Gpu.Context`. What ImGui needs from the window system — framebuffer vs window size, content
   scale, cursor shapes, the clipboard — is a general feature of `WindowSystem`, not something this
   module reaches past the interface for.
@@ -215,15 +215,14 @@ any app may import it.
   not a table index, because a sampled target has one table element per frame slot and which one this
   frame reads is known only while recording. `Renderer.render` resolves it there through
   `CommandBuffer.offscreenTextureIndex`, and lists every target the frame shows in the pass's
-  `sampled_targets`, which moves it out of its attachment layout before the pass begins — the only
-  point dynamic rendering allows. A texture id never reaches the tag bit (`GpuConfig.max_textures`
+  `sampled_targets`, so the backend orders the pass after the one that drew it. A texture id never reaches the tag bit (`GpuConfig.max_textures`
   is far below it), so the two cannot collide.
   - **The target must be in the output's color encoding** (`Gui.canvasFormat`): `imgui.frag` passes
     samples through, so a unorm target holding display values shown on an sRGB output is encoded
     twice and washes out.
-  - **Leaving a target out of `sampled_targets` fails no test.** MoltenVK ignores image layouts, and
-    the validation layer cannot see which element of a bindless table a shader samples, so the listing
-    rests on the spec; a driver that honors layouts shows garbage without it.
+  - **Leaving a target out of `sampled_targets` fails no test.** Nothing can see which element of a
+    bindless table a shader samples, so the listing rests on what the interface promises; a backend
+    that orders passes by it shows garbage without it.
 - **App images have their own sampler and filter** (`Gui.Desc.image_filter`): engine textures and
   offscreen targets are sampled with the app's choice — `.nearest` for pixel art, so a 16 px sprite
   thumbnail and a pixel-art viewport stay crisp — while ImGui's own textures (the font atlas, the ones

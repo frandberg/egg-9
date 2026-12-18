@@ -5,7 +5,6 @@
 const install_options = @import("install_options");
 
 const chosen = switch (install_options.gpu) {
-    .vulkan => @import("gpu/vulkan.zig"),
     .metal => @import("gpu/metal.zig"),
 };
 

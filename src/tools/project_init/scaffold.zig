@@ -208,7 +208,6 @@ test "a fingerprint is what Zig checks for its package's name" {
 }
 
 test "egg-9 is named from the project relatively, as Zig requires" {
-    if (@import("builtin").os.tag == .windows) return error.SkipZigTest;
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const a = arena.allocator();

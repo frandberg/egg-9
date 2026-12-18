@@ -1,5 +1,5 @@
 //! Installing an app: the executable and its assets, plainly or packaged (a macOS `.app` bundle with
-//! its Info.plist, or a directory for Windows and Linux). Imports only `std`,
+//! its Info.plist). Imports only `std`,
 //! `assets.zig` and the GPU backends' names (`src/config/gpu.zig`, pure `std`) — never `App.zig`, which
 //! imports this.
 
@@ -36,8 +36,7 @@ pub const WindowSystemApi = @import("../../src/config/window_system.zig").Window
 
 /// `default` is a development install: the executable and its manifest, which names the artifacts
 /// where they sit in the build cache. `portable` packages the app with its artifacts, to run anywhere
-/// its platform does: a macOS `.app` bundle, or a directory on Windows and Linux. No Vulkan library is
-/// bundled: Windows' and Linux's are the system's, and macOS's programs are Metal's.
+/// its platform does: a macOS `.app` bundle.
 pub const InstallationKind = enum {
     default,
     portable,
@@ -91,30 +90,21 @@ pub fn addInstallOptions(info: InstallInfo) void {
     info.exe.root_module.addOptions("install_options", install_options);
 }
 
-/// The platform the executable is built for, read off its root module — never a `target` beside it,
-/// so the bundle chosen here and the compile-time `builtin.os.tag` in `vulkan/device/Loader.zig` are
-/// the same value by construction.
-fn targetOs(info: InstallInfo) std.Target.Os.Tag {
-    const target = info.exe.root_module.resolved_target orelse
-        @panic("the app executable's root module has no resolved target");
-    return target.result.os.tag;
-}
-
 /// The path from the installed executable's directory to its assets.
 fn assetsSubpath(info: InstallInfo) []const u8 {
     return switch (info.kind) {
         // `zig-out/bin/<exe>` against `zig-out/Resources/<app>/Assets`.
         .default => info.b.fmt("../{s}", .{assetsDir(info)}),
-        // macOS puts the exe in `Contents/MacOS/`; Linux/Windows put it at the install root.
-        .portable => if (targetOs(info) == .macos) "../" ++ paths.assets else paths.assets,
+        // A bundle puts the exe in `Contents/MacOS/`, its assets in `Contents/Resources/Assets`.
+        .portable => "../" ++ paths.assets,
     };
 }
 
 /// Where the assets are installed, relative to the install root.
 ///
 /// **Per app for a `.default` install**: every app in one build graph shares `zig-out`, and one
-/// `Resources/Assets/manifest.json` would be whichever app installed last. Packaged kinds install each
-/// app into its own root (a `.app` bundle, or a directory named for the app), so they keep the plain path.
+/// `Resources/Assets/manifest.json` would be whichever app installed last. A packaged app is installed
+/// into a root of its own, its `.app` bundle, so it keeps the plain path.
 fn assetsDir(info: InstallInfo) []const u8 {
     return switch (info.kind) {
         .default => info.b.fmt("{s}/{s}/Assets", .{ paths.resources, info.app_name }),
@@ -141,15 +131,7 @@ fn installDefaultApp(step: *std.Build.Step, info: InstallInfo) void {
 }
 
 fn installPortableApp(step: *std.Build.Step, info: InstallInfo) void {
-    switch (targetOs(info)) {
-        .macos => return installMacOsAppBundle(
-            step,
-            info,
-            info.macos_info_plist orelse @panic("Info.plist config is required for macOS distribution"),
-        ),
-        .windows, .linux => return installPortableAppWindowsLinux(step, info),
-        else => @panic("app distribution is only defined for macOS, Linux, and Windows"),
-    }
+    installMacOsAppBundle(step, info, info.macos_info_plist orelse @panic("Info.plist config is required for macOS distribution"));
 }
 
 fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, macos_info_plist: MacOSInfoPlist) void {
@@ -171,23 +153,6 @@ fn installMacOsAppBundle(step: *std.Build.Step, info: InstallInfo, macos_info_pl
     installAssetTree(step, b, install_root, artifacts);
 
     installInfoPlist(step, b, info, install_root, macos_info_plist);
-}
-
-/// Bundles no Vulkan library at all: on Windows the driver's runtime puts `vulkan-1.dll` in
-/// System32, and on Linux the distro provides `libvulkan.so.1`.
-fn installPortableAppWindowsLinux(step: *std.Build.Step, info: InstallInfo) void {
-    const b = info.b;
-    const install_root = std.Build.InstallDir{ .custom = info.app_name };
-
-    const install_exe = b.addInstallArtifact(info.exe, .{
-        .dest_dir = .{ .override = install_root },
-    });
-    step.dependOn(&install_exe.step);
-    installHelpers(step, info, .{ .override = install_root }, null);
-
-    const artifacts = createAssetArtifacts(info);
-    installAssetManifest(step, b, install_root, paths.assets, info.assets, null);
-    installAssetTree(step, b, install_root, artifacts);
 }
 
 /// Installs each of the app's helpers where its executable is: `dest_dir`, under `sub_dir` when the

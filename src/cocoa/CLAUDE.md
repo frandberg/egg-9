@@ -11,12 +11,12 @@ on. Made for a macOS target alone. The interface's rules are
   application and its run loop).
 - **The run loop calls the program** (`application.run`): `NSApplication` run until stopped, calling
   back once it has launched, on a timer in the common modes, and when it is asked to quit. Not a loop
-  of the program's own asking AppKit for events, as GLFW's is: AppKit runs loops of its own — a
+  of the program's own asking AppKit for events: AppKit runs loops of its own — a
   window resized, a menu tracked, a modal panel — inside which such a loop stops, and UIKit has no
   other way at all. The runtime's driver is what the callbacks reach
   (`src/runtime/platform/window_system/cocoa.zig`).
 - **Events are queued as AppKit delivers them, and polled** (`pollEvents`), so the runtime's frame takes
-  them as it takes GLFW's.
+  them at its start, as `core.WindowSystem` hands any window system's.
 - **The view is a class of its own** (`Egg9View`, `objc.defineClass`), the window's first responder:
   - **Text comes from the input method** (`NSTextInputClient`, `interpretKeyEvents:`), so dead keys and
     compositions give the character they make. No text is marked: a composition in progress is the
@@ -32,11 +32,10 @@ on. Made for a macOS target alone. The interface's rules are
 - **The cursor**: `[NSCursor hide]` counts, so the backend hides it once and shows it once
   (`setCursorHidden`). Captured, it is hidden, held at the view's center (`CGWarpMouseCursorPosition`,
   `CGAssociateMouseAndMouseCursorPosition`) while the window is the key one, and its position moved by
-  each event's motion — what GLFW's disabled cursor does.
-- **A trackpad's precise scroll is scaled by a tenth**, as GLFW scales it, so it reads as a wheel's notches.
+  each event's motion, unbounded by the screen's edges.
+- **A trackpad's precise scroll is scaled by a tenth**, so it reads as a wheel's notches.
 - **Cocoa presents through Metal alone**: a window's surface and the display link that calls its frames
-  are `metal_cocoa_integration`'s (`src/metal_cocoa/CLAUDE.md`), and `App.create` refuses Cocoa with
-  Vulkan.
+  are `metal_cocoa_integration`'s (`src/metal_cocoa/CLAUDE.md`).
 - **The backend logs under `cocoa`.**
 - **Tests**: what needs no window — the key codes, the modifiers, which characters are text
   (`keys.zig`). The rest needs a window and a person, which only the smoke tests have.

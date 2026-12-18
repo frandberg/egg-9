@@ -2,7 +2,7 @@
 //! reaching whatever took its slot.
 //!
 //! One container for every such store — an app's live entities, the physics simulation's bodies, the
-//! Vulkan backend's staged writes. A tag makes a distinct handle type without a second container:
+//! GPU backend's open writes. A tag makes a distinct handle type without a second container:
 //! `SlotHandle(.body)` and `SlotHandle(.entity)` cannot be passed for one another.
 
 const std = @import("std");

@@ -1,5 +1,4 @@
-//! The platform's own file dialogs — `NSOpenPanel` on macOS, the shell's dialog on Windows, the XDG
-//! desktop portal's on Linux — through nativefiledialog-extended, which this module links
+//! The platform's own file dialogs — `NSOpenPanel` — through nativefiledialog-extended, which this module links
 //! (`build/internal/modules.zig`). A folder picker so far.
 //!
 //! **Modal: call it between frames.** `pickFolder` returns once the person has chosen or canceled,

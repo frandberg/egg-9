@@ -1,8 +1,7 @@
 # src/metal_cocoa/
 
 Module `metal_cocoa_integration`: Metal presenting through Cocoa — where the two meet, so neither
-imports the other, as `src/vulkan_glfw/` is for Vulkan and GLFW. Made for a macOS target alone, on
-darwin-zig's bindings.
+imports the other. Made for a macOS target alone, on darwin-zig's bindings.
 
 - **A window's surface is a `CAMetalLayer` made the layer of its view** (`attachLayer`), which the
   Metal backend adopts (`Backend.adoptSurface`): the layer is handed over set before `wantsLayer`, so

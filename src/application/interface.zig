@@ -1,5 +1,4 @@
 const std = @import("std");
-const builtin = @import("builtin");
 
 const core = @import("core");
 const config = @import("config");
@@ -210,12 +209,10 @@ pub fn Context(comptime declaration: Declaration) type {
             return null;
         }
 
-        /// Where this app keeps a user's settings — Application Support on macOS, `%APPDATA%` on
-        /// Windows, `$XDG_CONFIG_HOME` or `~/.config` elsewhere — as `<that>/<app>`. The directory is
-        /// not created. Caller owns the path. `error.HomeNotFound` or `error.AppDataNotFound` when the
-        /// variable the platform's convention needs is unset.
+        /// Where this app keeps a user's settings — Application Support — as `<that>/<app>`. The
+        /// directory is not created. Caller owns the path. `error.HomeNotFound` when `HOME` is unset.
         pub fn userConfigDir(self: Self, allocator: std.mem.Allocator, app: []const u8) paths.UserConfigDirError![]u8 {
-            return paths.userConfigDir(allocator, builtin.os.tag, self.environ, app);
+            return paths.userConfigDir(allocator, self.environ, app);
         }
     };
 }

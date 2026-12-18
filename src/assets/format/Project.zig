@@ -52,31 +52,14 @@ pub const Installed = struct {
     assets: []const u8,
 };
 
-/// Where the game named `name` is installed for `os`, the paths in `arena`.
-pub fn findInstalled(arena: std.mem.Allocator, name: []const u8, os: std.Target.Os.Tag) error{OutOfMemory}!Installed {
-    return switch (os) {
-        // A DLL goes beside the executable; there is no `lib/` on Windows.
-        .windows => .{
-            .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
-            .assets_install_step = try std.fmt.allocPrint(arena, "install-{s}-assets", .{name}),
-            .executable = try std.fmt.allocPrint(arena, "bin/{s}.exe", .{name}),
-            .library = try std.fmt.allocPrint(arena, "bin/{s}.dll", .{name}),
-            .assets = try assetsOf(arena, name),
-        },
-        .macos, .ios => .{
-            .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
-            .assets_install_step = try std.fmt.allocPrint(arena, "install-{s}-assets", .{name}),
-            .executable = try std.fmt.allocPrint(arena, "bin/{s}", .{name}),
-            .library = try std.fmt.allocPrint(arena, "lib/lib{s}.dylib", .{name}),
-            .assets = try assetsOf(arena, name),
-        },
-        else => .{
-            .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
-            .assets_install_step = try std.fmt.allocPrint(arena, "install-{s}-assets", .{name}),
-            .executable = try std.fmt.allocPrint(arena, "bin/{s}", .{name}),
-            .library = try std.fmt.allocPrint(arena, "lib/lib{s}.so", .{name}),
-            .assets = try assetsOf(arena, name),
-        },
+/// Where the game named `name` is installed, the paths in `arena`.
+pub fn findInstalled(arena: std.mem.Allocator, name: []const u8) error{OutOfMemory}!Installed {
+    return .{
+        .install_step = try std.fmt.allocPrint(arena, "install-{s}", .{name}),
+        .assets_install_step = try std.fmt.allocPrint(arena, "install-{s}-assets", .{name}),
+        .executable = try std.fmt.allocPrint(arena, "bin/{s}", .{name}),
+        .library = try std.fmt.allocPrint(arena, "lib/lib{s}.dylib", .{name}),
+        .assets = try assetsOf(arena, name),
     };
 }
 
@@ -111,18 +94,14 @@ test "a file that is not a project's is refused, and says where" {
     try std.testing.expect(std.mem.indexOf(u8, diagnostics.errors[0].msg, "name") != null);
 }
 
-test "a game is installed where the build puts it on each platform" {
+test "a game is installed where the build puts it" {
     var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const mac = try findInstalled(arena, "Game", .macos);
+    const mac = try findInstalled(arena, "Game");
     try std.testing.expectEqualStrings("install-Game", mac.install_step);
     try std.testing.expectEqualStrings("install-Game-assets", mac.assets_install_step);
     try std.testing.expectEqualStrings("bin/Game", mac.executable);
     try std.testing.expectEqualStrings("lib/libGame.dylib", mac.library);
     try std.testing.expectEqualStrings("Resources/Game/Assets", mac.assets);
-    const windows = try findInstalled(arena, "Game", .windows);
-    try std.testing.expectEqualStrings("bin/Game.exe", windows.executable);
-    try std.testing.expectEqualStrings("bin/Game.dll", windows.library);
-    try std.testing.expectEqualStrings("lib/libGame.so", (try findInstalled(arena, "Game", .linux)).library);
 }

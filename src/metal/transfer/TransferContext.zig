@@ -27,7 +27,7 @@ resident_bytes: usize = 0,
 
 pub const Config = struct {
     /// Every staging buffer's bytes together. A single write larger than this is
-    /// `error.UploadTooLarge`, as Vulkan's transfer context bounds its pages.
+    /// `error.UploadTooLarge`.
     max_resident_bytes: usize = 256 * 1024 * 1024,
 };
 

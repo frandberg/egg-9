@@ -13,10 +13,9 @@
 //! **The build ends with what started `egg9`.** Once its parent is gone — the editor, which runs every
 //! build of a project through it, crashed or was force quit — `egg9` interrupts the build as Ctrl+C
 //! would, so `zig build --watch` and the build runner it starts never outlive the editor
-//! (`editor/CLAUDE.md`). On macOS and Linux; not yet on Windows.
+//! (`editor/CLAUDE.md`).
 
 const std = @import("std");
-const builtin = @import("builtin");
 const options = @import("editor_options");
 const tools = @import("project/tools.zig");
 
@@ -39,20 +38,18 @@ pub fn main(init: std.process.Init) !u8 {
     const forked: []const []const u8 = if (fork) |flag| &.{flag} else &.{};
     const argv = try buildCommand(arena, options.zig_exe, try std.mem.concat(arena, []const u8, &.{ &flags, forked }), args[3..]);
     // Its parent before the build starts, so a parent gone before the watch begins is seen too.
-    const parent = if (builtin.os.tag == .windows) {} else std.posix.getppid();
+    const parent = std.posix.getppid();
     var child = std.process.spawn(io, .{ .argv = argv, .cwd = .{ .path = args[2] } }) catch |err| {
         std.debug.print("egg9: cannot run {s} in {s}: {t}\n", .{ options.zig_exe, args[2], err });
         return 1;
     };
-    if (builtin.os.tag != .windows) {
-        // Detached: it ends with the process, once the build has.
-        const watch = std.Thread.spawn(.{}, interruptOnOrphaned, .{ io, parent, child.id.? }) catch |err| {
-            std.debug.print("egg9: cannot watch for its parent ending: {t}\n", .{err});
-            child.kill(io);
-            return 1;
-        };
-        watch.detach();
-    }
+    // Detached: it ends with the process, once the build has.
+    const watch = std.Thread.spawn(.{}, interruptOnOrphaned, .{ io, parent, child.id.? }) catch |err| {
+        std.debug.print("egg9: cannot watch for its parent ending: {t}\n", .{err});
+        child.kill(io);
+        return 1;
+    };
+    watch.detach();
     return switch (try child.wait(io)) {
         .exited => |code| code,
         else => 1,

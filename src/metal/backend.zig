@@ -28,7 +28,7 @@ pub fn Backend(comptime gpu_config: GpuConfig) type {
     if (!gpu_config.rendering and gpu_config.presentation) {
         @compileError("Metal presentation requires rendering to be enabled. Set config.gpu.rendering = true.");
     }
-    // Every slot is real GPU memory, as on Vulkan (`src/vulkan/CLAUDE.md`, frame pacing).
+    // Every slot is real GPU memory: a deeper pipeline costs a frame's resources again per slot.
     if (gpu_config.max_frames_in_flight < 1 or gpu_config.max_frames_in_flight > 8) {
         @compileError("GpuConfig.max_frames_in_flight must be between 1 and 8.");
     }

@@ -4,8 +4,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-egg-9 is a small Zig game/graphics engine with Metal and Vulkan backends and GLFW or Cocoa windowing,
-built around explicit rendering control rather than a scene-graph engine, with a scene editor. Its
+egg-9 is a small Zig game/graphics engine for macOS, on Metal and Cocoa — Windows and Linux, on
+Vulkan and GLFW, are the `vulkan-glfw` branch's (`### How work is done`) — built around explicit
+rendering control rather than a scene-graph engine, with a scene editor. Its
 examples are a project of their own, `egg9-examples` (github.com/frandberg/egg9-examples), cloned
 beside this checkout (`../egg9-examples`): one game whose scenes are `level`, a small platformer, the
 one the engine and editor are exercised on, and `courtyard`, a 3D scene to walk around, the 3D
@@ -71,11 +72,8 @@ At the root:
   - **`math`, `utils`**: vectors, matrices, transforms and their composition and their blends — the
     turn the short way, a flip at once, a quaternion's arc at an even speed — the one rotation, the
     grid, boxes, an affine matrix's largest scale, color from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
-    an atomic write, the tracking allocator's count and its free of what was left, and a PE image's
-    debug record read and cut to a bare name — on hand-made images, on a DLL the build
-    cross-compiles for Windows (`tests/windows/`), and fuzzed: any image refused, or only its record's
-    path changed, to the file name;
-  - **`cocoa_api`**, on macOS: a key by its code — each where its code puts it, no two codes one key —
+    an atomic write, and the tracking allocator's count and its free of what was left;
+  - **`cocoa_api`**: a key by its code — each where its code puts it, no two codes one key —
     the modifiers, which characters are text, and an event there is no memory for reported by the next
     poll;
   - **`gpu_parts`**: a destroyed resource held until both timelines pass what it waits for, oldest
@@ -91,7 +89,7 @@ At the root:
     interface's set, the
     input fold's edges and focus rules; an app initialized where it lives, its declaration checked —
     `onInit` against its start scene, a program's start scene against its app — and started on the
-    scene its host names, each platform's settings directory, a game behind its library api — started
+    scene its host names, the settings directory in Application Support, a game behind its library api — started
     in the host's memory, on the scene lent or refused without one,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
     anywhere the state reaches;
@@ -238,31 +236,28 @@ At the root:
     `terminated` line are what say one is.
   - **One fuzzer per test at a time.** A second `--fuzz` run while one is going panics with
     *"corpus of '…' is in use by another fuzzer"*.
-- `zig build test-gpu` — each GPU backend against a **real headless device** — Vulkan's, and Metal's
-  on macOS, its tests Vulkan's ported, each refusal by the same name: the global bindless
+- `zig build test-gpu` — the Metal backend against a **real headless device**: the global bindless
   tables (index assignment and reuse, a destroyed texture's element held while a recording frame may
   name it and not for a canceled one, a full table waiting for what was destroyed, offscreen runs reclaimed across resizes with the
-  frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the update-after-bind
-  limit query, texture uploads (a mip chain in one write, staging offsets aligned, a chain the texture
-  cannot hold refused, a second write refused), the frame-scoped-write rejections, validation-clean
-  offscreen frames, a canceled frame and a refused render pass leaving their targets' layouts as
-  they were, a depth target written by a pass with no color and sampled by the next at frame depths 1
+  frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the device's limits —
+  its sampler table, anisotropy and constants — texture uploads (a mip chain in one write, staging
+  offsets aligned, a chain the texture cannot hold refused, a second write refused), the
+  frame-scoped-write rejections, offscreen frames headless with every slot reused, a canceled frame
+  and a refused render pass leaving their targets as the last submitted frame left them, a depth target written by a pass with no color and sampled by the next at frame depths 1
   and 3, a static index buffer written and bound with 32-bit indices, a sampler asking more anisotropy than
   the device allows held to it, stencil targets refused at creation, a target of four samples resolved
   into one — its color and its depth, the depth then attached — and refused a read, a pass mixing
   sample counts and a resolve that cannot take its samples, a pass's time on the GPU read once its
   frame finished — the newest such frame's, longer for more work, none for a slot no pass named or a
-  canceled frame, on Metal, and refused by name on Vulkan — counters read once their frame finished,
+  canceled frame — counters read once their frame finished,
   what its shaders added from zero, the newest frame that asked, kept when its slot is asked for again
-  and not a canceled frame's, on Metal, and refused by name on Vulkan — mesh shaders on Metal: a mesh
+  and not a canceled frame's — mesh shaders: a mesh
   pipeline drawing as many threadgroups as a dispatch counted, each its own vertices and the triangles
-  over them, its constants reaching the mesh stage, and each refusal by name, and on Vulkan refused by
-  name — compute on Metal: a dispatch writing each
+  over them, its constants reaching the mesh stage, and each refusal by name — compute: a dispatch writing each
   thread's value once in groups of its shader's size, a pass reading what the one before it wrote frame
   after frame at depths 1 and 3, a draw taking the instance count a dispatch wrote, cleared each frame,
-  indexed or not, and each refusal by name, and on Vulkan compute, indirect draws and clears refused by
-  name — and
-  the driver asked for the messages the log shows; each error the backend returns itself, by name — a handle it never issued, a description it
+  indexed or not, and each refusal by name — and
+  a shader that does not compile refused with the compiler's message logged; each error the backend returns itself, by name — a handle it never issued, a description it
   refuses, a second frame or pass, a full table, a staging budget exceeded, a device that
   cannot start as configured; and the engine's live world on that device (`tests/world/`), since it draws through a
   renderer — its scene's settings taken, its entities spawned into its systems with their ids, a
@@ -288,8 +283,8 @@ At the root:
   they name and their triangles, a mesh whose layout cannot be read or used, whose buffer is short, long or indexes past
   its vertices, or whose cluster strays more than its parent each refused by name, a wait on an
   asset nothing loaded refused, and a world made from a scene requested without blocking loading
-  nothing the load did not list. The worlds run on each backend. Always run, never cached: the device
-  and `EGG9_TRANSFER_QUEUE` are inputs the cache cannot see. Never part of `test`. See `### Testing`
+  nothing the load did not list. Always run, never cached: the device and its driver are inputs the
+  cache cannot see. Never part of `test`. See `### Testing`
   below.
 - `zig build bench-physics --release=fast` — times `Simulation.findContacts` at 256 to 16k bodies on
   a static and a moving simulation, `Simulation.step` with every body dynamic at 1, 4 and 8 sub-steps, and one
@@ -304,9 +299,8 @@ At the root:
   levels of detail, and 2 025 of the fixtures' clustered sphere drawn whole, at its levels and by its
   clusters, at 1920×1080 and four samples one frame at a time —
   each pass's time on the GPU (median and 95th percentile), the clusters' culls among them, `render`'s
-  on the CPU, and what was drawn, clustered — the clusters' triangles as the GPU counted them — and culled. Refuses a debug build; on a target without Metal the step fails, saying Vulkan
-  does not time a pass yet.
-- `zig build test-golden` — on each GPU backend, against one set of references: one fixed scene
+  on the CPU, and what was drawn, clustered — the clusters' triangles as the GPU counted them — and culled. Refuses a debug build.
+- `zig build test-golden` — on the Metal backend, against a set of references: one fixed scene
   through `Renderer2D` → readback, compared against `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
   through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a text's shadow under it on the screen layer; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
@@ -376,13 +370,12 @@ is installed beside the editor, `zig-out/bin/egg9` at egg-9's root:
   build cache and the manifest names them absolutely. For `portable` the artifacts are installed
   beside it. Asset *sources* are not installed for any kind, and there is no separate "build the
   assets" step — installing is what produces them.
-- `-Dkind=default|portable` — how the game is installed: for development, or packaged to run
-  anywhere its platform does — a `.app` on macOS, a directory elsewhere. No Vulkan library is bundled:
-  Windows' and Linux's are the system's. `-Deditor-kind=` is the same choice for the editor, at egg-9's root.
-- **The GPU backend and the window system are the target's**, never an option: Metal on Cocoa on
-  macOS, Vulkan on GLFW on Linux and Windows (`build/CLAUDE.md`). A program names neither
-  (`.window_system = .{}`). Cocoa is driven by AppKit's run loop (`src/cocoa/CLAUDE.md`). Vulkan on
-  macOS is its device tests' alone, through MoltenVK.
+- `-Dkind=default|portable` — how the game is installed: for development, or packaged as a `.app`
+  to run on any Mac. `-Deditor-kind=` is the same choice for the editor, at egg-9's root.
+- **The GPU backend and the window system are the target's**, never an option: Metal on Cocoa, the
+  one target the build accepts — it refuses any other at configure time, naming the `vulkan-glfw`
+  branch (`build/CLAUDE.md`). A program names neither (`.window_system = .{}`). Cocoa is driven by
+  AppKit's run loop (`src/cocoa/CLAUDE.md`).
 - `export --prefix <dir>` — the game packaged to ship, installed `portable`, compiled into the runtime.
 - `game-library` — the game as a dynamic library, which the editor loads and reloads.
 - `asset-reg -- <command>` — edit the project's `assets/registry.json` through `asset_registry`:
@@ -402,7 +395,7 @@ is installed beside the editor, `zig-out/bin/egg9` at egg-9's root:
   binary is installed with egg-9's tools too, and `--registry` is optional — it falls back to the
   nearest `registry.json` at or above the working directory.
 
-Formatting is the only lint: `zig fmt --check`, run by `zig build test`. Window, surface, swapchain
+Formatting is the only lint: `zig fmt --check`, run by `zig build test`. Window, surface, drawable
 and input have no automated coverage; those are verified by building and smoke-testing the platformer
 (see below).
 
@@ -413,9 +406,9 @@ and input have no automated coverage; those are verified by building and smoke-t
 - **No → a unit test in `zig build test`**, in the same file as the code, never `pub`-ified for the
   test's sake. Formats and parsers, maths, draw order, culling, path schemes, flag generation.
 - **Yes, and the API conversation *is* the subject → a device test in `zig build test-gpu`**, in
-  the backend's `tests/` (`src/vulkan/tests/`, `src/metal/tests/`), one file per subject, on the shared
-  device from its `harness.zig` — the same subjects on each backend. Resource lifetime, descriptor bookkeeping, frame-slot logic, limits
-  queries, and error paths only a real driver produces.
+  the backend's `tests/` (`src/metal/tests/`), one file per subject, on the shared device from its
+  `harness.zig`. Resource lifetime, table bookkeeping, frame-slot logic, limits queries, and error
+  paths only a real driver produces.
 - **Yes, and the subject is what reaches the screen → `zig build test-golden`**, in
   `tests/rendering/`. Orientation, blending order, color encoding, sub-rects: everything whose
   failure is a wrong picture rather than a wrong return value.
@@ -428,16 +421,15 @@ and input have no automated coverage; those are verified by building and smoke-t
   exceptions are whole-format round trips that reach nothing private, which get a `*_test.zig` beside
   the code (`scene/storage/store_test.zig`, `asset_manager/manager_test.zig`).
 - **A test that sets up real resources and checks behavior through the public API gets its own
-  file, inside the module it tests** — `src/vulkan/tests/`, `src/metal/tests/`. These reach nothing private, so sitting
+  file, inside the module it tests** — `src/metal/tests/`. These reach nothing private, so sitting
   beside the code buys nothing, and each one exercises several files at once.
 - **A test that crosses modules lives under `tests/` at the repo root**, named for its subject. The
-  golden test is the engine's render systems running on each GPU backend, imported as `gpu_backend`
+  golden test is the engine's render systems running on the GPU backend, imported as `gpu_backend`
   and built once per backend (`modules.zig`'s `DeviceRoots`): it cannot live in `src/engine/`, whose
   module is backend-agnostic and cannot import a backend — a file there that
   its own module cannot compile is a trap for whoever next tidies the engine's test block. `src/`
   stays modules only.
   - **Recorded exception: a test of one module on an artifact the build makes** lives there too —
-    `tests/windows/debug_info.zig`, `utils.pe` on a DLL cross-compiled for Windows, and
     `tests/shaders/committed.zig`, the engine's committed shaders against their sources compiled. Its
     input is a build step's output, which only a test root of the build's (`TestRoots`) can be handed.
 
@@ -447,19 +439,19 @@ The rules that come with it:
   entries, so a fake is a compile error after every interface change; a fake must mint and keep
   handles the way the backend does before a second call means anything; and the subtle parts — when a destroyed resource may be freed, which writes need a frame slot — are
   invisible to a fake by construction. A fake verifies agreement with the fake. The real device is
-  reachable headless (`presentation = false`, `wsi = null`), so there is no reason to.
+  reachable headless (`presentation = false`), so there is no reason to.
   - **The exception: fake an interface of about one method when the subject is the *caller's*
     control flow.** `Frame` is one method, and `renderer2d/SpritePass.zig`'s `testFrame` is what lets
     `"draws do not survive a frame that failed"` drive `render`'s error path with no device.
-- **Validation errors fail device tests for free.** The debug messenger logs them at `.err`, and
-  Zig's test runner fails any test that logs at `.err` — no `std_options` needed (and none is
-  possible: the runner is the root and declares its own). So a device test that makes legal calls
-  has also been checked by the validation layer. One caveat: warnings do not fail.
+- **A logged error fails a device test for free.** Zig's test runner fails any test that logs at
+  `.err` — no `std_options` needed (and none is possible: the runner is the root and declares its
+  own) — so a device test fails on a fault the backend logs on its way, not only on what it asserts.
+  One caveat: warnings do not fail.
 - **An error-path test must not hit a `log.err` on the way.** The same runner rule fails it. The
   error returns in `ResourceManager` do not log; a `void` cleanup path does (`src/core/CLAUDE.md`), so
   a test that destroys something twice will fail for the log, not the behavior.
-- **Skips must be loud.** Without a Vulkan library, or a Metal device the backend can drive, both GPU
-  steps print why and report *skipped*, never passed. A skip that reads as a pass is "a test that passes is not a test that works" again.
+- **Skips must be loud.** Without a Metal device the backend can drive, both GPU steps print why and
+  report *skipped*, never passed. A skip that reads as a pass is "a test that passes is not a test that works" again.
 - **A golden test needs probes, not just a reference.** The reference is generated by the code under
   test, so on its own it pins whatever the code did the day it was written. `tests/rendering/renderer2d.zig`
   also asserts a handful of pixels whose values are derived by hand in the comments beside them —
@@ -468,8 +460,8 @@ The rules that come with it:
   names — quads shrunk by a fraction of a pixel pass every probe and fail the reference.
 - **One reference serves every backend**, compared within `reference.zig`'s tolerance, and the probes
   are the same: a backend drawing a different picture is a bug in it, not a second reference. Only
-  Vulkan's run rewrites a reference (`writes_references`), so two runs never write one file; a
-  mismatch is written as `<name>.<backend>.actual.png`.
+  the first backend's run rewrites a reference (`writes_references`), so two runs never write one
+  file; a mismatch is written as `<name>.<backend>.actual.png`.
 - **A test run prints nothing.** A test that provokes a warning on purpose raises
   `std.testing.log_level` to `.err` around the call that provokes it, and puts it back with `defer` —
   under `zig build test` the runner does not reset it between tests, so a level left raised hides the
@@ -482,7 +474,7 @@ The rules that come with it:
 - **Look at a regenerated reference before committing it.** `EGG9_UPDATE_GOLDEN=1` writes whatever
   rendered.
 - **A fuzz test is a unit test whose input the fuzzer chooses** (`std.testing.fuzz`), for code that
-  reads what a user hands it — a font's tables, a DLL's headers, an authored file. It sits in the file
+  reads what a user hands it — a font's tables, a glTF model, an authored file. It sits in the file
   it tests, as any unit test does, named for the property it asserts.
   - **Its input is the file's own hand-made one, edited by `std.testing.Smith`**: a few bytes
     overwritten where `Smith` says, then the input cut where it says (`gpos.zig`'s `readEditedTable`).
@@ -519,7 +511,7 @@ The rules that come with it:
 ### Plans
 
 - **A plan that touches more than one part of the tree says where each change lands.** Tag every
-  item with its part — **[engine]**, **[core]**, **[application]**, **[runtime]**, **[vulkan]**,
+  item with its part — **[engine]**, **[core]**, **[application]**, **[runtime]**, **[metal]**,
   **[assets]**, **[tools]** (`asset_registry`, `asset_baker`, the build), **[imgui]**, **[editor]**, **[examples]**,
   **[tests]**, **[docs]** — and an item spanning several with each of them. The reader can then see at
   a glance what moves in the engine, what is editor behavior and what is only an example, and
@@ -529,6 +521,12 @@ The rules that come with it:
 ### How work is done
 
 - **Straight to main, one commit per logical change**, however many a task takes.
+- **`main` is macOS's; the `vulkan-glfw` branch is Windows' and Linux's.** The branch holds what
+  only another platform needs — the Vulkan backend, the GLFW window system, where they meet, their
+  parts of the runtime, the build and the editor, and their dependencies — on top of main. When
+  another platform is worked on, main is merged into the branch, so the branch keeps its backends
+  and follows main; the branch is never merged into main. Work that is not another platform's lands
+  on main as above.
 - **A task fixes what it uncovers.** A related problem found along the way is fixed in the same task,
   and the report says what grew beyond what was agreed.
 - **The right shape over the smaller diff.** A fix that changes a function's signature changes it
@@ -554,9 +552,8 @@ math, utils                     leaf modules — no engine dependencies
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
 gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules, SPIR-V's group size, what writes, passes and targets may ask
-glfw_api, cocoa_api,           concrete backend implementations of core interfaces (Cocoa's and Metal's on macOS,
-vulkan_api, metal_api           GLFW's elsewhere; the GPU two on gpu_parts)
-  └─ vulkan_glfw_integration    where Vulkan and GLFW meet: the loader hint, WSI, surfaces (neither imports the other)
+cocoa_api, metal_api            concrete backend implementations of core interfaces (Metal's on gpu_parts;
+                                GLFW's and Vulkan's, and where they meet, are the vulkan-glfw branch's)
   └─ metal_cocoa_integration    where Metal and Cocoa meet: a layer on a window's view, the display link
        └─ runtime                glues backends + core + an application into one executable
 ```
@@ -616,7 +613,7 @@ piece of work is done and where new work goes. Every rule below protects that.
   a part's helpers live with the part.
 - **Recorded exception: a module that is one small concern keeps its files at its root.** `math`,
   `utils` and `asset`'s identity and indexes are vocabularies — each file one leaf type or helper,
-  none a subsystem of the others; `glfw` (a backend and the two parts it owns), `application` (the
+  none a subsystem of the others; `application` (the
   contract), `file_dialog` (the dialogs and the C library's entry points), `gpu_parts` (what every
   GPU backend is built from: the destruction queue, the global tables' allocator, the constants' rules, what a write, a pass and a target may ask, and which frame a slot's readings are), `asset_registry`,
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
@@ -721,15 +718,10 @@ and nothing else — **read the ones your change touches before you edit anythin
   `renderer3d/` (the forward and shadow passes on one draw list, meshes, 3D lights, the physically
   based shading), the cameras and controllers, scenes of either kind and both live worlds, entities,
   physics and its casts, and what the engine facade exports. The largest of these; read it before touching any render path.
-- `src/vulkan/CLAUDE.md` — frame pacing and per-frame resources, the transfer queue and per-resource
-  residency, VMA, loader resolution. Read it before changing anything per-frame or any resource
-  lifetime.
-- `src/metal/CLAUDE.md` — the Metal backend: darwin-zig's bindings, the macOS and device it needs, its
-  limits. Read it before changing anything in `src/metal/`.
-- `src/glfw/CLAUDE.md` — a pointer only: the window-system backend's rules live in
-  `src/core/CLAUDE.md` and `src/vulkan/CLAUDE.md`.
-- `src/vulkan_glfw/CLAUDE.md` — where the two backends meet, and why GLFW must be handed the Vulkan
-  loader before it starts.
+- `src/metal/CLAUDE.md` — the Metal backend: its two queues and their timelines, a frame's command
+  buffers and drawables, uploads and residency, the global tables, darwin-zig's bindings, the macOS
+  and device it needs, its limits. Read it before changing anything per-frame, any resource lifetime
+  or anything in `src/metal/`.
 - `src/cocoa/CLAUDE.md` — the Cocoa window system: AppKit's run loop calling the program, the view
   that takes the input, text through the input method, the cursor. Read it before changing anything
   in `src/cocoa/`.
@@ -764,8 +756,7 @@ and nothing else — **read the ones your change touches before you edit anythin
 - `src/imgui/CLAUDE.md` — `imgui_integration`: ImGui on the engine's interfaces, its renderer and
   texture protocol, the reflected inspector, the gizmo, viewports that are canvases, and fonts.
 - `src/file_dialog/CLAUDE.md` — `file_dialog`: the platform's own dialogs through
-  nativefiledialog-extended, why that library and the portal on Linux, and why it is called between
-  frames.
+  nativefiledialog-extended, why that library, and why it is called between frames.
 
 `src/math/`, `src/utils/`, `src/config/` and `src/tools/fingerprint/` (the build's fingerprint, a
 tool of one file, `build/CLAUDE.md`) have no file of their own: nothing has been decided
@@ -897,34 +888,33 @@ made, and add a line here with it.
 
   Two further traps: `Gpu.Write` looks dead and backs the write store, which is generic over buffers
   and textures, so the kind-neutral name is the right one; and a symmetric pair of conversions is
-  worth keeping whole even when one half is unused — the typed `toVulkanColor(.b8g8r8a8_srgb)` exists
-  because the generic cannot infer an enum literal.
+  worth keeping whole even when one half is unused — Metal's `fromMetalColor`, the inverse of
+  `toMetalColor`, which only their round trip's test calls.
 - Naming: `Gpu` for the backend-neutral device interface (`Gpu.Context`, `ctx.gpu()`, `Config.gpu`),
   `Frame`/`CommandBuffer` for frame-scoped recording, concrete backend names only where a concept is
   genuinely backend-specific, `*_integration` for modules bridging two concrete implementations.
   `root.zig` is reserved for the root of an actual build module, not just a directory's re-export file.
   - **`Gpu`, not `Graphics`, because the interface is the device, not its rendering.** Buffers,
-    textures, samplers, pipelines, uploads, limits and readback are device-wide, and compute is to
-    go through the same context, because it shares those resources. Vulkan, Metal and WebGPU all draw
+    textures, samplers, pipelines, uploads, limits and readback are device-wide, and compute goes
+    through the same context, because it shares those resources. Vulkan, Metal and WebGPU all draw
     the line the same way: one device, several kinds of work.
   - **"Graphics" means one thing: the graphics *kind* of pipeline or queue**, as opposed to compute
-    or transfer — `createGraphicsPipeline`, `Pipeline.GraphicsDesc`, `graphics_queue`,
-    `Queues.graphics()`, `EGG9_TRANSFER_QUEUE=graphics`. Once compute exists they are what tells a
-    `GraphicsDesc` from a `ComputeDesc`.
+    or transfer — `createGraphicsPipeline`, `Pipeline.GraphicsDesc`, the backend's `graphics` queue —
+    which is what tells a `GraphicsDesc` from a `ComputeDesc`.
 - **`on*` is the callback convention, not a synonym for "render-ish".** It is reserved for the
   methods a host invokes on an app (`application.Hosted`) — `onInit`/`onUpdate`/`onEvent`/`onRender`
   — where the prefix is the signal that something *else* drives the call. A method the app calls
   itself is named for what it does: `Renderer2D.render`, and its passes' `render`s, so `onRender`
   means one thing whatever the receiver.
-- **Don't spend a word twice.** `submit`/`Submission` means *queue* submission in this engine
-  (`Queue.submit`, `SubmissionTicket`, `SubmissionState`), so the sprite pass's per-frame quad
+- **Don't spend a word twice.** `submit` means *queue* submission in this engine (a frame's
+  `submit`, `TransferContext.submit`, the work a destroyed resource waits for), so the sprite pass's per-frame quad
   records are `Draw`/`draws` and the verb is `draw` — which is also the established immediate-mode
   verb (LÖVE, Raylib, Dear ImGui all defer rather than drawing at the call). The grouped per-quad
   payload is `QuadData`, not a name like "appearance": it holds `transform`, and is not only about
   looks.
 - **American English, in names and prose alike**: color, center, meter, behavior, gray, canceled,
   normalize, toward. One spelling per word is "one spelling per thing" again, and it is the spelling
-  of what the engine calls — Vulkan, ImGui, glTF, Zig's `std`.
+  of what the engine calls — Metal, ImGui, glTF, Zig's `std`.
 - File and struct casing: **PascalCase** for types and for files whose struct has fields/members
   (`App.zig`, `Collections.zig`); **snake_case** for files and structs that act as namespaces
   (`modules.zig`, `install.zig`, `assets.zig`, `shaders.zig`). A quick check: if the file has
@@ -960,7 +950,7 @@ made, and add a line here with it.
     `Invalid`, `Empty`, `Missing`, `Unknown`, `Unsupported`, `Taken` (a name or uuid one thing may
     hold), `Repeated` (a list naming one thing twice), `OutOfRange` (an index), `OutOfBounds` (a
     region), `NotBeside` (a path leaving its layout's directory). std's and a binding's own names
-    (`OutOfMemory`, Vulkan's `FormatNotSupported`) are kept as they come.
+    (`OutOfMemory`) are kept as they come.
   - **A function returning a type is named for the type it makes**, PascalCase like it:
     `Store(Components, Settings, format)`, `Context(declaration)`, `CanvasName(declaration)`.
 - **Avoid scene-graph complexity in the core.** Entities may have parents, and a parent is a
@@ -973,7 +963,7 @@ made, and add a line here with it.
   in step behind the app's back — is what this keeps out (`src/engine/CLAUDE.md`, `scene/`).
 - **An app's step is `application.hertz(60)`**, never `fromSeconds(1 / 60)`, which is `0`
   (`src/application/CLAUDE.md`).
-- **A module logs under one scope, named for it** — `vulkan`, `glfw`, `runtime`, `engine`, `core`,
+- **A module logs under one scope, named for it** — `metal`, `cocoa`, `runtime`, `engine`, `core`,
   `utils`, `editor`. A program's own lines use the default scope (the platformer's game); lines relayed
   from elsewhere are scoped by their source (the editor's `build` and `game`). A scope is what a
   program filters by, and a program tunes modules — "quiet the GPU backend" — not files.
@@ -985,11 +975,11 @@ made, and add a line here with it.
     `log_scope_levels` per module — which the runtime forwards from the app's root
     (`src/runtime/CLAUDE.md`). No module has a logging option of its own: a Zig program already knows
     where its levels live.
-  - **The Vulkan backend defaults to `warn`** (`src/vulkan/CLAUDE.md`), listed after the app's own
-    scope levels, so `.log_scope_levels = &.{.{ .scope = .vulkan, .level = .info }}` shows more.
+  - **The Metal backend defaults to `warn`** (`src/metal/CLAUDE.md`), listed after the app's own
+    scope levels, so `.log_scope_levels = &.{.{ .scope = .metal, .level = .info }}` shows more.
     **Raising the global `log_level` alone does not**: a scope's entry beats it, so the scope must be
     named.
-  - **A level says whose fault it is.** `.err` is a fault in the program itself — a validation error,
+  - **A level says whose fault it is.** `.err` is a fault in the program itself — an interface misused,
     a broken invariant, an app's callback that failed — which no input should cause, so a test that
     fails on `.err` (the runner's rule) fails on a bug. `.warn` is bad input or an operation that
     failed: a file that will not parse, an asset missing, a fallback taken. Bad input is never
@@ -1044,9 +1034,8 @@ principles`).
     would lose data (below). An error a module catches itself and never returns — a transition left
     out, a sprite left standing — is tested by what it does instead.
     - **An error only the platform causes is untested**, and its doc says so and when it happens: a
-      driver with no suitable device or a stalled timeline, a window minimized mid-frame, a signal
-      handler or a picker the system refuses — `PhysicalDeviceUnsuitable`, `TimelineWaitTimeout`,
-      the swapchain's, `SignalHandlerInstallFailed`, `FolderPickerUnavailable`.
+      machine with no suitable device, a stalled timeline, a picker the system refuses —
+      `MetalDeviceMissing`, `TimelineWaitTimeout`, `FolderPickerUnavailable`.
 - **Out of memory is never an absence.** A catch that goes on without something — a file, an asset,
   a value — passes `error.OutOfMemory` on wherever its function can return an error, and logs only
   the rest: the failure is the process's, not the file's, and the top of the program decides — the
@@ -1124,11 +1113,11 @@ live`).
   last unload, residency per resource, mip chains made on the CPU at load. A
   host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
-- **The GPU** (`src/core/CLAUDE.md`, `src/vulkan/CLAUDE.md`, `src/metal/CLAUDE.md`): `Gpu.Context` and
-  the frame-scoped `Frame`/`CommandBuffer`, implemented on Metal — macOS's — and on Vulkan
-  with VMA — Windows' and Linux's — a program built on its target's, each shader's SPIR-V converted to MSL at build time: offscreen and depth targets, a transfer
+- **The GPU** (`src/core/CLAUDE.md`, `src/metal/CLAUDE.md`): `Gpu.Context` and
+  the frame-scoped `Frame`/`CommandBuffer`, implemented on Metal (Vulkan, with VMA, is the
+  `vulkan-glfw` branch's), each shader's SPIR-V converted to MSL at build time: offscreen and depth targets, a transfer
   queue apart from frames, resources freed once no submission names them, never with a stall, per-frame dynamic buffers reached by GPU address, one global bindless table
-  of textures and samplers, mip chains, readback, and on Metal compute, mesh shaders, and pass times and counters read a frame late.
+  of textures and samplers, mip chains, readback, compute, mesh shaders, and pass times and counters read a frame late.
 - **Rendering** (`src/engine/CLAUDE.md`, `renderer2d/`): `Renderer2D` — its drawables kept in groups,
   each ready to draw and reached by a handle, plus what is drawn for one frame alone: tiled parallax
   background layers, then depth-sorted sprites (per-quad filter and `sort_order`, view culling,
@@ -1187,10 +1176,10 @@ live`).
   at each contact's patch and the pushes kept across steps, islands that sleep, a `moveAndSlide` that
   steps up and snaps down, rays and shape casts, and its debug view through the 3D renderer's lines.
   The collision layers and the query filter are both systems' (`physics_parts/`).
-- **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa on macOS —
-  AppKit's run loop calling the program's frames from a display link, its input through the input
-  method — and on GLFW on Windows and Linux, its frames no faster than the display refreshes; the
-  runtime drives a program as its window system does (`src/runtime/CLAUDE.md`).
+- **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa — AppKit's
+  run loop calling the program's frames from a display link, its input through the input method (GLFW
+  is the `vulkan-glfw` branch's); the runtime drives a program as its window system does
+  (`src/runtime/CLAUDE.md`).
 - **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
   step, what closing means and whether it starts on a scene its host names; any host provides them
   through `Context` and `onInit` and runs it as a `Hosted`, stepping it at its step and drawing it at
@@ -1241,13 +1230,8 @@ decision changes it.
 
 **Residue**, for a later pass. What a pass leaves undone goes here, with why.
 
-- **On Windows a build the editor runs can outlive it.** `egg9` ends its build when its parent ends
-  by watching for being handed to another parent (`editor/src/cli.zig`), which is POSIX's; Windows
-  has no such handover, and its way — a job object closing with its last handle, which takes every
-  process in it — needs a machine to check it on. The editor's own interrupt there terminates `egg9`
-  outright (`Process.interrupt`), which may leave `zig build`'s build runner running as well.
 - **Two of `GameLibrary`'s refusals have no test**: a library that is no game library
   (`error.GameLibraryUnrecognized`) and one built with another fingerprint (`error.FingerprintMismatch`).
   Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
-  under another fingerprint — which no test root has yet; `tests/windows/`'s DLL is the shape it
-  would take.
+  under another fingerprint — which no test root has yet: a dynamic library a build step makes,
+  handed to a test root of the build's (`TestRoots`).

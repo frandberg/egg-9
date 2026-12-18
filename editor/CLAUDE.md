@@ -149,11 +149,6 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   executable started directly — never `zig build run`, so Stop's interrupt reaches the game, which
   shuts down as it does under a terminal's Ctrl+C. **Export** asks for a folder, then runs
   `zig build export --prefix <folder>`: packaged as the project's build packages every export.
-- **The watcher, Run and opening a project pass `-fincremental` on x86_64 Linux alone**
-  (`Project.compile_flags`): Zig's incremental compilation, which recompiles only what a change
-  touches. On macOS Zig 0.17's compiler panics with it ("TODO(MachO2): load archive", its Mach-O
-  linker), so it is left off there, and off on Windows until it is tried there. Not on Export, a
-  release build made once.
 - **A build reloads what it changed.** The editor declares `reload_assets`, so its runtime reads the
   game's assets again when a build reinstalls them. `Application.watchAssets` sees the revision move and
   drops what was built from assets — the drawing's map and text quads and map bodies
@@ -161,10 +156,10 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
   stops and starts it, since a game builds its quads when it starts.
 - **Every build of a project runs through `egg9`, the editor's command line** (`src/cli.zig`),
   installed beside it and found from where the editor's executable is at startup (`Project.findCli`):
-  the watcher's, Run's, Export's and opening's alike are `egg9 build <project> <steps…>`, the compile
-  flags after; New project runs `zig build new-project` at egg-9's root, which is no project. A
-  platform that will not say where the editor is is logged, and each build is then refused in the
-  status line. `egg9` hands the build what the editor's are owed:
+  the watcher's, Run's, Export's and opening's alike are `egg9 build <project> <steps…>`; New project
+  runs `zig build new-project` at egg-9's root, which is no project. A platform that will not say
+  where the editor is is logged, and each build is then refused in the status line. `egg9` hands the
+  build what the editor's are owed:
   - **The editor's build tools** (`project/tools.zig`): the five installed beside it, passed as
     `-D<tool>=<path>` before what it is given, since what follows a `--` is a step's own
     (`asset-reg -- …`). A project's build compiles no tools of its own, so a new project's first build
@@ -177,11 +172,11 @@ the game by the build's own convention (`asset.Project.findInstalled`) — into 
     one's either way.
   - **An end with the editor's**: once its parent is gone — the editor crashed or was force quit, and
     nothing of it is left to interrupt anything — `egg9` interrupts the build as Ctrl+C would
-    (`interruptOnOrphaned`). `zig build` becomes the build runner it starts, so an interrupt reaches the
-    runner; one that reaches nothing leaves `zig build --watch` watching the project for good, and the
+    (`interruptOnOrphaned`, `getppid` watched for a change). `zig build` becomes the build runner it
+    starts, so an interrupt reaches the runner; one that reaches nothing leaves `zig build --watch` watching the project for good, and the
     next editor's watcher and it rebuild it in turn, each seeing the other's build as a change. Through
     `egg9` rather than the editor because a crashed process runs no code: what ends the build has to
-    outlive the editor. Not yet on Windows (root `CLAUDE.md`, Residue).
+    outlive the editor.
 - **`egg9` is also for a terminal**: `egg9 build <project> [zig build arguments…]` for CI and scripts,
   exiting as the build does. A program of its own rather than the editor run headless: the runtime
   opens every canvas an app declares, so a windowless editor would need the app contract to allow
@@ -205,16 +200,9 @@ The editor plays the open project's game from its `game-library` (`application.l
 editor.
 `GameLibrary` loads it:
 
-- **from a copy in a directory of its own** (`.loaded/<n>/` beside it, the file's own name), since
-  macOS and Linux hand back the library they already have open for a path, however the file changed,
-  and Windows locks a loaded DLL against the next build. The directory is deleted on unload, and stale
-  ones from a crashed editor at start;
-- **with its debug info beside it, on Windows**: the `.pdb` the DLL names is copied into the same
-  directory, and the copy's record of it cut to the bare file name (`utils.pe.stripDebugInfoPath`), so
-  a debugger finds the copy beside the DLL and never holds the built `.pdb` open against the next
-  build. Not a unique `.pdb` name per load: Zig records the bare name in a field exactly its size, so a
-  longer name would not fit, and a directory per load needs no new name. Checked on the bytes of a DLL
-  Zig cross-compiles for Windows (`tests/windows/`); a debugger attaching on Windows is not yet tried;
+- **from a copy in a directory of its own** (`.loaded/<n>/` beside it, the file's own name, opened
+  with `std.DynLib`), since macOS hands back the library it already has open for a path, however the
+  file changed. The directory is deleted on unload, and stale ones from a crashed editor at start;
 - **refused unless its fingerprint is the editor's** — the same compiler, target, mode and engine
   sources, the editor's made by its own build (`build/CLAUDE.md`) — with both named in the log and the reason in the status line; within one fingerprint,
   Zig's layouts are trusted to match;
@@ -1145,7 +1133,7 @@ what it is fitted to.
   later opens the first time. Written when one is closed or shown again, and when a scene is opened.
   The viewport is the scene and cannot be closed.
 - **Everything is remembered in the user's settings directory** (`application.Context.userConfigDir` —
-  Application Support, `%APPDATA%`, XDG), never beside the binary (`src/application/CLAUDE.md` has
+  Application Support), never beside the binary (`src/application/CLAUDE.md` has
   why). No directory, no memory — with a warning,
   rather than a file in whatever the working directory happens to be.
 

@@ -53,14 +53,12 @@ pub const AssetInfo = installation.AssetInfo;
 pub const GpuApi = installation.GpuApi;
 pub const WindowSystemApi = installation.WindowSystemApi;
 
-/// The GPU backend and the window system a program for `os` is built on: Metal on Cocoa on macOS,
-/// Vulkan on GLFW on Linux and Windows. The target's alone, never an option: each platform has one of
-/// each.
+/// The GPU backend and the window system a program for `os` is built on: Metal on Cocoa on macOS. The
+/// target's alone, never an option: each platform has one of each.
 fn choosePlatform(os: std.Target.Os.Tag) struct { GpuApi, WindowSystemApi } {
     return switch (os) {
         .macos => .{ .metal, .cocoa },
-        .linux, .windows => .{ .vulkan, .glfw },
-        else => std.debug.panic("egg-9 builds programs for macOS, Linux and Windows, not {t}", .{os}),
+        else => std.debug.panic("egg-9 builds programs for macOS, not {t}: Windows and Linux are the vulkan-glfw branch's", .{os}),
     };
 }
 
@@ -87,14 +85,10 @@ pub fn create(b: *std.Build, options: Options) App {
     const gpu, const window_system = choosePlatform(template.resolved_target.?.result.os.tag);
     const platform_modules: [3][]const u8 = switch (gpu) {
         .metal => .{ "cocoa_api", "metal_api", "metal_cocoa_integration" },
-        .vulkan => .{ "glfw_api", "vulkan_api", "vulkan_glfw_integration" },
     };
     for (platform_modules) |name| {
-        const module = options.engine_builder.modules.get(name) orelse {
-            // A macOS module is absent until darwin-zig is fetched, which configuring again follows.
-            if (gpu == .metal) continue;
-            std.debug.panic("egg-9's '{s}' module is missing; was the engine's build() run?", .{name});
-        };
+        // A macOS module is absent until darwin-zig is fetched, which configuring again follows.
+        const module = options.engine_builder.modules.get(name) orelse continue;
         runtime_module.addImport(name, module);
     }
 

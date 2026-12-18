@@ -15,8 +15,7 @@
 //! - the game (`game`, its `asset_names`), the program around it, and the app — `run`, `install`,
 //!   `-Dkind` choosing how it is installed;
 //! - the export — `export`, the app installed `portable` under `--prefix`, the game compiled in;
-//! - each on the GPU backend and window system its target has: Metal on Cocoa on macOS, Vulkan on
-//!   GLFW elsewhere;
+//! - each on the GPU backend and window system its target has: Metal on Cocoa on macOS;
 //! - `asset-reg -- …`, the registry tool on the project's registry;
 //! - `game-library` — the game as a dynamic library, for an editor to load and reload as its
 //!   code changes (`application.library`); never what `run`, `install` or `export` ship.

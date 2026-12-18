@@ -1,5 +1,5 @@
 //! The driver of a program whose platform leaves the loop to it — headless, or on a window system
-//! whose events are polled (GLFW): the program started, frames run as fast as presenting lets them and
+//! whose events are polled: the program started, frames run as fast as presenting lets them and
 //! no faster than the fastest display refreshes, or, when a frame shows nothing, each time a step is
 //! owed, and the program stopped once it is no longer running.
 
@@ -122,7 +122,8 @@ test "a frame no window showed is followed once a step is owed, whatever the dis
     try std.testing.expect(Program.findShortestGap().nanoseconds >= Program.step.nanoseconds);
 }
 
-// GLFW lists no display while every one is asleep: a frame presented then still returns at once.
+// A window system may list no display while every one is asleep: a frame presented then still returns
+// at once.
 test "a frame shown where no display reports its period is followed once a step is owed" {
     const Program = TestProgram(true);
     try runTestProgram(Program, Program.findNoDisplayPeriod);

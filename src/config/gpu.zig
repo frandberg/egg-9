@@ -1,20 +1,16 @@
-//! The GPU a program asks for: what it needs of one (`GpuConfig`) and each backend's own tuning
-//! (`VulkanConfig`). Which backend it is built on is its target's (`GpuApi`).
+//! The GPU a program asks for: what it needs of one (`GpuConfig`). Which backend it is built on is its
+//! target's (`GpuApi`).
 
-const builtin = @import("builtin");
-
-/// The GPU backends a program can be built on, one at a time: its target's — Metal on macOS, Vulkan
-/// elsewhere — never the program's. The build reads this file too (`build/app/install.zig`), so the
-/// build and the runtime name the backends alike.
-pub const GpuApi = enum { vulkan, metal };
+/// The GPU backends a program can be built on, one at a time: its target's — Metal on macOS — never the
+/// program's. The build reads this file too (`build/app/install.zig`), so the build and the runtime name
+/// the backends alike.
+pub const GpuApi = enum { metal };
 
 /// What an app needs of a GPU.
 ///
-/// **What every backend means alike here, tuning in each backend's own struct.** `rendering` and
-/// `presentation`, the frame depth and the global tables' sizes mean the same on any backend, so an app
-/// says what it needs without naming one — `.gpu = .{ .rendering = true }`. Each backend's tuning sits
-/// beside them, read only by its backend: which one runs is the target's (`GpuApi`), so a program names
-/// none and builds on either.
+/// **What every backend means alike.** `rendering` and `presentation`, the frame depth and the global
+/// tables' sizes mean the same on any backend, so an app says what it needs without naming one —
+/// `.gpu = .{ .rendering = true }`: which one runs is the target's (`GpuApi`), so a program names none.
 pub const GpuConfig = struct {
     /// Record frames: a frame loop, command buffers, render passes.
     rendering: bool = false,
@@ -38,12 +34,4 @@ pub const GpuConfig = struct {
     /// Elements in the global sampler table. A renderer needs a handful (linear and nearest, clamped
     /// and repeating); this leaves room for systems that want their own.
     max_samplers: u32 = 64,
-    /// Read when the program is built on Vulkan.
-    vulkan: VulkanConfig = .{},
-};
-
-/// The Vulkan backend's tuning — what only Vulkan has an opinion on. What the app *needs* of a GPU is
-/// on `GpuConfig`, the same whatever backend is chosen.
-pub const VulkanConfig = struct {
-    enable_validation_layers: bool = builtin.mode == .debug or builtin.mode == .safe,
 };

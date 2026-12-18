@@ -22,14 +22,10 @@ Key pieces:
     backend, and a game library built for one runs in a host on the other. The cost is a shader's
     other form carried unread, a few kilobytes each.
   - **There is no `CommandPool` handle, and `Frame.commandBuffer` takes no pool.** A command pool has
-    nothing to differ by — one queue family, one set of flags — and a resource type with nothing to
+    nothing to differ by — one queue, one set of flags — and a resource type with nothing to
     differ by, that every consumer creates exactly one of, is a service wearing a handle. Contrast
-    `createOffscreenTarget`, which takes a size and a format and so is genuinely owned. Per-system
-    pools would also buy nothing they appear to: Vulkan pools are **externally synchronized**, so the granularity that matters is one per (thread × frame slot). Two systems on
-    one thread would waste a pool, one system recording from two threads would race, and each would
-    cost a `vkResetCommandPool` per frame. The backend's `RenderContext` owns the one pool. A compute
-    or transfer family arrives as an explicit overload beside `commandBuffer`, not by giving it a
-    parameter.
+    `createOffscreenTarget`, which takes a size and a format and so is genuinely owned. The backend's
+    `RenderContext` owns what a frame's command buffers come from.
   - `CommandBuffer` is an **interface**, not a handle, deliberately: draws are the
     highest-frequency calls in the API, and a handle would put a hash-map lookup on every one.
     Handles are for things the backend owns across frames; interfaces are for scoped recorders.
@@ -39,8 +35,7 @@ Key pieces:
     ahead — a wrong frame with no diagnostic. `std.debug.panic` where the signature promises an
     error is the same failure the other way, an error unreachable in *every* mode. Every vtable entry
     a caller reaches declares an error set, and callers `try` it; use it. `assert` is for invariants
-    no caller can break — a swapchain image index that came from `acquireNextImageKHR`, a count that
-    is structural. A missing handle is not one of those.
+    no caller can break — a frame slot the backend computed itself, a count that is structural. A missing handle is not one of those.
   - **A `void` cleanup path logs; it does not assert.** The second half of the same rule, for the case
     where there genuinely is no error channel. `cancelBufferWrite`/`cancelTextureWrite` (and the
     recorder's `cancelBufferWrite`) are what an `errdefer` calls, so they must not fail, and on a
@@ -49,13 +44,12 @@ Key pieces:
     a release build would leak staging memory silently. The write store is
     `utils.SlotMap(.gpu_write, …)`, so a write ended or canceled twice is `error.HandleStale`.
   - **Destroying resources** (`Gpu.Context`'s doc): **a destroy never waits for the device.** The
-    handle is gone at once; what it named is freed once no submission can name it — Vulkan's rule,
-    that anything a submitted command can refer to must outlive it, kept by the backend rather than
-    by every caller (`src/vulkan/CLAUDE.md`). So a resource may be destroyed whenever its owner is
+    handle is gone at once; what it named is freed once no submission can name it — the rule that
+    anything a submitted command can refer to must outlive it, kept by the backend (`gpu_parts`'
+    destruction queue) rather than by every caller. So a resource may be destroyed whenever its owner is
     done with it — a level unloaded as the game plays, a buffer grown mid-frame — with no frame
     boundary to wait for and no stall. Pipelines and samplers are deferred too, though
-    nothing *reads through* them after recording: their commands name them, and on MoltenVK
-    destroying a pipeline under a pending frame loses the device. Layouts are consumed at recording,
+    nothing *reads through* them after recording: their commands name them. Layouts are consumed at recording,
     so `destroyPipelineLayout` frees at once. What still waits for the device: `readbackBytes`, and
     the runtime's destruction of a surface.
     - **Not a destroy that waits for the frames in flight**, which stalls the caller — a game's
@@ -88,18 +82,14 @@ Key pieces:
       the largest write a frame makes, and a resolve that discards them never writes them out; a later
       pass loading them reads what is undefined. Keeping them is a resolve-less pass's choice.
     - **A pipeline's `samples` is the pass's to match**, as its formats are: the backend checks neither
-      at a bind, and Vulkan's validation layer reports a mismatch.
-  - **`Limits` holds only what a consumer could act on, not a transcription of
-    `VkPhysicalDeviceLimits`.** Vulkan's `_per_stage`/`_per_pipeline_layout`/`_per_shader_set` triple
-    per descriptor type is its own accounting split and translates to nothing on a Metal argument
-    buffer or a D3D12 descriptor heap. The backend queries the limits once, when the device is made.
-    - `max_bindless_textures` is the one that earns its keep, and it comes from
-      `VkPhysicalDeviceDescriptorIndexingProperties`, **not** `VkPhysicalDeviceLimits`. A bindless
-      binding is bounded by the *update-after-bind* sampled-image limit — 1,000,000 on an M4 Pro,
-      where the ordinary `maxPerStageDescriptorSampledImages` beside it is 256. The backend checks
-      `GpuConfig.max_textures` against it when it starts (and `max_samplers` against
-      `max_bindless_samplers`). A `p_next` chain that is wired wrong reads 0, so a value of 1,000,000
-      coming back is also the check that the query works (`src/vulkan/tests/limits.zig`).
+      at a bind.
+  - **`Limits` holds only what a consumer could act on, not a transcription of one API's limits
+    table.** Vulkan's `_per_stage`/`_per_pipeline_layout`/`_per_shader_set` triple per descriptor
+    type is its own accounting split and translates to nothing on a Metal argument buffer or a D3D12
+    descriptor heap. The backend queries the limits once, when the device is made.
+    - `max_bindless_textures` and `max_bindless_samplers` are the ones that earn their keep: how large
+      the global tables may be. The backend checks `GpuConfig.max_textures` and `max_samplers` against
+      them when it starts (`error.TextureTableTooLarge`, `error.SamplerTableTooLarge`).
   - **A clear value is an optional, not a union with a `none` arm.** A `ClearValue{none, color,
     depth_stencil}` would let a depth attachment be handed a *color* clear value, and a color
     attachment taking a bare `ColorClearValue` could not say "load what is there" at all.
@@ -141,8 +131,7 @@ Key pieces:
       `utils.BoundedArray`, not an array and a count beside it.
   - **A texture is written once** (`error.TextureAlreadyWritten` for a second write, or a second
     begun while one is open). Its copy runs on the transfer queue, and a later one there cannot be
-    ordered against frames already sampling the texture — nor, on a transfer-only family, name the
-    shader stages they read it in. Changing what a texture holds is making a new one, as the ImGui
+    ordered against frames already sampling the texture. Changing what a texture holds is making a new one, as the ImGui
     renderer's texture updates and an asset reload do.
   - **A sampler blends between levels by `mipmap_filter`, and reaches every level a texture has.**
     No LOD fields: a texture of one level clamps itself, and a `max_lod` pinned to 0 would hide every
@@ -166,9 +155,9 @@ Key pieces:
     runtime mints a surface's handle, and a viewport its canvas id: both are made by the host, never
     by a loaded game.
   - **`Format.Color.isSrgb` reads the tag's name, not an enumerated list**: the enum mirrors Vulkan's
-    naming and the backend maps it by reflection, so a list would be a second thing to keep in step.
+    naming, its encoding in every tag, so a list would be a second thing to keep in step.
     It matches `srgb` as a whole segment, not a suffix, for `a8b8g8r8_srgb_pack32` — a legal surface
-    format the swapchain's `formats[0]` fallback can reach. It is the one answer for every pass that
+    format whose name does not end in it. It is the one answer for every pass that
     writes a surface (the renderer's post pass, the ImGui renderer).
 - `assets/` — `Assets`, the asset service an app is handed (`application.Context.assets`). A
   fat-pointer interface, implemented by the runtime's manager (`src/runtime/`) — `core` cannot import
@@ -281,9 +270,8 @@ Key pieces:
     its name logged where it happened, since it is otherwise lost. **`implement(VTab, .{…})` builds a
     table from implementations that keep their own error sets** — inferred, or named when public — wrapping each
     in a narrowing thunk, so the backend, the asset manager and both canvases declare the set only in
-    their tables; the editor's overlays narrow their answers the same way (`narrowing`). Vulkan's
-    extension results (`…KHR`, `…EXT`, `…NV`) are left out of the device's set on purpose: they say
-    nothing to a caller.
+    their tables; the editor's overlays narrow their answers the same way (`narrowing`). A driver's own
+    results are left out of the device's set on purpose: they say nothing to a caller.
   - **The receiving side translates** (`receive`): each wrapper hands an error it gets to it, which,
     in a library its host loaded, asks the host's name for the value (`host_error_name`, the host's
     `errorName`, set by the library's entry) and returns the set's member of that name, or
@@ -300,14 +288,13 @@ Key pieces:
   - `CommandBuffer` records the work: render passes, binds, draws, scissors, frame-scoped buffer
     writes, `offscreenTextureIndex` and `gpuAddress`. The last three live here rather than on
     `Context` because they need the frame's slot, which only the recorder knows.
-  - `RenderPass.Desc.sampled_targets` names the offscreen targets a pass reads. They are
-    transitioned to `shader_read` *before* `beginRendering`, which is the only legal point —
-    dynamic rendering forbids layout transitions between begin and end, so inferring the
-    transition when a shader first samples a target cannot work.
+  - `RenderPass.Desc.sampled_targets` names the offscreen targets a pass reads, known before the pass
+    begins, so the backend orders the pass after the ones that drew them. A shader samples a target
+    through a table element, which no backend sees, so the reads cannot be inferred from the draws.
   - **A compute pass declares what it reads and writes** (`ComputePass.Desc.reads`, `writes`), as a
     render pass declares what it samples: a shader reaches buffers by address and textures by table
     element, which no backend sees, so what a pass names is what the backend orders the frame's passes
-    by — Metal's `useResource`, Vulkan's barriers. One pass of either kind at a time on a command
+    by — Metal's `useResource`. One pass of either kind at a time on a command
     buffer, and a pipeline binds in a pass of its own kind (`PipelineKindInvalid`). **A compute
     pipeline's group size is its shader's** (`local_size`), read from its SPIR-V — never also given in
     the description, which could disagree with it. Metal first: a backend without compute says so
@@ -362,8 +349,8 @@ Key pieces:
     `framebufferSize / windowSize` there, and UI wants both — the ratio to map cursors onto pixels,
     the scale to rasterize text sharp.
   - **Clipboard and cursor shape are window-system services**, shaped for any UI:
-    `clipboardText`/`setClipboardText` (the returned text is valid until the next clipboard call,
-    which is GLFW's own lifetime rule, surfaced rather than hidden behind a copy) and
+    `clipboardText`/`setClipboardText` (the returned text is valid until the next clipboard call, so
+    a window system hands out a buffer of its own rather than a copy per call) and
     `setCursorShape` over the standard ten shapes every desktop offers. Nothing ImGui-specific
     crosses into `core`; the ImGui integration maps ImGui's enums onto these. Standard cursors are
     created on first use and destroyed with the backend.
@@ -397,12 +384,10 @@ Key pieces:
     `char_input`. Both exist for that reason; do not collapse them.
   - Auto-repeat arrives as `KeyAction.repeat`, distinct from `press`, so text entry can honor it
     while a one-shot action ignores it.
-  - The `Key` enum, the GLFW mapping in `glfw/Backend.zig` and Cocoa's code table in `cocoa/keys.zig`
-    are **hand-written**, the first two mirroring the binding's enum. The GLFW mapping switch has no
-    `else`, so a GLFW key missing from the mapping is a compile error — but a key added to `core`'s
-    enum alone compiles fine and is simply never produced. Add to all three together.
-  - It is a **fold over the event stream**, not a query: the zglfw binding exposes no `getKey` or
-    `getMouseButton`, so held state cannot be asked for, only accumulated. `InputState` does the
+  - The `Key` enum and Cocoa's code table in `cocoa/keys.zig` are **hand-written**. A key added to
+    `core`'s enum alone compiles fine and is simply never produced. Add to both together.
+  - It is a **fold over the event stream**, not a query of the window system: held state is
+    accumulated, never asked for, so whatever feeds the events decides it. `InputState` does the
     accumulating, and `InputState.input()` is the `Input` over it.
   - **`InputState` is in `core`, not the runtime, so a host can keep its own.** The editor, playing
     the scene, folds only the events meant for the game into a second one — not the keys typed into

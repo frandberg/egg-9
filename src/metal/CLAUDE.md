@@ -4,20 +4,21 @@ Module name `metal_api` — `core`'s GPU interface on Metal, the backend every p
 runs on. Made for a macOS target alone (`build/internal/modules.zig`). The interface's
 own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
 
-- **Layout**, as `src/vulkan/` is: `backend.zig` (the backend and its `Gpu.Context`), `device/` (the
-  device and what it can do, and `Queue`, a command queue and its timeline), `resources/` (the resource
+- **Layout**: `backend.zig` (the backend and its `Gpu.Context`), `device/` (the device and what it
+  can do, and `Queue`, a command queue and its timeline), `resources/` (the resource
   manager, the global tables, pipelines and the format conversions), `transfer/` (uploads),
   `recording/` (frames and their recorders), `tests/` (the device tests, on the shared device of
   `tests/harness.zig`, `metal.testing` to code outside the module). What every backend keeps alike —
   the destruction queue, the tables' allocator, the constants' rules, what a write, a texture upload,
   a pass and a target may ask, which frame a slot's readings are — is `gpu_parts`'.
-- **The interface's rules are Vulkan's, kept the same way**: every refusal by the same name at the
-  same point, destroyed resources waiting for their submissions on two timelines, a full table waiting
-  for what was destroyed, a texture written once, a dynamic buffer one allocation per slot. The device
-  tests are Vulkan's, ported, and reach the backend's internals only where Vulkan's do.
+- **The interface's rules, kept as `src/core/CLAUDE.md` states them**: every refusal by name at the
+  point the interface says, destroyed resources waiting for their submissions on two timelines, a full
+  table waiting for what was destroyed, a texture written once, a dynamic buffer one allocation per
+  slot. The device tests go through the interface, and reach the backend's internals only for what it
+  cannot show — a pipeline's group size, which slots of a target were drawn.
 - **Two queues, each a timeline** (`device/Queue.zig`): a command queue and a shared event its
   submissions signal the next value of — the graphics queue's frames, the transfer queue's upload
-  batches — so a ticket is a value and "finished" a comparison, as on a Vulkan timeline semaphore.
+  batches — so a ticket is a value and "finished" a comparison.
 - **A frame's command buffers are committed in the order they were vended, never enqueued when
   vended**: a command buffer enqueued and never committed — a canceled frame's — stalls every command
   buffer after it on the queue, for good. Commit order is the queue's order.
@@ -27,25 +28,25 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   frame (`dropHandedDrawables`). Not asked of the layer at a frame's first pass (`nextDrawable`), which
   returns at once while the window is off screen and leaves the frame unpaced.
 - **Uploads stage through a shared buffer per write**, copied by one blit batch on the transfer queue
-  (`transfer/TransferContext.zig`) and freed when its value passes, under Vulkan's staging budget and
-  its refusals. Static buffers and textures are private; dynamic and readback buffers shared, written
-  and read in place.
+  (`transfer/TransferContext.zig`) and freed when its value passes, under the interface's staging
+  budget and its refusals (`error.StagingMemoryBudgetExceeded`). Static buffers and textures are
+  private; dynamic and readback buffers shared, written and read in place.
 - **One residency set holds every live buffer and texture**, attached to the graphics queue and
   committed before a frame's command buffers are: a shader reaches resources through addresses and
   table elements, which Metal cannot see. A target a pass samples is named to the encoder as well
   (`useResource`, from `RenderPass.Desc.sampled_targets`), so Metal orders the pass after the one that
-  drew it — the interface's list is what a Vulkan backend transitions, and what Metal tracks.
+  drew it.
 - **The global tables are two shared argument buffers of resource ids** (`resources/GlobalTables.zig`),
   bound at buffers 0 and 1 of each stage whose function reads them; a sampler is made to support
   argument buffers, or it has no id.
 - **Each stage's constants are found by reflection** (`resources/Pipeline.zig`): the converter puts
   them after the tables a function reads, buffer 0 in one that reads none and 2 in one that reads both,
   and it has no option to fix the index. A push is kept per pass and sent again to each pipeline bound
-  after it under the same layout, as Vulkan's push constants outlive a bind.
+  after it under the same layout, since the interface's constants outlive a bind.
 - **Front faces are wound as the interface says**: the converter flips y at the end of every vertex
-  shader into Metal's clip space, y up, which puts each triangle on the target where Vulkan puts it, and
-  Metal judges a triangle's winding where it lands, in the target's pixels, as Vulkan does. Reversed, a
-  single-sided mesh shows its back (`tests/rendering/renderer3d.zig`'s culling probe).
+  shader into Metal's clip space, y up, which puts each triangle on the target where the interface's
+  clip space, y down, puts it, and Metal judges a triangle's winding where it lands, in the target's
+  pixels, as the interface does. Reversed, a single-sided mesh shows its back (`tests/rendering/renderer3d.zig`'s culling probe).
 - **Autoreleased objects are kept by a retain inside a pool of their own**: a command buffer, an
   encoder, a drawable, a pass's descriptor come back autoreleased, and a program's thread has no pool,
   so each function that asks for one pushes a pool, retains what must outlive it and releases that
@@ -96,4 +97,4 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   are: a canceled frame's are never read, and **a finished frame's values are kept when its slot is
   asked for again** (`Counters.beginCounting`), for the reason a pass's times are.
 - **The backend logs under `metal`**, at `warn` unless a program's root says otherwise
-  (`default_log_scope_level`), as Vulkan's does under `vulkan`.
+  (`default_log_scope_level`).

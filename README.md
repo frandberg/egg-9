@@ -4,26 +4,26 @@ A personal project: I'm building a game engine from the ground up to learn how o
 GPU backend, the renderer, physics, assets, an editor, and how they fit together — and to make games
 with it along the way.
 
-It's written in Zig, on Metal or Vulkan and Cocoa or GLFW. A game is an app: it declares the window it draws to,
+It's written in Zig, on Metal and Cocoa, for macOS. A game is an app: it declares the window it draws to,
 gets callbacks, and builds its world from scenes of components laid out in the editor. Rendering is
 explicit rather than a scene graph: a game draws what it wants each frame.
 
-It is early, changes often, and has only been run on macOS so far. Choices are written down beside
+It is early, changes often, and runs on macOS; Windows and Linux, on Vulkan and GLFW, are the
+`vulkan-glfw` branch's. Choices are written down beside
 the code, in the `CLAUDE.md` files, with the alternatives and why they lost — which is half of what
 there is to learn here.
 
 ## What's in it
 
-- **The GPU** — one interface, two backends: Metal on macOS, and Vulkan on Windows and Linux — and
-  on macOS through MoltenVK for its tests. Bindless textures and samplers, buffers reached by address,
-  uploads on a queue of their own, nothing freed while the GPU may use it. A program is built on its
-  platform's; shaders are written once, in GLSL, and converted for Metal at build time.
-- **Windows** — on macOS through Cocoa, whose run loop calls the game's frames as the display is
-  ready for them, and through GLFW on Windows and Linux.
+- **The GPU** — one interface, on Metal. Bindless textures and samplers, buffers reached by address,
+  uploads on a queue of their own, nothing freed while the GPU may use it, compute and mesh shaders;
+  shaders are written once, in GLSL, and converted for Metal at build time.
+- **Windows** — through Cocoa, whose run loop calls the game's frames as the display is ready for
+  them.
 - **Frames** — your game steps at its own fixed rate and is drawn at the display's: every frame,
   between steps as well as on them, the engine's worlds drawing what moved blended from where it was
   as the step began — smooth on a 120 Hz screen for a 60 Hz game, and timed by when the display shows
-  each frame on macOS.
+  each frame.
 - **Rendering** — depth-sorted sprites, each a named sprite of an atlas or a whole texture, with
   per-quad filtering, view culling and growing capacity;
   tiled parallax backgrounds; tilemaps; lines; rectangles and circles, filled or outlined, their
@@ -39,10 +39,10 @@ there is to learn here.
   forward renderer with glTF's metallic-roughness materials, normal and occlusion maps, detail maps
   laid over a mesh up close — a scanned ground sharp underfoot — a sun casting one filtered shadow map, point lights, bloom, exposure and tonemapping, each submesh
   culled by its box and drawn at the coarsest level of detail that strays no more than a pixel — a
-  large one, on Metal, cluster by cluster, chosen and culled on the GPU each frame and drawn by mesh
+  large one cluster by cluster, chosen and culled on the GPU each frame and drawn by mesh
   shaders, fine near the camera and coarse far from it at once, each triangle or cluster shown in a color of its own to see
   it; point
-  lights culled to clusters of the view, so a scene holds hundreds; each pass timed on the GPU (Metal); drawn at four samples, a masked material's edge smoothed by its coverage, and
+  lights culled to clusters of the view, so a scene holds hundreds; each pass timed on the GPU; drawn at four samples, a masked material's edge smoothed by its coverage, and
   lines over it smooth at their edges; 3D scenes of meshes, lights, cameras and bodies, loaded into a live 3D world; a
   fly camera; edited in the editor's 3D view.
 - **Text** — fonts baked at build time into distance-field pages with kerning; sharp at any size,
@@ -84,11 +84,8 @@ there is to learn here.
 ## Requirements
 
 - **Zig 0.17.0.**
-- **On macOS, macOS 15 and an Apple-silicon Mac** for Metal, and Xcode or its command line tools,
-  which the Metal bindings are generated from. An exported app needs nothing installed.
-- **On Windows and Linux, a Vulkan driver** and the system's Vulkan loader. To run the Vulkan
-  backend's tests on macOS, the [LunarG Vulkan SDK](https://vulkan.lunarg.com/) with `VULKAN_SDK`
-  set: its loader, MoltenVK and the validation layers.
+- **macOS 15 and an Apple-silicon Mac** for Metal, and Xcode or its command line tools, which the
+  Metal bindings are generated from. An exported app needs nothing installed.
 
 Shaders are compiled and converted by tools built from source, so no shader tools need installing.
 
@@ -128,11 +125,11 @@ tool — which the editor installs beside itself and passes to every build it ru
 | Command | |
 |---|---|
 | `egg9 build <project> run` | build and run the game |
-| `egg9 build <project> export --prefix <dir>` | package the game to ship (a `.app` on macOS) |
+| `egg9 build <project> export --prefix <dir>` | package the game to ship, as a `.app` |
 | `egg9 build <project> asset-reg -- add --texture=textures/hero.png --color-space=srgb` | register an asset (`list`, `set`, `remove` too) |
 | `egg9 build <project> game-library` | build the game as a library, which the editor reloads |
 
-From the editor, **Game → Run** (Ctrl+R, Cmd+R on macOS) and **File → Export** do the same. The
+From the editor, **Game → Run** (Cmd+R) and **File → Export** do the same. The
 editor keeps the game and its assets built while a project is open, rebuilding them as their sources
 change, and loads each rebuild.
 
@@ -169,8 +166,8 @@ program for every project: it opens, makes and switches projects itself.
 |---|---|
 | `zig build test` | every test that needs no GPU, and the sources' formatting |
 | `zig build test --fuzz=1M --release=safe` | the same, with the fuzz tests' inputs searched for a failure |
-| `zig build test-gpu` | each GPU backend against a real headless device |
-| `zig build test-golden` | rendering on each backend compared against reference images |
+| `zig build test-gpu` | the Metal backend against a real headless device |
+| `zig build test-golden` | rendering compared against reference images |
 | `zig build editor -- ../egg9-examples` | the editor, built from your checkout, on a project |
 | `zig build test-project` | a generated project and the examples, built against this checkout |
 | `zig build bench-physics --release=fast` | the physics benchmark |
@@ -204,8 +201,7 @@ Per area, as a game needs them:
 - **Rendering**: a renderer recording on a thread of its own, so its culling, sorting and recording
   overlap the next update — the renderer's choice, not the engine's: `Renderer2D` keeping a
   double-buffered copy of its drawables and its own thread. The backend's part is a transfer command
-  pool per recording thread. Frames timed by when they are shown on GLFW too, where a driver says
-  (Vulkan's present timing); a frame left undrawn when nothing moved, for an idle editor; a camera
+  pool per recording thread. A frame left undrawn when nothing moved, for an idle editor; a camera
   turned by the mouse at the display's rate rather than the step's, for a first-person game;
   multisampled targets kept in tile memory alone on Apple GPUs, for a target whose samples are never
   stored.
@@ -216,8 +212,7 @@ Per area, as a game needs them:
   refuses by name today; a screen layer in the 3D renderer; instancing a mesh drawn many times; levels of
   detail in the order the work goes (compute, a rigid mesh's clusters baked, and their cut chosen,
   culled by the view and drawn by mesh shaders on the GPU are in): clusters culled against a depth
-  pyramid of what the last frame drew, and by facing; then Vulkan's compute and clusters, its mesh
-  shaders where a device has them, and deforming meshes.
+  pyramid of what the last frame drew, and by facing; then deforming meshes.
 - **Light in 3D**, in this order — what costs least for what it shows first, measured on a heavy
   scene — each effect with a raster path that runs everywhere and, where the device can trace rays, a
   traced one over it, the shader reading the effect the same either way:
@@ -238,21 +233,24 @@ Per area, as a game needs them:
   7. reflection probes captured at run time, with reflections traced in screen space over them;
   8. indirect light from a volume of probes, a few relit from cube captures each frame;
   9. ray tracing where the device has it — acceleration structures, a mesh's built at its load and a
-     group's each frame, and ray queries from GLSL — Vulkan's extensions and Metal's own, not MoltenVK;
+     group's each frame, and ray queries from GLSL — Metal's own;
   10. traced shadows, reflections and indirect light, each over the raster path above it, under a
      budget of rays a frame.
 - **Testing**: the other formats fuzzed as they earn it — the font layout, collections, the
   registry, and a scene's round trip, which needs values made from the components' types.
-- **Platforms**: Windows and Linux run and fixed; CI. iOS, after the app contract learns its
-  lifecycle — sent to the background, where it may not use the GPU, its scenes, memory warnings, and
-  ended by the system without its `deinit` — on a driver UIKit's run loop calls.
+- **Platforms**: on the `vulkan-glfw` branch, Windows and Linux run and fixed, frames timed by when
+  they are shown where a driver says (Vulkan's present timing), and Vulkan given what Metal has — the
+  GPU's time per pass, compute, clusters and mesh shaders where a device has them; CI. iOS, after
+  the app contract learns its lifecycle — sent to the background, where it may not use the GPU, its
+  scenes, memory warnings, and ended by the system without its `deinit` — on a driver UIKit's run
+  loop calls.
 
 ## Known gaps
 
-- Only run on macOS so far.
+- macOS alone on `main`. Windows and Linux are the `vulkan-glfw` branch's, not yet run on either;
+  its Vulkan refuses the GPU's time per pass and compute by name, and draws a large mesh by its
+  levels.
 - No audio yet.
-- The GPU's time per pass and compute are Metal's alone so far: Vulkan refuses both by name, and draws
-  a large mesh by its levels.
 - Reloading the game's code keeps a playing game's state only while the state's layout is unchanged;
   a field added or retyped starts play again.
 

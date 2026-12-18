@@ -1,8 +1,8 @@
 //! What every GPU backend is built from and no app sees: the queue of destroyed resources waiting for
 //! their submissions, the global tables' element allocator, the rules shader constants keep, what a
 //! backend reads from SPIR-V, and what the interface refuses of a write, a texture upload, a render pass
-//! and an offscreen target. On `core`'s vocabulary alone, so each backend — `vulkan_api`, `metal_api` —
-//! keeps the same rules by importing them.
+//! and an offscreen target. On `core`'s vocabulary alone, so each backend — `metal_api`, and those of
+//! the vulkan-glfw branch — keeps the same rules by importing them.
 
 const destruction_queue = @import("destruction_queue.zig");
 pub const DestructionQueue = destruction_queue.DestructionQueue;

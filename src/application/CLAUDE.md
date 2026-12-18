@@ -140,8 +140,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   host lending a hosted app its own (the editor lends the game what it was started with). What an
   argument means is the app's: the editor reads a project's directory from it.
 - **`userConfigDir` is where an app keeps a user's settings**, computed by `paths.zig` from the
-  environment the context carries; what the runtime decides from the environment
-  (`EGG9_TRANSFER_QUEUE`, the Vulkan SDK) stays the runtime's. `paths.zig` is this module's, not
+  environment the context carries: macOS's `$HOME/Library/Application Support/<app>` (other
+  platforms' directories are the `vulkan-glfw` branch's). `paths.zig` is this module's, not
   `utils`': where an application keeps settings is platform policy about applications. Not beside the
   executable: a signed macOS bundle must not write into itself, and an install directory is a build
   product, not somewhere a user preference survives. Zig's std has no helper for it.

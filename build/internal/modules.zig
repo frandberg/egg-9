@@ -7,8 +7,8 @@ const file_dialog_build = @import("file_dialog.zig");
 const spirv_cross_build = @import("spirv_cross.zig");
 const asset_pipeline = @import("../assets/assets.zig");
 
-/// The mode every tool the build runs is built in, whatever the app's: the shader compiler, vulkan-zig's
-/// generator, the registry tool, the baker, the project generator, the fingerprint and ImGui's bindings
+/// The mode every tool the build runs is built in, whatever the app's: the shader compiler, the registry
+/// tool, the baker, the project generator, the fingerprint and ImGui's bindings
 /// generator, with the modules and libraries only they import (`build/CLAUDE.md`, hazards).
 pub const tool_optimize: std.builtin.OptimizeMode = .ReleaseSafe;
 
@@ -74,18 +74,15 @@ pub const TestRoots = struct {
     /// `tests/assets/asset_set.zig`: the engine's `AssetSet` and scene format against the runtime's
     /// real asset manager — tests that cross modules, so neither module's own test root holds them.
     asset_set: *std.Build.Module,
-    /// `tests/windows/debug_info.zig`: `utils.pe` on a DLL cross-compiled for Windows here.
-    windows_debug_info: *std.Build.Module,
     /// `tests/shaders/committed.zig`: each of the engine's committed shaders against its source compiled
     /// here (`shaders.Internal`).
     committed_shaders: *std.Build.Module,
     /// `bench/physics.zig`, the physics benchmark's root.
     bench_physics: *std.Build.Module,
-    /// `bench/render3d.zig`, the 3D renderer's benchmark's root, on Metal: `null` for a target without
-    /// it, whose renderer cannot time its passes yet.
+    /// `bench/render3d.zig`, the 3D renderer's benchmark's root, on Metal: `null` until darwin-zig is
+    /// fetched, which configuring again follows.
     bench_render3d: ?*std.Build.Module,
-    /// The device-backed test steps' roots, once per GPU backend the target has: Vulkan's, then
-    /// Metal's on macOS.
+    /// The device-backed test steps' roots, once per GPU backend the target has: Metal's.
     gpu: []const DeviceRoots,
 };
 
@@ -95,7 +92,7 @@ pub const TestRoots = struct {
 pub const DeviceRoots = struct {
     /// The backend's name, as `install_options.gpu` spells it.
     name: []const u8,
-    /// The backend module itself — `vulkan_api`, `metal_api` — and its own device tests.
+    /// The backend module itself — `metal_api` — and its own device tests.
     backend: *std.Build.Module,
     /// `tests/rendering/renderer2d.zig`: the 2D renderer against a real device, read back to pixels.
     golden_2d: *std.Build.Module,
@@ -154,6 +151,8 @@ pub fn fetchToolPackages(b: *std.Build) bool {
 /// The engine's modules, and — `is_root`, this repository's own build, its tool packages fetched
 /// (`fetchToolPackages`) — its tools, generator and test and benchmark roots.
 pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.builtin.OptimizeMode, is_root: bool) Modules {
+    // Metal on Cocoa alone: a build for another target is refused before anything is configured.
+    if (target.result.os.tag != .macos) std.process.fatal("egg-9 builds for macOS, not {t}: Windows and Linux, on Vulkan and GLFW, are the vulkan-glfw branch's", .{target.result.os.tag});
     const math = b.addModule("math", .{
         .root_source_file = b.path("src/math/root.zig"),
         .target = target,
@@ -243,25 +242,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     shaders.embedInternal(b, engine, .engine, optimize);
     const engine_import = std.Build.Module.Import{ .name = "egg-9", .module = engine };
 
-    //vulkan
-    const vk_registry = b.dependency("vulkan_headers", .{}).path("registry/vk.xml");
-    // Host-targeted for the same reason: what this dependency contributes is a *generator* that is
-    // run to emit `vk.zig`. The module it produces is source, so the app's target is irrelevant here.
-    // Its mode is the generator's alone: the `vulkan-zig` module names none, so it takes its importer's.
-    const vk_dep = b.dependency("vulkan", .{
-        .target = b.graph.host,
-        .optimize = tool_optimize,
-        .registry = vk_registry,
-    });
-    const vk_import = std.Build.Module.Import{ .name = "vulkan", .module = vk_dep.module("vulkan-zig") };
-
-    // VMA compiles VulkanMemoryAllocator (and links libc++) inside its own static library. It is
-    // handed *this* vulkan module rather than one of its own, so `vk.Buffer` and friends are the
-    // same types on both sides of the boundary.
-    const vma_dep = b.dependency("vma", .{ .target = target, .optimize = optimize });
-    const vma_import = std.Build.Module.Import{ .name = "vma", .module = vma_dep.module("vma") };
-    vma_import.module.addImport(vk_import.name, vk_import.module);
-
     // What every GPU backend is built from, on `core`'s vocabulary, imported by each backend alike.
     const gpu_parts = b.addModule("gpu_parts", .{
         .root_source_file = b.path("src/gpu_parts/root.zig"),
@@ -271,19 +251,10 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const gpu_parts_import = std.Build.Module.Import{ .name = "gpu_parts", .module = gpu_parts };
 
-    const vulkan_api = b.addModule("vulkan_api", .{
-        .root_source_file = b.path("src/vulkan/root.zig"),
-        .target = target,
-        .optimize = optimize,
-        .imports = &.{ vk_import, vma_import, core_import, math_import, utils_import, config_import, gpu_parts_import },
-    });
-    const vulkan_api_import = std.Build.Module.Import{ .name = "vulkan_api", .module = vulkan_api };
-
-    // The Metal backend, for a macOS target alone: darwin-zig generates its bindings from the SDK
-    // installed where it builds, which only a Mac has. Absent until the package is fetched, which the
+    // The Metal backend: darwin-zig generates its bindings from the SDK installed where it builds. Absent until the package is fetched, which the
     // lazy dependency asks for, configure then running again. One instance of the bindings, AppKit's
     // included, for every module on them: two would be two sets of types for one class.
-    const darwin: ?*std.Build.Module = if (target.result.os.tag != .macos) null else darwin: {
+    const darwin: ?*std.Build.Module = darwin: {
         const darwin_zig = b.lazyDependency("darwin_zig", .{
             .target = target,
             .optimize = optimize,
@@ -298,33 +269,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .optimize = optimize,
         .imports = &.{ .{ .name = "darwin", .module = darwin_module }, core_import, math_import, utils_import, config_import, gpu_parts_import },
     }) else null;
-
-    // GLFW, the window system of Linux and Windows, for a target other than macOS alone; and where it
-    // meets Vulkan — the loader hint, the WSI extensions, surfaces from windows — so neither imports the
-    // other. The runtime of a program on the two is the only importer (`App.create`); its GLFW calls
-    // link through `glfw_api`'s library.
-    if (target.result.os.tag != .macos) {
-        const zglfw_dep = b.dependency("zglfw", .{
-            .target = target,
-            .optimize = optimize,
-            .import_vulkan = true,
-        });
-        const zglfw_import = std.Build.Module.Import{ .name = "glfw", .module = zglfw_dep.module("root") };
-        zglfw_import.module.addImport(vk_import.name, vk_import.module);
-        const glfw_api = b.addModule("glfw_api", .{
-            .root_source_file = b.path("src/glfw/root.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ zglfw_import, utils_import, math_import, core_import },
-        });
-        glfw_api.linkLibrary(zglfw_dep.artifact("glfw"));
-        _ = b.addModule("vulkan_glfw_integration", .{
-            .root_source_file = b.path("src/vulkan_glfw/root.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{ vk_import, zglfw_import, vulkan_api_import },
-        });
-    }
 
     // Cocoa, macOS's own window system, on darwin-zig's AppKit; and where it meets Metal — a layer on a
     // window's view and the display link that calls the program's frames.
@@ -418,25 +362,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .imports = &.{ asset_import, zigimg_import, .{ .name = "fixtures", .module = fixture_options.createModule() } },
         });
 
-        // A tiny Windows DLL, cross-compiled whatever the host is, so `utils.pe` is tested on what
-        // Zig's own linker writes. Debug, so it carries a CodeView record and a `.pdb`.
-        const windows_dll = b.addLibrary(.{
-            .name = "fixture",
-            .linkage = .dynamic,
-            .root_module = b.createModule(.{
-                .root_source_file = b.addWriteFiles().add("fixture.zig", "export fn add(a: i32, b: i32) i32 {\n    return a + b;\n}\n"),
-                .target = b.resolveTargetQuery(.{ .cpu_arch = .x86_64, .os_tag = .windows }),
-                .optimize = .debug,
-            }),
-        });
-        const windows_debug_info_tests = b.createModule(.{
-            .root_source_file = b.path("tests/windows/debug_info.zig"),
-            .target = target,
-            .optimize = optimize,
-            .imports = &.{utils_import},
-        });
-        windows_debug_info_tests.addAnonymousImport("windows_dll_fixture", .{ .root_source_file = windows_dll.getEmittedBin() });
-
         // Each of the engine's shaders made in each form as each variant, beside its committed file,
         // under `compiled_<i>` and `committed_<i>`, with the committed paths as `paths[i]`.
         const committed_shaders_tests = b.createModule(.{
@@ -479,15 +404,15 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         }) else null;
 
         // Each device-backed root once per backend, the backend imported as `gpu_backend`.
-        const backends = [_]struct { []const u8, ?*std.Build.Module }{ .{ "vulkan", vulkan_api }, .{ "metal", metal_api } };
+        const backends = [_]struct { []const u8, ?*std.Build.Module }{.{ "metal", metal_api }};
         var device_roots: std.ArrayList(DeviceRoots) = .empty;
         for (backends, 0..) |entry, index| {
             const name, const optional_backend = entry;
             const backend = optional_backend orelse continue;
             const backend_import = std.Build.Module.Import{ .name = "gpu_backend", .module = backend };
             // Which backend the golden tests run on (`tests/rendering/reference.zig`). The references
-            // are one set for every backend, rewritten by the first alone — Vulkan's, which every
-            // target has — so two runs never write one file.
+            // are one set for every backend, rewritten by the first alone, so two runs never write one
+            // file.
             const golden_options = b.addOptions();
             golden_options.addOption([]const u8, "backend", name);
             golden_options.addOption(bool, "writes_references", index == 0);
@@ -537,7 +462,6 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .runtime = runtime_tests,
             .asset_pipeline = asset_pipeline_tests,
             .asset_set = asset_set_tests,
-            .windows_debug_info = windows_debug_info_tests,
             .committed_shaders = committed_shaders_tests,
             .bench_physics = bench_physics,
             .bench_render3d = bench_render3d,
