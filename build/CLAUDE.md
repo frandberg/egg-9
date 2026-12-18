@@ -452,11 +452,12 @@ compile error: each is an invariant a copied line silently violates.
   through the exe, the mode `install.zig` builds the assets in and the mode the executable is
   compiled in are the same value by construction.
 - **darwin-zig is the Metal backend's one dependency** (`createModules`), and Cocoa's and the audio
-  output's: a lazy package, and its bindings — Foundation, Metal, QuartzCore, AppKit, CoreGraphics,
-  AudioToolbox and CoreAudio — are generated only when something importing them is compiled. **A
-  framework is generated whole only when it is named**; one another refers to (CoreAudioTypes, under
-  AudioToolbox) only as far as it is referred to. Every module on the bindings links every framework
-  named, so a framework with no binary — CoreAudioTypes is headers alone — cannot be named. It generates
+  output's (`coreaudio_api`): a lazy package, and its bindings — Foundation, Metal, QuartzCore, AppKit,
+  CoreGraphics, AudioToolbox, CoreAudio and CoreAudioTypes — are generated only when something
+  importing them is compiled. **A framework is generated whole only when it is named**; one another
+  refers to only as far as it is referred to, so CoreAudioTypes — the stream format, the buffer list —
+  is named although AudioToolbox refers to it. Every module on the bindings links every framework named
+  that has a binary; CoreAudioTypes is headers alone, and darwin-zig links it to nothing. It generates
   from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or its command line tools;
   `clang-target` is the target's architecture at macOS 15, the backend's floor (`src/metal/CLAUDE.md`).
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,
