@@ -11,7 +11,11 @@ const std = @import("std");
 const engine = @import("egg-9");
 const asset = @import("asset");
 
+const utils = @import("utils");
+const Status = @import("../ui/Status.zig");
+
 const EntityUuid = engine.asset.EntityUuid;
+const log = std.log.scoped(.editor);
 
 const Authoring = @This();
 
@@ -32,6 +36,57 @@ pub const FittedBody = struct {
 allocator: std.mem.Allocator,
 /// Each fitted body once, in uuid order: the file's order, so an unchanged save is byte-identical.
 fitted: std.ArrayList(FittedBody) = .empty,
+
+/// What the editor kept of how the scene or prefab at `scene_path` is authored, from the file beside it
+/// (`findPath`): nothing for one with no such file, and nothing, with a warning, for a file that cannot
+/// be read or parsed — which the next save then writes over.
+pub fn load(allocator: std.mem.Allocator, io: std.Io, scene_path: []const u8) std.mem.Allocator.Error!Authoring {
+    const path = try findPath(allocator, scene_path);
+    defer allocator.free(path);
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset.max_source_bytes)) catch |err| switch (err) {
+        error.FileNotFound => return .init(allocator),
+        error.OutOfMemory => |e| return e,
+        else => {
+            log.warn("{s}: cannot read it ({t}); nothing is fitted until it is saved", .{ path, err });
+            return .init(allocator);
+        },
+    };
+    defer allocator.free(bytes);
+    return parse(allocator, bytes) catch |err| switch (err) {
+        error.OutOfMemory => |e| e,
+        else => {
+            log.warn("{s}: {t}; nothing is fitted until it is saved", .{ path, err });
+            return .init(allocator);
+        },
+    };
+}
+
+/// This authoring to its file beside the scene or prefab at `scene_path`: written while it holds
+/// anything, or once it has a file, and never made empty. Whether the save may go on; the reason in
+/// `status` when not.
+pub fn save(self: *const Authoring, io: std.Io, status: *Status, scene_path: []const u8) std.mem.Allocator.Error!bool {
+    const path = try findPath(self.allocator, scene_path);
+    defer self.allocator.free(path);
+    if (self.isEmpty()) {
+        std.Io.Dir.cwd().access(io, path, .{}) catch return true;
+    }
+    var out: std.Io.Writer.Allocating = .init(self.allocator);
+    defer out.deinit();
+    // Written into memory: a write that fails is out of memory.
+    self.write(&out.writer) catch return error.OutOfMemory;
+    utils.file.writeAtomically(io, path, out.written()) catch |err| {
+        status.set("save failed: {s}: {t}", .{ std.fs.path.basename(path), err });
+        return false;
+    };
+    return true;
+}
+
+/// Where a scene's or prefab's authoring file goes, beside it: `scenes/level.json` →
+/// `scenes/level.editor.json`. Owned by `allocator`.
+fn findPath(allocator: std.mem.Allocator, scene_path: []const u8) std.mem.Allocator.Error![]u8 {
+    const stem = if (std.mem.endsWith(u8, scene_path, ".json")) scene_path[0 .. scene_path.len - ".json".len] else scene_path;
+    return std.fmt.allocPrint(allocator, "{s}.editor.json", .{stem});
+}
 
 pub fn init(allocator: std.mem.Allocator) Authoring {
     return .{ .allocator = allocator };

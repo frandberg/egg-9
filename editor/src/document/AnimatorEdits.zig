@@ -9,7 +9,11 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const engine = @import("egg-9");
+const asset = @import("asset");
+const utils = @import("utils");
 const assets_overlay = @import("../assets/assets_overlay.zig");
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
+const Status = @import("../ui/Status.zig");
 
 const Assets = engine.Assets;
 const Animator = engine.animation.Animator;
@@ -106,6 +110,57 @@ pub fn seed(self: *AnimatorEdits, handle: Handle, source_path: []const u8, bytes
     }
     edited.* = .{ .animator = parsed, .saved = parsed, .source_path = path, .revision = next_revision };
     entry.value_ptr.* = edited;
+}
+
+/// Start editing `handle` from its source, which `registry_index` names (`seed`): an animator the
+/// registry lacks is `error.AssetUnregistered`, and a source that cannot be read or parsed its own error.
+pub fn readSource(self: *AnimatorEdits, io: std.Io, registry_index: *const RegistryIndex, handle: Handle) (std.Io.Dir.ReadFileAllocError || engine.scene2d.AnimatorParseError || error{AssetUnregistered})!void {
+    const entry = RegistryIndex.find(RegistryIndex.Animator, registry_index.animators, handle) orelse return error.AssetUnregistered;
+    const path = try registry_index.makeSourcePath(self.allocator, entry.source_path);
+    defer self.allocator.free(path);
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, self.allocator, .limited(asset.max_source_bytes));
+    defer self.allocator.free(bytes);
+    try self.seed(handle, path, bytes);
+}
+
+/// `readSource`, and an animator whose source cannot be read drawn from what the assets serve and not
+/// editable, with a warning saying why (`markUnreadable`); out of memory, it is read next time.
+pub fn seedSource(self: *AnimatorEdits, io: std.Io, registry_index: *const RegistryIndex, handle: Handle) std.mem.Allocator.Error!void {
+    self.readSource(io, registry_index, handle) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => {
+            log.warn("animator {f}: cannot read its source ({t}); it is drawn as built and cannot be edited", .{ handle, err });
+            try self.markUnreadable(handle);
+        },
+    };
+}
+
+/// Every animator edited since it was read or saved, written to its source. How many were; `null` when
+/// one could not be, the reason in `status`.
+pub fn saveModified(self: *AnimatorEdits, io: std.Io, status: *Status) std.mem.Allocator.Error!?usize {
+    var saved: usize = 0;
+    for (self.animators.values()) |held| {
+        const edited = held orelse continue;
+        if (!edited.isModified()) continue;
+        var out: std.Io.Writer.Allocating = .init(self.allocator);
+        defer out.deinit();
+        var diagnostics: storage.Diagnostics = .{};
+        engine.scene2d.saveAnimator(edited.animator, &out.writer, &diagnostics) catch |err| switch (err) {
+            // Written into memory: a write that fails is out of memory.
+            error.WriteFailed => return error.OutOfMemory,
+            else => {
+                status.set("save failed: {s}: {t} {f}", .{ edited.source_path, err, diagnostics });
+                return null;
+            },
+        };
+        utils.file.writeAtomically(io, edited.source_path, out.written()) catch |err| {
+            status.set("save failed: {s}: {t}", .{ edited.source_path, err });
+            return null;
+        };
+        edited.markSaved();
+        saved += 1;
+    }
+    return saved;
 }
 
 /// Remember that `handle`'s source could not be read, so it is not tried every frame. An animator

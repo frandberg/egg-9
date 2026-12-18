@@ -15,6 +15,10 @@ const utils = @import("utils");
 const EntityUuid = engine.asset.EntityUuid;
 const Scene2D = engine.scene2d.Scene2D;
 
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
+const registering = @import("../assets/registering.zig");
+const Status = @import("../ui/Status.zig");
+
 const log = std.log.scoped(.editor);
 
 const Collections = @This();
@@ -65,6 +69,74 @@ pub fn eql(a: *const Collections, b: *const Collections) bool {
         for (left.members.items, right.members.items) |one, other| if (!one.eql(other)) return false;
     }
     return true;
+}
+
+/// The collections of `scene`, the `Scene` at `scene_path`, read from the file its registry entry names:
+/// none for a scene with no such file or not registered, and none, with a warning, for a file that
+/// cannot be read. What the file holds that the scene lacks is dropped, with a warning, so the next save
+/// writes lists the build accepts.
+pub fn load(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, scene_path: []const u8, comptime Scene: type, scene: *const Scene) std.mem.Allocator.Error!Collections {
+    const entry = (try registry_index.findBySource(RegistryIndex.Scene, allocator, registry_index.scenes, scene_path)) orelse return .init(allocator);
+    const relative = entry.collections orelse return .init(allocator);
+    const path = try registry_index.makeSourcePath(allocator, relative);
+    defer allocator.free(path);
+    const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset.max_source_bytes)) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => {
+            log.warn("{s}: cannot read the scene's collections ({t}); it has none until they are saved", .{ path, err });
+            return .init(allocator);
+        },
+    };
+    defer allocator.free(bytes);
+    var arena: std.heap.ArenaAllocator = .init(allocator);
+    defer arena.deinit();
+    const file = asset.Collections.parse(arena.allocator(), bytes) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => {
+            log.warn("{s}: {t}; the scene has no collections until they are saved", .{ path, err });
+            return .init(allocator);
+        },
+    };
+    var collections = try fromFile(allocator, file);
+    const dropped = collections.dropMissing(Scene, scene);
+    if (dropped > 0) log.warn("{s}: {d} listed entities are not in the scene, and are dropped", .{ path, dropped });
+    return collections;
+}
+
+/// These collections to the file of the scene at `scene_path` — beside it, `<stem>.collections.json`, the
+/// first time, recorded in its registry entry at `registry_path`. Nothing to write for a scene with none
+/// and no file. Whether the save may go on; the reason in `status` when not.
+pub fn save(self: *const Collections, io: std.Io, status: *Status, registry_index: *const RegistryIndex, registry_path: []const u8, scene_path: []const u8) std.mem.Allocator.Error!bool {
+    const entry = (try registry_index.findBySource(RegistryIndex.Scene, self.allocator, registry_index.scenes, scene_path)) orelse {
+        if (self.list.items.len > 0) status.set("the scene is not registered, so its collections are not saved", .{});
+        return self.list.items.len == 0;
+    };
+    if (entry.collections == null and self.list.items.len == 0) return true;
+    var relative_buffer: [512]u8 = undefined;
+    const relative = entry.collections orelse findPath(&relative_buffer, entry.source_path) orelse {
+        status.set("save failed: the collections' file name for {s} is too long", .{entry.source_path});
+        return false;
+    };
+    const path = try registry_index.makeSourcePath(self.allocator, relative);
+    defer self.allocator.free(path);
+    var out: std.Io.Writer.Allocating = .init(self.allocator);
+    defer out.deinit();
+    // Written into memory: a write that fails is out of memory.
+    self.write(&out.writer) catch return error.OutOfMemory;
+    utils.file.writeAtomically(io, path, out.written()) catch |err| {
+        status.set("save failed: {s}: {t}", .{ relative, err });
+        return false;
+    };
+    if (entry.collections == null) {
+        return registering.setSceneCollections(self.allocator, io, status, registry_path, entry.name, relative);
+    }
+    return true;
+}
+
+/// Where a scene's collections file goes, beside it: `scenes/level.json` → `scenes/level.collections.json`.
+fn findPath(buffer: []u8, scene_source: []const u8) ?[]const u8 {
+    const stem = if (std.mem.endsWith(u8, scene_source, ".json")) scene_source[0 .. scene_source.len - ".json".len] else scene_source;
+    return std.fmt.bufPrint(buffer, "{s}.collections.json", .{stem}) catch null;
 }
 
 /// The collections a file holds, as `asset.Collections.parse` reads them. What the editor cannot keep

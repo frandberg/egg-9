@@ -8,11 +8,17 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const engine = @import("egg-9");
+const asset = @import("asset");
+const utils = @import("utils");
 const assets_overlay = @import("../assets/assets_overlay.zig");
+const RegistryIndex = @import("../assets/RegistryIndex.zig");
+const Status = @import("../ui/Status.zig");
 
 const Assets = engine.Assets;
 const Tilemap = engine.asset.Tilemap;
 const Handle = engine.asset.TilemapHandle;
+
+const log = std.log.scoped(.editor);
 
 const TileEdits = @This();
 
@@ -84,6 +90,50 @@ pub fn seed(self: *TileEdits, handle: Handle, source_path: []const u8, bytes: []
     if (existing) |old| old.arena.deinit();
     map.* = .{ .arena = arena, .parsed = parsed, .cells = cells, .saved = saved, .source_path = path, .revision = next_revision };
     entry.value_ptr.* = map;
+}
+
+/// Start editing `handle` from its source, which `registry_index` names (`seed`): a map the registry
+/// lacks is `error.AssetUnregistered`, and a source that cannot be read or parsed its own error.
+pub fn readSource(self: *TileEdits, io: std.Io, registry_index: *const RegistryIndex, handle: Handle) (std.Io.Dir.ReadFileAllocError || Tilemap.ParseError || error{AssetUnregistered})!void {
+    const entry = RegistryIndex.find(RegistryIndex.Tilemap, registry_index.tilemaps, handle) orelse return error.AssetUnregistered;
+    const path = try registry_index.makeSourcePath(self.allocator, entry.source_path);
+    defer self.allocator.free(path);
+    const bytes = try std.Io.Dir.cwd().readFileAlloc(io, path, self.allocator, .limited(asset.max_source_bytes));
+    defer self.allocator.free(bytes);
+    try self.seed(handle, path, bytes);
+}
+
+/// `readSource`, and a map whose source cannot be read drawn from its artifact and not paintable, with
+/// a warning saying why (`markUnreadable`); out of memory, it is read next time.
+pub fn seedSource(self: *TileEdits, io: std.Io, registry_index: *const RegistryIndex, handle: Handle) std.mem.Allocator.Error!void {
+    self.readSource(io, registry_index, handle) catch |err| switch (err) {
+        error.OutOfMemory => |e| return e,
+        else => {
+            log.warn("tilemap {f}: cannot read its source ({t}); it is drawn as built and cannot be painted", .{ handle, err });
+            try self.markUnreadable(handle);
+        },
+    };
+}
+
+/// Every map painted since it was read or saved, written to its source, which the next build turns into
+/// the artifact the game ships. How many were; `null` when one could not be, the reason in `status`.
+pub fn saveModified(self: *TileEdits, io: std.Io, status: *Status) std.mem.Allocator.Error!?usize {
+    var saved: usize = 0;
+    for (self.maps.values()) |held| {
+        const map = held orelse continue;
+        if (!map.isModified()) continue;
+        var out: std.Io.Writer.Allocating = .init(self.allocator);
+        defer out.deinit();
+        // Written into memory: a write that fails is out of memory.
+        map.current().write(&out.writer) catch return error.OutOfMemory;
+        utils.file.writeAtomically(io, map.source_path, out.written()) catch |err| {
+            status.set("save failed: {s}: {t}", .{ map.source_path, err });
+            return null;
+        };
+        map.markSaved();
+        saved += 1;
+    }
+    return saved;
 }
 
 /// Remember that `handle`'s source could not be read, so it is not tried every frame. A map already

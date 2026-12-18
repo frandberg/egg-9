@@ -169,12 +169,12 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                 allocator.free(path);
                 return err;
             };
-            const collections = if (kind == .scene) readCollections(allocator, io, registry_index, path, &scene) catch |err| {
+            const collections = if (kind == .scene) Collections.load(allocator, io, registry_index, path, Scene, &scene) catch |err| {
                 scene.deinit();
                 allocator.free(path);
                 return err;
             } else Collections.init(allocator);
-            const authoring = readAuthoring(allocator, io, path) catch |err| {
+            const authoring = Authoring.load(allocator, io, path) catch |err| {
                 var held = collections;
                 held.deinit();
                 scene.deinit();
@@ -749,50 +749,15 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             };
             // The collections after the scene: a crash between the two leaves a list naming what the saved
             // scene may lack, which the build names and the next open drops.
-            if (!try self.saveCollections()) return;
-            if (!try self.saveAuthoring()) return;
+            if (!try self.collections.save(self.io, self.status, self.registry_index, self.registry_path, self.scene_path)) return;
+            if (!try self.authoring.save(self.io, self.status, self.scene_path)) return;
             if (!is_2d) {
                 self.history.markSaved();
                 self.status.set("saved {d} {s}", .{ self.scene.count(), Status.pluralize(self.scene.count(), "entity", "entities") });
                 return;
             }
-            // Every painted map to its source, which the next build turns into the artifact the game ships.
-            var maps_saved: usize = 0;
-            for (self.tile_edits.maps.values()) |held| {
-                const map = held orelse continue;
-                if (!map.isModified()) continue;
-                var map_out: std.Io.Writer.Allocating = .init(self.allocator);
-                defer map_out.deinit();
-                map.current().write(&map_out.writer) catch return error.OutOfMemory;
-                utils.file.writeAtomically(self.io, map.source_path, map_out.written()) catch |err| {
-                    self.status.set("save failed: {s}: {t}", .{ map.source_path, err });
-                    return;
-                };
-                map.markSaved();
-                maps_saved += 1;
-            }
-            // And every edited animator to its source, as a map is.
-            var animators_saved: usize = 0;
-            for (self.animator_edits.animators.values()) |held| {
-                const edited_animator = held orelse continue;
-                if (!edited_animator.isModified()) continue;
-                var animator_out: std.Io.Writer.Allocating = .init(self.allocator);
-                defer animator_out.deinit();
-                var animator_diagnostics: engine.scene.storage.Diagnostics = .{};
-                engine.scene2d.saveAnimator(edited_animator.animator, &animator_out.writer, &animator_diagnostics) catch |err| switch (err) {
-                    error.WriteFailed => return error.OutOfMemory,
-                    else => {
-                        self.status.set("save failed: {s}: {t} {f}", .{ edited_animator.source_path, err, animator_diagnostics });
-                        return;
-                    },
-                };
-                utils.file.writeAtomically(self.io, edited_animator.source_path, animator_out.written()) catch |err| {
-                    self.status.set("save failed: {s}: {t}", .{ edited_animator.source_path, err });
-                    return;
-                };
-                edited_animator.markSaved();
-                animators_saved += 1;
-            }
+            const maps_saved = (try self.tile_edits.saveModified(self.io, self.status)) orelse return;
+            const animators_saved = (try self.animator_edits.saveModified(self.io, self.status)) orelse return;
             self.history.markSaved();
             self.status.set("saved {d} {s}, {d} {s} and {d} {s}", .{ self.scene.count(), Status.pluralize(self.scene.count(), "entity", "entities"), maps_saved, Status.pluralize(maps_saved, "tilemap", "tilemaps"), animators_saved, Status.pluralize(animators_saved, "animator", "animators") });
         }
@@ -801,7 +766,7 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
         /// prefab, as File → New prefab makes one.
         fn savePrefab(self: *Self) !void {
             if (!try self.writePrefab(self.scene_path, &self.scene)) return;
-            if (!try self.saveAuthoring()) return;
+            if (!try self.authoring.save(self.io, self.status, self.scene_path)) return;
             self.history.markSaved();
             self.status.set("saved {s}", .{self.findName()});
         }
@@ -989,11 +954,11 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                     return;
                 },
             };
-            const collections = if (!self.isPrefab()) readCollections(self.allocator, self.io, self.registry_index, self.scene_path, &reloaded) catch |err| {
+            const collections = if (!self.isPrefab()) Collections.load(self.allocator, self.io, self.registry_index, self.scene_path, Scene, &reloaded) catch |err| {
                 reloaded.deinit();
                 return err;
             } else Collections.init(self.allocator);
-            const authoring = readAuthoring(self.allocator, self.io, self.scene_path) catch |err| {
+            const authoring = Authoring.load(self.allocator, self.io, self.scene_path) catch |err| {
                 var held = collections;
                 held.deinit();
                 reloaded.deinit();
@@ -1008,9 +973,9 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             if (is_2d) {
                 // The painted maps back to their sources, too: a revert is of everything unsaved.
                 try self.endStroke();
-                for (self.tile_edits.maps.keys()) |handle| try self.seedTiles(handle);
+                for (self.tile_edits.maps.keys()) |handle| try self.tile_edits.seedSource(self.io, self.registry_index, handle);
                 // And the animators.
-                for (self.animator_edits.animators.keys()) |handle| try self.seedAnimator(handle);
+                for (self.animator_edits.animators.keys()) |handle| try self.animator_edits.seedSource(self.io, self.registry_index, handle);
             }
             // A scene reloaded from disk starts a history of its own: undoing into the discarded edits would
             // apply them to a scene they were not made against.
@@ -1033,9 +998,9 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
                     },
                 };
                 errdefer scene.deinit();
-                var collections = try readCollections(self.allocator, self.io, self.registry_index, path, &scene);
+                var collections = try Collections.load(self.allocator, self.io, self.registry_index, path, Scene, &scene);
                 errdefer collections.deinit();
-                var authoring = try readAuthoring(self.allocator, self.io, path);
+                var authoring = try Authoring.load(self.allocator, self.io, path);
                 errdefer authoring.deinit();
                 break :read .{ scene, try self.allocator.dupeSentinel(u8, path, 0), collections, authoring };
             };
@@ -1067,29 +1032,8 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             var maps = self.resolved.constQuery(&.{component});
             while (maps.next()) |item| {
                 const map = @field(item, @tagName(component)).map;
-                if (!self.tile_edits.isKnown(map)) try self.seedTiles(map);
+                if (!self.tile_edits.isKnown(map)) try self.tile_edits.seedSource(self.io, self.registry_index, map);
             }
-        }
-
-        /// Read `handle`'s source into `tile_edits`. A map whose source cannot be read is drawn from its
-        /// artifact and cannot be painted, with a warning saying why; out of memory, it is read next time.
-        fn seedTiles(self: *Self, handle: TilemapHandle) !void {
-            self.readTiles(handle) catch |err| switch (err) {
-                error.OutOfMemory => |e| return e,
-                else => {
-                    log.warn("tilemap {f}: cannot read its source ({t}); it is drawn as built and cannot be painted", .{ handle, err });
-                    try self.tile_edits.markUnreadable(handle);
-                },
-            };
-        }
-
-        fn readTiles(self: *Self, handle: TilemapHandle) (std.Io.Dir.ReadFileAllocError || engine.asset.Tilemap.ParseError || error{AssetUnregistered})!void {
-            const entry = RegistryIndex.find(RegistryIndex.Tilemap, self.registry_index.tilemaps, handle) orelse return error.AssetUnregistered;
-            const path = try self.registry_index.makeSourcePath(self.allocator, entry.source_path);
-            defer self.allocator.free(path);
-            const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(asset_module.max_source_bytes));
-            defer self.allocator.free(bytes);
-            try self.tile_edits.seed(handle, path, bytes);
         }
 
         /// Read each animator's source the first time a scene's sprite is drawn by it: what is shown, edited,
@@ -1099,29 +1043,8 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             if (self.kind != .scene) return;
             var animated = self.resolved.constQuery(&.{.animation});
             while (animated.next()) |item| {
-                if (!self.animator_edits.isKnown(item.animation.animator)) try self.seedAnimator(item.animation.animator);
+                if (!self.animator_edits.isKnown(item.animation.animator)) try self.animator_edits.seedSource(self.io, self.registry_index, item.animation.animator);
             }
-        }
-
-        /// Read `handle`'s source into `animator_edits`. One whose source cannot be read is drawn from what the
-        /// assets serve and cannot be edited, with a warning saying why; out of memory, it is read next time.
-        fn seedAnimator(self: *Self, handle: engine.asset.AnimatorHandle) !void {
-            self.readAnimator(handle) catch |err| switch (err) {
-                error.OutOfMemory => |e| return e,
-                else => {
-                    log.warn("animator {f}: cannot read its source ({t}); it is drawn as built and cannot be edited", .{ handle, err });
-                    try self.animator_edits.markUnreadable(handle);
-                },
-            };
-        }
-
-        fn readAnimator(self: *Self, handle: engine.asset.AnimatorHandle) (std.Io.Dir.ReadFileAllocError || engine.scene2d.AnimatorParseError || error{AssetUnregistered})!void {
-            const entry = RegistryIndex.find(RegistryIndex.Animator, self.registry_index.animators, handle) orelse return error.AssetUnregistered;
-            const path = try self.registry_index.makeSourcePath(self.allocator, entry.source_path);
-            defer self.allocator.free(path);
-            const bytes = try std.Io.Dir.cwd().readFileAlloc(self.io, path, self.allocator, .limited(asset_module.max_source_bytes));
-            defer self.allocator.free(bytes);
-            try self.animator_edits.seed(handle, path, bytes);
         }
 
         /// A brush stroke on `map` begins: a press. Press to release is one undo step (`endStroke`).
@@ -1146,124 +1069,6 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             const map = self.tile_edits.get(stroke.map) orelse return;
             if (std.mem.eql(u16, stroke.before, map.cells)) return;
             try self.history.recordTiles(stroke.map, stroke.before, map.cells);
-        }
-
-        /// The collections of the scene at `scene_path`, read from the file its registry entry names: none for
-        /// a scene with no such file or not registered, and none, with a warning, for a file that cannot be
-        /// read. What the file holds that the scene lacks is dropped, with a warning, so the next save writes
-        /// lists the build accepts.
-        fn readCollections(allocator: std.mem.Allocator, io: std.Io, registry_index: *const RegistryIndex, scene_path: []const u8, scene: *const Scene) !Collections {
-            const entry = (try registry_index.findBySource(RegistryIndex.Scene, allocator, registry_index.scenes, scene_path)) orelse return .init(allocator);
-            const relative = entry.collections orelse return .init(allocator);
-            const path = try registry_index.makeSourcePath(allocator, relative);
-            defer allocator.free(path);
-            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset_module.max_source_bytes)) catch |err| switch (err) {
-                error.OutOfMemory => |e| return e,
-                else => {
-                    log.warn("{s}: cannot read the scene's collections ({t}); it has none until they are saved", .{ path, err });
-                    return .init(allocator);
-                },
-            };
-            defer allocator.free(bytes);
-            var arena: std.heap.ArenaAllocator = .init(allocator);
-            defer arena.deinit();
-            const file = asset_module.Collections.parse(arena.allocator(), bytes) catch |err| switch (err) {
-                error.OutOfMemory => |e| return e,
-                else => {
-                    log.warn("{s}: {t}; the scene has no collections until they are saved", .{ path, err });
-                    return .init(allocator);
-                },
-            };
-            var collections = try Collections.fromFile(allocator, file);
-            const dropped = collections.dropMissing(Scene, scene);
-            if (dropped > 0) log.warn("{s}: {d} listed entities are not in the scene, and are dropped", .{ path, dropped });
-            return collections;
-        }
-
-        /// The scene's collections to their file — beside the scene, `<stem>.collections.json`, the first
-        /// time, recorded in its registry entry. Nothing to write for a scene with none and no file. Whether
-        /// the save may go on; the reason in the status when not.
-        fn saveCollections(self: *Self) !bool {
-            const entry = (try self.registry_index.findBySource(RegistryIndex.Scene, self.allocator, self.registry_index.scenes, self.scene_path)) orelse {
-                if (self.collections.list.items.len > 0) self.status.set("the scene is not registered, so its collections are not saved", .{});
-                return self.collections.list.items.len == 0;
-            };
-            if (entry.collections == null and self.collections.list.items.len == 0) return true;
-            var relative_buffer: [512]u8 = undefined;
-            const relative = entry.collections orelse findCollectionsPath(&relative_buffer, entry.source_path) orelse {
-                self.status.set("save failed: the collections' file name for {s} is too long", .{entry.source_path});
-                return false;
-            };
-            const path = try self.registry_index.makeSourcePath(self.allocator, relative);
-            defer self.allocator.free(path);
-            var out: std.Io.Writer.Allocating = .init(self.allocator);
-            defer out.deinit();
-            // Written into memory: a write that fails is out of memory.
-            self.collections.write(&out.writer) catch return error.OutOfMemory;
-            utils.file.writeAtomically(self.io, path, out.written()) catch |err| {
-                self.status.set("save failed: {s}: {t}", .{ relative, err });
-                return false;
-            };
-            if (entry.collections == null) {
-                return registering.setSceneCollections(self.allocator, self.io, self.status, self.registry_path, entry.name, relative);
-            }
-            return true;
-        }
-
-        /// Where a scene's collections file goes, beside it: `scenes/level.json` → `scenes/level.collections.json`.
-        fn findCollectionsPath(buffer: []u8, scene_source: []const u8) ?[]const u8 {
-            const stem = if (std.mem.endsWith(u8, scene_source, ".json")) scene_source[0 .. scene_source.len - ".json".len] else scene_source;
-            return std.fmt.bufPrint(buffer, "{s}.collections.json", .{stem}) catch null;
-        }
-
-        /// What the editor kept of how the scene or prefab at `scene_path` is authored, from the file beside
-        /// it (`findAuthoringPath`): nothing for one with no such file, and nothing, with a warning, for a file
-        /// that cannot be read or parsed — which the next save then writes over.
-        fn readAuthoring(allocator: std.mem.Allocator, io: std.Io, scene_path: []const u8) !Authoring {
-            const path = try findAuthoringPath(allocator, scene_path);
-            defer allocator.free(path);
-            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, allocator, .limited(asset_module.max_source_bytes)) catch |err| switch (err) {
-                error.FileNotFound => return .init(allocator),
-                error.OutOfMemory => |e| return e,
-                else => {
-                    log.warn("{s}: cannot read it ({t}); nothing is fitted until it is saved", .{ path, err });
-                    return .init(allocator);
-                },
-            };
-            defer allocator.free(bytes);
-            return Authoring.parse(allocator, bytes) catch |err| switch (err) {
-                error.OutOfMemory => |e| e,
-                else => {
-                    log.warn("{s}: {t}; nothing is fitted until it is saved", .{ path, err });
-                    return .init(allocator);
-                },
-            };
-        }
-
-        /// The authoring to its file beside the scene or prefab: written while it holds anything, or once it
-        /// has a file, and never made empty. Whether the save may go on; the reason in the status when not.
-        fn saveAuthoring(self: *Self) !bool {
-            const path = try findAuthoringPath(self.allocator, self.scene_path);
-            defer self.allocator.free(path);
-            if (self.authoring.isEmpty()) {
-                std.Io.Dir.cwd().access(self.io, path, .{}) catch return true;
-            }
-            var out: std.Io.Writer.Allocating = .init(self.allocator);
-            defer out.deinit();
-            // Written into memory: a write that fails is out of memory.
-            self.authoring.write(&out.writer) catch return error.OutOfMemory;
-            utils.file.writeAtomically(self.io, path, out.written()) catch |err| {
-                self.status.set("save failed: {s}: {t}", .{ std.fs.path.basename(path), err });
-                return false;
-            };
-            return true;
-        }
-
-        /// Where a scene's or prefab's authoring file goes, beside it: `scenes/level.json` →
-        /// `scenes/level.editor.json`. Owned by `allocator`.
-        fn findAuthoringPath(allocator: std.mem.Allocator, scene_path: []const u8) ![]u8 {
-            const stem = if (std.mem.endsWith(u8, scene_path, ".json")) scene_path[0 .. scene_path.len - ".json".len] else scene_path;
-            return std.fmt.allocPrint(allocator, "{s}.editor.json", .{stem});
         }
 
         /// The scene *source* file, not its built artifact: the editor edits what is committed, and the next
@@ -1857,8 +1662,8 @@ test "an entity with nothing to make a prefab of, and a map or an animator the r
     try document.scene.put(bare, .{ .tag = try .fromText("bare"), .transform = .{ .position = .{ .x = 3, .y = 0, .z = 0 } } });
     try std.testing.expectError(error.PrefabEmpty, document.makePrefabFile(bare));
     // The fixture's registry holds two prefabs and nothing else.
-    try std.testing.expectError(error.AssetUnregistered, document.readTiles(.fromInt(0x00000000_0000_4000_8000_0000000000f1)));
-    try std.testing.expectError(error.AssetUnregistered, document.readAnimator(.fromInt(0x00000000_0000_4000_8000_0000000000f2)));
+    try std.testing.expectError(error.AssetUnregistered, document.tile_edits.readSource(document.io, document.registry_index, .fromInt(0x00000000_0000_4000_8000_0000000000f1)));
+    try std.testing.expectError(error.AssetUnregistered, document.animator_edits.readSource(document.io, document.registry_index, .fromInt(0x00000000_0000_4000_8000_0000000000f2)));
 }
 
 /// A project in a temporary directory with one scene, `level` — `coin_1`, `coin_2` and `saw` — and,
@@ -1954,7 +1759,7 @@ test "collections that cannot be read for want of memory are an error, never a s
     var fail_index: usize = 0;
     while (true) : (fail_index += 1) {
         var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = fail_index });
-        var collections = Document2D.readCollections(failing.allocator(), std.testing.io, &fixture.registry_index, level, &fixture.document.scene) catch |err| {
+        var collections = Collections.load(failing.allocator(), std.testing.io, &fixture.registry_index, level, Scene2D, &fixture.document.scene) catch |err| {
             try std.testing.expectEqual(error.OutOfMemory, err);
             continue;
         };

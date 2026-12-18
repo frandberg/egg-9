@@ -28,8 +28,9 @@ the ImGui integration's rules.
   and the game's library. The parts:
   - `document/document` — `Document(format)`, one per kind of scene: the scene, the selection, the history, the tilemaps being painted
     (`TileEdits`), the animators being edited (`AnimatorEdits`) and a brush stroke under way, and what
-    changes them as a whole: the clipboard, undo, redo, save, revert, opening another scene, reading
-    tile and animator sources;
+    changes them as a whole: the clipboard, undo, redo, save, revert, opening another scene, seeding
+    the tilemaps and animators it draws — each file read and written by what keeps it: `TileEdits` and
+    `AnimatorEdits` their sources, `Collections` and `Authoring` the files beside the scene;
   - `scene_view2d/SceneView2D` — a 2D scene seen through the viewport: the edit view's renderer and
     drawing, the camera, picking, box selection, the gizmo, the grid, the brush's settings — drawing
     into the application's one `imgui.Viewport` (shared with the 3D view and a game playing) by the
