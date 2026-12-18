@@ -93,6 +93,29 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     version: a quarter of the bytes on disk and on the device, which is where the next step for
     textures lies.
 
+## Baked sounds
+
+- **Every sound the runtime loads is a baked sound** (`format/SoundClip.zig`, `egg9.sound`): its
+  frames of little-endian 16-bit samples, interleaved, at the rate its source was recorded at, behind
+  a header of eight magic bytes and six little-endian `u32`s — version, format, channels, rate, frames,
+  and a zero — shaped as `TextureImage` is, for its reasons: one file of samples, nothing in it a
+  person edits, a header the loader checks with no parser, its own envelope refusing what is not one
+  (`SoundClipUnrecognized`) and another build's version (`SoundClipVersionUnsupported`). The baker
+  writes it from a WAV or an Ogg Vorbis file (`src/tools/asset_baker/CLAUDE.md`).
+  - **`parse` refuses whatever the mixer would**: a format other than `pcm_s16`
+    (`SoundClipFormatUnknown`), no channel or more than two (`SoundClipChannelsUnsupported`), a rate
+    outside 8 to 192 kHz (`SoundClipRateOutOfRange`), no frame (`SoundClipEmpty`) — each
+    `core.Audio.createSound`'s own refusal, its bounds restated because `format/` is pure `std` — and a
+    length not exactly what the frames make (`SoundClipLengthMismatch`). So a clip that parses is one
+    a sound is made from without a second check.
+  - **At the source's own rate, not the mixer's**: a voice resamples its sound to the mixer's rate as
+    it plays, which pitch needs anyway, so baking at 48 kHz would be a second resampling.
+  - **16-bit, uncompressed, whole**: a sound is loaded entirely before it plays — music too, some 10 MB
+    a stereo minute — since nothing streams yet. A compressed or streamed sound is a new `Format` and a
+    version.
+  - **Samples are read through `readSamples`**, not as `i16`s in place: the file says little-endian,
+    and a slice of the file's bytes is aligned to nothing in particular.
+
 ## Scenes and prefabs
 
 - **A scene is an asset copied as authored, and its metadata is empty.** Its components belong to

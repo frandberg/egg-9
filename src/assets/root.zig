@@ -44,6 +44,8 @@ pub const gltf = format.gltf;
 pub const pages = format.pages;
 /// A texture baked for the GPU: its texels and mip levels, ready to upload.
 pub const TextureImage = format.TextureImage;
+/// A sound baked for the mixer: its frames of 16-bit samples at its own rate.
+pub const SoundClip = format.SoundClip;
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with — this module's, and an
 /// app's own files — checked by one function.
 pub const envelope = format.envelope;

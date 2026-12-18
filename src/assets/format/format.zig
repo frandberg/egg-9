@@ -43,6 +43,9 @@ pub const gltf = @import("gltf.zig");
 /// A texture baked for the GPU — every image the runtime loads: its texels and mip levels, ready to
 /// upload. See `TextureImage.zig`.
 pub const TextureImage = @import("TextureImage.zig");
+/// A sound baked for the mixer — every sound the runtime loads: its frames of 16-bit samples at its own
+/// rate. See `SoundClip.zig`.
+pub const SoundClip = @import("SoundClip.zig");
 /// What every page shares — an atlas's, a font's and a mesh's.
 pub const pages = @import("pages.zig");
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with, checked once for all.
@@ -92,6 +95,7 @@ test {
     _ = @import("gltf.zig");
     _ = @import("pages.zig");
     _ = @import("TextureImage.zig");
+    _ = @import("SoundClip.zig");
     _ = @import("Project.zig");
     _ = @import("envelope.zig");
     _ = @import("Collections.zig");
