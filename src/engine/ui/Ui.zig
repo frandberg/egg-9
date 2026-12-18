@@ -9,7 +9,7 @@
 //! defer ui.deinit();
 //!
 //! // Each step, before the game reads its input:
-//! try ui.begin(input, canvas);
+//! try ui.begin(input, canvas, time_step);
 //! ui.window("Workbench", .{ .anchor = .right, .offset = .{ .x = -16, .y = 0 }, .width = 320 });
 //! ui.text("Health {d}/{d}", .{ health.current, health.max });
 //! if (ui.button("Make a spear", .{ .enabled = in_reach })) craft(.spear);
@@ -123,6 +123,11 @@ scrolls: std.AutoHashMapUnmanaged(Id, Scroll) = .empty,
 scrollers: std.ArrayList(Scroller) = .empty,
 /// Counts steps, so a scroll area not declared in one is forgotten.
 step: u32 = 0,
+/// The steps' durations added up: what a tooltip's delay is counted in.
+clock: std.Io.Duration = .zero,
+/// The widget whose tooltip the pointer rests on, and the `clock` it came to rest there at.
+resting: Id = none,
+rested_since: std.Io.Duration = .zero,
 /// The widget a press began on, until the button comes up.
 active: Id = none,
 /// Buttons pressed on the UI and not yet up: held back from `input()` until they are.
@@ -209,6 +214,8 @@ const Frame = struct {
     last: Id = none,
     /// The widget the open tooltip is of: what `last` is again once it ends.
     tooltip_of: Id = none,
+    /// A widget asking for a tooltip was under the pointer: whatever it rests on still is.
+    rested: bool = false,
     /// The pointer is over a scroll area: the wheel is the UI's.
     wheel_taken: bool = false,
 };
@@ -351,17 +358,19 @@ pub fn deinit(self: *Ui) void {
 /// What `begin` fails with: asking `canvas` its size, its content scale and its window's.
 pub const BeginError = core.WindowSystem.Canvas.Error;
 
-/// Starts a step: `polled` is the step's input, as the game is handed it, and `canvas` the one the UI
-/// is drawn on — sized from its pixels and the display's content scale, its pointer found in those
-/// pixels (`Canvas.pixelAt`).
-pub fn begin(self: *Ui, polled: Input, canvas: core.WindowSystem.Canvas) BeginError!void {
+/// Starts a step: `polled` is the step's input, as the game is handed it, `canvas` the one the UI is
+/// drawn on — sized from its pixels and the display's content scale, its pointer found in those
+/// pixels (`Canvas.pixelAt`) — and `time_step` how long the step is, as `onUpdate` is handed it.
+pub fn begin(self: *Ui, polled: Input, canvas: core.WindowSystem.Canvas, time_step: std.Io.Duration) BeginError!void {
     const view: screen.View = .{ .size = try canvas.framebufferSize(), .content_scale = (try canvas.contentScale()).x };
-    self.beginAt(polled, view, try canvas.pixelAt(polled.cursorPosition()));
+    self.beginAt(polled, view, try canvas.pixelAt(polled.cursorPosition()), time_step);
 }
 
 /// `begin` on `view`, the pointer at `pointer_pixel` — in the output's pixels from its top-left.
-fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2f) void {
+fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2f, time_step: std.Io.Duration) void {
     std.debug.assert(self.frame.source == null); // `begin` again before `end`
+    std.debug.assert(time_step.nanoseconds >= 0);
+    self.clock.nanoseconds += time_step.nanoseconds;
     self.quads.clearRetainingCapacity();
     self.decls.clearRetainingCapacity();
     const scale = view.content_scale;
@@ -400,6 +409,7 @@ pub fn end(self: *Ui) void {
     std.debug.assert(self.frame.source != null and self.frame.open.len == 1); // every box closed
     if (self.frame.open.constSlice()[0].node != null) self.drawLayout();
     self.forgetScrolls();
+    if (!self.frame.rested) self.resting = none;
     self.filterInput();
     if (!self.frame.pointer_down) self.active = none;
     self.frame.source = null;
@@ -674,9 +684,10 @@ pub fn tooltip(self: *Ui, comptime format: []const u8, args: anytype) void {
 
 /// Opens a tooltip of the widget declared last, while the pointer is over it: whether it is, and then
 /// what follows until `endTooltip` — icons, text, bars, rows of them — is inside it, down a column.
-/// It is drawn over everything in `Style.tooltip_panel`, by the pointer and kept on the canvas, no
-/// wider than its greatest width, its text wrapped to it. It takes no input: a button in it is never
-/// clicked. Call `endTooltip` only when it returns `true`:
+/// It shows once the pointer has rested on the widget for `Style.tooltip_delay`, and is drawn over
+/// everything in `Style.tooltip_panel`, by the pointer and kept on the canvas, no wider than its
+/// greatest width, its text wrapped to it. It takes no input: a button in it is never clicked. Call
+/// `endTooltip` only when it returns `true`:
 ///
 /// ```zig
 /// _ = ui.slot(index, item, .{});
@@ -688,6 +699,12 @@ pub fn tooltip(self: *Ui, comptime format: []const u8, args: anytype) void {
 pub fn beginTooltip(self: *Ui, options: TooltipOptions) bool {
     const widget = self.frame.last;
     if (!self.isHoveredId(widget)) return false;
+    self.frame.rested = true;
+    if (self.resting != widget) {
+        self.resting = widget;
+        self.rested_since = self.clock;
+    }
+    if (self.clock.nanoseconds - self.rested_since.nanoseconds < self.style.tooltip_delay.nanoseconds) return false;
     const padding = self.style.tooltip_padding;
     const offset = self.style.tooltip_offset;
     const parent = self.topMut();
@@ -1106,11 +1123,14 @@ const testing = struct {
         return .{ .font = text_layout.testing.font() };
     }
 
+    /// A step's length: a 60th of a second, to the nanosecond.
+    const time_step: std.Io.Duration = .fromNanoseconds(16_666_667);
+
     /// A step begun on `view` as on a Mac, where a cursor's coordinates are points: its pixel is the
     /// cursor times the content scale.
     fn begin(ui: *Ui, polled: Input, on: screen.View) void {
         const cursor = polled.cursorPosition();
-        ui.beginAt(polled, on, .{ .x = cursor.x * on.content_scale, .y = cursor.y * on.content_scale });
+        ui.beginAt(polled, on, .{ .x = cursor.x * on.content_scale, .y = cursor.y * on.content_scale }, time_step);
     }
 
     fn moveTo(state: *InputState, x: f32, y: f32) void {
@@ -1322,6 +1342,25 @@ test "a disabled button is never clicked, and still shows its tooltip" {
     try std.testing.expectEqual(@as(usize, 4), ui.quads.items.len);
 }
 
+test "a tooltip shows once the pointer has rested on its widget for the style's delay" {
+    var style = testing.style();
+    style.tooltip_delay = .fromMilliseconds(40);
+    var ui: Ui = .init(std.testing.allocator, style);
+    defer ui.deinit();
+    var state: InputState = .{};
+    // Steps of 16.67 ms: on the button from the second, it has rested 0, 16.7, 33.3 and then 50 ms,
+    // past the 40. Moved off for a step, it starts again from nothing.
+    const on = [_]bool{ false, true, true, true, true, false, true };
+    const shown = [_]bool{ false, false, false, false, true, false, false };
+    for (on, shown) |over, expected| {
+        state.beginFrame();
+        if (over) testing.moveTo(&state, 40, 40) else testing.moveTo(&state, 300, 300);
+        _ = testing.stepButton(&ui, &state, true);
+        // The window, the button and its glyphs, then the tooltip's box and its glyph.
+        try std.testing.expectEqual(@as(usize, if (expected) 6 else 4), ui.quads.items.len);
+    }
+}
+
 test "the pointer is found in the canvas's pixels, whatever their ratio to the cursor's coordinates" {
     // Content scale 1.5 on both: the window's button is from (28, 28) to (68, 59.2) points, its center
     // at (48, 43.6) points, 72 by 65.4 pixels in.
@@ -1342,7 +1381,7 @@ test "the pointer is found in the canvas's pixels, whatever their ratio to the c
                 testing.click(&state, .release);
             }
             const cursor = state.input().cursorPosition();
-            ui.beginAt(state.input(), view, .{ .x = cursor.x * pixels_per_coordinate, .y = cursor.y * pixels_per_coordinate });
+            ui.beginAt(state.input(), view, .{ .x = cursor.x * pixels_per_coordinate, .y = cursor.y * pixels_per_coordinate }, testing.time_step);
             ui.window("##w", .{ .anchor = .top_left, .offset = .{ .x = 16, .y = -16 } });
             clicked = ui.button("AA", .{});
             ui.endWindow();

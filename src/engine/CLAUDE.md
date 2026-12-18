@@ -1287,6 +1287,10 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   in the middle of the step, so it is opened there, and left out of its parent's place count, so a box
   after it is known by the same id whether it shows or not. It is known by its widget's id, which a
   popup holding a scroll area or a named box needs to keep their state while it shows.
+- **A tooltip's delay is counted in the steps `begin` is handed** (`time_step`, `Style.tooltip_delay`),
+  from the step the pointer first rests on its widget. Not a clock the UI reads: the step is the
+  game's own time, so a host holding its game still holds its tooltips still with it, and a test
+  steps it exactly.
 - **What of a box the pointer meets is its shape** (`Decl.shape`, remembered with the box): a
   hexagonal slot answers inside its hexagon, so neighbors in a honeycomb, whose boxes overlap, never
   both answer, and a box's corners outside it pass to what is beneath — to the game on the canvas.

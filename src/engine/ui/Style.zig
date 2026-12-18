@@ -5,6 +5,7 @@
 //! The font and the atlases are loaded assets, which must stay loaded while the `Ui` draws with them:
 //! a game loads them into its own `AssetSet` (`AssetSet.loadFont`, `loadAtlas`) and keeps them there.
 
+const std = @import("std");
 const core = @import("core");
 const math = @import("math");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
@@ -70,6 +71,9 @@ tooltip_padding: math.Vec2f = .{ .x = 12, .y = 6 },
 tooltip_max_width: f32 = 320,
 /// How far a tooltip is from the pointer, right and down.
 tooltip_offset: math.Vec2f = .{ .x = 16, .y = 16 },
+/// How long the pointer rests on a widget before its tooltip shows, counted in the steps `Ui.begin`
+/// is handed; zero shows it on the first step the pointer is over the widget.
+tooltip_delay: std.Io.Duration = .zero,
 /// How far a notch of the wheel scrolls a scroll area, in points.
 scroll_speed: f32 = 48,
 /// The bar along a scroll area's right edge showing what of it is in view, while it holds more than
