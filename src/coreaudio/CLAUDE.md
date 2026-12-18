@@ -11,8 +11,8 @@ and its device tests in `tests/`.
   mixing, an Objective-C surface with blocks and notifications, and a restart on every device change;
   AudioQueue hands buffers back tens of milliseconds late.
 - **The output knows no mixer**, and the mixer no output: `Output.Render` is a context pointer and a
-  function taking an interleaved `[]f32` to overwrite — a real type, never `anytype` — and the runtime
-  hands it `Mixer.render`. Nothing wires the two yet.
+  function taking an interleaved `[]f32` to overwrite — a real type, never `anytype` — which whatever
+  runs a program fills from `Mixer.render`. Nothing does yet.
 - **The format is the caller's** (`Output.Desc`: a rate and a count of channels, always f32,
   interleaved and packed), not constants here: the mixer's `Mixer.rate` and `Mixer.channels` are the
   one answer to what it renders, which whoever wires the two passes on. The unit's input scope on bus 0

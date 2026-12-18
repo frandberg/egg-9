@@ -72,7 +72,8 @@ pub fn init(desc: Desc) InitError!Output {
     const unit = instance orelse return error.Unexpected;
     errdefer _ = audiotoolbox.componentInstanceDispose(unit);
 
-    const bytes_per_frame = desc.channels * @sizeOf(f32);
+    // A count of channels whose frame's bytes overflow is one no unit takes.
+    const bytes_per_frame = std.math.mul(u32, desc.channels, @sizeOf(f32)) catch return error.OutputFormatUnsupported;
     const format: types.StreamBasicDescription = .{
         .m_sample_rate = @floatFromInt(desc.rate),
         .m_format_id = types.format_linear_pcm,
@@ -121,7 +122,7 @@ pub fn stop(self: *Output) void {
     self.started = false;
 }
 
-fn requireOutputDevice() InitError!void {
+fn requireOutputDevice() error{ OutputDeviceMissing, Unexpected }!void {
     const address: coreaudio.ObjectPropertyAddress = .{
         .m_selector = coreaudio.hardware_property_default_output_device,
         .m_scope = coreaudio.object_property_scope_global,

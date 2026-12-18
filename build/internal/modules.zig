@@ -295,7 +295,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .imports = &.{ .{ .name = "darwin", .module = darwin_module }, .{ .name = "cocoa_api", .module = cocoa_api.? } },
     });
     // The audio output, on darwin-zig's AudioToolbox: the default output unit calling a render function.
-    // It names no mixer, and the mixer names no output: the runtime wires the two.
+    // It names no mixer, and the mixer names no output: what runs a program wires the two (nothing yet).
     const coreaudio_api: ?*std.Build.Module = if (darwin) |darwin_module| b.addModule("coreaudio_api", .{
         .root_source_file = b.path("src/coreaudio/root.zig"),
         .target = target,

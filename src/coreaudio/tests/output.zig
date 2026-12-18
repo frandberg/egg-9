@@ -102,4 +102,6 @@ test "a format the unit cannot take is refused by name" {
     defer std.testing.log_level = level;
     // Ten million frames a second: far past any rate the unit converts from.
     try std.testing.expectError(error.OutputFormatUnsupported, Output.init(.{ .rate = 10_000_000, .channels = channels, .render = silence.render() }));
+    // So many channels that a frame's bytes overflow: refused before the unit is asked.
+    try std.testing.expectError(error.OutputFormatUnsupported, Output.init(.{ .rate = 48_000, .channels = std.math.maxInt(u32), .render = silence.render() }));
 }
