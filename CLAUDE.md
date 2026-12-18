@@ -215,7 +215,9 @@ At the root:
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the animators edited — read, undone, saved to their files and reverted, one left
     alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the
-    registry lacks — carrying an edit across a selection, a scene's collections — opened with it, what
+    registry lacks, its audio a bus of a real mixer paused with it, left paused by a step and taken
+    whole with what it forgot when it stops, a pause the mixer has no room for refused and a bus it has
+    no room to destroy destroyed once it has — carrying an edit across a selection, a scene's collections — opened with it, what
     they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
     duplicate joining after its original and a paste joining none, the first save writing them and
     recording their file — what the editor returns itself refused by name: a game needing a device, audio or a canvas

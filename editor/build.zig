@@ -156,6 +156,8 @@ pub fn addTests(b: *std.Build) *std.Build.Step {
         .imports = &imports,
     });
     tests_module.addOptions("editor_options", options);
+    // A real mixer, with no output, lent a played game as the editor's runtime lends its own.
+    tests_module.addImport("mixer", engineModule(b, "mixer"));
     tests_module.addAnonymousImport("fingerprint", .{ .root_source_file = b.addWriteFiles().add("fingerprint.zig", "pub const fingerprint = \"test-fingerprint\";\n") });
     return &b.addRunArtifact(b.addTest(.{ .root_module = tests_module })).step;
 }

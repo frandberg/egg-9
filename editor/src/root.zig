@@ -13,6 +13,7 @@ pub const app_desc: application.Desc = .{
     .platform = .{
         .window_system = .{},
         .gpu = .{ .rendering = true, .presentation = true },
+        .audio = .{},
     },
     .windows = &.{
         .{ .canvas = .main, .spec = .{ .title = options.name, .size = .{ .width = 1280, .height = 800 } } },

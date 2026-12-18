@@ -73,6 +73,9 @@ pub const Input = Core.Input;
 /// The fold from window events to an `Input` — what `application.Hosted` keeps for the app it runs.
 pub const InputState = Core.InputState;
 pub const Gpu = Core.Gpu;
+/// Audio: sounds, voices, buses and the listener, as a view of a mixer rooted at one bus — what an app
+/// declaring audio is handed (`Context.audio`).
+pub const Audio = Core.Audio;
 /// Frame-scoped recording: `Frame`, `CommandBuffer`, `RenderPass`, `RenderTarget`.
 pub const rendering = Core.rendering;
 /// The asset service an app is handed (`Context.assets`): counted loads and unloads, and the loaded

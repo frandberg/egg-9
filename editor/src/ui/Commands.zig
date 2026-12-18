@@ -386,7 +386,10 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .rename => app.hierarchy_panel.beginRename(format, document.selection.primary.?, document),
         .unparent => try document.reparent(document.selection.uuids(), null),
         .play => app.togglePlay(),
-        .pause => app.play.togglePause(),
+        .pause => app.play.togglePause() catch |err| switch (err) {
+            // The game's audio could not follow: the game is left as it was, for another try.
+            error.CommandQueueFull => app.status.set("the game is not paused or resumed: its mixer's queue is full; try again", .{}),
+        },
         .step => app.play.step(),
         .restart_play => app.restartPlay(),
         .move_tool => app.view_options.tool = .translate,
