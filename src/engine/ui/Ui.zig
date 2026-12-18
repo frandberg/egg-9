@@ -566,12 +566,17 @@ pub fn endGrid(self: *Ui) void {
 }
 
 /// Writes text formatted as `std.fmt` does, of any length, wrapped at its words to the width it is
-/// given; `\n` starts a line.
+/// given; `\n` starts a line. In `Style.text_color`.
 pub fn text(self: *Ui, comptime format: []const u8, args: anytype) void {
+    self.textColored(self.style.text_color, format, args);
+}
+
+/// Writes text as `text` does, in `color`: a cost the player cannot pay, a dim line under a title.
+pub fn textColored(self: *Ui, color: math.Color, comptime format: []const u8, args: anytype) void {
     self.scratch.clearRetainingCapacity();
     // Out of memory goes without the text for this step.
     self.scratch.print(self.allocator, format, args) catch return;
-    self.addTextNode(self.scratch.items, self.style.text_color, .words);
+    self.addTextNode(self.scratch.items, color, .words);
 }
 
 /// A button reading `caption`: whether it was clicked this step — pressed on it and released on it.
@@ -1439,6 +1444,23 @@ test "text is formatted at any length, past what a fixed buffer holds" {
     ui.end();
     // The window, 300 A's, and the 7 the font lacks, drawn as '?'.
     try std.testing.expectEqual(@as(usize, 1 + 300 + 1), ui.quads.items.len);
+}
+
+test "a text is drawn in the style's color, or in the one it is given" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    const red = math.Color.fromSrgb8(220, 40, 40, 255);
+    testing.begin(&ui, state.input(), testing.view);
+    ui.window("##w", .{});
+    ui.text("A", .{});
+    ui.textColored(red, "A", .{});
+    ui.endWindow();
+    ui.end();
+    // The window, then each "A"'s glyph.
+    try std.testing.expectEqual(@as(usize, 3), ui.quads.items.len);
+    try std.testing.expectEqual(ui.style.text_color, ui.quads.items[1].tint);
+    try std.testing.expectEqual(red, ui.quads.items[2].tint);
 }
 
 test "a label is kept at its point of the world as the camera shows it, by its anchor, and takes no input" {
