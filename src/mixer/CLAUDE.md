@@ -27,6 +27,23 @@ holds what is the mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
 - **Pan by an equal-power law for a mono voice, by balance for a stereo one** (`spatial.zig`): a mono
   voice is as loud wherever it is panned, both gains √½ at the middle; a stereo voice at the middle is
   its two channels as they are, which equal power would turn down by 3 dB.
+- **A placed voice is heard from its place, in the listener's frame** (`spatial.placedGains`): its
+  offset turned by the inverse of the listener's rotation, attenuated by its distance and panned by
+  the equal-power law by how far to the listener's right it is — the right axis's cosine, so a voice
+  ahead, behind or overhead sits in the middle. No HRTF and no doppler yet: an HRTF panner replaces
+  this one behind the same `placement` and `spatial`, and doppler adds a velocity to
+  `PositionUpdate`, zero by default — neither changes what a caller writes today.
+  - **A placed stereo sound is mixed to mono first**: one point has one sound; panning its two
+    channels apart would make the place say nothing.
+  - **The rolloffs** (`spatial.attenuate`): `inverse` is min/d, how pressure falls in the open;
+    `linear` reaches silence at `max_distance`; `exponential` is (min/d)², steeper, for a sound that
+    should die off fast. Every one is clamped: whole within `min_distance`, held at `max_distance`
+    beyond it — OpenAL's clamped models, so a far voice is quiet rather than gone unless it is linear.
+  - **A voice hears the listener of the nearest bus above it that has one**, the root's the origin
+    facing +z until set: so a host's bus holding a game's voices has the game's listener, and a
+    host's own voices beside it keep the host's.
+  - **2D is the same math**: a 2D world listens from `Transform3D.fromTransform2D(camera)` and places
+    at z 0, which is the same layout as on a 3D world's ground (`spatial.zig`'s test).
 - **Paused freezes, muted only silences**: a paused voice, or one under a paused bus, holds its
   position and its ramps; a muted one plays on unheard, as a radio turned down does.
 - **The real-time rules** (`Graph.zig`): on the audio thread nothing allocates, locks, logs, waits or

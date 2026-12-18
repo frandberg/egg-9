@@ -87,7 +87,11 @@ At the root:
     event ring could not take reported later, a released sound handed back after its voices and held
     while there is no room to say so; a bus destroyed taking its voices; a render of any length the
     frames of one in whole blocks; the ring in order across its end and full by name; the Hermite
-    curve within its bound of a sine, and the pan laws;
+    curve within its bound of a sine, and the pan laws; a placed voice heard by the nearest listener
+    above it, a placed stereo sound mixed to mono and moved, an unplaced one placed by a position;
+    attenuation whole within its near distance, held at its far one and falling between for each
+    rolloff; a voice on the side of the listener it is on however the listener turns; a 2D placement
+    heard as the same layout on a 3D world's ground;
   - **`gpu_parts`**: a destroyed resource held until both timelines pass what it waits for, oldest
     first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
     reused and coalesced, a push of shader constants reaching every stage it overlaps, each

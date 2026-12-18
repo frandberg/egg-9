@@ -5,6 +5,7 @@
 //! it runs on the platform's real-time audio thread (`src/mixer/CLAUDE.md`).
 
 const std = @import("std");
+const math = @import("math");
 const core = @import("core");
 const command = @import("command.zig");
 const resample = @import("resample.zig");
@@ -59,6 +60,9 @@ const VoiceState = struct {
     /// Stopped: it ends when its fade reaches zero.
     stopping: bool = false,
     pan: f32 = 0,
+    /// Where it is, if it is placed.
+    placement: ?math.Vec3f = null,
+    spatial: Voice.Spatial = .{},
     /// Its gain in each channel at the end of the last block it was mixed in — its pan by its buses —
     /// which the next block moves from.
     last_gains: [2]f32 = .{ 0, 0 },
@@ -70,6 +74,9 @@ const BusState = struct {
     volume: Ramp = .{},
     muted: bool = false,
     paused: bool = false,
+    /// What the placed voices under it hear, unless a bus between has one of its own. The root's is
+    /// the origin, facing +z, until one is set.
+    listener: ?math.Transform3D = null,
 };
 
 /// A value moving linearly to a target over a number of frames, landing on it exactly.
@@ -113,7 +120,7 @@ pub fn init(allocator: std.mem.Allocator, max_voices: u32, max_buses: BusIndex) 
     const buses = try allocator.alloc(BusState, max_buses);
     errdefer allocator.free(buses);
     @memset(buses, .{});
-    buses[root_bus].alive = true;
+    buses[root_bus] = .{ .alive = true, .listener = .identity };
     const chain_gains = try allocator.alloc(f32, max_buses);
     errdefer allocator.free(chain_gains);
     const chain_paused = try allocator.alloc(bool, max_buses);
@@ -151,6 +158,9 @@ pub fn apply(self: *Graph, cmd: Command, events: *Events) bool {
         .set_pan => |set| if (self.findVoice(set.voice)) |voice| {
             voice.pan = set.pan;
         },
+        .set_position => |set| if (self.findVoice(set.voice)) |voice| {
+            voice.placement = set.position;
+        },
         .create_bus => |create| if (create.bus < self.buses.len and create.parent < self.buses.len) {
             self.buses[create.bus] = .{ .alive = true, .parent = create.parent };
         },
@@ -166,6 +176,9 @@ pub fn apply(self: *Graph, cmd: Command, events: *Events) bool {
         },
         .set_bus_paused => |set| if (set.bus < self.buses.len) {
             self.buses[set.bus].paused = set.paused;
+        },
+        .set_listener => |set| if (set.bus < self.buses.len) {
+            self.buses[set.bus].listener = set.listener;
         },
         .release_sound => |sound| {
             if (events.freeCount() == 0) return false;
@@ -192,6 +205,8 @@ fn startVoice(self: *Graph, desc: command.Play) void {
         .volume = .{ .value = desc.volume, .target = desc.volume },
         .fade = .{},
         .pan = desc.pan,
+        .placement = desc.placement,
+        .spatial = desc.spatial,
     };
     if (desc.fade_in_frames > 0) {
         voice.fade.value = 0;
@@ -258,11 +273,14 @@ fn renderBlock(self: *Graph, out: []f32, frames: u32, events: *Events) void {
         const start = voice.last_gains;
         const finish = self.gainsOf(voice, self.chain_gains[voice.bus]);
         const span: f32 = @floatFromInt(frames);
+        // A placed stereo sound is heard from one point: its channels mixed to mono first.
+        const downmix = voice.placement != null and voice.sound.channels == 2;
         const frame_count: f64 = @floatFromInt(voice.sound.frameCount());
         for (0..frames) |k| {
             const t = @as(f32, @floatFromInt(k)) / span;
             const envelope = voice.volume.value * voice.fade.value;
-            const sample = resample.frameAt(voice.sound, voice.position, voice.looping);
+            const read = resample.frameAt(voice.sound, voice.position, voice.looping);
+            const sample: [2]f32 = if (downmix) @splat((read[0] + read[1]) / 2) else read;
             out[k * channels] += sample[0] * envelope * (start[0] + (finish[0] - start[0]) * t);
             out[k * channels + 1] += sample[1] * envelope * (start[1] + (finish[1] - start[1]) * t);
 
@@ -285,11 +303,26 @@ fn renderBlock(self: *Graph, out: []f32, frames: u32, events: *Events) void {
     }
 }
 
-/// A voice's gain in each channel by its pan, its buses' gain `chain_gain` included.
+/// A voice's gain in each channel by its place or its pan, its buses' gain `chain_gain` included.
 fn gainsOf(self: *const Graph, voice: *const VoiceState, chain_gain: f32) [2]f32 {
-    _ = self;
-    const pan = if (voice.sound.channels == 1) spatial.equalPower(voice.pan) else spatial.balance(voice.pan);
-    return .{ pan[0] * chain_gain, pan[1] * chain_gain };
+    const gains = if (voice.placement) |position|
+        spatial.placedGains(self.findListener(voice.bus), position, voice.spatial)
+    else if (voice.sound.channels == 1)
+        spatial.equalPower(voice.pan)
+    else
+        spatial.balance(voice.pan);
+    return .{ gains[0] * chain_gain, gains[1] * chain_gain };
+}
+
+/// The listener of the nearest bus at or above `bus` that has one: the root's, if none between does.
+fn findListener(self: *const Graph, bus: BusIndex) math.Transform3D {
+    var at = bus;
+    for (0..self.buses.len) |_| {
+        if (self.buses[at].listener) |listener| return listener;
+        if (at == root_bus) break;
+        at = self.buses[at].parent;
+    }
+    return self.buses[root_bus].listener orelse .identity;
 }
 
 /// A bus's gain through every bus above it as they are now, mute included, and whether any is paused.
@@ -349,6 +382,8 @@ fn testPlay(index: u32, generation: u32, sound: *const SoundData) command.Play {
         .paused = false,
         .fade_in_frames = 0,
         .pan = 0,
+        .placement = null,
+        .spatial = .{},
     };
 }
 
@@ -690,4 +725,79 @@ test "a render of any length is the same frames as one in whole blocks" {
         at += frames;
     }
     try testing.expectEqualSlices(f32, expected, &got);
+}
+
+test "a placed voice is heard by the listener of the nearest bus above it that has one" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 1, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    // Bus 1 has a listener of its own, turned half round; bus 2, under it, has none; bus 3, under the
+    // root, has none either.
+    try t.apply(.{ .create_bus = .{ .bus = 1, .parent = root_bus } });
+    try t.apply(.{ .create_bus = .{ .bus = 2, .parent = 1 } });
+    try t.apply(.{ .create_bus = .{ .bus = 3, .parent = root_bus } });
+    try t.apply(.{ .set_listener = .{ .bus = 1, .listener = .{
+        .position = .{ .x = 0, .y = 0, .z = 0 },
+        .rotation = .fromAxisAngle(.{ .x = 0, .y = 1, .z = 0 }, std.math.pi),
+    } } });
+    var play = testPlay(0, 0, &sound);
+    play.bus = 2;
+    play.placement = .{ .x = 4, .y = 0, .z = 0 };
+    try t.apply(.{ .play = play });
+    const turned = try t.render(10);
+    defer testing.allocator.free(turned);
+    // On the turned listener's left, at a quarter of its volume: 0.5 × 1/4.
+    try testing.expectApproxEqAbs(0.125, turned[0], 1e-6);
+    try testing.expectApproxEqAbs(0, turned[1], 1e-6);
+
+    try t.apply(.{ .stop = .{ .voice = play.voice, .fade_frames = 0 } });
+    play.voice = .{ .index = 1, .generation = 0 };
+    play.bus = 3;
+    try t.apply(.{ .play = play });
+    const root = try t.render(10);
+    defer testing.allocator.free(root);
+    try testing.expectApproxEqAbs(0, root[0], 1e-6);
+    try testing.expectApproxEqAbs(0.125, root[1], 1e-6);
+}
+
+test "a placed stereo sound is mixed to mono, and moved by its position" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    // Left 0.5, right silent: from one point, 0.25 in each ear before its pan.
+    var samples: [4000]i16 = undefined;
+    for (0..2000) |i| {
+        samples[2 * i] = 16384;
+        samples[2 * i + 1] = 0;
+    }
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &samples };
+
+    var play = testPlay(0, 0, &sound);
+    play.placement = .{ .x = 0, .y = 0, .z = 1 };
+    try t.apply(.{ .play = play });
+    const ahead = try t.render(10);
+    defer testing.allocator.free(ahead);
+    try testing.expectApproxEqAbs(0.25 * @sqrt(0.5), ahead[0], 1e-6);
+    try testing.expectApproxEqAbs(0.25 * @sqrt(0.5), ahead[1], 1e-6);
+
+    // Moved to the right at twice the near distance: a block moving there, then half as loud, right.
+    try t.apply(.{ .set_position = .{ .voice = play.voice, .position = .{ .x = 2, .y = 0, .z = 0 } } });
+    const moved = try t.render(2 * block_frames);
+    defer testing.allocator.free(moved);
+    try testing.expectApproxEqAbs(0, moved[2 * block_frames], 1e-6);
+    try testing.expectApproxEqAbs(0.125, moved[2 * block_frames + 1], 1e-6);
+}
+
+test "an unplaced voice given a position is placed from then on" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 1, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    const play = testPlay(0, 0, &sound);
+    try t.apply(.{ .play = play });
+    try t.apply(.{ .set_position = .{ .voice = play.voice, .position = .{ .x = -3, .y = 0, .z = 0 } } });
+    const out = try t.render(2 * block_frames);
+    defer testing.allocator.free(out);
+    try testing.expectApproxEqAbs(0.5 / 3.0, out[2 * block_frames], 1e-6);
+    try testing.expectApproxEqAbs(0, out[2 * block_frames + 1], 1e-6);
 }
