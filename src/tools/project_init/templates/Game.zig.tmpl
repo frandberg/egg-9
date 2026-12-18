@@ -13,7 +13,10 @@
 //! - set an animator's parameters by the ids the build generates
 //!   (`world.animators.setBool(handle, asset_names.<animator>_parameters.<name>, true)`), a text's
 //!   string (`world.renderer.setString`), or draw something for one frame (`world.renderer.lines`);
-//! - move the camera (`world.camera`, `engine.camera.Follow2D`).
+//! - move the camera (`world.camera`, `engine.camera.Follow2D`);
+//! - keep what an entity is to the game in its own components (`GameComponents`): authored in the
+//!   editor beside the engine's, read typed on the world's entities (`world.game.get(id, .health)`,
+//!   `world.game.query(&.{ .mob, .health })`).
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -36,18 +39,26 @@ pub const declaration: application.Declaration = .{
     .start_scene = true,
 };
 
+/// The game's own components, each a field: its name is the key a scene file holds it under, in an
+/// entity's `game` component, and its type plain data — numbers, enums, `engine.math` vectors and
+/// colors, an asset's handle, an entity's `engine.asset.EntityUuid` — each field's default what an
+/// entity that leaves it out has. The editor edits them by these types, from the game's library.
+pub const GameComponents = struct {};
+/// The game's live world: the engine's, with the game's own components on its entities.
+const World = engine.World2D.With(GameComponents);
+
 ctx: application.Context(declaration),
 /// Draws the world, which borrows it: made before the world and freed after it, and never moved
 /// while the world is alive.
 renderer: engine.renderer2d.Renderer2D,
 /// The scene, live: its entities, the systems they move in, and its drawables in `renderer`.
-world: engine.World2D,
+world: World,
 
 /// What each callback can fail with — exactly that, as every public function names its set: making
 /// the renderer and loading the scene, then the world's own.
-pub const InitError = engine.renderer2d.Renderer2D.InitError || engine.World2D.LoadError;
+pub const InitError = engine.renderer2d.Renderer2D.InitError || World.LoadError;
 pub const UpdateError = std.mem.Allocator.Error;
-pub const RenderError = engine.World2D.RenderError;
+pub const RenderError = World.RenderError;
 
 /// Load `start_scene`, whichever of the game's scenes it is, into a world: none means anything yet.
 pub fn onInit(self: *Game, ctx: application.Context(declaration), start_scene: engine.asset.SceneHandle) InitError!void {

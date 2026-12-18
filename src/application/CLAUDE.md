@@ -205,6 +205,13 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   to allocate it (through the allocator's raw calls, since the alignment is a run-time value), and
   `Hosted`'s calls taking it as an opaque pointer, so a game played from a library runs exactly as one
   compiled in. The library builds the context from what the host lends and checks it.
+- **It carries a description of the game's own components** (`GameApi.game_components`,
+  `asset.game_components`): what an editor built without the game edits an entity's `game` component
+  by — each component's fields, kinds and defaults. Made at compile time from the game's types by the
+  engine (`engine.scene.GameComponents.describe`) in the library's generated root and handed to
+  `exportGame` as data, since this contract names no engine; plain slices into the library, trusted
+  within one fingerprint as the rest is. A game declares them as `Game.GameComponents`, beside its
+  `declaration`; one declaring none is described as none (`build/CLAUDE.md`).
 - **Trusted within one fingerprint; three things are each binary's own regardless.** Both binaries
   come from one compiler, target, mode and engine (the fingerprint, `build/CLAUDE.md`), so Zig's own
   layouts and calling convention match and everything `GameApi` passes is plain Zig. But:

@@ -53,7 +53,7 @@ At the root:
     scene envelope and tag rule, a scene's collections path kept out of the manifest, uuid parsing, the artifact-path scheme, the default asset name, `add`'s reflective
     flags and their optionals, an atlas's normal map named and left out, each kind of scene refusing the
     other's file by name and the tags read from either, the generated entity constants — a scene's entities and a prefab's, each prefab entity with its prefab, override entries skipped — and a scene's collections as arrays in order, each problem named, an animator's parameters as ids typed by kind,
-    the registry's operations failing with an error and a sentence and writing nothing;
+    the registry's operations failing with an error and a sentence and writing nothing; a game's components described, each field's default written as the JSON the game reads;
     the baker's image baked as a texture — its texels, as many levels as asked, an atlas page's as its
     frames' padding allows, each the alpha-weighted average of four, sRGB through tables that are the
     curve, an eight-bit image's bytes copied, a progressive JPEG with subsampled color and a part block
@@ -92,7 +92,7 @@ At the root:
     interface's set, the
     input fold's edges and focus rules; an app initialized where it lives, its declaration checked —
     `onInit` against its start scene, a program's start scene against its app — and started on the
-    scene its host names, the settings directory in Application Support, a game behind its library api — started
+    scene its host names, the settings directory in Application Support, a game behind its library api — the description of its own components carried — started
     in the host's memory, on the scene lent or refused without one,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
     anywhere the state reaches;
@@ -107,7 +107,7 @@ At the root:
     and randomized invariants, rays and shape casts —
     against the narrow phase stepped along the path, at random — and the query filter, tilemap quads and
     merged colliders, debug lines and the physics view through a recording drawer, entities saved and
-    loaded — a value of the wrong shape and a float no JSON holds refused by name — game components kept as read, overridden one at a time and remapped with their copies, more than fit refused by name — and every rule of what a scene may hold — its settings written only when set, read back to
+    loaded — a value of the wrong shape and a float no JSON holds refused by name — game components kept as read, overridden one at a time and remapped with their copies, more than fit refused by name, described from the game's types and the default described read back as the type's own — and every rule of what a scene may hold — its settings written only when set, read back to
     the same bytes, refused in a prefab, its starting camera one — tags, prefab resolution and its cache — a prefab's
     rules, an instance's entities under derived uuids and found through a prefab's entity, an instance of another prefab refused, nesting and its cycles, each file's override
     entries and the stale ones — a

@@ -375,7 +375,7 @@ test "paused, the game does not update; a step updates it exactly once" {
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
 
     _ = try session.tick(step_time);
@@ -399,7 +399,7 @@ test "a scene that cannot be saved does not play, and says where" {
 
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try std.testing.expectError(error.InvalidUtf8, session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.InvalidUtf8, session.start(testHostContext(&environ), application.library.Library(Counter, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.isPlaying());
     try std.testing.expectEqualStrings("components.tag", diagnostics.path);
 }
@@ -419,7 +419,7 @@ test "a game stepped at another rate than its host is refused" {
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), application.library.Library(Slow, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.TimeStepMismatch, session.start(testHostContext(&environ), application.library.Library(Slow, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
 }
 
 test "a game needing what its host cannot lend, or failing to start, is refused by name" {
@@ -456,9 +456,9 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
     // The test host is headless: no device, no canvas.
-    try std.testing.expectError(error.GameNeedsGpu, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
-    try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
-    try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsGpu, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.isPlaying());
     try std.testing.expectEqualStrings("LevelMissing", session.failure.?.text());
 }
@@ -485,7 +485,7 @@ test "a game starting on a scene starts on the one being edited, and is refused 
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    const api = application.library.Library(Starting, test_fingerprint).entry();
+    const api = application.library.Library(Starting, test_fingerprint, &.{}).entry();
     started_on = null;
     try std.testing.expectError(error.SceneUnregistered, session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.isPlaying());
@@ -526,7 +526,7 @@ test "what a game leaves allocated is counted when it stops, and freed with its 
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(Leaky, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), application.library.Library(Leaky, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     {
         // What it left is a warning.
         const log_level = std.testing.log_level;
@@ -606,13 +606,13 @@ test "a rebuilt game of the same layout plays on from where it was, reloaded onc
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
     _ = try session.tick(step_time);
     _ = try session.tick(step_time);
     try std.testing.expectEqual(@as(u32, 2), swap_seen);
 
-    try session.swap(application.library.Library(SwapAfter, test_fingerprint).entry());
+    try session.swap(application.library.Library(SwapAfter, test_fingerprint, &.{}).entry());
     try std.testing.expectEqual(@as(u32, 1), swap_reloads);
     _ = try session.tick(step_time);
     // The new code's step, on the old state.
@@ -626,11 +626,11 @@ test "a rebuilt game whose state or declaration changed is refused, and plays on
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    try session.start(testHostContext(&environ), application.library.Library(SwapBefore, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
     defer session.stop(std.testing.allocator);
     _ = try session.tick(step_time);
-    try std.testing.expectError(error.LayoutChanged, session.swap(application.library.Library(SwapGrown, test_fingerprint).entry()));
-    try std.testing.expectError(error.DeclarationChanged, session.swap(application.library.Library(SwapDrawing, test_fingerprint).entry()));
+    try std.testing.expectError(error.LayoutChanged, session.swap(application.library.Library(SwapGrown, test_fingerprint, &.{}).entry()));
+    try std.testing.expectError(error.DeclarationChanged, session.swap(application.library.Library(SwapDrawing, test_fingerprint, &.{}).entry()));
     _ = try session.tick(step_time);
     try std.testing.expectEqual(@as(u32, 2), swap_seen);
     try std.testing.expectEqual(@as(u32, 0), swap_reloads);
@@ -644,7 +644,7 @@ test "a game starts on a 3D scene being edited, served its save" {
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    const api = application.library.Library(Starting, test_fingerprint).entry();
+    const api = application.library.Library(Starting, test_fingerprint, &.{}).entry();
     started_on = null;
     const edited: engine.asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_0000000000b2);
     try session.start(testHostContext(&environ), api, undefined, null, .r8g8b8a8_srgb, engine.scene3d.Scene3D, &authored, edited, &diagnostics);

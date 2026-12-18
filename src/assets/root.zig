@@ -47,6 +47,9 @@ pub const TextureImage = format.TextureImage;
 /// The `"format"`/`"version"` envelope every JSON format of ours opens with — this module's, and an
 /// app's own files — checked by one function.
 pub const envelope = format.envelope;
+/// A game's own components described — names, fields, kinds and defaults — as its library exports
+/// them for an editor built without the game.
+pub const game_components = format.game_components;
 /// A project's description, its `project.zon`, read by the build and by the editor.
 pub const Project = format.Project;
 

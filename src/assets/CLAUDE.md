@@ -379,6 +379,21 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     from TexturePacker's own example, where a rotated frame's `frame` matches its
     `spriteSourceSize` rather than being transposed. Both halves are pinned by tests.
 
+## Game components described
+
+- **A game's own components are described here, for a tool built without the game**
+  (`format/game_components.zig`): each component's name and its value's shape — each field's kind
+  (a bool, an int with its range, a float, an enum's names, a vector, a color, text of a capacity, an
+  asset of a kind, an entity, a struct, an optional, a list) and its default. What the game's library
+  exports (`application.library`) and an editor draws widgets from. The data an entity holds is
+  `engine.scene.GameComponents`, JSON in its `game` component; this is the shape of that JSON.
+  - **Here, not in the engine**: the application contract carries it and names no engine, and pure
+    `std` costs nothing. The engine makes it from the game's types (`describe`), since only the engine
+    knows its vocabulary by type — a `math.Color`, a handle's kind.
+  - **Defaults typed, not as JSON**: an editor shows a field the file leaves out at its default, and
+    writes a component it adds from them (`writeDefault`). A shape it does not cover — a union — is
+    `.other`, edited as JSON and left out of a default, which the game reads as its type's default.
+
 ## Projects
 
 - **A project's `project.zon` has one type, `format/Project.zig`**, which the build reads as

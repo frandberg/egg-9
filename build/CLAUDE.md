@@ -13,7 +13,11 @@ project (the examples' `project.zon`, in their own repository).
   it asked for the dependency.
 - **`game-library`: the game as a dynamic library** (`project.add`), its root generated — `std_options`
   from `application.library`, and `exportGame(@import("game").Game)` — so a game is written the same
-  whichever way it is built. Installed to `lib/`. Only the editor loads it; `run`, `install` and
+  whichever way it is built. It describes the game's own components for the editor
+  (`engine.scene.GameComponents.describe(Game.GameComponents)`), so it imports `egg-9` too; a game
+  with no `GameComponents` declaration — one written before it, the examples' today — is described as
+  declaring none, read by `@hasDecl`, so it builds unchanged. A new project declares one
+  (`src/tools/project_init/`). Installed to `lib/`. Only the editor loads it; `run`, `install` and
   `export` compile the game into the runtime.
 - **The fingerprint (`internal/fingerprint.zig`'s `makeFingerprint`, `src/tools/fingerprint/`)**: a hash of
   the Zig version, the target, the mode and every file under egg-9's `src/`, as a Zig file — so the
