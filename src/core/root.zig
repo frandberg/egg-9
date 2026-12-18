@@ -23,6 +23,7 @@ test {
     _ = @import("assets/Font.zig");
     _ = @import("assets/Mesh.zig");
     _ = @import("assets/CollisionMesh.zig");
+    _ = @import("assets/MeshTriangles.zig");
     _ = @import("gpu/format.zig");
     _ = @import("gpu/texture.zig");
     _ = @import("input/InputState.zig");

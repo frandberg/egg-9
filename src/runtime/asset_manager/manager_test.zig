@@ -189,6 +189,111 @@ test "a collision mesh is read without a GPU and handed out in place, refused by
     try testing.expect(assets.collisionMesh(warped) == null);
 }
 
+const quad: asset.MeshHandle = .fromInt(0xe5f6a7b8_c9d0_4e1f_8a2b_4c5d6e7f8091);
+const torn: asset.MeshHandle = .fromInt(0xf6a7b8c9_d0e1_4f2a_9b3c_5d6e7f8091a2);
+
+test "a mesh's triangles are read without a GPU, counted apart from the mesh, refused by name, and hold another root back" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    const assets = manager.assets();
+
+    try testing.expect(assets.meshTriangles(quad) == null);
+    try assets.loadMeshTriangles(quad);
+    const read = assets.meshTriangles(quad).?;
+    try testing.expectEqual(fixtures.quad_positions.len, read.positions.len);
+    for (fixtures.quad_positions, read.positions) |want, have| try testing.expectEqual(want, [3]f32{ have.x, have.y, have.z });
+    try testing.expectEqualSlices(u32, fixtures.quad_indices, read.indices);
+    try testing.expectEqual(@as(usize, 1), read.submeshes.len);
+    try testing.expectEqual(@as(u32, 6), read.submeshes[0].index_count);
+    try testing.expectEqual(@as(f32, 1), read.bounds.max.x);
+    // A mesh's own load does not count them, nor theirs it: the mesh is not loaded at all here.
+    try testing.expectError(error.AssetNotLoaded, assets.status(.{ .mesh = quad }));
+
+    // Counted: a second owner keeps them past the first's unload, and holds the root back meanwhile.
+    try assets.loadMeshTriangles(quad);
+    assets.unloadMeshTriangles(quad);
+    try testing.expect(assets.meshTriangles(quad) != null);
+    try testing.expectError(error.AssetsStillLoaded, assets.openRoot(root));
+    assets.unloadMeshTriangles(quad);
+    try testing.expect(assets.meshTriangles(quad) == null);
+    try assets.openRoot(root);
+
+    // A mesh cut into clusters: its buffer holds their vertices after its indices, and its full level is
+    // its own triangles.
+    const chunked: asset.MeshHandle = .fromInt(0x0a7b8c9d_e1f2_4a3b_8c4d_6e7f8091a2b3);
+    try assets.loadMeshTriangles(chunked);
+    const cut = assets.meshTriangles(chunked).?;
+    const level = cut.submeshes[0];
+    try testing.expectEqualSlices(u32, fixtures.quad_indices, cut.indices[level.first_index..][0..level.index_count]);
+    assets.unloadMeshTriangles(chunked);
+
+    // Refused at the load, taking nothing: the format's own error, and a handle the manifest lacks.
+    const log_level = testing.log_level;
+    testing.log_level = .err;
+    defer testing.log_level = log_level;
+    try testing.expectError(error.MeshIndexOutOfRange, assets.loadMeshTriangles(torn));
+    try testing.expect(assets.meshTriangles(torn) == null);
+    try testing.expectError(error.AssetNotFound, assets.loadMeshTriangles(.fromInt(0x00000000_0000_4000_8000_0000000000ff)));
+    try assets.openRoot(root);
+}
+
+test "out of memory, a mesh's triangles are refused and leave nothing behind" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var fail_index: usize = 0;
+    while (true) : (fail_index += 1) {
+        var failing = testing.FailingAllocator.init(testing.allocator, .{});
+        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, root);
+        defer manager.deinit();
+        failing.fail_index = failing.alloc_index + fail_index;
+        if (manager.loadMeshTriangles(quad)) |_| {
+            try testing.expect(!failing.has_induced_failure);
+            try testing.expect(manager.meshTriangles(quad) != null);
+            break;
+        } else |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+            try testing.expect(manager.meshTriangles(quad) == null);
+        }
+    }
+}
+
+test "a reload reads a mesh's triangles again when a build changed its files, and keeps them when not" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena, &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+    try manager.loadMeshTriangles(quad);
+    defer manager.unloadMeshTriangles(quad);
+    const before = manager.meshTriangles(quad).?.positions.ptr;
+
+    // Moved, the same bytes: kept.
+    try fixtures.rebuildArtifactRoot(arena, &tmp, "next", scene_bytes, fixtures.tilemap_bytes);
+    try fixtures.writeMesh(arena, &tmp, "next/meshes", "quad", fixtures.quad_positions, fixtures.quad_indices, null);
+    try testing.expectEqual(0, try manager.reloadChanged());
+    try testing.expectEqual(before, manager.meshTriangles(quad).?.positions.ptr);
+
+    // Only its buffer changed in the next build — the square's corners in another order, its layout the
+    // same bytes: read again, the revision moving.
+    const turned: []const [3]f32 = &.{ .{ 1, 0, 0 }, .{ 1, 1, 0 }, .{ 0, 1, 0 }, .{ 0, 0, 0 } };
+    try fixtures.rebuildArtifactRoot(arena, &tmp, "again", scene_bytes, fixtures.tilemap_bytes);
+    try fixtures.writeMesh(arena, &tmp, "again/meshes", "quad", turned, fixtures.quad_indices, null);
+    try testing.expectEqual(1, try manager.reloadChanged());
+    try testing.expectEqual(1, manager.revision);
+    try testing.expectEqual(@as(f32, 1), manager.meshTriangles(quad).?.positions[0].x);
+}
+
 test "a load that fails is reported to every owner, held until the last unload, and tried again after" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -358,7 +463,7 @@ test "a reload reads again what a build changed, in place and its count kept, an
         \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":3,"height":1,
         \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0,1]}
     ;
-    try fixtures.rebuildArtifactRoot(arena, &tmp, scene, tilemap);
+    try fixtures.rebuildArtifactRoot(arena, &tmp, "next", scene, tilemap);
     try testing.expectEqual(2, try manager.reloadChanged());
     try testing.expectEqual(1, manager.revision);
     try testing.expectEqualStrings(scene, manager.sceneBytes(demo).?);
@@ -404,7 +509,7 @@ test "out of memory, a reload changes nothing, and the next one finds every chan
         try manager.wait(.{ .scene = demo });
         try manager.loadTilemap(ground);
         try manager.wait(.{ .tilemap = ground });
-        try fixtures.rebuildArtifactRoot(arena, &tmp, rebuilt_scene, rebuilt_tilemap);
+        try fixtures.rebuildArtifactRoot(arena, &tmp, "next", rebuilt_scene, rebuilt_tilemap);
 
         failing.fail_index = failing.alloc_index + fail_index;
         if (manager.reloadChanged()) |reloaded| {
@@ -626,7 +731,7 @@ test "a reload finishes the loads still working before it compares, so a build d
     const rebuilt =
         \\{"format":"egg9.scene2d","version":2,"entities":[]}
     ;
-    try fixtures.rebuildArtifactRoot(arena, &tmp, rebuilt, fixtures.tilemap_bytes);
+    try fixtures.rebuildArtifactRoot(arena, &tmp, "next", rebuilt, fixtures.tilemap_bytes);
     _ = try manager.reloadChanged();
     try testing.expectEqualStrings(rebuilt, manager.sceneBytes(demo).?);
 }

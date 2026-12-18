@@ -85,7 +85,8 @@ At the root:
     write's levels each at a multiple of its texel and its copy's, a pass refusing mixed samples and a
     target both sampled and drawn or resolved into, and a frame slot's readings a finished frame's —
     none while it runs or once it was canceled — the newest read, a slot's or the one kept;
-  - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, texel
+  - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, a ray
+    against a mesh's triangles — the nearest from either side — texel
     sizes and mip chain sizes, errors translated by name across a binary boundary and narrowed onto an
     interface's set, the
     input fold's edges and focus rules; an app initialized where it lives, its declaration checked —
@@ -147,7 +148,10 @@ At the root:
     held until its last unload, out of memory refused at the load or reported by it, leaving nothing,
     a load's work run inline on a single-threaded `Io` and on a threaded one's pool, abandoned by its
     last unload at any stage, finished before a reload compares, and without a GPU a texture, atlas,
-    font or mesh load refused by name and a collision mesh read in place, a broken one refused by name —
+    font or mesh load refused by name and a collision mesh read in place, a broken one refused by name, a
+    mesh's triangles read into memory — counted apart from the mesh, holding another root back, a
+    clustered one's its own, a broken one refused by name, out of memory leaving nothing, read again when
+    a build changed only their buffer —
     mip levels made on the CPU, and a progressive JPEG with subsampled color and a part block decoded to
     its pixels; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
@@ -193,8 +197,8 @@ At the root:
     file; the helpers every kind shares on a 3D scene — undo, a reparent kept in place, a copy offset
     in every axis under a turned parent, a paste, a tag, a collection; a 3D scene's rows; the 3D view's
     segments cut at the near plane, a box framed tight from any turn, the grid's gap, picking by
-    triangles — handles first, the nearest mesh, one cut into clusters read whole, a stretched and turned one where it is drawn, one not
-    built passed over — a drop landing where its ray does, the 3D gizmo's snap, carry and write-back,
+    triangles — handles first, the nearest mesh, a stretched and turned one where it is drawn, one not
+    built passed over, each mesh's triangles loaded through the assets once and given back — a drop landing where its ray does, the 3D gizmo's snap, carry and write-back,
     meshes listed by name — bodies fitted to a shape or a sprite — its trimmed content, or the whole of a texture sprite, colliding where
     each draws at any turn, stretch and flip, refitted in the edit's undo step, dropped with what they
     fit and kept in the editor's file beside the scene or prefab, in uuid order — or a mesh, a box

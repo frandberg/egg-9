@@ -248,6 +248,12 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   read one byte past the size its counts make as a mesh's buffer is, into an allocation aligned for the
   numbers it is read as in place (`readFileAllocOptions`), and handed out as its parts. No device: it
   loads headless, and a reload compares its buffer as a mesh's.
+- **A mesh's triangles are read beside the mesh, in a map of their own** (`loadMeshTriangles`,
+  `triangles`): the layout and buffer read and checked as a mesh's load reads them (`readMeshFiles`, one
+  reading for both), the positions and indices copied out and the rest freed, counted apart from the
+  mesh and held back from another root as any load is (`openRoot`). Read within the call, not through
+  `Io` as the rest are: a CPU read of what is usually a mesh already built, asked for by a click, and
+  with nothing to finish on the device. A reload reads them again when their layout or buffer changed.
 
 ### Mip levels
 

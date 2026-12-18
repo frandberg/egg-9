@@ -457,6 +457,14 @@ Key pieces:
   **In memory, not on the device**: physics reads it on the CPU, so it loads without a GPU, as a
   tilemap does. Checked whole when it is read, each failure the format's own error, so a search
   through its tree never leaves the buffer.
+- `assets/MeshTriangles.zig` — a mesh's surface in memory: its positions and each submesh's full level,
+  for a question asked on the CPU, a ray (`castRay`) — what a game or an editor picks by. **Loaded only
+  when asked for** (`loadMeshTriangles`), counted apart from the mesh: a renderer's mesh keeps nothing in
+  memory, so only a mesh something asks about costs its triangles twice. Not kept by every mesh load,
+  which would hold every drawn mesh's positions and indices for the few anything picks. **Read within
+  the call**, so a failure is returned by the load and takes no reference, and it has no `wait`; nor a
+  handle of its own, since it is no asset of the manifest's but a view of one — hence its own
+  `unloadMeshTriangles`.
 - `assets/Atlas.zig` — a loaded atlas: the page texture, its normal page if it has one, plus its
   layout resolved into normalized rects. **This is where the format's pixels become texture
   coordinates**, because `src/assets/` is pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:

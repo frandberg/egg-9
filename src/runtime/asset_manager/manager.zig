@@ -168,6 +168,25 @@ pub fn Manager(comptime config: Config) type {
         /// How many reloads replaced something (`core.Assets.revision`).
         revision: u64 = 0,
         loaded: std.AutoHashMapUnmanaged(asset.Handle, Counted) = .empty,
+        /// Meshes' triangles read into memory (`loadMeshTriangles`), counted apart from the meshes.
+        triangles: std.AutoHashMapUnmanaged(asset.MeshHandle, HeldTriangles) = .empty,
+
+        /// A mesh's triangles and the loads of them not yet balanced by an unload. What they were read
+        /// from is kept, the buffer's name beside its layout, so a reload can tell whether they changed.
+        const HeldTriangles = struct {
+            references: u32,
+            read: ReadTriangles,
+        };
+
+        const ReadTriangles = struct {
+            arena: std.heap.ArenaAllocator,
+            triangles: core.Assets.MeshTriangles,
+            buffer: []const u8,
+        };
+
+        /// What `loadMeshTriangles` fails with: a handle the manifest lacks, reading the mesh's layout
+        /// and buffer, and the buffer refused as a mesh's load refuses it.
+        pub const TrianglesError = std.mem.Allocator.Error || std.Io.Dir.ReadFileAllocError || asset.MeshLayout.BufferError || error{ AssetNotFound, MeshLayoutInvalid, MeshLayoutUnreadable };
 
         /// A loaded asset and the number of loads not yet balanced by an `unload`. Counted because two
         /// owners can hold one asset without knowing about each other — an editor and the game it
@@ -301,6 +320,9 @@ pub fn Manager(comptime config: Config) type {
             var it = self.loaded.valueIterator();
             while (it.next()) |entry| self.releaseState(entry);
             self.loaded.deinit(self.allocator);
+            var held = self.triangles.valueIterator();
+            while (held.next()) |entry| entry.read.arena.deinit();
+            self.triangles.deinit(self.allocator);
             self.manifest_arena.deinit();
             self.arena.deinit();
             self.* = undefined;
@@ -787,42 +809,10 @@ pub fn Manager(comptime config: Config) type {
         fn prepareMesh(allocator: std.mem.Allocator, io: std.Io, job: *const Job) !Prepared {
             var arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer arena.deinit();
-
-            const bytes = std.Io.Dir.cwd().readFileAlloc(io, job.path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| switch (err) {
-                // Abandoned by its last unload: no fault of the file's.
-                error.OutOfMemory, error.Canceled => |e| return e,
-                else => {
-                    log.warn("mesh layout '{s}': {t}", .{ job.path, err });
-                    return error.MeshLayoutUnreadable;
-                },
-            };
-            const layout = try arena.allocator().create(asset.MeshLayout);
-            // The baker wrote it through the same format; this catches an artifact edited behind its back.
-            layout.* = asset.MeshLayout.parse(arena.allocator(), bytes) catch |err| switch (err) {
-                error.OutOfMemory => |e| return e,
-                else => {
-                    log.warn("mesh layout '{s}' is malformed: {t}", .{ job.path, err });
-                    return error.MeshLayoutInvalid;
-                },
-            };
-
-            // Beside the layout, as the build put it (`makePagePath`); read one byte past the size its
-            // counts make, so a longer file is told apart from one of the right size.
-            const buffer_path = try asset.makePagePath(allocator, job.path, layout.buffer);
-            defer allocator.free(buffer_path);
-            const buffer = std.Io.Dir.cwd().readFileAlloc(io, buffer_path, allocator, .limited(layout.bufferSize() + 1)) catch |err| switch (err) {
-                error.StreamTooLong => {
-                    log.warn("mesh '{s}': its buffer is longer than its {d} vertices, {d} indices, {d} clusters and {d} cluster triangles", .{ job.path, layout.vertex_count, layout.index_count, layout.cluster_count, layout.cluster_triangle_count });
-                    return error.MeshBufferSizeMismatch;
-                },
-                else => |e| return e,
-            };
+            const files = try readMeshFiles(arena.allocator(), allocator, io, job.path);
+            const layout = files.layout;
+            const buffer = files.buffer;
             errdefer allocator.free(buffer);
-            // A vertex pulled past the end reads outside the buffer, which nothing on the device reports.
-            layout.validateBuffer(buffer) catch |err| {
-                log.warn("mesh '{s}': {t}", .{ job.path, err });
-                return err;
-            };
 
             const pages = try allocator.alloc(PreparedImage, layout.textures.len);
             var made: usize = 0;
@@ -1091,6 +1081,113 @@ pub fn Manager(comptime config: Config) type {
             };
         }
 
+        /// A mesh's layout, read from `path` into `arena`, and its buffer beside it, read into `buffers` and
+        /// checked against the layout whole — the reading a mesh's load and its triangles' share.
+        fn readMeshFiles(arena: std.mem.Allocator, buffers: std.mem.Allocator, io: std.Io, path: []const u8) !struct { layout: *asset.MeshLayout, buffer: []u8 } {
+            const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, arena, .limited(asset.max_source_bytes)) catch |err| switch (err) {
+                // Abandoned by its last unload: no fault of the file's.
+                error.OutOfMemory, error.Canceled => |e| return e,
+                else => {
+                    log.warn("mesh layout '{s}': {t}", .{ path, err });
+                    return error.MeshLayoutUnreadable;
+                },
+            };
+            const layout = try arena.create(asset.MeshLayout);
+            // The baker wrote it through the same format; this catches an artifact edited behind its back.
+            layout.* = asset.MeshLayout.parse(arena, bytes) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                else => {
+                    log.warn("mesh layout '{s}' is malformed: {t}", .{ path, err });
+                    return error.MeshLayoutInvalid;
+                },
+            };
+
+            // Beside the layout, as the build put it (`makePagePath`); read one byte past the size its
+            // counts make, so a longer file is told apart from one of the right size.
+            const buffer_path = try asset.makePagePath(buffers, path, layout.buffer);
+            defer buffers.free(buffer_path);
+            const buffer = std.Io.Dir.cwd().readFileAlloc(io, buffer_path, buffers, .limited(layout.bufferSize() + 1)) catch |err| switch (err) {
+                error.StreamTooLong => {
+                    log.warn("mesh '{s}': its buffer is longer than its {d} vertices, {d} indices, {d} clusters and {d} cluster triangles", .{ path, layout.vertex_count, layout.index_count, layout.cluster_count, layout.cluster_triangle_count });
+                    return error.MeshBufferSizeMismatch;
+                },
+                else => |e| return e,
+            };
+            errdefer buffers.free(buffer);
+            // A vertex pulled past the end reads outside the buffer, which nothing on the device reports.
+            layout.validateBuffer(buffer) catch |err| {
+                log.warn("mesh '{s}': {t}", .{ path, err });
+                return err;
+            };
+            return .{ .layout = layout, .buffer = buffer };
+        }
+
+        /// Reads `handle`'s triangles into memory within the call (`core.Assets.loadMeshTriangles`): each
+        /// vertex's position and each submesh's full level. Counted apart from `loadMesh`, and works
+        /// without a GPU. A failure takes no reference.
+        pub fn loadMeshTriangles(self: *Self, handle: asset.MeshHandle) TrianglesError!void {
+            if (self.triangles.getPtr(handle)) |held| {
+                held.references += 1;
+                return;
+            }
+            try self.triangles.ensureUnusedCapacity(self.allocator, 1);
+            const path = try self.resolve((try self.findEntry(.{ .mesh = handle })).artifact_path);
+            defer self.allocator.free(path);
+            const made = try readTriangles(self.allocator, self.io, path);
+            self.triangles.putAssumeCapacity(handle, .{ .references = 1, .read = made });
+        }
+
+        fn readTriangles(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !ReadTriangles {
+            var arena: std.heap.ArenaAllocator = .init(allocator);
+            errdefer arena.deinit();
+            const kept = arena.allocator();
+            const files = try readMeshFiles(kept, allocator, io, path);
+            defer allocator.free(files.buffer);
+            const layout = files.layout;
+            const Vertex = asset.MeshLayout.Vertex;
+            // Copied out of the file's bytes, which promise no alignment; little-endian, as the device
+            // reads it.
+            const vertices = try allocator.alloc(Vertex, layout.vertex_count);
+            defer allocator.free(vertices);
+            @memcpy(std.mem.sliceAsBytes(vertices), files.buffer[0 .. vertices.len * @sizeOf(Vertex)]);
+            const positions = try kept.alloc(math.Vec3f, vertices.len);
+            for (positions, vertices) |*position, vertex| position.* = .{ .x = vertex.position[0], .y = vertex.position[1], .z = vertex.position[2] };
+            const indices = try kept.alloc(u32, layout.index_count);
+            @memcpy(std.mem.sliceAsBytes(indices), files.buffer[vertices.len * @sizeOf(Vertex) ..][0 .. indices.len * @sizeOf(u32)]);
+            // The full surface, as it is drawn up close.
+            const submeshes = try kept.alloc(core.Assets.MeshTriangles.Submesh, layout.submeshes.len);
+            for (submeshes, layout.submeshes) |*out, submesh| out.* = .{ .first_index = submesh.levels[0].first_index, .index_count = submesh.levels[0].index_count, .bounds = toBox(submesh.bounds) };
+            return .{
+                .arena = arena,
+                .triangles = .{ .positions = positions, .indices = indices, .submeshes = submeshes, .bounds = toBox(layout.bounds) },
+                .buffer = layout.buffer,
+            };
+        }
+
+        fn toBox(bounds: asset.MeshLayout.Bounds) math.AABB3f {
+            return .{
+                .min = .{ .x = bounds.min[0], .y = bounds.min[1], .z = bounds.min[2] },
+                .max = .{ .x = bounds.max[0], .y = bounds.max[1], .z = bounds.max[2] },
+            };
+        }
+
+        /// `handle`'s triangles, or `null` while none of their loads is unbalanced. Never loads and never
+        /// fails.
+        pub fn meshTriangles(self: *const Self, handle: asset.MeshHandle) ?core.Assets.MeshTriangles {
+            const held = self.triangles.getPtr(handle) orelse return null;
+            return held.read.triangles;
+        }
+
+        /// One `loadMeshTriangles` balanced; the triangles are freed with the last. A no-op for triangles
+        /// not loaded.
+        pub fn unloadMeshTriangles(self: *Self, handle: asset.MeshHandle) void {
+            const held = self.triangles.getPtr(handle) orelse return;
+            held.references -= 1;
+            if (held.references > 0) return;
+            var removed = self.triangles.fetchRemove(handle).?;
+            removed.value.read.arena.deinit();
+        }
+
         /// Reads a collision mesh's layout and buffer into memory, checked whole. Counted, like
         /// `loadTexture`, and works without a GPU.
         pub fn loadCollisionMesh(self: *Self, handle: asset.CollisionMeshHandle) StartError!void {
@@ -1200,7 +1297,7 @@ pub fn Manager(comptime config: Config) type {
         /// read before the old one goes, so one that cannot be read leaves this root served. Refused
         /// while anything is loaded (`error.AssetsStillLoaded`). The revision moves.
         pub fn openRoot(self: *Self, artifact_root: []const u8) OpenRootError!void {
-            if (self.loaded.count() > 0) return error.AssetsStillLoaded;
+            if (self.loaded.count() > 0 or self.triangles.count() > 0) return error.AssetsStillLoaded;
             var arena: std.heap.ArenaAllocator = .init(self.allocator);
             errdefer arena.deinit();
             const owned_root = try arena.allocator().dupe(u8, artifact_root);
@@ -1296,6 +1393,30 @@ pub fn Manager(comptime config: Config) type {
                 self.manifest_arena = retired_arena;
                 self.manifest = retired;
             }
+            // A mesh's triangles whose layout or buffer changed, read again beside it.
+            var triangle_reads: std.ArrayList(struct { handle: asset.MeshHandle, read: ReadTriangles }) = .empty;
+            defer triangle_reads.deinit(self.allocator);
+            errdefer for (triangle_reads.items) |*done| done.read.arena.deinit();
+            var held_triangles = self.triangles.iterator();
+            while (held_triangles.next()) |held| {
+                const handle = held.key_ptr.*;
+                const old = retired.get(.{ .mesh = handle }) orelse continue;
+                const new = fresh.get(.{ .mesh = handle }) orelse continue;
+                if (try self.isSameFile(old.artifact_path, new.artifact_path) and try self.isSamePage(old, new, held.value_ptr.read.buffer)) continue;
+                const path = try self.resolve(new.artifact_path);
+                defer self.allocator.free(path);
+                var made = readTriangles(self.allocator, self.io, path) catch |err| switch (err) {
+                    error.OutOfMemory => |e| return e,
+                    else => {
+                        log.warn("reloading a mesh's triangles: {t}; kept as they were", .{err});
+                        continue;
+                    },
+                };
+                triangle_reads.append(self.allocator, .{ .handle = handle, .read = made }) catch |err| {
+                    made.arena.deinit();
+                    return err;
+                };
+            }
             for (changed.items) |handle| {
                 const resource = self.read(handle) catch |err| switch (err) {
                     error.OutOfMemory => |e| return e,
@@ -1310,8 +1431,14 @@ pub fn Manager(comptime config: Config) type {
             var retiring = retired_arena;
             retiring.deinit();
             for (reads.items) |done| self.replace(done.handle, done.resource);
-            if (reads.items.len > 0) self.revision += 1;
-            return reads.items.len;
+            for (triangle_reads.items) |done| {
+                const held = self.triangles.getPtr(done.handle).?;
+                held.read.arena.deinit();
+                held.read = done.read;
+            }
+            const replaced = reads.items.len + triangle_reads.items.len;
+            if (replaced > 0) self.revision += 1;
+            return replaced;
         }
 
         /// `handle`'s resource made `resource`, its count kept, or a failed load mended. A tilemap's map
@@ -1439,6 +1566,9 @@ pub fn Manager(comptime config: Config) type {
                 .mesh = if (config.hasGpu()) &Adapter.mesh else &NoGpu.mesh,
                 .loadCollisionMesh = &Adapter.loadCollisionMesh,
                 .collisionMesh = &Adapter.collisionMesh,
+                .loadMeshTriangles = &Adapter.loadMeshTriangles,
+                .meshTriangles = &Adapter.meshTriangles,
+                .unloadMeshTriangles = &Adapter.unloadMeshTriangles,
                 .loadShader = &Adapter.loadShader,
                 .shaderCode = &Adapter.shaderCode,
                 .loadScene = &Adapter.loadScene,
@@ -1492,6 +1622,15 @@ pub fn Manager(comptime config: Config) type {
             }
             fn collisionMesh(ctx: *anyopaque, handle: asset.CollisionMeshHandle) ?core.Assets.CollisionMesh {
                 return from(ctx).collisionMesh(handle);
+            }
+            fn loadMeshTriangles(ctx: *anyopaque, handle: asset.MeshHandle) !void {
+                return from(ctx).loadMeshTriangles(handle);
+            }
+            fn meshTriangles(ctx: *anyopaque, handle: asset.MeshHandle) ?core.Assets.MeshTriangles {
+                return from(ctx).meshTriangles(handle);
+            }
+            fn unloadMeshTriangles(ctx: *anyopaque, handle: asset.MeshHandle) void {
+                from(ctx).unloadMeshTriangles(handle);
             }
             fn loadShader(ctx: *anyopaque, handle: asset.ShaderHandle) !void {
                 return from(ctx).loadShader(handle);
@@ -1591,6 +1730,9 @@ comptime {
     _ = &Headless.loadPrefab;
     _ = &Headless.loadCollisionMesh;
     _ = &Headless.collisionMesh;
+    _ = &Headless.loadMeshTriangles;
+    _ = &Headless.meshTriangles;
+    _ = &Headless.unloadMeshTriangles;
     _ = &Headless.prefabBytes;
     _ = &Headless.loadAnimator;
     _ = &Headless.animatorBytes;

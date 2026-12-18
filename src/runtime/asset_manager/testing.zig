@@ -75,6 +75,10 @@ pub const slab_parts: asset.CollisionMeshLayout.Parts = .{
     .edges = &.{ 0b110, 0b011 },
 };
 
+/// A mesh: a unit square on z = 0, two triangles of one submesh.
+pub const quad_positions: []const [3]f32 = &.{ .{ 0, 0, 0 }, .{ 1, 0, 0 }, .{ 1, 1, 0 }, .{ 0, 1, 0 } };
+pub const quad_indices: []const u32 = &.{ 0, 1, 2, 2, 3, 0 };
+
 pub const tilemap_bytes =
     \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":2,"height":1,
     \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0]}
@@ -91,7 +95,10 @@ const registry_json =
     \\ {"name":"deep","uuid":"125634c3-1ad7-4c28-815f-b35cf71f011f","source_path":"scenes/deep.json","metadata":{"scene":{}}},
     \\ {"name":"tint","uuid":"b2c3d4e5-f6a7-4b8c-9d0e-1f2a3b4c5d6e","source_path":"shaders/tint.spv","metadata":{"shader":{"stage":"fragment"}}},
     \\ {"name":"slab","uuid":"c3d4e5f6-a7b8-4c9d-8e0f-2a3b4c5d6e7f","source_path":"models/slab.glb","metadata":{"collision_mesh":{}}},
-    \\ {"name":"warped","uuid":"d4e5f6a7-b8c9-4d0e-9f1a-3b4c5d6e7f80","source_path":"models/warped.glb","metadata":{"collision_mesh":{}}}]
+    \\ {"name":"warped","uuid":"d4e5f6a7-b8c9-4d0e-9f1a-3b4c5d6e7f80","source_path":"models/warped.glb","metadata":{"collision_mesh":{}}},
+    \\ {"name":"quad","uuid":"e5f6a7b8-c9d0-4e1f-8a2b-4c5d6e7f8091","source_path":"models/quad.glb","metadata":{"mesh":{}}},
+    \\ {"name":"torn","uuid":"f6a7b8c9-d0e1-4f2a-9b3c-5d6e7f8091a2","source_path":"models/torn.glb","metadata":{"mesh":{}}},
+    \\ {"name":"chunked","uuid":"0a7b8c9d-e1f2-4a3b-8c4d-6e7f8091a2b3","source_path":"models/chunked.glb","metadata":{"mesh":{}}}]
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
@@ -123,6 +130,15 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     var warped = slab_parts;
     warped.triangles = &.{ .{ 0, 2, 1 }, .{ 0, 3, 4 } };
     try writeCollisionMesh(arena, tmp, "warped", warped);
+    try writeMesh(arena, tmp, "meshes", "quad", quad_positions, quad_indices, null);
+    // The same square with a triangle naming a vertex it lacks: refused by the format's name.
+    try writeMesh(arena, tmp, "meshes", "torn", quad_positions, &.{ 0, 1, 2, 2, 3, 4 }, null);
+    // The same square cut into one cluster of its four vertices, whose indices follow its own.
+    try writeMesh(arena, tmp, "meshes", "chunked", quad_positions, quad_indices, .{
+        .vertices = &.{ 0, 1, 2, 3 },
+        .clusters = &.{.{ .bounds = .{ 0.5, 0.5, 0, 1 }, .sphere = .{ 0.5, 0.5, 0, 1 }, .parent_sphere = .{ 0.5, 0.5, 0, 1 }, .deviation = 0, .parent_deviation = std.math.floatMax(f32), .first_index = @intCast(quad_indices.len), .vertex_count = 4, .first_triangle = 0, .triangle_count = 2 }},
+        .triangles = &.{ .{ 0, 1, 2, 0 }, .{ 2, 3, 0, 0 } },
+    });
 
     return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
 }
@@ -144,23 +160,69 @@ fn writeCollisionMesh(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, name: 
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "collision_meshes/{s}.bin", .{name}), .data = buffer.written() });
 }
 
-/// A build after the first: every artifact written again into `next/`, as a default build's land in a
+/// What a mesh's clusters add to its buffer: their vertices, as indices after its own, the clusters, and
+/// their triangles.
+pub const Clustered = struct {
+    vertices: []const u32,
+    clusters: []const asset.MeshLayout.Cluster,
+    triangles: []const asset.MeshLayout.ClusterTriangle,
+};
+
+/// `<directory>/<name>.json` and its buffer `<name>.bin`, as the baker writes a mesh of one submesh with no
+/// textures or simpler levels, cut into `clustered`'s clusters when given.
+pub fn writeMesh(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, directory: []const u8, name: []const u8, positions: []const [3]f32, indices: []const u32, clustered: ?Clustered) !void {
+    const vertices = try arena.alloc(asset.MeshLayout.Vertex, positions.len);
+    var bounds: asset.MeshLayout.Bounds = .{ .min = @splat(std.math.inf(f32)), .max = @splat(-std.math.inf(f32)) };
+    for (vertices, positions) |*vertex, position| {
+        vertex.* = .{ .position = position, .u = 0, .normal = .{ 0, 0, 1 }, .v = 0, .tangent = .{ 1, 0, 0, 1 } };
+        for (position, 0..) |value, axis| {
+            bounds.min[axis] = @min(bounds.min[axis], value);
+            bounds.max[axis] = @max(bounds.max[axis], value);
+        }
+    }
+    const added: Clustered = clustered orelse .{ .vertices = &.{}, .clusters = &.{}, .triangles = &.{} };
+    const layout: asset.MeshLayout = .{
+        .buffer = try std.fmt.allocPrint(arena, "{s}.bin", .{name}),
+        .vertex_count = @intCast(positions.len),
+        .index_count = @intCast(indices.len + added.vertices.len),
+        .cluster_count = @intCast(added.clusters.len),
+        .cluster_triangle_count = @intCast(added.triangles.len),
+        .bounds = bounds,
+        .submeshes = try arena.dupe(asset.MeshLayout.Submesh, &.{.{
+            .levels = &.{.{ .first_index = 0, .index_count = @intCast(indices.len) }},
+            .clusters = if (added.clusters.len == 0) null else .{ .first = 0, .count = @intCast(added.clusters.len) },
+            .material = 0,
+            .bounds = bounds,
+        }}),
+        .materials = &.{.{}},
+        .textures = &.{},
+    };
+    var written: std.Io.Writer.Allocating = .init(arena);
+    try layout.write(&written.writer);
+    try tmp.dir.createDirPath(std.testing.io, directory);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}/{s}.json", .{ directory, name }), .data = written.written() });
+    const buffer = try std.mem.concat(arena, u8, &.{ std.mem.sliceAsBytes(vertices), std.mem.sliceAsBytes(indices), std.mem.sliceAsBytes(added.vertices), std.mem.sliceAsBytes(added.clusters), std.mem.sliceAsBytes(added.triangles) });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}/{s}.bin", .{ directory, name }), .data = buffer });
+}
+
+/// A build after the first: every artifact written again into `directory`, as a default build's land in a
 /// new directory whenever one changes, the demo scene's and the tilemap's as given and the rest as they
 /// were, and the manifest rewritten to name them there.
-pub fn rebuildArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, scene: []const u8, tilemap: []const u8) !void {
+pub fn rebuildArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, directory: []const u8, scene: []const u8, tilemap: []const u8) !void {
     const registry = try asset.Registry.parse(arena, registry_json);
-    const manifest = try asset.Manifest.fromRegistry(arena, registry, "next");
+    const manifest = try asset.Manifest.fromRegistry(arena, registry, directory);
     var manifest_out: std.Io.Writer.Allocating = .init(arena);
     try manifest.write(&manifest_out.writer);
 
-    try tmp.dir.createDirPath(std.testing.io, "next/scenes");
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/scenes/demo.json", .data = scene });
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/scenes/placed.json", .data = placed_bytes });
-    try tmp.dir.createDirPath(std.testing.io, "next/tilemaps");
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/tilemaps/ground.json", .data = tilemap });
-    try tmp.dir.createDirPath(std.testing.io, "next/prefabs");
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/prefabs/coin.json", .data = prefab_bytes });
-    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
+    const io = std.testing.io;
+    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "{s}/scenes", .{directory}));
+    try tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}/scenes/demo.json", .{directory}), .data = scene });
+    try tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}/scenes/placed.json", .{directory}), .data = placed_bytes });
+    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "{s}/tilemaps", .{directory}));
+    try tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}/tilemaps/ground.json", .{directory}), .data = tilemap });
+    try tmp.dir.createDirPath(io, try std.fmt.allocPrint(arena, "{s}/prefabs", .{directory}));
+    try tmp.dir.writeFile(io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}/prefabs/coin.json", .{directory}), .data = prefab_bytes });
+    try tmp.dir.writeFile(io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
 }
 
 /// A prefab of two entities: a root with a shape, and a `flame` under it, a light.

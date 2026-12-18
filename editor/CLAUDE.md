@@ -766,11 +766,11 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   else the mesh whose triangles the ray through the cursor meets nearest the eye, the ray carried into
   each mesh's own space by its inverse placement, direction and all, so a distance there is one along
   the ray. By boxes, a ground would swallow every click beside what stands on it, and a stretched or
-  turned mesh would be picked where its box is, not where it is drawn. **The triangles are read on the
-  CPU from the mesh's baked buffer** (`MeshTriangles`), found as the asset manager finds them — the
-  installed manifest, the layout, the buffer beside it, checked as a load checks it — the first time a
-  click is tested against them, kept until the assets reload or another project opens; a mesh not
-  built is passed over, said once. Not a GPU pass drawing ids to read one pixel back, which would be an
+  turned mesh would be picked where its box is, not where it is drawn. **The triangles are loaded
+  through the assets** (`MeshTriangles`, `engine.Assets.loadMeshTriangles`, the mesh's surface in memory
+  beside the one drawn) the first time a click is tested against them, held until the assets reload or
+  another project opens — given back then, so the next root can be served; a mesh not built is passed
+  over, said once. Not a GPU pass drawing ids to read one pixel back, which would be an
   editor's pass in the renderer, or a second renderer of the editor's. A drag boxes every entity whose
   box's center is inside; Shift adds, Ctrl or Cmd toggles, a click on nothing clears. What is picked
   becomes what the view orbits.

@@ -24,8 +24,8 @@
 //! again.
 //!
 //! **Textures, atlases, fonts and meshes need a GPU.** Without one their loads fail with
-//! `error.AssetNeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, prefabs, animators
-//! and collision meshes load without one.
+//! `error.AssetNeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, prefabs, animators,
+//! collision meshes and a mesh's triangles load without one.
 //!
 //! **Every kind is found and kept here, and decoded here when its types are below the engine.** A
 //! texture, an atlas, a font, a mesh, a collision mesh and a tilemap come back decoded; a scene, a prefab and an animator come
@@ -44,6 +44,7 @@ pub const Atlas = @import("Atlas.zig");
 pub const Font = @import("Font.zig");
 pub const Mesh = @import("Mesh.zig");
 pub const CollisionMesh = @import("CollisionMesh.zig");
+pub const MeshTriangles = @import("MeshTriangles.zig");
 pub const Texture = @import("Texture.zig");
 
 const boundary = @import("../boundary/boundary.zig");
@@ -307,6 +308,28 @@ pub fn collisionMesh(self: Assets, handle: asset.CollisionMeshHandle) ?Collision
     return self.vtab.collisionMesh(self.ctx, handle);
 }
 
+/// Reads a mesh's triangles into memory (`MeshTriangles`) for a question asked of its surface on the
+/// CPU — what a game or an editor picks by — apart from the mesh a renderer draws, which keeps none in
+/// memory: so only a mesh something asks about costs its triangles twice. Counted apart from `loadMesh`:
+/// balance each with one `unloadMeshTriangles`. Needs no GPU. Read within the call, so a failure — a
+/// handle the manifest lacks, a file that cannot be read, a buffer refused as `loadMesh` refuses one — is
+/// returned here and takes no reference.
+pub fn loadMeshTriangles(self: Assets, handle: asset.MeshHandle) Error!void {
+    return self.vtab.loadMeshTriangles(self.ctx, handle) catch |err| return boundary.receive(Error, err);
+}
+
+/// The mesh's triangles, or `null` while none of their loads is unbalanced. Never loads, never fails.
+/// Borrows the manager's memory, valid until their last unload or a reload (`revision`).
+pub fn meshTriangles(self: Assets, handle: asset.MeshHandle) ?MeshTriangles {
+    return self.vtab.meshTriangles(self.ctx, handle);
+}
+
+/// One `loadMeshTriangles` balanced; the triangles are freed with the last. A no-op for triangles not
+/// loaded.
+pub fn unloadMeshTriangles(self: Assets, handle: asset.MeshHandle) void {
+    self.vtab.unloadMeshTriangles(self.ctx, handle);
+}
+
 pub const VTab = struct {
     /// Without a GPU the implementation fills these with functions failing `error.AssetNeedsGpu`
     /// (the loads) or returning `null` (the accessors).
@@ -322,6 +345,9 @@ pub const VTab = struct {
     mesh: *const fn (*anyopaque, asset.MeshHandle) ?Mesh,
     loadCollisionMesh: *const fn (*anyopaque, asset.CollisionMeshHandle) Error!void,
     collisionMesh: *const fn (*anyopaque, asset.CollisionMeshHandle) ?CollisionMesh,
+    loadMeshTriangles: *const fn (*anyopaque, asset.MeshHandle) Error!void,
+    meshTriangles: *const fn (*anyopaque, asset.MeshHandle) ?MeshTriangles,
+    unloadMeshTriangles: *const fn (*anyopaque, asset.MeshHandle) void,
     loadShader: *const fn (*anyopaque, asset.ShaderHandle) Error!void,
     shaderCode: *const fn (*anyopaque, asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode,
     loadScene: *const fn (*anyopaque, asset.SceneHandle) Error!void,

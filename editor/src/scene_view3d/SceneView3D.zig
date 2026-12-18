@@ -64,7 +64,7 @@ framed: bool = false,
 const Navigation = enum { fly, orbit, slide };
 
 /// `viewport` and `options` are the application's, shared with the 2D view, and outlive the view.
-pub fn init(self: *SceneView3D, allocator: std.mem.Allocator, io: std.Io, gpu: engine.Gpu.Context, viewport: *Viewport, options: *const ViewOptions) Renderer3D.InitError!void {
+pub fn init(self: *SceneView3D, allocator: std.mem.Allocator, gpu: engine.Gpu.Context, viewport: *Viewport, options: *const ViewOptions) Renderer3D.InitError!void {
     var renderer = try Renderer3D.init(allocator, gpu, .{});
     errdefer renderer.deinit();
     const look = try renderer.createGroup();
@@ -80,7 +80,7 @@ pub fn init(self: *SceneView3D, allocator: std.mem.Allocator, io: std.Io, gpu: e
             .transform = .{ .position = .{ .x = 0, .y = 4, .z = -8 }, .rotation = math.Quat.fromEuler(.{ .x = 0.45, .y = 0, .z = 0 }) },
         }) },
         .drawing = .init(allocator),
-        .triangles = .init(allocator, io),
+        .triangles = .init(allocator),
     };
 }
 
@@ -91,10 +91,10 @@ pub fn deinit(self: *SceneView3D) void {
 }
 
 /// The viewport window: the scene's image, and — while editing — the scene's draws, its overlays, the
-/// view's navigation and picking, all through the image's rectangle. `assets_root` is where the
-/// project's artifacts are installed, which picking reads meshes' triangles from; `dt` is the last
+/// view's navigation and picking, all through the image's rectangle, picking by the triangles of meshes
+/// loaded through `owned`'s assets; `dt` is the last
 /// update's step.
-pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, assets_root: []const u8, dt: f32, playing: bool) engine.scene.storage.PutError!void {
+pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owned: *engine.AssetSet, registry_index: *const RegistryIndex, dt: f32, playing: bool) engine.scene.storage.PutError!void {
     ig.pushStyleVarImVec2(.window_padding, .{ .x = 0, .y = 0 });
     ig.setNextWindowSize(.{ .x = 800, .y = 500 }, .first_use_ever);
     const open = ig.begin(panels.title(.viewport), null, Viewport.window_flags);
@@ -106,7 +106,7 @@ pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owne
     // A mesh dragged from the Assets panel becomes an entity where it lands.
     if (ig.beginDragDropTarget()) {
         defer ig.endDragDropTarget();
-        if (payload_kinds.acceptAsset(.scene3d)) |dropped| try self.place(document, &dropped, payload_kinds.findLabel(.scene3d, &dropped, registry_index), assets_root);
+        if (payload_kinds.acceptAsset(.scene3d)) |dropped| try self.place(document, &dropped, payload_kinds.findLabel(.scene3d, &dropped, registry_index), owned.assets);
     }
 
     // Lit as the game will light it, unless the toolbar says not: then a white ambient, the rest of the
@@ -140,7 +140,7 @@ pub fn showWindow(self: *SceneView3D, gui: *imgui.Gui, document: *Document, owne
     // After the outlines so the handles are on top, and before picking, which asks whether a click
     // was the gizmo's.
     self.gizmoInput(draw_list, document);
-    try self.selectInput(draw_list, document, owned, assets_root);
+    try self.selectInput(draw_list, document, owned);
     self.viewportInput(dt);
 }
 
@@ -202,10 +202,10 @@ fn isSnapping(self: *const SceneView3D) bool {
 /// A new entity where the ray under the cursor lands (`picking.findDropPoint`) — on what it meets, else
 /// on the ground — its x and z on the grid while snapping is on, drawing what was dropped, named after
 /// it and selected.
-fn place(self: *SceneView3D, document: *Document, asset: *const Document.Asset, label: []const u8, assets_root: []const u8) engine.scene.storage.PutError!void {
+fn place(self: *SceneView3D, document: *Document, asset: *const Document.Asset, label: []const u8, assets: engine.Assets) engine.scene.storage.PutError!void {
     const mouse = ig.getIO().?.mouse_pos;
     const ray = self.camera.pixelToRay(self.viewport.pixelAt(.{ .x = mouse.x, .y = mouse.y }), self.viewport.size);
-    var at = try picking.findDropPoint(self.drawnOf(document), &self.triangles, assets_root, ray);
+    var at = try picking.findDropPoint(self.drawnOf(document), &self.triangles, assets, ray);
     if (self.isSnapping()) {
         const step = self.options.grid_step;
         at.x = @round(at.x / step) * step;
@@ -224,7 +224,7 @@ pub fn forgetBuilt(self: *SceneView3D) void {
 /// A left press in the viewport — without Alt, which orbits, and not on the gizmo's handles: released
 /// where it started, it picks — plain, Shift to add, Ctrl or Cmd to toggle, empty space to clear —
 /// and dragged past ImGui's threshold, it boxes every entity whose center is inside.
-fn selectInput(self: *SceneView3D, draw_list: *ig.DrawList, document: *Document, owned: *const engine.AssetSet, assets_root: []const u8) std.mem.Allocator.Error!void {
+fn selectInput(self: *SceneView3D, draw_list: *ig.DrawList, document: *Document, owned: *const engine.AssetSet) std.mem.Allocator.Error!void {
     const io = ig.getIO().?;
     const allocator = self.allocator;
     const mouse = math.Vec2f{ .x = io.mouse_pos.x, .y = io.mouse_pos.y };
@@ -249,7 +249,7 @@ fn selectInput(self: *SceneView3D, draw_list: *ig.DrawList, document: *Document,
     }
     // A handle's radius in the target's pixels, which the image may show at another scale.
     const pixels_per_point = if (self.viewport.rect.size.x > 0) @as(f32, @floatFromInt(size.width)) / self.viewport.rect.size.x else 1;
-    const picked = try picking.pick(self.drawnOf(document), &self.triangles, assets_root, self.camera, size, self.viewport.pixelAt(drag.start), light_handle_pixels / 2 * pixels_per_point) orelse {
+    const picked = try picking.pick(self.drawnOf(document), &self.triangles, owned.assets, self.camera, size, self.viewport.pixelAt(drag.start), light_handle_pixels / 2 * pixels_per_point) orelse {
         if (!modified) document.selection.clear();
         return;
     };

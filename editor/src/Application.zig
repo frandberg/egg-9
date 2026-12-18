@@ -248,7 +248,7 @@ pub fn onInit(self: *Application, ctx: application.Context(declaration)) InitErr
     // The view is the editor's, whatever is open.
     try self.view2d.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
     errdefer self.view2d.deinit();
-    try self.view3d.init(ctx.allocator, ctx.io, ctx.gpu(), &self.viewport, &self.view_options);
+    try self.view3d.init(ctx.allocator, ctx.gpu(), &self.viewport, &self.view_options);
     errdefer self.view3d.deinit();
     try self.project.findCli(ctx.allocator, ctx.io);
     if (self.findProjectToOpen()) |directory| self.beginOpen(directory);
@@ -972,7 +972,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => switch (self.editing()) {
             .scene2d => |document| try self.view2d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.isPlaying()),
-            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.paths().assets_root, self.dt, self.play.isPlaying()),
+            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.isPlaying()),
         },
     }
 }
