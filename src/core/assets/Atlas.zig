@@ -171,26 +171,47 @@ pub const Animation = struct {
     /// `pingpong_reverse` the same from `to`. A repeated animation stops after that many turns: a
     /// forward or reverse one on its last frame, a ping-pong back where it started.
     pub fn findFrame(self: Animation, seconds: f32) Frame {
-        const turn = self.measureTurn();
+        const found = findStep(self, measureStep, .{ .count = self.countSteps(), .turn = self.measureTurn(), .repeat = self.tag.repeatCount(), .resting = self.findRestingStep() }, seconds);
+        return .{ .index = self.findFrameOfStep(found.step), .finished = found.finished };
+    }
+
+    /// A turn's steps as timed: how many, how long they last in all — summed in order — how many turns
+    /// are played, 0 forever, and the step a finished one rests on.
+    pub const Timing = struct {
+        count: u32,
+        turn: f32,
+        repeat: u32,
+        resting: u32,
+    };
+
+    /// The step of a turn showing `seconds` after the start, each step `step` shown for
+    /// `measure(steps, step)` seconds: the play order's timing, written once for an animation read
+    /// through its tag and for one whose steps were resolved ahead (`engine.animation.Clip`), so both
+    /// show the same step at the same time to the last bit.
+    pub fn findStep(steps: anytype, comptime measure: fn (@TypeOf(steps), u32) f32, timing: Timing, seconds: f32) struct { step: u32, finished: bool } {
         const elapsed = @max(seconds, 0);
-        const repeat = self.tag.repeatCount();
-        if (repeat > 0 and elapsed >= turn * @as(f32, @floatFromInt(repeat))) {
-            const resting = switch (self.tag.direction) {
-                .forward, .reverse => self.countSteps() - 1,
-                .pingpong, .pingpong_reverse => 0,
-            };
-            return .{ .index = self.findFrameOfStep(resting), .finished = true };
-        }
-        var within = @mod(elapsed, turn);
-        const steps = self.countSteps();
-        for (0..steps) |step| {
-            const frame = self.findFrameOfStep(@intCast(step));
-            const shown = self.measureFrame(frame);
-            if (within < shown) return .{ .index = frame, .finished = false };
+        if (timing.repeat > 0 and elapsed >= timing.turn * @as(f32, @floatFromInt(timing.repeat))) return .{ .step = timing.resting, .finished = true };
+        var within = @mod(elapsed, timing.turn);
+        for (0..timing.count) |step| {
+            const shown = measure(steps, @intCast(step));
+            if (within < shown) return .{ .step = @intCast(step), .finished = false };
             within -= shown;
         }
         // Rounding at the turn's very end.
-        return .{ .index = self.findFrameOfStep(steps - 1), .finished = false };
+        return .{ .step = timing.count - 1, .finished = false };
+    }
+
+    /// Where a finished animation rests: a forward or reverse one on its last step, a ping-pong where it
+    /// began.
+    pub fn findRestingStep(self: Animation) u32 {
+        return switch (self.tag.direction) {
+            .forward, .reverse => self.countSteps() - 1,
+            .pingpong, .pingpong_reverse => 0,
+        };
+    }
+
+    fn measureStep(self: Animation, step: u32) f32 {
+        return self.measureFrame(self.findFrameOfStep(step));
     }
 
     /// How many frames one turn shows: the tag's frames, or there and back for a ping-pong.
@@ -223,7 +244,7 @@ pub const Animation = struct {
     /// How long one turn lasts, in seconds.
     fn measureTurn(self: Animation) f32 {
         var total: f32 = 0;
-        for (0..self.countSteps()) |step| total += self.measureFrame(self.findFrameOfStep(@intCast(step)));
+        for (0..self.countSteps()) |step| total += self.measureStep(@intCast(step));
         return total;
     }
 };

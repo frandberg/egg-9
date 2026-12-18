@@ -1222,9 +1222,10 @@ carries and never looks inside.
   not stop a level, and a first state the atlas lacks leaves the sprite standing.
 - **A state's clip is resolved once** (`Clip`): the atlas tag's steps — each frame and how long it
   shows — and its repeats, worked out when the machine is made, so an update reads nothing outside
-  the system. **Which frame shows when is the atlas's rule** (`Assets.Atlas.Animation.findFrame`,
-  `src/core/CLAUDE.md`), restated as the same arithmetic in the same order, so a clip shows the same
-  frame at the same time to the last bit, which its test checks across every direction and repeat.
+  the system. **Which frame shows when is the atlas's rule** (`Assets.Atlas.Animation`,
+  `src/core/CLAUDE.md`): the clip's steps are resolved from it and timed by its `findStep`, written once
+  for both, so a clip shows the same frame at the same time to the last bit, which its test checks
+  across every direction and repeat.
 - **An editor previews without a machine**: `Animator.findStartFrame` is the frame its first state
   shows at a time, from the atlas, as nothing has been set.
 - Tested on hand-made layouts: first match, any state, `after_finish`, kinds refused, a trigger spent

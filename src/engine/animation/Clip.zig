@@ -2,9 +2,9 @@
 //! how many turns it plays. What a `StateMachine` keeps per state, so which frame shows at a time is an
 //! array walk, never a look into the atlas. Owns its steps.
 //!
-//! **The play order is the atlas's** (`core.Assets.Atlas.Animation.findFrame`): the same frames at the
-//! same times, worked out by the same arithmetic in the same order — so to the last bit — which its
-//! test checks against it.
+//! **The play order is the atlas's** (`core.Assets.Atlas.Animation`): its steps resolved from it, and
+//! timed by its `findStep` — so the same frames at the same times to the last bit, which its test
+//! checks against it.
 
 const std = @import("std");
 const core = @import("core");
@@ -24,8 +24,7 @@ steps: []Step,
 turn: f32,
 /// Turns played before it rests; 0 forever.
 repeat: u32,
-/// Where a finished one rests: a forward or reverse one on its last frame, a ping-pong where it
-/// began.
+/// The step a finished one rests on (`Animation.findRestingStep`).
 resting: u32,
 
 pub const Frame = core.Assets.Atlas.Animation.Frame;
@@ -44,10 +43,7 @@ pub fn fromAnimation(allocator: std.mem.Allocator, animation: core.Assets.Atlas.
         .steps = steps,
         .turn = turn,
         .repeat = animation.tag.repeatCount(),
-        .resting = switch (animation.tag.direction) {
-            .forward, .reverse => steps[count - 1].frame,
-            .pingpong, .pingpong_reverse => steps[0].frame,
-        },
+        .resting = animation.findRestingStep(),
     };
 }
 
@@ -57,15 +53,12 @@ pub fn deinit(self: Clip, allocator: std.mem.Allocator) void {
 
 /// The frame showing `seconds` after the clip started.
 pub fn findFrame(self: Clip, seconds: f32) Frame {
-    const elapsed = @max(seconds, 0);
-    if (self.repeat > 0 and elapsed >= self.turn * @as(f32, @floatFromInt(self.repeat))) return .{ .index = self.resting, .finished = true };
-    var within = @mod(elapsed, self.turn);
-    for (self.steps) |step| {
-        if (within < step.seconds) return .{ .index = step.frame, .finished = false };
-        within -= step.seconds;
-    }
-    // Rounding at the turn's very end.
-    return .{ .index = self.steps[self.steps.len - 1].frame, .finished = false };
+    const found = core.Assets.Atlas.Animation.findStep(self, measureStep, .{ .count = @intCast(self.steps.len), .turn = self.turn, .repeat = self.repeat, .resting = self.resting }, seconds);
+    return .{ .index = self.steps[found.step].frame, .finished = found.finished };
+}
+
+fn measureStep(self: Clip, step: u32) f32 {
+    return self.steps[step].seconds;
 }
 
 test "a clip shows what its atlas animation shows, at every time, looping, ping-ponging and resting" {
