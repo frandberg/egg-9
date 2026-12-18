@@ -1213,10 +1213,14 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   the text layout's hand-made font (`Ui.zig`'s tests), and `draw`'s error is the renderer's out of
   memory, carried. Widgets that run out of memory go without for the step, as the root `CLAUDE.md`
   allows a widget.
-- **Points, y down, inside a window; the screen layer's terms outside.** Layout flows down a column,
-  as the cursor's position counts, so a widget's rectangle is tested against `cursorPosition` with no
-  conversion; a window's anchor and offset are the screen layer's (`screen.Anchor`, y up), so a HUD
-  entity and a window keep to a corner alike. Pixels are made once, when a quad is written.
+- **Points, y down, inside a window; the screen layer's terms outside.** Layout flows down a column
+  from the top, as the pointer is counted; a window's anchor and offset are the screen layer's
+  (`screen.Anchor`, y up), so a HUD entity and a window keep to a corner alike. A point is a pixel over
+  the content scale, as the screen layer's are, and pixels are made once, when a quad is written.
+- **The pointer is found in the canvas's pixels, then put in points by the content scale** (`begin`,
+  `Canvas.pixelAt`) — not the cursor's coordinates taken for points: those are points on macOS and
+  pixels on Windows and X11, whose content scale of 1.25 or 1.5 is not their ratio to pixels
+  (`src/core/CLAUDE.md`). Hence `begin` takes the canvas, which knows both.
 - **The UI takes input first, by handing the game an `Input` with what it took held back**
   (`input()`): the presses and the wheel while the pointer is over a window or a press on the UI is
   held, and each button pressed on the UI — down, pressed and released — until it comes up. It follows

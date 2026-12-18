@@ -8,7 +8,7 @@
 //! defer ui.deinit();
 //!
 //! // Each step, before the game reads its input:
-//! ui.begin(input, .{ .size = try canvas.framebufferSize(), .content_scale = (try canvas.contentScale()).x });
+//! try ui.begin(input, canvas);
 //! ui.window("Workbench", .{ .anchor = .right, .offset = .{ .x = -16, .y = 0 }, .width = 320 });
 //! ui.text("Health {d}/{d}", .{ health.current, health.max });
 //! if (ui.button("Make a spear", .{ .enabled = in_reach })) craft(.spear);
@@ -27,8 +27,9 @@
 //! from that input, its `Input.Actions` among it. Keys always pass: no widget reads them.
 //!
 //! **Points, y down.** What a window holds is laid out down a column from its top-left, in points
-//! from the canvas's top-left, as the cursor is (`Input.cursorPosition`). A window's `offset` is the
-//! screen layer's (points from its anchor, y up). Widgets are known by their window's title and their
+//! from the canvas's top-left — its pixels over the display's content scale, so a UI reads the same
+//! size on any display; the pointer is found in the same points. A window's `offset` is the screen
+//! layer's (points from its anchor, y up). Widgets are known by their window's title and their
 //! label: text after `##` in either is not shown, so buttons "Use##1" and "Use##2" both read "Use".
 //!
 //! **A window is sized by what it held the step before**, as immediate-mode UIs are: on the step it
@@ -222,13 +223,25 @@ pub fn deinit(self: *Ui) void {
     self.windows.deinit(self.allocator);
 }
 
-/// Starts a step: `polled` is the step's input, as the game is handed it, and `view` the output the UI is
-/// drawn on — its size in pixels and the display's content scale.
-pub fn begin(self: *Ui, polled: Input, view: screen.View) void {
+/// What `begin` fails with: asking `canvas` its size, its content scale and its window's.
+pub const BeginError = core.WindowSystem.Canvas.Error;
+
+/// Starts a step: `polled` is the step's input, as the game is handed it, and `canvas` the one the UI
+/// is drawn on — sized from its pixels and the display's content scale, its pointer found in those
+/// pixels (`Canvas.pixelAt`).
+pub fn begin(self: *Ui, polled: Input, canvas: core.WindowSystem.Canvas) BeginError!void {
+    const view: screen.View = .{ .size = try canvas.framebufferSize(), .content_scale = (try canvas.contentScale()).x };
+    self.beginAt(polled, view, try canvas.pixelAt(polled.cursorPosition()));
+}
+
+/// `begin` on `view`, the pointer at `pointer_pixel` — in the output's pixels from its top-left.
+fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2f) void {
     std.debug.assert(self.frame.source == null); // `begin` again before `end`
     self.step += 1;
     self.quads.clearRetainingCapacity();
-    const pointer = polled.cursorPosition();
+    // A pixel into points by the content scale, as widgets are sized — not the cursor's own
+    // coordinates, which are pixels already where the scale is not their ratio (`src/core/CLAUDE.md`).
+    const pointer: math.Vec2f = .{ .x = pointer_pixel.x / view.content_scale, .y = pointer_pixel.y / view.content_scale };
     self.frame = .{
         .source = polled.state,
         .view = view,
@@ -660,6 +673,13 @@ const testing = struct {
         return .{ .font = text_layout.testing.font() };
     }
 
+    /// A step begun on `view` as on a Mac, where a cursor's coordinates are points: its pixel is the
+    /// cursor times the content scale.
+    fn begin(ui: *Ui, polled: Input, on: screen.View) void {
+        const cursor = polled.cursorPosition();
+        ui.beginAt(polled, on, .{ .x = cursor.x * on.content_scale, .y = cursor.y * on.content_scale });
+    }
+
     fn moveTo(state: *InputState, x: f32, y: f32) void {
         state.apply(.{ .cursor_moved = .{ .window = window_handle, .position = .{ .x = x, .y = y } } });
     }
@@ -671,7 +691,7 @@ const testing = struct {
     /// One step of a window at the top-left, 16 points in, holding a button labeled "AA": whether it
     /// was clicked.
     fn stepButton(ui: *Ui, state: *const InputState, enabled: bool) bool {
-        ui.begin(state.input(), view);
+        testing.begin(ui, state.input(), view);
         ui.window("##w", .{ .anchor = .top_left, .offset = .{ .x = 16, .y = -16 } });
         const clicked = ui.button("AA", .{ .enabled = enabled });
         ui.tooltip("A", .{});
@@ -718,7 +738,7 @@ test "a window is placed in pixels at the display's content scale, its offset in
     const view: screen.View = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 };
     for (0..2) |_| {
         state.beginFrame();
-        ui.begin(state.input(), view);
+        testing.begin(&ui, state.input(), view);
         ui.window("##w", .{ .anchor = .bottom_right, .offset = .{ .x = -10, .y = 10 }, .width = 100 });
         ui.text("AA", .{});
         ui.endWindow();
@@ -781,6 +801,36 @@ test "a disabled button is never clicked, and still shows its tooltip" {
     testing.moveTo(&state, 300, 300);
     _ = testing.stepButton(&ui, &state, false);
     try std.testing.expectEqual(@as(usize, 4), ui.quads.items.len);
+}
+
+test "the pointer is found in the canvas's pixels, whatever their ratio to the cursor's coordinates" {
+    // Content scale 1.5 on both: the window's button is from (28, 28) to (68, 59.2) points, its center
+    // at (48, 43.6) points, 72 by 65.4 pixels in.
+    const view: screen.View = .{ .size = .{ .width = 1200, .height = 900 }, .content_scale = 1.5 };
+    const center_pixel: math.Vec2f = .{ .x = 72, .y = 65.4 };
+    // As on Windows or X11, where a cursor's coordinates are pixels, and as on a Mac, where they are
+    // points and the pixel is 1.5 times further.
+    for ([_]f32{ 1, 1.5 }) |pixels_per_coordinate| {
+        var ui: Ui = .init(std.testing.allocator, testing.style());
+        defer ui.deinit();
+        var state: InputState = .{};
+        testing.moveTo(&state, center_pixel.x / pixels_per_coordinate, center_pixel.y / pixels_per_coordinate);
+        var clicked = false;
+        for (0..2) |step| {
+            state.beginFrame();
+            if (step == 1) {
+                testing.click(&state, .press);
+                testing.click(&state, .release);
+            }
+            const cursor = state.input().cursorPosition();
+            ui.beginAt(state.input(), view, .{ .x = cursor.x * pixels_per_coordinate, .y = cursor.y * pixels_per_coordinate });
+            ui.window("##w", .{ .anchor = .top_left, .offset = .{ .x = 16, .y = -16 } });
+            clicked = ui.button("AA", .{});
+            ui.endWindow();
+            ui.end();
+        }
+        try std.testing.expect(clicked);
+    }
 }
 
 test "a press on a window is held back from the game's input until the button is up" {
@@ -851,7 +901,7 @@ test "the window drawn last takes the pointer from one beneath it" {
             testing.click(&state, .press);
             testing.click(&state, .release);
         }
-        ui.begin(state.input(), testing.view);
+        testing.begin(&ui, state.input(), testing.view);
         // Two windows in one place, each a button in the same spot.
         for ([_][]const u8{ "##under", "##over" }, &clicks) |title, *clicked| {
             ui.window(title, .{ .anchor = .top_left, .offset = .{ .x = 16, .y = -16 } });
@@ -870,7 +920,7 @@ test "a window left out for a step is forgotten, and measured again when it come
     _ = testing.stepButton(&ui, &state, true);
     _ = testing.stepButton(&ui, &state, true);
     try std.testing.expect(ui.quads.items.len > 0);
-    ui.begin(state.input(), testing.view);
+    testing.begin(&ui, state.input(), testing.view);
     ui.end();
     _ = testing.stepButton(&ui, &state, true);
     try std.testing.expectEqual(@as(usize, 0), ui.quads.items.len);
@@ -882,7 +932,7 @@ test "text is formatted at any length, past what a fixed buffer holds" {
     var state: InputState = .{};
     const many: [300]u8 = @splat('A');
     for (0..2) |_| {
-        ui.begin(state.input(), testing.view);
+        testing.begin(&ui, state.input(), testing.view);
         ui.window("##w", .{});
         ui.text("{s}{d}", .{ &many, 7 });
         ui.endWindow();
@@ -934,7 +984,7 @@ test "slots in a grid are clicked by their index, and a row of them is laid out 
             testing.click(&state, .press);
             testing.click(&state, .release);
         }
-        ui.begin(state.input(), testing.view);
+        testing.begin(&ui, state.input(), testing.view);
         ui.window("##bag", .{ .anchor = .top_left });
         ui.grid(2);
         for (0..3) |index| {
@@ -956,7 +1006,7 @@ test "a progress bar fills its fraction of a fixed-width window, from the left" 
     defer ui.deinit();
     var state: InputState = .{};
     for (0..2) |_| {
-        ui.begin(state.input(), testing.view);
+        testing.begin(&ui, state.input(), testing.view);
         ui.window("##w", .{ .anchor = .top_left, .width = 124 });
         ui.progressBar(0.25, .{});
         ui.progressBar(std.math.nan(f32), .{});
@@ -980,7 +1030,7 @@ test "out of memory at any allocation goes without, never fails or leaks" {
         defer ui.deinit();
         for (0..2) |_| {
             _ = testing.stepButton(&ui, &state, true);
-            ui.begin(state.input(), testing.view);
+            testing.begin(&ui, state.input(), testing.view);
             ui.window("##more", .{});
             ui.text("A{d}", .{12});
             ui.endWindow();
