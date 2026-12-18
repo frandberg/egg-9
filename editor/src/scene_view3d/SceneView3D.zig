@@ -280,6 +280,12 @@ pub fn isFlying(self: *const SceneView3D) bool {
     return self.navigating == .fly;
 }
 
+/// Where a new entity is placed, so it is seen: a few units ahead of the eye.
+pub fn findNewEntityPlace(self: *const SceneView3D) math.Transform3D {
+    const eye = self.camera.transform();
+    return .{ .position = math.Vector.add(eye.position, math.Vector.mulScalar(eye.forward(), 5)) };
+}
+
 /// The view backed off along its forward until the selection fills it, and orbiting about it.
 pub fn frameSelection(self: *SceneView3D, document: *Document, owned: *const engine.AssetSet) void {
     var corners: std.ArrayList(math.Vec3f) = .empty;

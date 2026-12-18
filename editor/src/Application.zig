@@ -939,8 +939,7 @@ pub fn onRender(self: *Application, frame: engine.rendering.Frame, step_fraction
             self.play.pending = .stop;
         };
     } else switch (self.editing()) {
-        .scene2d => try self.view2d.render(frame),
-        .scene3d => try self.view3d.render(frame),
+        inline else => |_, format| try self.view(format).render(frame),
     }
     try self.gui.render(frame);
 }
@@ -972,14 +971,24 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
         },
         .log => self.log_panel.show(self.ctx.io, open),
         .viewport => switch (self.editing()) {
-            .scene2d => |document| try self.view2d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.isPlaying()),
-            .scene3d => |document| try self.view3d.showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.isPlaying()),
+            inline else => |document, format| try self.view(format).showWindow(self.gui, document, &self.owned, &self.registry_index, self.dt, self.play.isPlaying()),
         },
     }
 }
 
 /// A document of either kind, by the format of its scene's file — each on the heap, so a scene of the
 /// other kind is opened whole before the old one goes (`openScene`), and nothing points into a union.
+/// The view of a scene of `format`: what draws, frames and picks a document of that kind.
+pub fn view(self: *Application, comptime format: asset_module.scene.Format) switch (format) {
+    .scene2d => *SceneView2D,
+    .scene3d => *SceneView3D,
+} {
+    return switch (format) {
+        .scene2d => &self.view2d,
+        .scene3d => &self.view3d,
+    };
+}
+
 pub const Opened = union(asset_module.scene.Format) {
     scene2d: *Document2D,
     scene3d: *Document3D,

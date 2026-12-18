@@ -317,6 +317,12 @@ pub fn drawnOf(self: *const SceneView2D, document: *const Document) SceneDrawing
     };
 }
 
+/// Where a new entity is placed, so it is seen: the center of the view, at depth 0.
+pub fn findNewEntityPlace(self: *const SceneView2D) math.Transform2D {
+    const center = self.camera.transform().position;
+    return .{ .position = .{ .x = center.x, .y = center.y, .z = 0 } };
+}
+
 /// Center the view on the selection, and zoom out — within the zoom range — if it does not fit; never
 /// in, which would lose the context around a single small sprite.
 pub fn frameSelection(self: *SceneView2D, document: *Document, owned: *engine.AssetSet) void {

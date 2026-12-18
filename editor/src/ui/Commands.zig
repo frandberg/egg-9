@@ -379,15 +379,9 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .duplicate => try document.duplicateSelection(),
         .delete => try document.deleteSelection(),
         .select_all => try document.selectAll(),
-        .frame_selection => if (format == .scene2d) app.view2d.frameSelection(document, &app.owned) else app.view3d.frameSelection(document, &app.owned),
+        .frame_selection => app.view(format).frameSelection(document, &app.owned),
         // Where the view is looking, so it is seen; a child at its parent's origin.
-        .new_entity => {
-            // In 3D, a few units ahead of the view.
-            const center = app.view2d.camera.transform().position;
-            const eye = app.view3d.camera.transform();
-            const at: document_file.Document(format).Transform = if (format == .scene2d) .{ .position = .{ .x = center.x, .y = center.y, .z = 0 } } else .{ .position = engine.math.Vector.add(eye.position, engine.math.Vector.mulScalar(eye.forward(), 5)) };
-            try document.add(.{ .transform = at }, "entity");
-        },
+        .new_entity => try document.add(.{ .transform = app.view(format).findNewEntityPlace() }, "entity"),
         .new_child => try document.add(.{ .parent = document.selection.primary.?, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } }, "entity"),
         .rename => app.hierarchy_panel.beginRename(format, document.selection.primary.?, document),
         .unparent => try document.reparent(document.selection.uuids(), null),
