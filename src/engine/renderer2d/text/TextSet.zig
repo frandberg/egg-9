@@ -85,6 +85,16 @@ pub fn transform(self: *const TextSet, handle: Handle) ?math.Mat4f {
     return (self.entries.get(handle) orelse return null).placement;
 }
 
+/// The depth at which the text covers `point` in the world — one of its glyphs' boxes as drawn, its
+/// shadow's left out — or `null` where it does not, or is hidden, on the screen layer, or removed.
+pub fn findDepthAt(self: *const TextSet, handle: Handle, point: math.Vec2f) ?f32 {
+    const entry = self.entries.get(handle) orelse return null;
+    if (!entry.visible or entry.space != .world) return null;
+    const shadow_count = if (entry.text.shadow != null) entry.placed.len / 2 else 0;
+    for (entry.placed[shadow_count..]) |glyph| if (glyph.contains(point)) return glyph.data.affine.depth();
+    return null;
+}
+
 /// The text moved, turned or scaled to `placement`. Nothing for a removed one.
 pub fn setTransform(self: *TextSet, handle: Handle, placement: math.Mat4f) void {
     const entry = self.entries.get(handle) orelse return;

@@ -63,6 +63,15 @@ pub fn transform(self: *const ShapeSet, handle: Handle) ?math.Mat4f {
 }
 
 /// The shape moved, turned or scaled to `placement`. Nothing for a removed one.
+/// The depth at which the shape covers `point` in the world — as drawn: a circle its disc, an outline
+/// its band — or `null` where it does not, or is hidden, on the screen layer, or removed.
+pub fn findDepthAt(self: *const ShapeSet, handle: Handle, point: math.Vec2f) ?f32 {
+    const entry = self.entries.get(handle) orelse return null;
+    if (!entry.visible or entry.space != .world) return null;
+    for (entry.placed[0..entry.count]) |quad| if (quad.contains(point)) return quad.data.affine.depth();
+    return null;
+}
+
 pub fn setTransform(self: *ShapeSet, handle: Handle, placement: math.Mat4f) void {
     const entry = self.entries.get(handle) orelse return;
     entry.placement = placement;
@@ -99,6 +108,28 @@ fn place(entry: *Entry) void {
     const made = quads.makeQuads(entry.shape.placeAt(.fromMat4(entry.placement)), &buffer);
     for (entry.placed[0..made.len], made) |*placed, quad| placed.* = .fromQuad(quad);
     entry.count = @intCast(made.len);
+}
+
+test "a shape covers what it draws in the world: an outline its band, a circle its disc" {
+    var set: ShapeSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const group: Renderer2D.Group = .{ .index = 0, .generation = 0 };
+    // A 2 by 2 outline at depth 0.5, its band 0.25 wide: its edge is covered, its middle is not.
+    const outlined: Shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 2, .y = 2 } } }, .outline = .{ .width = 0.25 } };
+    const frame = try set.add(group, outlined, (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0.5 } }).mat4(), .world);
+    try std.testing.expectEqual(@as(?f32, 0.5), set.findDepthAt(frame, .{ .x = 0.9, .y = 0 }));
+    try std.testing.expectEqual(@as(?f32, null), set.findDepthAt(frame, .{ .x = 0, .y = 0 }));
+    // A circle of radius 1 covers its disc, not its bounding square's corner.
+    const disc = try set.add(group, .{ .kind = .{ .circle = .{ .radius = 1 } } }, (math.Transform2D{ .position = .{ .x = 5, .y = 0, .z = 0 } }).mat4(), .world);
+    try std.testing.expectEqual(@as(?f32, 0), set.findDepthAt(disc, .{ .x = 5.5, .y = 0.5 }));
+    try std.testing.expectEqual(@as(?f32, null), set.findDepthAt(disc, .{ .x = 5.9, .y = 0.9 }));
+    // Hidden, on the screen layer, or removed: nothing.
+    set.setVisible(disc, false);
+    try std.testing.expectEqual(@as(?f32, null), set.findDepthAt(disc, .{ .x = 5, .y = 0 }));
+    const on_screen = try set.add(group, .{}, (math.Transform2D{ .position = .{ .x = 0, .y = 0, .z = 0 } }).mat4(), .{ .screen = .top_left });
+    try std.testing.expectEqual(@as(?f32, null), set.findDepthAt(on_screen, .{ .x = 0, .y = 0 }));
+    set.remove(frame);
+    try std.testing.expectEqual(@as(?f32, null), set.findDepthAt(frame, .{ .x = 0.9, .y = 0 }));
 }
 
 test "a shape is kept as the quads it draws where it is placed, and a move remakes them" {

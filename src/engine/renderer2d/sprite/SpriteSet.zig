@@ -85,6 +85,16 @@ pub fn transform(self: *const SpriteSet, handle: Handle) ?math.Mat4f {
     return (self.entries.get(handle) orelse return null).placement;
 }
 
+/// The depth at which the sprite covers `point` in the world — its frame's rectangle as drawn
+/// (`SpritePass.Placed.contains`) — or `null` where it does not, or is hidden, on the screen layer,
+/// showing a frame its atlas lacks, or removed.
+pub fn findDepthAt(self: *const SpriteSet, handle: Handle, point: math.Vec2f) ?f32 {
+    const entry = self.entries.get(handle) orelse return null;
+    if (!entry.visible or entry.space != .world) return null;
+    const placed = entry.placed orelse return null;
+    return if (placed.contains(point)) placed.data.affine.depth() else null;
+}
+
 /// The sprite moved, turned or scaled to `placement`. Nothing for a removed one.
 pub fn setTransform(self: *SpriteSet, handle: Handle, placement: math.Mat4f) void {
     const entry = self.entries.get(handle) orelse return;

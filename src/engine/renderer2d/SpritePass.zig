@@ -287,6 +287,30 @@ pub const Placed = struct {
         placed.data.affine = placement.compose(self.data.affine);
         return placed;
     }
+
+    /// Whether this quad covers `point`, in the space it is placed in: inside the unit square its
+    /// affine places, or for a quad cut to its ellipse (`Quad.Coverage.ellipse`), inside the ellipse
+    /// and outside its hole. Its texels are not read: a sprite covers its whole rectangle, transparent
+    /// texels too. A quad of no area covers nothing.
+    pub fn contains(self: Placed, point: math.Vec2f) bool {
+        const axes = self.data.affine.axes;
+        const origin = self.data.affine.origin;
+        const determinant = axes[0] * axes[3] - axes[2] * axes[1];
+        if (determinant == 0) return false;
+        // `point` in the unit square's own coordinates: the affine's 2D part undone.
+        const dx = point.x - origin[0];
+        const dy = point.y - origin[1];
+        const u = (axes[3] * dx - axes[2] * dy) / determinant;
+        const v = (axes[0] * dy - axes[1] * dx) / determinant;
+        return switch (self.data.coverage) {
+            .ellipse => |ellipse| ellipse: {
+                // The inscribed ellipse is the unit circle at twice the square's coordinates.
+                const reach = 4 * (u * u + v * v);
+                break :ellipse reach <= 1 and reach >= ellipse.hole * ellipse.hole;
+            },
+            .texture, .distance_field => @abs(u) <= 0.5 and @abs(v) <= 0.5,
+        };
+    }
 };
 
 /// One quad as the vertex shader reads it — `Quad` in `batch.vert`, in std430 layout. One record per
@@ -812,6 +836,26 @@ test "an affine from a transform places the unit square as the transform does, a
     try std.testing.expectApproxEqAbs(expected.y, placed.origin[1], 1e-5);
     try std.testing.expectEqual(@as(f32, 0.75), placed.origin[2]);
     for (affine.axes, placed.axes) |whole, half| try std.testing.expectApproxEqAbs(whole * 0.5, half, 1e-5);
+}
+
+test "a placed quad covers the rectangle its affine places, turned, and a cut one only its ellipse" {
+    // 4 by 2 centered on (10, 5), turned a quarter counterclockwise: 2 wide and 4 tall on screen.
+    const turned: Placed = .fromQuad(.{ .transform = .{ .position = .{ .x = 10, .y = 5, .z = 0 }, .rotation = std.math.pi / 2.0, .scale = .{ .x = 4, .y = 2 } }, .texture = null });
+    try std.testing.expect(turned.contains(.{ .x = 10.9, .y = 6.9 }));
+    try std.testing.expect(!turned.contains(.{ .x = 11.1, .y = 5 })); // past its turned width
+    try std.testing.expect(!turned.contains(.{ .x = 10, .y = 7.1 })); // past its turned height
+    // A mirrored quad covers the same rectangle.
+    const mirrored: Placed = .fromQuad(.{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = -2, .y = 2 } }, .texture = null });
+    try std.testing.expect(mirrored.contains(.{ .x = 0.9, .y = -0.9 }));
+    try std.testing.expect(!mirrored.contains(.{ .x = 1.1, .y = 0 }));
+    // A ring of radius 1, its hole half that: its corner and its middle are not covered, its band is.
+    const ring: Placed = .fromQuad(.{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 2, .y = 2 } }, .texture = null, .coverage = .{ .ellipse = .{ .hole = 0.5 } } });
+    try std.testing.expect(ring.contains(.{ .x = 0.7, .y = 0 }));
+    try std.testing.expect(!ring.contains(.{ .x = 0.9, .y = 0.9 }));
+    try std.testing.expect(!ring.contains(.{ .x = 0.3, .y = 0 }));
+    // Of no area: nothing.
+    const flat: Placed = .fromQuad(.{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 }, .scale = .{ .x = 0, .y = 2 } }, .texture = null });
+    try std.testing.expect(!flat.contains(.{ .x = 0, .y = 0 }));
 }
 
 test "quads outside the view are culled" {

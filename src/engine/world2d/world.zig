@@ -360,6 +360,37 @@ pub fn World(comptime GameComponents: type) type {
             return self.entities.findByUuid(uuid);
         }
 
+        /// The entity drawn at `point` in the world — what a click selects, its point from
+        /// `Camera.cursorToWorld` — or `null`: the nearest whose sprite, text or shape covers `point` as drawn
+        /// (`Renderer2D.findDepthAt`: a sprite its whole frame rectangle, transparent texels too). At one depth
+        /// a sprite is over a text and a text over a shape, as the renderer draws them; between two of a kind
+        /// at one depth, the first found. Tilemaps, lights, the screen layer and hidden drawables are passed
+        /// over, and `sort_order` is not read.
+        pub fn pick(self: *const World2D, point: math.Vec2f) ?Id {
+            var found: ?Id = null;
+            var nearest: f32 = 0;
+            var over: u2 = 0;
+            var it = self.entities.entries.constIterator();
+            while (it.next()) |entry| {
+                const instance = entry.value.instance;
+                // What each draws, ranked as one over another at one depth.
+                const drawn = [_]struct { drawable: ?Renderer2D.Drawable, rank: u2 }{
+                    .{ .drawable = if (instance.sprite) |sprite| .{ .sprite = sprite } else null, .rank = 2 },
+                    .{ .drawable = if (instance.text) |text| .{ .text = text } else null, .rank = 1 },
+                    .{ .drawable = if (instance.shape) |shape| .{ .shape = shape } else null, .rank = 0 },
+                };
+                for (drawn) |candidate| {
+                    const depth = self.renderer.findDepthAt(candidate.drawable orelse continue, point) orelse continue;
+                    if (found == null or depth < nearest or (depth == nearest and candidate.rank > over)) {
+                        found = entry.handle;
+                        nearest = depth;
+                        over = candidate.rank;
+                    }
+                }
+            }
+            return found;
+        }
+
         /// `id` moved, turned or scaled to `transform`, with everything under it, each keeping its place
         /// relative to its parent; every one's instances follow — except an entity under it with a dynamic
         /// body, which is physics' to move: it stays where it is, its place relative to `id` taken anew, and

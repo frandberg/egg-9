@@ -175,6 +175,45 @@ test "an entity removed takes what is under it and its drawables, and a second r
     try std.testing.expectEqual(@as(u32, 0), world.physics.count());
 }
 
+/// Shapes to pick among: a 4 by 4 board at depth 1, a 1 by 1 crate on it at depth 0.5, a ring of
+/// radius 1 (its hole half that) beside them, and a square on the screen layer over the origin.
+fn initPickScene() !Scene2D {
+    var scene: Scene2D = .init(std.testing.allocator);
+    errdefer scene.deinit();
+    const deep: math.Transform2D = .{ .position = .{ .x = 0, .y = 0, .z = 1 } };
+    try scene.put(testUuid(1), .{ .tag = try .fromText("board"), .transform = deep, .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 4, .y = 4 } } } } });
+    const nearer: math.Transform2D = .{ .position = .{ .x = 1, .y = 1, .z = 0.5 } };
+    try scene.put(testUuid(2), .{ .tag = try .fromText("crate"), .transform = nearer, .shape = .{} });
+    try scene.put(testUuid(3), .{ .tag = try .fromText("ring"), .transform = at(10, 0), .shape = .{ .kind = .{ .circle = .{ .radius = 1 } }, .outline = .{ .width = 0.5 } } });
+    try scene.put(testUuid(4), .{ .tag = try .fromText("hud"), .transform = at(0, 0), .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 100, .y = 100 } } } }, .screen_anchor = .{ .anchor = .bottom_left } });
+    return scene;
+}
+
+test "a pick finds the nearest entity drawn at a point of the world, and none where nothing is" {
+    var scene = try initPickScene();
+    defer scene.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const board = world.findByUuid(testUuid(1)).?;
+    const crate = world.findByUuid(testUuid(2)).?;
+    const ring = world.findByUuid(testUuid(3)).?;
+    // The crate is nearer than the board it stands on; beside it, the board. The screen-layer square
+    // over the origin is passed over.
+    try std.testing.expect(world.pick(.{ .x = 1.2, .y = 0.8 }).?.eql(crate));
+    try std.testing.expect(world.pick(.{ .x = -1, .y = -1 }).?.eql(board));
+    // The ring is picked on its band, not in its hole or past it.
+    try std.testing.expect(world.pick(.{ .x = 10.75, .y = 0 }).?.eql(ring));
+    try std.testing.expectEqual(@as(?World2D.Id, null), world.pick(.{ .x = 10.2, .y = 0 }));
+    try std.testing.expectEqual(@as(?World2D.Id, null), world.pick(.{ .x = 20, .y = 20 }));
+    // Moved away, the crate leaves the board under the point; removed, the board is gone too.
+    world.place(crate, at(-10, -10));
+    try std.testing.expect(world.pick(.{ .x = 1.2, .y = 0.8 }).?.eql(board));
+    try std.testing.expect(world.remove(board));
+    try std.testing.expectEqual(@as(?World2D.Id, null), world.pick(.{ .x = 1.2, .y = 0.8 }));
+}
+
 // A child removed from the middle of its parent's children, then from the front, leaves the rest
 // following the parent: a sibling left linked to a removed entity would be reached and panic.
 test "a removed child leaves its siblings under their parent" {

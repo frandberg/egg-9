@@ -312,6 +312,19 @@ pub fn transform(self: *const Renderer2D, drawable: Drawable) ?math.Mat4f {
     };
 }
 
+/// The depth at which `drawable` covers `point` in the world, as it is drawn — a sprite its frame's
+/// rectangle, transparent texels too; a text its glyphs' boxes; a shape its disc or its outline's band
+/// — or `null` where it does not, or is hidden, on the screen layer, or removed. Lights and tilemaps
+/// cover nothing. What picking a drawable in the world asks (`World2D.pick`).
+pub fn findDepthAt(self: *const Renderer2D, drawable: Drawable, point: math.Vec2f) ?f32 {
+    return switch (drawable) {
+        .sprite => |handle| self.sprites.findDepthAt(handle, point),
+        .text => |handle| self.texts.findDepthAt(handle, point),
+        .shape => |handle| self.shapes.findDepthAt(handle, point),
+        .light, .tilemap => null,
+    };
+}
+
 /// `drawable` drawn or not, from the next `render`; it keeps its place either way. Nothing for a
 /// removed one.
 pub fn setVisible(self: *Renderer2D, drawable: Drawable, visible: bool) void {

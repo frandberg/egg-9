@@ -2331,6 +2331,15 @@ steps its time owes, then `render`.
   because that is the fat entity struct again — every system's operations on one type — and each
   forward one more spelling of a system's call. `moveAndSlide` is not one: it spans the simulation
   and every instance of the entity, as `place` and `update` do.
+- **`pick` finds the entity drawn at a world point**, nearest first: it walks the world's entities and
+  asks the renderer, which holds what each draws, whether it covers the point and at what depth
+  (`Renderer2D.findDepthAt`). An entity has several drawables, so which wins at one depth is the
+  world's to say — a sprite over a text over a shape, the renderer's order. **By what is drawn, not by
+  bodies**: what a click selects is what the player sees, and a decoration has no body;
+  `physics.queryPoint` stays the question for what collides. **A sprite covers its whole frame
+  rectangle**, transparent texels too: the renderer keeps no pixels, and reading the texture back would
+  be a device round trip a click. Not an index — a walk of every entity costs microseconds at the
+  hundreds a level holds, and a spatial structure is the renderer's the day one is measured to matter.
 - **Not the engine's entities fixed for every app, and not a query layer.** The systems are usable on
   their own, and an app with a layout of its own — an ECS in arrays, entities kept by kind — adds
   into them itself, keeping the handles its way; the world is that, written once.
