@@ -218,8 +218,9 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     with real mid-tones. That is why `asset-reg add` prints every field it wrote, `color_space`
     (which defaults to `linear`) included (`src/tools/asset_registry/CLAUDE.md`).
 - **Every image is a baked texture, read in the format it was baked in** (`asset.TextureImage`,
-  `prepareImage`): the format is the color space's, checked against what the asset's metadata says —
-  a texture's or an atlas's `color_space`, a normal map's linear, a font page's `r8_unorm` — and an
+  `prepareImage`): the format is the color space's and the compression's, checked against what the
+  asset's metadata says (`asset.TextureImage.chooseColorFormat`) — a texture's or an atlas's
+  `color_space` and `compression`, a normal map's linear, a font page's `r8_unorm` — and an
   artifact in another was baked from other metadata, refused as `error.TextureImageFormatMismatch`
   rather than drawn in the wrong encoding; one that is no baked texture at all — a PNG where an
   artifact should be — is refused by the format's own error (`TextureImageUnrecognized`, …), each

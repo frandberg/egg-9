@@ -42,6 +42,7 @@ const texture_usage =
     \\    --color-space <str>    How its color is encoded: srgb or linear.
     \\    --no-mipmaps           Level 0 alone.
     \\    --atlas <str>          The atlas layout it is a page of: mipped only as deep as its frames' padding allows.
+    \\    --compression <str>    How it is stored: bc7 or none.
     \\    --out <str>            Where to write the baked texture.
     \\
 ;
@@ -67,6 +68,9 @@ fn bakeTexture(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.
     const color_space_text = res.args.@"color-space" orelse return fail("texture needs --color-space", .{});
     const color_space = std.meta.stringToEnum(asset.texture.ColorSpace, color_space_text) orelse
         return fail("unknown color space '{s}'", .{color_space_text});
+    const compression_text = res.args.compression orelse return fail("texture needs --compression", .{});
+    const compression = std.meta.stringToEnum(asset.texture.Compression, compression_text) orelse
+        return fail("unknown compression '{s}'", .{compression_text});
 
     const cwd = std.Io.Dir.cwd();
     var atlas: asset.AtlasLayout = undefined;
@@ -81,7 +85,7 @@ fn bakeTexture(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.
     const encoded = cwd.readFileAlloc(init.io, source, allocator, .limited(asset.TextureImage.max_bytes)) catch |err| {
         return fail("cannot read '{s}': {t}", .{ source, err });
     };
-    const baked = texture.bake(allocator, encoded, .{ .color = color_space }, mips) catch |err| {
+    const baked = texture.bake(allocator, encoded, .{ .color = color_space }, mips, compression) catch |err| {
         return fail("cannot bake '{s}': {t}", .{ source, err });
     };
     try writeTexture(init.io, out_path, baked);
@@ -154,7 +158,7 @@ fn bakeFont(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
     // Mipped as deep as its glyphs' padding allows, with nothing to switch it off: text is drawn at
     // every size.
     const size = baked.layout.page_size;
-    const page = texture.bakePixels(allocator, baked.page, .{ .w = size.w, .h = size.h }, .distance, .{ .font = &baked.layout }) catch |err| {
+    const page = texture.bakePixels(allocator, baked.page, .{ .w = size.w, .h = size.h }, .distance, .{ .font = &baked.layout }, .none) catch |err| {
         return fail("cannot bake the page of '{s}': {t}", .{ source, err });
     };
     try writeTexture(init.io, page_path, page);
@@ -211,7 +215,9 @@ fn bakeMesh(init: std.process.Init, allocator: std.mem.Allocator, iter: *std.pro
     const outputs = [_]Output{ .{ .name = layout_name, .bytes = written.written() }, .{ .name = baked.layout.buffer, .bytes = baked.buffer } };
     for (&outputs) |output| try writeOutput(init.io, out_dir, out_dir_path, output);
     for (baked.pages) |page| {
-        const baked_page = texture.bake(allocator, page.image, .{ .color = page.color_space }, if (page.mipmaps) .full else .none) catch |err| {
+        // BC7 always: a model's pages are photographs and painted surfaces, which nothing samples
+        // texel by texel.
+        const baked_page = texture.bake(allocator, page.image, .{ .color = page.color_space }, if (page.mipmaps) .full else .none, .bc7) catch |err| {
             return fail("cannot bake the page '{s}' of '{s}': {t}", .{ page.name, source, err });
         };
         try writeTexture(init.io, try std.fs.path.join(allocator, &.{ out_dir_path, page.name }), baked_page);

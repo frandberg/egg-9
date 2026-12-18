@@ -102,6 +102,14 @@
             .url = "git+https://github.com/zeux/meshoptimizer?ref=v1.3#a225a5772c29aef9fc8c182791dcaba048817cf9",
             .hash = "N-V-__8AAKXXJgAXx0obOw6VrZIzgVAjHQpHi_odAUKdc9vK",
         },
+        // The baker's BC7 encoder and decoder, bc7enc and bc7decomp (MIT or public domain), compiled
+        // from their sources with `texture/bc7_shim.cpp`; it has no tags, so a commit. Lazy, as the
+        // tools' other packages are: the repository carries a 39 MB ISPC compiler nothing here runs.
+        .bc7enc_rdo = .{
+            .url = "git+https://github.com/richgel999/bc7enc_rdo#b9438627eef73a1157e84201b6fa6eb2ffd6d9f0",
+            .hash = "N-V-__8AALSQbgIdSq9O0V6DSfv9wQUOuUabvbtDzkjUsDxL",
+            .lazy = true,
+        },
         // The Zig a portable editor carries, which builds every project it opens: ziglang.org's own
         // release, which links nothing but the system's libraries, so the app needs nothing installed.
         // The version egg-9 is built with (`minimum_zig_version`), so a game library it builds carries

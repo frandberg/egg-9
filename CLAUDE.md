@@ -57,7 +57,9 @@ At the root:
     the baker's image baked as a texture — its texels, as many levels as asked, an atlas page's as its
     frames' padding allows, each the alpha-weighted average of four, sRGB through tables that are the
     curve, an eight-bit image's bytes copied, a progressive JPEG with subsampled color and a part block
-    decoded to its pixels; the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
+    decoded to its pixels, color compressed to BC7 after its levels — each level its own texels where
+    the format puts it, partial blocks included, a gradient close to its texels, the same bytes twice
+    — and a BC7 texture's levels whole blocks; the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
     its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
     never a crash, and a coverage index past 65535 refused — and the table directory, any table it
     gives inside the font where its record says; the mesh format round-tripped, each refusal by name,
@@ -160,7 +162,7 @@ At the root:
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; each texture baked from its image, every
-    level deep; a hand-made atlas installed with its page and its normal map baked, as deep as its
+    level deep, uncompressed to its texels or compressed to BC7; a hand-made atlas installed with its page and its normal map baked, as deep as its
     padding allows; two hand-made models baked — a `.gltf` quad whose buffer and images
     sit beside it, its pages baked in their roles' color spaces and its tangents MikkTSpace's, and a
     `.glb` cube placed by its nodes — each triangle facing its normal — and the cube baked as a
@@ -1119,7 +1121,7 @@ live`).
   manager behind it — counted loads, started and then waited for or polled, their work run through
   the program's `std.Io` and finished on the manager's thread, a failed load's error kept until its
   last unload, residency per resource, every image a texture baked at build time with its mip chain,
-  uploaded as it is read. A
+  color compressed to BC7 unless its metadata says not, uploaded as it is read. A
   host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
 - **The GPU** (`src/core/CLAUDE.md`, `src/metal/CLAUDE.md`): `Gpu.Context` and

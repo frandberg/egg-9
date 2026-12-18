@@ -221,7 +221,8 @@ in `std.json.Value` calls.
     `mr_glsl` there would build the assets. Not a directory option: the build would assume the
     editor's layout. Not the arguments after `--`, which a build script never sees and which
     `asset-reg` already takes.
-  - **egg-9 as a dependency makes no tools**, and `mr_glsl`, `spirv_cross`, `clap` and `zigimg`, which
+  - **egg-9 as a dependency makes no tools**, and `mr_glsl`, `spirv_cross`, `clap`, `zigimg` and the
+    baker's C packages, which
     only the tools and the root's tests use, are lazy: the root build asks for them first (`modules.fetchToolPackages`) and configure runs again
     once they are fetched. Zig 0.17 still unpacks a lazy package into a project's `zig-pkg/` when its
     tarball is in the global cache, but never fetches or compiles one.
@@ -440,8 +441,8 @@ compile error: each is an invariant a copied line silently violates.
     kept in step with the template's, and nothing a consumer lacks. Sharing the imported module
     pointers is correct — none is app-specific, and module-level linkage rides along, which is what
     keeps a module's own `linkLibrary` attached.
-- **C goes in a library of its own, never into a module with tests** (`createAssetBaker`'s `truetype` and
-  `gltf`, as ImGuizmo and nfd are). `zig build test --fuzz` rebuilds a test's own compilation with coverage,
+- **C goes in a library of its own, never into a module with tests** (`createAssetBaker`'s `truetype`,
+  `gltf`, `meshopt` and `bc7`, as ImGuizmo and nfd are). `zig build test --fuzz` rebuilds a test's own compilation with coverage,
   its C sources included, and the fuzzer defines none of the hooks C's coverage calls: the link fails
   with undefined `__sanitizer_cov_*` symbols. A library is built once, uninstrumented, and linked as
   it is. A `root_module.addCSourceFile` beside tests compiles and passes `zig build test`; only the
@@ -457,7 +458,7 @@ compile error: each is an invariant a copied line silently violates.
   from the SDK through Xcode's libclang, so a build on a Mac needs Xcode or its command line tools;
   `clang-target` is the target's architecture at macOS 15, the backend's floor (`src/metal/CLAUDE.md`).
 - **Build tools a build runs must be host-targeted.** `mr_glsl`, `spirv_cross`, `asset_registry`, `asset_baker`, `project_init`,
-  `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg`, stb_truetype, cgltf and MikkTSpace)
+  `imgui_bindings` and `fingerprint` (with their `clap`, and the baker's `zigimg`, stb_truetype, cgltf, MikkTSpace, meshoptimizer and bc7enc)
   are built with `b.graph.host`, not the app's `target`. They *run* during the build, so
   targeting the app's platform makes every cross-compile fail with "unable to execute binaries from
   the target" before any of your own code is compiled. This is easy to reintroduce by copying the

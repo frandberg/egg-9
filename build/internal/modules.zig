@@ -146,7 +146,8 @@ pub fn fetchToolPackages(b: *std.Build) bool {
     const shader_converter = b.lazyDependency("spirv_cross", .{});
     const clap = b.lazyDependency("clap", .{ .target = b.graph.host, .optimize = tool_optimize });
     const zigimg = b.lazyDependency("zigimg", .{ .target = b.graph.host, .optimize = tool_optimize });
-    return shader_compiler != null and shader_converter != null and clap != null and zigimg != null;
+    const bc7enc = b.lazyDependency("bc7enc_rdo", .{});
+    return shader_compiler != null and shader_converter != null and clap != null and zigimg != null and bc7enc != null;
 }
 
 /// The engine's modules, and — `is_root`, this repository's own build, its tool packages fetched
@@ -571,7 +572,8 @@ fn createShaderCompiler(b: *std.Build, target: std.Build.ResolvedTarget) *std.Bu
 /// as the registry tool is, and apart from it because it links C, each a plain source package pinned
 /// by commit and compiled with a shim the Zig side declares by hand: stb_truetype (public domain) with
 /// `font/truetype_shim.c`, and cgltf (MIT) and MikkTSpace (zlib) with `model/gltf_shim.c`; and
-/// meshoptimizer (MIT), pinned by tag, whose plain C interface `mesh/meshopt.zig` declares with no shim.
+/// meshoptimizer (MIT), pinned by tag, whose plain C interface `mesh/meshopt.zig` declares with no shim;
+/// and bc7enc and bc7decomp (MIT or public domain) with `texture/bc7_shim.cpp`.
 fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     const stb = b.dependency("stb", .{});
     // A library of its own, as ImGuizmo is: C compiled into the tested module fails `--fuzz`'s link
@@ -604,6 +606,15 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     meshopt.root_module.addIncludePath(meshoptimizer.path("src"));
     meshopt.root_module.addIncludePath(meshoptimizer.path("demo"));
     meshopt.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/mesh/clusterlod.cpp"), .flags = &.{ "-fno-exceptions", "-fno-rtti" } });
+    // Fetched with the tools' other packages (`fetchToolPackages`).
+    const bc7enc_rdo = b.lazyDependency("bc7enc_rdo", .{}) orelse unreachable;
+    const bc7 = b.addLibrary(.{
+        .name = "bc7",
+        .root_module = b.createModule(.{ .target = tools.target, .optimize = tool_optimize, .link_libc = true, .link_libcpp = true }),
+    });
+    bc7.root_module.addIncludePath(bc7enc_rdo.path(""));
+    bc7.root_module.addCSourceFiles(.{ .root = bc7enc_rdo.path(""), .files = &.{ "bc7enc.cpp", "bc7decomp.cpp" }, .flags = &.{ "-fno-exceptions", "-fno-rtti" } });
+    bc7.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/texture/bc7_shim.cpp"), .flags = &.{ "-fno-exceptions", "-fno-rtti" } });
     const root_module = b.createModule(.{
         .root_source_file = b.path("src/tools/asset_baker/main.zig"),
         .target = tools.target,
@@ -622,6 +633,7 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
     root_module.linkLibrary(truetype);
     root_module.linkLibrary(gltf);
     root_module.linkLibrary(meshopt);
+    root_module.linkLibrary(bc7);
     return b.addExecutable(.{
         .name = asset_pipeline.artifact_names.asset_baker,
         .root_module = root_module,

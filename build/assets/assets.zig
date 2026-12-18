@@ -214,7 +214,7 @@ fn addArtifacts(
             // Baked, not copied: the image becomes an `asset.TextureImage`, its texels and mip levels
             // ready to upload, so a load decodes nothing.
             .texture => |texture_metadata| {
-                const baked = addTextureBake(b, asset_baker, spec.source_path, source, texture_metadata.color_space, texture_metadata.mipmaps, null, std.fs.path.basename(artifact_path));
+                const baked = addTextureBake(b, asset_baker, spec.source_path, source, texture_metadata.color_space, texture_metadata.mipmaps, texture_metadata.compression, null, std.fs.path.basename(artifact_path));
                 _ = merged.addCopyFile(baked, artifact_path);
             },
             // Copied as authored: its format belongs to `engine.scene`, which the build cannot import,
@@ -256,6 +256,7 @@ fn addArtifacts(
                         b.path(b.pathJoin(&.{ anchor(registry_path), page_source })),
                         page.color_space,
                         atlas_metadata.mipmaps,
+                        atlas_metadata.compression,
                         source,
                         std.fs.path.basename(page_artifact),
                     );
@@ -322,6 +323,7 @@ fn addTextureBake(
     source: std.Build.LazyPath,
     color_space: format.texture.ColorSpace,
     mipmaps: bool,
+    compression: format.texture.Compression,
     atlas: ?std.Build.LazyPath,
     out_name: []const u8,
 ) std.Build.LazyPath {
@@ -330,6 +332,7 @@ fn addTextureBake(
     bake.addArg("texture");
     bake.addPrefixedFileArg("--source=", source);
     bake.addArg(b.fmt("--color-space={t}", .{color_space}));
+    bake.addArg(b.fmt("--compression={t}", .{compression}));
     if (!mipmaps) bake.addArg("--no-mipmaps") else if (atlas) |layout| bake.addPrefixedFileArg("--atlas=", layout);
     return bake.addPrefixedOutputFileArg("--out=", out_name);
 }

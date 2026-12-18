@@ -6,13 +6,16 @@
 //! **The file** (`egg9.texture`): a header of `header_size` bytes — `magic`, then six little-endian
 //! `u32`s: the version, the `Format`, the width and height of level 0 in texels, the number of levels,
 //! and a zero — then each level's texels, level 0 first, each level's rows top first with nothing
-//! between them. Each level is the one above it halved (`computeLevelSize`), and the file ends where
-//! the last level does.
+//! between them. A row is a row of the format's blocks (`Format.block`): a row of texels uncompressed,
+//! four rows of texels in a BC format, whose level's edges are rounded up to whole blocks. Each level is
+//! the one above it halved (`computeLevelSize`), and the file ends where the last level does.
 
 const std = @import("std");
 
+const texture = @import("texture.zig");
+
 pub const format_name = "egg9.texture";
-pub const format_version = 1;
+pub const format_version = 2;
 
 /// The file's first bytes, which say it is one.
 pub const magic = "egg9tex\n".*;
@@ -37,14 +40,40 @@ pub const Format = enum(u32) {
     rgba8_unorm = 2,
     /// One byte, sampled as it is: a font's distances.
     r8_unorm = 3,
+    /// BC7: each 4×4 block of `rgba8_srgb` texels compressed into 16 bytes, decoded by the GPU as it
+    /// samples. A quarter of the bytes, close to the original but not exactly it.
+    bc7_srgb = 4,
+    /// BC7 of `rgba8_unorm` texels.
+    bc7_unorm = 5,
 
-    pub fn bytesPerTexel(self: Format) u32 {
+    /// The smallest piece of the format with a whole number of bytes: a texel uncompressed, a 4×4
+    /// block in BC7. What each level's rows are made of.
+    pub fn block(self: Format) Block {
         return switch (self) {
-            .rgba8_srgb, .rgba8_unorm => 4,
-            .r8_unorm => 1,
+            .rgba8_srgb, .rgba8_unorm => .{ .width = 1, .height = 1, .bytes = 4 },
+            .r8_unorm => .{ .width = 1, .height = 1, .bytes = 1 },
+            .bc7_srgb, .bc7_unorm => .{ .width = 4, .height = 4, .bytes = 16 },
         };
     }
 };
+
+/// A format's smallest whole piece: `width` × `height` texels in `bytes`.
+pub const Block = struct { width: u32, height: u32, bytes: u32 };
+
+/// The format a color image of `color_space` is baked in, stored as `compression` says: what a texture's
+/// or an atlas's metadata says its artifact is.
+pub fn chooseColorFormat(color_space: texture.ColorSpace, compression: texture.Compression) Format {
+    return switch (compression) {
+        .none => switch (color_space) {
+            .srgb => .rgba8_srgb,
+            .linear => .rgba8_unorm,
+        },
+        .bc7 => switch (color_space) {
+            .srgb => .bc7_srgb,
+            .linear => .bc7_unorm,
+        },
+    };
+}
 
 /// A level's extent, in texels.
 pub const Size = struct { w: u32, h: u32 };
@@ -99,12 +128,20 @@ pub fn write(self: TextureImage, writer: *std.Io.Writer) std.Io.Writer.Error!voi
     try writer.writeAll(self.texels);
 }
 
-/// Level `index`'s texels, rows top first.
+/// Level `index`'s texels, rows of blocks top first.
 pub fn level(self: TextureImage, index: u32) []const u8 {
     std.debug.assert(index < self.levels);
     const offset = countBytes(self.format, self.size, index);
-    const level_size = computeLevelSize(self.size, index);
-    return self.texels[offset..][0 .. @as(usize, level_size.w) * level_size.h * self.format.bytesPerTexel()];
+    return self.texels[offset..][0..countLevelBytes(self.format, computeLevelSize(self.size, index))];
+}
+
+/// The bytes a level `size` takes in `format`: its blocks across times its blocks down, each side
+/// rounded up to a whole block.
+pub fn countLevelBytes(format: Format, size: Size) usize {
+    const block = format.block();
+    const across = std.math.divCeil(u32, size.w, block.width) catch unreachable;
+    const down = std.math.divCeil(u32, size.h, block.height) catch unreachable;
+    return @as(usize, across) * down * block.bytes;
 }
 
 /// Level `index` of a texture `size` at level 0: each side halved per level, rounded down, and never
@@ -128,8 +165,7 @@ pub fn countLevels(size: Size) u32 {
 pub fn countBytes(format: Format, size: Size, levels: u32) usize {
     var total: usize = 0;
     for (0..levels) |index| {
-        const level_size = computeLevelSize(size, @intCast(index));
-        total += @as(usize, level_size.w) * level_size.h * format.bytesPerTexel();
+        total += countLevelBytes(format, computeLevelSize(size, @intCast(index)));
     }
     return total;
 }
@@ -155,7 +191,7 @@ test "a texture is written and read back the same, each level where its size put
     defer std.testing.allocator.free(bytes);
     try std.testing.expectEqual(header_size + texels.len, bytes.len);
     // The header, field by field: a field written out of order or big-endian moves one of these.
-    try std.testing.expectEqualSlices(u8, "egg9tex\n" ++ "\x01\x00\x00\x00" ++ "\x01\x00\x00\x00" ++ "\x03\x00\x00\x00" ++ "\x02\x00\x00\x00" ++ "\x02\x00\x00\x00" ++ "\x00\x00\x00\x00", bytes[0..header_size]);
+    try std.testing.expectEqualSlices(u8, "egg9tex\n" ++ "\x02\x00\x00\x00" ++ "\x01\x00\x00\x00" ++ "\x03\x00\x00\x00" ++ "\x02\x00\x00\x00" ++ "\x02\x00\x00\x00" ++ "\x00\x00\x00\x00", bytes[0..header_size]);
 
     const read = try parse(bytes);
     try std.testing.expectEqual(Format.rgba8_srgb, read.format);
@@ -175,6 +211,22 @@ test "a one-byte texture's levels are a byte a texel" {
     const read = try parse(try writeFields(&buffer, fields, &texels));
     try std.testing.expectEqualSlices(u8, texels[0..8], read.level(0));
     try std.testing.expectEqualSlices(u8, &.{ 90, 100 }, read.level(1));
+}
+
+test "a BC7 texture's levels are whole blocks, a level's edge rounded up to one" {
+    // 6×5, three levels: 2×2 blocks (64 bytes), then 3×2 and 1×1 a block each (16 and 16), 96 in all.
+    // Counted by texels, 6×5×4 = 120 bytes for level 0 alone, the file would be refused.
+    var texels: [96]u8 = undefined;
+    for (&texels, 0..) |*byte, at| byte.* = @intCast(at);
+    var buffer: [header_size + 96]u8 = undefined;
+    const fields = [6]u32{ format_version, @backingInt(Format.bc7_srgb), 6, 5, 3, 0 };
+    const read = try parse(try writeFields(&buffer, fields, &texels));
+    try std.testing.expectEqualSlices(u8, texels[0..64], read.level(0));
+    try std.testing.expectEqualSlices(u8, texels[64..80], read.level(1));
+    try std.testing.expectEqualSlices(u8, texels[80..96], read.level(2));
+    try std.testing.expectEqual(@as(usize, 96), countBytes(.bc7_unorm, .{ .w = 6, .h = 5 }, 3));
+    // One byte short of the last block.
+    try std.testing.expectError(error.TextureImageLengthMismatch, parse(try writeFields(&buffer, fields, texels[0..95])));
 }
 
 /// A header with any fields, then `texels`, in `buffer`: a file `write` would refuse to make.
@@ -200,7 +252,7 @@ test "each field a file can get wrong is refused by name" {
     var version = good;
     version[0] = format_version + 1;
     try std.testing.expectError(error.TextureImageVersionUnsupported, parse(try writeFields(&buffer, version, &texels)));
-    for ([_]u32{ 0, 4 }) |unknown| {
+    for ([_]u32{ 0, 6 }) |unknown| {
         var format = good;
         format[1] = unknown;
         try std.testing.expectError(error.TextureImageFormatUnknown, parse(try writeFields(&buffer, format, &texels)));

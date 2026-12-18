@@ -28,6 +28,8 @@ pub const MetaData = struct {
     /// padding keeps neighboring sprites from bleeding into each other: the loader stops before a
     /// level where they would.
     mipmaps: bool = true,
+    /// How its page and normal map are stored. See `texture.MetaData`.
+    compression: texture.Compression = .bc7,
     /// The page's normal map, if it has one: an image of the page's size laid out as it is, each
     /// sprite's surface normal where the page has its color — red the normal's x, green its y, blue
     /// its z, `0..255` for `-1..1`, x right and y up in the sprite as drawn. Named relative to the
