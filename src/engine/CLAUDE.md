@@ -2243,8 +2243,38 @@ steps its time owes, then `render`.
   Removed with `remove`. Not a way to spawn a scene's entity again or a bare entity: what a game makes
   at run time is authored once, as a prefab, and edited in the editor.
 - **What an entity means is the app's.** The world finds the entities an app names
-  (`findByUuid`, by the build's generated constants) and keeps nothing of the app's per entity: a
-  game's roles and state are its own data, keyed by `Id`.
+  (`findByUuid`, by the build's generated constants) and keeps the game's own components on them as
+  authored, typed (below), and nothing else of the app's: a game's live state beyond them is its own
+  data, keyed by `Id`.
+- **A game's own components are the world's to keep, typed** (`World2D.With(GameComponents)`, the
+  `game` field, `world_parts/game_components.zig`): the game declares them as a struct whose fields
+  are the components — the field's name the key its scene file holds it under, as the engine's set is
+  declared — and the world reads each entity's authored `game` component into them as it spawns it,
+  from a scene or a prefab alike, and drops them with it. `engine.World2D` is the world of a game
+  declaring none, so a game with none, the editor's tools and every test name it as before.
+  - **Generic over the components, not a store beside the world**: a store the game kept would have
+    to hear of every entity the world spawns and removes — a prefab's instance at `spawn`, a child
+    taken with its parent — which is a hook into the world, and the store's own ids would drift from
+    the world's. A type parameter makes them one world's data, spawned and removed by the same calls;
+    `Id` is the same type in every `With`, so what names an entity is shared.
+  - **One store per component, sparse**: its values packed beside the ids holding them, a slot per
+    entity index pointing into them, so a lookup is two reads, a walk of one component is a slice, and
+    `query(&.{ .mob, .health })` walks the first named and looks up the rest, as the authored store's
+    query does. Not the engine's components' shape — those are each a system's — and not an ECS: the
+    world runs no systems over them; the game's logic does.
+  - **A write checks the entity is live** (`put`, `error.EntityHandleStale`): the store keeps each
+    index's live generation, set at spawn and cleared at removal, so a removed entity is never given a
+    value another entity in its slot would then find missing.
+  - **Read as the authored store reads a component** (`serialize.readValue`, numbers kept as text until
+    the field's type reads them): a field the file lacks takes its default, a value the type refuses
+    fails the spawn naming the field — a world or a spawned prefab not made, as for any component — and
+    a component the game does not declare is logged and skipped, as an unknown key is, since a game may
+    drop a component its levels still name. A component type an authored file could not hold is a
+    compile error naming it (`findUnsupportedReason`).
+  - **An entity a component refers to is its `EntityUuid`, at run time too**: the game asks
+    `findByUuid` for its `Id`, as it finds any entity it names. An `Id` cannot be authored, and a
+    second, live copy of each component with its references resolved would be two types per component
+    for the game to keep in step.
 - **What one system does stays that system's**, reached as a field: physics queries and settings
   (`physics`), the camera, an animator's parameters (`animators.setBool`), and for anything drawn the
   renderer (`renderer.setString`, `renderer.lines`). Not a facade forwarding every system's API,
@@ -2299,7 +2329,8 @@ steps its time owes, then `render`.
   their drawables, a world's drawables going with it while another's in the same renderer stay, and a
   scene's prefab instances spawned over the real asset manager, the map their colliders came from
   held until the world goes; a nested prefab spawned twice at run time, placed, moved and removed
-  whole, and a missing one refused leaving the world as it was.
+  whole, and a missing one refused leaving the world as it was; and a game's own components read typed
+  from a scene, an instance overriding one and a prefab spawned, queried, and gone with their entity.
 
 ## world_parts/: what both worlds are built from
 
@@ -2308,7 +2339,8 @@ steps its time owes, then `render`.
   reserved before any is filled, so a parent later in uuid order is an id — found by uuid, placed with
   what is under them, a dynamic child left where physics put it, removed with their descendants, and
   drawn between steps. Generic over the scene's kind, whose transform it composes, and handed the
-  world's four answers about an instance — place it, draw it, remove it, whether physics moves it — as
+  world's four answers about an instance — place it, draw it, remove it (with the entity's id, whose
+  game components a 2D world drops), whether physics moves it — as
   functions known at compile time, so each is a direct call. Not a copy in each world, which drifts:
   the next fix lands in one. Not exported: an app reaches entities through its world.
 - **A parent's children are a list through them** (`first_child`, `next_sibling`, in uuid order), so a

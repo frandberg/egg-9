@@ -26,8 +26,8 @@ pub fn Entities(
         draw: fn (*World, Instance, Scene.Type(.transform)) void,
         /// Whether an instance's body is moved by physics, which a parent's move leaves where it is.
         is_dynamic: fn (*const World, Instance) bool,
-        /// Every instance taken out of its system.
-        remove: fn (*World, Instance) void,
+        /// An entity gone, named by its id: every instance taken out of its system.
+        remove: fn (*World, utils.SlotHandle(tag), Instance) void,
     },
 ) type {
     return struct {
@@ -182,7 +182,7 @@ pub fn Entities(
         /// anything was: `false` for an entity already gone.
         pub fn remove(self: *Self, world: *World, id: Id) bool {
             const entity = self.entries.take(id) catch return false;
-            systems.remove(world, entity.instance);
+            systems.remove(world, id, entity.instance);
             if (entity.uuid) |uuid| _ = self.uuids.remove(uuid);
             // Out of its parent's children, unless the parent is going too.
             if (entity.parent) |parent_id| if (self.entries.get(parent_id)) |parent| {

@@ -17,6 +17,7 @@
 //! must outlive the world and stay where it is while the world keeps a pointer to it.
 
 const std = @import("std");
+const utils = @import("utils");
 const math = @import("math");
 const core = @import("core");
 const asset = @import("asset");
@@ -35,16 +36,16 @@ const Vector = math.Vector;
 
 const World3D = @This();
 
+/// An entity's identity in the world: a generational handle, what the bodies name in a contact.
+pub const Id = utils.SlotHandle(.entity_3d);
 /// The world's entities, each placed and drawn between steps as `world_parts.Entities` says, its
 /// instances made, placed and removed by the world's systems.
 const Entities = world_parts.Entities(Scene3D, .entity_3d, World3D, Instance, .{
     .place = placeInstance,
     .draw = drawInstanceAt,
     .is_dynamic = isDynamic,
-    .remove = removeInstance,
+    .remove = removeEntity,
 });
-/// An entity's identity in the world: a generational handle, what the bodies name in a contact.
-pub const Id = Entities.Id;
 /// An entity: its tag, its transform — what its drawables and its body are placed by, changed through
 /// `place` — its parent, and its `Instance`.
 pub const Entity = Entities.Entity;
@@ -176,6 +177,10 @@ fn drawInstanceAt(self: *World3D, instance: Instance, transform: math.Transform3
     const placement = transform.mat4();
     if (instance.mesh) |mesh| self.renderer.setTransform(.{ .mesh = mesh }, placement);
     if (instance.light) |light| self.renderer.setTransform(.{ .light = light }, placement);
+}
+
+fn removeEntity(self: *World3D, _: Id, instance: Instance) void {
+    self.removeInstance(instance);
 }
 
 fn removeInstance(self: *World3D, instance: Instance) void {

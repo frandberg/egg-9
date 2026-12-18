@@ -111,7 +111,7 @@ At the root:
     the same bytes, refused in a prefab, its starting camera one — tags, prefab resolution and its cache — a prefab's
     rules, an instance's entities under derived uuids and found through a prefab's entity, an instance of another prefab refused, nesting and its cycles, each file's override
     entries and the stale ones — a
-    hierarchy's world placements, order and broken parents; text laid
+    hierarchy's world placements, order and broken parents; a live world's game components read typed — a field left out its default, a component the game lacks skipped, a value its type refuses failing the read and keeping nothing — found, queried, given only to a live entity and dropped with it; text laid
     out — kerning, lines, alignment, the fallback — and its glyphs' quads; a clip matching its atlas
     animation to the last bit, an animator's transitions — first match, from any state, after a finish —
     a trigger spent once, a parameter of the wrong kind or another animator refused, a first state the atlas lacks refused by name, a frame reported
@@ -271,7 +271,7 @@ At the root:
   where it was and where it is — two steps in a frame from where the last began, a teleport where it
   went at once, a removal drawn no more, the camera kept as each step began — a scene's prefab
   instances spawned over the real asset
-  manager, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
+  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
   no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
@@ -1165,7 +1165,8 @@ live`).
   `scene2d.Scene2D`, and `scene2d.SceneLoad` without blocking, once everything spawning it loads is ready; what runs is `engine.World2D`, opt-in: the scene's entities, the physics simulation
   and the animators it owns, and the entities' drawables in a `Renderer2D` it borrows as a group —
   each entity owning its transform, which every system is placed by, the world carrying each system's
-  results to the others, updated and rendered as one; an app with a layout of its own uses the
+  results to the others, updated and rendered as one — and a game's own components on its entities, authored in a scene's
+  `game` component and read typed (`World2D.With`); an app with a layout of its own uses the
   systems itself. A 3D scene (`scene3d.Scene3D`) is the same store of the engine's 3D components —
   a transform, a mesh, a light, a camera, a body — run as `engine.World3D`, which owns its physics. Sprites animate by an animator (`animation/`): an asset of its own — states,
   parameters and transitions — shared by every entity of a kind, run as a state machine per sprite,

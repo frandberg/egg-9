@@ -482,10 +482,155 @@ test "a prefab the assets lack is refused, and the world is left as it was" {
     defer fixture.deinit();
 
     const before = fixture.world.entities.entries.count();
-    try std.testing.expectError(error.AssetNotFound, fixture.world.spawn(fixtures.coin, at(0, 0)));
+    {
+        // The missing prefab is logged where it is found missing.
+        std.testing.log_level = .err;
+        defer std.testing.log_level = .warn;
+        try std.testing.expectError(error.AssetNotFound, fixture.world.spawn(fixtures.coin, at(0, 0)));
+    }
     try std.testing.expectEqual(before, fixture.world.entities.entries.count());
     // The count is not spent on a failure: the next spawn is the first.
     try std.testing.expectEqual(@as(u128, 0), fixture.world.spawned);
+}
+
+/// A game's own components: a lantern's fuel and a wick's glow.
+const LanternComponents = struct {
+    fuel: Fuel,
+    glow: Glow,
+
+    const Fuel = struct { left: u8 = 1 };
+    const Glow = struct { level: u8 = 0, lit: bool = true };
+};
+const LanternWorld = World2D.With(LanternComponents);
+
+comptime {
+    // An entity's id is one type whatever the game declares, so what names one is shared.
+    std.debug.assert(LanternWorld.Id == World2D.Id);
+}
+
+/// A prefab: a lantern of fuel 3, and a wick under it glowing at 2 with fuel 1.
+const lantern_bytes =
+    \\{"format":"egg9.scene2d","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-0000000000a0","components":{"game":{"fuel":{"left":3}}}},
+    \\  {"uuid":"00000000-0000-4000-8000-0000000000a1","components":{"tag":"wick","parent":"00000000-0000-4000-8000-0000000000a0","transform":{"position":{"x":0,"y":0,"z":0}},
+    \\    "game":{"glow":{"level":2},"fuel":{"left":1}}}}
+    \\]}
+;
+
+/// A keeper of fuel 7, and a lantern whose wick's glow is overridden to 9 — its fuel left the prefab's.
+const keepers_bytes =
+    \\{"format":"egg9.scene2d","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000031","components":{"tag":"keeper","transform":{"position":{"x":0,"y":0,"z":0}},"game":{"fuel":{"left":7}}}},
+    \\  {"uuid":"00000000-0000-4000-8000-000000000032","components":{"tag":"lantern","transform":{"position":{"x":0,"y":0,"z":0}},"prefab":"7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e"}},
+    \\  {"uuid":"00000000-0000-4000-8000-000000000033","components":{
+    \\    "override_entry":{"instance":"00000000-0000-4000-8000-000000000032","path":["00000000-0000-4000-8000-0000000000a1"]},
+    \\    "game":{"glow":{"level":9}}}}
+    \\]}
+;
+
+const lantern: asset.PrefabHandle = .fromInt(0x7b8c9d0e_1f2a_4b3c_8d4e_5f6a7b8c9d0e);
+const keepers: asset.SceneHandle = .fromInt(0x8c9d0e1f_2a3b_4c4d_9e5f_6a7b8c9d0e1f);
+
+test "a game's own components are read typed from its scene and its spawned prefabs, and go with their entities" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const registry = try asset.Registry.parse(arena,
+        \\[{"name":"lantern","uuid":"7b8c9d0e-1f2a-4b3c-8d4e-5f6a7b8c9d0e","source_path":"prefabs/lantern.json","metadata":{"prefab":{}}},
+        \\ {"name":"keepers","uuid":"8c9d0e1f-2a3b-4c4d-9e5f-6a7b8c9d0e1f","source_path":"scenes/keepers.json","metadata":{"scene":{}}}]
+    );
+    const manifest = try asset.Manifest.fromRegistry(arena, registry, null);
+    var manifest_out: std.Io.Writer.Allocating = .init(arena);
+    try manifest.write(&manifest_out.writer);
+    const io = std.testing.io;
+    try tmp.dir.writeFile(io, .{ .sub_path = asset.manifest_file_name, .data = manifest_out.written() });
+    try tmp.dir.createDirPath(io, "prefabs");
+    try tmp.dir.writeFile(io, .{ .sub_path = "prefabs/lantern.json", .data = lantern_bytes });
+    try tmp.dir.createDirPath(io, "scenes");
+    try tmp.dir.writeFile(io, .{ .sub_path = "scenes/keepers.json", .data = keepers_bytes });
+    const root = try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
+
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, io, {}, root);
+    defer manager.deinit();
+    var scene = try engine.scene2d.load(std.testing.allocator, manager.assets(), keepers);
+    defer scene.deinit();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer renderer.deinit();
+    var world: LanternWorld = try .init(std.testing.allocator, manager.assets(), &renderer, &scene);
+    defer world.deinit();
+    const game = &world.game;
+
+    const keeper = world.findByUuid(try .parse("00000000-0000-4000-8000-000000000031")).?;
+    try std.testing.expectEqual(@as(u8, 7), game.get(keeper, .fuel).?.left);
+    try std.testing.expect(!game.has(keeper, .glow));
+    // The instance's root takes the prefab's; its wick the scene's glow over the prefab's, its fuel
+    // still the prefab's, and what the file leaves out its type's default.
+    const placed_lantern = try EntityUuid.parse("00000000-0000-4000-8000-000000000032");
+    const wick_path = [_]engine.asset.PrefabEntityUuid{try .parse("00000000-0000-4000-8000-0000000000a1")};
+    try std.testing.expectEqual(@as(u8, 3), game.get(world.findByUuid(placed_lantern).?, .fuel).?.left);
+    const placed_wick = world.findByUuid(engine.scene2d.deriveNestedInstanceEntity(placed_lantern, &wick_path)).?;
+    try std.testing.expectEqual(LanternComponents.Glow{ .level = 9, .lit = true }, game.get(placed_wick, .glow).?.*);
+    try std.testing.expectEqual(@as(u8, 1), game.get(placed_wick, .fuel).?.left);
+
+    // A lantern spawned while the world runs is the prefab's exactly.
+    const spawned = try world.spawn(lantern, at(4, 0));
+    const spawned_wick = world.findByUuid(engine.scene2d.deriveNestedInstanceEntity(world.get(spawned).?.uuid.?, &wick_path)).?;
+    try std.testing.expectEqual(@as(u8, 3), game.get(spawned, .fuel).?.left);
+    try std.testing.expectEqual(@as(u8, 2), game.get(spawned_wick, .glow).?.level);
+
+    // Both wicks, and nothing else, have fuel and a glow.
+    var wicks: u32 = 0;
+    var it = game.query(&.{ .glow, .fuel });
+    while (it.next()) |entity| {
+        try std.testing.expect(entity.id.eql(placed_wick) or entity.id.eql(spawned_wick));
+        wicks += 1;
+    }
+    try std.testing.expectEqual(@as(u32, 2), wicks);
+
+    // The game gives and takes them as it plays.
+    try game.put(keeper, .glow, .{ .level = 1 });
+    try std.testing.expect(game.remove(keeper, .glow));
+
+    // Removed with the entity and what is under it; a removed entity is given nothing.
+    try std.testing.expect(world.remove(spawned));
+    try std.testing.expect(game.get(spawned, .fuel) == null);
+    try std.testing.expect(game.get(spawned_wick, .glow) == null);
+    try std.testing.expectEqual(@as(usize, 1), game.count(.glow));
+    try std.testing.expectEqual(@as(usize, 3), game.count(.fuel));
+    try std.testing.expectError(error.EntityHandleStale, game.put(spawned_wick, .glow, .{}));
+}
+
+test "a world whose game declares none of a scene's game components logs and spawns the rest" {
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    var game: engine.scene.GameComponents = .{};
+    try game.put("glow", "{\"level\":\"bright\"}");
+    try scene.put(testUuid(1), .{ .tag = try .fromText("wick"), .transform = at(0, 0), .light = .{}, .game = game });
+    var fixture: Fixture = undefined;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = .warn;
+    try fixture.init(&scene);
+    defer fixture.deinit();
+    try std.testing.expect(fixture.world.findByUuid(testUuid(1)) != null);
+}
+
+test "a game component its type refuses fails the world's making by name" {
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    var game: engine.scene.GameComponents = .{};
+    try game.put("glow", "{\"level\":\"bright\"}");
+    try scene.put(testUuid(1), .{ .tag = try .fromText("wick"), .transform = at(0, 0), .light = .{}, .game = game });
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer renderer.deinit();
+    std.testing.log_level = .err;
+    defer std.testing.log_level = .warn;
+    try std.testing.expectError(error.UnexpectedToken, LanternWorld.init(std.testing.allocator, no_assets, &renderer, &scene));
+    // Nothing of it is left in the renderer.
+    try std.testing.expectEqual(@as(u32, 0), renderer.lights.entries.count());
 }
 
 test "the world's physics view is drawn through its renderer's lines, one outline a body" {

@@ -144,8 +144,9 @@ pub const scene2d = @import("scene2d/scene2d.zig");
 /// components and nothing else, each entity found by its tag, and its settings — and `scene3d.load`.
 pub const scene3d = @import("scene3d/scene3d.zig");
 /// The engine's live 2D world, opt-in: a scene's entities, the systems they move in, and their drawables
-/// in a renderer it borrows — updated and rendered as one. See `world2d/World2D.zig`.
-pub const World2D = @import("world2d/World2D.zig");
+/// in a renderer it borrows — updated and rendered as one; `World2D.With(GameComponents)` with a game's
+/// own components on its entities too. See `world2d/world.zig`.
+pub const World2D = @import("world2d/world.zig").World(struct {});
 /// The engine's live 3D world, opt-in: a 3D scene's entities and their drawables in a renderer it
 /// borrows. See `world3d/World3D.zig`.
 pub const World3D = @import("world3d/World3D.zig");
@@ -205,9 +206,10 @@ test {
     _ = @import("camera/Follow2D.zig");
     _ = @import("camera/Fly3D.zig");
     _ = @import("camera/Orbit3D.zig");
-    _ = @import("world2d/World2D.zig");
+    _ = @import("world2d/world.zig");
     _ = @import("world3d/World3D.zig");
     _ = @import("world_parts/entities.zig");
+    _ = @import("world_parts/game_components.zig");
     _ = @import("animation/animations.zig");
     _ = @import("assets/AssetSet.zig");
     _ = @import("physics2d/physics2d.zig");
