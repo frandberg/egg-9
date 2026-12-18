@@ -4,6 +4,9 @@
 
 pub const Collider = @import("shapes.zig").Collider;
 pub const Shape = @import("shapes.zig").Shape;
+pub const PolygonPoints = @import("shapes.zig").PolygonPoints;
+pub const max_polygon_points = @import("shapes.zig").max_polygon_points;
+pub const regularPolygon = @import("shapes.zig").regularPolygon;
 /// A collider resolved to world space, with bounds and point containment.
 pub const Placed = @import("shapes.zig").Placed;
 pub const Manifold = @import("narrow.zig").Manifold;

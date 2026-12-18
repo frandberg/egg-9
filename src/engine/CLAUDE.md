@@ -1569,9 +1569,21 @@ carries and never looks inside.
   once: `setTransform` moves and turns a body, never rescales it, since a `Transform2D`'s scale is a
   sprite's drawn size. Rotation applies throughout. `Collider` is plain data (`shape` union plus a
   rotated `offset`), so it sits in an authored `BodyDesc` and serializes by reflection.
-- **Two shapes, circle and box.** A box turns with its body; there is no separate AABB shape, because
-  one ignoring its body's rotation would disagree with the sprite drawn there. Polygons and capsules
-  slot into `Shape` and `narrow.collide` when something needs them.
+- **Three shapes: circle, box and convex polygon.** A box and a polygon turn with their body; there is
+  no separate AABB shape, because one ignoring its body's rotation would disagree with the sprite drawn
+  there. A polygon is 3 to `max_polygon_points` (8) corners around its center, convex and
+  counterclockwise (`Collider.isValid`; `Simulation.add` refuses another with `error.PolygonInvalid`),
+  and `regularPolygon` makes a hexagon or any regular one. It scales per axis with its entity, and a
+  flip reverses its corners so they stay counterclockwise.
+  - **Against a polygon, a box is a polygon of its corners** (`Placed.asPolygon`): polygon against box
+    or polygon is the separating axis test over both shapes' edge normals, its points clipped as box
+    against box are (`polygonPolygon`); a circle meets it at the closest point of its outline, or
+    leaves through the nearest edge from inside. A tile box's internal faces carry over as edges, and a
+    contact is passed over when either side's face there is internal. Box against box keeps its own
+    path. Casts are the same split: a circle against a polygon is a ray against the polygon rounded by
+    the radius (each edge pushed out, a circle at each corner), and polygons the slab test on every
+    edge normal. A polygon's inertia is about its own origin, so a dynamic one wants its corners round
+    it. Capsules slot in the same way when something needs them.
 - **Touching is not a contact — for detection.** `findContacts` and the queries demand positive depth,
   so boxes resting edge to edge report nothing there — no flicker at exactly zero. The solver sees
   touches anyway, as speculative contacts with a depth of zero or less. The broad phase is inclusive

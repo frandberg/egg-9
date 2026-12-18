@@ -9,7 +9,10 @@
 //! box, a ray against the box rounded by the radius — two stretched boxes and four corner circles,
 //! whose union that is. A box against a box is the separating axis test over time: on each of the four
 //! axes the interval in which the projections overlap, and the first contact is the latest entry among
-//! them. A box against a circle is the circle swept the other way.
+//! them. A box against a circle is the circle swept the other way. A polygon is the same as a box:
+//! a circle against one is a ray against the polygon rounded by the radius — each edge pushed out by
+//! it and a circle at each corner — and two polygons (or a polygon and a box) are the separating axis
+//! test over time on every edge normal of both.
 
 const std = @import("std");
 const math = @import("math");
@@ -45,6 +48,11 @@ pub fn cast(mover: Placed, motion: Vec2f, other: Placed) ?Cast {
             // The circle moving against the box the other way: the same contact, the surface's normal
             // turned to face this mover.
             .circle => |circle| flip(sweepCircle(circle.center, circle.radius, scale(motion, -1), mover)),
+            .polygon => |polygon| sweepPolygon(mover.asPolygon().?, motion, polygon),
+        },
+        .polygon => |polygon| switch (other) {
+            .circle => |circle| flip(sweepCircle(circle.center, circle.radius, scale(motion, -1), mover)),
+            .box, .polygon => sweepPolygon(polygon, motion, other.asPolygon().?),
         },
     };
 }
@@ -78,7 +86,55 @@ fn sweepCircle(center: Vec2f, radius: f32, motion: Vec2f, other: Placed) ?Cast {
             const hit = best orelse return null;
             return .{ .fraction = hit.fraction, .normal = box.toWorld(hit.normal) };
         },
+        .polygon => |polygon| {
+            // A ray: the slab test over the polygon's own normals, as a point has no extent of its own.
+            if (radius == 0) {
+                var slabs: Slabs = .{};
+                for (polygon.normals.constSlice()) |axis| {
+                    const reach = polygon.project(axis);
+                    const start = dot(center, axis) - (reach.min + reach.max) / 2;
+                    if (!slabs.cross(start, dot(motion, axis), (reach.max - reach.min) / 2, axis)) return null;
+                }
+                return slabs.findHit();
+            }
+            // The polygon rounded by the radius: each edge pushed out along its normal, met square
+            // on while the ray crosses it within the edge's length, and a circle at each corner.
+            const points = polygon.points.constSlice();
+            var best: ?Cast = null;
+            for (points, polygon.normals.constSlice(), 0..) |p, n, i| {
+                const q = points[(i + 1) % points.len];
+                const toward = dot(motion, n);
+                // Only an edge the motion moves into can be entered through.
+                if (toward < 0) {
+                    const fraction = (radius - dot(sub(center, p), n)) / toward;
+                    if (fraction >= 0 and fraction <= 1) {
+                        const at = add(center, scale(motion, fraction));
+                        const edge = sub(q, p);
+                        const t = dot(sub(at, p), edge);
+                        if (t >= 0 and t <= dot(edge, edge)) best = pickEarlier(best, .{ .fraction = fraction, .normal = n });
+                    }
+                }
+                best = pickEarlier(best, castRayCircle(center, motion, p, radius));
+            }
+            return best;
+        },
     }
+}
+
+/// A polygon swept along `motion` against another, apart at the start: the slab test over every edge
+/// normal of both, each slab the two polygons' projections overlapping — as `sweepBox` is for boxes.
+fn sweepPolygon(mover: Placed.Polygon, motion: Vec2f, other: Placed.Polygon) ?Cast {
+    var slabs: Slabs = .{};
+    for ([2]Placed.Polygon{ mover, other }) |polygon| {
+        for (polygon.normals.constSlice()) |axis| {
+            const m = mover.project(axis);
+            const o = other.project(axis);
+            const start = (m.min + m.max) / 2 - (o.min + o.max) / 2;
+            const reach = (m.max - m.min) / 2 + (o.max - o.min) / 2;
+            if (!slabs.cross(start, dot(motion, axis), reach, axis)) return null;
+        }
+    }
+    return slabs.findHit();
 }
 
 /// A ray against a circle it starts outside or on: the smaller root of `|origin + t·motion − center| =
@@ -251,4 +307,41 @@ test "a box swept against a circle is the circle swept back" {
     // A unit box moving right toward a circle of radius 0.5 at x = 3: its right face (x + 0.5) meets
     // the circle's left (2.5) at x = 2, 2 of 4, and the circle faces −x.
     try expectCast(0.5, .{ .x = -1, .y = 0 }, cast(testBox(0, 0, 1, 1, 0), .{ .x = 4, .y = 0 }, testCircle(3, 0, 0.5)));
+}
+
+const testHexagon = fixtures.placedHexagon;
+const testPolygon = fixtures.placedPolygon;
+const half_root3: f32 = @sqrt(3.0) / 2.0;
+
+test "a circle swept against a hexagon meets an edge square on, and a corner round" {
+    // Falling onto the top edge (y = sqrt(3)/2) of a radius-1 hexagon: the center stops 0.25 above it.
+    try expectCast((4 - (half_root3 + 0.25)) / 4, .{ .x = 0, .y = 1 }, cast(testCircle(0.2, 4, 0.25), .{ .x = 0, .y = -4 }, testHexagon(0, 0, 1)));
+    // Moving left at the height of the right corner (1, 0): it meets the corner, 0.25 out along x.
+    try expectCast((4.0 - 1.25) / 4.0, .{ .x = 1, .y = 0 }, cast(testCircle(4, 0, 0.25), .{ .x = -4, .y = 0 }, testHexagon(0, 0, 1)));
+    // Passing above the top edge by more than the radius: nothing.
+    try std.testing.expectEqual(@as(?Cast, null), cast(testCircle(-4, half_root3 + 0.3, 0.25), .{ .x = 8, .y = 0 }, testHexagon(0, 0, 1)));
+}
+
+test "a ray meets a hexagon through the edge it enters by" {
+    // Up from below into the bottom edge at y = −sqrt(3)/2.
+    try expectCast((4 - half_root3) / 8, .{ .x = 0, .y = -1 }, castPoint(.{ .x = 0.3, .y = -4 }, .{ .x = 0, .y = 8 }, testHexagon(0, 0, 1)));
+    // Beside it: x = 1.1 is past the right corner.
+    try std.testing.expectEqual(@as(?Cast, null), castPoint(.{ .x = 1.1, .y = -4 }, .{ .x = 0, .y = 8 }, testHexagon(0, 0, 1)));
+}
+
+test "a polygon of a box's corners sweeps as the box itself does" {
+    const corners = fixtures.rectangleCorners(1, 1);
+    const cases = [_]struct { from: Vec2f, motion: Vec2f, other: Placed }{
+        .{ .from = .{ .x = 0, .y = 4 }, .motion = .{ .x = 0, .y = -7 }, .other = testBox(0, -1, 20, 2, 0) },
+        .{ .from = .{ .x = 0, .y = 0 }, .motion = .{ .x = 4, .y = 1 }, .other = testBox(3, 0, 1, 6, 0) },
+        .{ .from = .{ .x = -3, .y = 0.6 }, .motion = .{ .x = 6, .y = 1.5 }, .other = testBox(0, 0, 1, 1, 0) },
+        .{ .from = .{ .x = 0.6, .y = 4 }, .motion = .{ .x = 0, .y = -4 }, .other = testBox(0, 0, 1, 1, std.math.pi / 4.0) },
+    };
+    for (cases) |case| {
+        const want = cast(testBox(case.from.x, case.from.y, 1, 1, 0), case.motion, case.other);
+        const got = cast(testPolygon(case.from.x, case.from.y, &corners, 0), case.motion, case.other);
+        try std.testing.expectEqual(want == null, got == null);
+        const w = want orelse continue;
+        try expectCast(w.fraction, w.normal, got);
+    }
 }

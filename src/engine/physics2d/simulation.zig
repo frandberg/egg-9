@@ -470,7 +470,7 @@ pub fn Simulation(comptime User: type) type {
 
         /// What `add` and `addFromDesc` refuse: out of memory, a static body given an angular velocity,
         /// which never moves, and a dynamic body with no mass, which nothing could move.
-        pub const AddError = std.mem.Allocator.Error || error{ StaticBodyTurning, DynamicBodyMassless };
+        pub const AddError = std.mem.Allocator.Error || error{ StaticBodyTurning, DynamicBodyMassless, PolygonInvalid };
 
         /// What `moveAndSlide` refuses: out of memory, a removed body, and one not kinematic.
         pub const SlideError = std.mem.Allocator.Error || error{ BodyHandleStale, BodyNotKinematic };
@@ -478,6 +478,7 @@ pub fn Simulation(comptime User: type) type {
         pub fn add(self: *Self, body: Body) AddError!BodyHandle {
             if (body.kind == .static and body.angular_velocity != 0) return error.StaticBodyTurning;
             if (body.kind == .dynamic and !(body.collider.density > 0)) return error.DynamicBodyMassless;
+            if (!body.collider.isValid()) return error.PolygonInvalid;
             return self.bodies.create(body);
         }
 

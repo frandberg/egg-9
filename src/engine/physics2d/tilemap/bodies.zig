@@ -135,8 +135,8 @@ pub fn addBodies(
     for (descs, handles, 0..) |body, *handle, added| {
         errdefer for (handles[0..added]) |h| simulation.remove(h);
         handle.* = simulation.addFromDesc(body.desc, body.position, cells.placement.rotation, cells.placement.scale, user) catch |err| switch (err) {
-            // A tile's body is static, given no spin and wanting no mass (`describeBodies`).
-            error.StaticBodyTurning, error.DynamicBodyMassless => unreachable,
+            // A tile's body is a static box, given no spin and wanting no mass (`describeBodies`).
+            error.StaticBodyTurning, error.DynamicBodyMassless, error.PolygonInvalid => unreachable,
             error.OutOfMemory => return error.OutOfMemory,
         };
     }

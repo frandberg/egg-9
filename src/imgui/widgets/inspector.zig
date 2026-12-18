@@ -480,15 +480,27 @@ pub fn editBody(label: ?[:0]const u8, body: *BodyDesc, options: BodyOptions) boo
     if (ig.beginCombo("##shape", titleOfTag(std.meta.activeTag(collider.shape)), .{})) {
         defer ig.endCombo();
         // Switching keeps the size: a circle becomes the box around it, a box the circle reaching its
-        // longer side — not a zero-sized shape the user then has to find.
+        // longer side, a box a polygon of its corners and a circle a hexagon in it — not a zero-sized
+        // shape the user then has to find.
+        const size = shapeSize(collider.shape);
         if (ig.selectableEx("Circle", collider.shape == .circle, .{}, .{ .x = 0, .y = 0 }) and collider.shape != .circle) {
-            const size = collider.shape.box.size;
             collider.shape = .{ .circle = .{ .radius = @max(size.x, size.y) / 2 } };
             changed = true;
         }
         if (ig.selectableEx("Box", collider.shape == .box, .{}, .{ .x = 0, .y = 0 }) and collider.shape != .box) {
-            const radius = collider.shape.circle.radius;
-            collider.shape = .{ .box = .{ .size = .{ .x = 2 * radius, .y = 2 * radius } } };
+            collider.shape = .{ .box = .{ .size = size } };
+            changed = true;
+        }
+        if (ig.selectableEx("Polygon", collider.shape == .polygon, .{}, .{ .x = 0, .y = 0 }) and collider.shape != .polygon) {
+            collider.shape = .{ .polygon = .{ .points = switch (collider.shape) {
+                .circle => |circle| engine.physics2d.regularPolygon(6, circle.radius, 0),
+                else => corners: {
+                    var points: engine.physics2d.PolygonPoints = .{};
+                    const half: math.Vec2f = .{ .x = size.x / 2, .y = size.y / 2 };
+                    points.appendSlice(&.{ .{ .x = -half.x, .y = -half.y }, .{ .x = half.x, .y = -half.y }, half, .{ .x = -half.x, .y = half.y } }) catch unreachable;
+                    break :corners points;
+                },
+            } } };
             changed = true;
         }
     }
@@ -502,6 +514,35 @@ pub fn editBody(label: ?[:0]const u8, body: *BodyDesc, options: BodyOptions) boo
             ig.pushID("size");
             changed = editAxes(2, @ptrCast(&box.size), 1, 0.01) or changed;
             ig.popID();
+        },
+        .polygon => |*polygon| {
+            for (polygon.points.slice(), 0..) |*point, index| {
+                var label_buffer: [16]u8 = undefined;
+                row(std.fmt.bufPrintSentinel(&label_buffer, "Point {d}", .{index + 1}, 0) catch "Point");
+                ig.pushIDInt(@intCast(index));
+                changed = editAxes(2, @ptrCast(point), 0, 0.01) or changed;
+                ig.popID();
+            }
+            row("");
+            // A new point halfway along the closing edge, so the polygon stays what it was until moved.
+            if (polygon.points.len < engine.physics2d.max_polygon_points and ig.smallButton("Add point")) {
+                const points = polygon.points.constSlice();
+                const first = points[0];
+                const last = points[points.len - 1];
+                polygon.points.append(.{ .x = (first.x + last.x) / 2, .y = (first.y + last.y) / 2 }) catch unreachable;
+                changed = true;
+            }
+            if (polygon.points.len > 3) {
+                ig.sameLine();
+                if (ig.smallButton("Remove point")) {
+                    _ = polygon.points.pop();
+                    changed = true;
+                }
+            }
+            if (!collider.isValid()) {
+                row("");
+                ig.textDisabled("Not convex and counterclockwise: the body won't be made");
+            }
         },
     }
     row("Offset");
@@ -569,6 +610,19 @@ const axis_colors = [_]ig.Vec4{
 };
 
 /// `n` floats side by side, each behind a button in its axis's color that sets it to `reset`.
+/// The width and height of the box around a collider shape, about its center.
+fn shapeSize(shape: engine.physics2d.Shape) math.Vec2f {
+    return switch (shape) {
+        .circle => |circle| .{ .x = 2 * circle.radius, .y = 2 * circle.radius },
+        .box => |box| box.size,
+        .polygon => |polygon| blk: {
+            var reach: math.Vec2f = .{ .x = 0, .y = 0 };
+            for (polygon.points.constSlice()) |p| reach = .{ .x = @max(reach.x, @abs(p.x)), .y = @max(reach.y, @abs(p.y)) };
+            break :blk .{ .x = 2 * reach.x, .y = 2 * reach.y };
+        },
+    };
+}
+
 fn editAxes(comptime n: comptime_int, values: *[n]f32, reset: f32, speed: f32) bool {
     const spacing = ig.getStyle().?.item_inner_spacing.x;
     const button = ig.getFrameHeight();

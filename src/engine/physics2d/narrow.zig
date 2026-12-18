@@ -68,12 +68,192 @@ pub fn measureSeparationCulled(a: Placed, b: Placed, margin: f32, internal_a: Fa
         .circle => |ca| switch (b) {
             .circle => |cb| circleCircle(ca.center, ca.radius, cb.center, cb.radius, margin),
             .box => circleBox(ca.center, ca.radius, b, margin, internal_b),
+            .polygon => |pb| circlePolygon(ca.center, ca.radius, pb, margin, 0),
         },
         .box => switch (b) {
             .circle => |cb| flip(circleBox(cb.center, cb.radius, a, margin, internal_a)),
             .box => boxBox(a, b, margin, internal_a, internal_b),
+            .polygon => polygonPolygon(a.asPolygon().?, b.polygon, margin, boxEdges(internal_a), 0),
+        },
+        .polygon => |pa| switch (b) {
+            .circle => |cb| flip(circlePolygon(cb.center, cb.radius, pa, margin, 0)),
+            .box, .polygon => polygonPolygon(pa, b.asPolygon().?, margin, 0, boxEdges(internal_b)),
         },
     };
+}
+
+/// A polygon's edges, as bits: bit `i` for the edge from corner `i` to the next. A set bit marks an
+/// internal edge, as `Faces` does for a box's faces.
+const Edges = u8;
+
+/// A box's internal `Faces` as the edges of the polygon it is (`Placed.asPolygon`): its edges are its
+/// `-y`, `+x`, `+y` and `-x` faces in turn, and `Faces` holds `+x`, `-x`, `+y`, `-y`.
+fn boxEdges(faces: Faces) Edges {
+    var edges: Edges = 0;
+    if (faces & 0b1000 != 0) edges |= 0b0001;
+    if (faces & 0b0001 != 0) edges |= 0b0010;
+    if (faces & 0b0100 != 0) edges |= 0b0100;
+    if (faces & 0b0010 != 0) edges |= 0b1000;
+    return edges;
+}
+
+fn isInternalEdge(edges: Edges, index: usize) bool {
+    return edges & (@as(Edges, 1) << @intCast(index)) != 0;
+}
+
+/// Whether `polygon` has an internal edge facing along `normal` — the face a contact along it would
+/// come through on that side.
+fn hasInternalEdgeAlong(polygon: Placed.Polygon, edges: Edges, normal: Vec2f) bool {
+    if (edges == 0) return false;
+    for (polygon.normals.constSlice(), 0..) |n, i| {
+        if (isInternalEdge(edges, i) and dot(n, normal) > 0.9999) return true;
+    }
+    return false;
+}
+
+/// Circle first, polygon second; `measureSeparationCulled` flips the result for the other order. As
+/// `circleBox`: a center inside leaves through the nearest edge (not an internal one, unless every
+/// edge is), and one outside is measured to the closest point of the outline.
+fn circlePolygon(center: Vec2f, radius: f32, polygon: Placed.Polygon, margin: f32, internal: Edges) ?Manifold {
+    const points = polygon.points.constSlice();
+    const normals = polygon.normals.constSlice();
+    // How far in front of each edge the center is; all behind means inside.
+    var nearest_any: usize = 0;
+    var nearest_external: ?usize = null;
+    var front = -std.math.inf(f32);
+    var front_external = -std.math.inf(f32);
+    var inside = true;
+    for (points, normals, 0..) |p, n, i| {
+        const ahead = dot(sub(center, p), n);
+        if (ahead > 0) inside = false;
+        if (ahead > front) {
+            front = ahead;
+            nearest_any = i;
+        }
+        if (!isInternalEdge(internal, i) and ahead > front_external) {
+            front_external = ahead;
+            nearest_external = i;
+        }
+    }
+    if (inside) {
+        const edge = nearest_external orelse nearest_any;
+        const ahead = dot(sub(center, points[edge]), normals[edge]);
+        // Out through that edge: the normal points from the circle into the polygon, against it.
+        return atCircle(center, radius, scale(normals[edge], -1), radius - ahead);
+    }
+
+    // Outside: the closest point of the outline, over every edge.
+    var closest = points[0];
+    var closest_squared = std.math.inf(f32);
+    for (points, 0..) |p, i| {
+        const q = points[(i + 1) % points.len];
+        const edge = sub(q, p);
+        const length_squared = dot(edge, edge);
+        const t = if (length_squared > 0) std.math.clamp(dot(sub(center, p), edge) / length_squared, 0, 1) else 0;
+        const on = add(p, scale(edge, t));
+        const d = sub(center, on);
+        const d_squared = dot(d, d);
+        if (d_squared < closest_squared) {
+            closest_squared = d_squared;
+            closest = on;
+        }
+    }
+    if (closest_squared >= (radius + margin) * (radius + margin)) return null;
+    const distance = @sqrt(closest_squared);
+    // Outside by a positive distance, since the center is in front of some edge.
+    return atCircle(center, radius, scale(sub(closest, center), 1 / distance), radius - distance);
+}
+
+/// Separating axis test over both polygons' edge normals — exact for two convex polygons, as
+/// `boxBox` is for two boxes — then the contact points by clipping the other polygon's most opposed
+/// edge to the chosen edge (`clipPolygonPoints`). A normal from an internal edge is passed over while
+/// another will do.
+fn polygonPolygon(a: Placed.Polygon, b: Placed.Polygon, margin: f32, internal_a: Edges, internal_b: Edges) ?Manifold {
+    const Choice = struct { overlap: f32, of_a: bool, edge: usize };
+    var best: ?Choice = null;
+    var best_external: ?Choice = null;
+    for ([2]bool{ true, false }) |of_a| {
+        const reference = if (of_a) a else b;
+        const other = if (of_a) b else a;
+        const internal = if (of_a) internal_a else internal_b;
+        const other_internal = if (of_a) internal_b else internal_a;
+        for (reference.points.constSlice(), reference.normals.constSlice(), 0..) |p, n, i| {
+            // How deep the other's deepest corner is behind this edge: the overlap along its normal.
+            var overlap = -std.math.inf(f32);
+            for (other.points.constSlice()) |q| overlap = @max(overlap, -dot(sub(q, p), n));
+            if (overlap <= -margin) return null;
+            const candidate: Choice = .{ .overlap = overlap, .of_a = of_a, .edge = i };
+            // Strictly smaller, so a tie keeps the earlier edge, and `a`'s before `b`'s.
+            if (best == null or overlap < best.?.overlap) best = candidate;
+            // Internal if this edge is, or if the other's face meeting it (facing back along it) is.
+            const is_internal = isInternalEdge(internal, i) or hasInternalEdgeAlong(other, other_internal, scale(n, -1));
+            if (!is_internal and (best_external == null or overlap < best_external.?.overlap)) best_external = candidate;
+        }
+    }
+    const chosen = best_external orelse best.?;
+    const reference = if (chosen.of_a) a else b;
+    const incident = if (chosen.of_a) b else a;
+    const edge_normal = reference.normals.constSlice()[chosen.edge];
+    var m: Manifold = .{
+        // From `a` toward `b`: out of `a`'s edge, or into `b`'s.
+        .normal = if (chosen.of_a) edge_normal else scale(edge_normal, -1),
+        .depth = chosen.overlap,
+    };
+    m.points = clipPolygonPoints(reference, chosen.edge, incident, chosen.overlap, margin);
+    return m;
+}
+
+/// Where `incident` meets `reference`'s edge `edge`: `incident`'s edge most against that edge's
+/// normal, cut to the edge's length, each end kept while within `margin` of it — at least the deepest.
+/// As `clipPoints`, for polygons.
+fn clipPolygonPoints(reference: Placed.Polygon, edge: usize, incident: Placed.Polygon, depth: f32, margin: f32) utils.BoundedArray(Manifold.Point, 2) {
+    const ref_points = reference.points.constSlice();
+    const start = ref_points[edge];
+    const end = ref_points[(edge + 1) % ref_points.len];
+    const normal = reference.normals.constSlice()[edge];
+    const along = sub(end, start);
+    const length = @sqrt(dot(along, along));
+    const tangent = if (length > 0) scale(along, 1 / length) else Vec2f{ .x = -normal.y, .y = normal.x };
+
+    var inc_edge: usize = 0;
+    var most_against = std.math.inf(f32);
+    for (incident.normals.constSlice(), 0..) |n, i| {
+        const facing = dot(n, normal);
+        if (facing < most_against) {
+            most_against = facing;
+            inc_edge = i;
+        }
+    }
+    const inc_points = incident.points.constSlice();
+    var ends = [2]Vec2f{ inc_points[inc_edge], inc_points[(inc_edge + 1) % inc_points.len] };
+
+    // Cut to the reference edge's two ends, measured along it from its start.
+    for ([_]f32{ 0, 1 }) |side| {
+        const reach = [2]f32{ dot(sub(ends[0], start), tangent), dot(sub(ends[1], start), tangent) };
+        // Past the start (below 0) on side 0, past the end (above `length`) on side 1.
+        const past = if (side == 0) [2]f32{ -reach[0], -reach[1] } else [2]f32{ reach[0] - length, reach[1] - length };
+        if (past[0] > 0 and past[1] > 0) continue;
+        if (past[0] > 0) ends[0] = add(ends[0], scale(sub(ends[1], ends[0]), past[0] / (past[0] - past[1])));
+        if (past[1] > 0) ends[1] = add(ends[1], scale(sub(ends[0], ends[1]), past[1] / (past[1] - past[0])));
+    }
+
+    var points: utils.BoundedArray(Manifold.Point, 2) = .{};
+    var deepest: Manifold.Point = undefined;
+    var deepest_depth = -std.math.inf(f32);
+    for (ends) |e| {
+        const end_depth = -dot(sub(e, start), normal);
+        const point: Manifold.Point = .{ .position = add(e, scale(normal, end_depth / 2)), .depth = end_depth };
+        if (end_depth > deepest_depth) {
+            deepest_depth = end_depth;
+            deepest = point;
+        }
+        if (end_depth > -margin) points.append(point) catch unreachable;
+    }
+    if (points.len == 0) {
+        deepest.depth = depth;
+        points.append(deepest) catch unreachable;
+    }
+    return points;
 }
 
 /// The face of `box` whose outward normal is `normal`, or `null` if `normal` is not one of its face
@@ -443,4 +623,74 @@ test "boxes apart by less than the margin meet at points with the gap as a negat
         .{ .position = .{ .x = 1.15, .y = -0.8 }, .depth = -0.3 },
         .{ .position = .{ .x = 1.15, .y = 1 }, .depth = -0.3 },
     }, measureSeparation(testBox(0, 0, 2, 2, 0), testBox(2.3, 0.2, 2, 2, 0), 0.5));
+}
+
+const testPolygon = fixtures.placedPolygon;
+const testHexagon = fixtures.placedHexagon;
+const rectangleCorners = fixtures.rectangleCorners;
+const half_root3: f32 = @sqrt(3.0) / 2.0;
+
+test "a circle against a hexagon is pushed out of the nearest edge, or its corner" {
+    // A flat-topped hexagon of radius 1: its top edge at y = sqrt(3)/2, its corner on the right at (1, 0).
+    try expectManifold(.{ .x = 0, .y = -1 }, 0.1, collide(testCircle(0, half_root3 + 0.4, 0.5), testHexagon(0, 0, 1)));
+    try expectManifold(.{ .x = 0, .y = 1 }, 0.1, collide(testHexagon(0, 0, 1), testCircle(0, half_root3 + 0.4, 0.5)));
+    try expectManifold(.{ .x = -1, .y = 0 }, 0.2, collide(testCircle(1.3, 0, 0.5), testHexagon(0, 0, 1)));
+    // Off the slanted upper-right edge, whose normal is (cos 30°, sin 30°): 0.6 out along it from the
+    // edge's middle, which is sqrt(3)/2 from the center.
+    const n = Vec2f{ .x = half_root3, .y = 0.5 };
+    const out = half_root3 + 0.6;
+    try expectManifold(.{ .x = -n.x, .y = -n.y }, 0.1, collide(testCircle(n.x * out, n.y * out, 0.7), testHexagon(0, 0, 1)));
+    try std.testing.expectEqual(@as(?Manifold, null), collide(testCircle(n.x * out, n.y * out, 0.5), testHexagon(0, 0, 1)));
+}
+
+test "a circle whose center is inside a polygon leaves through the nearest edge" {
+    // 0.1 below the top edge: out through it, the circle's radius and that 0.1 deep.
+    try expectManifold(.{ .x = 0, .y = -1 }, 0.35, collide(testCircle(0, half_root3 - 0.1, 0.25), testHexagon(0, 0, 1)));
+}
+
+test "a polygon of a box's corners meets a box as the box itself does" {
+    const square = testPolygon(0, 0, &rectangleCorners(2, 2), 0);
+    const cases = [_]Placed{ testBox(1.5, 0.5, 2, 2, 0), testBox(0.5, 1.4, 1, 1, 0), testBox(1.6, 1.6, 2, 2, std.math.pi / 4.0), testBox(2.3, 0.2, 2, 2, 0) };
+    for (cases) |other| {
+        const want = measureSeparation(testBox(0, 0, 2, 2, 0), other, 0.5);
+        const got = measureSeparation(square, other, 0.5);
+        try std.testing.expectEqual(want == null, got == null);
+        const w = want orelse continue;
+        const g = got.?;
+        try std.testing.expectApproxEqAbs(w.normal.x, g.normal.x, 1e-5);
+        try std.testing.expectApproxEqAbs(w.normal.y, g.normal.y, 1e-5);
+        try std.testing.expectApproxEqAbs(w.depth, g.depth, 1e-5);
+        try std.testing.expectEqual(w.points.len, g.points.len);
+    }
+}
+
+test "a hexagon resting flat on a box meets it at both ends of its bottom edge" {
+    // Its bottom edge runs from x = −0.5 to 0.5, sqrt(3)/2 below its center: placed 0.1 into a floor
+    // whose top is y = 1.
+    const hexagon = testHexagon(0, 1 + half_root3 - 0.1, 1);
+    try expectPoints(&.{
+        .{ .position = .{ .x = -0.5, .y = 0.95 }, .depth = 0.1 },
+        .{ .position = .{ .x = 0.5, .y = 0.95 }, .depth = 0.1 },
+    }, collide(testBox(0, 0, 4, 2, 0), hexagon));
+}
+
+test "two hexagons side by side meet along their facing edges, and report a gap under the margin" {
+    // Edge to edge along x: their facing slanted edges are parallel; centers sqrt(3) apart along the
+    // upper-right edge normal touch, so 0.05 closer overlaps by 0.05.
+    const n = Vec2f{ .x = half_root3, .y = 0.5 };
+    const apart: f32 = 2 * half_root3;
+    try expectManifold(n, 0.05, collide(testHexagon(0, 0, 1), testHexagon(n.x * (apart - 0.05), n.y * (apart - 0.05), 1)));
+    try expectManifold(n, -0.05, measureSeparation(testHexagon(0, 0, 1), testHexagon(n.x * (apart + 0.05), n.y * (apart + 0.05), 1), 0.1));
+    try std.testing.expectEqual(@as(?Manifold, null), collide(testHexagon(0, 0, 1), testHexagon(n.x * (apart + 0.05), n.y * (apart + 0.05), 1)));
+}
+
+test "a polygon over the seam of two tiles is not stopped by the next tile's side" {
+    // A crate 0.05 into the top of the right-hand tile and flush with its left side: the side is the
+    // least overlap, a ghost wall, until that side is marked internal.
+    const crate = testPolygon(0, 0.45, &rectangleCorners(1, 1), 0);
+    const right_tile = testBox(1, -0.5, 1, 1, 0);
+    try expectManifold(.{ .x = 1, .y = 0 }, 0, measureSeparation(crate, right_tile, 0.1));
+    try expectManifold(.{ .x = 0, .y = -1 }, 0.05, measureSeparationCulled(crate, right_tile, 0.1, 0, 0b0010));
+    // And the other way round, the tile first.
+    try expectManifold(.{ .x = 0, .y = 1 }, 0.05, measureSeparationCulled(right_tile, crate, 0.1, 0b0010, 0));
 }

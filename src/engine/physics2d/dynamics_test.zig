@@ -917,3 +917,30 @@ test "a body landing slower than the restitution threshold does not bounce, and 
     }
     try std.testing.expect(rose);
 }
+
+test "moveAndSlide runs a circle along a hexagon's slanted edge" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    _ = try simulation.add(fixtures.hexagon(0, 0, 1, .static));
+    const player = try simulation.add(circle(-2, -0.3, 0.25, .kinematic));
+    // Straight right into the lower-left edge, whose outward normal is (−cos 30°, −sin 30°): what is
+    // left of the motion runs along the edge, down and to the right, never into it.
+    const normal = Vec2f{ .x = -@sqrt(3.0) / 2.0, .y = -0.5 };
+    const slide = try simulation.moveAndSlide(player, .{ .x = 2, .y = 0 }, 1, .{});
+    try std.testing.expect(slide.on_wall or slide.on_ceiling);
+    try std.testing.expectApproxEqAbs(@as(f32, 0), slide.velocity.x * normal.x + slide.velocity.y * normal.y, 1e-4);
+    try std.testing.expect(slide.velocity.x > 0 and slide.velocity.y < 0);
+    // Where it ended, its center is at least its radius out from that edge's line, which runs through
+    // the corner (−1, 0).
+    const at = simulation.get(player).?.position;
+    try std.testing.expect((at.x + 1) * normal.x + at.y * normal.y >= 0.25 - 1e-3);
+    try std.testing.expect(at.y < -0.3);
+}
+
+test "add refuses a polygon that is not convex and counterclockwise" {
+    var simulation = TestSimulation.init(std.testing.allocator);
+    defer simulation.deinit();
+    var body = fixtures.hexagon(0, 0, 1, .static);
+    std.mem.reverse(Vec2f, body.collider.shape.polygon.points.slice());
+    try std.testing.expectError(error.PolygonInvalid, simulation.add(body));
+}
