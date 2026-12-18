@@ -1245,8 +1245,9 @@ carries and never looks inside.
 ## physics_parts/: what every physics system shares
 
 - **What more than one physics system means alike sits in `physics_parts/`**, as `render_parts/` does
-  for the renderers — never one system's file another imports sideways: `Layers`, the collision layers a
-  body is on and collides with, and `QueryFilter(Handle)`, what a simulation's queries find bodies by,
+  for the renderers — never one system's file another imports sideways: `Kind`, who moves a body —
+  static, kinematic or dynamic — `Layers`, the collision layers a body is on and collides with, and
+  `QueryFilter(Handle)`, what a simulation's queries find bodies by,
   made for each simulation's own body handle (`physics2d.QueryFilter`). A body, a shape or a contact is
   each system's own: a 2D and a 3D one share a word, not what it holds.
 

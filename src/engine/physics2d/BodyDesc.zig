@@ -9,7 +9,7 @@
 const math = @import("math");
 const shapes = @import("shapes.zig");
 const Layers = @import("../physics_parts/Layers.zig");
-const Kind = @import("simulation.zig").Kind;
+const Kind = @import("../physics_parts/kind.zig").Kind;
 
 const Vec2f = math.Vec2f;
 

@@ -11,7 +11,7 @@ const math = @import("math");
 const asset = @import("asset");
 const shapes = @import("shapes.zig");
 const Layers = @import("../physics_parts/Layers.zig");
-const Kind = @import("simulation.zig").Kind;
+const Kind = @import("../physics_parts/kind.zig").Kind;
 
 const BodyDesc = @This();
 

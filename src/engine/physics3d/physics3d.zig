@@ -10,7 +10,6 @@ pub const Placed = @import("shapes.zig").Placed;
 pub const MeshSource = @import("shapes.zig").MeshSource;
 pub const Simulation = @import("simulation.zig").Simulation;
 pub const BodyHandle = @import("simulation.zig").BodyHandle;
-pub const Kind = @import("simulation.zig").Kind;
 /// Which bodies a simulation's queries and casts may find (`engine.physics_parts.QueryFilter`).
 pub const QueryFilter = @import("simulation.zig").QueryFilter;
 /// The authored part of a body — an entity's `body` component. `Simulation.addFromDesc` makes it a body.

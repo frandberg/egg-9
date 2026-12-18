@@ -3,11 +3,12 @@
 
 const shapes = @import("shapes.zig");
 const physics2d = @import("physics2d.zig");
+const Kind = @import("../physics_parts/kind.zig").Kind;
 
 pub const TestSimulation = physics2d.Simulation(u32);
 
 /// A box body `width` by `height` at `(x, y)`, unturned, its user 0.
-pub fn box(x: f32, y: f32, width: f32, height: f32, kind: physics2d.Kind) TestSimulation.Body {
+pub fn box(x: f32, y: f32, width: f32, height: f32, kind: Kind) TestSimulation.Body {
     return .{
         .collider = .{ .shape = .{ .box = .{ .size = .{ .x = width, .y = height } } } },
         .position = .{ .x = x, .y = y },
@@ -17,7 +18,7 @@ pub fn box(x: f32, y: f32, width: f32, height: f32, kind: physics2d.Kind) TestSi
 }
 
 /// A circle body of `radius` at `(x, y)`, its user 0.
-pub fn circle(x: f32, y: f32, radius: f32, kind: physics2d.Kind) TestSimulation.Body {
+pub fn circle(x: f32, y: f32, radius: f32, kind: Kind) TestSimulation.Body {
     return .{
         .collider = .{ .shape = .{ .circle = .{ .radius = radius } } },
         .position = .{ .x = x, .y = y },

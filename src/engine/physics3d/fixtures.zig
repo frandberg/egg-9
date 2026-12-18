@@ -7,6 +7,7 @@ const math = @import("math");
 const asset = @import("asset");
 const core = @import("core");
 const simulation_file = @import("simulation.zig");
+const Kind = @import("../physics_parts/kind.zig").Kind;
 
 const Layout = asset.CollisionMeshLayout;
 const Vec3f = math.Vec3f;
@@ -17,12 +18,12 @@ pub const TestSimulation = simulation_file.Simulation(u32);
 pub const dt: f32 = 1.0 / 60.0;
 
 /// A box body `size` across at `position`, unturned, its user 0.
-pub fn box(position: Vec3f, size: Vec3f, kind: simulation_file.Kind) TestSimulation.Body {
+pub fn box(position: Vec3f, size: Vec3f, kind: Kind) TestSimulation.Body {
     return .{ .collider = .{ .shape = .{ .box = .{ .size = size } } }, .position = position, .kind = kind, .user = 0 };
 }
 
 /// A ball body of `radius` at `position`, its user 0.
-pub fn ball(position: Vec3f, radius: f32, kind: simulation_file.Kind) TestSimulation.Body {
+pub fn ball(position: Vec3f, radius: f32, kind: Kind) TestSimulation.Body {
     return .{ .collider = .{ .shape = .{ .sphere = .{ .radius = radius } } }, .position = position, .kind = kind, .user = 0 };
 }
 

@@ -31,16 +31,7 @@ pub const BodyHandle = utils.SlotHandle(.body_3d);
 /// Which bodies a simulation's queries and casts may find, by this simulation's handles.
 pub const QueryFilter = query_filter.QueryFilter(BodyHandle);
 
-/// Who moves a body.
-pub const Kind = enum {
-    /// Never moves: the level.
-    static,
-    /// Moved by the app — its `velocity`, `setTransform`, `moveAndSlide` — never pushed: a character, a
-    /// moving platform. Infinitely heavy by its kind.
-    kinematic,
-    /// Moved by the step: what is pushed, falls and tumbles.
-    dynamic,
-};
+const Kind = @import("../physics_parts/kind.zig").Kind;
 
 /// A 3D physics simulation: bodies with shapes, the contacts between them, the step that moves them,
 /// and the queries that find them. `src/engine/CLAUDE.md`'s `physics3d/` section has the design.

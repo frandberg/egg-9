@@ -7,7 +7,7 @@ const asset = @import("asset");
 
 const Simulation = @import("../simulation.zig").Simulation;
 const BodyHandle = @import("../simulation.zig").BodyHandle;
-const Kind = @import("../simulation.zig").Kind;
+const Kind = @import("../../physics_parts/kind.zig").Kind;
 const BodyDesc = @import("../BodyDesc.zig");
 
 const TilemapCollider = @import("TilemapCollider.zig");

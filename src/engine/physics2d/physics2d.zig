@@ -16,7 +16,6 @@ pub const cast = @import("casts.zig").cast;
 pub const castPoint = @import("casts.zig").castPoint;
 pub const Simulation = @import("simulation.zig").Simulation;
 pub const BodyHandle = @import("simulation.zig").BodyHandle;
-pub const Kind = @import("simulation.zig").Kind;
 /// The authored part of a body — an entity's `body` component. `Simulation.addFromDesc` makes it a body.
 pub const BodyDesc = @import("BodyDesc.zig");
 /// Which bodies a simulation's queries and casts may find (`engine.physics_parts.QueryFilter`). A body's
