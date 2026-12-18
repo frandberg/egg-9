@@ -70,7 +70,7 @@ At the root:
     project; a new project's sources parsed, its scene and its registry read back;
   - **`math`, `utils`**: vectors, matrices, transforms and their composition and their blends — the
     turn the short way, a flip at once, a quaternion's arc at an even speed — the one rotation, the
-    grid, boxes, color from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
+    grid, boxes, an affine matrix's largest scale, color from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
     an atomic write, the tracking allocator's count and its free of what was left, and a PE image's
     debug record read and cut to a bare name — on hand-made images, on a DLL the build
     cross-compiles for Windows (`tests/windows/`), and fuzzed: any image refused, or only its record's

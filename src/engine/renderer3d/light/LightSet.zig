@@ -79,9 +79,7 @@ pub fn findSun(self: *const LightSet, group: Renderer3D.Group) ?struct { forward
         if (!entry.visible or !entry.group.eql(group)) continue;
         switch (entry.light.kind) {
             .directional => |directional| {
-                const m = entry.placement;
-                const forward = normalize(.{ m[2][0], m[2][1], m[2][2] });
-                return .{ .forward = .{ .x = forward[0], .y = forward[1], .z = forward[2] }, .shadow = directional.shadow };
+                return .{ .forward = findForward(entry.placement), .shadow = directional.shadow };
             },
             .point => {},
         }
@@ -101,20 +99,19 @@ pub fn draw(self: *const LightSet, group: Renderer3D.Group, pass: *ForwardPass) 
         switch (light.kind) {
             .directional => {
                 // It shines along its entity's +z; the shader wants the way back toward it.
-                const forward = normalize(.{ m[2][0], m[2][1], m[2][2] });
-                pass.sun = .{ .toward = .{ -forward[0], -forward[1], -forward[2] }, .radiance = radiance };
+                const forward = findForward(m);
+                pass.sun = .{ .toward = .{ -forward.x, -forward.y, -forward.z }, .radiance = radiance };
             },
             .point => |point| {
-                var scale: f32 = 0;
-                inline for (0..3) |axis| scale = @max(scale, @sqrt(m[axis][0] * m[axis][0] + m[axis][1] * m[axis][1] + m[axis][2] * m[axis][2]));
-                try pass.addLight(.{ .position_range = .{ m[3][0], m[3][1], m[3][2], point.range * scale }, .radiance = radiance ++ [_]f32{0} });
+                try pass.addLight(.{ .position_range = .{ m[3][0], m[3][1], m[3][2], point.range * math.Matrix.measureLargestScale(m) }, .radiance = radiance ++ [_]f32{0} });
             },
         }
     }
 }
 
-fn normalize(v: [3]f32) [3]f32 {
-    const length = @sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-    if (!(length > 0)) return .{ 0, 0, 1 };
-    return .{ v[0] / length, v[1] / length, v[2] / length };
+/// Where a placement's +z points, the way a directional light shines: +z itself for one that flattens
+/// it, so a sun always has a direction to fit its shadow along.
+fn findForward(placement: math.Mat4f) math.Vec3f {
+    const forward = math.Vector.normalize(math.Vec3f{ .x = placement[2][0], .y = placement[2][1], .z = placement[2][2] });
+    return if (math.Vector.length(forward) > 0) forward else .{ .x = 0, .y = 0, .z = 1 };
 }

@@ -177,6 +177,34 @@ pub fn MulVecRetT(comptime MatT: type) type {
     return Vector.Vec(rowCount(MatT), ElemT(MatT));
 }
 
+/// The most the affine `m` stretches a length along one of its axes: the longest of its first columns
+/// but the last, each the image of a unit axis, measured without the last row. A placement's largest
+/// scale — what a radius or a deviation in its own space is at most, once it is turned and stretched
+/// along its own axes.
+pub fn measureLargestScale(m: anytype) ElemT(@TypeOf(m)) {
+    const MatT = @TypeOf(m);
+    validateMatrix(MatT);
+    comptime if (!isSquare(MatT)) @compileError("An affine matrix is square");
+    const n = columnCount(MatT) - 1;
+    var largest: ElemT(MatT) = 0;
+    inline for (0..n) |index| {
+        var squared: ElemT(MatT) = 0;
+        inline for (0..n) |row| squared += m[index][row] * m[index][row];
+        largest = @max(largest, @sqrt(squared));
+    }
+    return largest;
+}
+
+test "the largest scale is the longest axis, turned, stretched or mirrored, the translation ignored" {
+    // A quarter turn about z, stretched 2, 3 and -4 along its own axes, moved far off.
+    const m: Mat(4, 4, f32) = .{ .{ 0, 2, 0, 0 }, .{ -3, 0, 0, 0 }, .{ 0, 0, -4, 0 }, .{ 100, 200, 300, 1 } };
+    try testing.expectApproxEqAbs(@as(f32, 4), measureLargestScale(m), 1e-6);
+    try testing.expectApproxEqAbs(@as(f32, 1), measureLargestScale(identity(4, f32)), 1e-6);
+    // An axis not along a world axis is measured whole: (3, 4, 0) is 5 long.
+    const leaning: Mat(4, 4, f32) = .{ .{ 3, 4, 0, 0 }, .{ 0, 1, 0, 0 }, .{ 0, 0, 1, 0 }, .{ 0, 0, 0, 1 } };
+    try testing.expectApproxEqAbs(@as(f32, 5), measureLargestScale(leaning), 1e-6);
+}
+
 pub fn mulVecAffine(mat: anytype, vec: anytype) @TypeOf(vec) {
     const MatT = @TypeOf(mat);
     const VecT = @TypeOf(vec);

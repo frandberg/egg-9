@@ -66,9 +66,7 @@ const Placed = struct {
         var normal_matrix: [3][4]f32 = undefined;
         for (&normal_matrix, cofactors) |*out, cofactor| out.* = .{ cofactor.x * sign, cofactor.y * sign, cofactor.z * sign, 0 };
         normal_matrix[0][3] = sign;
-        var scale: f32 = 0;
-        for (columns) |axis| scale = @max(scale, math.Vector.length(axis));
-        return .{ .normal_matrix = normal_matrix, .mirrored = determinant < 0, .scale = scale };
+        return .{ .normal_matrix = normal_matrix, .mirrored = determinant < 0, .scale = math.Matrix.measureLargestScale(placement) };
     }
 };
 

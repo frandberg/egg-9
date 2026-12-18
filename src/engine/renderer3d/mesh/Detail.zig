@@ -52,14 +52,12 @@ pub fn chooseLevel(self: Detail, levels: []const asset.MeshLayout.Level, model: 
 
     // The box's nearest depth: its center's, less how far its half edges reach along the view.
     var reach: f32 = 0;
-    var scale: f32 = 0;
     inline for (0..3) |index| {
         const edge4 = model[index] * @as(@Vector(4, f32), @splat(half_local[index]));
         const edge: @Vector(3, f32) = .{ edge4[0], edge4[1], edge4[2] };
         reach += @abs(@reduce(.Add, edge * axis));
-        const column: @Vector(3, f32) = .{ model[index][0], model[index][1], model[index][2] };
-        scale = @max(scale, @sqrt(@reduce(.Add, column * column)));
     }
+    const scale = math.Matrix.measureLargestScale(model);
     const nearest_depth = @reduce(.Add, center * axis) + self.depth_axis[3] - reach;
     const depth = if (nearest_depth > 0) nearest_depth else self.measureDistance(center, model, half_local);
     if (depth <= 0) return 0;
