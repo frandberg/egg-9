@@ -21,26 +21,35 @@
 //! try ui.draw(&renderer);
 //! ```
 //!
-//! **The UI takes input first.** A press on a window is the UI's: `input()` is the step's input with
-//! the presses and the wheel the UI took held back, and a button pressed on the UI held back until it
-//! comes up, its release included — so a click on a panel is not an attack, whatever the game reads
-//! from that input, its `Input.Actions` among it. Keys always pass: no widget reads them.
+//! **Laid out in Clay's model** (`Layout`): every widget is a box, and a window, a row or an element of
+//! the game's own (`open`) is a box holding others — sized to fit them, to grow into the room its
+//! parent leaves, to a fixed size or to a share — solved at `end`, once the step has said everything.
+//! Text wraps at its words to the width its box is given. A window is a floating box kept to a point
+//! of the canvas; what the game opens outside any window is laid out down the canvas itself — a bar
+//! across its top, a spacer pushing what follows to its right edge.
 //!
-//! **Points, y down.** What a window holds is laid out down a column from its top-left, in points
-//! from the canvas's top-left — its pixels over the display's content scale, so a UI reads the same
-//! size on any display; the pointer is found in the same points. A window's `offset` is the screen
-//! layer's (points from its anchor, y up). Widgets are known by their window's title and their
-//! label: text after `##` in either is not shown, so buttons "Use##1" and "Use##2" both read "Use".
+//! **A widget answers by where it was the step before**: whether the pointer is over it, and so
+//! whether it was clicked, is asked of the place it was last drawn, since its call answers before the
+//! step's layout is solved. A widget that appears answers nothing on its first step.
 //!
-//! **A window is sized by what it held the step before**, as immediate-mode UIs are: on the step it
-//! first appears it is laid out and measured but not drawn, and it follows its content's size a step
-//! late after that.
+//! **The UI takes input first.** A box drawn with a background — a window's panel, a button, a slot, a
+//! bar the game opens with one — takes the pointer: a press there is the UI's, and `input()` is the
+//! step's input with the presses and the wheel the UI took held back, and a button pressed on the UI
+//! held back until it comes up, its release included — so a click on a panel is not an attack,
+//! whatever the game reads from that input, its `Input.Actions` among it. Keys always pass: no widget
+//! reads them.
+//!
+//! **Points, y down.** Boxes are laid out in points from the canvas's top-left — its pixels over the
+//! display's content scale, so a UI reads the same size on any display; the pointer is found in the
+//! same points. A window's `offset` is the screen layer's (points from its anchor, y up). Widgets are
+//! known by the nearest window's title and their label: text after `##` in either is not shown, so
+//! buttons "Use##1" and "Use##2" both read "Use".
 //!
 //! **A label is kept at a point of the world** (`label`): a name or a health bar over a head, laid out
-//! as a window's contents are, with no panel, drawn on the step it is declared and taking no input.
+//! as a window's contents are, with no panel, taking no input.
 //!
-//! Not supported yet: text fields and keyboard focus, scrolling and clipping, text wrapped to a width,
-//! and dragging items between slots.
+//! Not supported yet: text fields and keyboard focus, scrolling and clipping, and dragging items
+//! between slots.
 
 const std = @import("std");
 const math = @import("math");
@@ -52,8 +61,9 @@ const screen = @import("../renderer2d/screen/screen.zig");
 const sprites = @import("../renderer2d/sprite/sprites.zig");
 const text_layout = @import("../renderer2d/text/layout.zig");
 const text_quads = @import("../renderer2d/text/quads.zig");
-const Style = @import("Style.zig");
 const Camera = @import("../camera/Camera.zig").Camera;
+const Layout = @import("Layout.zig");
+const Style = @import("Style.zig");
 
 const Input = core.Input;
 const InputState = core.InputState;
@@ -63,45 +73,67 @@ const log = std.log.scoped(.engine);
 const Ui = @This();
 
 const button_count = std.meta.fieldNames(Input.MouseButton).len;
-/// How deep rows and grids nest in a window, its own column included.
-const max_depth = 8;
 
-/// A widget's or a window's identity: its label hashed with its window's. `none` is no widget.
+/// A box's identity: a label hashed with its window's, or its place in its parent. `none` is no box.
 const Id = u64;
 const none: Id = 0;
+/// The canvas's own box, the root of everything declared outside a window.
+const canvas_id: Id = std.math.maxInt(Id);
 
 allocator: std.mem.Allocator,
 /// How it looks. May be changed between steps.
 style: Style,
+/// The step's boxes.
+layout: Layout,
+/// What each of the layout's boxes is, one for one.
+decls: std.ArrayList(Decl) = .empty,
 /// What the last step draws, in the screen layer's pixels, in the order drawn.
 quads: std.ArrayList(Renderer2D.Quad) = .empty,
 /// Where a text is formatted before it is laid out.
 scratch: std.ArrayList(u8) = .empty,
 /// The step's tooltip, formatted.
 tooltip_text: std.ArrayList(u8) = .empty,
-/// Each window drawn in the last step, by id: its size and where it was.
-windows: std.AutoArrayHashMapUnmanaged(Id, Remembered) = .empty,
+/// Each box of the last step, by id: where it was, and the root whose pointer it answers to.
+boxes: std.AutoHashMapUnmanaged(Id, Remembered) = .empty,
+/// The boxes that took the pointer in the last step — each drawn with a background — in the order
+/// drawn.
+takers: std.ArrayList(Remembered) = .empty,
 /// The widget a press began on, until the button comes up.
 active: Id = none,
 /// Buttons pressed on the UI and not yet up: held back from `input()` until they are.
 captured: [button_count]bool = @splat(false),
 /// The last step's input with what the UI took held back.
 filtered: InputState = .{},
-/// Counts steps, so a window not drawn in the last one is forgotten.
-step: u64 = 0,
 /// Each fallback taken, logged once.
 warned: struct { invalid_text: bool = false, panel_sprite: bool = false } = .{},
 frame: Frame = .{},
 
+/// What a box is, beside where the layout puts it.
+const Decl = struct {
+    id: Id,
+    /// The root whose pointer it answers to — its window's, the canvas's — or `none` where it lets
+    /// the pointer through.
+    root: Id,
+    paint: Paint,
+};
+
+/// What a box draws.
+const Paint = union(enum) {
+    none,
+    background: Background,
+    sprite: Art,
+    text: math.Color,
+};
+
+const Art = struct {
+    atlas: core.Assets.Atlas,
+    sprite: core.Assets.Atlas.Sprite,
+    tint: math.Color,
+};
+
 const Remembered = struct {
-    /// Its whole size, measured when it last ended.
-    size: math.Vec2f,
-    /// Where it was — what the pointer is tested against.
     rect: math.AABB2f,
-    /// Its place in its step's drawing order: a later window is over an earlier one.
-    order: u32,
-    /// The step it was last in.
-    seen: u64,
+    root: Id,
 };
 
 /// What one step knows, from `begin` to `end`.
@@ -111,71 +143,52 @@ const Frame = struct {
     pointer: math.Vec2f = .{ .x = 0, .y = 0 },
     pointer_down: bool = false,
     pointer_pressed: bool = false,
-    /// The topmost window under the pointer, where the windows were last step.
-    hovered_window: Id = none,
-    /// Whether the pointer is over a window drawn this step.
-    over_window: bool = false,
-    window: ?Window = null,
-    containers: utils.BoundedArray(Container, max_depth) = .{},
-    windows_ended: u32 = 0,
-    /// Whether the last widget is under the pointer — what `tooltip` asks.
-    last_hovered: bool = false,
+    /// The root of the topmost box under the pointer that takes it, where the boxes were last step.
+    hovered_root: Id = none,
+    open: utils.BoundedArray(Open, Layout.max_depth) = .{},
+    /// The box closed last — what `tooltip` asks about.
+    last: Id = none,
     tooltip: bool = false,
 };
 
-/// A window, or a label at a point of the world (`label`), which is laid out as a window is but takes
-/// no input.
-const Window = struct {
+/// A box open.
+const Open = struct {
+    /// Its box in the layout, or `null` for one gone without for want of memory, with all it holds.
+    node: ?u32,
     id: Id,
-    options: WindowOptions,
-    rect: math.AABB2f,
-    /// False on the step a window first appears: laid out and measured, neither drawn nor pressed.
-    drawing: bool,
-    label: ?Label = null,
+    /// What a named widget inside it is hashed with: the nearest floating box's id.
+    scope: Id,
+    root: Id,
+    kind: Kind,
+    /// Boxes declared in it so far: what one without a name is known by.
+    children: u32 = 0,
+    grid: ?Grid = null,
 
-    /// A label's: where its quads start in the step's, and the point it is laid out from and moved to
-    /// its anchor once its size is known.
-    const Label = struct {
-        first_quad: usize,
-        at: math.Vec2f,
+    const Kind = enum { canvas, window, label, row, grid, grid_row, element, widget };
+
+    const Grid = struct {
+        columns: u32,
+        /// Cells declared so far.
+        count: u32 = 0,
     };
 };
 
-/// Where the next widget goes: down a column, or along a line that wraps after `columns` in a grid.
-const Container = struct {
-    kind: Kind,
-    /// Its top-left.
-    origin: math.Vec2f,
-    /// The width a widget asked to fill takes, where it is known.
-    fill_width: ?f32 = null,
-    /// The size of what it holds so far, from its origin.
-    extent: math.Vec2f = .{ .x = 0, .y = 0 },
-    /// A line's: the right edge of its last widget, and the top of its current line.
-    cursor: math.Vec2f = .{ .x = 0, .y = 0 },
-    count: u32 = 0,
+/// A box the game opens itself (`open`): how it is laid out, and what it draws.
+pub const Element = struct {
+    /// Known by this, hashed with its window's title; `null` is known by its place. A name keeps
+    /// `isHovered` answering for it when what comes before it changes.
+    id: ?[]const u8 = null,
+    layout: Layout.Box = .{},
+    /// Drawn behind what it holds; with one, it takes the pointer.
+    background: ?Background = null,
+    /// `false` lets the pointer through it and all it holds, to what is under them and to the game.
+    takes_pointer: bool = true,
+};
 
-    const Kind = union(enum) {
-        column,
-        /// Side by side; in a grid, wrapping after this many.
-        line: ?u32,
-    };
-
-    /// Where the next widget's top-left goes, from the origin.
-    fn next(self: Container, spacing: f32) math.Vec2f {
-        if (self.count == 0) return .{ .x = 0, .y = 0 };
-        const below: math.Vec2f = .{ .x = 0, .y = self.extent.y + spacing };
-        return switch (self.kind) {
-            .column => below,
-            .line => |columns| if (columns != null and self.count % columns.? == 0) below else .{ .x = self.cursor.x + spacing, .y = self.cursor.y },
-        };
-    }
-
-    /// A widget of `size` put at `at`.
-    fn advance(self: *Container, at: math.Vec2f, size: math.Vec2f) void {
-        self.cursor = .{ .x = at.x + size.x, .y = at.y };
-        self.extent = .{ .x = @max(self.extent.x, at.x + size.x), .y = @max(self.extent.y, at.y + size.y) };
-        self.count += 1;
-    }
+/// A color, or art sliced over the box and tinted by it.
+pub const Background = struct {
+    color: math.Color,
+    panel: ?Style.Panel = null,
 };
 
 /// Where a window is.
@@ -186,7 +199,7 @@ pub const WindowOptions = struct {
     /// Points from the anchor, y up, as the screen layer's are: 16 in from the right edge is
     /// `.{ .x = -16, .y = 0 }`.
     offset: math.Vec2f = .{ .x = 0, .y = 0 },
-    /// Its width in points; `null` fits what it holds.
+    /// Its width in points, what it holds wrapped to it; `null` fits what it holds.
     width: ?f32 = null,
 };
 
@@ -207,7 +220,8 @@ pub const ButtonOptions = struct {
 };
 
 pub const BarOptions = struct {
-    /// Its width in points; `null` fills a fixed-width window, else `Style.bar_width`.
+    /// Its width in points; `null` grows into the room it is given, no narrower than
+    /// `Style.bar_width`.
     width: ?f32 = null,
     /// The filled part's color; `null` is `Style.bar_fill_color`.
     color: ?math.Color = null,
@@ -236,14 +250,17 @@ pub const SlotOptions = struct {
 
 /// A UI drawn in `style`, which nothing else owns: its font and atlases stay loaded while it draws.
 pub fn init(allocator: std.mem.Allocator, style: Style) Ui {
-    return .{ .allocator = allocator, .style = style };
+    return .{ .allocator = allocator, .style = style, .layout = .init(allocator) };
 }
 
 pub fn deinit(self: *Ui) void {
+    self.layout.deinit();
+    self.decls.deinit(self.allocator);
     self.quads.deinit(self.allocator);
     self.scratch.deinit(self.allocator);
     self.tooltip_text.deinit(self.allocator);
-    self.windows.deinit(self.allocator);
+    self.boxes.deinit(self.allocator);
+    self.takers.deinit(self.allocator);
 }
 
 /// What `begin` fails with: asking `canvas` its size, its content scale and its window's.
@@ -260,31 +277,39 @@ pub fn begin(self: *Ui, polled: Input, canvas: core.WindowSystem.Canvas) BeginEr
 /// `begin` on `view`, the pointer at `pointer_pixel` — in the output's pixels from its top-left.
 fn beginAt(self: *Ui, polled: Input, view: screen.View, pointer_pixel: math.Vec2f) void {
     std.debug.assert(self.frame.source == null); // `begin` again before `end`
-    self.step += 1;
     self.quads.clearRetainingCapacity();
-    // A pixel into points by the content scale, as widgets are sized — not the cursor's own
+    self.decls.clearRetainingCapacity();
+    const scale = view.content_scale;
+    // A pixel into points by the content scale, as boxes are sized — not the cursor's own
     // coordinates, which are pixels already where the scale is not their ratio (`src/core/CLAUDE.md`).
-    const pointer: math.Vec2f = .{ .x = pointer_pixel.x / view.content_scale, .y = pointer_pixel.y / view.content_scale };
+    const pointer: math.Vec2f = .{ .x = pointer_pixel.x / scale, .y = pointer_pixel.y / scale };
     self.frame = .{
         .source = polled.state,
         .view = view,
         .pointer = pointer,
         .pointer_down = polled.isMouseButtonDown(.left),
         .pointer_pressed = polled.wasMouseButtonPressed(.left),
-        .hovered_window = self.findWindowAt(pointer),
+        .hovered_root = self.findRootAt(pointer),
     };
+    const canvas: math.Vec2f = .{ .x = @as(f32, @floatFromInt(view.size.width)) / scale, .y = @as(f32, @floatFromInt(view.size.height)) / scale };
+    // Out of memory goes without the whole step: nothing is laid out or drawn.
+    const made = made: {
+        self.decls.ensureUnusedCapacity(self.allocator, 1) catch break :made false;
+        self.layout.reset(canvas) catch break :made false;
+        self.decls.appendAssumeCapacity(.{ .id = canvas_id, .root = canvas_id, .paint = .none });
+        break :made true;
+    };
+    self.frame.open.append(.{ .node = if (made) 0 else null, .id = canvas_id, .scope = canvas_id, .root = canvas_id, .kind = .canvas }) catch unreachable; // Emptied above.
 }
 
-/// Ends a step: what the UI took is held back from `input()`, and what it drew is ready for `draw`.
+/// Ends a step: the step's boxes are laid out and drawn, ready for `draw`, and what the UI took is
+/// held back from `input()`.
 pub fn end(self: *Ui) void {
-    std.debug.assert(self.frame.source != null and self.frame.window == null); // `endWindow` first
+    std.debug.assert(self.frame.source != null and self.frame.open.len == 1); // every box closed
     if (self.frame.tooltip) self.writeTooltip();
+    if (self.frame.open.constSlice()[0].node != null) self.drawLayout();
     self.filterInput();
     if (!self.frame.pointer_down) self.active = none;
-    var index: usize = 0;
-    while (index < self.windows.count()) {
-        if (self.windows.values()[index].seen != self.step) self.windows.swapRemoveAt(index) else index += 1;
-    }
     self.frame.source = null;
 }
 
@@ -299,27 +324,47 @@ pub fn draw(self: *const Ui, renderer: *Renderer2D) std.mem.Allocator.Error!void
     for (self.quads.items) |quad| try renderer.drawScreen(quad);
 }
 
+/// Opens a box of the game's own: what follows until `close` is inside it, laid out as `element`
+/// says — a bar across the canvas, a spacer, a panel of its own design.
+pub fn open(self: *Ui, element: Element) void {
+    self.enterGridCell();
+    const scope = self.top().scope;
+    const paint: Paint = if (element.background) |background| .{ .background = background } else .none;
+    self.openNode(element.layout, if (element.id) |name| makeId(scope, name) else null, paint, element.takes_pointer, .element);
+}
+
+/// Closes the box `open` opened.
+pub fn close(self: *Ui) void {
+    std.debug.assert(self.top().kind == .element); // `open` first, and every row or grid in it ended
+    self.closeNode();
+}
+
+/// Whether the pointer is over the box opened last and still open, where it was last step, with
+/// nothing that takes the pointer over it.
+pub fn isHovered(self: *const Ui) bool {
+    return self.isHoveredId(self.top().id);
+}
+
 /// Opens a window titled `title`, its title written as its first line; what follows until
-/// `endWindow` is inside it. A later window is drawn over an earlier one and takes the pointer
-/// first.
+/// `endWindow` is inside it, down a column. A later window is drawn over an earlier one and takes the
+/// pointer first.
 pub fn window(self: *Ui, title: []const u8, options: WindowOptions) void {
-    std.debug.assert(self.frame.source != null and self.frame.window == null); // inside `begin`, not nested
-    const id = makeId(none, title);
-    const remembered = self.windows.get(id);
-    var size: math.Vec2f = if (remembered) |known| known.size else .{ .x = 0, .y = 0 };
-    if (options.width) |width| size.x = width;
-    const rect = self.placeWindow(size, options);
-    self.frame.window = .{ .id = id, .options = options, .rect = rect, .drawing = remembered != null };
-    if (remembered != null) self.writePanel(self.style.window_panel, rect, self.style.window_color);
-    const padding = self.style.padding;
-    self.frame.containers.clear();
-    self.frame.containers.append(.{
-        .kind = .column,
-        .origin = .{ .x = rect.min.x + padding, .y = rect.min.y + padding },
-        .fill_width = if (options.width) |width| @max(width - 2 * padding, 0) else null,
-    }) catch unreachable; // Emptied above.
+    std.debug.assert(self.frame.source != null); // inside `begin`
+    self.openNode(.{
+        .width = if (options.width) |width| .{ .fixed = width } else .{ .fit = .{} },
+        .padding = .all(self.style.padding),
+        .gap = self.style.spacing,
+        .direction = .top_to_bottom,
+        .floating = .{ .to = .canvas, .anchor = options.anchor, .target_anchor = options.anchor, .offset = .{ .x = options.offset.x, .y = -options.offset.y } },
+    }, makeId(none, title), .{ .background = .{ .color = self.style.window_color, .panel = self.style.window_panel } }, true, .window);
     const shown = visibleLabel(title);
-    if (shown.len > 0) self.writeTextWidget(shown, self.style.title_color);
+    if (shown.len > 0) self.addTextNode(shown, self.style.title_color, .words);
+}
+
+/// Closes the window `window` opened.
+pub fn endWindow(self: *Ui) void {
+    std.debug.assert(self.top().kind == .window); // `window` first, and every row or grid in it ended
+    self.closeNode();
 }
 
 /// Opens a label at `point` of the world, as `camera` shows it on the canvas: what follows until
@@ -327,139 +372,113 @@ pub fn window(self: *Ui, title: []const u8, options: WindowOptions) void {
 /// as the camera moves. It takes no input: the pointer passes through it to the game, and a button
 /// in it is never clicked. Drawn in the order it is declared: labels before windows stay under them.
 pub fn label(self: *Ui, camera: Camera, point: math.Vec2f, options: LabelOptions) void {
-    std.debug.assert(self.frame.source != null and self.frame.window == null); // inside `begin`, not nested
+    std.debug.assert(self.frame.source != null); // inside `begin`
     const scale = self.frame.view.content_scale;
     const pixel = camera.worldToPixel(point, self.frame.view.size);
-    const at: math.Vec2f = .{ .x = pixel.x / scale + options.offset.x, .y = pixel.y / scale - options.offset.y };
-    self.frame.window = .{
-        .id = none,
-        .options = .{ .anchor = options.anchor },
-        .rect = .{ .min = at, .max = at },
-        .drawing = true,
-        .label = .{ .first_quad = self.quads.items.len, .at = at },
-    };
-    self.frame.containers.clear();
-    self.frame.containers.append(.{ .kind = .column, .origin = at }) catch unreachable; // Emptied above.
+    self.openNode(.{
+        .gap = self.style.spacing,
+        .direction = .top_to_bottom,
+        .floating = .{ .to = .{ .point = .{ .x = pixel.x / scale, .y = pixel.y / scale } }, .anchor = options.anchor, .offset = .{ .x = options.offset.x, .y = -options.offset.y } },
+    }, null, .none, false, .label);
 }
 
-/// Closes the label `label` opened, moving what it drew to its anchor.
+/// Closes the label `label` opened.
 pub fn endLabel(self: *Ui) void {
-    const current = self.frame.window orelse unreachable; // `label` first
-    const opened = current.label orelse unreachable; // a window is ended by `endWindow`
-    std.debug.assert(self.frame.containers.len == 1); // every row and grid ended
-    const size = self.frame.containers.constSlice()[0].extent;
-    const x: f32 = switch (current.options.anchor) {
-        .bottom_left, .left, .top_left => 0,
-        .bottom, .center, .top => -size.x / 2,
-        .bottom_right, .right, .top_right => -size.x,
-    };
-    const y: f32 = switch (current.options.anchor) {
-        .top_left, .top, .top_right => 0,
-        .left, .center, .right => -size.y / 2,
-        .bottom_left, .bottom, .bottom_right => -size.y,
-    };
-    // Points y down into the screen layer's pixels, y up.
-    const scale = self.frame.view.content_scale;
-    for (self.quads.items[opened.first_quad..]) |*quad| {
-        quad.transform.position.x += x * scale;
-        quad.transform.position.y -= y * scale;
-    }
-    self.frame.window = null;
-    self.frame.containers.clear();
-}
-
-/// Closes the window `window` opened.
-pub fn endWindow(self: *Ui) void {
-    const current = self.frame.window orelse unreachable; // `window` first
-    std.debug.assert(current.label == null); // a label is ended by `endLabel`
-    std.debug.assert(self.frame.containers.len == 1); // every row and grid ended
-    const content = self.frame.containers.constSlice()[0].extent;
-    const padding = self.style.padding;
-    const size: math.Vec2f = .{ .x = current.options.width orelse content.x + 2 * padding, .y = content.y + 2 * padding };
-    const rect = self.placeWindow(size, current.options);
-    if (current.drawing and current.rect.contains(self.frame.pointer)) self.frame.over_window = true;
-    // Out of memory forgets it: it is measured again next step, not drawn.
-    self.windows.put(self.allocator, current.id, .{ .size = size, .rect = rect, .order = self.frame.windows_ended, .seen = self.step }) catch {};
-    self.frame.windows_ended += 1;
-    self.frame.window = null;
-    self.frame.containers.clear();
+    std.debug.assert(self.top().kind == .label); // `label` first, and every row or grid in it ended
+    self.closeNode();
 }
 
 /// What follows until `endRow` is side by side.
 pub fn row(self: *Ui) void {
-    self.openContainer(null);
+    self.enterGridCell();
+    self.openNode(.{ .gap = self.style.spacing }, null, .none, true, .row);
 }
 
 pub fn endRow(self: *Ui) void {
-    self.closeContainer();
+    std.debug.assert(self.top().kind == .row); // `row` first
+    self.closeNode();
 }
 
-/// What follows until `endGrid` is side by side, wrapping after `columns` — an inventory's slots.
+/// What follows until `endGrid` is side by side, `columns` to a row — an inventory's slots.
 pub fn grid(self: *Ui, columns: u32) void {
     std.debug.assert(columns > 0);
-    self.openContainer(columns);
+    self.enterGridCell();
+    self.openNode(.{ .gap = self.style.spacing, .direction = .top_to_bottom }, null, .none, true, .grid);
+    self.topMut().grid = .{ .columns = columns };
 }
 
 pub fn endGrid(self: *Ui) void {
-    self.closeContainer();
+    if (self.top().kind == .grid_row) self.closeNode();
+    std.debug.assert(self.top().kind == .grid); // `grid` first
+    self.closeNode();
 }
 
-/// Writes text formatted as `std.fmt` does, of any length; `\n` starts a line.
+/// Writes text formatted as `std.fmt` does, of any length, wrapped at its words to the width it is
+/// given; `\n` starts a line.
 pub fn text(self: *Ui, comptime format: []const u8, args: anytype) void {
     self.scratch.clearRetainingCapacity();
     // Out of memory goes without the text for this step.
     self.scratch.print(self.allocator, format, args) catch return;
-    self.writeTextWidget(self.scratch.items, self.style.text_color);
+    self.addTextNode(self.scratch.items, self.style.text_color, .words);
 }
 
 /// A button reading `caption`: whether it was clicked this step — pressed on it and released on it.
 pub fn button(self: *Ui, caption: []const u8, options: ButtonOptions) bool {
-    const window_id = self.currentWindow().id;
-    const shown = visibleLabel(caption);
-    const measured = self.measureText(shown);
+    self.enterGridCell();
+    const id = makeId(self.top().scope, caption);
+    const state = self.interact(id, options.enabled);
     const padding = self.style.button_padding;
-    const rect = self.place(.{ .x = options.width orelse measured.max_x + 2 * padding.x, .y = measured.height + 2 * padding.y });
-    const state = self.interact(makeId(window_id, caption), rect, options.enabled);
-    if (!self.currentWindow().drawing) return false;
-    self.writePanel(self.style.button_panel, rect, pickColor(self.style.button_colors, state, options.enabled));
-    const center_x = (rect.min.x + rect.max.x) / 2;
-    self.writeText(shown, .{ .x = center_x - (measured.min_x + measured.max_x) / 2, .y = rect.min.y + padding.y }, if (options.enabled) self.style.text_color else self.style.disabled_text_color);
+    self.openNode(.{
+        .width = if (options.width) |width| .{ .fixed = width } else .{ .fit = .{} },
+        .padding = .symmetric(padding.x, padding.y),
+        .alignment = .{ .x = .center, .y = .center },
+    }, id, .{ .background = .{ .color = pickColor(self.style.button_colors, state, options.enabled), .panel = self.style.button_panel } }, true, .widget);
+    self.addTextNode(visibleLabel(caption), if (options.enabled) self.style.text_color else self.style.disabled_text_color, .newlines);
+    self.closeNode();
     return state.clicked;
 }
 
 /// A bar filled `fraction` of its width, from the left: health, progress. Clamped to `0..1`.
 pub fn progressBar(self: *Ui, fraction: f32, options: BarOptions) void {
-    const fill_width = self.frame.containers.constSlice()[self.frame.containers.len - 1].fill_width;
-    const rect = self.place(.{ .x = options.width orelse fill_width orelse self.style.bar_width, .y = self.style.bar_height });
-    self.frame.last_hovered = self.isHovered(rect);
-    if (!self.currentWindow().drawing) return;
-    self.writeRect(rect, self.style.bar_track_color);
+    self.enterGridCell();
+    self.openNode(.{
+        .width = if (options.width) |width| .{ .fixed = width } else .{ .grow = .{ .min = self.style.bar_width } },
+        .height = .{ .fixed = self.style.bar_height },
+    }, null, .{ .background = .{ .color = self.style.bar_track_color } }, true, .widget);
     // `!(fraction > 0)` is true of NaN too: a bar of no number draws empty.
     const filled = if (!(fraction > 0)) 0 else @min(fraction, 1);
-    if (filled > 0) self.writeRect(.{ .min = rect.min, .max = .{ .x = rect.min.x + (rect.max.x - rect.min.x) * filled, .y = rect.max.y } }, options.color orelse self.style.bar_fill_color);
+    if (filled > 0) {
+        self.openNode(.{ .width = .{ .percent = filled }, .height = .{ .grow = .{} } }, null, .{ .background = .{ .color = options.color orelse self.style.bar_fill_color } }, true, .widget);
+        self.closeNode();
+    }
+    self.closeNode();
 }
 
 /// The sprite at `index` of `atlas`, a loaded atlas the game keeps loaded. An index the atlas lacks
 /// draws nothing, in the size asked or none.
 pub fn icon(self: *Ui, atlas: core.Assets.Atlas, index: u32, options: IconOptions) void {
+    self.enterGridCell();
     const found = atlas.sprite(index);
     const size = options.size orelse if (found) |sprite| spriteSize(sprite) else math.Vec2f{ .x = 0, .y = 0 };
-    const rect = self.place(size);
-    self.frame.last_hovered = self.isHovered(rect);
-    if (!self.currentWindow().drawing) return;
-    if (found) |sprite| self.writeSprite(atlas, sprite, rect, options.tint);
+    const paint: Paint = if (found) |sprite| .{ .sprite = .{ .atlas = atlas, .sprite = sprite, .tint = options.tint } } else .none;
+    self.openNode(.{ .width = .{ .fixed = size.x }, .height = .{ .fixed = size.y } }, null, paint, true, .widget);
+    self.closeNode();
 }
 
 /// An item slot, `Style.slot_size` square, holding `item` or empty: whether it was clicked this
 /// step. Slots are known by `index` within their window, so an inventory's are its indices.
 pub fn slot(self: *Ui, index: u32, item: ?SlotItem, options: SlotOptions) bool {
-    const window_id = self.currentWindow().id;
+    self.enterGridCell();
+    const id = makeIndexId(self.top().scope, slot_tag, index);
+    const state = self.interact(id, options.enabled);
     const side = self.style.slot_size;
-    const rect = self.place(.{ .x = side, .y = side });
-    const state = self.interact(makeIndexId(window_id, index), rect, options.enabled);
-    if (!self.currentWindow().drawing) return false;
     const color = if (options.selected) self.style.slot_selected_color else pickColor(self.style.slot_colors, state, options.enabled);
-    self.writePanel(self.style.slot_panel, rect, color);
+    self.openNode(.{
+        .width = .{ .fixed = side },
+        .height = .{ .fixed = side },
+        .alignment = .{ .x = .center, .y = .center },
+    }, id, .{ .background = .{ .color = color, .panel = self.style.slot_panel } }, true, .widget);
+    defer self.closeNode();
     const held = item orelse return state.clicked;
     const sprite = held.atlas.sprite(held.sprite) orelse return state.clicked;
     // The sprite fits inside the slot's padding, keeping its shape.
@@ -467,95 +486,135 @@ pub fn slot(self: *Ui, index: u32, item: ?SlotItem, options: SlotOptions) bool {
     const room = @max(side - 2 * inset, 0);
     const natural = spriteSize(sprite);
     const fit = if (natural.x > 0 and natural.y > 0) @min(room / natural.x, room / natural.y) else 0;
-    const center: math.Vec2f = .{ .x = (rect.min.x + rect.max.x) / 2, .y = (rect.min.y + rect.max.y) / 2 };
-    const half: math.Vec2f = .{ .x = natural.x * fit / 2, .y = natural.y * fit / 2 };
-    self.writeSprite(held.atlas, sprite, .{ .min = .{ .x = center.x - half.x, .y = center.y - half.y }, .max = .{ .x = center.x + half.x, .y = center.y + half.y } }, .white);
+    self.openNode(.{ .width = .{ .fixed = natural.x * fit }, .height = .{ .fixed = natural.y * fit } }, null, .{ .sprite = .{ .atlas = held.atlas, .sprite = sprite, .tint = .white } }, true, .widget);
+    self.closeNode();
     if (held.count > 1) {
         self.scratch.clearRetainingCapacity();
         self.scratch.print(self.allocator, "{d}", .{held.count}) catch return state.clicked;
-        const measured = self.measureText(self.scratch.items);
-        self.writeText(self.scratch.items, .{ .x = rect.max.x - inset - measured.max_x, .y = rect.max.y - inset - measured.height }, self.style.text_color);
+        self.openNode(.{ .floating = .{ .anchor = .bottom_right, .target_anchor = .bottom_right, .offset = .{ .x = -inset, .y = -inset } } }, null, .none, false, .widget);
+        self.addTextNode(self.scratch.items, self.style.text_color, .newlines);
+        self.closeNode();
     }
     return state.clicked;
 }
 
-/// Text shown by the pointer while it is over the last widget, formatted as `text`'s, drawn over
-/// everything at `end`. The last one asked for in a step is shown.
+/// Text shown by the pointer while it is over the widget declared last, formatted as `text`'s, drawn
+/// over everything. The last one asked for in a step is shown.
 pub fn tooltip(self: *Ui, comptime format: []const u8, args: anytype) void {
-    if (!self.frame.last_hovered) return;
+    if (!self.isHoveredId(self.frame.last)) return;
     self.tooltip_text.clearRetainingCapacity();
     self.tooltip_text.print(self.allocator, format, args) catch return;
     self.frame.tooltip = true;
 }
 
-fn currentWindow(self: *const Ui) Window {
-    return self.frame.window orelse unreachable; // a widget outside a window
+/// Tags a slot's id apart from a box known by its place, whose index it might share.
+const slot_tag: u8 = 0;
+const place_tag: u8 = 1;
+
+fn top(self: *const Ui) Open {
+    return self.frame.open.constSlice()[self.frame.open.len - 1];
 }
 
-/// The topmost window under `pointer`, as the windows were placed last step.
-fn findWindowAt(self: *const Ui, pointer: math.Vec2f) Id {
-    var found: Id = none;
-    var order: u32 = 0;
-    for (self.windows.keys(), self.windows.values()) |id, known| {
-        if (!known.rect.contains(pointer)) continue;
-        if (found == none or known.order > order) {
-            found = id;
-            order = known.order;
+fn topMut(self: *Ui) *Open {
+    return &self.frame.open.slice()[self.frame.open.len - 1];
+}
+
+/// Opens a box in the one open, known as `id` or by its place, drawing `paint`. A floating box starts
+/// a root of its own, which takes the pointer unless `takes_pointer` is false; a box in the flow
+/// answers to its parent's.
+fn openNode(self: *Ui, box: Layout.Box, id: ?Id, paint: Paint, takes_pointer: bool, kind: Open.Kind) void {
+    const parent = self.topMut();
+    const resolved = id orelse makeIndexId(parent.id, place_tag, parent.children);
+    parent.children += 1;
+    const root = if (!takes_pointer) none else if (box.floating != null) resolved else parent.root;
+    const scope = if (box.floating != null) resolved else parent.scope;
+    const node: ?u32 = node: {
+        if (parent.node == null) break :node null;
+        self.decls.ensureUnusedCapacity(self.allocator, 1) catch break :node null;
+        const index = self.layout.open(box) catch break :node null;
+        self.decls.appendAssumeCapacity(.{ .id = resolved, .root = root, .paint = paint });
+        break :node index;
+    };
+    self.frame.open.append(.{ .node = node, .id = resolved, .scope = scope, .root = root, .kind = kind }) catch
+        unreachable; // boxes nested deeper than `Layout.max_depth`
+}
+
+fn closeNode(self: *Ui) void {
+    std.debug.assert(self.frame.open.len > 1); // a box open
+    const closed = self.frame.open.pop() orelse unreachable;
+    if (closed.node != null) self.layout.close();
+    self.frame.last = closed.id;
+}
+
+/// A text in the box open, laid out in the style's font and size.
+fn addTextNode(self: *Ui, string: []const u8, color: math.Color, wrap: Layout.Text.Wrap) void {
+    if (!std.unicode.utf8ValidateSlice(string)) return self.warnInvalidText();
+    self.enterGridCell();
+    const parent = self.topMut();
+    const id = makeIndexId(parent.id, place_tag, parent.children);
+    parent.children += 1;
+    self.frame.last = id;
+    if (parent.node == null) return;
+    self.decls.ensureUnusedCapacity(self.allocator, 1) catch return;
+    _ = self.layout.addText(.{ .string = string, .font = self.style.font, .size = self.style.text_size, .wrap = wrap }) catch return;
+    self.decls.appendAssumeCapacity(.{ .id = id, .root = parent.root, .paint = .{ .text = color } });
+}
+
+/// Inside a grid, the next cell: a new row of it opened when the last is full.
+fn enterGridCell(self: *Ui) void {
+    const opened = self.frame.open.slice();
+    const in_row = opened[opened.len - 1].kind == .grid_row;
+    const holder = &opened[if (in_row) opened.len - 2 else opened.len - 1];
+    const cells = &(holder.grid orelse return);
+    if (cells.count % cells.columns == 0) {
+        if (in_row) self.closeNode();
+        self.openNode(.{ .gap = self.style.spacing }, null, .none, true, .grid_row);
+    }
+    cells.count += 1;
+}
+
+/// The step's layout solved and drawn, root by root, and where each box went remembered for the next.
+fn drawLayout(self: *Ui) void {
+    // Out of memory goes without drawing the step; the last step's places stand.
+    self.layout.solve() catch return;
+    self.boxes.clearRetainingCapacity();
+    self.takers.clearRetainingCapacity();
+    for (self.layout.roots.items) |root| {
+        var index: ?u32 = root;
+        while (index) |at| : (index = self.layout.nextInRoot(root, at)) {
+            const rect = self.layout.nodes.items[at].rect();
+            const decl = self.decls.items[at];
+            self.boxes.put(self.allocator, decl.id, .{ .rect = rect, .root = decl.root }) catch {};
+            switch (decl.paint) {
+                .none => {},
+                .background => |background| {
+                    self.writePanel(background.panel, rect, background.color);
+                    if (decl.root != none) self.takers.append(self.allocator, .{ .rect = rect, .root = decl.root }) catch {};
+                },
+                .sprite => |art| self.writeSprite(art.atlas, art.sprite, rect, art.tint),
+                .text => |color| self.writeLines(at, color),
+            }
         }
     }
-    return found;
 }
 
-/// Where a window of `size` is for `options`, in points from the canvas's top-left.
-fn placeWindow(self: *const Ui, size: math.Vec2f, options: WindowOptions) math.AABB2f {
-    const scale = self.frame.view.content_scale;
-    const height: f32 = @floatFromInt(self.frame.view.size.height);
-    const at = screen.locate(self.frame.view.size, options.anchor, .{ .x = options.offset.x * scale, .y = options.offset.y * scale });
-    const anchor: math.Vec2f = .{ .x = at.x / scale, .y = (height - at.y) / scale };
-    const x = switch (options.anchor) {
-        .bottom_left, .left, .top_left => anchor.x,
-        .bottom, .center, .top => anchor.x - size.x / 2,
-        .bottom_right, .right, .top_right => anchor.x - size.x,
-    };
-    const y = switch (options.anchor) {
-        .top_left, .top, .top_right => anchor.y,
-        .left, .center, .right => anchor.y - size.y / 2,
-        .bottom_left, .bottom, .bottom_right => anchor.y - size.y,
-    };
-    return .{ .min = .{ .x = x, .y = y }, .max = .{ .x = x + size.x, .y = y + size.y } };
+/// The root of the topmost box that took the pointer at `pointer` last step, or `none`.
+fn findRootAt(self: *const Ui, pointer: math.Vec2f) Id {
+    var index = self.takers.items.len;
+    while (index > 0) {
+        index -= 1;
+        const taker = self.takers.items[index];
+        if (taker.rect.contains(pointer)) return taker.root;
+    }
+    return none;
 }
 
-/// A widget of `size` laid out in the current container: where it is.
-fn place(self: *Ui, size: math.Vec2f) math.AABB2f {
-    _ = self.currentWindow();
-    const top = &self.frame.containers.slice()[self.frame.containers.len - 1];
-    const at = top.next(self.style.spacing);
-    top.advance(at, size);
-    const min: math.Vec2f = .{ .x = top.origin.x + at.x, .y = top.origin.y + at.y };
-    return .{ .min = min, .max = .{ .x = min.x + size.x, .y = min.y + size.y } };
-}
-
-fn openContainer(self: *Ui, columns: ?u32) void {
-    _ = self.currentWindow();
-    const parent = self.frame.containers.constSlice()[self.frame.containers.len - 1];
-    const at = parent.next(self.style.spacing);
-    self.frame.containers.append(.{ .kind = .{ .line = columns }, .origin = .{ .x = parent.origin.x + at.x, .y = parent.origin.y + at.y } }) catch
-        unreachable; // rows and grids nested deeper than `max_depth`
-}
-
-/// Ends the innermost row or grid, laid out in its parent as one widget of the size it holds.
-fn closeContainer(self: *Ui) void {
-    std.debug.assert(self.frame.containers.len > 1); // a row or a grid to end
-    const child = self.frame.containers.pop() orelse unreachable;
-    std.debug.assert(child.kind == .line);
-    _ = self.place(child.extent);
-}
-
-/// Whether `rect`, in the current window, is under the pointer — not under a window over it, nor while
-/// a press that began on another widget is held.
-fn isHovered(self: *const Ui, rect: math.AABB2f) bool {
-    const current = self.currentWindow();
-    return current.label == null and current.drawing and current.id == self.frame.hovered_window and rect.contains(self.frame.pointer);
+/// Whether the box `id` is under the pointer, where it was last step, with nothing that takes the
+/// pointer over it.
+fn isHoveredId(self: *const Ui, id: Id) bool {
+    if (self.frame.hovered_root == none) return false;
+    const known = self.boxes.get(id) orelse return false;
+    return known.root == self.frame.hovered_root and known.rect.contains(self.frame.pointer);
 }
 
 const Interaction = struct {
@@ -564,11 +623,10 @@ const Interaction = struct {
     clicked: bool = false,
 };
 
-/// How the pointer meets the widget `id` at `rect`: a press on it makes it active until the button is
-/// up, and it is clicked when that release is on it too.
-fn interact(self: *Ui, id: Id, rect: math.AABB2f, enabled: bool) Interaction {
-    const hovered = self.isHovered(rect) and (self.active == none or self.active == id);
-    self.frame.last_hovered = hovered;
+/// How the pointer meets the widget `id`: a press on it makes it active until the button is up, and
+/// it is clicked when that release is on it too.
+fn interact(self: *Ui, id: Id, enabled: bool) Interaction {
+    const hovered = self.isHoveredId(id) and (self.active == none or self.active == id);
     if (!enabled) return .{ .hovered = hovered };
     if (hovered and self.frame.pointer_pressed) self.active = id;
     const mine = self.active == id;
@@ -582,12 +640,13 @@ fn pickColor(states: Style.States, state: Interaction, enabled: bool) math.Color
     return states.idle;
 }
 
-/// The step's input, less what the UI took: when the pointer is over a window or a press on the UI is
-/// held, the presses and the wheel; and a button pressed on the UI until it is up, its release with it.
+/// The step's input, less what the UI took: when the pointer is over a box that takes it or a press
+/// on the UI is held, the presses and the wheel; and a button pressed on the UI until it is up, its
+/// release with it.
 fn filterInput(self: *Ui) void {
     const source = self.frame.source orelse unreachable;
     self.filtered = source.*;
-    if (self.frame.over_window or self.active != none) {
+    if (self.frame.hovered_root != none or self.active != none) {
         for (source.buttons_pressed, &self.captured) |pressed, *captured| {
             if (pressed) captured.* = true;
         }
@@ -603,49 +662,44 @@ fn filterInput(self: *Ui) void {
     }
 }
 
-/// A text measured in the style's font and size, in points from its top-left: its ink's left and
-/// right, and its lines' height.
-const Measured = struct {
-    min_x: f32 = 0,
-    max_x: f32 = 0,
-    height: f32 = 0,
-};
-
-fn measureText(self: *Ui, string: []const u8) Measured {
-    const font = self.style.font;
-    const size = self.style.text_size;
-    const lines: f32 = @floatFromInt(1 + std.mem.count(u8, string, "\n"));
-    const height = (font.layout.ascent - font.layout.descent + (lines - 1) * font.layout.line_height) * size;
-    const bounds = text_layout.measureBounds(font, string, .left) catch {
-        self.warnInvalidText();
-        return .{ .height = height };
-    };
-    if (bounds.isEmpty()) return .{ .height = height };
-    return .{ .min_x = bounds.min.x * size, .max_x = @max(bounds.max.x, 0) * size, .height = height };
+/// The tooltip's box by the pointer, kept on the canvas, over everything.
+fn writeTooltip(self: *Ui) void {
+    const padding = self.style.button_padding;
+    const offset = self.style.tooltip_offset;
+    self.openNode(.{
+        .padding = .symmetric(padding.x, padding.y),
+        .floating = .{
+            .to = .{ .point = .{ .x = self.frame.pointer.x + offset.x, .y = self.frame.pointer.y + offset.y } },
+            .z = std.math.maxInt(i16),
+            .stay_on_canvas = true,
+        },
+    }, null, .{ .background = .{ .color = self.style.window_color, .panel = self.style.window_panel } }, false, .element);
+    self.addTextNode(self.tooltip_text.items, self.style.text_color, .newlines);
+    self.closeNode();
 }
 
-/// A text laid out as a widget in the current container.
-fn writeTextWidget(self: *Ui, string: []const u8, color: math.Color) void {
-    const measured = self.measureText(string);
-    const rect = self.place(.{ .x = measured.max_x, .y = measured.height });
-    self.frame.last_hovered = self.isHovered(rect);
-    if (self.currentWindow().drawing) self.writeText(string, rect.min, color);
-}
-
-/// `string`'s glyphs, its first line's top at `top_left`.
-fn writeText(self: *Ui, string: []const u8, top_left: math.Vec2f, color: math.Color) void {
-    const font = self.style.font;
+/// The text box at `index`'s lines, each placed in its box by the text's alignment.
+fn writeLines(self: *Ui, index: u32, color: math.Color) void {
+    const node = self.layout.nodes.items[index];
+    const laid_text = node.text orelse unreachable; // a text's paint
     const scale = self.frame.view.content_scale;
     const height: f32 = @floatFromInt(self.frame.view.size.height);
-    const baseline = top_left.y + font.layout.ascent * self.style.text_size;
-    const placement: text_quads.Placement = .{
-        .transform = .{ .position = .{ .x = top_left.x * scale, .y = height - baseline * scale, .z = 0 } },
-        .size = self.style.text_size * scale,
-        .color = color,
-        .layer = .screen,
-    };
-    var laid = text_layout.Layout.init(font, string, .left) catch return self.warnInvalidText();
-    while (laid.next()) |glyph| self.quads.append(self.allocator, text_quads.makeQuad(font, glyph, placement)) catch return;
+    for (self.layout.textLines(index), 0..) |line, line_index| {
+        const x = node.position.x + switch (laid_text.alignment) {
+            .left => 0,
+            .center => (node.size.x - line.width) / 2,
+            .right => node.size.x - line.width,
+        };
+        const baseline = node.position.y + laid_text.ascent() + @as(f32, @floatFromInt(line_index)) * laid_text.lineHeight();
+        const placement: text_quads.Placement = .{
+            .transform = .{ .position = .{ .x = x * scale, .y = height - baseline * scale, .z = 0 } },
+            .size = laid_text.size * scale,
+            .color = color,
+            .layer = .screen,
+        };
+        var glyphs = text_layout.Layout.init(laid_text.font, self.layout.lineString(line), .left) catch unreachable; // checked by `addTextNode`
+        while (glyphs.next()) |glyph| self.quads.append(self.allocator, text_quads.makeQuad(laid_text.font, glyph, placement)) catch return;
+    }
 }
 
 fn warnInvalidText(self: *Ui) void {
@@ -701,21 +755,6 @@ fn spriteSize(sprite: core.Assets.Atlas.Sprite) math.Vec2f {
     return .{ .x = @floatFromInt(sprite.size.width), .y = @floatFromInt(sprite.size.height) };
 }
 
-/// The tooltip's box by the pointer, kept on the canvas, and its text.
-fn writeTooltip(self: *Ui) void {
-    const measured = self.measureText(self.tooltip_text.items);
-    const padding = self.style.button_padding;
-    const size: math.Vec2f = .{ .x = measured.max_x + 2 * padding.x, .y = measured.height + 2 * padding.y };
-    const scale = self.frame.view.content_scale;
-    const canvas: math.Vec2f = .{ .x = @as(f32, @floatFromInt(self.frame.view.size.width)) / scale, .y = @as(f32, @floatFromInt(self.frame.view.size.height)) / scale };
-    const offset = self.style.tooltip_offset;
-    const x = @max(@min(self.frame.pointer.x + offset.x, canvas.x - size.x), 0);
-    const y = @max(@min(self.frame.pointer.y + offset.y, canvas.y - size.y), 0);
-    const rect: math.AABB2f = .{ .min = .{ .x = x, .y = y }, .max = .{ .x = x + size.x, .y = y + size.y } };
-    self.writePanel(self.style.window_panel, rect, self.style.window_color);
-    self.writeText(self.tooltip_text.items, .{ .x = x + padding.x, .y = y + padding.y }, self.style.text_color);
-}
-
 /// `name` without what follows `##`.
 fn visibleLabel(name: []const u8) []const u8 {
     const end_index = std.mem.indexOf(u8, name, "##") orelse return name;
@@ -724,13 +763,14 @@ fn visibleLabel(name: []const u8) []const u8 {
 
 fn makeId(seed: Id, name: []const u8) Id {
     const id = std.hash.Wyhash.hash(seed, name);
-    return if (id == none) 1 else id;
+    return if (id == none or id == canvas_id) 1 else id;
 }
 
-fn makeIndexId(seed: Id, index: u32) Id {
-    // A slot's bytes start with a zero, which no label's do, so a slot and a label never share an id.
+fn makeIndexId(seed: Id, tag: u8, index: u32) Id {
+    // The bytes start with a tag below any a label's UTF-8 starts with, so an index and a label never
+    // share an id, nor a slot and a box known by its place.
     var bytes: [5]u8 = undefined;
-    bytes[0] = 0;
+    bytes[0] = tag;
     std.mem.writeInt(u32, bytes[1..5], index, .little);
     return makeId(seed, &bytes);
 }
@@ -769,36 +809,31 @@ const testing = struct {
         ui.end();
         return clicked;
     }
+
+    fn expectQuad(quad: Renderer2D.Quad, center: math.Vec2f, size: math.Vec2f) !void {
+        try std.testing.expectApproxEqAbs(center.x, quad.transform.position.x, 1e-3);
+        try std.testing.expectApproxEqAbs(center.y, quad.transform.position.y, 1e-3);
+        try std.testing.expectApproxEqAbs(size.x, quad.transform.scale.x, 1e-3);
+        try std.testing.expectApproxEqAbs(size.y, quad.transform.scale.y, 1e-3);
+    }
 };
 
-// The testing font's "AA": its ink 1 em wide (two advances of 0.5, the last ink 0.5 wide), its line
-// 1.2 em tall (ascent 0.9, descent -0.3). At 16 points to the em a button of it is 16 + 2 × 12 points
-// wide and 19.2 + 2 × 6 tall, and its window, 12 points of padding around it, 64 by 55.2.
+// The testing font's "AA": 1 em wide (two advances of 0.5), its line 1.2 em tall (ascent 0.9,
+// descent -0.3). At 16 points to the em a button of it is 16 + 2 × 12 points wide and 19.2 + 2 × 6
+// tall, and its window, 12 points of padding around it, 64 by 55.2.
 
-test "a window is measured on the step it appears, then drawn kept to its anchor" {
+test "a window is drawn on the step it appears, kept to its anchor" {
     var ui: Ui = .init(std.testing.allocator, testing.style());
     defer ui.deinit();
     var state: InputState = .{};
-
-    _ = testing.stepButton(&ui, &state, true);
-    try std.testing.expectEqual(@as(usize, 0), ui.quads.items.len);
-
-    state.beginFrame();
     _ = testing.stepButton(&ui, &state, true);
     // The window's rectangle, the button's, and the label's two glyphs.
     try std.testing.expectEqual(@as(usize, 4), ui.quads.items.len);
     // Its top-left 16 points in from the canvas's, 64 by 55.2: centered on (48, 43.6) from the top,
     // which is 600 - 43.6 pixels up from the bottom.
-    const panel = ui.quads.items[0].transform;
-    try std.testing.expectApproxEqAbs(@as(f32, 48), panel.position.x, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 556.4), panel.position.y, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 64), panel.scale.x, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 55.2), panel.scale.y, 1e-4);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 48, .y = 556.4 }, .{ .x = 64, .y = 55.2 });
     // The button inside its padding: from (28, 28) to (68, 59.2).
-    const button_rect = ui.quads.items[1].transform;
-    try std.testing.expectApproxEqAbs(@as(f32, 48), button_rect.position.x, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 600 - 43.6), button_rect.position.y, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 40), button_rect.scale.x, 1e-4);
+    try testing.expectQuad(ui.quads.items[1], .{ .x = 48, .y = 600 - 43.6 }, .{ .x = 40, .y = 31.2 });
 }
 
 test "a window is placed in pixels at the display's content scale, its offset in points" {
@@ -806,28 +841,67 @@ test "a window is placed in pixels at the display's content scale, its offset in
     defer ui.deinit();
     var state: InputState = .{};
     const view: screen.View = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 };
-    for (0..2) |_| {
-        state.beginFrame();
-        testing.begin(&ui, state.input(), view);
-        ui.window("##w", .{ .anchor = .bottom_right, .offset = .{ .x = -10, .y = 10 }, .width = 100 });
-        ui.text("AA", .{});
-        ui.endWindow();
-        ui.end();
-    }
+    testing.begin(&ui, state.input(), view);
+    ui.window("##w", .{ .anchor = .bottom_right, .offset = .{ .x = -10, .y = 10 }, .width = 100 });
+    ui.text("AA", .{});
+    ui.endWindow();
+    ui.end();
     // 100 points wide and 19.2 + 24 tall, its bottom-right 10 points in from the canvas's (400 by 300
     // points): from (290, 246.8) to (390, 290) in points, doubled in pixels and y up.
-    const panel = ui.quads.items[0].transform;
-    try std.testing.expectApproxEqAbs(@as(f32, 680), panel.position.x, 1e-3);
-    try std.testing.expectApproxEqAbs(@as(f32, 600 - 2 * (246.8 + 290.0) / 2.0), panel.position.y, 1e-3);
-    try std.testing.expectApproxEqAbs(@as(f32, 200), panel.scale.x, 1e-3);
-    try std.testing.expectApproxEqAbs(@as(f32, 86.4), panel.scale.y, 1e-3);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 680, .y = 600 - 2 * (246.8 + 290.0) / 2.0 }, .{ .x = 200, .y = 86.4 });
+}
+
+test "a text in a window of a width wraps at its words, and the window grows down to hold it" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    testing.begin(&ui, state.input(), testing.view);
+    ui.window("##w", .{ .anchor = .top_left, .width = 64 });
+    ui.text("AA AA AA", .{});
+    ui.endWindow();
+    ui.end();
+    // 40 points inside: "AA AA" is 16 + 4 + 16, so "AA" goes to a second line. Two lines are
+    // 0.9 + 0.3 + 1.2 em, 38.4 points, and the window 12 more on each side.
+    try std.testing.expectEqual(@as(usize, 1 + 6), ui.quads.items.len);
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 32, .y = 600 - 31.2 }, .{ .x = 64, .y = 62.4 });
+    // The second line's glyph: its baseline 12 + 14.4 + 19.2 down, its ink 11.2 tall above it.
+    try std.testing.expectApproxEqAbs(@as(f32, 600 - (45.6 - 5.6)), ui.quads.items[6].transform.position.y, 1e-3);
+    // Its second glyph, an advance of 8 in, its ink 8 wide.
+    try std.testing.expectApproxEqAbs(@as(f32, 12 + 8 + 4), ui.quads.items[6].transform.position.x, 1e-3);
+}
+
+test "the game's own boxes lay out down the canvas: a bar across its top, a spacer pushing what follows right" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    var hovered = false;
+    for (0..2) |step| {
+        state.beginFrame();
+        if (step == 1) testing.moveTo(&state, 790, 10);
+        testing.begin(&ui, state.input(), testing.view);
+        ui.open(.{ .layout = .{ .width = .{ .grow = .{} }, .padding = .all(4) }, .background = .{ .color = .black } });
+        ui.text("AA", .{});
+        ui.open(.{ .layout = .{ .width = .{ .grow = .{} } } });
+        ui.close();
+        ui.open(.{ .id = "day", .layout = .{ .width = .{ .fixed = 30 }, .height = .{ .fixed = 10 } }, .background = .{ .color = .white } });
+        hovered = ui.isHovered();
+        ui.close();
+        ui.close();
+        ui.end();
+    }
+    // The bar the canvas's width and 4 + 19.2 + 4 tall; the last box at its right, inside its padding.
+    try testing.expectQuad(ui.quads.items[0], .{ .x = 400, .y = 600 - 13.6 }, .{ .x = 800, .y = 27.2 });
+    try testing.expectQuad(ui.quads.items[3], .{ .x = 800 - 4 - 15, .y = 600 - 9 }, .{ .x = 30, .y = 10 });
+    try std.testing.expect(hovered);
+    // Over the bar, a press is the UI's.
+    try std.testing.expect(!ui.input().wasMouseButtonPressed(.left) and ui.frame.hovered_root != none);
 }
 
 test "a button is clicked when it is pressed and released on it, not when released elsewhere" {
     var ui: Ui = .init(std.testing.allocator, testing.style());
     defer ui.deinit();
     var state: InputState = .{};
-    try std.testing.expect(!testing.stepButton(&ui, &state, true)); // measured
+    try std.testing.expect(!testing.stepButton(&ui, &state, true)); // placed
 
     state.beginFrame();
     testing.moveTo(&state, 40, 40);
@@ -854,6 +928,31 @@ test "a button is clicked when it is pressed and released on it, not when releas
     try std.testing.expect(testing.stepButton(&ui, &state, true));
 }
 
+test "a widget answers by where it was the step before" {
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    _ = testing.stepButton(&ui, &state, true);
+    // Clicked where the button was, in the step it moves away: a click.
+    state.beginFrame();
+    testing.moveTo(&state, 40, 40);
+    testing.click(&state, .press);
+    testing.click(&state, .release);
+    testing.begin(&ui, state.input(), testing.view);
+    ui.window("##w", .{ .anchor = .bottom_right });
+    try std.testing.expect(ui.button("AA", .{}));
+    ui.endWindow();
+    ui.end();
+    // A step with no window: the next press there is the game's.
+    testing.begin(&ui, state.input(), testing.view);
+    ui.end();
+    state.beginFrame();
+    testing.click(&state, .press);
+    testing.begin(&ui, state.input(), testing.view);
+    ui.end();
+    try std.testing.expect(ui.input().wasMouseButtonPressed(.left));
+}
+
 test "a disabled button is never clicked, and still shows its tooltip" {
     var ui: Ui = .init(std.testing.allocator, testing.style());
     defer ui.deinit();
@@ -866,6 +965,8 @@ test "a disabled button is never clicked, and still shows its tooltip" {
     try std.testing.expect(!testing.stepButton(&ui, &state, false));
     // The window, the button, its label's two glyphs, then the tooltip's box and its one glyph.
     try std.testing.expectEqual(@as(usize, 6), ui.quads.items.len);
+    // Its box 16 points right and down of the pointer, around "A": 8 + 24 by 19.2 + 12.
+    try testing.expectQuad(ui.quads.items[4], .{ .x = 56 + 16, .y = 600 - (56 + 15.6) }, .{ .x = 32, .y = 31.2 });
     // Away from the button, no tooltip.
     state.beginFrame();
     testing.moveTo(&state, 300, 300);
@@ -983,31 +1084,16 @@ test "the window drawn last takes the pointer from one beneath it" {
     }
 }
 
-test "a window left out for a step is forgotten, and measured again when it comes back" {
-    var ui: Ui = .init(std.testing.allocator, testing.style());
-    defer ui.deinit();
-    var state: InputState = .{};
-    _ = testing.stepButton(&ui, &state, true);
-    _ = testing.stepButton(&ui, &state, true);
-    try std.testing.expect(ui.quads.items.len > 0);
-    testing.begin(&ui, state.input(), testing.view);
-    ui.end();
-    _ = testing.stepButton(&ui, &state, true);
-    try std.testing.expectEqual(@as(usize, 0), ui.quads.items.len);
-}
-
 test "text is formatted at any length, past what a fixed buffer holds" {
     var ui: Ui = .init(std.testing.allocator, testing.style());
     defer ui.deinit();
     var state: InputState = .{};
     const many: [300]u8 = @splat('A');
-    for (0..2) |_| {
-        testing.begin(&ui, state.input(), testing.view);
-        ui.window("##w", .{});
-        ui.text("{s}{d}", .{ &many, 7 });
-        ui.endWindow();
-        ui.end();
-    }
+    testing.begin(&ui, state.input(), testing.view);
+    ui.window("##w", .{});
+    ui.text("{s}{d}", .{ &many, 7 });
+    ui.endWindow();
+    ui.end();
     // The window, 300 A's, and the 7 the font lacks, drawn as '?'.
     try std.testing.expectEqual(@as(usize, 1 + 300 + 1), ui.quads.items.len);
 }
@@ -1022,20 +1108,26 @@ test "a label is kept at its point of the world as the camera shows it, by its a
     var ui: Ui = .init(std.testing.allocator, testing.style());
     defer ui.deinit();
     var state: InputState = .{};
-    // The pointer pressing on the button of a second label, whose top-left is at world (100, 0).
-    testing.moveTo(&state, 510, 310);
-    testing.click(&state, .press);
-    testing.begin(&ui, state.input(), testing.view);
-    ui.label(camera, .{ .x = 0, .y = 0 }, .{ .anchor = .bottom, .offset = .{ .x = 0, .y = 8 } });
-    ui.text("AA", .{});
-    _ = ui.button("A", .{});
-    ui.endLabel();
-    ui.label(camera, .{ .x = 100, .y = 0 }, .{ .anchor = .top_left });
-    const clicked = ui.button("A", .{});
-    ui.endLabel();
-    ui.end();
-    // Drawn on its first step: "AA"'s two glyphs, the button's rectangle and its glyph; then the
-    // second label's button and its glyph.
+    var clicked = false;
+    for (0..2) |step| {
+        state.beginFrame();
+        if (step == 1) {
+            // The pointer pressing on the button of a second label, whose top-left is at world (100, 0).
+            testing.moveTo(&state, 510, 310);
+            testing.click(&state, .press);
+        }
+        testing.begin(&ui, state.input(), testing.view);
+        ui.label(camera, .{ .x = 0, .y = 0 }, .{ .anchor = .bottom, .offset = .{ .x = 0, .y = 8 } });
+        ui.text("AA", .{});
+        _ = ui.button("A", .{});
+        ui.endLabel();
+        ui.label(camera, .{ .x = 100, .y = 0 }, .{ .anchor = .top_left });
+        clicked = ui.button("A", .{});
+        ui.endLabel();
+        ui.end();
+    }
+    // "AA"'s two glyphs, the button's rectangle and its glyph; then the second label's button and its
+    // glyph.
     try std.testing.expectEqual(@as(usize, 6), ui.quads.items.len);
     // "AA" (16 by 19.2 points) over the button (32 by 31.2), 6 apart: 56.4 tall and 32 wide, its
     // bottom's middle 8 points over (400, 300). Its top-left is (384, 235.6), "AA"'s first glyph's ink
@@ -1049,30 +1141,7 @@ test "a label is kept at its point of the world as the camera shows it, by its a
     try std.testing.expect(ui.input().wasMouseButtonPressed(.left));
 }
 
-test "a column stacks down, a row goes right, and a grid wraps after its columns" {
-    const spacing = 5;
-    var column: Container = .{ .kind = .column, .origin = .{ .x = 0, .y = 0 } };
-    column.advance(column.next(spacing), .{ .x = 30, .y = 10 });
-    try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 15 }, column.next(spacing));
-    column.advance(column.next(spacing), .{ .x = 50, .y = 10 });
-    try std.testing.expectEqual(math.Vec2f{ .x = 50, .y = 25 }, column.extent);
-
-    var line: Container = .{ .kind = .{ .line = null }, .origin = .{ .x = 0, .y = 0 } };
-    line.advance(line.next(spacing), .{ .x = 30, .y = 10 });
-    try std.testing.expectEqual(math.Vec2f{ .x = 35, .y = 0 }, line.next(spacing));
-    line.advance(line.next(spacing), .{ .x = 20, .y = 40 });
-    try std.testing.expectEqual(math.Vec2f{ .x = 55, .y = 40 }, line.extent);
-
-    // Two columns: the third cell starts a line below the tallest of the first two.
-    var cells: Container = .{ .kind = .{ .line = 2 }, .origin = .{ .x = 0, .y = 0 } };
-    cells.advance(cells.next(spacing), .{ .x = 10, .y = 10 });
-    cells.advance(cells.next(spacing), .{ .x = 10, .y = 12 });
-    try std.testing.expectEqual(math.Vec2f{ .x = 0, .y = 17 }, cells.next(spacing));
-    cells.advance(cells.next(spacing), .{ .x = 10, .y = 10 });
-    try std.testing.expectEqual(math.Vec2f{ .x = 15, .y = 17 }, cells.next(spacing));
-}
-
-test "slots in a grid are clicked by their index, and a row of them is laid out side by side" {
+test "slots in a grid are clicked by their index, a row of them side by side, a count over each" {
     const asset = @import("asset");
     const layout: asset.AtlasLayout = .{
         .frames = &.{.{ .filename = "spear", .frame = .{ .x = 0, .y = 0, .w = 16, .h = 32 } }},
@@ -1102,30 +1171,38 @@ test "slots in a grid are clicked by their index, and a row of them is laid out 
         ui.end();
     }
     try std.testing.expectEqual(@as(?u32, 1), clicked);
+    // The window, then each slot and its sprite: the third slot a row below the first.
+    try testing.expectQuad(ui.quads.items[5], .{ .x = 36, .y = 600 - (12 + 48 + 6 + 24) }, .{ .x = 48, .y = 48 });
     // A slot's sprite fits its 36-point room keeping its shape: 18 by 36, from a 16 by 32 sprite.
-    const sprite_quad = ui.quads.items[2].transform;
-    try std.testing.expectApproxEqAbs(@as(f32, 18), sprite_quad.scale.x, 1e-4);
-    try std.testing.expectApproxEqAbs(@as(f32, 36), sprite_quad.scale.y, 1e-4);
+    try testing.expectQuad(ui.quads.items[2], .{ .x = 36, .y = 600 - 36 }, .{ .x = 18, .y = 36 });
+    // Each count drawn over the window after it, its "?" (the font has no 3) 6 points in from its
+    // slot's bottom-right: its box an advance of 6.4 wide, from 54 - 6.4, its ink 8 wide from there.
+    try std.testing.expectEqual(@as(usize, 1 + 3 * 2 + 3), ui.quads.items.len);
+    try std.testing.expectApproxEqAbs(@as(f32, 54 - 6.4 + 4), ui.quads.items[7].transform.position.x, 1e-3);
 }
 
-test "a progress bar fills its fraction of a fixed-width window, from the left" {
+test "a progress bar fills its fraction of a window of a width, from the left" {
     var ui: Ui = .init(std.testing.allocator, testing.style());
     defer ui.deinit();
     var state: InputState = .{};
-    for (0..2) |_| {
-        testing.begin(&ui, state.input(), testing.view);
-        ui.window("##w", .{ .anchor = .top_left, .width = 124 });
-        ui.progressBar(0.25, .{});
-        ui.progressBar(std.math.nan(f32), .{});
-        ui.endWindow();
-        ui.end();
-    }
+    testing.begin(&ui, state.input(), testing.view);
+    ui.window("##w", .{ .anchor = .top_left, .width = 124 });
+    ui.progressBar(0.25, .{});
+    ui.progressBar(std.math.nan(f32), .{});
+    ui.endWindow();
+    ui.window("##narrow", .{ .anchor = .bottom_left });
+    ui.progressBar(1, .{});
+    ui.endWindow();
+    ui.end();
     // The window, the first bar's track and fill, the second's track alone.
-    try std.testing.expectEqual(@as(usize, 4), ui.quads.items.len);
     // 100 points of track inside 12 points of padding; a quarter filled, from x = 12 to 37.
     try std.testing.expectApproxEqAbs(@as(f32, 100), ui.quads.items[1].transform.scale.x, 1e-4);
     try std.testing.expectApproxEqAbs(@as(f32, 25), ui.quads.items[2].transform.scale.x, 1e-4);
     try std.testing.expectApproxEqAbs(@as(f32, 24.5), ui.quads.items[2].transform.position.x, 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 100), ui.quads.items[3].transform.scale.x, 1e-4);
+    // In a window fitting what it holds, a bar is its least width, the style's.
+    try std.testing.expectApproxEqAbs(@as(f32, 160 + 24), ui.quads.items[4].transform.scale.x, 1e-4);
+    try std.testing.expectEqual(@as(usize, 7), ui.quads.items.len);
 }
 
 test "out of memory at any allocation goes without, never fails or leaks" {
@@ -1138,8 +1215,11 @@ test "out of memory at any allocation goes without, never fails or leaks" {
         for (0..2) |_| {
             _ = testing.stepButton(&ui, &state, true);
             testing.begin(&ui, state.input(), testing.view);
-            ui.window("##more", .{});
-            ui.text("A{d}", .{12});
+            ui.window("##more", .{ .width = 30 });
+            ui.grid(2);
+            for (0..3) |index| _ = ui.slot(@intCast(index), null, .{});
+            ui.endGrid();
+            ui.text("A{d} AA AA", .{12});
             ui.endWindow();
             ui.end();
         }

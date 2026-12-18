@@ -5,7 +5,7 @@ goes here is the root `CLAUDE.md`'s Structure section**: this directory holds sy
 component lives under the system that consumes it, and the root holds `root.zig` alone.
 
 The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom2D`, `Follow2D`, `Fly3D` and
-`Orbit3D` controllers); `ui/`, a game's own UI on the screen layer (`Ui`, `Style`); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
+`Orbit3D` controllers); `ui/`, a game's own UI on the screen layer (`Ui`, `Style`, and the `Layout` it is placed by); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
 `SpritePass`, `LightPass`, `PostPass`, and bloom through `render_parts/BloomPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
 it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
@@ -1205,16 +1205,16 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   gets widgets of its own: each step it says what is on screen, and a button's call answers whether it
   was clicked. Not a retained widget tree: a tree is a second copy of the game's state to keep in step
   with it, and a HUD changes every step anyway.
-- **Above `renderer2d/`, as the worlds are.** It lays text out with `text/layout.zig`, makes glyph
-  quads with `text/quads.zig`'s `makeQuad`, slices its panels with `sprite/slice.zig` and places
-  windows by `screen.locate`; the renderer knows nothing of it.
+- **Above `renderer2d/`, as the worlds are.** It measures text with `text/layout.zig`, makes glyph
+  quads with `text/quads.zig`'s `makeQuad` and slices its panels with `sprite/slice.zig`; the renderer
+  knows nothing of it.
 - **It records quads and hands them over in `draw`, rather than holding the renderer.** What a step
   draws is plain data, so every rule — layout, a click, what input it takes — is tested headless on
   the text layout's hand-made font (`Ui.zig`'s tests), and `draw`'s error is the renderer's out of
   memory, carried. Widgets that run out of memory go without for the step, as the root `CLAUDE.md`
   allows a widget.
-- **Points, y down, inside a window; the screen layer's terms outside.** Layout flows down a column
-  from the top, as the pointer is counted; a window's anchor and offset are the screen layer's
+- **Points, y down, for the layout; the screen layer's terms for a window.** Boxes are laid out from
+  the canvas's top-left, as the pointer is counted; a window's anchor and offset are the screen layer's
   (`screen.Anchor`, y up), so a HUD entity and a window keep to a corner alike. A point is a pixel over
   the content scale, as the screen layer's are, and pixels are made once, when a quad is written.
 - **The pointer is found in the canvas's pixels, then put in points by the content scale** (`begin`,
@@ -1228,21 +1228,39 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   presses the game saw always pass — so a press that began in the game stays the game's when it is
   dragged over a window. Not a "taken" flag the game checks beside its input: whatever reads the
   filtered `Input` — `Input.Actions` among it — is right without knowing a UI exists.
-- **A window is sized by the step before**: placing a window anchored to the right or the bottom
-  needs its size before what it holds is laid out, so its size is remembered by id, and on the step it
-  first appears it is measured but neither drawn nor pressed. Not drawing into a buffer and moving it
-  once the size is known: a widget's rectangle must be final when its call answers whether it was
-  clicked. A window not drawn for a step is forgotten.
-- **Which window takes the pointer is decided from the step before as well** — the topmost one under
-  it, by the order windows ended — since a widget's call answers before later windows are declared.
-- **A label is laid out as a window is, at a point of the world** (`label`, `endLabel`): the camera
-  puts the point in the canvas's pixels (`Camera.worldToPixel`), its contents are laid out from there
-  and moved to its anchor once `endLabel` knows their size. Moved, not sized by the step before as a
-  window is: a label takes no input, so nothing answers before its size is known, and a label that
-  follows a moving entity keeps no id to remember a size by. Not a window anchored to the canvas, which
-  would take the pointer from the game over every name and health bar.
+- **Laid out in Clay's model, written here** (`Layout.zig`): each step a tree of boxes, each sized to
+  fit, to grow, to a fixed size or to a share, with padding, a gap, a direction and an alignment;
+  solved at `end`, x before y, so text is wrapped to its width before heights are worked out; a
+  floating box out of the flow, kept to its parent, the canvas or a point, and drawn over what is
+  beneath by its z. Every widget is a box, a window a floating one, and `open`/`close` a box of the
+  game's own; what is opened outside any window is laid out down the canvas's own box. Not Clay itself,
+  a C library: it would be the first C in the engine, shipped in every game, for an algorithm of a few
+  hundred lines that here speaks the engine's own text layout and anchors. Its geometry is the layout's
+  and what each box draws and takes is `Ui`'s, a declaration beside each box (`Decl`).
+  - **A range's `min` yields to a parent too small; its `max` never does**: a bar's least width,
+    `Style.bar_width`, is what it takes in a window fitting what it holds, and it fills a narrower
+    window of a width rather than overflowing it. What a box holds at least — a text's longest word —
+    never yields.
+  - **Room is shared the smallest first, and taken the largest first** — boxes that grow even out
+    before any grows past another, boxes that lack room shrink evenly from the top — as Clay does: what
+    is left is never split in proportion to a box's size, which would leave a small box small.
+- **A widget answers by where it was the step before**: its call answers whether it was clicked before
+  the step's layout is solved, so the pointer is tested against the rectangle its id had in the last
+  step (`boxes`), and a widget answers nothing on the step it appears. Not a window measured a step
+  before it is drawn, nor drawing into a buffer and moving it once its size is known: with the place
+  remembered for every box, a window is drawn on the step it appears, anchored by its true size.
+- **What takes the pointer is a box drawn with a background** — a window's panel, a button, a slot, a
+  bar, a box the game opens with one — under a root that takes it; the topmost of those under the
+  pointer in the last step decides the root a widget must answer to (`hovered_root`), so a window drawn
+  over another takes the pointer from it, and the empty canvas between windows takes none.
+- **A label is a floating box at a point of the world** (`label`, `endLabel`): the camera puts the point
+  in the canvas's pixels (`Camera.worldToPixel`), and the label is kept there by its anchor. It takes
+  no input — its root is none — so the pointer passes through it to the game and a button in it is
+  never clicked. Not a window anchored to the canvas, which would take the pointer from the game over
+  every name and health bar.
 - **Ids are a label hashed with its window's title**; `##` hides the rest of a label, as Dear ImGui's
-  do, and slots are known by index. Two widgets of one label in one window share their state.
+  do, slots are known by index, and a box with no name by its place in its parent. Two widgets of one
+  label in one window share their state.
 
 ## animation/
 

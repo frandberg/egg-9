@@ -139,6 +139,9 @@ pub const ui = struct {
     pub const Ui = @import("ui/Ui.zig");
     /// How a `Ui` looks: its font, its panels' art, colors and spacing.
     pub const Style = @import("ui/Style.zig");
+    /// Boxes sized to fit, grow, a fixed size or a share, laid out in Clay's model: what a `Ui`'s
+    /// elements are placed by.
+    pub const Layout = @import("ui/Layout.zig");
 };
 /// Animation, a system of its own: an entity's sprite animated by an animator asset — its states,
 /// parameters and transitions — run as a state machine per sprite. See `animation/animations.zig`.
@@ -230,4 +233,5 @@ test {
     _ = @import("scene3d/scene3d.zig");
     _ = @import("ui/Ui.zig");
     _ = @import("ui/Style.zig");
+    _ = @import("ui/Layout.zig");
 }
