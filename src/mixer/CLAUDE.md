@@ -57,7 +57,10 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
   reported at the next block that has room, never dropped: a dropped end would leak its slot for good.
 - **A released sound waits for room to say so** (`Graph.apply` returning `false`): its frames are
   freed only once the app's thread hears they are let go, so a release that cannot be reported is not
-  carried out, and the commands behind it wait with it. The order of commands is never broken.
+  carried out, and the commands behind it wait with it. The order of commands is never broken. The
+  room it waits for is its voices' ends and itself, counted before any voice is ended: ending them
+  into a ring that then has none left for the release would leave the release unreported and its
+  voices ended. The event ring holds more than the voices, so that room always comes.
 - **Two threads, two rings, no lock** (`Mixer.zig`): every call queues a fixed-size command on a
   single-producer, single-consumer ring, which `render` takes at the top of its next block; the audio
   thread reports back on a second ring, which `pump` collects once a frame. A release store on push and

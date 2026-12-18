@@ -85,7 +85,7 @@ At the root:
     fade each landing on its target exactly; a loop wrapping at the sample, at pitch 2 too; pitch 2
     and half the rate each read at their speed; a stale generation's command dropped; an end the full
     event ring could not take reported later, a released sound handed back after its voices and held
-    while there is no room to say so; a bus destroyed taking its voices; a render of any length the
+    while there is no room for their ends and itself; a bus destroyed taking its voices; a render of any length the
     frames of one in whole blocks; the ring in order across its end and full by name; the Hermite
     curve within its bound of a sine, and the pan laws; a placed voice heard by the nearest listener
     above it, a placed stereo sound mixed to mono and moved, an unplaced one placed by a position;

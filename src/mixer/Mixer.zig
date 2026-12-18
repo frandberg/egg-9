@@ -93,8 +93,9 @@ pub fn init(allocator: std.mem.Allocator, options: Options) std.mem.Allocator.Er
     errdefer graph.deinit(allocator);
     var commands: Ring(Command) = try .init(allocator, options.command_capacity);
     errdefer commands.deinit(allocator);
-    // An end waits for room rather than being dropped (`Graph.end`), so any size works; this one holds
-    // every voice ending in one block, and the releases behind them.
+    // An end waits for room rather than being dropped (`Graph.end`), and a release for room for its
+    // voices' ends and itself (`Graph.apply`), so any size past the voices works; this one holds every
+    // voice ending in one block, and the releases behind them.
     var events: Ring(Event) = try .init(allocator, @as(usize, options.max_voices) + 64);
     errdefer events.deinit(allocator);
     const buses = try allocator.alloc(BusEntry, options.max_buses);

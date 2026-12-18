@@ -138,8 +138,10 @@ pub fn deinit(self: *Graph, allocator: std.mem.Allocator) void {
 }
 
 /// Carry out `cmd`, reporting what it ends into `events`. `false`, nothing done, for a command that
-/// needs room in `events` there is none of — a released sound, which must be reported before its
-/// frames can be freed: the caller leaves it queued and asks again next block.
+/// needs room in `events` there is none of — a released sound, which must report the end of every
+/// voice playing it and then itself before its frames can be freed: the caller leaves it queued and
+/// asks again next block. `events` holds at least one more than the graph's voices, so a release
+/// always finds room once the app's thread collects.
 pub fn apply(self: *Graph, cmd: Command, events: *Events) bool {
     switch (cmd) {
         .play => |desc| self.startVoice(desc),
@@ -184,7 +186,11 @@ pub fn apply(self: *Graph, cmd: Command, events: *Events) bool {
             self.buses[set.bus].listener = set.listener;
         },
         .release_sound => |sound| {
-            if (events.freeCount() == 0) {
+            var playing: usize = 0;
+            for (self.voices) |voice| {
+                if (voice.active and voice.sound == sound) playing += 1;
+            }
+            if (events.freeCount() < playing + 1) {
                 _ = self.waits.fetchAdd(1, .monotonic);
                 return false;
             }
@@ -693,6 +699,24 @@ test "a sound is not released while there is no room to say so" {
     const out = try t.render(10);
     defer testing.allocator.free(out);
     for (out) |sample| try testing.expectEqual(0.5, sample);
+}
+
+test "a sound is not released while there is room for its release but not its voices' ends" {
+    var t: TestGraph = try .init(2);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 2, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    // One free slot: the release would fit, the end of the voice playing it before it would not.
+    try testing.expect(t.events.push(.{ .voice_ended = .{ .index = 7, .generation = 0 } }));
+    try t.apply(.{ .play = testPlay(0, 0, &sound) });
+    try testing.expect(!t.graph.apply(.{ .release_sound = &sound }, &t.events));
+    try testing.expectEqual(1, t.events.freeCount());
+
+    // Collected, there is room for both: the voice's end first, then the release.
+    _ = t.events.pop();
+    try t.apply(.{ .release_sound = &sound });
+    try testing.expectEqual(Event{ .voice_ended = .{ .index = 0, .generation = 0 } }, t.events.pop().?);
+    try testing.expectEqual(Event{ .sound_released = &sound }, t.events.pop().?);
 }
 
 test "destroying a bus ends the voices playing into it" {
