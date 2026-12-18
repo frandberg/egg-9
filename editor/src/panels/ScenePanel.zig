@@ -9,6 +9,8 @@ const imgui = @import("imgui_integration");
 const document_file = @import("../document/document.zig");
 const SceneDrawing2D = @import("../scene_view2d/SceneDrawing2D.zig");
 const Widgets = @import("widgets.zig").Widgets;
+const inspector2d = @import("inspector2d.zig");
+const inspector3d = @import("inspector3d.zig");
 const icons = @import("../ui/icons.zig");
 const theme = @import("../ui/theme.zig");
 
@@ -32,6 +34,10 @@ pub fn show(self: *ScenePanel, comptime format: Format, document: *document_file
 fn For(comptime format: Format) type {
     return struct {
         const Document = document_file.Document(format);
+        const Kind = switch (format) {
+            .scene2d => inspector2d,
+            .scene3d => inspector3d,
+        };
 
         fn show(self: *ScenePanel, document: *Document, widgets: *Widgets, drawing: *const SceneDrawing2D) void {
             const settings = &document.scene.settings;
@@ -41,40 +47,11 @@ fn For(comptime format: Format) type {
             ig.textWrapped("What the scene has one of. Select an entity to edit it instead.");
             ig.popStyleColor();
             if (ig.collapsingHeader(icons.camera ++ "  Camera", .{ .default_open = true })) pickCamera(document);
-            if (format == .scene3d) {
-                if (ig.collapsingHeader(icons.lighting ++ "  Environment", .{ .default_open = true })) _ = inspector.editFields(@TypeOf(settings.environment), &settings.environment);
-                if (ig.collapsingHeader(icons.palette ++ "  Clear color", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
-                if (ig.collapsingHeader(icons.body ++ "  Gravity", .{ .default_open = true })) _ = inspector.editFields(engine.math.Vec3f, &settings.gravity);
-                if (ig.collapsingHeader(icons.collection ++ "  Collections", .{ .default_open = true })) showCollections(self, document);
-                return;
-            }
-            if (ig.collapsingHeader(icons.lighting ++ "  Environment", .{ .default_open = true })) _ = inspector.editFields(engine.renderer2d.light.Environment, &settings.environment);
+            if (ig.collapsingHeader(icons.lighting ++ "  Environment", .{ .default_open = true })) _ = inspector.editFields(@TypeOf(settings.environment), &settings.environment);
             if (ig.collapsingHeader(icons.palette ++ "  Clear color", .{ .default_open = true })) _ = inspector.editFields(engine.math.Color, &settings.clear_color);
-            if (ig.collapsingHeader(icons.body ++ "  Gravity", .{ .default_open = true })) _ = inspector.editFields(engine.math.Vec2f, &settings.gravity);
-            if (ig.collapsingHeader(icons.sprite ++ "  Backdrops", .{ .default_open = true })) {
-                ig.textDisabled("Farthest first, drawn behind everything.");
-                var index: usize = 0;
-                while (index < settings.backdrops.len) {
-                    ig.pushIDInt(@intCast(index));
-                    defer ig.popID();
-                    var label: [24]u8 = undefined;
-                    ig.separatorText((std.fmt.bufPrintSentinel(&label, "Backdrop {d}", .{index + 1}, 0) catch unreachable).ptr);
-                    const backdrop = &settings.backdrops.slice()[index];
-                    _ = inspector.editFields(engine.renderer2d.background.Backdrop, backdrop);
-                    if (drawing.findBackdropFailure(backdrop.texture)) |err| ig.textColored(theme.error_text, "Cannot draw: %s", @errorName(err).ptr);
-                    if (ig.smallButton(icons.delete ++ "  Remove")) {
-                        _ = settings.backdrops.orderedRemove(index);
-                        continue;
-                    }
-                    index += 1;
-                }
-                const room = settings.backdrops.len < engine.scene2d.Settings.max_backdrops;
-                const texture = document.registry_index.findFirst(engine.asset.TextureHandle);
-                ig.beginDisabled(!room or texture == null);
-                if (ig.button(icons.add ++ "  Add backdrop")) settings.backdrops.append(.{ .texture = texture.? }) catch {};
-                ig.endDisabled();
-                if (texture == null) ig.setItemTooltip("The registry lists no texture to make one of");
-            }
+            if (ig.collapsingHeader(icons.body ++ "  Gravity", .{ .default_open = true })) _ = inspector.editFields(@TypeOf(settings.gravity), &settings.gravity);
+            // What else the kind's scene has one of.
+            Kind.showSettings(document, inspector, drawing);
             if (ig.collapsingHeader(icons.collection ++ "  Collections", .{ .default_open = true })) showCollections(self, document);
         }
 

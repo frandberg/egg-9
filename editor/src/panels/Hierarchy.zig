@@ -288,25 +288,24 @@ fn For(comptime format: Format) type {
             } else try document.selection.set(document.allocator, uuid);
         }
 
+        /// The components that say what an entity is, each with its glyph, in the order a person would call
+        /// it by them: a kind's own.
+        const naming = switch (format) {
+            .scene2d => .{
+                .{ "prefab", icons.prefab }, .{ "tilemap", icons.tilemap }, .{ "text", icons.text },
+                .{ "sprite", icons.sprite }, .{ "shape", icons.shape },     .{ "light", icons.light },
+                .{ "camera", icons.camera }, .{ "body", icons.body },
+            },
+            .scene3d => .{ .{ "mesh", icons.mesh }, .{ "light", icons.light }, .{ "camera", icons.camera }, .{ "body", icons.body } },
+        };
+
         /// What an entity is, as drawn — an instance's components are its prefab's — by the first it has of
         /// what a person would call it.
         fn iconOf(document: *const Document, uuid: EntityUuid) [:0]const u8 {
             const drawn = document.drawn().entity(uuid) orelse return icons.entity;
-            if (format == .scene3d) {
-                if (drawn.mesh != null) return icons.mesh;
-                if (drawn.light != null) return icons.light;
-                if (drawn.camera != null) return icons.camera;
-                if (drawn.body != null) return icons.body;
-                return icons.entity;
-            }
-            if (drawn.prefab != null or document.isPrefab()) return icons.prefab;
-            if (drawn.tilemap != null) return icons.tilemap;
-            if (drawn.text != null) return icons.text;
-            if (drawn.sprite != null) return icons.sprite;
-            if (drawn.shape != null) return icons.shape;
-            if (drawn.light != null) return icons.light;
-            if (drawn.camera != null) return icons.camera;
-            if (drawn.body != null) return icons.body;
+            // Every entity of a prefab's document is the prefab's.
+            if (document.isPrefab()) return icons.prefab;
+            inline for (naming) |pair| if (@field(drawn, pair[0]) != null) return pair[1];
             return icons.entity;
         }
 

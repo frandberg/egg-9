@@ -261,6 +261,28 @@ pub fn Document(comptime format: asset_module.scene.Format) type {
             return self.parts.isOverride(&self.scene, uuid, component);
         }
 
+        /// Whether every selected entity draws `component`, as drawn: its own, or its prefabs'. Not with
+        /// nothing selected.
+        pub fn isSelectionDrawing(self: *const Self, comptime component: Scene.Component) bool {
+            if (self.selection.count() == 0) return false;
+            for (self.selection.uuids()) |uuid| if (!self.drawn().has(uuid, component)) return false;
+            return true;
+        }
+
+        /// Whether `component` comes from its prefabs alone on every selected entity. Never in 3D.
+        pub fn isSelectionFromPrefab(self: *const Self, comptime component: Scene.Component) bool {
+            if (self.selection.count() == 0) return false;
+            for (self.selection.uuids()) |uuid| if (!self.isFromPrefab(uuid, component)) return false;
+            return true;
+        }
+
+        /// Whether `component` is an override of its prefabs' on every selected entity. Never in 3D.
+        pub fn isSelectionOverride(self: *const Self, comptime component: Scene.Component) bool {
+            if (self.selection.count() == 0) return false;
+            for (self.selection.uuids()) |uuid| if (!self.isOverride(uuid, component)) return false;
+            return true;
+        }
+
         /// Whether the selection holds a prefab's root, which is the prefab: not copied, deleted or renamed.
         pub fn hasPrefabRootSelected(self: *const Self) bool {
             const root = self.findPrefabRoot() orelse return false;
