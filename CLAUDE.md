@@ -605,7 +605,8 @@ piece of work is done and where new work goes. Every rule below protects that.
   components — its rules, and a 3D scene asset loaded and checked), `world2d/` (the engine's live 2D world, opt-in, above the scene and the
   systems: a scene's entities, the systems they move in — it owns physics and the animators — and
   their drawables in a renderer it borrows, updated and rendered as one), `world3d/` (the engine's live
-  3D world, opt-in: a 3D scene's entities and their drawables in a `Renderer3D` it borrows). A system for one kind of
+  3D world, opt-in: a 3D scene's entities and their drawables in a `Renderer3D` it borrows), `ui/` (a game's own UI,
+immediate-mode, drawn on `renderer2d`'s screen layer and above it as the worlds are). A system for one kind of
   world says so in its name — `renderer2d`, `physics2d`, `scene2d`, `world2d` — so its kind's
   counterpart sits beside it; `render_parts/` holds what more than one renderer is built from — the
   full-screen triangle, the pipeline cache, the per-frame record buffer, clip-space culling, the
@@ -1194,6 +1195,9 @@ live`).
   the display's pace, each frame at the fraction of a step it is past the last — which the engine's
   worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). The
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
+- **Game UI** (`src/engine/CLAUDE.md`, `ui/`): `engine.ui.Ui`, immediate-mode on the screen layer in
+  the game's font and sliced art — windows anchored to the canvas, text, buttons, icons, progress bars,
+  item slots in grids, tooltips — taking the clicks it uses before the game's input sees them.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
   inspector, ImGuizmo's handles, viewports that are canvases.
 - **The editor** (`editor/CLAUDE.md`): a project's scenes, 2D or 3D — one document type per kind, what

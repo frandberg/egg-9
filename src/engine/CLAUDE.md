@@ -5,7 +5,7 @@ goes here is the root `CLAUDE.md`'s Structure section**: this directory holds sy
 component lives under the system that consumes it, and the root holds `root.zig` alone.
 
 The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZoom2D`, `Follow2D`, `Fly3D` and
-`Orbit3D` controllers); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
+`Orbit3D` controllers); `ui/`, a game's own UI on the screen layer (`Ui`, `Style`); `renderer2d/`, the 2D renderer — `Renderer2D` public, its passes (`BackgroundPass`,
 `SpritePass`, `LightPass`, `PostPass`, and bloom through `render_parts/BloomPass`), its `SceneImages` and its shaders private, and
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
 it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
@@ -1197,6 +1197,42 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   (`animation/`); `physics2d.tilemap.TilemapColliderSet` keeps a map's merged solid cells as static bodies in a
   `Simulation`, kept together under one handle so they go together — the bodies are the simulation's,
   and the set is handed the simulation on each call.
+
+## ui/
+
+- **`Ui` is a game's own UI: immediate-mode, on the screen layer, in the game's font and art.** Dear
+  ImGui (`src/imgui/`) is right for tools and debug overlays and wrong for a game's look, so a game
+  gets widgets of its own: each step it says what is on screen, and a button's call answers whether it
+  was clicked. Not a retained widget tree: a tree is a second copy of the game's state to keep in step
+  with it, and a HUD changes every step anyway.
+- **Above `renderer2d/`, as the worlds are.** It lays text out with `text/layout.zig`, makes glyph
+  quads with `text/quads.zig`'s `makeQuad`, slices its panels with `sprite/slice.zig` and places
+  windows by `screen.locate`; the renderer knows nothing of it.
+- **It records quads and hands them over in `draw`, rather than holding the renderer.** What a step
+  draws is plain data, so every rule — layout, a click, what input it takes — is tested headless on
+  the text layout's hand-made font (`Ui.zig`'s tests), and `draw`'s error is the renderer's out of
+  memory, carried. Widgets that run out of memory go without for the step, as the root `CLAUDE.md`
+  allows a widget.
+- **Points, y down, inside a window; the screen layer's terms outside.** Layout flows down a column,
+  as the cursor's position counts, so a widget's rectangle is tested against `cursorPosition` with no
+  conversion; a window's anchor and offset are the screen layer's (`screen.Anchor`, y up), so a HUD
+  entity and a window keep to a corner alike. Pixels are made once, when a quad is written.
+- **The UI takes input first, by handing the game an `Input` with what it took held back**
+  (`input()`): the presses and the wheel while the pointer is over a window or a press on the UI is
+  held, and each button pressed on the UI — down, pressed and released — until it comes up. It follows
+  `InputState.forwards`'s rule — only what starts something is held back; the cursor and releases of
+  presses the game saw always pass — so a press that began in the game stays the game's when it is
+  dragged over a window. Not a "taken" flag the game checks beside its input: whatever reads the
+  filtered `Input` — `Input.Actions` among it — is right without knowing a UI exists.
+- **A window is sized by the step before**: placing a window anchored to the right or the bottom
+  needs its size before what it holds is laid out, so its size is remembered by id, and on the step it
+  first appears it is measured but neither drawn nor pressed. Not drawing into a buffer and moving it
+  once the size is known: a widget's rectangle must be final when its call answers whether it was
+  clicked. A window not drawn for a step is forgotten.
+- **Which window takes the pointer is decided from the step before as well** — the topmost one under
+  it, by the order windows ended — since a widget's call answers before later windows are declared.
+- **Ids are a label hashed with its window's title**; `##` hides the rest of a label, as Dear ImGui's
+  do, and slots are known by index. Two widgets of one label in one window share their state.
 
 ## animation/
 

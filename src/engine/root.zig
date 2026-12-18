@@ -9,7 +9,7 @@
 //! - **`core`'s vocabulary**, by its own namespaces — `Gpu`, `rendering`, `WindowSystem`, `Input`,
 //!   `InputState`, `Assets`, `boundary`;
 //! - **one entry per engine system** — `AssetSet`, `camera`, `renderer2d`, `renderer3d`, `animation`,
-//!   `scene`, `scene2d` and `scene3d`, `World2D`, `World3D`, `physics2d` and `physics3d`, and what
+//!   `scene`, `scene2d` and `scene3d`, `World2D`, `World3D`, `physics2d` and `physics3d`, `ui`, and what
 //!   several systems are built from, `render_parts` and `physics_parts`.
 //!
 //! A color is `math.Color`, a frame `rendering.Frame`, a live-entity map `utils.SlotMap`.
@@ -130,6 +130,16 @@ pub const renderer3d = struct {
     /// How a 3D scene is lit: the `Environment`.
     pub const light = @import("renderer3d/light/lights.zig");
 };
+// Grouped here for the same reason as `renderer2d`: `ui.zig` beside `Ui.zig` is one file on a
+// case-insensitive disk.
+/// A game's own UI, immediate-mode, on the screen layer: windows, text, buttons, icons, progress bars,
+/// item slots and tooltips, in the game's font and art — and the input it leaves the game.
+pub const ui = struct {
+    /// The UI: a step's windows and widgets, what they draw, and the input they did not take.
+    pub const Ui = @import("ui/Ui.zig");
+    /// How a `Ui` looks: its font, its panels' art, colors and spacing.
+    pub const Style = @import("ui/Style.zig");
+};
 /// Animation, a system of its own: an entity's sprite animated by an animator asset — its states,
 /// parameters and transitions — run as a state machine per sprite. See `animation/animations.zig`.
 pub const animation = @import("animation/animations.zig");
@@ -218,4 +228,6 @@ test {
     _ = @import("scene/scenes.zig");
     _ = @import("scene2d/scene2d.zig");
     _ = @import("scene3d/scene3d.zig");
+    _ = @import("ui/Ui.zig");
+    _ = @import("ui/Style.zig");
 }

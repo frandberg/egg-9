@@ -1,0 +1,77 @@
+//! How a `Ui` looks: its font, the art its windows, buttons and slots are drawn with, its colors and
+//! its spacing. Sizes are in points — a pixel on a display of content scale 1, two on one of 2 — so a
+//! UI reads the same size on any display.
+//!
+//! The font and the atlases are loaded assets, which must stay loaded while the `Ui` draws with them:
+//! a game loads them into its own `AssetSet` (`AssetSet.loadFont`, `loadAtlas`) and keeps them there.
+
+const core = @import("core");
+const math = @import("math");
+const sprites = @import("../renderer2d/sprite/sprites.zig");
+
+/// The font every text is written in.
+font: core.Assets.Font,
+/// The em's height of every text, in points.
+text_size: f32 = 16,
+text_color: math.Color = .white,
+/// A window's title, written as its first line.
+title_color: math.Color = math.Color.fromSrgb8(255, 214, 140, 255),
+/// A disabled button's label.
+disabled_text_color: math.Color = math.Color.fromSrgb8(140, 140, 140, 255),
+
+/// The art behind every window, sliced; `null` draws a plain rectangle.
+window_panel: ?Panel = null,
+/// A window's fill, or its art's tint.
+window_color: math.Color = math.Color.fromSrgb8(22, 24, 30, 230),
+/// The art behind every button, sliced and tinted by `button_colors`; `null` draws plain rectangles.
+button_panel: ?Panel = null,
+button_colors: States = .{
+    .idle = math.Color.fromSrgb8(58, 64, 80, 255),
+    .hovered = math.Color.fromSrgb8(82, 90, 112, 255),
+    .pressed = math.Color.fromSrgb8(40, 44, 56, 255),
+    .disabled = math.Color.fromSrgb8(44, 46, 52, 255),
+},
+/// The art behind every item slot, sliced and tinted by `slot_colors`; `null` draws plain squares.
+slot_panel: ?Panel = null,
+slot_colors: States = .{
+    .idle = math.Color.fromSrgb8(36, 40, 50, 255),
+    .hovered = math.Color.fromSrgb8(62, 68, 86, 255),
+    .pressed = math.Color.fromSrgb8(28, 30, 38, 255),
+    .disabled = math.Color.fromSrgb8(30, 32, 36, 255),
+},
+/// A selected slot's tint, in place of its state's.
+slot_selected_color: math.Color = math.Color.fromSrgb8(120, 100, 50, 255),
+/// A progress bar's empty track and its filled part.
+bar_track_color: math.Color = math.Color.fromSrgb8(16, 16, 20, 255),
+bar_fill_color: math.Color = math.Color.fromSrgb8(110, 200, 90, 255),
+
+/// Between a window's edge and what is in it.
+padding: f32 = 12,
+/// Between one widget and the next, along a column or a row.
+spacing: f32 = 6,
+/// Between a button's edge and its label.
+button_padding: math.Vec2f = .{ .x = 12, .y = 6 },
+/// A progress bar's size, where neither the call nor a fixed-width window says its width.
+bar_width: f32 = 160,
+bar_height: f32 = 10,
+/// An item slot's side.
+slot_size: f32 = 48,
+/// How far the tooltip is from the pointer, right and down.
+tooltip_offset: math.Vec2f = .{ .x = 16, .y = 16 },
+
+/// A sprite drawn sliced behind a widget: its border kept, its middle stretched
+/// (`renderer2d.sprite.makeSlicedQuads`), one of the sprite's pixels to a point.
+pub const Panel = struct {
+    atlas: core.Assets.Atlas,
+    /// The sprite's index in the atlas — the generated `<atlas>_sprites` namespace's.
+    sprite: u32,
+    slice: sprites.Slice,
+};
+
+/// A widget's color in each of its states.
+pub const States = struct {
+    idle: math.Color,
+    hovered: math.Color,
+    pressed: math.Color,
+    disabled: math.Color,
+};
