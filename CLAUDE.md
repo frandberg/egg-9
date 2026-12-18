@@ -594,8 +594,8 @@ The rules that come with it:
   session never edits the game.
 - **Requests come from game sessions by message.** The engine session works out the API — asking the
   owner where these files give no basis — builds and tests it here, ships it and replies.
-- **`main` is pushed once `zig build test`, `test-gpu`, `test-golden` and `test-project` all pass**,
-  with no further ask.
+- **`main` is pushed once `zig build test`, `test-gpu`, `test-golden`, `test-project` and
+  `test-audio` all pass**, with no further ask.
 - **After each push** the editor app is reinstalled from the clean checkout
   (`zig build system-install -Deditor-kind=portable`), and the game session is sent the commit, its
   package hash (`zig fetch "git+https://github.com/frandberg/egg-9#<full sha>"`) and what it offers,
