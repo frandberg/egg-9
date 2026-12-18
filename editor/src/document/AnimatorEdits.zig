@@ -244,11 +244,13 @@ const test_source =
     \\  "states": [
     \\    {
     \\      "name": "spin",
-    \\      "speed": 1
+    \\      "speed": 1,
+    \\      "directions": []
     \\    }
     \\  ],
     \\  "parameters": [],
-    \\  "transitions": []
+    \\  "transitions": [],
+    \\  "facing": ""
     \\}
 ;
 

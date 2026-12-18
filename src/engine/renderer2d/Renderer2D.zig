@@ -336,9 +336,10 @@ pub fn remove(self: *Renderer2D, drawable: Drawable) void {
 }
 
 /// The sprite showing frame `frame` of its atlas from the next `render` — what its animator says —
-/// nothing for a frame the atlas lacks. Nothing for a removed sprite, or one that is a whole texture.
-pub fn setFrame(self: *Renderer2D, sprite: SpriteHandle, frame: u32) void {
-    self.sprites.setFrame(sprite, frame);
+/// `mirrored` left to right in the sprite's own frame, under whatever its placement does; nothing for
+/// a frame the atlas lacks. Nothing for a removed sprite, or one that is a whole texture.
+pub fn setFrame(self: *Renderer2D, sprite: SpriteHandle, frame: u32, mirrored: bool) void {
+    self.sprites.setFrame(sprite, frame, mirrored);
 }
 
 /// The text writing `string` from the next `render` — a score, a counter. `error.CapacityExceeded`

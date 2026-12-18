@@ -70,7 +70,7 @@ pub const Widgets = struct {
             T == engine.renderer2d.tilemap.Tilemap or T == engine.physics2d.tilemap.TilemapCollider or
             T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.TextureHandle or
             T == engine.asset.AnimatorHandle or T == engine.asset.MeshHandle or T == engine.asset.CollisionMeshHandle or T == Animator or T == Animator.State or T == Animator.Transition or
-            T == Animator.Condition or T == engine.physics2d.BodyDesc or T == engine.physics3d.BodyDesc;
+            T == Animator.Condition or T == Animator.Direction or T == engine.physics2d.BodyDesc or T == engine.physics3d.BodyDesc;
     }
 
     pub fn edit(self: *Self, comptime T: type, label: ?[:0]const u8, value: *T) bool {
@@ -99,6 +99,7 @@ pub const Widgets = struct {
             Animator.State => self.editAnimationState(value),
             Animator.Transition => self.editAnimationTransition(value),
             Animator.Condition => self.editAnimationCondition(value),
+            Animator.Direction => self.editAnimationDirection(value),
             else => comptime unreachable,
         };
     }
@@ -252,7 +253,7 @@ pub const Widgets = struct {
 
         if (atlas) |loaded| if (loaded.find(ref.name.text())) |index| {
             inspector.row("Preview");
-            self.drawThumbnail(loaded, index, 4 * ig.getFrameHeight());
+            self.drawThumbnail(loaded, index, 4 * ig.getFrameHeight(), false);
             changed = dropSprite(ref) or changed;
         };
         return changed;
@@ -260,23 +261,53 @@ pub const Widgets = struct {
 
     /// An animator: its states, parameters and transitions by reflection — each state's animation
     /// picked from the frame tags of its sprite's atlas, each transition's states and each condition's
-    /// parameter from the animator's own — then a preview of its first state, playing as the edit view
-    /// plays it.
+    /// parameter from the animator's own — the float parameter its directional states face by, then a
+    /// preview of its first state, playing as the edit view plays it.
     fn editAnimator(self: *Self, value: *Animator) bool {
         self.animator = value;
         defer self.animator = null;
-        const changed = self.walk().editOtherFields(Animator, value, &.{});
+        var changed = self.walk().editOtherFields(Animator, value, &.{"facing"});
+        var floats: [Animator.max_parameters][]const u8 = undefined;
+        var count: usize = 0;
+        for (value.parameters.constSlice()) |*parameter| if (parameter.value == .float) {
+            floats[count] = parameter.name.text();
+            count += 1;
+        };
+        changed = pickName("Facing", &value.facing, floats[0..count], "None") or changed;
+        ig.setItemTooltip("The float parameter, an angle in degrees counterclockwise from the right, that picks each directional state's direction");
         const atlas = if (self.sprite_atlas) |handle| self.loadListedAtlas(handle) else null;
         // Its first state at the time the UI has run, as the edit view plays it by its clock.
         if (atlas) |loaded| if (value.findStartFrame(loaded, @floatCast(ig.getTime()))) |frame| {
             inspector.row("Preview");
-            self.drawThumbnail(loaded, frame, 4 * ig.getFrameHeight());
+            self.drawThumbnail(loaded, frame.index, 4 * ig.getFrameHeight(), frame.mirrored);
         };
         return changed;
     }
 
-    /// A state: its animation picked from the frame tags of the sprite's atlas, then its speed.
+    /// A state: with no directions, its animation picked from the frame tags of the sprite's atlas;
+    /// with them, a name of its own, each direction picking its animation (`editAnimationDirection`).
+    /// Then its speed and directions.
     fn editAnimationState(self: *Self, value: *Animator.State) bool {
+        var changed = false;
+        if (value.directions.len == 0) {
+            changed = self.pickFrameTag("Animation", &value.name);
+        } else {
+            changed = self.walk().editOtherFields(Animator.State, value, &.{ "speed", "directions" });
+        }
+        changed = self.walk().editOtherFields(Animator.State, value, &.{"name"}) or changed;
+        return changed;
+    }
+
+    /// A direction: its animation picked from the frame tags of the sprite's atlas, then its angle and
+    /// whether it is mirrored.
+    fn editAnimationDirection(self: *Self, value: *Animator.Direction) bool {
+        var changed = self.pickFrameTag("Animation", &value.animation);
+        changed = self.walk().editOtherFields(Animator.Direction, value, &.{"animation"}) or changed;
+        return changed;
+    }
+
+    /// A frame tag of the sprite's atlas picked as the field `label`, disabled with no atlas.
+    fn pickFrameTag(self: *Self, label: [:0]const u8, value: *Animator.Name) bool {
         const atlas = if (self.sprite_atlas) |handle| self.loadListedAtlas(handle) else null;
         var tags: [64][]const u8 = undefined;
         var count: usize = 0;
@@ -286,10 +317,9 @@ pub const Widgets = struct {
             count += 1;
         };
         ig.beginDisabled(atlas == null);
-        var changed = pickName("Animation", &value.name, tags[0..count], null);
+        const changed = pickName(label, value, tags[0..count], null);
         ig.endDisabled();
         if (atlas == null) ig.setItemTooltip("Give the entity a sprite from an atlas: an animation plays its atlas's frame tags");
-        changed = self.walk().editOtherFields(Animator.State, value, &.{"name"}) or changed;
         return changed;
     }
 
@@ -347,7 +377,7 @@ pub const Widgets = struct {
             if (filter.len > 0 and std.ascii.findIgnoreCase(frame.filename, filter) == null) continue;
             ig.pushIDInt(@intCast(index));
             defer ig.popID();
-            self.drawThumbnail(atlas, @intCast(index), size);
+            self.drawThumbnail(atlas, @intCast(index), size, false);
             ig.sameLine();
             var text: [name_capacity:0]u8 = undefined;
             const selected = std.mem.eql(u8, frame.filename, ref.name.text());
@@ -443,7 +473,7 @@ pub const Widgets = struct {
             if (ig.invisibleButton("##tile", .{ .x = size, .y = size }, .{})) self.brush.tile = tile;
             const max = ig.Vec2{ .x = origin.x + size, .y = origin.y + size };
             draw_list.addRectFilled(origin, max, ig.getColorU32(if (ig.isItemHovered(.{})) .frame_bg_hovered else .frame_bg));
-            if (atlas) |loaded| if (loaded.find(entry.sprite)) |index_in_atlas| self.gui.drawSprite(draw_list, loaded, index_in_atlas, origin, size);
+            if (atlas) |loaded| if (loaded.find(entry.sprite)) |index_in_atlas| self.gui.drawSprite(draw_list, loaded, index_in_atlas, origin, size, false);
             if (self.brush.tile == tile) draw_list.addRectEx(origin, max, theme.selection, 0, 2, .{});
             var name: [name_capacity:0]u8 = undefined;
             ig.setItemTooltip("%s%s%s", imgui.c_string.terminate(&name, entry.sprite).ptr, if (entry.solid) " — solid".ptr else "".ptr, if (entry.one_way) ", one-way".ptr else "".ptr);
@@ -458,11 +488,12 @@ pub const Widgets = struct {
         return self.owned.loadAtlas(handle) catch null;
     }
 
-    /// Sprite `index` of `atlas` as an item of `size` points square at the cursor.
-    fn drawThumbnail(self: *Self, atlas: engine.Assets.Atlas, index: u32, size: f32) void {
+    /// Sprite `index` of `atlas`, mirrored left to right or not, as an item of `size` points square at
+    /// the cursor.
+    fn drawThumbnail(self: *Self, atlas: engine.Assets.Atlas, index: u32, size: f32, mirrored: bool) void {
         const origin = ig.getCursorScreenPos();
         ig.dummy(.{ .x = size, .y = size });
-        self.gui.drawSprite(ig.getWindowDrawList().?, atlas, index, origin, size);
+        self.gui.drawSprite(ig.getWindowDrawList().?, atlas, index, origin, size, mirrored);
     }
 };
 

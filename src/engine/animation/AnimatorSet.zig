@@ -25,13 +25,17 @@ const Entry = struct {
     animator: asset.AnimatorHandle,
     sprite: SpriteHandle,
     /// The frame last reported for it, `null` before the first `update`.
-    shown: ?u32 = null,
+    shown: ?Shown = null,
 };
 
-/// A sprite showing another frame after an `update`.
+const Shown = struct { frame: u32, mirrored: bool };
+
+/// A sprite showing another frame after an `update`, or the same one turned over: a directional
+/// state's mirrored direction draws its frames mirrored left to right.
 pub const FrameChange = struct {
     sprite: SpriteHandle,
     frame: u32,
+    mirrored: bool = false,
 };
 
 allocator: std.mem.Allocator,
@@ -95,7 +99,7 @@ fn findMachine(self: *AnimatorSet, handle: Handle, animator: asset.AnimatorHandl
 }
 
 /// Every machine moved on by `dt` seconds (`StateMachine.advance`), and the sprites now showing
-/// another frame than last reported — each one's first `update` reports it — valid until the next
+/// another frame than last reported, or the same mirrored the other way — each one's first `update` reports it — valid until the next
 /// `update`.
 pub fn update(self: *AnimatorSet, dt: f32) std.mem.Allocator.Error![]const FrameChange {
     self.changes.clearRetainingCapacity();
@@ -104,9 +108,10 @@ pub fn update(self: *AnimatorSet, dt: f32) std.mem.Allocator.Error![]const Frame
         const animated = entry.value;
         animated.machine.advance(dt);
         const frame = animated.machine.findFrame() orelse continue;
-        if (animated.shown == frame.index) continue;
-        animated.shown = frame.index;
-        try self.changes.append(self.allocator, .{ .sprite = animated.sprite, .frame = frame.index });
+        const shown: Shown = .{ .frame = frame.index, .mirrored = frame.mirrored };
+        if (animated.shown) |last| if (std.meta.eql(last, shown)) continue;
+        animated.shown = shown;
+        try self.changes.append(self.allocator, .{ .sprite = animated.sprite, .frame = frame.index, .mirrored = frame.mirrored });
     }
     return self.changes.items;
 }
@@ -140,4 +145,28 @@ test "a frame is reported when it changes, and a parameter of another animator i
     try std.testing.expectError(error.ParameterOfAnotherAnimator, set.setBool(handle, .{ .animator = other, .index = 0 }, true));
     set.remove(handle);
     try std.testing.expectError(error.HandleStale, set.setBool(handle, .{ .animator = own, .index = 0 }, true));
+}
+
+test "the same frame turned over is reported: a directional state's mirrored direction" {
+    const layout: asset.AtlasLayout = .{
+        .frames = &.{.{ .filename = "a", .frame = .{ .x = 0, .y = 0, .w = 1, .h = 1 } }},
+        .meta = .{ .image = "p.png", .size = .{ .w = 1, .h = 1 }, .frameTags = &.{.{ .name = "walk_e", .from = 0, .to = 0 }} },
+    };
+    const atlas: core.Assets.Atlas = .{ .page = .next(), .layout = &layout, .pixels_per_unit = 1, .filter = .nearest };
+    var animator: Animator = .{ .facing = try .fromText("facing") };
+    animator.parameters.append(.{ .name = try .fromText("facing"), .value = .{ .float = 0 } }) catch unreachable;
+    var walk: Animator.State = .{ .name = try .fromText("walk") };
+    walk.directions.append(.{ .animation = try .fromText("walk_e"), .angle = 0 }) catch unreachable;
+    walk.directions.append(.{ .animation = try .fromText("walk_e"), .angle = 180, .mirrored = true }) catch unreachable;
+    animator.states.append(walk) catch unreachable;
+    const own: asset.AnimatorHandle = .fromInt(0x00000000_0000_4000_8000_000000000001);
+
+    var set: AnimatorSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const sprite: SpriteHandle = .{ .index = 1, .generation = 0 };
+    const handle = try set.add(atlas, &animator, own, true, sprite);
+    try std.testing.expectEqualSlices(FrameChange, &.{.{ .sprite = sprite, .frame = 0 }}, try set.update(0.01));
+    try set.setFloat(handle, .{ .animator = own, .index = 0 }, 180);
+    try std.testing.expectEqualSlices(FrameChange, &.{.{ .sprite = sprite, .frame = 0, .mirrored = true }}, try set.update(0.01));
+    try std.testing.expectEqual(@as(usize, 0), (try set.update(0.01)).len);
 }

@@ -304,7 +304,7 @@ fn showSprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.A
         const origin = ig.getCursorScreenPos();
         _ = ig.invisibleButton("##tile", .{ .x = tile, .y = tile + label_height }, .{});
         if (ig.isItemHovered(.{})) draw_list.addRectFilled(origin, .{ .x = origin.x + tile, .y = origin.y + tile + label_height }, ig.getColorU32(.header_hovered));
-        gui.drawSprite(draw_list, atlas, @intCast(index), origin, tile);
+        gui.drawSprite(draw_list, atlas, @intCast(index), origin, tile, false);
         // The name under its thumbnail, cut at the tile's edge.
         draw_list.pushClipRect(origin, .{ .x = origin.x + tile, .y = origin.y + tile + label_height }, true);
         draw_list.addText(.{ .x = origin.x, .y = origin.y + tile }, ig.getColorU32(.text), text);
@@ -316,7 +316,7 @@ fn showSprites(self: *AssetBrowser, entry: RegistryIndex.Atlas, owned: *engine.A
             imgui.payload.offer(payload_kinds.sprite, ref);
             const preview_origin = ig.getCursorScreenPos();
             ig.dummy(.{ .x = 48, .y = 48 });
-            gui.drawSprite(ig.getWindowDrawList().?, atlas, @intCast(index), preview_origin, 48);
+            gui.drawSprite(ig.getWindowDrawList().?, atlas, @intCast(index), preview_origin, 48, false);
             ig.text("%s", text.ptr);
             ig.endDragDropSource();
         } else if (ig.beginItemTooltip()) {

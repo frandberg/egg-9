@@ -417,7 +417,10 @@ fn resolveSpriteAt(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: En
         try self.refused.put(self.allocator, uuid, .{ .sprite = authored, .animation = entity.animation, .animator_revision = animator_revision, .failure = null });
         return sprites.resolve(assets, authored.source, placement) catch |failure| return self.refuse(of, uuid, entity, failure);
     }
-    return sprites.resolveFrame(atlas, frame.?, placement) orelse error.AtlasSpriteUnknown;
+    // Mirrored in the sprite's own frame: its x scale turned over before the placement's turn.
+    var shown = placement;
+    if (frame.?.mirrored) shown.scale.x = -shown.scale.x;
+    return sprites.resolveFrame(atlas, frame.?.index, shown) orelse error.AtlasSpriteUnknown;
 }
 
 /// The animator `handle`: as edited, while it is, else read from its file through `assets` the first

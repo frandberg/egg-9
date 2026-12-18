@@ -897,9 +897,12 @@ following at once, and saved to its own file.
   (`Inspector.showAnimator`) — the primary's animator as drawn, so an instance's is its prefab's: its
   states, parameters and transitions by reflection, each list's items added and removed there
   (`src/imgui/CLAUDE.md`); a state's animation picked among the frame tags of the entity's sprite atlas
-  (`Widgets.sprite_atlas`, the drawn sprite's), a transition's states among the animator's own ("Any"
-  for none), a condition's parameter among its parameters; and a preview of its first state at its
-  speed (`panels/widgets.zig`).
+  (`Widgets.sprite_atlas`, the drawn sprite's) — a directional state's name typed, each direction's
+  animation picked so, with its angle and whether it is mirrored — a transition's states among the
+  animator's own ("Any" for none), a condition's parameter among its parameters, the animator's
+  facing among its float parameters ("None"); and a preview of its first state at its speed, facing
+  as its facing parameter starts, mirrored where that direction is (`panels/widgets.zig`). The edit
+  view draws an animated sprite so too (`SceneDrawing2D`).
 - **Served as edited** (`AnimatorEdits.assets`, which `TileEdits.assets` passes on to): the drawing
   reads the edited value, and Play is served its file's bytes, written again only when it changed, so
   an unsaved edit plays. Beneath it `SourceAssets` reads every registered animator from its file, so a

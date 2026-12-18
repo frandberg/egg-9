@@ -205,16 +205,19 @@ pub fn textureRef(self: *Gui, texture: Gpu.Texture.Handle) Gpu.Context.Error!ig.
 /// Sprite `index` of `atlas`, upright, fitted into the `size` square at `origin` on `draw_list` — a
 /// thumbnail. Draws only; the caller lays out the item it belongs to. A rotated sprite is turned back
 /// (`Atlas.Sprite.pageCorners`) and a trimmed one sits where its content was in its untrimmed bounds
-/// (`spriteFit`). Drawn with the app images' sampler (`Desc.image_filter`).
-pub fn drawSprite(self: *Gui, draw_list: *ig.DrawList, atlas: core.Assets.Atlas, index: u32, origin: ig.Vec2, size: f32) void {
+/// (`spriteFit`). `mirrored`, turned over left to right, the trim with it: an animator's mirrored
+/// direction (`Animator.Direction.mirrored`). Drawn with the app images' sampler (`Desc.image_filter`).
+pub fn drawSprite(self: *Gui, draw_list: *ig.DrawList, atlas: core.Assets.Atlas, index: u32, origin: ig.Vec2, size: f32, mirrored: bool) void {
     const sprite = atlas.sprite(index) orelse return;
     const texture = self.textureRef(atlas.page) catch return;
     const rect = spriteFit(sprite, size);
-    const left = origin.x + rect.origin.x;
+    const left = origin.x + if (mirrored) size - rect.origin.x - rect.size.width else rect.origin.x;
     const top = origin.y + rect.origin.y;
     const right = left + rect.size.width;
     const bottom = top + rect.size.height;
-    const uv = sprite.pageCorners();
+    const upright = sprite.pageCorners();
+    // Each side's corners swapped: the left edge samples the image's right.
+    const uv = if (mirrored) .{ upright[1], upright[0], upright[3], upright[2] } else upright;
     draw_list.addImageQuadEx(
         texture,
         .{ .x = left, .y = top },

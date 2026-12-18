@@ -59,7 +59,7 @@ pub fn add(self: *SpriteSet, assets: *AssetSet, group: Renderer2D.Group, sprite:
         .atlas_sprite => |ref| {
             const found = try resolution.lookup(assets, ref);
             entry.atlas = found.atlas;
-            showFrame(&entry, found.index);
+            showFrame(&entry, found.index, false);
         },
         .texture => |handle| {
             entry.local = .fromQuad(resolution.makeTextureQuad(try assets.loadTexture(handle), sprite.placeAt(.identity)));
@@ -92,10 +92,10 @@ pub fn setTransform(self: *SpriteSet, handle: Handle, placement: math.Mat4f) voi
     place(entry);
 }
 
-/// The sprite showing frame `frame` of its atlas, nothing for a frame the atlas lacks. Nothing for a
-/// removed one, or a texture sprite, which has one frame.
-pub fn setFrame(self: *SpriteSet, handle: Handle, frame: u32) void {
-    showFrame(self.entries.get(handle) orelse return, frame);
+/// The sprite showing frame `frame` of its atlas, mirrored left to right or not, nothing for a frame
+/// the atlas lacks. Nothing for a removed one, or a texture sprite, which has one frame.
+pub fn setFrame(self: *SpriteSet, handle: Handle, frame: u32, mirrored: bool) void {
+    showFrame(self.entries.get(handle) orelse return, frame, mirrored);
 }
 
 /// The sprite drawn or not. Nothing for a removed one.
@@ -118,11 +118,14 @@ pub fn draw(self: *const SpriteSet, group: Renderer2D.Group, world: *SpritePass,
     }
 }
 
-fn showFrame(entry: *Entry, frame: u32) void {
+fn showFrame(entry: *Entry, frame: u32, mirrored: bool) void {
     const atlas = entry.atlas orelse return;
     // At the origin, unturned and unscaled: the frame's size, trim and flip in the sprite's own frame,
-    // which its placement then takes into the world.
-    const quad = resolution.resolveFrame(atlas, frame, entry.sprite.placeAt(.identity));
+    // which its placement then takes into the world. Mirrored there, so the trim offset turns over with
+    // it and the placement's own turn and scale apply on top.
+    var local = entry.sprite.placeAt(.identity);
+    if (mirrored) local.scale.x = -local.scale.x;
+    const quad = resolution.resolveFrame(atlas, frame, local);
     entry.local = if (quad) |made| .fromQuad(made) else null;
     place(entry);
 }
@@ -158,7 +161,7 @@ test "a sprite is kept as the quad its frame draws at its placement, and a new f
     var set: SpriteSet = .init(std.testing.allocator);
     defer set.deinit();
     const handle = try set.entries.create(try testEntry(atlas, at));
-    set.setFrame(handle, 0);
+    set.setFrame(handle, 0, false);
 
     // What drawing frame 0 at that placement makes, the way an immediate draw makes it.
     const expected = SpritePass.Placed.fromQuad(resolution.resolveFrame(atlas, 0, set.entries.get(handle).?.sprite.placeAt(at)).?);
@@ -168,7 +171,7 @@ test "a sprite is kept as the quad its frame draws at its placement, and a new f
     try std.testing.expectEqual(expected.data.source, kept.data.source);
 
     // The other frame: half as wide, and sampled from its own rect.
-    set.setFrame(handle, 1);
+    set.setFrame(handle, 1, false);
     const second = set.entries.get(handle).?.placed.?;
     try std.testing.expectEqual(atlas.sprite(1).?.uv, second.data.source.?);
     try std.testing.expectApproxEqAbs(@abs(kept.data.affine.axes[0]) / 2, @abs(second.data.affine.axes[0]), 1e-5);
@@ -186,16 +189,16 @@ test "a frame its atlas lacks draws nothing, and a hidden sprite or another grou
     defer pass.draws.deinit(std.testing.allocator);
     const group: Renderer2D.Group = .{ .index = 0, .generation = 0 };
     const shown = try set.entries.create(try testEntry(atlas, .identity));
-    set.setFrame(shown, 0);
+    set.setFrame(shown, 0, false);
     const hidden = try set.entries.create(try testEntry(atlas, .identity));
-    set.setFrame(hidden, 0);
+    set.setFrame(hidden, 0, false);
     set.setVisible(hidden, false);
     const missing = try set.entries.create(try testEntry(atlas, .identity));
-    set.setFrame(missing, 7);
+    set.setFrame(missing, 7, false);
     var elsewhere = try testEntry(atlas, .identity);
     elsewhere.group = .{ .index = 1, .generation = 0 };
     const in_other = try set.entries.create(elsewhere);
-    set.setFrame(in_other, 0);
+    set.setFrame(in_other, 0, false);
 
     try set.draw(group, &pass, &pass, .{ .size = .{ .width = 8, .height = 8 } });
     try std.testing.expectEqual(@as(usize, 1), pass.draws.len);
@@ -244,10 +247,32 @@ test "a texture sprite is added as the whole texture at its placement, moves wit
     try std.testing.expectEqual(@as(?math.Rectf, null), kept.data.source);
 
     // A frame is an atlas's: asked for one, it stays the whole texture.
-    set.setFrame(handle, 1);
+    set.setFrame(handle, 1, false);
     try std.testing.expectEqual(kept, set.entries.get(handle).?.placed.?);
 
     // Moved: the same quad, somewhere else.
     set.setTransform(handle, (math.Transform2D{ .position = .{ .x = 10, .y = 0, .z = 0.4 } }).mat4());
     try std.testing.expectApproxEqAbs(@as(f32, 10), set.entries.get(handle).?.placed.?.data.affine.origin[0], 1e-5);
+}
+
+test "a mirrored frame draws as the frame turned over left to right under its placement, trim and all" {
+    const atlas: core.Assets.Atlas = .{ .page = .next(), .layout = &test_layout, .pixels_per_unit = 16, .filter = .nearest };
+    const at: math.Transform2D = .{ .position = .{ .x = 3, .y = -2, .z = 0.4 }, .rotation = 0.5, .scale = .{ .x = 1, .y = 2 } };
+    var set: SpriteSet = .init(std.testing.allocator);
+    defer set.deinit();
+    const handle = try set.entries.create(try testEntry(atlas, at));
+    set.setFrame(handle, 0, true);
+
+    // Scale applies before the turn, so mirroring in the sprite's own frame is its x scale negated.
+    var turned_over = at;
+    turned_over.scale.x = -turned_over.scale.x;
+    const expected = SpritePass.Placed.fromQuad(resolution.resolveFrame(atlas, 0, set.entries.get(handle).?.sprite.placeAt(turned_over)).?);
+    const kept = set.entries.get(handle).?.placed.?;
+    for (expected.data.affine.axes, kept.data.affine.axes) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
+    for (expected.data.affine.origin, kept.data.affine.origin) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
+
+    // Turned back: as it was unmirrored.
+    set.setFrame(handle, 0, false);
+    const plain = SpritePass.Placed.fromQuad(resolution.resolveFrame(atlas, 0, set.entries.get(handle).?.sprite.placeAt(at)).?);
+    for (plain.data.affine.axes, set.entries.get(handle).?.placed.?.data.affine.axes) |want, got| try std.testing.expectApproxEqAbs(want, got, 1e-5);
 }

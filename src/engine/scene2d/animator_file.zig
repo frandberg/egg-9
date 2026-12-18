@@ -61,10 +61,15 @@ pub fn loadAnimator(allocator: std.mem.Allocator, assets: core.Assets, handle: a
     };
 }
 
-test "an animator written and read back is the same, a trigger and a condition on it included" {
-    var animator: Animator = .{};
+test "an animator written and read back is the same, a trigger, a condition and a directional state included" {
+    var animator: Animator = .{ .facing = try .fromText("facing") };
     animator.states.append(.{ .name = try .fromText("idle") }) catch unreachable;
     animator.states.append(.{ .name = try .fromText("jump"), .speed = 2 }) catch unreachable;
+    var walk: Animator.State = .{ .name = try .fromText("walk") };
+    walk.directions.append(.{ .animation = try .fromText("walk_se"), .angle = -30 }) catch unreachable;
+    walk.directions.append(.{ .animation = try .fromText("walk_se"), .angle = 210, .mirrored = true }) catch unreachable;
+    animator.states.append(walk) catch unreachable;
+    animator.parameters.append(.{ .name = try .fromText("facing"), .value = .{ .float = -90 } }) catch unreachable;
     animator.parameters.append(.{ .name = try .fromText("grounded"), .value = .{ .bool = true } }) catch unreachable;
     animator.parameters.append(.{ .name = try .fromText("bounce"), .value = .trigger }) catch unreachable;
     var jump: Animator.Transition = .{ .to = try .fromText("jump") };
@@ -80,11 +85,19 @@ test "an animator written and read back is the same, a trigger and a condition o
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const parameters = try asset.animator.readParameters(arena.allocator(), out.written());
-    try std.testing.expectEqual(asset.animator.ParameterKind.trigger, parameters[1].kind);
+    try std.testing.expectEqual(asset.animator.ParameterKind.trigger, parameters[2].kind);
     var again: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer again.deinit();
     try saveAnimator(read, &again.writer, null);
     try std.testing.expectEqualStrings(out.written(), again.written());
+}
+
+test "an animator file from before directional states reads, every state plain and facing nothing" {
+    const read = try parseAnimator(std.testing.allocator,
+        \\{"format": "egg9.animator", "version": 1, "states": [{"name": "idle", "speed": 1}], "parameters": [], "transitions": []}
+    , null);
+    try std.testing.expectEqual(@as(usize, 0), read.states.constSlice()[0].directions.len);
+    try std.testing.expectEqualStrings("", read.facing.text());
 }
 
 test "another format is refused by name" {

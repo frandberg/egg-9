@@ -320,7 +320,7 @@ pub fn update(self: *World2D, dt: f32) UpdateError!void {
     self.previous_camera = self.camera;
     self.contacts = try self.physics.step(dt);
     self.syncBodies();
-    for (try self.animators.update(dt)) |change| self.renderer.setFrame(change.sprite, change.frame);
+    for (try self.animators.update(dt)) |change| self.renderer.setFrame(change.sprite, change.frame, change.mirrored);
 }
 
 /// Every entity whose body is not where it is placed, placed there. Static bodies never move, and are

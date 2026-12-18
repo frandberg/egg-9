@@ -1212,6 +1212,23 @@ carries and never looks inside.
   the app's (`anytype`), whose signature says nothing.
 - **A trigger is a one-shot**: set by `fire`, spent by the transition that reads it (`fired`) — a
   jump pressed once, an attack — where a bool would stay set until the app unset it.
+- **Directions live inside a state** (`Animator.State.directions`): a directional state lists a frame
+  tag per direction, each at an angle in degrees counterclockwise from the right and optionally
+  `mirrored` — south-west drawn as south-east turned over, so the atlas holds one of the two. The
+  animator's `facing`, a float parameter the app sets to an angle, picks the direction nearest it
+  the short way round, every `advance`; a turn while a state plays keeps its clock, so a walk turning
+  carries on in step rather than starting over. Unity's directional blend tree and Godot's
+  BlendSpace2D, without the blend. So states and transitions count actions — idle, walk, attack —
+  never actions times directions, which is what keeps the limits small (`max_states` 32,
+  `max_transitions` 64, `max_directions` 8). A state with no directions plays its name's tag, as
+  every state did before them; a file from then reads unchanged.
+- **Mirroring is the renderer's, in the sprite's own frame**: a frame change carries `mirrored`
+  (`AnimatorSet.FrameChange`, `Renderer2D.setFrame`), and the sprite set resolves the frame with its
+  x scale turned over before the entity's placement — trim offset and all — so the entity's own
+  transform stays the app's.
+- **A running machine holds only what its animator uses**: the authored animator is fixed-size plain
+  data for the editor's reflection, but `StateMachine` allocates its states, directions, transitions
+  and values to its animator's counts, so an animated sprite's cost does not grow with the limits.
 - **Transitions in order, first match wins, a transition to the state it is in never taken**; from
   a state or from any (`from = null`); conditions all holding, on bool (`set`, `unset`), float
   (`above`, `below`) or trigger (`fired`) parameters; `after_finish` for a once-only animation's end.
@@ -1227,8 +1244,11 @@ carries and never looks inside.
 - **An editor previews without a machine**: `Animator.findStartFrame` is the frame its first state
   shows at a time, from the atlas, as nothing has been set.
 - Tested on hand-made layouts: first match, any state, `after_finish`, kinds refused, a trigger spent
-  once, a foreign id refused, a frame reported only when it changes, a clip matching its atlas
-  animation, and the file round-tripped with the build reading its parameters from the same bytes.
+  once, a foreign id refused, a frame reported only when it changes (or turns over), a clip matching
+  its atlas animation, a directional state facing the nearest direction and keeping its place as it
+  turns, a direction the atlas lacks skipped, a machine freeing what it had at every allocation
+  failure, and the file round-tripped — directional states and an older file included — with the
+  build reading its parameters from the same bytes.
 
 ## There is no game interface
 
