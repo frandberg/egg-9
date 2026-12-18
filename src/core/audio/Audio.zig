@@ -37,7 +37,6 @@ const Audio = @This();
 pub const Sound = @import("sound.zig");
 pub const Voice = @import("voice.zig");
 pub const Bus = @import("bus.zig");
-pub const PositionUpdate = Voice.PositionUpdate;
 
 /// What the calls can fail with: one set for the interface, so an error crosses a binary boundary by
 /// name (`core.boundary`).
@@ -147,7 +146,7 @@ pub fn isPlaying(self: Audio, voice: Voice.Handle) bool {
 
 /// Move placed voices, a frame's worth at once: every update or, refused, none. An update for a voice
 /// that ended is skipped.
-pub fn setPositions(self: Audio, updates: []const PositionUpdate) Error!void {
+pub fn setPositions(self: Audio, updates: []const Voice.PositionUpdate) Error!void {
     return self.vtab.setPositions(self.ctx, updates) catch |err| return boundary.receive(Error, err);
 }
 
@@ -198,7 +197,7 @@ pub const VTab = struct {
     setPitch: *const fn (*anyopaque, Voice.Handle, f32) Error!void,
     setPan: *const fn (*anyopaque, Voice.Handle, f32) Error!void,
     isPlaying: *const fn (*anyopaque, Voice.Handle) bool,
-    setPositions: *const fn (*anyopaque, []const PositionUpdate) Error!void,
+    setPositions: *const fn (*anyopaque, []const Voice.PositionUpdate) Error!void,
     createBus: *const fn (*anyopaque, Bus.Handle, Bus.Desc) Error!Bus.Handle,
     destroyBus: *const fn (*anyopaque, Bus.Handle, Bus.Handle) Error!void,
     setBusVolume: *const fn (*anyopaque, Bus.Handle, f32, std.Io.Duration) Error!void,

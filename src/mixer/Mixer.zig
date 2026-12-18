@@ -360,7 +360,7 @@ fn isPlaying(ctx: *anyopaque, voice: Voice.Handle) bool {
     return !entry.stopped;
 }
 
-fn setPositions(ctx: *anyopaque, updates: []const Audio.PositionUpdate) !void {
+fn setPositions(ctx: *anyopaque, updates: []const Voice.PositionUpdate) !void {
     const self = fromContext(ctx);
     self.checkThread();
     var live: usize = 0;
@@ -562,7 +562,7 @@ test "a full command queue refuses a call by name and changes nothing" {
     // refused whole.
     const out = try renderFrames(&mixer, 1);
     defer testing.allocator.free(out);
-    const updates = [_]Audio.PositionUpdate{
+    const updates = [_]Voice.PositionUpdate{
         .{ .voice = a, .position = .{ .x = 1, .y = 0, .z = 0 } },
         .{ .voice = b, .position = .{ .x = 1, .y = 0, .z = 0 } },
         .{ .voice = a, .position = .{ .x = 2, .y = 0, .z = 0 } },

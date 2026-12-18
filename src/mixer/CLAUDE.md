@@ -33,7 +33,7 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
   the equal-power law by how far to the listener's right it is — the right axis's cosine, so a voice
   ahead, behind or overhead sits in the middle. No HRTF and no doppler yet: an HRTF panner replaces
   this one behind the same `placement` and `spatial`, and doppler adds a velocity to
-  `PositionUpdate`, zero by default — neither changes what a caller writes today.
+  `Voice.PositionUpdate`, zero by default — neither changes what a caller writes today.
   - **A placed stereo sound is mixed to mono first**: one point has one sound; panning its two
     channels apart would make the place say nothing.
   - **The rolloffs** (`spatial.attenuate`): `inverse` is min/d, how pressure falls in the open;

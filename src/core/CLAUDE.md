@@ -179,8 +179,8 @@ Key pieces:
   - **Positions are 3D, never 2D-specific**: a voice at a `math.Vec3f`, the listener a
     `math.Transform3D`, as both worlds place their cameras. A 2D world places at z 0 and listens from
     `Transform3D.fromTransform2D(camera)`; the math is the same.
-  - **`setPositions` takes a batch** (`PositionUpdate`): it is called for every moving voice every
-    frame, so the call through the vtable is paid once a frame, and the batch is queued whole or
+  - **`setPositions` takes a batch** (`Voice.PositionUpdate`): it is called for every moving voice
+    every frame, so the call through the vtable is paid once a frame, and the batch is queued whole or
     refused whole.
 - `assets/` — `Assets`, the asset service an app is handed (`application.Context.assets`). A
   fat-pointer interface, implemented by the runtime's manager (`src/runtime/`) — `core` cannot import
