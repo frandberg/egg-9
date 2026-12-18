@@ -1196,8 +1196,9 @@ live`).
   worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). The
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **Game UI** (`src/engine/CLAUDE.md`, `ui/`): `engine.ui.Ui`, immediate-mode on the screen layer in
-  the game's font and sliced art — windows anchored to the canvas, text, buttons, icons, progress bars,
-  item slots in grids, tooltips — taking the clicks it uses before the game's input sees them. `World2D.pick` finds the entity drawn under a world point.
+  the game's font and sliced art — windows anchored to the canvas, labels kept at points of the world,
+  text, buttons, icons, progress bars, item slots in grids, tooltips — taking the clicks it uses before
+  the game's input sees them. `World2D.pick` finds the entity drawn under a world point.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected
   inspector, ImGuizmo's handles, viewports that are canvases.
 - **The editor** (`editor/CLAUDE.md`): a project's scenes, 2D or 3D — one document type per kind, what

@@ -36,8 +36,11 @@
 //! first appears it is laid out and measured but not drawn, and it follows its content's size a step
 //! late after that.
 //!
+//! **A label is kept at a point of the world** (`label`): a name or a health bar over a head, laid out
+//! as a window's contents are, with no panel, drawn on the step it is declared and taking no input.
+//!
 //! Not supported yet: text fields and keyboard focus, scrolling and clipping, text wrapped to a width,
-//! dragging items between slots, and a label at a point of the world.
+//! and dragging items between slots.
 
 const std = @import("std");
 const math = @import("math");
@@ -50,6 +53,7 @@ const sprites = @import("../renderer2d/sprite/sprites.zig");
 const text_layout = @import("../renderer2d/text/layout.zig");
 const text_quads = @import("../renderer2d/text/quads.zig");
 const Style = @import("Style.zig");
+const Camera = @import("../camera/Camera.zig").Camera;
 
 const Input = core.Input;
 const InputState = core.InputState;
@@ -119,12 +123,22 @@ const Frame = struct {
     tooltip: bool = false,
 };
 
+/// A window, or a label at a point of the world (`label`), which is laid out as a window is but takes
+/// no input.
 const Window = struct {
     id: Id,
     options: WindowOptions,
     rect: math.AABB2f,
     /// False on the step a window first appears: laid out and measured, neither drawn nor pressed.
     drawing: bool,
+    label: ?Label = null,
+
+    /// A label's: where its quads start in the step's, and the point it is laid out from and moved to
+    /// its anchor once its size is known.
+    const Label = struct {
+        first_quad: usize,
+        at: math.Vec2f,
+    };
 };
 
 /// Where the next widget goes: down a column, or along a line that wraps after `columns` in a grid.
@@ -174,6 +188,15 @@ pub const WindowOptions = struct {
     offset: math.Vec2f = .{ .x = 0, .y = 0 },
     /// Its width in points; `null` fits what it holds.
     width: ?f32 = null,
+};
+
+/// Where a label is, from its point of the world.
+pub const LabelOptions = struct {
+    /// The label's own corner, edge or center put at the point: `.bottom` puts the middle of its
+    /// bottom edge there — a name over a head.
+    anchor: screen.Anchor = .bottom,
+    /// Points from the point, y up as the screen layer's: 8 above it is `.{ .x = 0, .y = 8 }`.
+    offset: math.Vec2f = .{ .x = 0, .y = 0 },
 };
 
 pub const ButtonOptions = struct {
@@ -299,9 +322,56 @@ pub fn window(self: *Ui, title: []const u8, options: WindowOptions) void {
     if (shown.len > 0) self.writeTextWidget(shown, self.style.title_color);
 }
 
+/// Opens a label at `point` of the world, as `camera` shows it on the canvas: what follows until
+/// `endLabel` — a name, a health bar — is laid out as in a window, with no panel, kept at the point
+/// as the camera moves. It takes no input: the pointer passes through it to the game, and a button
+/// in it is never clicked. Drawn in the order it is declared: labels before windows stay under them.
+pub fn label(self: *Ui, camera: Camera, point: math.Vec2f, options: LabelOptions) void {
+    std.debug.assert(self.frame.source != null and self.frame.window == null); // inside `begin`, not nested
+    const scale = self.frame.view.content_scale;
+    const pixel = camera.worldToPixel(point, self.frame.view.size);
+    const at: math.Vec2f = .{ .x = pixel.x / scale + options.offset.x, .y = pixel.y / scale - options.offset.y };
+    self.frame.window = .{
+        .id = none,
+        .options = .{ .anchor = options.anchor },
+        .rect = .{ .min = at, .max = at },
+        .drawing = true,
+        .label = .{ .first_quad = self.quads.items.len, .at = at },
+    };
+    self.frame.containers.clear();
+    self.frame.containers.append(.{ .kind = .column, .origin = at }) catch unreachable; // Emptied above.
+}
+
+/// Closes the label `label` opened, moving what it drew to its anchor.
+pub fn endLabel(self: *Ui) void {
+    const current = self.frame.window orelse unreachable; // `label` first
+    const opened = current.label orelse unreachable; // a window is ended by `endWindow`
+    std.debug.assert(self.frame.containers.len == 1); // every row and grid ended
+    const size = self.frame.containers.constSlice()[0].extent;
+    const x: f32 = switch (current.options.anchor) {
+        .bottom_left, .left, .top_left => 0,
+        .bottom, .center, .top => -size.x / 2,
+        .bottom_right, .right, .top_right => -size.x,
+    };
+    const y: f32 = switch (current.options.anchor) {
+        .top_left, .top, .top_right => 0,
+        .left, .center, .right => -size.y / 2,
+        .bottom_left, .bottom, .bottom_right => -size.y,
+    };
+    // Points y down into the screen layer's pixels, y up.
+    const scale = self.frame.view.content_scale;
+    for (self.quads.items[opened.first_quad..]) |*quad| {
+        quad.transform.position.x += x * scale;
+        quad.transform.position.y -= y * scale;
+    }
+    self.frame.window = null;
+    self.frame.containers.clear();
+}
+
 /// Closes the window `window` opened.
 pub fn endWindow(self: *Ui) void {
     const current = self.frame.window orelse unreachable; // `window` first
+    std.debug.assert(current.label == null); // a label is ended by `endLabel`
     std.debug.assert(self.frame.containers.len == 1); // every row and grid ended
     const content = self.frame.containers.constSlice()[0].extent;
     const padding = self.style.padding;
@@ -342,14 +412,14 @@ pub fn text(self: *Ui, comptime format: []const u8, args: anytype) void {
     self.writeTextWidget(self.scratch.items, self.style.text_color);
 }
 
-/// A button labeled `label`: whether it was clicked this step — pressed on it and released on it.
-pub fn button(self: *Ui, label: []const u8, options: ButtonOptions) bool {
+/// A button reading `caption`: whether it was clicked this step — pressed on it and released on it.
+pub fn button(self: *Ui, caption: []const u8, options: ButtonOptions) bool {
     const window_id = self.currentWindow().id;
-    const shown = visibleLabel(label);
+    const shown = visibleLabel(caption);
     const measured = self.measureText(shown);
     const padding = self.style.button_padding;
     const rect = self.place(.{ .x = options.width orelse measured.max_x + 2 * padding.x, .y = measured.height + 2 * padding.y });
-    const state = self.interact(makeId(window_id, label), rect, options.enabled);
+    const state = self.interact(makeId(window_id, caption), rect, options.enabled);
     if (!self.currentWindow().drawing) return false;
     self.writePanel(self.style.button_panel, rect, pickColor(self.style.button_colors, state, options.enabled));
     const center_x = (rect.min.x + rect.max.x) / 2;
@@ -485,7 +555,7 @@ fn closeContainer(self: *Ui) void {
 /// a press that began on another widget is held.
 fn isHovered(self: *const Ui, rect: math.AABB2f) bool {
     const current = self.currentWindow();
-    return current.drawing and current.id == self.frame.hovered_window and rect.contains(self.frame.pointer);
+    return current.label == null and current.drawing and current.id == self.frame.hovered_window and rect.contains(self.frame.pointer);
 }
 
 const Interaction = struct {
@@ -646,14 +716,14 @@ fn writeTooltip(self: *Ui) void {
     self.writeText(self.tooltip_text.items, .{ .x = x + padding.x, .y = y + padding.y }, self.style.text_color);
 }
 
-/// `label` without what follows `##`.
-fn visibleLabel(label: []const u8) []const u8 {
-    const end_index = std.mem.indexOf(u8, label, "##") orelse return label;
-    return label[0..end_index];
+/// `name` without what follows `##`.
+fn visibleLabel(name: []const u8) []const u8 {
+    const end_index = std.mem.indexOf(u8, name, "##") orelse return name;
+    return name[0..end_index];
 }
 
-fn makeId(seed: Id, label: []const u8) Id {
-    const id = std.hash.Wyhash.hash(seed, label);
+fn makeId(seed: Id, name: []const u8) Id {
+    const id = std.hash.Wyhash.hash(seed, name);
     return if (id == none) 1 else id;
 }
 
@@ -940,6 +1010,43 @@ test "text is formatted at any length, past what a fixed buffer holds" {
     }
     // The window, 300 A's, and the 7 the font lacks, drawn as '?'.
     try std.testing.expectEqual(@as(usize, 1 + 300 + 1), ui.quads.items.len);
+}
+
+test "a label is kept at its point of the world as the camera shows it, by its anchor, and takes no input" {
+    const Orthographic = @import("../camera/Orthographic.zig");
+    // One world unit a pixel, centered on the world's origin: the origin is at pixel (400, 300) of an
+    // 800 by 600 canvas, counted from its top-left.
+    var view = Orthographic.init(.{ .projection = .{ .fixed_scale = 1 } });
+    view.setTransform(.fromTransform2D(.identity));
+    const camera: Camera = .{ .orthographic = view };
+    var ui: Ui = .init(std.testing.allocator, testing.style());
+    defer ui.deinit();
+    var state: InputState = .{};
+    // The pointer pressing on the button of a second label, whose top-left is at world (100, 0).
+    testing.moveTo(&state, 510, 310);
+    testing.click(&state, .press);
+    testing.begin(&ui, state.input(), testing.view);
+    ui.label(camera, .{ .x = 0, .y = 0 }, .{ .anchor = .bottom, .offset = .{ .x = 0, .y = 8 } });
+    ui.text("AA", .{});
+    _ = ui.button("A", .{});
+    ui.endLabel();
+    ui.label(camera, .{ .x = 100, .y = 0 }, .{ .anchor = .top_left });
+    const clicked = ui.button("A", .{});
+    ui.endLabel();
+    ui.end();
+    // Drawn on its first step: "AA"'s two glyphs, the button's rectangle and its glyph; then the
+    // second label's button and its glyph.
+    try std.testing.expectEqual(@as(usize, 6), ui.quads.items.len);
+    // "AA" (16 by 19.2 points) over the button (32 by 31.2), 6 apart: 56.4 tall and 32 wide, its
+    // bottom's middle 8 points over (400, 300). Its top-left is (384, 235.6), "AA"'s first glyph's ink
+    // 8 points wide from there, its baseline 14.4 below the top: the glyph centered on (388, 250 - 5.6)
+    // from the top, which is 600 - 244.4 pixels up.
+    const glyph = ui.quads.items[0].transform.position;
+    try std.testing.expectApproxEqAbs(@as(f32, 388), glyph.x, 1e-3);
+    try std.testing.expectApproxEqAbs(@as(f32, 600 - 244.4), glyph.y, 1e-3);
+    // The press on the second label's button is the game's, and the button is never clicked.
+    try std.testing.expect(!clicked);
+    try std.testing.expect(ui.input().wasMouseButtonPressed(.left));
 }
 
 test "a column stacks down, a row goes right, and a grid wraps after its columns" {

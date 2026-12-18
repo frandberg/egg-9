@@ -1235,6 +1235,12 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
   clicked. A window not drawn for a step is forgotten.
 - **Which window takes the pointer is decided from the step before as well** — the topmost one under
   it, by the order windows ended — since a widget's call answers before later windows are declared.
+- **A label is laid out as a window is, at a point of the world** (`label`, `endLabel`): the camera
+  puts the point in the canvas's pixels (`Camera.worldToPixel`), its contents are laid out from there
+  and moved to its anchor once `endLabel` knows their size. Moved, not sized by the step before as a
+  window is: a label takes no input, so nothing answers before its size is known, and a label that
+  follows a moving entity keeps no id to remember a size by. Not a window anchored to the canvas, which
+  would take the pointer from the game over every name and health bar.
 - **Ids are a label hashed with its window's title**; `##` hides the rest of a label, as Dear ImGui's
   do, and slots are known by index. Two widgets of one label in one window share their state.
 
