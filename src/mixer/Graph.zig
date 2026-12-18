@@ -147,7 +147,7 @@ pub fn deinit(self: *Graph, allocator: std.mem.Allocator) void {
 /// Carry out `cmd`, reporting what it ends into `events`. `false`, nothing done, for a command that
 /// needs room in `events` there is none of — a released sound, which must report the end of every
 /// voice playing it and then itself before its frames can be freed: the caller leaves it queued and
-/// asks again next block. `events` holds at least one more than the graph's voices, so a release
+/// asks again at its next `render`. `events` holds at least one more than the graph's voices, so a release
 /// always finds room once the app's thread collects.
 pub fn apply(self: *Graph, cmd: Command, events: *Events) bool {
     switch (cmd) {

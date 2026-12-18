@@ -28,8 +28,9 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
   - **The blocks are a grid across `render` calls** (`Graph.block_offset`), not restarted by each:
     an output calls with whatever length its device asks, down to a frame, and a block restarted per
     call would end its ramps at the call's end — one frame long, a step, on a device asking a frame at
-    a time. A change made between calls is heard from the next block, a few milliseconds at most, and
-    a render of any length is the same frames as one in whole blocks (its test).
+    a time. A change to a voice's pan or place, or to a bus's volume or mute, is heard from the next
+    block, a few milliseconds at most; a voice's volume, fade, stop and pitch from its next frame. A
+    render of any length is the same frames as one in whole blocks (its test).
 - **A volume is bounded, and so is a chain's** (`Voice.max_volume`, 1000, +60 dB): buses multiply
   down a chain, and a chain of buses each at any finite bound still reaches infinity at enough depth
   — thirteen at +60 dB — and then NaN in every voice under it. So a volume past the bound is refused
@@ -56,9 +57,9 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
     at z 0, which is the same layout as on a 3D world's ground (`spatial.zig`'s test).
 - **Paused freezes, muted only silences**: a paused voice, or one under a paused bus, holds its
   position and its ramps; a muted one plays on unheard, as a radio turned down does.
-  - **A stopping voice held silent ends the next time the graph renders**: a held fade never advances, so waiting
-    for it would keep the voice — and its slot, which `isPlaying` already calls free — for as long as
-    the pause lasts. It makes no sound, so ending it is no click.
+  - **A stopping voice held silent ends the next time the graph renders**: a held fade never
+    advances, so waiting for it would keep the voice — and its slot, which `isPlaying` already calls
+    free — for as long as the pause lasts. It makes no sound, so ending it is no click.
 - **The real-time rules** (`Graph.zig`): on the audio thread nothing allocates, locks, logs, waits or
   calls into Objective-C, and no input reaches a panic. Everything the graph touches — its voices up
   to their most, its buses, its per-block arrays — is allocated at `init`. A command with an index
@@ -66,7 +67,7 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
 - **A voice ends on the audio thread and the app's thread is told** (`Event.voice_ended`): a voice's
   slot stays the app's thread's — not played into again — until it has been told, so a generation can
   never be reused under a command still in flight. An end that finds the event ring full is kept and
-  reported at the next block that has room, never dropped: a dropped end would leak its slot for good.
+  reported at the next `render` that has room, never dropped: a dropped end would leak its slot for good.
 - **A released sound waits for room to say so** (`Graph.apply` returning `false`): its frames are
   freed only once the app's thread hears they are let go, so a release that cannot be reported is not
   carried out, and the commands behind it wait with it. The order of commands is never broken. The
@@ -74,7 +75,7 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
   into a ring that then has none left for the release would leave the release unreported and its
   voices ended. The event ring holds more than the voices, so that room always comes.
 - **Two threads, two rings, no lock** (`Mixer.zig`): every call queues a fixed-size command on a
-  single-producer, single-consumer ring, which `render` takes at the top of its next block; the audio
+  single-producer, single-consumer ring, which `render` takes at the start of its next call; the audio
   thread reports back on a second ring, which `pump` collects once a frame. A release store on push and
   an acquire load on pop are the whole of the synchronization. A full command ring is
   `error.CommandQueueFull`, nothing queued — a batch is checked for room whole before any of it is.

@@ -11,8 +11,8 @@
 //! # Threads
 //!
 //! **Every call is made on one thread**, the app's — checked in a debug build. The mixing itself runs on
-//! the platform's audio thread; a call queues what it asks, which the audio thread takes at the start
-//! of its next block, so a call returns at once and never waits for it. A queue that is full refuses
+//! the platform's audio thread; a call queues what it asks, which the audio thread takes the next time
+//! it renders, so a call returns at once and never waits for it. A queue that is full refuses
 //! the call by name (`error.CommandQueueFull`), changing nothing.
 //!
 //! # Handles

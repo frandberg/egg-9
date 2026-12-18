@@ -1,8 +1,8 @@
 //! The mixer: `core.Audio` on the app's thread, rendered on the platform's audio thread.
 //!
 //! **Two threads, each its own half.** The app's thread calls `audio()`'s entries and `pump`; the
-//! output calls `render` from its audio thread. Calls queue commands for `render` to take at the top of
-//! its next block, and `render` reports back what ended, which `pump` collects — once a frame, as a host
+//! output calls `render` from its audio thread. Calls queue commands for `render` to take at the start
+//! of its next call, and `render` reports back what ended, which `pump` collects — once a frame, as a host
 //! finishes its loads. Neither thread waits for the other.
 //!
 //! **Kept where it is made**: `audio()` and the output hold its address, so a mixer is not moved once
@@ -631,7 +631,7 @@ test "a release the event ring has no room for waits at the head of the queue, h
     for (held) |sample| try testing.expectEqual(0.5, sample);
     try testing.expectEqual(mixer.commands.items.len - 2, mixer.commands.freeCount());
 
-    // Collected, the next block takes both in order: the voice ended, the release reported after it.
+    // Collected, the next `render` takes both in order: the voice ended, the release reported after it.
     for (0..filled) |_| _ = mixer.events.pop();
     const taken = try renderFrames(&mixer, 10);
     defer testing.allocator.free(taken);

@@ -10,7 +10,7 @@ const Voice = core.Audio.Voice;
 /// A bus, as both threads name it: its slot in the mixer's buses.
 pub const BusIndex = u16;
 
-/// What the app's thread asks the audio thread, taken at the start of its next block in the order
+/// What the app's thread asks the audio thread, taken at the start of its next `render` in the order
 /// asked. A command naming a voice that already ended is dropped there.
 pub const Command = union(enum) {
     play: Play,
