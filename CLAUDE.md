@@ -81,26 +81,28 @@ At the root:
     poll;
   - **`mixer`**: the real mixer, rendered as the audio thread renders it, from commands applied — a
     voice's samples exactly at its own rate, ending and saying so; volume by bus by root; a mute
-    silencing what plays on, a pause holding it where it was; a fade-in, a volume ramp and a stop's
-    fade each landing on its target exactly, a stop while paused or under a paused bus ending; a loop
-    wrapping at the sample, at pitch 2 too; pitch 2 and half the rate each read at their speed; a
-    stale generation's command dropped; an end the full event ring could not take reported later, a
+    silencing what plays on down a straight ramp from the gain its block starts at, a bus's volume
+    ramp moving a block at a time, a pause holding it where it was; a fade-in, a volume ramp and a
+    stop's fade each landing on its target exactly, a stop while paused or under a paused bus ending;
+    a loop wrapping at the sample, at pitch 2 too; pitch 2 and half the rate each read at their speed;
+    a stale generation's command dropped; an end the full event ring could not take reported later, a
     released sound handed back after its voices and held while there is no room for their ends and
     itself; a bus destroyed taking its voices; a render of any length the frames of one in whole
-    blocks; the ring in order across its end and full by name; the Hermite curve within its bound of a
-    sine, and the pan laws; a placed voice heard by the nearest listener above it, a placed stereo
-    sound mixed to mono and moved, an unplaced one placed by a position; attenuation whole within its
-    near distance, held at its far one and falling between for each rolloff; a voice on the side of
-    the listener it is on however the listener turns; a 2D placement heard as the same layout on a 3D
-    world's ground; and the mixer through `core.Audio` — a sound played reaching `render`, a slot
-    played into again only once its end is collected and its old handle missing, a stopped voice no
-    longer playing at once and ending after its fade, a paused one giving its slot back, a full queue
-    refusing a call and a batch whole, a destroyed sound stopping its voices and freed only once the
-    audio thread lets it go, a bus destroyed taking what is under it and freeing its slots, a view
-    making, playing and listening under its root and refused its root's destruction, each value out of
-    its range by name, durations in frames, each allocation failed in turn, and the audio thread
-    rendering on a thread of its own while the app's plays, stops and destroys, every voice ending
-    once; the ring through two threads in order;
+    blocks, a bus's volume and a pan changed between its pieces heard from the next block; the ring in
+    order across its end and full by name; the Hermite curve within its bound of a sine, and the pan
+    laws; a placed voice heard by the nearest listener above it, a placed stereo sound mixed to mono
+    and moved, an unplaced one placed by a position; attenuation whole within its near distance, held
+    at its far one and falling between for each rolloff; a voice on the side of the listener it is on
+    however the listener turns; a 2D placement heard as the same layout on a 3D world's ground; and
+    the mixer through `core.Audio` — a sound played reaching `render`, a slot played into again only
+    once its end is collected and its old handle missing, a stopped voice no longer playing at once
+    and ending after its fade, a paused one giving its slot back, a full queue refusing a call and a
+    batch whole, a destroyed sound stopping its voices and freed only once the audio thread lets it
+    go, a bus destroyed taking what is under it and freeing its slots, a view making, playing and
+    listening under its root and refused its root's destruction, each value out of its range by name,
+    durations in frames, each allocation failed in turn, and the audio thread rendering on a thread of
+    its own while the app's plays, stops and destroys, every voice ending once; the ring through two
+    threads in order;
   - **`gpu_parts`**: a destroyed resource held until both timelines pass what it waits for, oldest
     first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
     reused and coalesced, a push of shader constants reaching every stage it overlaps, each

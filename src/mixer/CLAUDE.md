@@ -25,6 +25,11 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
   change — a mute, a bus's volume, a moved voice — is never a step that clicks. A voice's own volume
   and fade move frame by frame, landing on their target exactly where they end, since a stop's fade
   is what ends the voice.
+  - **The blocks are a grid across `render` calls** (`Graph.block_offset`), not restarted by each:
+    an output calls with whatever length its device asks, down to a frame, and a block restarted per
+    call would end its ramps at the call's end — one frame long, a step, on a device asking a frame at
+    a time. A change made between calls is heard from the next block, a few milliseconds at most, and
+    a render of any length is the same frames as one in whole blocks (its test).
 - **Pan by an equal-power law for a mono voice, by balance for a stereo one** (`spatial.zig`): a mono
   voice is as loud wherever it is panned, both gains √½ at the middle; a stereo voice at the middle is
   its two channels as they are, which equal power would turn down by 3 dB.
@@ -47,7 +52,7 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
     at z 0, which is the same layout as on a 3D world's ground (`spatial.zig`'s test).
 - **Paused freezes, muted only silences**: a paused voice, or one under a paused bus, holds its
   position and its ramps; a muted one plays on unheard, as a radio turned down does.
-  - **A stopping voice held silent ends at its next block**: a held fade never advances, so waiting
+  - **A stopping voice held silent ends the next time the graph renders**: a held fade never advances, so waiting
     for it would keep the voice — and its slot, which `isPlaying` already calls free — for as long as
     the pause lasts. It makes no sound, so ending it is no click.
 - **The real-time rules** (`Graph.zig`): on the audio thread nothing allocates, locks, logs, waits or
