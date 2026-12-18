@@ -21,6 +21,7 @@ const PrefabEntityUuid = asset.PrefabEntityUuid;
 const Prefabs = @import("Prefabs.zig");
 const OverrideEntry = @import("OverrideEntry.zig");
 const tags = @import("../scene/tags.zig");
+const GameComponents = @import("../scene/GameComponents.zig");
 
 /// A prefab as its file holds it: its entities, the nested instances among them and their override
 /// entries, all checked (`checkPrefab`), keyed in the file as any file's entities are. What `Prefabs`
@@ -62,8 +63,9 @@ pub const CheckError = std.mem.Allocator.Error || RootError || OverrideEntry.Che
 pub const ParseError = storage.LoadError || CheckError;
 
 /// What resolving instances fails with: a prefab that cannot be had (`Prefabs.LoadError`), one that
-/// includes itself or nests past a path's room, and adding what it makes.
-pub const ResolveError = Prefabs.LoadError || storage.PutError || error{ PrefabCycle, PrefabTooDeep };
+/// includes itself or nests past a path's room, adding what it makes, and an entity whose game
+/// components, its own over its prefab's, are more than one holds (`GameComponents.Error`).
+pub const ResolveError = Prefabs.LoadError || storage.PutError || GameComponents.Error || error{ PrefabCycle, PrefabTooDeep };
 
 /// What `findInstanceEntity` refuses: an instance the scene lacks, or one of another prefab.
 pub const FindInstanceEntityError = error{ EntityUnknown, InstanceOfAnotherPrefab };
@@ -156,11 +158,12 @@ pub fn findInstanceEntity(of: *const Scene2D, instance: EntityUuid, entity: asse
 
 /// An instance of `prefab` made whole: each component the prefab may give is the instance's own when
 /// it has one — an override, whole — and the prefab's otherwise; the rest are the instance's alone
-/// (`isOverridable`).
+/// (`isOverridable`). Its game components are the prefab's, each the instance has put over it whole
+/// (`GameComponents.merge`), and `error.CapacityExceeded` when together they are more than one holds.
 ///
 /// **It completes authored data and spawns nothing**: the result is an `Entity`, what a scene file
 /// could have held written out. What it becomes live is the app's.
-pub fn resolve(prefab: Entity, instance: Entity) Entity {
+pub fn resolve(prefab: Entity, instance: Entity) GameComponents.Error!Entity {
     return putOver(prefab, instance, instance);
 }
 
@@ -176,19 +179,20 @@ pub fn isOverridable(comptime component: Scene2D.Component) bool {
 
 /// `entity` with each component `entry` has put over its own, whole: an override entry applied. What
 /// is not overridable stays `entity`'s.
-fn override(entity: Entity, entry: Entity) Entity {
+fn override(entity: Entity, entry: Entity) GameComponents.Error!Entity {
     return putOver(entity, entry, entity);
 }
 
-/// Each overridable component `above`'s when it has one and `below`'s otherwise; every other one
-/// `own`'s.
-fn putOver(below: Entity, above: Entity, own: Entity) Entity {
+/// Each overridable component `above`'s when it has one and `below`'s otherwise — the game's merged,
+/// one game component at a time — and every other one `own`'s.
+fn putOver(below: Entity, above: Entity, own: Entity) GameComponents.Error!Entity {
     var whole = own;
     inline for (comptime std.enums.values(Scene2D.Component)) |component| {
         if (comptime !isOverridable(component)) continue;
         const name = @tagName(component);
         @field(whole, name) = @field(above, name) orelse @field(below, name);
     }
+    if (below.game != null and above.game != null) whole.game = try GameComponents.merge(below.game.?, above.game.?);
     return whole;
 }
 
@@ -286,7 +290,7 @@ const Expansion = struct {
                 return;
             },
         };
-        try self.into.put(uuid, resolve(prefab.rootEntity(), entity));
+        try self.into.put(uuid, try resolve(prefab.rootEntity(), entity));
         try self.record(uuid, source, prefab.rootEntity());
         // Room is `findPrefab`'s to have checked.
         self.expanding.append(handle) catch unreachable;
@@ -325,7 +329,7 @@ const Expansion = struct {
                 if (self.resolution) |found| try found.stale.append(self.into.allocator, .{ .prefab = prefab, .entry = entry.uuid });
                 continue;
             };
-            self.into.replace(target, override(current, file.entity(entry.uuid).?)) catch |err| switch (err) {
+            self.into.replace(target, try override(current, file.entity(entry.uuid).?)) catch |err| switch (err) {
                 // Found just above.
                 error.EntityUnknown => unreachable,
                 error.OutOfMemory => |e| return e,
@@ -424,7 +428,7 @@ test "an instance takes what it lacks from its prefab, keeps its own, and never 
         .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0.5 } },
         .tilemap = .{ .map = .fromInt(0x00000000_0000_4000_8000_0000000000b2) },
     };
-    const whole = resolve(prefab, instance);
+    const whole = try resolve(prefab, instance);
     // Its own: the place and the overridden map.
     try std.testing.expectEqual(@as(f32, 1), whole.transform.?.position.x);
     try std.testing.expect(whole.tilemap.?.map.eql(instance.tilemap.?.map));
@@ -876,4 +880,25 @@ fn countInstances(of: *const Scene2D, prefab: asset.PrefabHandle) usize {
     var instances = findInstances(of, prefab);
     while (instances.next()) |_| count += 1;
     return count;
+}
+
+test "an instance's game components replace its prefab's one at a time, and too many together are refused" {
+    var prefab: Entity = .{ .game = .{} };
+    try prefab.game.?.put("node", "{\"kind\":\"tree\",\"charges\":3}");
+    try prefab.game.?.put("health", "{\"current\":10}");
+    var instance: Entity = .{ .prefab = testPrefab(1), .game = .{} };
+    try instance.game.?.put("node", "{\"kind\":\"rock\",\"charges\":1}");
+    const whole = try resolve(prefab, instance);
+    try std.testing.expectEqualStrings("{\"kind\":\"rock\",\"charges\":1}", whole.game.?.find("node").?);
+    try std.testing.expectEqualStrings("{\"current\":10}", whole.game.?.find("health").?);
+    // An instance with none takes its prefab's whole.
+    const plain = try resolve(prefab, .{ .prefab = testPrefab(1) });
+    try std.testing.expect(storage.eql(GameComponents, prefab.game.?, plain.game.?));
+
+    var big: [GameComponents.capacity / 2]u8 = @splat('1');
+    var full: Entity = .{ .game = .{} };
+    try full.game.?.put("a", &big);
+    var more: Entity = .{ .prefab = testPrefab(1), .game = .{} };
+    try more.game.?.put("b", &big);
+    try std.testing.expectError(error.CapacityExceeded, resolve(full, more));
 }

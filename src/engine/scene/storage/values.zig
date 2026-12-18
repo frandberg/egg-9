@@ -67,6 +67,8 @@ pub fn remapEntityUuids(comptime T: type, value: *T, renamed: *const std.AutoHas
         for (value.slice()) |*item| remapEntityUuids(T.Element, item, renamed);
         return;
     }
+    // A value holding references the walk cannot see — a game's components, as JSON — remaps its own.
+    if (comptime std.meta.hasMethod(T, "remapEntityUuids")) return value.remapEntityUuids(renamed);
     if (comptime std.meta.hasFn(T, "jsonStringify")) return;
 
     switch (@typeInfo(T)) {

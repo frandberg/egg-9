@@ -7,6 +7,9 @@
 pub const storage = @import("storage/storage.zig");
 /// What code finds an entity by. See `tag.zig`.
 pub const Tag = @import("tag.zig").Tag;
+/// An entity's game components, opaque: the JSON a scene file holds under `game`. See
+/// `GameComponents.zig`.
+pub const GameComponents = @import("GameComponents.zig");
 
 /// Whose a tag is, and which tags two entities share, in any kind of scene. See `tags.zig`.
 pub const TagConflict = @import("tags.zig").TagConflict;
@@ -28,6 +31,7 @@ pub const loadFormat = @import("format.zig").loadFormat;
 test {
     _ = @import("storage/storage.zig");
     _ = @import("tag.zig");
+    _ = @import("GameComponents.zig");
     _ = @import("tags.zig");
     _ = @import("hierarchy.zig");
     _ = @import("dependencies.zig");

@@ -1,9 +1,11 @@
 //! What an authored entity may hold: the engine's components, and no others. An entity is a uuid
-//! plus at most one of each; a scene file is these, by these names, and nothing an app defines.
+//! plus at most one of each; a scene file is these, by these names. What a game declares of its own
+//! is one of them, opaque here: `game`, the entity's game components as JSON (`scene.GameComponents`).
 //!
 //! A scene says what is there and the app says what it means: a coin is a transform, a sprite and a
 //! body, and what touching it does is game code, which finds its coins by tag
-//! (`asset_names.<scene>_entities`) or as a prefab's instances (`findInstances`).
+//! (`asset_names.<scene>_entities`), as a prefab's instances (`findInstances`), or by a game component
+//! of its own.
 //!
 //! Field order is the order components are written in a file, so it is the file's diff order too.
 
@@ -21,6 +23,7 @@ const cameras = @import("../camera/cameras.zig");
 const animations = @import("../animation/animations.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const OverrideEntry = @import("OverrideEntry.zig");
+const GameComponents = @import("../scene/GameComponents.zig");
 
 comptime {
     // The build reads a 2D scene file's tags, and skips its override entries, by these keys without the
@@ -74,6 +77,10 @@ camera: cameras.SceneCamera,
 /// Puts it and everything under it on the screen layer, its transform in points from an output's
 /// corner — a HUD. What such an entity draws is its sprite, text and shape (`findSpace`).
 screen_anchor: screen.ScreenAnchor,
+/// What the game says it is: its game components, each a plain-data struct the game declares, kept
+/// here as the JSON they are read as and read typed by the game's world (`World2D.With`). An instance's
+/// own replace its prefab's one game component at a time.
+game: GameComponents,
 
 test "a shape of either kind, filled or outlined, is saved and read back as it was" {
     const std = @import("std");

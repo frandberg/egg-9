@@ -9,8 +9,9 @@ const dependencies = @import("../scene/dependencies.zig");
 const Scene2D = scene.Scene2D;
 
 /// The components no spawned entity loads anything for: placed, tagged, simulated or lit as they are,
-/// or — a prefab, an override entry — made whole when the scene is loaded, before anything spawns.
-const names_none = [_]Scene2D.Component{ .tag, .parent, .prefab, .override_entry, .transform, .body, .shape, .light, .camera, .screen_anchor };
+/// or — a prefab, an override entry — made whole when the scene is loaded, before anything spawns; and
+/// the game's, which the engine never acts on: what one names, the game loads.
+const names_none = [_]Scene2D.Component{ .tag, .parent, .prefab, .override_entry, .transform, .body, .shape, .light, .camera, .screen_anchor, .game };
 
 comptime {
     dependencies.checkListed(Scene2D, &names_none);

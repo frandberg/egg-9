@@ -125,6 +125,10 @@ any app may import it.
     than redrawing it, and `BodyOptions.collider_read_only` shows the collider's shape, size and
     offset without editing them — for a collider set from elsewhere — its kind, filtering and
     material still editable.
+  - **An entity's game components are their JSON, a row each** (`editGameComponents`, by its type,
+    `engine.scene.GameComponents`): this module is built without any game, so it knows them only as
+    text, committed when what is typed parses and fits. An app that knows the game's types — the
+    editor, from its game library's description of them — draws its own widgets instead.
   - **A color is edited as a color and an intensity** (`editColor`): the color in 0..1, picked
     and shown as sRGB display values, and an intensity in stops under it, each doubling the color;
     stored as their product, the linear floats the scene file holds, so a tint or a light can be

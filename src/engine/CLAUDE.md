@@ -2025,7 +2025,7 @@ over 2D's components, and a 3D one waits for a scene to need it.
 
 **A scene holds the engine's components and nothing else** (`scene2d/Components.zig`: `tag`, `parent`,
 `prefab`, `override_entry`, `transform`, `sprite`, `animation`, `body`, `tilemap`, `tilemap_collider`,
-`text`, `shape`, `light`, `camera`, `screen_anchor`), **and its settings** (`scene2d/Settings.zig`), and
+`text`, `shape`, `light`, `camera`, `screen_anchor`, and `game`, which holds the game's), **and its settings** (`scene2d/Settings.zig`), and
 `scene2d.Scene2D` is `storage.Store` of exactly those: a scene asset deserialized, what its file holds,
 and what `scene2d.load` returns — checked, its prefab instances made whole. **`scene2d/` is the
 authored side, and only that**: it names the systems' component types, the vocabulary its file is written in,
@@ -2055,6 +2055,27 @@ and never a running system. What runs is `engine.World2D` (`world2d/`, below), o
   file's `"role": "coin"` would mean nothing on its own. A scene says what is there and the app says
   what it means: a coin is a transform, a sprite and a body, and what touching it does is game code —
   like an ECS, where the engine's data is general and the logic is the app's.
+- **A game's own components ride in one engine component, `game`** (`scene/GameComponents.zig`):
+  JSON keyed by each component's name, opaque to the engine, every tool and the editor, which are built
+  without the game. That keeps the rule above: a scene is read, copied, checked and saved with no
+  game's code, and the game reads its components typed in its live world (`World2D.With`, its
+  section).
+  - **Kept as read**: each component's JSON — its key order, its numbers' text — stored and written
+    back unchanged, so a field the game added since the engine last saw the file, or one the editor
+    has no widget for, survives every load and save.
+  - **Inline, compact, at most `capacity` bytes** (1024), past which a change is
+    `error.CapacityExceeded`, never cut short: the bounded-string rule (`storage/`'s), so the component
+    stays plain data — copied by a `memcpy` into an undo snapshot, a clipboard or an instance — and
+    equal byte for byte when it holds the same text. Bulk data is an asset's, as a map's cells are.
+  - **A prefab's instance overrides it one game component at a time** (`GameComponents.merge`, in
+    `putOver`): an instance's `health` replaces the prefab's `health` whole and leaves its `node` the
+    prefab's, as each engine component is replaced whole. One `game` overridden whole would freeze
+    every game component of the instance for one changed. So `resolve`, `override` and `putOver`
+    return `GameComponents.Error`: the merge can outgrow the capacity.
+  - **A reference to another entity is its `EntityUuid`, a string in the JSON**, and copies under
+    fresh uuids (`insertCopies`) remap every such string naming a copied entity, as the engine's own
+    references are (`values.remapEntityUuids` asks a leaf with a `remapEntityUuids` of its own). The
+    live world hands the game the uuid; `findByUuid` is its `Id`.
 - **The set names every system's components, so it sits above them**, a directory of its own — not
   in `storage/`, generic over any set and below the systems, nor at the root, which re-exports and does
   not define. Each component still lives with the system that consumes it.
