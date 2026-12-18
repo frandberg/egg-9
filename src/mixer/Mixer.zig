@@ -394,7 +394,12 @@ fn destroyBus(ctx: *anyopaque, root: Bus.Handle, handle: Bus.Handle) !void {
     const self = fromContext(ctx);
     self.checkThread();
     const top = try self.findBus(handle);
-    if (handle.eql(root) or top == Graph.root_bus) return error.BusInvalid;
+    // The view's root or a bus above it: walked up from the root, which only the mixer's root ends.
+    var above = try self.findBus(root);
+    while (true) : (above = self.buses[above].parent) {
+        if (above == top) return error.BusInvalid;
+        if (above == Graph.root_bus) break;
+    }
 
     // The bus and every bus under it, each after its parent: found by sweeping for children of what is
     // found until a sweep finds none, at most a sweep a level.
@@ -678,6 +683,26 @@ test "a view makes and plays under its root, hears its own listener, and cannot 
     const left_playing = try game.play(.{ .sound = sound, .bus = game_child });
     try host.destroyBus(game_bus);
     try testing.expect(!game.isPlaying(left_playing));
+}
+
+test "a view cannot destroy its root or any bus above it" {
+    var mixer: Mixer = try .init(testing.allocator, .{});
+    defer mixer.deinit();
+    const host = mixer.audio();
+    const a = try host.createBus(.{});
+    const b = try host.createBus(.{ .parent = a });
+    const beside = try host.createBus(.{ .parent = a });
+    const view = host.viewAt(b);
+    const under = try view.createBus(.{});
+
+    try testing.expectError(error.BusInvalid, view.destroyBus(b));
+    try testing.expectError(error.BusInvalid, view.destroyBus(a));
+    try testing.expectError(error.BusInvalid, view.destroyBus(host.master()));
+    try testing.expect(mixer.buses[try mixer.findBus(b)].handle != null);
+    // A bus under its root, or beside it, is not above it.
+    try view.destroyBus(under);
+    try view.destroyBus(beside);
+    try host.destroyBus(a);
 }
 
 test "each value out of its range is refused by name" {

@@ -54,7 +54,8 @@ pub const Error = error{
     SoundLengthMismatch,
     /// A bus handle that names no bus: never made here, or destroyed with a bus above it.
     BusNotFound,
-    /// A bus the call cannot take: the view's own root, which `destroyBus` refuses.
+    /// A bus the call cannot take: the view's own root or a bus above it, which `destroyBus` refuses,
+    /// since destroying it would take the view's root with it.
     BusInvalid,
     /// As many buses as the mixer holds.
     BusCapacityExceeded,
@@ -156,8 +157,8 @@ pub fn createBus(self: Audio, desc: Bus.Desc) Error!Bus.Handle {
     return self.vtab.createBus(self.ctx, self.root, desc) catch |err| return boundary.receive(Error, err);
 }
 
-/// `bus`, every bus under it and every voice playing into any of them. The view's own root is
-/// `error.BusInvalid`.
+/// `bus`, every bus under it and every voice playing into any of them. The view's own root, and every
+/// bus above it, are `error.BusInvalid`: destroying one would take the view's root with it.
 pub fn destroyBus(self: Audio, bus: Bus.Handle) Error!void {
     return self.vtab.destroyBus(self.ctx, self.root, bus) catch |err| return boundary.receive(Error, err);
 }
