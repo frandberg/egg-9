@@ -596,7 +596,6 @@ math, utils                     leaf modules — no engine dependencies
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
 gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules, SPIR-V's group size, what writes, passes and targets may ask
 mixer                           core's audio interface in portable Zig, on core, math and utils: voices, buses, fades, pitch, placement (src/mixer/)
-coreaudio_api                   the platform's audio output on darwin-zig: AudioToolbox's default output unit calling a render function (src/coreaudio/)
 cocoa_api, metal_api            concrete backend implementations of core interfaces (Metal's on gpu_parts;
                                 GLFW's and Vulkan's, and where they meet, are the vulkan-glfw branch's)
   └─ metal_cocoa_integration    where Metal and Cocoa meet: a layer on a window's view, the display link
@@ -608,10 +607,10 @@ editor — imports both: the engine for what it builds with, the contract for wh
 (`src/application/CLAUDE.md`).
 
 **Audio is one implementation and one output.** `core.Audio` is implemented once, by the `mixer`, in
-portable Zig — only the output is per platform. The output (`coreaudio_api`) knows no mixer: it calls
-a render function it is handed on the platform's audio thread, and the mixer knows no output. The
-runtime wires the two, as it wires a window system to a GPU backend — no `*_integration` module, since
-neither side names the other.
+portable Zig — only the output is per platform. The output knows no mixer: it calls a render function
+it is handed on the platform's audio thread (`Mixer.render`), and the mixer knows no output. What runs
+a program wires the two, as it wires a window system to a GPU backend — no `*_integration` module,
+since neither side names the other.
 
 ### Structure
 
@@ -669,7 +668,7 @@ immediate-mode, drawn on `renderer2d`'s screen layer and above it as the worlds 
   contract), `file_dialog` (the dialogs and the C library's entry points), `gpu_parts` (what every
   GPU backend is built from: the destruction queue, the global tables' allocator, the constants' rules, what a write, a pass and a target may ask, and which frame a slot's readings are),
   `mixer` (the mixer and its parts: what runs on the audio thread, the rings between the threads, the
-  resampler and the placement's math), `coreaudio_api` (the output unit and its device tests), `asset_registry`,
+  resampler and the placement's math), `asset_registry`,
   `project_init` and `imgui_bindings` (each a tool and its parts — the last its generator beside the
   generated wrapper it reads, its templates and its config) are one concern of a few files — not
   `asset_baker`, which bakes one kind of asset per directory (`font/`, `mesh/`, `collision_mesh/`, and sounds
@@ -1236,6 +1235,12 @@ live`).
   at each contact's patch and the pushes kept across steps, islands that sleep, a `moveAndSlide` that
   steps up and snaps down, rays and shape casts, and its debug view through the 3D renderer's lines.
   The collision layers and the query filter are both systems' (`physics_parts/`).
+- **Audio** (`src/core/CLAUDE.md`, `src/mixer/CLAUDE.md`): `core.Audio` — sounds, the voices playing
+  them, a tree of buses made at run time and a listener placed voices are heard by — implemented once
+  by the `mixer` in portable Zig: every voice resampled to 48 kHz stereo, gains moved a block at a
+  time, fades and pitch, placed voices attenuated and panned in the listener's frame, the app's calls
+  queued on a lock-free ring to the audio thread and its ends collected by `pump`. Rendered headless
+  by its tests; no platform output calls it yet, and no host provides it to an app.
 - **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa — AppKit's
   run loop calling the program's frames from a display link, its input through the input method (GLFW
   is the `vulkan-glfw` branch's); the runtime drives a program as its window system does

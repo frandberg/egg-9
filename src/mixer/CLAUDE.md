@@ -1,8 +1,8 @@
 # src/mixer/
 
 Module name `mixer` — `core.Audio`'s one implementation, in portable Zig, on `core`, `math` and
-`utils`. Only the output that calls it is per platform (`src/coreaudio/`, `coreaudio_api`); this file
-holds what is the mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
+`utils`. Only the output that calls `Mixer.render` is per platform; this file holds what is the
+mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
 
 - **Layout**: `Mixer.zig` (the principal type: `core.Audio` on the app's thread, `render` for the
   output, `pump`), `Graph.zig` (the audio thread's side: voices, buses, `render`), `command.zig` (what
