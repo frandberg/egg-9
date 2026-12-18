@@ -31,8 +31,7 @@ pub const Modules = struct {
     math: *std.Build.Module,
     /// Exported for its test step, as `math` is: the backends merely import it.
     gpu_parts: *std.Build.Module,
-    /// `core.Audio`'s one implementation (`src/mixer/`), exported for its test step: what runs a
-    /// program resolves it by name.
+    /// `core.Audio`'s one implementation (`src/mixer/`), exported for its test step, as `math` is.
     mixer: *std.Build.Module,
     /// The Cocoa window system, on a macOS target, exported for its test step: what needs no window.
     cocoa: ?*std.Build.Module,
@@ -249,7 +248,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
     });
     const gpu_parts_import = std.Build.Module.Import{ .name = "gpu_parts", .module = gpu_parts };
 
-    // `core.Audio` in portable Zig: the mixer every program's audio is, whatever output calls it.
+    // `core.Audio` in portable Zig: the mixer, rendered by whatever output calls it.
     const mixer = b.addModule("mixer", .{
         .root_source_file = b.path("src/mixer/root.zig"),
         .target = target,

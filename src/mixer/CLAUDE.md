@@ -101,7 +101,6 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
   that had to wait for room in the event ring. `pump` warns of it once, under `mixer` — it means `pump`
   is called less often than the audio thread fills the ring.
 - **How much a mixer holds is `Mixer.Options`**: voices, buses and the command ring's length, all
-  allocated at `init`. The runtime's configuration names these when audio is declared (`[config]`, a
-  later step); until then the options are the mixer's own.
+  allocated at `init`: whoever makes the mixer chooses them, or takes the defaults `Options` gives.
 - **Hazard: with no device the output stops calling**, so voices hold where they were and `isPlaying`
   stays true; nothing ends until the output calls again.
