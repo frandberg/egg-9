@@ -48,10 +48,12 @@
             .lazy = true,
         },
         // The converter from SPIR-V to the Metal Shading Language, a build tool as `mr_glsl` is, so
-        // lazy too (`build/internal/spirv_cross.zig`).
+        // lazy too (`build/internal/spirv_cross.zig`). Fetched by commit, not as GitHub's archive of
+        // the tag: Zig caches an archive with its top directory kept, so another checkout unpacking the
+        // cache gets a tree its hash does not name.
         .spirv_cross = .{
-            .url = "https://github.com/KhronosGroup/SPIRV-Cross/archive/refs/tags/vulkan-sdk-1.4.309.0.tar.gz",
-            .hash = "N-V-__8AAM1LrwCDfyj8iT04xFfF4wg1jE0Gn0kNMwxysZrd",
+            .url = "git+https://github.com/KhronosGroup/SPIRV-Cross#2c32b6bf86f3c4a5539aa1f0bacbd59fe61759cf",
+            .hash = "N-V-__8AAM1LrwArbIBXY51sJ4gz-Avc0VuTdP5LekRJ2TEV",
             .lazy = true,
         },
         // Apple's frameworks as Zig, generated from the SDK at build time: the Metal backend's bindings.

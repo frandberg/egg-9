@@ -25,12 +25,16 @@ test {
     _ = @import("play/ServedScene.zig");
     _ = @import("play/GameLibraries.zig");
     _ = @import("panels/Inspector.zig");
+    _ = @import("panels/inspector2d.zig");
+    _ = @import("panels/inspector3d.zig");
     _ = @import("panels/ScenePanel.zig");
     _ = @import("assets/assets_overlay.zig");
     _ = @import("assets/SourceAssets.zig");
     _ = @import("assets/registering.zig");
     _ = @import("assets/unregistered.zig");
     _ = @import("document/document.zig");
+    _ = @import("document/Parts2D.zig");
+    _ = @import("document/Parts3D.zig");
     _ = @import("panels/AssetBrowser.zig");
     _ = @import("panels/MetaDataForm.zig");
     _ = @import("panels/Log.zig");

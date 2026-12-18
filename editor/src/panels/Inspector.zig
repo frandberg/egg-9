@@ -6,7 +6,6 @@ const std = @import("std");
 const engine = @import("egg-9");
 const utils = @import("utils");
 const imgui = @import("imgui_integration");
-const instances = @import("../document/instances.zig");
 const document_file = @import("../document/document.zig");
 const SceneView2D = @import("../scene_view2d/SceneView2D.zig");
 const SceneView3D = @import("../scene_view3d/SceneView3D.zig");
@@ -14,6 +13,8 @@ const SceneDrawing2D = @import("../scene_view2d/SceneDrawing2D.zig");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const Widgets = @import("widgets.zig").Widgets;
 const ScenePanel = @import("ScenePanel.zig");
+const inspector2d = @import("inspector2d.zig");
+const inspector3d = @import("inspector3d.zig");
 const panels = @import("../ui/panels.zig");
 const icons = @import("../ui/icons.zig");
 const theme = @import("../ui/theme.zig");
@@ -31,11 +32,16 @@ sprite_filter: [32:0]u8 = @splat(0),
 /// "Add component"'s filter.
 add_filter: [32:0]u8 = @splat(0),
 /// Components copied from a header's menu, one of each type at most, to paste onto another entity's —
-/// of a 2D scene, and of a 3D one.
-copied_2d: Scene2D.Entity = .{},
-copied_3d: engine.scene3d.Scene3D.Entity = .{},
+/// of each kind of scene.
+copied: Copied = .{},
 /// What it shows with nothing selected in a scene.
 scene_panel: ScenePanel = .{},
+
+/// A header's copied components, one entity of each kind's, by the kind's name.
+const Copied = struct {
+    scene2d: engine.scene2d.Scene2D.Entity = .{},
+    scene3d: engine.scene3d.Scene3D.Entity = .{},
+};
 
 /// What the inspector asks of the application: a prefab to edit, over the scene.
 pub const Request = union(enum) {
@@ -62,10 +68,15 @@ fn For(comptime format: Format) type {
         };
 
         const info = @typeInfo(Components).@"struct";
+        /// What only this kind's scene shows.
+        const Kind = switch (format) {
+            .scene2d => inspector2d,
+            .scene3d => inspector3d,
+        };
 
         /// Where a header's menu copies this kind's components to.
         fn copiedOf(self: *Inspector) *Document.Scene.Entity {
-            return if (format == .scene2d) &self.copied_2d else &self.copied_3d;
+            return &@field(self.copied, @tagName(format));
         }
 
         /// The selection's components, an edit to the primary carried to the rest. `view` is asked why an
@@ -81,8 +92,8 @@ fn For(comptime format: Format) type {
                         .gui = gui,
                         .filter = &self.sprite_filter,
                         .brush = &view2d.brush,
-                        .tile_edits = if (format == .scene2d) &document.tile_edits else null,
                     };
+                    Kind.fillWidgets(&widgets, document, null);
                     self.scene_panel.show(format, document, &widgets, &view2d.drawing);
                     return null;
                 }
@@ -91,7 +102,7 @@ fn For(comptime format: Format) type {
                 return null;
             };
             if (!document.scene.contains(primary) and !document.drawn().contains(primary)) return null;
-            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.resolution, primary) else false;
+            const made = document.isInstanceEntity(primary);
             showHeading(document, primary, made);
 
             var widgets: Widgets = .{
@@ -100,30 +111,13 @@ fn For(comptime format: Format) type {
                 .gui = gui,
                 .filter = &self.sprite_filter,
                 .brush = &view2d.brush,
-                .tile_edits = if (format == .scene2d) &document.tile_edits else null,
-                // An animation is named in its sprite's atlas: as drawn, so an instance's is its prefab's.
-                .sprite_atlas = if (format == .scene2d) if (document.resolved.get(primary, .sprite)) |drawn| switch (drawn.source) {
-                    .atlas_sprite => |ref| ref.atlas,
-                    .texture => null,
-                } else null else null,
-                // A body fits what every selected entity draws: a shape or a sprite, as drawn, or a mesh.
-                .body_fit = if (format == .scene2d) .{
-                    .fit = document.authoring.findFit(primary),
-                    .has_shape = isAllDrawn(document, .shape),
-                    .has_sprite = isAllDrawn(document, .sprite),
-                } else .{
-                    .fit = document.authoring.findFit(primary),
-                    .has_mesh = isAllDrawn(document, .mesh),
-                },
             };
+            Kind.fillWidgets(&widgets, document, primary);
             const inspector: imgui.inspector.Inspector(Widgets) = .{ .overrides = &widgets };
 
             showComponents(self, document, primary, made, inspector, &widgets, registry_index);
 
-            const request = if (format == .scene2d) showFromPrefab(document, primary, inspector, registry_index) else null;
-
-            // The animator the primary's sprite is drawn by, as drawn: an instance's is its prefab's.
-            if (format == .scene2d) if (document.resolved.get(primary, .animation)) |animation| showAnimator(document, inspector, registry_index, animation.animator);
+            const request = Kind.showSections(document, primary, inspector, registry_index);
 
             showAddComponent(self, document, registry_index);
             showDrawFailures(document, primary, view2d, view3d, owned);
@@ -193,36 +187,12 @@ fn For(comptime format: Format) type {
                             }
                         }
                         if (component == .tag) warnOfTag(document, primary, value.text());
-                        // An instance's own component that its prefab also has is an override: dropping it
-                        // shows the prefab's again, and applying it makes it the prefab's, for every instance.
-                        // Last, since either removes what `value` points at.
-                        if (format == .scene2d) if (isAllOverride(document, component)) {
-                            const reverting = ig.smallButton("Revert to prefab");
-                            // One entity's value: which of several would become the prefab's is not a question
-                            // to guess at. One button per prefab its value could go to, outermost first.
-                            var applying: ?Document.ApplyTarget = null;
-                            if (document.selection.count() == 1) {
-                                const targets = document.findApplyTargets(primary);
-                                for (targets.constSlice(), 0..) |target, index| {
-                                    ig.sameLine();
-                                    ig.pushIDInt(@intCast(index));
-                                    defer ig.popID();
-                                    var label: [80]u8 = undefined;
-                                    const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, target.prefab)) |entry| entry.name else "its prefab";
-                                    const button: [:0]const u8 = std.fmt.bufPrintSentinel(&label, "Apply to {s}", .{prefab_name}, 0) catch "Apply";
-                                    if (ig.smallButton(button.ptr)) applying = target;
-                                    ig.setItemTooltip("Write this component into that prefab's file: everything made from it that does not override it follows");
-                                }
-                            }
-                            if (reverting) {
-                                instances.revert(&document.scene, &document.resolution, document.selection.uuids(), component);
-                            } else if (applying) |target| {
-                                document.applyToPrefab(primary, component, target) catch |err| document.status.set("cannot apply {s}: {t}", .{ name, err });
-                            }
-                        };
+                        // An override's own buttons, the kind's: last, since they may remove what `value`
+                        // points at.
+                        Kind.showOverride(document, primary, component, registry_index);
                     }
                     if (!keep) for (document.selection.uuids()) |uuid| {
-                        if (format == .scene2d) instances.removeOwn(&document.scene, &document.resolution, uuid, component) else _ = document.scene.remove(uuid, component);
+                        document.removeOwn(uuid, component);
                     };
                     // A fit ticked or unticked is every selected entity's; the frame's refit then fits each to
                     // what it draws.
@@ -234,43 +204,6 @@ fn For(comptime format: Format) type {
                     };
                 };
             }
-        }
-
-        /// What its prefabs give: shown as the game will see it, read-only, each with "Override" to make it its
-        /// own. Only while every selected entity has prefabs giving it values, which is what each would be
-        /// overridden from — each its own; the primary's are shown. A request to edit the prefab, if asked.
-        fn showFromPrefab(document: *Document, primary: engine.asset.EntityUuid, inspector: imgui.inspector.Inspector(Widgets), registry_index: *const RegistryIndex) ?Request {
-            const prefab_handle = findDefiningPrefab(document) orelse return null;
-            const origin = document.resolution.origins.get(primary) orelse return null;
-            var request: ?Request = null;
-            const prefab = origin.inherited;
-            var title: [64:0]u8 = undefined;
-            const prefab_name = if (RegistryIndex.find(RegistryIndex.Prefab, registry_index.prefabs, prefab_handle)) |entry| entry.name else "its prefab";
-            const heading: [:0]const u8 = std.fmt.bufPrintSentinel(&title, "From {s}", .{prefab_name}, 0) catch "From its prefab";
-            ig.separatorText(heading.ptr);
-            if (ig.smallButton(icons.prefab ++ "  Edit prefab")) request = .{ .edit_prefab = prefab_handle };
-            ig.setItemTooltip("Open the prefab that defines it, over the scene: everything made from it follows when it is saved");
-            inline for (info.field_names, info.field_types) |name, T| {
-                const component = @field(Document.Scene.Component, name);
-                if (comptime engine.scene2d.isOverridable(component)) {
-                    if (isAllFromPrefab(document, component)) {
-                        ig.pushID("from_prefab_" ++ name);
-                        defer ig.popID();
-                        if (ig.collapsingHeader(comptime imgui.inspector.title(name), .{})) {
-                            var shown = @field(prefab, name).?;
-                            ig.beginDisabled(true);
-                            _ = inspector.editFields(T, &shown);
-                            ig.endDisabled();
-                        }
-                        if (ig.smallButton("Override")) {
-                            instances.override(&document.scene, &document.resolution, document.prng.random(), document.selection.uuids(), component) catch |err| {
-                                document.status.set("cannot override {s}: {t}", .{ name, err });
-                            };
-                        }
-                    }
-                }
-            }
-            return request;
         }
 
         /// "Add component": what some selected entity lacks, adding it giving each that lacks it the default;
@@ -291,16 +224,16 @@ fn For(comptime format: Format) type {
                     // Not what the prefab gives — that is "Override" — nor `prefab`: an instance is made by
                     // placing a prefab; nor `parent`, which is the picker's; nor a tag or a transform, which
                     // every entity has.
-                    if (comptime !isNamed(name, &.{ "prefab", "parent", "tag", "transform", "override_entry" })) if (findSelectionCoverage(document, component) != .all and !isAllFromPrefab(document, component) and
+                    if (comptime !isNamed(name, &.{ "prefab", "parent", "tag", "transform", "override_entry" })) if (findSelectionCoverage(document, component) != .all and !document.isSelectionFromPrefab(component) and
                         (filter.len == 0 or std.ascii.findIgnoreCase(comptime imgui.inspector.title(name), filter) != null) and
                         ig.selectable(comptime componentIcon(name) ++ "  " ++ imgui.inspector.title(name)))
                     {
                         for (document.selection.uuids()) |uuid| {
                             // An instance's entity takes it in its override entry, made if need be.
-                            const own = if (format == .scene2d) instances.ensureOwn(&document.scene, &document.resolution, document.prng.random(), uuid) catch |err| {
+                            const own = document.ensureOwn(uuid) catch |err| {
                                 document.status.set("cannot add {s}: {t}", .{ name, err });
                                 break;
-                            } else uuid;
+                            };
                             if (document.scene.has(own, component)) continue;
                             var added = engine.scene.storage.makeDefault(T);
                             fillUnsetAssets(T, &added, registry_index);
@@ -323,62 +256,10 @@ fn For(comptime format: Format) type {
             }
         }
 
-        /// Why the primary draws nothing, where the edit view could not draw it, and a light in an unlit
-        /// scene, which would otherwise look like a light that does not work.
+        /// Why the primary draws nothing, where the edit view could not draw it, and what else the kind
+        /// warns of (`Kind.showDrawFailures`).
         fn showDrawFailures(document: *Document, primary: engine.asset.EntityUuid, view2d: *SceneView2D, view3d: *const SceneView3D, owned: *engine.AssetSet) void {
-            if (format == .scene3d) {
-                // A mesh its view could not draw would otherwise show only as nothing where it stands.
-                if (view3d.drawing.findFailure(primary)) |err| ig.textColored(theme.error_text, "Cannot draw: %s", @errorName(err).ptr);
-                return;
-            }
-            // A name the atlas lacks — the atlas re-exported, or typed into the file — would otherwise show
-            // only as the sprite vanishing from the viewport. As drawn: an instance's sprite may be its
-            // prefab's.
-            if (document.resolved.has(primary, .transform) and document.resolved.has(primary, .sprite)) {
-                if (view2d.drawing.resolveSprite(view2d.drawnOf(document), owned, primary)) |_| {} else |err| {
-                    ig.textColored(theme.error_text, "Cannot draw: %s", @errorName(err).ptr);
-                }
-                // An animator plays an atlas's frame tags; a whole texture stands still, in the game as here.
-                if (document.resolved.get(primary, .sprite).?.source == .texture and document.resolved.has(primary, .animation)) {
-                    ig.textColored(theme.error_text, "Not animated: an animator plays an atlas's frames, and this sprite is a whole texture.");
-                }
-            }
-            if (document.resolved.has(primary, .tilemap) and document.resolved.has(primary, .transform)) {
-                if (view2d.drawing.findFailure(primary, .tilemap)) |err| {
-                    ig.textColored(theme.error_text, "Cannot draw the tilemap: %s", @errorName(err).ptr);
-                }
-            }
-            if (document.resolved.has(primary, .text) and document.resolved.has(primary, .transform)) {
-                if (view2d.drawing.findFailure(primary, .text)) |err| {
-                    ig.textColored(theme.error_text, "Cannot draw the text: %s", @errorName(err).ptr);
-                }
-            }
-            // An unlit scene draws no light at all, which would otherwise look like a light that does not
-            // work. A prefab has no settings: its lights show in the scenes it is placed in.
-            if (!document.isPrefab() and document.resolved.has(primary, .light) and document.scene.settings.environment.ambient == null) {
-                ig.textColored(theme.error_text, "This scene is unlit: lights show once its Environment has an ambient.");
-                if (ig.button(icons.lighting ++ "  Light the scene")) lightScene(&document.scene.settings);
-                ig.setItemTooltip("Set the ambient to white: the scene looks as it does now, its lights added on top. Darker, under the Scene's Environment, dims it so they stand out.");
-            }
-        }
-
-        /// The animator `handle` under a header of its own: an asset, so every entity drawn by it follows an
-        /// edit, edited in place in the scene's animator edits (`AnimatorEdits`) and written by Save. A scene's
-        /// alone: a prefab's document is drawn through the scene's edits, and says so.
-        fn showAnimator(document: *Document, inspector: imgui.inspector.Inspector(Widgets), registry_index: *const RegistryIndex, handle: engine.asset.AnimatorHandle) void {
-            var title: [80:0]u8 = undefined;
-            const name = if (RegistryIndex.find(RegistryIndex.Animator, registry_index.animators, handle)) |entry| entry.name else "(unregistered)";
-            const heading = std.fmt.bufPrintSentinel(&title, icons.animation ++ "  Animator {s}", .{name}, 0) catch icons.animation ++ "  Animator";
-            ig.pushID("animator_asset");
-            defer ig.popID();
-            if (!ig.collapsingHeader(heading.ptr, .{ .default_open = true })) return;
-            ig.setItemTooltip("The animator asset: every entity it animates follows an edit, and Save writes its file");
-            if (document.isPrefab()) return ig.textDisabled("Edited from a scene it animates, which a prefab is drawn through.");
-            const edited = document.animator_edits.get(handle) orelse {
-                if (document.animator_edits.isKnown(handle)) return ig.textDisabled("Its source could not be read: the Log has why.");
-                return ig.textDisabled("Being read.");
-            };
-            if (inspector.editFields(engine.animation.Animator, &edited.animator)) edited.touch();
+            Kind.showDrawFailures(document, primary, view2d, view3d, owned);
         }
 
         /// A component header's right-click menu: back to its defaults, removed (`keep`, as its close button
@@ -406,7 +287,7 @@ fn For(comptime format: Format) type {
             ig.separator();
             // Every entity has a tag and a transform: neither is removed — but an override of an instance's
             // entity's transform is, which reverts it.
-            const removable = component != .tag and (component != .transform or (format == .scene2d and instances.isInstanceEntity(&document.scene, &document.resolution, primary)));
+            const removable = component != .tag and (component != .transform or document.isInstanceEntity(primary));
             if (ig.menuItemEx("Remove", null, false, removable)) keep.* = false;
         }
 
@@ -471,55 +352,9 @@ fn For(comptime format: Format) type {
             ig.textColored(theme.error_text, "%s", why.ptr);
         }
 
-        /// The prefab that defines the primary — an instance's own, or, for an instance's entity, the one its
-        /// prefab entity is in — when every selected entity has prefabs giving it values; `null` otherwise.
-        fn findDefiningPrefab(document: *Document) ?engine.asset.PrefabHandle {
-            for (document.selection.uuids()) |uuid| if (!document.resolution.origins.contains(uuid)) return null;
-            const targets = document.findApplyTargets(document.selection.primary orelse return null);
-            var defining: ?engine.asset.PrefabHandle = null;
-            for (targets.constSlice()) |target| switch (target.place) {
-                .root, .entity => {
-                    defining = target.prefab;
-                    break;
-                },
-                .entry => {},
-            };
-            return defining;
-        }
-
         /// `uuid`'s own `component`: the entity's, or, for an entity an instance made, its override entry's.
         fn findOwnValue(document: *Document, uuid: engine.asset.EntityUuid, comptime component: Document.Scene.Component) ?*Document.Scene.Type(component) {
-            if (format == .scene3d) return document.scene.get(uuid, component);
-            return document.scene.get(instances.findOwn(&document.scene, &document.resolution, uuid) orelse return null, component);
-        }
-
-        /// Whether every selected entity draws `component`: its own, or its prefabs'.
-        fn isAllDrawn(document: *Document, comptime component: Document.Scene.Component) bool {
-            if (document.selection.count() == 0) return false;
-            for (document.selection.uuids()) |uuid| {
-                if (!document.drawn().has(uuid, component)) return false;
-            }
-            return true;
-        }
-
-        /// Whether `component` comes from the prefab on every selected entity. Never in 3D, which has no
-        /// prefabs.
-        fn isAllFromPrefab(document: *Document, comptime component: Document.Scene.Component) bool {
-            if (format == .scene3d) return false;
-            if (document.selection.count() == 0) return false;
-            for (document.selection.uuids()) |uuid| {
-                if (!instances.isFromPrefab(&document.scene, &document.resolution, uuid, component)) return false;
-            }
-            return true;
-        }
-
-        /// Whether `component` is an override of the prefab's on every selected entity.
-        fn isAllOverride(document: *Document, comptime component: Document.Scene.Component) bool {
-            if (document.selection.count() == 0) return false;
-            for (document.selection.uuids()) |uuid| {
-                if (!instances.isOverride(&document.scene, &document.resolution, uuid, component)) return false;
-            }
-            return true;
+            return document.scene.get(document.findOwn(uuid) orelse return null, component);
         }
 
         /// How many selected entities have a component of their own: every one, some, or none.
@@ -535,12 +370,6 @@ fn For(comptime format: Format) type {
             return if (with == document.selection.count()) .all else .some;
         }
     };
-}
-
-/// `settings` lit by a white ambient: what is drawn looks as it did unlit — multiplied by one — with
-/// its lights added on top. Everything else about the environment is kept.
-fn lightScene(settings: *engine.scene2d.Settings) void {
-    settings.environment.ambient = .white;
 }
 
 /// A component's glyph in its header and in "Add component".
@@ -734,14 +563,4 @@ test "a sprite added names the registry's first atlas through its source, and a 
     var photo: engine.renderer2d.sprite.Sprite = .{ .source = .{ .texture = .{ .value = 0 } } };
     fillUnsetAssets(engine.renderer2d.sprite.Sprite, &photo, &registry_index);
     try std.testing.expect(photo.source.texture.eql(.fromInt(0x00000000_0000_4000_8000_0000000000b1)));
-}
-
-test "lighting a scene gives it a white ambient and keeps the rest of its environment" {
-    var settings: engine.scene2d.Settings = .{};
-    settings.environment.exposure = 2;
-    settings.environment.tonemap = .aces;
-    lightScene(&settings);
-    try std.testing.expectEqual(@as(?engine.math.Color, .white), settings.environment.ambient);
-    try std.testing.expectEqual(@as(f32, 2), settings.environment.exposure);
-    try std.testing.expectEqual(engine.render_parts.Tonemap.aces, settings.environment.tonemap);
 }

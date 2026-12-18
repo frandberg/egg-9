@@ -1,5 +1,5 @@
 //! Prefab instances as the editor edits them: authored in `Document.scene` — an instance and the
-//! override entries of its entities (`engine.scene2d.OverrideEntry`) — and drawn from `Document.resolved`
+//! override entries of its entities (`engine.scene2d.OverrideEntry`) — and drawn from `Parts2D.resolved`
 //! (`editor/CLAUDE.md`, Prefab instances).
 //!
 //! **Every entity a prefab gave values to is edited alike** — an instance or an entity under one: what

@@ -1,5 +1,5 @@
 //! How the viewport's left button acts on the primary selection's tilemap: the tile brush's settings.
-//! A stroke under way is the document's (`Document.stroke`): it is a change to the maps, not a setting.
+//! A stroke under way is the document's (`Parts2D.stroke`): it is a change to the maps, not a setting.
 
 /// Painting, rather than picking and moving.
 painting: bool = false,

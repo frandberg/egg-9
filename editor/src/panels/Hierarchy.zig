@@ -153,7 +153,7 @@ fn For(comptime format: Format) type {
             const children = try sortedChildren(allocator, document, uuid);
             defer allocator.free(children);
             const selected = document.selection.contains(uuid);
-            const made = if (format == .scene2d) instances.isInstanceEntity(&document.scene, &document.resolution, uuid) else false;
+            const made = document.isInstanceEntity(uuid);
             const tag = document.findLabel(uuid) orelse if (made) "(an entity of its prefab)" else "(untagged)";
 
             // The uuid's bytes are the row's id: its tag may change under a rename, and two rows' tags may
@@ -172,7 +172,7 @@ fn For(comptime format: Format) type {
                 .draw_lines_to_nodes = true,
                 .nav_left_jumps_to_parent = true,
             };
-            const instance = made or if (format == .scene2d) document.scene.has(uuid, .prefab) else false;
+            const instance = made or document.isInstance(uuid);
             // Filtering, a row shown only for a match below it is dimmed.
             const context_only = frame.shown != null and std.ascii.findIgnoreCase(tag, std.mem.sliceTo(&self.filter, 0)) == null;
             const is_renaming = if (self.renaming) |renamed| renamed.eql(uuid) else false;
@@ -288,25 +288,24 @@ fn For(comptime format: Format) type {
             } else try document.selection.set(document.allocator, uuid);
         }
 
+        /// The components that say what an entity is, each with its glyph, in the order a person would call
+        /// it by them: a kind's own.
+        const naming = switch (format) {
+            .scene2d => .{
+                .{ "prefab", icons.prefab }, .{ "tilemap", icons.tilemap }, .{ "text", icons.text },
+                .{ "sprite", icons.sprite }, .{ "shape", icons.shape },     .{ "light", icons.light },
+                .{ "camera", icons.camera }, .{ "body", icons.body },
+            },
+            .scene3d => .{ .{ "mesh", icons.mesh }, .{ "light", icons.light }, .{ "camera", icons.camera }, .{ "body", icons.body } },
+        };
+
         /// What an entity is, as drawn — an instance's components are its prefab's — by the first it has of
         /// what a person would call it.
         fn iconOf(document: *const Document, uuid: EntityUuid) [:0]const u8 {
             const drawn = document.drawn().entity(uuid) orelse return icons.entity;
-            if (format == .scene3d) {
-                if (drawn.mesh != null) return icons.mesh;
-                if (drawn.light != null) return icons.light;
-                if (drawn.camera != null) return icons.camera;
-                if (drawn.body != null) return icons.body;
-                return icons.entity;
-            }
-            if (drawn.prefab != null or document.isPrefab()) return icons.prefab;
-            if (drawn.tilemap != null) return icons.tilemap;
-            if (drawn.text != null) return icons.text;
-            if (drawn.sprite != null) return icons.sprite;
-            if (drawn.shape != null) return icons.shape;
-            if (drawn.light != null) return icons.light;
-            if (drawn.camera != null) return icons.camera;
-            if (drawn.body != null) return icons.body;
+            // Every entity of a prefab's document is the prefab's.
+            if (document.isPrefab()) return icons.prefab;
+            inline for (naming) |pair| if (@field(drawn, pair[0]) != null) return pair[1];
             return icons.entity;
         }
 

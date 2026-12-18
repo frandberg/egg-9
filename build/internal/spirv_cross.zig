@@ -35,6 +35,6 @@ pub fn createConverter(b: *std.Build, target: std.Build.ResolvedTarget, optimize
             .link_libcpp = true,
         }),
     });
-    exe.root_module.addCSourceFiles(.{ .root = upstream.path("SPIRV-Cross-vulkan-sdk-1.4.309.0"), .files = &sources, .flags = &.{"-std=c++11"} });
+    exe.root_module.addCSourceFiles(.{ .root = upstream.path(""), .files = &sources, .flags = &.{"-std=c++11"} });
     return exe;
 }

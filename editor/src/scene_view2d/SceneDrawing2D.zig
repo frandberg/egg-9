@@ -138,7 +138,7 @@ pub const Refused = struct {
 };
 
 /// A scene as drawn: its entities, each where its hierarchy places it in the world — the scene as
-/// the game will load it (`Document.resolved`) and that scene's `Document.hierarchy` — and the screen
+/// the game will load it (`Parts2D.resolved`) and that scene's `Document.hierarchy` — and the screen
 /// its screen layer is on, if it is shown on one.
 pub const Drawn = struct {
     scene: *const Scene2D,

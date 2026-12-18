@@ -324,7 +324,7 @@ fn findIn(comptime format: Format, app: *Application, document: *document_file.D
         .rename => .{ .enabled = document.selection.count() == 1 and !made and !root, .label = label },
         // One entity, not already an instance: a prefab whose root is another's instance is a variant,
         // not built.
-        .save_as_prefab => .{ .enabled = format == .scene2d and document.selection.count() == 1 and !made and !isInstance(format, document, document.selection.primary.?), .label = label },
+        .save_as_prefab => .{ .enabled = document.selection.count() == 1 and !made and !document.isInstance(document.selection.primary.?), .label = label },
         .unparent => .{ .enabled = !made and hasParented(format, document), .label = label },
         // The scene's own entities: an instance's are its prefab's, and listed by none.
         .new_collection => .{ .enabled = selected and !made, .label = label },
@@ -359,12 +359,6 @@ fn hasParented(comptime format: Format, document: *document_file.Document(format
     return false;
 }
 
-/// Whether `uuid` is a prefab's instance, which only a 2D scene has.
-fn isInstance(comptime format: Format, document: *document_file.Document(format), uuid: engine.asset.EntityUuid) bool {
-    if (format != .scene2d) return false;
-    return document.scene.has(uuid, .prefab);
-}
-
 /// What `id` does: the one place each command's effect is written.
 fn run(app: *Application, id: Id) !void {
     switch (app.editing()) {
@@ -385,15 +379,9 @@ fn runIn(comptime format: Format, app: *Application, document: *document_file.Do
         .duplicate => try document.duplicateSelection(),
         .delete => try document.deleteSelection(),
         .select_all => try document.selectAll(),
-        .frame_selection => if (format == .scene2d) app.view2d.frameSelection(document, &app.owned) else app.view3d.frameSelection(document, &app.owned),
+        .frame_selection => app.view(format).frameSelection(document, &app.owned),
         // Where the view is looking, so it is seen; a child at its parent's origin.
-        .new_entity => {
-            // In 3D, a few units ahead of the view.
-            const center = app.view2d.camera.transform().position;
-            const eye = app.view3d.camera.transform();
-            const at: document_file.Document(format).Transform = if (format == .scene2d) .{ .position = .{ .x = center.x, .y = center.y, .z = 0 } } else .{ .position = engine.math.Vector.add(eye.position, engine.math.Vector.mulScalar(eye.forward(), 5)) };
-            try document.add(.{ .transform = at }, "entity");
-        },
+        .new_entity => try document.add(.{ .transform = app.view(format).findNewEntityPlace() }, "entity"),
         .new_child => try document.add(.{ .parent = document.selection.primary.?, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } } }, "entity"),
         .rename => app.hierarchy_panel.beginRename(format, document.selection.primary.?, document),
         .unparent => try document.reparent(document.selection.uuids(), null),
