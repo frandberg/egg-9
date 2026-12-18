@@ -83,7 +83,8 @@ At the root:
     first, a recording frame's until it is submitted or canceled, the global tables' elements and runs
     reused and coalesced, a push of shader constants reaching every stage it overlaps, each
     covering all of it, a write's range and the writes open on a buffer or texture, a texture
-    write's levels each at a multiple of its texel and its copy's, a pass refusing mixed samples and a
+    write's levels each at a multiple of its texel and its copy's — a BC format's in rows of whole
+    blocks, a level's edge rounded up, and a region of part of a block refused — a pass refusing mixed samples and a
     target both sampled and drawn or resolved into, and a frame slot's readings a finished frame's —
     none while it runs or once it was canceled — the newest read, a slot's or the one kept;
   - **`core`, `application`**: the atlas's pixels-to-texcoords and its animations' play order, a ray
@@ -243,7 +244,8 @@ At the root:
   name it and not for a canceled one, a full table waiting for what was destroyed, offscreen runs reclaimed across resizes with the
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the device's limits —
   its sampler table, anisotropy and constants — texture uploads (a mip chain in one write, staging
-  offsets aligned, a chain the texture cannot hold refused, a second write refused), the
+  offsets aligned, a BC7 chain in rows of blocks and a region of part of a block refused, a chain
+  the texture cannot hold refused, a second write refused), the
   frame-scoped-write rejections, offscreen frames headless with every slot reused, a canceled frame
   and a refused render pass leaving their targets as the last submitted frame left them, a depth target written by a pass with no color and sampled by the next at frame depths 1
   and 3, a static index buffer written and bound with 32-bit indices, a sampler asking more anisotropy than
@@ -304,7 +306,7 @@ At the root:
   on the CPU, and what was drawn, clustered — the clusters' triangles as the GPU counted them — and culled. Refuses a debug build.
 - `zig build test-golden` — on the Metal backend, against a set of references: one fixed scene
   through `Renderer2D` → readback, compared against `tests/rendering/references/scene.png` and against hand-derived probe pixels; background layers
-  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a text's shadow under it on the screen layer; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling
+  through `Renderer2D.drawBackground` against `background.png` and their own probes; nearest and linear quads, and nearest and linear background layers, in one frame each, probed at a texel boundary; a quad with no texture drawn as exactly its tint; a hand-made BC7 texture drawn as its blocks say, its last row of blocks past its edge included; a distance-field quad as its tint inside a hand-made disc's edge, the clear outside it and between on it, and drawn smaller than its texels, each pixel covered by its share inside a straight edge; a quad cut to its ellipse — a disc, a ring, and a textured quad drawn from part of its texture — its tint inside, the clear outside and between on the edge; an outlined rectangle drawn as a band inside its edge, each pixel once; text in the fixtures' baked Inter against `references/text.png` and its own probes; a text's shadow under it on the screen layer; a screen-layer quad on exact output pixels whatever the camera does, encoded once on an sRGB and a unorm output; the environment's tonemaps and exposure, lights over an ambient, unlit quads in the dark, a normal-mapped quad lit from either side, turned, flipped and rotated in its page, and bloom's spread; a quad and a background layer at half size sampling
   their first mip level; and one fixed ImGui frame through `imgui_integration.Renderer`, against
   `references/imgui_{srgb,unorm}.png` and its own probes, plus an offscreen target shown as an ImGui
   image at depth 3 and an app image's filter, nearest and linear, and an output of another format, a

@@ -368,6 +368,31 @@ pub const Format = union(enum) {
                 else => null,
             };
         }
+
+        /// The smallest piece of the format with a whole number of bytes, or `null` for one whose
+        /// pieces this list does not know: a texel for an uncompressed format (`texelSize`), a 4×4
+        /// block for a BC one. What a texture write lays its rows out in — a row of blocks, as many
+        /// rows as blocks down a level, a level's edge rounded up to whole blocks.
+        pub fn texelBlock(format: Color) ?TexelBlock {
+            if (format.texelSize()) |size| return .{ .width = 1, .height = 1, .bytes = size };
+            return switch (format) {
+                .bc1_rgb_unorm_block, .bc1_rgb_srgb_block, .bc1_rgba_unorm_block, .bc1_rgba_srgb_block, .bc4_unorm_block, .bc4_snorm_block => .{ .width = 4, .height = 4, .bytes = 8 },
+                .bc2_unorm_block, .bc2_srgb_block, .bc3_unorm_block, .bc3_srgb_block, .bc5_unorm_block, .bc5_snorm_block, .bc6h_ufloat_block, .bc6h_sfloat_block, .bc7_unorm_block, .bc7_srgb_block => .{ .width = 4, .height = 4, .bytes = 16 },
+                else => null,
+            };
+        }
+    };
+
+    /// A format's smallest whole piece (`Color.texelBlock`): `width` × `height` texels in `bytes`.
+    pub const TexelBlock = struct {
+        width: u32,
+        height: u32,
+        bytes: usize,
+
+        /// The blocks across and down that cover `size`, each side rounded up to a whole block.
+        pub fn countBlocks(self: TexelBlock, width: u32, height: u32) struct { u32, u32 } {
+            return .{ std.math.divCeil(u32, width, self.width) catch unreachable, std.math.divCeil(u32, height, self.height) catch unreachable };
+        }
     };
 
     pub const Depth = enum {
@@ -409,6 +434,20 @@ test "a texel's size is its channels' bytes, and a compressed format has none" {
     try std.testing.expectEqual(@as(?usize, 8), Format.Color.r16g16b16a16_sfloat.texelSize());
     try std.testing.expectEqual(@as(?usize, 12), Format.Color.r32g32b32_sfloat.texelSize());
     try std.testing.expectEqual(@as(?usize, null), Format.Color.bc1_rgba_srgb_block.texelSize());
+}
+
+test "a texel block is a texel uncompressed, and four by four texels in BC's eight or sixteen bytes" {
+    try std.testing.expectEqual(Format.TexelBlock{ .width = 1, .height = 1, .bytes = 4 }, Format.Color.r8g8b8a8_srgb.texelBlock().?);
+    try std.testing.expectEqual(Format.TexelBlock{ .width = 1, .height = 1, .bytes = 1 }, Format.Color.r8_unorm.texelBlock().?);
+    try std.testing.expectEqual(Format.TexelBlock{ .width = 4, .height = 4, .bytes = 16 }, Format.Color.bc7_srgb_block.texelBlock().?);
+    try std.testing.expectEqual(Format.TexelBlock{ .width = 4, .height = 4, .bytes = 8 }, Format.Color.bc4_unorm_block.texelBlock().?);
+    try std.testing.expectEqual(Format.TexelBlock{ .width = 4, .height = 4, .bytes = 8 }, Format.Color.bc1_rgb_srgb_block.texelBlock().?);
+    try std.testing.expectEqual(@as(?Format.TexelBlock, null), Format.Color.astc_4x4_srgb_block.texelBlock());
+    // A level's edge rounded up: 6×5 is 2×2 blocks, 1×1 one.
+    const bc7 = Format.Color.bc7_unorm_block.texelBlock().?;
+    try std.testing.expectEqual(.{ @as(u32, 2), @as(u32, 2) }, bc7.countBlocks(6, 5));
+    try std.testing.expectEqual(.{ @as(u32, 1), @as(u32, 1) }, bc7.countBlocks(1, 1));
+    try std.testing.expectEqual(.{ @as(u32, 6), @as(u32, 5) }, Format.Color.r8_unorm.texelBlock().?.countBlocks(6, 5));
 }
 
 test "a packed format's texel is its pack's bytes" {

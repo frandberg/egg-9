@@ -1,5 +1,5 @@
-//! Texture uploads against a real device: a mip chain written in one write, one copy per level, and
-//! the staging offsets a copy requires.
+//! Texture uploads against a real device: a mip chain written in one write, one copy per level, the
+//! staging offsets a copy requires, and BC7's rows of blocks.
 
 const std = @import("std");
 const harness = @import("harness.zig");
@@ -26,6 +26,7 @@ test "a mip chain is written in one write, each level its own size" {
     for (write.levels.constSlice(), 0..) |level, index| {
         try std.testing.expectEqual(Gpu.Texture.computeLevelSize(size, @intCast(index)), level.size);
         try std.testing.expectEqual(@as(usize, level.size.width) * 4, level.bytes_per_row);
+        try std.testing.expectEqual(level.size.height, level.rows);
         try std.testing.expectEqual(level.bytes_per_row * level.size.height, level.bytes.len);
         @memset(level.bytes, @intCast(index * 40));
     }
@@ -132,15 +133,38 @@ test "a texture or upload of no pixels, past the texture, or with rows shorter t
     try std.testing.expectError(error.TextureRowPitchInvalid, gpu.beginTextureWrite(texture, .{ .region = .{ .size = size, .bytes_per_row = 18 } }));
 }
 
-test "a texture in a block format is refused an upload laid out by texels" {
+test "a BC7 chain is written in rows of blocks, a level's edge rounded up to whole blocks" {
+    const backend = try harness.device(harness.headless(3));
+    const gpu = backend.gpuContext();
+    // Every Apple-silicon Mac samples BC, so a device that does not is no device this backend starts on.
+    try std.testing.expect(backend.device.device.supportsBcTextureCompression());
+
+    // 6×5, three levels: 2×2 blocks, then 3×2 and 1×1 in one block each.
+    const size: @import("math").Size2Du = .{ .width = 6, .height = 5 };
+    const texture = try gpu.createTexture(.{ .size = size, .format = .bc7_srgb_block, .mip_levels = 3 });
+    defer gpu.destroyTexture(texture);
+    const write = try gpu.beginTextureWrite(texture, .{ .chain = .{ .levels = 3 } });
+    errdefer gpu.cancelTextureWrite(write);
+    const rows = [_]u32{ 2, 1, 1 };
+    const pitches = [_]usize{ 32, 16, 16 };
+    for (write.levels.constSlice(), rows, pitches, 0..) |level, want_rows, want_pitch, index| {
+        try std.testing.expectEqual(Gpu.Texture.computeLevelSize(size, @intCast(index)), level.size);
+        try std.testing.expectEqual(want_rows, level.rows);
+        try std.testing.expectEqual(want_pitch, level.bytes_per_row);
+        try std.testing.expectEqual(level.bytes_per_row * level.rows, level.bytes.len);
+        @memset(level.bytes, 0);
+    }
+    try gpu.endTextureWrite(write);
+    try upload(gpu);
+}
+
+test "a BC region of part of a block is refused by name" {
     const backend = try harness.device(harness.headless(3));
     const gpu = backend.gpuContext();
 
-    // A block has no texel size to lay rows out by; every Apple-silicon Mac samples BC.
-    if (!backend.device.device.supportsBcTextureCompression()) return error.SkipZigTest;
-    const format: Gpu.Format.Color = .bc1_rgba_unorm_block;
-
-    const texture = try gpu.createTexture(.{ .size = .{ .width = 4, .height = 4 }, .format = format });
-    defer gpu.destroyTexture(texture);
-    try std.testing.expectError(error.TextureUploadFormatUnsupported, gpu.beginTextureWrite(texture, .{ .region = .{ .size = .{ .width = 4, .height = 4 } } }));
+    // Every color format Metal makes has blocks the uploads know, so one they do not
+    // (`error.TextureUploadFormatUnsupported`) is `gpu_parts.texture_upload`'s to provoke.
+    const bc7 = try gpu.createTexture(.{ .size = .{ .width = 8, .height = 8 }, .format = .bc7_unorm_block });
+    defer gpu.destroyTexture(bc7);
+    try std.testing.expectError(error.TextureUploadSizeInvalid, gpu.beginTextureWrite(bc7, .{ .region = .{ .size = .{ .width = 6, .height = 8 } } }));
 }

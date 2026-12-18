@@ -200,6 +200,12 @@ pub fn createTexture(self: Context, desc: Texture.Desc) Error!Texture.Handle {
 /// `cancelTextureWrite` on a failure in between. The copy runs on the transfer queue, not tied to a
 /// frame; the texture is safe to sample once `completedUploads` reaches the ticket that covers it.
 ///
+/// Each level is laid out in rows of the format's texel blocks (`Format.Color.texelBlock`, `Level.rows`):
+/// a row of texels for an uncompressed format, a row of 4×4 blocks for a BC one, a level's edge rounded
+/// up to whole blocks. A format whose blocks the interface does not know — ASTC, ETC — is
+/// `error.TextureUploadFormatUnsupported`, and a region that is not whole blocks short of the
+/// texture's edge `error.TextureUploadSizeInvalid`.
+///
 /// **A texture is written once.** A second write, or a second begun while the first is open, is
 /// `error.TextureAlreadyWritten`: by then frames may be sampling it, and a copy on the transfer queue
 /// cannot be ordered against them. To change what a texture holds, create another.
@@ -215,7 +221,7 @@ pub fn cancelTextureWrite(self: Context, write: Texture.WriteDesc) void {
     self.vtab.cancelTextureWrite(self.ctx, write);
 }
 
-/// Level 0's texels in `size`, as tight rows, in one call. A mip chain is written through
+/// Level 0's texels in `size`, as tight rows of the format's blocks, in one call. A mip chain is written through
 /// `beginTextureWrite`, one slice per level.
 pub fn uploadTextureSlice(self: Context, texture_handle: Texture.Handle, size: math.Size2Du, write_bytes: []const u8) Error!void {
     const write = try self.beginTextureWrite(texture_handle, .{ .region = .{ .size = size } });

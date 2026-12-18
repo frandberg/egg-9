@@ -122,7 +122,8 @@ pub fn endTextureWrite(self: *TransferContext, queue: *Queue, dst: *metal.Textur
             write.staging.buffer,
             level.offset,
             level.row_pitch,
-            level.row_pitch * level.size.height,
+            level.row_pitch * level.rows,
+            // In texels: a BC level's edge short of a whole block is copied as the level's size.
             .{ .width = level.size.width, .height = level.size.height, .depth = 1 },
             dst,
             0,
