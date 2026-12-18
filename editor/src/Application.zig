@@ -69,6 +69,7 @@ const Application = @This();
 pub const declaration: application.Declaration = .{
     .canvases = &.{.main},
     .gpu = true,
+    .audio = false,
     .time_step = application.hertz(60),
     .on_close = .ask,
     // A build from the editor reinstalls the game's assets, which the editor serves; what it

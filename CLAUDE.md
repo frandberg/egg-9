@@ -124,7 +124,7 @@ At the root:
     input fold's edges and focus rules; an app initialized where it lives, at its fields' defaults, its declaration checked —
     `onInit` against its start scene, a program's start scene against its app — and started on the
     scene its host names, the settings directory in Application Support, a game behind its library api — the description of its own components carried — started
-    in the host's memory, on the scene lent or refused without one,
+    in the host's memory, on the scene and the audio lent or refused without either,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
     anywhere the state reaches;
   - **`engine`**: what a scene needs loaded, listed by each component that names an asset; the sprite pass's draw order, quad packing and view culling — in clip space,
@@ -218,7 +218,7 @@ At the root:
     registry lacks — carrying an edit across a selection, a scene's collections — opened with it, what
     they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
     duplicate joining after its original and a paste joining none, the first save writing them and
-    recording their file — what the editor returns itself refused by name: a game needing a device or a canvas
+    recording their file — what the editor returns itself refused by name: a game needing a device, audio or a canvas
     its host cannot lend or failing to start, an entity lacking what drawing it needs and a screen
     entity with no screen, an entity with nothing to make a prefab of, a map or an animator the
     registry lacks, a new file where one is, a game library never built, a second program while one
@@ -621,12 +621,12 @@ math, utils                     leaf modules — no engine dependencies
 
 file_dialog                     the platform's own file dialogs, nativefiledialog-extended inside (src/file_dialog/)
 gpu_parts                       what every GPU backend is built from, on core: destruction queue, table indices, constants rules, SPIR-V's group size, what writes, passes and targets may ask
-mixer                           core's audio interface in portable Zig, on core, math and utils: voices, buses, fades, pitch, placement (src/mixer/)
+mixer                           core's audio interface in portable Zig, on core, math, utils and config: voices, buses, fades, pitch, placement (src/mixer/)
 coreaudio_api                   the audio output on darwin-zig, no mixer: AudioToolbox's default output unit calling a render function (src/coreaudio/)
 cocoa_api, metal_api            concrete backend implementations of core interfaces (Metal's on gpu_parts;
                                 GLFW's and Vulkan's, and where they meet, are the vulkan-glfw branch's)
   └─ metal_cocoa_integration    where Metal and Cocoa meet: a layer on a window's view, the display link
-       └─ runtime                glues backends + core + an application into one executable; above coreaudio_api, which it does not wire yet
+       └─ runtime                glues backends + core + an application into one executable, and the mixer to coreaudio_api
 ```
 
 The engine never names `application`, and the runtime never names the engine. An app — a game, the
@@ -636,8 +636,9 @@ editor — imports both: the engine for what it builds with, the contract for wh
 **Audio is one implementation and one output.** `core.Audio` is implemented once, by the `mixer`, in
 portable Zig — only the output is per platform, `coreaudio_api` on macOS. The output knows no mixer:
 it calls a render function it is handed on the platform's audio thread (`Mixer.render`), and the
-mixer knows no output. What runs a program wires the two, as it wires a window system to a GPU
-backend — no `*_integration` module, since neither side names the other. Nothing wires them yet.
+mixer knows no output. The runtime wires the two for an app declaring audio, as it wires a window
+system to a GPU backend — no `*_integration` module, since neither side names the other
+(`src/runtime/CLAUDE.md`).
 
 ### Structure
 
@@ -1273,13 +1274,15 @@ live`).
   queued on a lock-free ring to the audio thread and its ends collected by `pump`. Rendered headless
   by its tests. The output is `coreaudio_api` (`src/coreaudio/CLAUDE.md`): AudioToolbox's default
   output unit, taking the f32 format it is made for — the mixer's is 48 kHz stereo — and following the
-  system's device, calling a render function on Core Audio's real-time thread. Nothing wires the two yet, and no host provides audio to an app.
+  system's device, calling a render function on Core Audio's real-time thread. An app declaring audio
+  (`Declaration.audio`) is handed the mixer's `core.Audio` by the runtime, which renders it through
+  the output (`src/runtime/CLAUDE.md`).
 - **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa — AppKit's
   run loop calling the program's frames from a display link, its input through the input method (GLFW
   is the `vulkan-glfw` branch's); the runtime drives a program as its window system does
   (`src/runtime/CLAUDE.md`).
-- **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device, its
-  step, what closing means and whether it starts on a scene its host names; any host provides them
+- **The app contract** (`src/application/CLAUDE.md`): an app declares its canvases, the device,
+  audio, its step, what closing means and whether it starts on a scene its host names; any host provides them
   through `Context` and `onInit` and runs it as a `Hosted`, stepping it at its step and drawing it at
   the display's pace, each frame at the fraction of a step it is past the last — which the engine's
   worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). The

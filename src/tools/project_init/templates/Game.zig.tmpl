@@ -30,6 +30,9 @@ const Game = @This();
 pub const declaration: application.Declaration = .{
     .canvases = &.{.main},
     .gpu = true,
+    // `true` hands the game audio, `ctx.audio()`, which its program's platform provides
+    // (`src/root.zig`).
+    .audio = false,
     .time_step = application.hertz(60),
     .on_close = .quit,
     // `true` reads assets again when a build changes them while the game runs; then rebuild whatever

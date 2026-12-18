@@ -110,23 +110,25 @@ by relative path.
   so `app.install()` is a method rather than a second namespace re-describing the same thing.
   **The installation kind is decided at `App.create`**, not at `install`: the executable is compiled
   for it — `create` attaches the `install_options` module the runtime reads (where the assets sit,
-  the GPU backend and the window system) — so an exe built by any step compiles.
+  the GPU backend, the window system and the audio output) — so an exe built by any step compiles.
   Supplied by `install`, an exe built by another step would fail from inside the engine, with nothing in the type system
   saying the two were coupled. Holding `name` as a field is what stops the executable name,
   `app_name` and `bundle_name` drifting apart. Re-exports the install vocabulary so callers need only
   this file.
-  - **The GPU backend and the window system are the target's** (`App.choosePlatform`): Metal on
-    Cocoa — never an option, since the platform has one of each — and `create` adds the window
-    system's module, the backend's and the one where the two meet alone to the runtime's clone
-    (`cocoa_api`, `metal_api`, `metal_cocoa_integration`): a module imported is a module whose
-    libraries are linked, used or not. **A target other than macOS is refused at configure time**
+  - **The GPU backend, the window system and the audio output are the target's**
+    (`App.choosePlatform`): Metal on Cocoa, and Core Audio — never an option, since the platform has
+    one of each — and `create` adds the window system's module, the backend's, the one where the two
+    meet and the output's alone to the runtime's clone (`cocoa_api`, `metal_api`,
+    `metal_cocoa_integration`, `coreaudio_api`): a module imported is a module whose libraries are
+    linked, used or not. The `mixer` is every program's, in the runtime's template: portable Zig,
+    linking nothing. **A target other than macOS is refused at configure time**
     (`createModules`, with `std.process.fatal`), naming the `vulkan-glfw` branch, where Windows and
     Linux build on Vulkan and GLFW; the selection points keep their shape with one arm each —
-    `choosePlatform`, `GpuApi` and `WindowSystemApi`, and the runtime's switch on them — so the
+    `choosePlatform`, `GpuApi`, `WindowSystemApi` and `AudioApi`, and the runtime's switch on them — so the
     branch adds an arm rather than a mechanism. **One instance of darwin-zig's bindings serves both**
     (`createModules`): two would be two sets of types for one class, and the layer one makes would
     not be the layer the other takes. A program names no backend; `GpuApi` is `src/config/gpu.zig`'s,
-    which the build reads by relative path.
+    and `AudioApi` `src/config/audio.zig`'s, which the build reads by relative path.
 - `assets/assets.zig` — the asset build graph; `internal/shaders.zig` — `compileShader` and the
   engine's own shaders (below); `internal/fingerprint.zig` — the fingerprint (above);
   `internal/imgui.zig` — Dear ImGui's C build and its bindings, and `internal/file_dialog.zig` — the

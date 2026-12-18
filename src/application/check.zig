@@ -127,11 +127,11 @@ fn expectNamed(comptime message: ?[]const u8, comptime needle: []const u8) !void
 }
 
 /// A declaration with nothing in it beyond what a fake app needs to be one.
-const headless: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+const headless: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
 
 /// The whole interface, with a canvas and the optional methods.
 const Complete = struct {
-    pub const declaration: interface.Declaration = .{ .canvases = &.{.main}, .gpu = true, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+    pub const declaration: interface.Declaration = .{ .canvases = &.{.main}, .gpu = true, .audio = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     pub fn onInit(_: *Complete, _: Context(declaration)) !void {}
     pub fn onDeinit(_: *Complete) void {}
     pub fn onUpdate(_: *Complete, _: core.Input, _: std.Io.Duration) !Request {
@@ -155,7 +155,7 @@ test "an app without a declaration is told to write one" {
 
 test "a canvas declared twice is refused, by name" {
     const Twice = struct {
-        pub const declaration: interface.Declaration = .{ .canvases = &.{ .main, .map, .main }, .gpu = true, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: interface.Declaration = .{ .canvases = &.{ .main, .map, .main }, .gpu = true, .audio = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     };
     try expectNamed(comptime check(Twice), "declares the canvas .main twice");
 }
@@ -224,7 +224,7 @@ test "an onRender of the wrong shape is rejected, by name, though onRender is op
 
 test "an app asking before it closes is told it needs onEvent" {
     const Asks = struct {
-        pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .ask, .reload_assets = false, .start_scene = false };
+        pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = interface.hertz(60), .on_close = .ask, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: core.Input, _: std.Io.Duration) !Request {
@@ -265,7 +265,7 @@ test "a program giving a canvas two windows is refused, by name" {
 
 /// A headless app starting on the scene its host names.
 const Starting = struct {
-    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
+    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
     pub fn onInit(_: *Starting, _: Context(declaration), _: asset.SceneHandle) !void {}
     pub fn onDeinit(_: *Starting) void {}
     pub fn onUpdate(_: *Starting, _: core.Input, _: std.Io.Duration) !Request {

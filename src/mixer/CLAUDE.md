@@ -1,7 +1,7 @@
 # src/mixer/
 
-Module name `mixer` — `core.Audio`'s one implementation, in portable Zig, on `core`, `math` and
-`utils`. Only the output that calls `Mixer.render` is per platform; this file holds what is the
+Module name `mixer` — `core.Audio`'s one implementation, in portable Zig, on `core`, `math`,
+`utils` and `config`. Only the output that calls `Mixer.render` is per platform; this file holds what is the
 mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
 
 - **Layout**: `Mixer.zig` (the principal type: `core.Audio` on the app's thread, `render` for the
@@ -101,7 +101,9 @@ mixer's. The interface's rules are `src/core/CLAUDE.md`'s.
 - **Problems on the audio thread are counted, never logged there** (`Graph.waits`): an end or a release
   that had to wait for room in the event ring. `pump` warns of it once, under `mixer` — it means `pump`
   is called less often than the audio thread fills the ring.
-- **How much a mixer holds is `Mixer.Options`**: voices, buses and the command ring's length, all
-  allocated at `init`: whoever makes the mixer chooses them, or takes the defaults `Options` gives.
+- **How much a mixer holds is a program's `Config.audio`** (`config.AudioConfig`): voices, buses and
+  the command ring's length, all allocated at `init`: whoever makes the mixer chooses them, or takes
+  the defaults. The platform config's own type, not one of the mixer's that the runtime copies it
+  into, as the Metal backend takes `config.GpuConfig`: one set of fields and defaults, said once.
 - **Hazard: with no device the output stops calling**, so voices hold where they were and `isPlaying`
   stays true; nothing ends until the output calls again.

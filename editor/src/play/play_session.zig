@@ -34,10 +34,10 @@ const panel_size: ig.Vec2 = .{ .x = 640, .y = 360 };
 /// A game played by a host that declares `host` — the editor's own declaration — through the game's
 /// `GameApi` (`application.library`): its canvases, its device and its step known at run time, so one
 /// editor plays whatever game it has loaded. What the game declares is checked when play starts.
-/// What `start` refuses: a step not the host's, a device or a canvas the host cannot lend, a start
-/// scene the registry lacks, what the scene's save refuses, a game that fails to start, and out of
-/// memory.
-pub const StartError = std.mem.Allocator.Error || error{ TimeStepMismatch, GameNeedsGpu, GameNeedsCanvas, SceneUnregistered, GameFailed, TagEmpty, InvalidUtf8, FloatNotFinite };
+/// What `start` refuses: a step not the host's, a device, audio or a canvas the host cannot lend, a
+/// start scene the registry lacks, what the scene's save refuses, a game that fails to start, and out
+/// of memory.
+pub const StartError = std.mem.Allocator.Error || error{ TimeStepMismatch, GameNeedsGpu, GameNeedsAudio, GameNeedsCanvas, SceneUnregistered, GameFailed, TagEmpty, InvalidUtf8, FloatNotFinite };
 
 pub fn PlaySession(comptime host: application.Declaration) type {
     return struct {
@@ -124,6 +124,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
             // known only at run time.
             if (api.time_step.toNanoseconds() != host.time_step.toNanoseconds()) return error.TimeStepMismatch;
             if (api.gpu and !host.gpu) return error.GameNeedsGpu;
+            if (api.audio and !host.audio) return error.GameNeedsAudio;
             if (api.canvases.len > 0 and (host.canvases.len == 0 or primary == null)) return error.GameNeedsCanvas;
             if (api.start_scene and scene == null) return error.SceneUnregistered;
 
@@ -164,6 +165,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
                 .environ = ctx.environ,
                 .args = ctx.args,
                 .device = if (comptime host.gpu) ctx.gpu() else null,
+                .audio = null,
                 .clipboard = if (comptime host.canvases.len > 0) ctx.clipboard() else null,
                 .canvases = current.canvases.items,
                 .start_scene = scene,
@@ -180,7 +182,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// memory, heap, canvases and input kept: the game's `onReload` runs once. Refused, the game
         /// untouched, as `error.LayoutChanged` when the rebuilt code lays its state out differently
         /// (`GameApi.state_layout`), and as `error.DeclarationChanged` when it declares other canvases,
-        /// another step or the device differently from what play lent it. A reload the game fails is
+        /// another step, or the device or audio differently from what play lent it. A reload the game fails is
         /// `error.GameFailed`, its error's name in `failure`, the game then on `api`'s code.
         pub fn swap(self: *Self, api: *const GameApi) error{ LayoutChanged, DeclarationChanged, GameFailed }!void {
             const current = if (self.current) |*current| current else return;
@@ -194,7 +196,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         }
 
         fn declaresTheSame(a: *const GameApi, b: *const GameApi) bool {
-            if (a.gpu != b.gpu or a.time_step.toNanoseconds() != b.time_step.toNanoseconds()) return false;
+            if (a.gpu != b.gpu or a.audio != b.audio or a.time_step.toNanoseconds() != b.time_step.toNanoseconds()) return false;
             if (a.canvases.len != b.canvases.len) return false;
             for (a.canvases, b.canvases) |x, y| if (!std.mem.eql(u8, x, y)) return false;
             return true;
@@ -337,7 +339,7 @@ var counter_updates: u32 = 0;
 /// is harmless here, as for `application.check`. It declares no canvases and takes no device, and is
 /// played through its api as a loaded game is (`application.library.Library`), with no library.
 const Counter = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     pub fn onInit(_: *Counter, _: application.Context(declaration)) !void {
         counter_updates = 0;
     }
@@ -350,7 +352,7 @@ const Counter = struct {
 
 /// The host a test plays `Counter` from: headless, as `Counter` is, so it lends no device and no
 /// clipboard.
-const test_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+const test_host: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
 const TestSession = PlaySession(test_host);
 
 fn testHostContext(environ: *const std.process.Environ.Map) TestSession.HostContext {
@@ -361,6 +363,7 @@ fn testHostContext(environ: *const std.process.Environ.Map) TestSession.HostCont
         .environ = environ,
         .args = &.{},
         .device = null,
+        .mixer = null,
         .system_clipboard = null,
         .canvases = .initUndefined(),
     });
@@ -406,7 +409,7 @@ test "a scene that cannot be saved does not play, and says where" {
 
 test "a game stepped at another rate than its host is refused" {
     const Slow = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(30), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(30), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
@@ -424,7 +427,7 @@ test "a game stepped at another rate than its host is refused" {
 
 test "a game needing what its host cannot lend, or failing to start, is refused by name" {
     const Drawing = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = true, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = true, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
@@ -432,7 +435,15 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
         }
     };
     const Windowed = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+            return .none;
+        }
+    };
+    const Sounding = struct {
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = true, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {}
         pub fn onDeinit(_: *@This()) void {}
         pub fn onUpdate(_: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
@@ -440,7 +451,7 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
         }
     };
     const Failing = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), _: application.Context(declaration)) !void {
             return error.LevelMissing;
         }
@@ -455,8 +466,9 @@ test "a game needing what its host cannot lend, or failing to start, is refused 
     defer environ.deinit();
     var session: TestSession = .{};
     var diagnostics: engine.scene.storage.Diagnostics = .{};
-    // The test host is headless: no device, no canvas.
+    // The test host is headless: no device, no audio, no canvas.
     try std.testing.expectError(error.GameNeedsGpu, session.start(testHostContext(&environ), application.library.Library(Drawing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
+    try std.testing.expectError(error.GameNeedsAudio, session.start(testHostContext(&environ), application.library.Library(Sounding, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expectError(error.GameNeedsCanvas, session.start(testHostContext(&environ), application.library.Library(Windowed, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expectError(error.GameFailed, session.start(testHostContext(&environ), application.library.Library(Failing, test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics));
     try std.testing.expect(!session.isPlaying());
@@ -468,7 +480,7 @@ var started_on: ?engine.asset.SceneHandle = null;
 
 /// A fake game starting on the scene its host names.
 const Starting = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
+    pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = true };
     pub fn onInit(_: *Starting, _: application.Context(declaration), start_scene: engine.asset.SceneHandle) !void {
         started_on = start_scene;
     }
@@ -510,7 +522,7 @@ test "a game's failure is the session's own copy, whatever happens to the librar
 
 test "what a game leaves allocated is counted when it stops, and freed with its play" {
     const Leaky = struct {
-        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        pub const declaration: application.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
         pub fn onInit(_: *@This(), ctx: application.Context(declaration)) !void {
             _ = try ctx.allocator.alloc(u8, 40);
             _ = try ctx.allocator.create(u64);
@@ -588,7 +600,7 @@ const SwapGrown = struct {
     }
 };
 const SwapDrawing = struct {
-    pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+    pub const declaration: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
     count: u32,
     pub fn onInit(self: *@This(), _: application.Context(declaration)) !void {
         self.* = .{ .count = 0 };

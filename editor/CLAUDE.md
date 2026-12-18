@@ -244,7 +244,7 @@ editor.
 once a second of the steps' time (`Application.watchGame`, `GameLibraries.loadRebuilt`) and loads the rebuilt one before the running one goes, so one
 that cannot be loaded leaves the game as it was. Each build is tried once, so a refused one is not
 retried every second. **While the game plays, its code is swapped under its state** when the rebuilt
-library lays the state out the same and declares the same canvases, step and device
+library lays the state out the same and declares the same canvases, step, device and audio
 (`PlaySession.swap`, `application.library`'s `state_layout`): the game goes on where it was on the new
 code, its `onReload` run once, and the library it ran on is kept loaded until play stops
 (`GameLibraries.retired`), since its state may point into it. Otherwise play starts again on the new
@@ -269,7 +269,7 @@ stopped: what that means is the host's to decide.
   start or stop waiting for the next `onUpdate`, and what the game is lent. **Run-time, not generic
   over the game**: a game loaded as a library is known only at run time, so its canvases are names
   (panels titled "Game: <name>"), and what it declares is checked when play starts — its step must be
-  the editor's (`error.TimeStepMismatch`), its device and canvases the host's to lend. A game's failure
+  the editor's (`error.TimeStepMismatch`), its device, audio and canvases the host's to lend. A game's failure
   crosses as its error's name, copied into the session when it arrives (`failure`, shown in the status
   line): nothing the session keeps points into the game's library, which may be closed. Its tests play fake games through
   the same api with no library (`Library(Fake).entry()`). **One `?Playing` holds the game and

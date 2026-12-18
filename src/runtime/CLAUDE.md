@@ -10,7 +10,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   (`CanvasWindow`: the window and surface it makes for each of an app's canvases, as the canvas),
   `pacing/` (`FixedStep`: the app's step against the clock) and `platform/` (the window system's part —
   each one's in `window_system/`, its backend and driver — the GPU backend's, each one's in `gpu/`, the
-  loop a program on no run loop is driven by, `loop.zig`, and `shutdown.zig`, the signals the process
+  audio output's, each one's in `audio/`, the loop a program on no run loop is driven by, `loop.zig`, and `shutdown.zig`, the signals the process
   gets from its platform).
 
 ## The program (`main.zig`)
@@ -112,7 +112,7 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   `window_quit` reaches its `onEvent` and the program ends when `onUpdate` returns `.quit`. The
   editor's guard against losing unsaved edits is the case.
 - **The platform must provide what the app declares, checked at compile time**: canvases need a
-  window system and presentation; the device or an `onRender` needs rendering. A headless app
+  window system and presentation; the device or an `onRender` needs rendering; audio needs audio. A headless app
   (`Runtime(.{ .app = Headless, .platform = .{}, .windows = &.{}, .start_scene = null })`) is
   instantiated in a `comptime` block so the no-GPU paths cannot rot unseen, since no app in the tree
   is headless — **and its `init` is named there too**: Zig analyses a method only when something refers to it, so the instantiation
@@ -158,6 +158,28 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   `platform/window_system.zig` selects its part in `platform/window_system/` (`cocoa.zig`; GLFW's is
   the `vulkan-glfw` branch's) — its backend and the driver that runs the program on it — and
   a program's `Desc` says only that it has one (`.window_system = .{}`).
+- **Audio is made only for an app declaring it** (`Declaration.audio`), and the platform must
+  configure it (`Config.audio`), checked at compile time: an app saying `false` has no mixer and opens
+  no output, whatever its platform says. The output is the target's, chosen as the GPU backend is
+  (`install_options.audio`, `platform/audio_backend.zig` selecting its part in `platform/audio/`,
+  `coreaudio.zig`). The runtime wires the two, which know nothing of each other
+  (`src/coreaudio/CLAUDE.md`): the output is made for the mixer's format (`Mixer.rate`,
+  `Mixer.channels`) and calls `Mixer.render` on its audio thread (`renderMixer`); the app is handed
+  the mixer's `audio()`, rooted at its root bus; `pump` runs once a frame, after the loads finish and
+  before the steps, so an update sees the voices that ended as ended.
+  - **Made before the asset manager, freed after it**: `init` makes the mixer, the output for it and
+    starts it, into `runtime` with `errdefer`s on its fields as for every subsystem; the mixer and the
+    output are fields because each holds the other's address — the output the mixer's, the app's
+    `Audio` the mixer's — so neither may move. The asset manager is between them because what it loads
+    may play.
+  - **Teardown is the app's `onDeinit`, then the output stopped, then the asset manager, then the
+    mixer.** `Output.deinit` stops the unit first and returns once no render runs, which is what lets
+    the mixer go; the mixer drains what its queues still hold — a sound destroyed and not yet let go —
+    so nothing the app made outlives it.
+  - **One thread for every call**: the mixer is made on the thread `init` runs on, which is the one the
+    frames run on under every driver, and it asserts every call is made there (`src/mixer/CLAUDE.md`).
+  - **A machine with no output fails `init`** (`error.OutputDeviceMissing`), as a machine with no GPU
+    fails an app declaring the device.
 - **`platform/shutdown.zig` installs a signal handler** so `SIGINT` or `SIGTERM` flips `is_running`,
   which the driver reads after each frame — what the
   smoke test under `### Verifying changes` in the root `CLAUDE.md` relies on.

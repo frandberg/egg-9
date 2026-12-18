@@ -11,11 +11,11 @@ and its device tests in `tests/`.
   mixing, an Objective-C surface with blocks and notifications, and a restart on every device change;
   AudioQueue hands buffers back tens of milliseconds late.
 - **The output knows no mixer**, and the mixer no output: `Output.Render` is a context pointer and a
-  function taking an interleaved `[]f32` to overwrite — a real type, never `anytype` — which whatever
-  runs a program fills from `Mixer.render`. Nothing does yet.
+  function taking an interleaved `[]f32` to overwrite — a real type, never `anytype` — which the
+  runtime fills from `Mixer.render` (`src/runtime/CLAUDE.md`).
 - **The format is the caller's** (`Output.Desc`: a rate and a count of channels, always f32,
   interleaved and packed), not constants here: the mixer's `Mixer.rate` and `Mixer.channels` are the
-  one answer to what it renders, which whoever wires the two passes on. The unit's input scope on bus 0
+  one answer to what it renders, which the runtime passes on. The unit's input scope on bus 0
   takes it; the unit converts it to the device on its output scope. A rate the unit cannot take is
   `error.OutputFormatUnsupported` — ten million frames a second is (its test); a rate of 0 is not
   refused, since Core Audio reads it as any rate.
