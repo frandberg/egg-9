@@ -15,10 +15,15 @@ const Atlas = core.Assets.Atlas;
 
 const Animator = @This();
 
-pub const max_states = 8;
-pub const max_parameters = 8;
-pub const max_transitions = 8;
-pub const max_conditions = 3;
+/// How much an animator holds. Room for a character drawn in eight directions, each with eight
+/// actions — idle, walk, attack, hurt, … — and each state's transitions in and out: a state per
+/// direction and action is how a sprite animator turns. Fixed, so an animator stays plain data an editor
+/// edits by reflection; a running machine holds only what its animator uses (`StateMachine`).
+pub const max_states = 64;
+pub const max_parameters = 16;
+pub const max_transitions = 128;
+/// Room for an action's trigger with a direction's two bounds on a float, and one more.
+pub const max_conditions = 4;
 
 /// A state's, a parameter's or a frame tag's name.
 pub const Name = utils.BoundedString(32);

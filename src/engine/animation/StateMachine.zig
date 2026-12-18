@@ -1,7 +1,9 @@
 //! An animator running for one sprite: its states' clips resolved in the sprite's atlas once, the
 //! state it is in, its parameters' values and its clock. `advance` takes the first transition that
 //! applies — spending the triggers it read — and moves the clock on; `findFrame` is the frame to show.
-//! Kept by an `AnimatorSet`, one per animated sprite; owns its clips.
+//! Kept by an `AnimatorSet`, one per animated sprite; owns its clips, and its states, transitions and
+//! values, allocated to what its animator uses: an animated sprite costs what its animator has, not
+//! what one may hold (`Animator.max_states`, …).
 
 const std = @import("std");
 const core = @import("core");
@@ -40,9 +42,10 @@ pub const Value = union(enum) {
     trigger: bool,
 };
 
-states: utils.BoundedArray(State, Animator.max_states) = .{},
-transitions: utils.BoundedArray(Transition, Animator.max_transitions) = .{},
-values: utils.BoundedArray(Value, Animator.max_parameters) = .{},
+states: []State = &.{},
+/// The animator's transitions in its order, those naming what is not there left out.
+transitions: []Transition = &.{},
+values: []Value = &.{},
 /// The state it is in, an index in `states`.
 state: u8 = 0,
 /// Seconds into the state's clip, at its speed.
@@ -62,34 +65,41 @@ pub const ParameterError = error{ AnimationParameterUnknown, AnimationParameterK
 pub fn init(allocator: std.mem.Allocator, atlas: Atlas, animator: *const Animator, playing: bool) InitError!StateMachine {
     var self: StateMachine = .{ .playing = playing };
     errdefer self.deinit(allocator);
-    for (animator.states.constSlice()) |state| {
-        const animation = if (atlas.findAnimation(state.name.text())) |index| atlas.animation(index) else null;
-        if (animation == null and self.states.len > 0) log.warn("atlas has no animation named '{s}'; the animator never plays it", .{state.name.text()});
-        const clip: ?Clip = if (animation) |found| try Clip.fromAnimation(allocator, found) else null;
-        self.states.append(.{ .clip = clip, .speed = state.speed }) catch unreachable;
+    self.states = try allocator.alloc(State, animator.states.len);
+    // Each empty until its clip is resolved, so a failure part way frees what was.
+    for (self.states) |*state| state.* = .{ .clip = null, .speed = 1 };
+    for (animator.states.constSlice(), self.states, 0..) |state, *resolved, index| {
+        const animation = if (atlas.findAnimation(state.name.text())) |found| atlas.animation(found) else null;
+        if (animation == null and index > 0) log.warn("atlas has no animation named '{s}'; the animator never plays it", .{state.name.text()});
+        resolved.* = .{ .clip = if (animation) |found| try Clip.fromAnimation(allocator, found) else null, .speed = state.speed };
     }
-    if (self.states.len == 0 or self.states.constSlice()[0].clip == null) {
+    if (self.states.len == 0 or self.states[0].clip == null) {
         log.warn("atlas has no animation named '{s}' to start in", .{if (animator.states.len > 0) animator.states.constSlice()[0].name.text() else ""});
         return error.AtlasAnimationUnknown;
     }
-    for (animator.parameters.constSlice()) |parameter| {
-        self.values.append(switch (parameter.value) {
-            .bool => |value| .{ .bool = value },
-            .float => |value| .{ .float = value },
-            .trigger => .{ .trigger = false },
-        }) catch unreachable;
-    }
+    self.values = try allocator.alloc(Value, animator.parameters.len);
+    for (animator.parameters.constSlice(), self.values) |parameter, *value| value.* = switch (parameter.value) {
+        .bool => |set| .{ .bool = set },
+        .float => |set| .{ .float = set },
+        .trigger => .{ .trigger = false },
+    };
+    var transitions: std.ArrayList(Transition) = try .initCapacity(allocator, animator.transitions.len);
+    errdefer transitions.deinit(allocator);
     for (animator.transitions.constSlice()) |transition| {
         if (resolve(animator, &self, transition)) |resolved| {
-            self.transitions.append(resolved) catch unreachable;
+            transitions.appendAssumeCapacity(resolved);
         } else |err| log.warn("animator transition to '{s}' left out: {t}", .{ transition.to.text(), err });
     }
+    self.transitions = try transitions.toOwnedSlice(allocator);
     return self;
 }
 
 pub fn deinit(self: *StateMachine, allocator: std.mem.Allocator) void {
-    for (self.states.constSlice()) |state| if (state.clip) |clip| clip.deinit(allocator);
-    self.states.len = 0;
+    for (self.states) |state| if (state.clip) |clip| clip.deinit(allocator);
+    allocator.free(self.states);
+    allocator.free(self.transitions);
+    allocator.free(self.values);
+    self.* = .{ .playing = self.playing };
 }
 
 fn resolve(animator: *const Animator, self: *const StateMachine, transition: Animator.Transition) !Transition {
@@ -106,7 +116,7 @@ fn resolve(animator: *const Animator, self: *const StateMachine, transition: Ani
 }
 
 fn findState(animator: *const Animator, self: *const StateMachine, name: []const u8) !u8 {
-    for (animator.states.constSlice(), self.states.constSlice(), 0..) |state, found, index| {
+    for (animator.states.constSlice(), self.states, 0..) |state, found, index| {
         if (std.mem.eql(u8, state.name.text(), name)) return if (found.clip != null) @intCast(index) else error.AtlasAnimationUnknown;
     }
     return error.UnknownAnimationState;
@@ -144,7 +154,7 @@ pub fn fire(self: *StateMachine, index: u8) ParameterError!void {
 
 fn findValue(self: *StateMachine, index: u8) !*Value {
     if (index >= self.values.len) return error.AnimationParameterUnknown;
-    return &self.values.slice()[index];
+    return &self.values[index];
 }
 
 /// One step of `dt` seconds: the first transition from this state or any, to another, whose
@@ -152,24 +162,24 @@ fn findValue(self: *StateMachine, index: u8) !*Value {
 /// it read spent, and the new state's clip starts from its beginning; then the clock moves on.
 pub fn advance(self: *StateMachine, dt: f32) void {
     const finished = if (self.findFrame()) |frame| frame.finished else false;
-    for (self.transitions.constSlice()) |transition| {
+    for (self.transitions) |transition| {
         if (transition.from) |from| if (from != self.state) continue;
         if (transition.to == self.state) continue;
         if (transition.after_finish and !finished) continue;
         if (!self.holds(transition)) continue;
         for (transition.when.constSlice()) |condition| if (condition.is == .fired) {
-            self.values.slice()[condition.parameter] = .{ .trigger = false };
+            self.values[condition.parameter] = .{ .trigger = false };
         };
         self.state = transition.to;
         self.elapsed = 0;
         break;
     }
-    if (self.playing) self.elapsed += dt * self.states.constSlice()[self.state].speed;
+    if (self.playing) self.elapsed += dt * self.states[self.state].speed;
 }
 
 fn holds(self: *const StateMachine, transition: Transition) bool {
     for (transition.when.constSlice()) |condition| {
-        const value = self.values.constSlice()[condition.parameter];
+        const value = self.values[condition.parameter];
         const holding = switch (condition.is) {
             .set => value == .bool and value.bool,
             .unset => value == .bool and !value.bool,
@@ -184,7 +194,7 @@ fn holds(self: *const StateMachine, transition: Transition) bool {
 
 /// The frame showing now.
 pub fn findFrame(self: StateMachine) ?Clip.Frame {
-    const clip = self.states.constSlice()[self.state].clip orelse return null;
+    const clip = self.states[self.state].clip orelse return null;
     return clip.findFrame(self.elapsed);
 }
 
@@ -276,7 +286,7 @@ test "a parameter of the wrong kind, or past the last, is refused and changes no
     try std.testing.expectError(error.AnimationParameterKindMismatch, machine.setBool(1, true));
     try std.testing.expectError(error.AnimationParameterKindMismatch, machine.fire(0));
     try std.testing.expectError(error.AnimationParameterUnknown, machine.setBool(9, true));
-    try std.testing.expectEqual(Value{ .bool = true }, machine.values.constSlice()[0]);
+    try std.testing.expectEqual(Value{ .bool = true }, machine.values[0]);
 }
 
 test "a trigger is taken once: the transition that reads it spends it" {
@@ -286,7 +296,7 @@ test "a trigger is taken once: the transition that reads it spends it" {
     try machine.fire(2);
     machine.advance(0);
     try std.testing.expectEqual(@as(u8, 2), machine.state);
-    try std.testing.expectEqual(Value{ .trigger = false }, machine.values.constSlice()[2]);
+    try std.testing.expectEqual(Value{ .trigger = false }, machine.values[2]);
     // Back to idle by hand; nothing fires again.
     machine.state = 0;
     machine.advance(0);
@@ -311,4 +321,52 @@ test "a first state the atlas lacks fails the machine by name" {
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
     try std.testing.expectError(error.AtlasAnimationUnknown, init(std.testing.allocator, testing.atlas(), &first, true));
+}
+
+test "an animator past eight states runs: a float picks one of 24, as a facing picks a direction's" {
+    const count = 24;
+    const layout: @import("asset").AtlasLayout = comptime blk: {
+        @setEvalBranchQuota(20_000);
+        var frames: [count]@import("asset").AtlasLayout.Frame = undefined;
+        var tags: [count]@import("asset").AtlasLayout.FrameTag = undefined;
+        for (0..count) |index| {
+            frames[index] = .{ .filename = std.fmt.comptimePrint("f{d}", .{index}), .frame = .{ .x = index, .y = 0, .w = 1, .h = 1 } };
+            tags[index] = .{ .name = std.fmt.comptimePrint("s{d}", .{index}), .from = index, .to = index };
+        }
+        const frozen_frames = frames;
+        const frozen_tags = tags;
+        break :blk .{ .frames = &frozen_frames, .meta = .{ .image = "p.png", .size = .{ .w = count, .h = 1 }, .frameTags = &frozen_tags } };
+    };
+    const atlas: Atlas = .{ .page = .next(), .layout = &layout, .pixels_per_unit = 1, .filter = .nearest };
+
+    var animator: Animator = .{};
+    animator.parameters.append(.{ .name = testing.name("facing"), .value = .{ .float = 0 } }) catch unreachable;
+    for (0..count) |index| {
+        var buffer: [8]u8 = undefined;
+        const state = testing.name(std.fmt.bufPrint(&buffer, "s{d}", .{index}) catch unreachable);
+        animator.states.append(.{ .name = state }) catch unreachable;
+        var to: Animator.Transition = .{ .to = state };
+        const at: f32 = @floatFromInt(index);
+        to.when.append(.{ .parameter = testing.name("facing"), .is = .{ .above = at - 0.5 } }) catch unreachable;
+        to.when.append(.{ .parameter = testing.name("facing"), .is = .{ .below = at + 0.5 } }) catch unreachable;
+        animator.transitions.append(to) catch unreachable;
+    }
+
+    var machine = try init(std.testing.allocator, atlas, &animator, true);
+    defer machine.deinit(std.testing.allocator);
+    try std.testing.expectEqual(@as(usize, count), machine.transitions.len);
+    try machine.setFloat(0, 17);
+    machine.advance(0.01);
+    try std.testing.expectEqual(@as(u8, 17), machine.state);
+    try std.testing.expectEqual(@as(u32, 17), machine.findFrame().?.index);
+}
+
+test "a machine that runs out of memory part way frees what it had" {
+    const animator = testing.character();
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, struct {
+        fn make(allocator: std.mem.Allocator, layout_atlas: Atlas, made_from: *const Animator) !void {
+            var machine = try init(allocator, layout_atlas, made_from, true);
+            machine.deinit(allocator);
+        }
+    }.make, .{ testing.atlas(), &animator });
 }
