@@ -36,6 +36,17 @@ test "a whole position is the frame itself" {
     }
 }
 
+test "a looping sound read between its frames across the seam curves through the frames round it" {
+    const sound: SoundData = .{ .channels = 1, .rate = 48_000, .samples = &.{ 1000, -3000, 7000, 2000 } };
+    // Halfway, Catmull-Rom is (-x₋₁ + 9x₀ + 9x₁ - x₂) / 16. Halfway past the last frame, looping, the
+    // four are frames 2, 3, 0 and 1: (-7000 + 18000 + 9000 + 3000) / 16 = 1437.5.
+    try std.testing.expectApproxEqAbs(1437.5 / 32768.0, frameAt(&sound, 3.5, true)[0], 1e-7);
+    // Halfway before the first, the same four.
+    try std.testing.expectApproxEqAbs(1437.5 / 32768.0, frameAt(&sound, -0.5, true)[0], 1e-7);
+    // A one-shot has silence past its last: (-7000 + 18000) / 16 = 687.5.
+    try std.testing.expectApproxEqAbs(687.5 / 32768.0, frameAt(&sound, 3.5, false)[0], 1e-7);
+}
+
 test "a sine read between its frames strays from the true curve by less than its bound" {
     // A 1 kHz sine at 48 kHz, 48 frames a cycle, read every 0.37 of a frame. Catmull-Rom's error on a
     // sine of ω radians a frame is about ω⁴/96 of its amplitude: for ω = 2π/48, 3e-6 — 1e-4 leaves room

@@ -574,11 +574,24 @@ test "a full command queue refuses a call by name and changes nothing" {
     const samples = steadyStereo(1000, 16384, 16384);
     const sound = try audio_.createSound(.{ .channels = 2, .rate = rate, .samples = &samples });
 
+    const bus = try audio_.createBus(.{});
+    const made = try renderFrames(&mixer, 1);
+    defer testing.allocator.free(made);
     const a = try audio_.play(.{ .sound = sound, .placement = .{ .at = .{ .x = 0, .y = 0, .z = 0 } } });
     const b = try audio_.play(.{ .sound = sound, .placement = .{ .at = .{ .x = 0, .y = 0, .z = 0 } } });
     try testing.expectError(error.CommandQueueFull, audio_.play(.{ .sound = sound }));
     try testing.expectEqual(2, mixer.voices.count());
     try testing.expectError(error.CommandQueueFull, audio_.createBus(.{}));
+    var buses: usize = 0;
+    for (mixer.buses) |entry| buses += @intFromBool(entry.handle != null);
+    try testing.expectEqual(2, buses);
+    try testing.expectError(error.CommandQueueFull, audio_.destroySound(sound));
+    try testing.expect(mixer.sounds.contains(sound.value));
+    try testing.expectError(error.CommandQueueFull, audio_.stop(a, .zero));
+    try testing.expect(audio_.isPlaying(a));
+    try testing.expectError(error.CommandQueueFull, audio_.destroyBus(bus));
+    _ = try mixer.findBus(bus);
+    try testing.expect(audio_.isPlaying(a) and audio_.isPlaying(b));
 
     // Taken by the audio thread, the queue has room for two again — not for a batch of three, which is
     // refused whole.
@@ -593,6 +606,44 @@ test "a full command queue refuses a call by name and changes nothing" {
     try testing.expectEqual(2, mixer.commands.freeCount());
     try audio_.setPositions(updates[0..2]);
     try testing.expectEqual(0, mixer.commands.freeCount());
+}
+
+test "a release the event ring has no room for waits at the head of the queue, holding what is behind it" {
+    var mixer: Mixer = try .init(testing.allocator, .{ .max_voices = 1 });
+    defer mixer.deinit();
+    const audio_ = mixer.audio();
+    const samples = steadyStereo(4800, 16384, 16384);
+    const sound = try audio_.createSound(.{ .channels = 2, .rate = rate, .samples = &samples });
+    _ = try audio_.play(.{ .sound = sound, .looping = true });
+    const started = try renderFrames(&mixer, 1);
+    defer testing.allocator.free(started);
+
+    // The event ring full, as an app's thread that has not collected leaves it.
+    var filled: usize = 0;
+    while (mixer.events.push(.{ .voice_ended = .{ .index = 99, .generation = 0 } })) filled += 1;
+    try audio_.destroySound(sound);
+    try audio_.setBusVolume(audio_.master(), 0.25, .zero);
+
+    // Refused: the voice plays on at its volume, the bus's change waits behind the release, and both
+    // stay queued.
+    const held = try renderFrames(&mixer, 10);
+    defer testing.allocator.free(held);
+    for (held) |sample| try testing.expectEqual(0.5, sample);
+    try testing.expectEqual(mixer.commands.items.len - 2, mixer.commands.freeCount());
+
+    // Collected, the next block takes both in order: the voice ended, the release reported after it.
+    for (0..filled) |_| _ = mixer.events.pop();
+    const taken = try renderFrames(&mixer, 10);
+    defer testing.allocator.free(taken);
+    for (taken) |sample| try testing.expectEqual(0, sample);
+    try testing.expectEqual(mixer.commands.items.len, mixer.commands.freeCount());
+    try testing.expectEqual(0.25, mixer.graph.buses[Graph.root_bus].volume.value);
+    // The release waited, which `pump` warns of.
+    const level = testing.log_level;
+    testing.log_level = .err;
+    defer testing.log_level = level;
+    mixer.pump();
+    try testing.expectEqual(0, mixer.voices.count());
 }
 
 test "a destroyed sound stops its voices and is freed only once the audio thread lets it go" {

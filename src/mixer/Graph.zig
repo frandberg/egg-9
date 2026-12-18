@@ -730,6 +730,44 @@ test "a sound at half the mixer's rate lasts twice its frames" {
     for (out[2 * 200 ..]) |sample| try testing.expectEqual(0, sample);
 }
 
+test "a pitch set on a playing voice steps through its sound at its own rate" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const samples = countingSamples(100);
+    // At half the mixer's rate, pitch 1 is half a frame a step.
+    const sound: SoundData = .{ .channels = 1, .rate = rate / 2, .samples = &samples };
+
+    const play = testPlay(0, 0, &sound);
+    try t.apply(.{ .play = play });
+    const before = try t.render(10);
+    defer testing.allocator.free(before);
+    try testing.expectEqual(countingAt(4), before[2 * 8]);
+
+    // Pitch 2 at half the rate is a frame a step from where it got to, frame 5: never two, as a step
+    // of the pitch alone would be.
+    try t.apply(.{ .set_pitch = .{ .voice = play.voice, .pitch = 2 } });
+    const after = try t.render(10);
+    defer testing.allocator.free(after);
+    for (0..10) |i| try testing.expectEqual(countingAt(5 + i), after[2 * i]);
+}
+
+test "a pan set on a playing voice moves it over a block to where it is set" {
+    var t: TestGraph = try .init(8);
+    defer t.deinit();
+    const sound: SoundData = .{ .channels = 1, .rate = rate, .samples = &@as([2000]i16, @splat(16384)) };
+
+    const play = testPlay(0, 0, &sound);
+    try t.apply(.{ .play = play });
+    try t.apply(.{ .set_pan = .{ .voice = play.voice, .pan = 1 } });
+    const out = try t.render(2 * block_frames);
+    defer testing.allocator.free(out);
+    // From the middle, √½ each side, to the right alone: nothing left, the whole of 0.5 right.
+    try testing.expectApproxEqAbs(0.5 * @sqrt(0.5), out[0], 1e-6);
+    try testing.expectApproxEqAbs(0.5 * @sqrt(0.5), out[1], 1e-6);
+    try testing.expectApproxEqAbs(0, out[2 * block_frames], 1e-6);
+    try testing.expectApproxEqAbs(0.5, out[2 * block_frames + 1], 1e-6);
+}
+
 test "a command naming a voice's old generation is dropped" {
     var t: TestGraph = try .init(8);
     defer t.deinit();

@@ -96,6 +96,13 @@ test "attenuation is whole within the near distance, held at the far one, and fa
     try std.testing.expectApproxEqAbs(0.5, attenuate(26, .{ .min_distance = 2, .max_distance = 50, .rolloff = .linear }), 1e-6);
 }
 
+test "a range whose near and far distances are one is whole at every distance, by every rolloff" {
+    for ([_]core.Audio.Voice.Rolloff{ .inverse, .linear, .exponential }) |rolloff| {
+        const spatial: Spatial = .{ .min_distance = 5, .max_distance = 5, .rolloff = rolloff };
+        for ([_]f32{ 0, 5, 100 }) |distance| try std.testing.expectEqual(1, attenuate(distance, spatial));
+    }
+}
+
 test "a voice is heard on the side of the listener it is on, and a turned listener hears it on the other" {
     const spatial: Spatial = .{};
     const right: math.Vec3f = .{ .x = 5, .y = 0, .z = 0 };
