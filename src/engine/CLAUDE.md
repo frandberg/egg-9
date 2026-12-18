@@ -10,7 +10,8 @@ The systems: `assets/` (`AssetSet`); `camera/` (the camera and the opt-in `PanZo
 beside them `Lines` and background layers made from texture assets (`background.zig`) — and under
 it the components it draws, each a directory with the part of the renderer that keeps them (`*Set`,
 the drawables section below): `sprite/`, the `Sprite` component — an atlas sprite named by
-`SpriteRef`, or a whole texture — and turning one, or one frame of an atlas, into a quad; `tilemap/`, the
+`SpriteRef`, or a whole texture — and turning one, or one frame of an atlas, into a quad, or into a
+sliced sprite's quads (`slice.zig`); `tilemap/`, the
 `Tilemap` component and the quads a map makes; `text/`, the `Text` component, laying a string out
 and its distance-field quads; `shape/`, the `Shape` component and the quads a rectangle or a circle
 makes; `light/`, the `Light` and `Environment` components; and `screen/`, the screen layer's space
@@ -834,6 +835,15 @@ principles. `src/core/CLAUDE.md` holds the interfaces everything here is built o
   the renderer's, and subsystems do not import sideways). Admitted by the helpers rule: without it an
   app draws its contact view by hand — a white atlas texel stretched into a bar, sprites re-tinted —
   and every app with physics would.
+
+## Sliced sprites: `renderer2d/sprite/slice.zig`
+
+- **Cutting an atlas sprite into a border and a stretched middle is the sprite's, not the UI's**:
+  it is quads made from an atlas sprite, which is the renderer's work, and a sign or a platform in the
+  world is drawn the same way as a panel on the screen layer (`engine.ui` draws its panels and buttons
+  with it). Pure — the quads in, nothing kept — as `makeQuad` is.
+- **Not a draw mode of the `Sprite` component yet**: nothing authored asks for one. When a scene does,
+  the component gains the slice and `SpriteSet` keeps the quads, as it keeps a sprite's one.
 
 ## Text: `renderer2d/text/`
 
