@@ -31,6 +31,7 @@ keys_released: [key_count]bool = @splat(false),
 
 buttons_down: [button_count]bool = @splat(false),
 buttons_pressed: [button_count]bool = @splat(false),
+buttons_released: [button_count]bool = @splat(false),
 
 cursor_position: math.Vec2f = .{ .x = 0, .y = 0 },
 cursor_delta: math.Vec2f = .{ .x = 0, .y = 0 },
@@ -52,6 +53,7 @@ pub fn beginFrame(self: *InputState) void {
     self.keys_pressed = @splat(false);
     self.keys_released = @splat(false);
     self.buttons_pressed = @splat(false);
+    self.buttons_released = @splat(false);
     self.cursor_delta = .{ .x = 0, .y = 0 };
     self.scroll_delta = .{ .x = 0, .y = 0 };
 }
@@ -87,7 +89,11 @@ pub fn apply(self: *InputState, event: Event) void {
                     self.buttons_down[index] = true;
                     self.buttons_pressed[index] = true;
                 },
-                .release => self.buttons_down[index] = false,
+                // As for a key: only a button that was held comes up.
+                .release => {
+                    if (self.buttons_down[index]) self.buttons_released[index] = true;
+                    self.buttons_down[index] = false;
+                },
                 .repeat => {},
             }
         },
@@ -137,7 +143,10 @@ fn releaseEverythingHeld(self: *InputState) void {
         if (down.*) released.* = true;
         down.* = false;
     }
-    self.buttons_down = @splat(false);
+    for (&self.buttons_down, &self.buttons_released) |*down, *released| {
+        if (down.*) released.* = true;
+        down.* = false;
+    }
 }
 
 const test_window: WindowSystem.WindowHandle = .{ .value = 1 };
@@ -259,4 +268,27 @@ test "releases, cursor moves and focus changes always pass" {
         .{ .window_focus_changed = .{ .window = test_window, .focused = false } },
     };
     for (always) |event| try std.testing.expect(forwards(event, false, false));
+}
+
+test "a mouse button comes up for one frame, and only once it was held" {
+    var state: InputState = .{};
+    const in = state.input();
+    const button = struct {
+        fn event(action: Input.KeyAction) Event {
+            return .{ .mouse_button = .{ .window = test_window, .button = .right, .action = action, .mods = .{} } };
+        }
+    }.event;
+
+    state.apply(button(.release));
+    try std.testing.expect(!in.wasMouseButtonReleased(.right));
+
+    state.beginFrame();
+    state.apply(button(.press));
+    state.beginFrame();
+    state.apply(button(.release));
+    try std.testing.expect(in.wasMouseButtonReleased(.right));
+    try std.testing.expect(!in.isMouseButtonDown(.right));
+
+    state.beginFrame();
+    try std.testing.expect(!in.wasMouseButtonReleased(.right));
 }

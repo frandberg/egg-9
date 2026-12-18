@@ -61,6 +61,11 @@ pub fn wasMouseButtonPressed(self: Input, button: MouseButton) bool {
     return self.state.buttons_pressed[@backingInt(button)];
 }
 
+/// Came up during this frame.
+pub fn wasMouseButtonReleased(self: Input, button: MouseButton) bool {
+    return self.state.buttons_released[@backingInt(button)];
+}
+
 /// Cursor position from the window's top-left, in screen coordinates — not pixels on a high-DPI
 /// display; see `WindowSystem.Context.windowSize`. Meaningless under `CursorMode.captured`,
 /// where the cursor has no position — read `cursorDelta` instead.

@@ -393,6 +393,8 @@ Key pieces:
     the scene, folds only the events meant for the game into a second one — not the keys typed into
     an inspector field — and hands the game its `input()`. The fold is identical either way; what
     differs is who feeds it.
+  - **Mouse buttons have release edges** like keys (`wasMouseButtonReleased`), and like keys only a
+    button that was held comes up.
   - **`Input` has no `setCursorMode`.** A forward to `WindowSystem.Context.setCursorMode` would be a
     second spelling of that call, and it takes a window handle, which a hosted game does not have.
     Changing the cursor acts on a window, so it stays with the window's owner; an app asks its canvas
