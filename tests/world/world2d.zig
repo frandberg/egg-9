@@ -420,6 +420,74 @@ test "a scene's prefab instances spawn as authored, and the map their colliders 
     try std.testing.expectEqual(null, manager.tilemap(fixtures.ground));
 }
 
+test "a prefab spawned while the world runs is made as an instance would be, and removed whole" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const fixtures = asset_manager.testing;
+    const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
+    defer manager.deinit();
+    var level = try engine.scene2d.load(std.testing.allocator, manager.assets(), fixtures.lamps);
+    defer level.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &level);
+    defer fixture.deinit();
+
+    // Two lamps, each nesting a torch with its flame: the flame a light where the lamp, the torch and
+    // the flame's offsets put it, at the lamp's override of its intensity.
+    const first = try fixture.world.spawn(fixtures.lamp, at(3, 0));
+    const second = try fixture.world.spawn(fixtures.lamp, at(-2, 1));
+    try std.testing.expect(!first.eql(second));
+    const flame_path = [_]engine.asset.PrefabEntityUuid{
+        try .parse("00000000-0000-4000-8000-0000000000e1"),
+        try .parse("00000000-0000-4000-8000-0000000000f1"),
+    };
+    const first_uuid = fixture.world.get(first).?.uuid.?;
+    const second_uuid = fixture.world.get(second).?.uuid.?;
+    try std.testing.expect(!first_uuid.eql(second_uuid));
+    const first_flame = engine.scene2d.deriveNestedInstanceEntity(first_uuid, &flame_path);
+    const second_flame = engine.scene2d.deriveNestedInstanceEntity(second_uuid, &flame_path);
+    try std.testing.expectEqual(math.Vec3f{ .x = 4, .y = 0.5, .z = 0 }, fixture.findLight(first_flame));
+    try std.testing.expectEqual(math.Vec3f{ .x = -1, .y = 1.5, .z = 0 }, fixture.findLight(second_flame));
+    const flame_light = fixture.world.get(fixture.world.findByUuid(first_flame).?).?.instance.light.?;
+    try std.testing.expectEqual(@as(f32, 5), fixture.renderer.lights.entries.get(flame_light).?.light.intensity);
+
+    // Moving a spawned root moves what is under it.
+    fixture.world.place(first, at(0, 0));
+    try std.testing.expectEqual(math.Vec3f{ .x = 1, .y = 0.5, .z = 0 }, fixture.findLight(first_flame));
+
+    // Removed with everything under it and its drawables; the other lamp stays.
+    try std.testing.expect(fixture.world.remove(first));
+    try std.testing.expectEqual(null, fixture.world.findByUuid(first_flame));
+    try std.testing.expectEqual(null, fixture.renderer.transform(.{ .light = flame_light }));
+    try std.testing.expect(fixture.world.findByUuid(second_flame) != null);
+    try std.testing.expectEqual(math.Vec3f{ .x = -1, .y = 1.5, .z = 0 }, fixture.findLight(second_flame));
+}
+
+test "a prefab the assets lack is refused, and the world is left as it was" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const fixtures = asset_manager.testing;
+    const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
+    defer manager.deinit();
+    var level = try engine.scene2d.load(std.testing.allocator, manager.assets(), fixtures.lamps);
+    defer level.deinit();
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &level);
+    defer fixture.deinit();
+
+    const before = fixture.world.entities.entries.count();
+    try std.testing.expectError(error.AssetNotFound, fixture.world.spawn(fixtures.coin, at(0, 0)));
+    try std.testing.expectEqual(before, fixture.world.entities.entries.count());
+    // The count is not spent on a failure: the next spawn is the first.
+    try std.testing.expectEqual(@as(u128, 0), fixture.world.spawned);
+}
+
 test "the world's physics view is drawn through its renderer's lines, one outline a body" {
     var scene = try initTurningScene();
     defer scene.deinit();

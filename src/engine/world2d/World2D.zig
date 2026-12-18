@@ -19,6 +19,10 @@
 //! field: physics queries and settings (`physics`), the camera (`camera`), an animator's parameters
 //! (`animators.setBool`), and for anything drawn, the renderer (`renderer.setString`, `renderer.lines`).
 //!
+//! **An app spawns a prefab while the world runs** (`spawn`): its instance made whole as a scene's
+//! would be, every entity it makes given an id and its instances, placed where the app says. Removed
+//! as any entity is (`remove`).
+//!
 //! **The renderer is borrowed, not owned**: a renderer can draw several worlds, each its own group.
 //! It must outlive the world and stay where it is while the world keeps a pointer to it. An app with
 //! a layout of its own uses the systems directly and needs no world.
@@ -102,6 +106,10 @@ bounds: math.AABB2f,
 /// valid until the next step.
 contacts: []const Physics.Contact = &.{},
 entities: Entities,
+/// The prefabs `spawn` was asked for, each loaded once.
+prefabs: scenes.Prefabs,
+/// How many prefabs `spawn` has made: what each spawned instance's uuid is derived from.
+spawned: u128 = 0,
 
 /// What `init` fails with: placing the scene's entities, loading what they draw, are animated by and
 /// collide as, and each system's refusal of what it is given.
@@ -112,6 +120,8 @@ pub const UpdateError = std.mem.Allocator.Error;
 pub const SlideError = Physics.SlideError || error{ EntityHandleStale, EntityWithoutBody };
 /// What `load` fails with: loading and checking the scene (`scene2d.LoadError`), and making its world.
 pub const LoadError = scenes.LoadError || InitError;
+/// What `spawn` fails with: the prefab's load, parse and check, and making its entities' instances.
+pub const SpawnError = scenes.ResolveError || InitError;
 /// What `render` fails with: the canvas's target, and drawing.
 pub const RenderError = core.WindowSystem.Canvas.Error || Renderer2D.RenderError;
 
@@ -143,6 +153,7 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
         .previous_camera = undefined,
         .bounds = undefined,
         .entities = .init(allocator),
+        .prefabs = .init(allocator, assets),
     };
     errdefer self.deinit();
     var placed = try Hierarchy.build(allocator, scene, .fail);
@@ -162,18 +173,52 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
     self.previous_camera = self.camera;
     self.bounds = try scenes.measureDrawnBounds(scene, &placed, &self.assets);
 
-    try self.entities.spawn(allocator, scene, &placed);
+    try self.spawnScene(scene, &placed);
+    return self;
+}
+
+/// Every entity of `scene` given an id, placed by `placed`, and its instances made.
+fn spawnScene(self: *World2D, scene: *const Scene2D, placed: *const Hierarchy) InitError!void {
+    try self.entities.spawn(self.allocator, scene, placed);
     for (scene.uuids()) |uuid| {
         const id = self.entities.findByUuid(uuid).?;
         const entity = self.entities.get(id).?;
-        entity.instance = try self.instantiate(scene.entity(uuid).?, entity.transform, scenes.findSpace(scene, &placed, uuid), id);
+        entity.instance = try self.instantiate(scene.entity(uuid).?, entity.transform, scenes.findSpace(scene, placed, uuid), id);
     }
-    return self;
+}
+
+/// What spawned instances' uuids are derived from, with a count: no scene's entity is one of them.
+const spawn_base: EntityUuid = .fromInt(0x7b3e9f40_5c1d_4a8e_9f26_0d4c8b1a6e53);
+
+/// An instance of `prefab` made in the world while it runs, at `transform`, as a scene's instance of it
+/// would be — its root's components, an entity under it for each of the prefab's others, nested
+/// prefabs in turn, each with its instances in the systems — and its root's id returned. Its uuid is
+/// derived from how many came before it (`spawned`), so the same spawns make the same uuids, and its
+/// entities' from it as any instance's are (`scene2d.deriveInstanceEntity`). It has no tag: a prefab's
+/// root has none. The prefab is loaded once, on the first spawn of it; `world.bounds` is the scene's
+/// and stays so. Removed with `remove`, as any entity is. On an error nothing of it is left.
+pub fn spawn(self: *World2D, prefab: asset.PrefabHandle, transform: math.Transform2D) SpawnError!Id {
+    const uuid = EntityUuid.derive(spawn_base, EntityUuid{ .value = self.spawned });
+    var authored: Scene2D = .init(self.allocator);
+    defer authored.deinit();
+    try authored.put(uuid, .{ .transform = transform, .prefab = prefab });
+    var resolved: Scene2D = .init(self.allocator);
+    defer resolved.deinit();
+    try scenes.resolveInstances(&resolved, &authored, &self.prefabs, .fail, null);
+    var placed = try Hierarchy.build(self.allocator, &resolved, .fail);
+    defer placed.deinit();
+    errdefer if (self.entities.findByUuid(uuid)) |id| {
+        _ = self.entities.remove(self, id);
+    };
+    try self.spawnScene(&resolved, &placed);
+    self.spawned += 1;
+    return self.entities.findByUuid(uuid).?;
 }
 
 /// The entities and every system freed, the world's drawables taken out of its renderer, and what
 /// they loaded given back — the drawables first, so none outlives what it draws.
 pub fn deinit(self: *World2D) void {
+    self.prefabs.deinit();
     self.renderer.destroyGroup(self.group);
     self.entities.deinit(self.allocator);
     self.tilemap_colliders.deinit();

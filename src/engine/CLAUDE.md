@@ -2212,6 +2212,15 @@ steps its time owes, then `render`.
   (`Simulation.moveAndSlide`) and places the entity where it went at once. Moving the body directly
   would leave the entity's transform behind it until `update`, and the next `place` built from that
   transform would put the body back. `get` hands an entity back read-only for the same reason.
+- **An app spawns a prefab while the world runs** (`spawn(prefab, transform)`, its root's `Id`
+  back): a scene of the one instance is resolved as a loaded scene's would be (`resolveInstances`,
+  through the world's `Prefabs`, each prefab loaded once), placed, and spawned by the same path `init`
+  spawns a scene by (`spawnScene`), so a spawned enemy is the authored one exactly. Its uuid is
+  derived from a fixed base and the count of spawns before it, so the same spawns make the same
+  uuids and its entities are found as any instance's (`deriveInstanceEntity`); a failure leaves
+  nothing and spends no count. No tag (a prefab's root has none) and `bounds` stays the scene's.
+  Removed with `remove`. Not a way to spawn a scene's entity again or a bare entity: what a game makes
+  at run time is authored once, as a prefab, and edited in the editor.
 - **What an entity means is the app's.** The world finds the entities an app names
   (`findByUuid`, by the build's generated constants) and keeps nothing of the app's per entity: a
   game's roles and state are its own data, keyed by `Id`.
@@ -2268,7 +2277,8 @@ steps its time owes, then `render`.
   alone, an entity slid placed where its body went before any step, removal with descendants and
   their drawables, a world's drawables going with it while another's in the same renderer stay, and a
   scene's prefab instances spawned over the real asset manager, the map their colliders came from
-  held until the world goes.
+  held until the world goes; a nested prefab spawned twice at run time, placed, moved and removed
+  whole, and a missing one refused leaving the world as it was.
 
 ## world_parts/: what both worlds are built from
 
