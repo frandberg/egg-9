@@ -14,6 +14,23 @@ const log = std.log.scoped(.runtime);
 pub const variable = "EGG9_HEADLESS";
 /// How many frames a headless run lasts, a whole number from 1.
 pub const frames_variable = "EGG9_HEADLESS_FRAMES";
+/// The content scale a headless run's canvases answer as, a number from 1/8 to 8: 2 for a Retina
+/// display's.
+pub const scale_variable = "EGG9_HEADLESS_SCALE";
+
+/// The content scale `environ` gives a headless run's canvases (`EGG9_HEADLESS_SCALE`), 1 when unset:
+/// a canvas renders its window's size times it, in pixels, and answers it as its content scale, so a
+/// run at 2 frames a scene and draws its UI as a window on a Retina display does. A value that is no
+/// number from 1/8 to 8 is a warning and scale 1.
+pub fn findScale(environ: *const std.process.Environ.Map) f32 {
+    const text = environ.get(scale_variable) orelse return 1;
+    const scale = std.fmt.parseFloat(f32, text) catch std.math.nan(f32);
+    if (!(scale >= 0.125 and scale <= 8)) {
+        log.warn("{s} is \"{s}\", not a number from 1/8 to 8: the canvases answer as scale 1", .{ scale_variable, text });
+        return 1;
+    }
+    return scale;
+}
 
 /// The headless run `environ` asks for, `null` for none: `EGG9_HEADLESS` `1` on the real clock, `fast`
 /// on the simulated one (`loop.Run.Clock`), stopping after `EGG9_HEADLESS_FRAMES` frames when that is
@@ -43,6 +60,31 @@ pub fn fromEnviron(environ: *const std.process.Environ.Map) ?loop.Run {
         break :frames count;
     } else null;
     return .{ .headless = true, .clock = clock, .frames = frames };
+}
+
+fn expectScale(expected: f32, value: ?[]const u8) !void {
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    if (value) |text| try environ.put(scale_variable, text);
+    try std.testing.expectEqual(expected, findScale(&environ));
+}
+
+test "a headless run's canvases answer as scale 1, or the scale the environment gives from 1/8 to 8" {
+    try expectScale(1, null);
+    try expectScale(2, "2");
+    try expectScale(1.5, "1.5");
+    try expectScale(0.125, "0.125");
+    try expectScale(8, "8");
+    // Each of these is a mistake the program warns of, and runs at scale 1.
+    const log_level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = log_level;
+    try expectScale(1, "0");
+    try expectScale(1, "-2");
+    try expectScale(1, "9");
+    try expectScale(1, "retina");
+    try expectScale(1, "nan");
+    try expectScale(1, "");
 }
 
 fn expectRun(expected: ?loop.Run, pairs: []const [2][]const u8) !void {

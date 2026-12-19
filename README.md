@@ -166,7 +166,9 @@ runs 300 frames as fast as they go, writes ten of them to `shots/` and exits. `E
 the game's own pace instead, a step's time each frame; `fast` advances the game exactly one step a
 frame on a simulated clock, so two runs step alike whatever the machine. With no
 `EGG9_HEADLESS_FRAMES` the game runs until it quits or is interrupted. Headless, the game gets no
-input but what it makes itself, and a clipboard of its own.
+input but what it makes itself, and a clipboard of its own. `EGG9_HEADLESS_SCALE=2` draws it as a window
+on a Retina display shows it — twice the pixels, the same world in view, the UI at the same size —
+where the default, 1, is a window on a display of scale 1.
 
 ## The examples
 
