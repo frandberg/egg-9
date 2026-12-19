@@ -117,7 +117,7 @@ pub const Internal = struct {
         const spirv = shader.compile(b, tools.compiler, variant);
         return switch (form) {
             .spirv => spirv,
-            .msl => convertShader(b, tools.converter, spirv, shader.stage, "main", b.fmt("{s}.metal", .{std.fs.path.basename(shader.source)})),
+            .msl => convertShader(b, tools.converter, spirv, shader.stage, "main", b.fmt("{s}.{t}.metal", .{ shader.name, variant })),
         };
     }
 
@@ -130,7 +130,9 @@ pub const Internal = struct {
             .engine => &.{ b.path("src/core/gpu"), b.path("src/engine/render_parts/shaders"), b.path("src/engine/renderer2d/shaders"), b.path("src/engine/renderer3d/shaders") },
             .imgui => &.{b.path("src/core/gpu")},
         };
-        const output_name = b.fmt("{s}.spv", .{std.fs.path.basename(shader.source)});
+        // Named by its embed name and variant, unique across the engine's shaders: a test module
+        // embedding two generated files of one name reads one for both under `--fuzz` (`build/CLAUDE.md`).
+        const output_name = b.fmt("{s}.{t}.spv", .{ shader.name, variant });
         return compileShader(b, compiler, variant.mode(), b.path(shader.source), shader.stage, output_name, include_dirs);
     }
 };
