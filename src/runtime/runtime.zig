@@ -374,7 +374,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
                 log.err("application render failed: {}", .{err});
             };
             // After everything the app drew, on a command buffer vended after its own.
-            if (comptime captures) self.capture.copy(self.gpu.gpuContext(), frame, self.windows.getPtr(comptime std.enums.values(CanvasName)[0]).surface);
+            if (comptime captures) self.capture.copy(self.gpu.gpuContext(), frame, .{ .surface = self.windows.getPtr(comptime std.enums.values(CanvasName)[0]).surface });
             try self.gpuBackend().endRendering();
         }
 

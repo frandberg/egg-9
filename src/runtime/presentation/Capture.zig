@@ -1,7 +1,8 @@
 //! The frames the runtime writes as PNGs: those its app asks for (`application.Request.capture`) and,
 //! when the program's environment says so, every Nth frame presented — a run captured with no code
-//! (`Run`). Each is the app's first canvas's surface as the frame presented it: copied out after
-//! everything the app drew (`copy`), read back once the frame is submitted (`finish`).
+//! (`Run`). Each is the app's first canvas's target as the frame drew it — a window's surface as it
+//! presented it, or the offscreen target of a run with no window: copied out after everything the app
+//! drew (`copy`), read back once the frame is submitted (`finish`).
 //!
 //! A capture that cannot be made — no memory, a path not writable, a frame the copy refuses — is a
 //! warning, and the program runs on.
@@ -21,9 +22,9 @@ allocator: std.mem.Allocator,
 asked: application.capture.Captures,
 /// The run the program's environment asks for, if it asks for one.
 run: ?Run,
-/// Frames presented on the surface so far; the frame being drawn is not yet among them.
+/// Frames presented so far; the frame being drawn is not yet among them.
 presented: u64 = 0,
-/// Where a frame's image is copied: made for the first capture, made again when the surface's size
+/// Where a frame's image is copied: made for the first capture, made again when the target's size
 /// changes, `readback_size` bytes.
 readback: ?Gpu.Buffer.Handle = null,
 readback_size: usize = 0,
@@ -101,21 +102,25 @@ pub fn isDue(self: *const Capture) bool {
     return (self.presented + 1) % run.every == 0;
 }
 
-/// At the end of a frame's recording, after the app drew: when the frame is due, copy `surface`'s image
-/// into the readback buffer on a command buffer of `frame` vended after the app's. A frame with no
-/// image of the surface shows nothing there, and the capture waits for the next one presented; any
-/// other refusal is a warning, and what was due is dropped.
-pub fn copy(self: *Capture, gpu: Gpu.Context, frame: core.rendering.Frame, surface: Gpu.Surface.Handle) void {
+/// At the end of a frame's recording, after the app drew: when the frame is due, copy `target`'s image
+/// — a surface's, or a `readable` offscreen target's — into the readback buffer on a command buffer of
+/// `frame` vended after the app's. A frame with no image of a surface shows nothing there, and the
+/// capture waits for the next one presented; any other refusal is a warning, and what was due is
+/// dropped.
+pub fn copy(self: *Capture, gpu: Gpu.Context, frame: core.rendering.Frame, target: core.rendering.RenderTarget) void {
     if (!self.isDue()) return;
-    self.record(gpu, frame, surface) catch |err| switch (err) {
+    self.record(gpu, frame, target) catch |err| switch (err) {
         error.AttachmentUnavailable => {},
         else => self.dropDue(@errorName(err)),
     };
 }
 
-fn record(self: *Capture, gpu: Gpu.Context, frame: core.rendering.Frame, surface: Gpu.Surface.Handle) !void {
-    const size = try gpu.surfaceSize(surface);
-    const format = try gpu.surfaceFormat(surface);
+fn record(self: *Capture, gpu: Gpu.Context, frame: core.rendering.Frame, target: core.rendering.RenderTarget) !void {
+    const size = try target.findSize(gpu);
+    const format = switch (try target.findFormat(gpu)) {
+        .color => |color| color,
+        .depth, .stencil, .depth_stencil => return error.ReadbackFormatUnsupported,
+    };
     const needed = Gpu.OffscreenTarget.computeReadbackSize(size, .{ .color = format }) orelse return error.ReadbackFormatUnsupported;
     if (self.readback == null or self.readback_size != needed) {
         const replacement = try gpu.createReadbackBuffer(needed);
@@ -124,7 +129,10 @@ fn record(self: *Capture, gpu: Gpu.Context, frame: core.rendering.Frame, surface
         self.readback_size = needed;
     }
     const cmd = try frame.commandBuffer();
-    try cmd.copySurfaceToBuffer(surface, self.readback.?);
+    switch (target) {
+        .surface => |surface| try cmd.copySurfaceToBuffer(surface, self.readback.?),
+        .offscreen => |offscreen| try cmd.copyOffscreenTargetToBuffer(offscreen, self.readback.?),
+    }
     self.copied = .{ .size = size, .format = format };
 }
 
