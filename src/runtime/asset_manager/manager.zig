@@ -594,8 +594,8 @@ pub fn Manager(comptime config: Config) type {
                 },
                 .sound => |made| {
                     defer self.allocator.free(made.samples);
-                    // A clip is checked against the bounds the mixer refuses by (`readSound`), so making it
-                    // fails only for want of memory.
+                    // A clip is checked against the bounds the mixer refuses by (`readSound`; asserted equal
+                    // below), so making it fails only for want of memory.
                     const handle = self.audio.?.createSound(.{ .channels = made.channels, .rate = made.rate, .samples = made.samples }) catch |err| switch (err) {
                         error.OutOfMemory => |e| return e,
                         else => unreachable,
@@ -1793,6 +1793,14 @@ pub fn Manager(comptime config: Config) type {
             return std.fs.path.join(self.allocator, &.{ self.artifact_root, artifact_path });
         }
     };
+}
+
+comptime {
+    // A sound is made from a clip with nothing checked again (`upload`'s `.sound`, whose other errors are
+    // `unreachable`): what a clip accepts must be what the mixer accepts.
+    std.debug.assert(asset.SoundClip.min_rate == core.Audio.Sound.min_rate);
+    std.debug.assert(asset.SoundClip.max_rate == core.Audio.Sound.max_rate);
+    std.debug.assert(asset.SoundClip.max_channels == 2);
 }
 
 comptime {
