@@ -198,7 +198,7 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile, editor_
 /// The examples, a project of their own, and the commit of them `test-project` builds: moved when a
 /// change here needs one there.
 const examples_url = "https://github.com/frandberg/egg9-examples";
-const examples_commit = "aeb7416ea11af19652fbdfff3c08d0bfd677d394";
+const examples_commit = "bd109fc718d037e3211c49faaf89d9e754d4f5eb";
 
 /// The project in `directory` built through the editor's installed `egg9` — its game, its export and its
 /// game as a library, into a prefix of its own — with its cache in `cache_dir`, or its own `.zig-cache`.
