@@ -1189,6 +1189,13 @@ test "a world made from a scene requested without blocking loads nothing it did 
     try std.testing.expect(world.findByUuid(testUuid(5)) != null);
 }
 
+/// `mixer`'s next 512 frames, the last frame's left and right: past the ramp of a move.
+fn hear(mixer: *Mixer) struct { left: f32, right: f32 } {
+    var out: [512 * Mixer.channels]f32 = undefined;
+    mixer.render(&out);
+    return .{ .left = out[out.len - 2], .right = out[out.len - 1] };
+}
+
 test "a scene's sources play where their entities are, at z 0, move and stop with them, and are ignored with no audio" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
@@ -1228,19 +1235,23 @@ test "a scene's sources play where their entities are, at z 0, move and stop wit
     const bell = world.get(world.findByUuid(testUuid(3)).?).?.instance.source.?;
     try std.testing.expectEqual(null, sources.position(bell));
 
-    // The cart moved carries the horn with it, and the frame hands the move over.
+    // The cart moved carries the horn with it, and the frame hands the move over: heard to the right of
+    // the listener at the origin, then — the cart moved across it — to its left. The bell, unplaced, is
+    // as loud on either side, so the side heard louder is the horn's.
     const cart = world.findByUuid(testUuid(1)).?;
     world.place(cart, .{ .position = .{ .x = 20, .y = 0, .z = 0.5 } });
     try std.testing.expectEqual(math.Vec3f{ .x = 21, .y = 2, .z = 0 }, sources.position(horn).?);
     try fixture.renderAt(1);
+    const right = hear(&mixer);
+    try std.testing.expect(right.right > right.left + 0.01);
+    world.place(cart, .{ .position = .{ .x = -20, .y = 0, .z = 0.5 } });
+    try fixture.renderAt(1);
+    const left = hear(&mixer);
+    try std.testing.expect(left.left > left.right + 0.01);
 
     // Into the bus the app chose: muted, nothing is heard.
-    var out: [512 * Mixer.channels]f32 = undefined;
-    mixer.render(&out);
-    try std.testing.expect(out[out.len - 2] != 0 or out[out.len - 1] != 0);
     try audio.setBusMuted(bus, true);
-    mixer.render(&out);
-    try std.testing.expectEqual(0, out[out.len - 2]);
+    try std.testing.expectEqual(0, hear(&mixer).left);
     try audio.setBusMuted(bus, false);
 
     // The cart removed takes the horn, its voice stopped.

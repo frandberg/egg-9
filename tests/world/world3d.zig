@@ -459,6 +459,17 @@ test "a scene's sources play where their entities are, move and stop with them, 
     const mill = world.findByUuid(testUuid(1)).?;
     world.place(mill, .{ .position = .{ .x = 0, .y = 3, .z = 5 }, .rotation = turned });
     try std.testing.expectApproxEqAbs(@as(f32, 3), sources.position(wheel).?.y, 1e-5);
+    // And the frame hands the move over: to the right of the listener at the origin, facing +z, then
+    // across it to its left.
+    world.place(mill, .{ .position = .{ .x = 5, .y = 0, .z = 5 }, .rotation = turned });
+    try renderAt(&world, 1);
+    var out: [512 * Mixer.channels]f32 = undefined;
+    mixer.render(&out);
+    try std.testing.expect(out[out.len - 1] > out[out.len - 2] + 0.01);
+    world.place(mill, .{ .position = .{ .x = -5, .y = 0, .z = 5 }, .rotation = turned });
+    try renderAt(&world, 1);
+    mixer.render(&out);
+    try std.testing.expect(out[out.len - 2] > out[out.len - 1] + 0.01);
     // The mill removed takes the wheel, its voice stopped.
     try std.testing.expect(world.remove(mill));
     try std.testing.expect(!audio.isPlaying(voice));
