@@ -15,11 +15,19 @@ gpu: ?gpu_config.GpuConfig = null,
 /// A mixer and the output it plays through, for an app declaring audio (`Declaration.audio`).
 audio: ?audio_config.AudioConfig = null,
 
+/// Refuse, as a compile error, a configuration no program can run: presentation with no window system
+/// to present to, and an audio configuration with no bus, no voice or no room for a call. Each refusal
+/// is a compile error, which no test can provoke at run time; they have no test.
 pub fn validate(comptime self: Config) void {
     if (self.gpu) |gfx| {
         if (comptime gfx.presentation and self.window_system == null) {
             @compileError("Presentation requires a window system to be configured.");
         }
+    }
+    if (self.audio) |sound| {
+        if (sound.max_buses == 0) @compileError("`audio.max_buses` is at least one: the mixer's root bus is one of them.");
+        if (sound.max_voices == 0) @compileError("`audio.max_voices` is at least one: a mixer of no voices plays nothing.");
+        if (sound.command_capacity == 0) @compileError("`audio.command_capacity` is at least one: a queue of no calls refuses every call.");
     }
 }
 
