@@ -83,6 +83,8 @@ pub fn handleEvent(self: *Platform, event: WindowSystem.Event) void {
             io.addFocusEvent(focus.focused);
         },
         .window_quit, .window_resized, .window_content_scale_changed => {},
+        // ImGui's gamepad navigation is off: a pad is for what is beneath it.
+        .gamepad_connected, .gamepad_disconnected, .gamepad_button, .gamepad_axis => {},
     }
 }
 

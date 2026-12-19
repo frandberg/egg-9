@@ -1,6 +1,7 @@
 const math = @import("math");
 const window = @import("window.zig");
 const input = @import("../input/keys.zig");
+const Gamepad = @import("../input/gamepad.zig");
 
 const WindowHandle = window.Handle;
 
@@ -69,21 +70,48 @@ pub const Event = union(enum) {
         delta: math.Vec2f,
     },
 
-    /// The window the event is about, or `null` for `window_quit`, which the window system reports for
-    /// the program rather than for one window.
+    /// A gamepad connected, reported once with what it is. Pads already connected when the window
+    /// system starts are reported connected then. About no window: a pad is the program's, heard while
+    /// the program is in front.
+    gamepad_connected: struct {
+        gamepad: Gamepad.Handle,
+        info: Gamepad.Info,
+    },
+
+    /// A gamepad went: unplugged, out of range, switched off. Its handle names nothing after this.
+    gamepad_disconnected: struct {
+        gamepad: Gamepad.Handle,
+    },
+
+    /// A gamepad's button pressed or released — never repeated.
+    gamepad_button: struct {
+        gamepad: Gamepad.Handle,
+        button: Gamepad.Button,
+        action: input.KeyAction,
+    },
+
+    /// A gamepad's axis at a new value: a stick from -1 to 1, +y up, a trigger from 0 to 1.
+    gamepad_axis: struct {
+        gamepad: Gamepad.Handle,
+        axis: Gamepad.Axis,
+        value: f32,
+    },
+
+    /// The window the event is about, or `null` for one about none: `window_quit`, which the window
+    /// system reports for the program rather than for one window, and a gamepad's.
     pub fn window(self: Event) ?WindowHandle {
         return switch (self) {
-            .window_quit => null,
+            .window_quit, .gamepad_connected, .gamepad_disconnected, .gamepad_button, .gamepad_axis => null,
             inline else => |payload| payload.window,
         };
     }
 
     /// The same event about `id` instead — for a host passing its own window's events to what it shows
-    /// in that window, under the id it gave it. `window_quit` names no window and is returned as it is.
+    /// in that window, under the id it gave it. An event about no window is returned as it is.
     pub fn retarget(self: Event, id: WindowHandle) Event {
         var moved = self;
         switch (moved) {
-            .window_quit => {},
+            .window_quit, .gamepad_connected, .gamepad_disconnected, .gamepad_button, .gamepad_axis => {},
             inline else => |*payload| payload.window = id,
         }
         return moved;

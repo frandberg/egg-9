@@ -173,7 +173,7 @@ pub fn wantsKeyboard(self: *const Gui) bool {
 pub fn captures(self: *const Gui, event: WindowSystem.Event) bool {
     _ = self;
     const io = ig.getIO().?;
-    return !core.InputState.forwards(event, !io.want_capture_keyboard, !io.want_capture_mouse);
+    return !core.InputState.forwards(event, .{ .keyboard = !io.want_capture_keyboard, .pointer = !io.want_capture_mouse, .gamepads = true });
 }
 
 /// Start a UI frame. Every `ig.*` call that builds UI goes between this and `render`.

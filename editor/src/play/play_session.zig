@@ -340,7 +340,7 @@ pub fn PlaySession(comptime host: application.Declaration) type {
                 if (shown.focused and focused == null) focused = shown;
             }
             const target = under orelse focused orelse viewport(current, 0);
-            if (!engine.InputState.forwards(event, focused != null, target.hovered)) return;
+            if (!engine.InputState.forwards(event, .{ .keyboard = focused != null, .pointer = target.hovered, .gamepads = focused != null })) return;
             if (current.api.feed(current.memory.ptr, target.mapEvent(event))) |failure| log.err("game event failed: {s}", .{failure});
         }
 

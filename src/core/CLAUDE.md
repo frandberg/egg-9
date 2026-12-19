@@ -413,7 +413,8 @@ Key pieces:
     two of its nine entries. Neither entry fails: a clipboard that cannot be read reads as empty.
 - `input/` — `Input`, the polled state an app's `onUpdate` is handed by whatever runs it;
   `InputState`, the fold that fills it (`application.Hosted` keeps one per app); and the vocabulary both speak
-  (`keys.zig`), exported as `Input.Key`, `Input.KeyAction`, `Input.MouseButton`, `Input.Modifiers`.
+  (`keys.zig`, `gamepad.zig`), exported as `Input.Key`, `Input.KeyAction`, `Input.MouseButton`,
+  `Input.Modifiers` and `Input.Gamepad`.
   - **The vocabulary is input's, not the window system's.** A game binds its jump to an `Input.Key`;
     a `WindowSystem.Key` would name the one interface a hosted game is never handed for the keys of
     the one it is. The window system's events carry these types; the cursor's shape and mode act on
@@ -442,6 +443,26 @@ Key pieces:
     is not a new press — and *released* only when its last binding comes up. Actions read the `Input`
     they are handed and nothing else, so whatever decides what a game is fed (`forwards`, a UI that
     took a click) decides for its actions too. Raw key reads (`isAnyDown`) stay, for tools and tests.
+  - **A gamepad is named by its handle; the keyboard and the mouse by nothing.** Every keyboard is one
+    keyboard and the mouse goes with it — AppKit merges keyboards, and text comes from the system's
+    input method — so a key event carries no device. A pad's events carry its `Gamepad.Handle`, minted
+    by the window system when it connects and never reused: a pad plugged in again is a new handle,
+    which the game gives back to its player. Not a slot index, which a reconnect or another pad would
+    take over silently. Several at once, up to `Gamepad.max_connected`.
+  - **Gamepad buttons and axes are named by place on the standard layout** (`south`, not A), as `Key`
+    is positional; `Gamepad.Family` says whose labels a pad wears, for glyphs. A window system reports a
+    pad as `Gamepad.State`s and its events are their `findChanges`, so the diff is written once for
+    every backend.
+  - **A pad's events are folded as keys are**: edges for a frame, only a held button coming up, and a
+    pad that goes — or a window losing focus — releasing what it held once and resting its sticks. A pad
+    gone stays found for the rest of the frame it went in (`findPad`), so those releases are read, and
+    is dropped at the next `beginFrame`. **Axes are raw**; a dead zone is the reader's
+    (`Gamepad.removeDeadZone`, which `Actions` applies), since it is a game's tuning and a radial one
+    cannot be applied one axis event at a time. The axes as the frame began are kept, so a stick has
+    edges for `Actions`.
+  - **Actions read pads too**: `Binding.pad`, a vector's `stick` with its dead zone — the longer of
+    the stick and the directions wins — and `Devices`, which pads and whether the keyboard and mouse a
+    view reads: `.every`, or one player's pad and perhaps the keyboard, for players sharing a machine.
   - **Mouse buttons have release edges** like keys (`wasMouseButtonReleased`), and like keys only a
     button that was held comes up.
   - **`Input` has no `setCursorMode`.** A forward to `WindowSystem.Context.setCursorMode` would be a
@@ -457,12 +478,13 @@ Key pieces:
     replay records the events and feeds them to an `InputState`, so the fold is what replays, and
     `Input` is only how its result is read — a `*const InputState` and the queries as methods. The
     tests go through `input()`, so the view is what they pin.
-  - **`InputState.forwards(event, keyboard, pointer)` is the one rule for what reaches a consumer
-    beneath another** — a game under an editor's UI, a scene under ImGui. Only what *starts* something
-    is held back (presses, repeats, text with the keyboard; button presses and the wheel with the
-    pointer); releases, moves, focus changes and window events always pass, since a release held back
-    leaves a key down beneath for good. `Gui.captures` and the editor's routing to the game it plays
-    both decide by it; a second copy would drift.
+  - **`InputState.forwards(event, holds)` is the one rule for what reaches a consumer beneath
+    another** — a game under an editor's UI, a scene under ImGui. Only what *starts* something is held
+    back (presses, repeats, text with the keyboard; button presses and the wheel with the pointer; a
+    pad's presses with the gamepads); releases, moves — a stick's too — focus changes, pads coming and
+    going and window events always pass, since a release held back leaves a key down beneath for good.
+    `Gui.captures` and the editor's routing to the game it plays both decide by it; a second copy would
+    drift.
   - **The per-frame state is cleared after a step's update and before the next events are applied**
     (`beginFrame`, which `application.Hosted` calls after each tick, paused or not), never between
     the events and the update. The other way round, every edge query and delta describes the
