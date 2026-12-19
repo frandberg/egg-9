@@ -27,8 +27,11 @@
 //! `error.AssetNeedsGpu` and their accessors return `null`. Shaders, scenes, tilemaps, prefabs, animators,
 //! collision meshes and a mesh's triangles load without one.
 //!
+//! **Sounds need audio.** Without it — an app that declared none, a manager made with none — a sound's
+//! load fails with `error.AssetNeedsAudio` and `sound` returns `null`.
+//!
 //! **Every kind is found and kept here, and decoded here when its types are below the engine.** A
-//! texture, an atlas, a font, a mesh, a collision mesh and a tilemap come back decoded; a scene, a prefab and an animator come
+//! texture, an atlas, a font, a mesh, a collision mesh, a tilemap and a sound come back decoded; a scene, a prefab and an animator come
 //! back as their file's bytes, because what their fields are — the engine's components, its animators'
 //! states — is the engine's, which this service cannot name. The engine parses them (`engine.scene2d.load`), as a shader's code is the
 //! device's to compile.
@@ -46,6 +49,7 @@ pub const Mesh = @import("Mesh.zig");
 pub const CollisionMesh = @import("CollisionMesh.zig");
 pub const MeshTriangles = @import("MeshTriangles.zig");
 pub const Texture = @import("Texture.zig");
+pub const Sound = @import("Sound.zig");
 
 const boundary = @import("../boundary/boundary.zig");
 
@@ -61,6 +65,8 @@ pub const Error = Gpu.Context.Error || error{
     AssetNotFound,
     AssetNotLoaded,
     AssetNeedsGpu,
+    /// A sound's load where there is no audio to make it in.
+    AssetNeedsAudio,
     /// `openRoot` while an asset is loaded.
     AssetsStillLoaded,
     /// `openRoot` on a root whose manifest cannot be read, or is not a manifest.
@@ -85,6 +91,13 @@ pub const Error = Gpu.Context.Error || error{
     CollisionMeshBoundsInvalid,
     TilemapInvalid,
     AtlasNormalPageSizeMismatch,
+    SoundClipUnrecognized,
+    SoundClipVersionUnsupported,
+    SoundClipFormatUnknown,
+    SoundClipChannelsUnsupported,
+    SoundClipRateOutOfRange,
+    SoundClipEmpty,
+    SoundClipLengthMismatch,
     FileNotFound,
     AccessDenied,
     PermissionDenied,
@@ -270,7 +283,7 @@ pub fn openRoot(self: Assets, artifact_root: []const u8) Error!void {
 ///
 /// Releasing a texture, atlas, font or mesh destroys its GPU textures and buffers, which are freed once
 /// no frame in flight can read them (`Gpu.Context`, Destroying resources): an unload costs no stall,
-/// whenever it is made.
+/// whenever it is made. Releasing a sound destroys it in the mixer, stopping every voice playing it.
 pub fn unload(self: Assets, handle: asset.Handle) void {
     self.vtab.unload(self.ctx, handle);
 }
@@ -330,6 +343,21 @@ pub fn unloadMeshTriangles(self: Assets, handle: asset.MeshHandle) void {
     self.vtab.unloadMeshTriangles(self.ctx, handle);
 }
 
+/// Starts reading a baked sound (`asset.SoundClip`) and making it in the mixer. Counted, like
+/// `loadTexture`; `sound` returns `null` until it is made. The file is checked whole and refused by the
+/// format's name (`error.SoundClipUnrecognized`, …). The sound is the asset's: its last unload destroys
+/// it and a reload replaces it, each stopping its voices. `error.AssetNeedsAudio` where there is no
+/// audio.
+pub fn loadSound(self: Assets, handle: asset.SoundHandle) Error!void {
+    return self.vtab.loadSound(self.ctx, handle) catch |err| return boundary.receive(Error, err);
+}
+
+/// The loaded sound, or `null` until it is made. Never loads, never fails. Its handle is valid until
+/// the sound is unloaded or reloaded (`revision`): resolve it per use, as a texture is.
+pub fn sound(self: Assets, handle: asset.SoundHandle) ?Sound {
+    return self.vtab.sound(self.ctx, handle);
+}
+
 pub const VTab = struct {
     /// Without a GPU the implementation fills these with functions failing `error.AssetNeedsGpu`
     /// (the loads) or returning `null` (the accessors).
@@ -348,6 +376,9 @@ pub const VTab = struct {
     loadMeshTriangles: *const fn (*anyopaque, asset.MeshHandle) Error!void,
     meshTriangles: *const fn (*anyopaque, asset.MeshHandle) ?MeshTriangles,
     unloadMeshTriangles: *const fn (*anyopaque, asset.MeshHandle) void,
+    /// Without audio, `loadSound` fails with `error.AssetNeedsAudio` and `sound` returns `null`.
+    loadSound: *const fn (*anyopaque, asset.SoundHandle) Error!void,
+    sound: *const fn (*anyopaque, asset.SoundHandle) ?Sound,
     loadShader: *const fn (*anyopaque, asset.ShaderHandle) Error!void,
     shaderCode: *const fn (*anyopaque, asset.ShaderHandle) ?Gpu.Pipeline.ShaderCode,
     loadScene: *const fn (*anyopaque, asset.SceneHandle) Error!void,

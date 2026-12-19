@@ -198,7 +198,7 @@ fn addProjectSteps(b: *std.Build, project_init: *std.Build.Step.Compile, editor_
 /// The examples, a project of their own, and the commit of them `test-project` builds: moved when a
 /// change here needs one there.
 const examples_url = "https://github.com/frandberg/egg9-examples";
-const examples_commit = "35a376230cbc2acee1f51966d56c653890f81744";
+const examples_commit = "2dd2395cfc4e732525a57c59d5b8a4fc443932ca";
 
 /// The project in `directory` built through the editor's installed `egg9` — its game, its export and its
 /// game as a library, into a prefix of its own — with its cache in `cache_dir`, or its own `.zig-cache`.
@@ -277,6 +277,9 @@ fn addTests(b: *std.Build, engine_modules: modules.Modules, repository: modules.
     // The engine's `AssetSet` and scene format against the runtime's real asset manager: tests that
     // cross modules, under `tests/` (root `CLAUDE.md`, Testing).
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.asset_set })).step);
+    // The engine's audio sources in a real mixer with no output, their sounds through the real asset
+    // manager: the engine, the manager and the mixer at once.
+    test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.audio_sources })).step);
     // The engine's committed shaders against their sources, as `zig fmt --check` below holds the
     // sources to their form (`zig build engine-shaders` rewrites them).
     test_step.dependOn(&b.addRunArtifact(b.addTest(.{ .root_module = roots.committed_shaders })).step);

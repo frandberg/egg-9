@@ -1583,7 +1583,7 @@ const Stage = struct {
         const gpu = backend.gpuContext();
         const manager = try std.testing.allocator.create(GpuManager);
         errdefer std.testing.allocator.destroy(manager);
-        manager.* = try .init(std.testing.allocator, std.testing.io, gpu, try self.root());
+        manager.* = try .init(std.testing.allocator, std.testing.io, gpu, null, try self.root());
         errdefer manager.deinit();
         var renderer: Renderer3D = try .init(std.testing.allocator, gpu, stage.options);
         errdefer renderer.deinit();

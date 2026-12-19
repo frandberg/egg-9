@@ -1,5 +1,5 @@
-//! What the asset manager's tests share: an artifact root on disk — a scene, a tilemap and a prefab, and the
-//! manifest naming them, written with `asset.Manifest`'s own `write` so no test drifts from the format.
+//! What the asset manager's tests share: an artifact root on disk — scenes, a tilemap, prefabs, meshes and
+//! sounds, and the manifest naming them, written with `asset.Manifest`'s own `write` so no test drifts from the format.
 //!
 //! **Test builds only**, reached as `Manager.testing` — by the manager's own tests and by
 //! `tests/assets/asset_set.zig`, which drives the engine's `AssetSet` against a real manager — as
@@ -79,6 +79,27 @@ pub const slab_parts: asset.CollisionMeshLayout.Parts = .{
 pub const quad_positions: []const [3]f32 = &.{ .{ 0, 0, 0 }, .{ 1, 0, 0 }, .{ 1, 1, 0 }, .{ 0, 1, 0 } };
 pub const quad_indices: []const u32 = &.{ 0, 1, 2, 2, 3, 0 };
 
+/// A scene of one entity playing the sound `chirp` from where it is.
+pub const chiming_bytes =
+    \\{"format":"egg9.scene2d","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000051","components":{"tag":"bell",
+    \\    "transform":{"position":{"x":0,"y":0,"z":0}},"source":{"sound":"1b8c9d0e-f2a3-4b4c-9d5e-7f8091a2b3c4","looping":true}}}
+    \\]}
+;
+
+/// A scene whose one source is louder than the mixer plays, which the engine's load refuses.
+pub const shrill_bytes =
+    \\{"format":"egg9.scene2d","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000061","components":{"tag":"siren",
+    \\    "transform":{"position":{"x":0,"y":0,"z":0}},"source":{"sound":"1b8c9d0e-f2a3-4b4c-9d5e-7f8091a2b3c4","volume":2000}}}
+    \\]}
+;
+
+/// A sound: a tenth of a second of mono frames at 8 kHz, every sample half of full scale.
+pub const chirp_samples: [800]i16 = @splat(16384);
+/// The same sound in stereo, every sample a quarter of full scale: what a later build may make of it.
+pub const chirp_stereo_samples: [1600]i16 = @splat(8192);
+
 pub const tilemap_bytes =
     \\{"format":"egg9.tilemap","version":1,"atlas":"00000000-0000-4000-8000-0000000000a1","width":2,"height":1,
     \\ "palette":[{"sprite":"ground","solid":true}],"cells":[1,0]}
@@ -98,7 +119,11 @@ const registry_json =
     \\ {"name":"warped","uuid":"d4e5f6a7-b8c9-4d0e-9f1a-3b4c5d6e7f80","source_path":"models/warped.glb","metadata":{"collision_mesh":{}}},
     \\ {"name":"quad","uuid":"e5f6a7b8-c9d0-4e1f-8a2b-4c5d6e7f8091","source_path":"models/quad.glb","metadata":{"mesh":{}}},
     \\ {"name":"torn","uuid":"f6a7b8c9-d0e1-4f2a-9b3c-5d6e7f8091a2","source_path":"models/torn.glb","metadata":{"mesh":{}}},
-    \\ {"name":"chunked","uuid":"0a7b8c9d-e1f2-4a3b-8c4d-6e7f8091a2b3","source_path":"models/chunked.glb","metadata":{"mesh":{}}}]
+    \\ {"name":"chunked","uuid":"0a7b8c9d-e1f2-4a3b-8c4d-6e7f8091a2b3","source_path":"models/chunked.glb","metadata":{"mesh":{}}},
+    \\ {"name":"chirp","uuid":"1b8c9d0e-f2a3-4b4c-9d5e-7f8091a2b3c4","source_path":"sounds/chirp.wav","metadata":{"sound":{}}},
+    \\ {"name":"cracked","uuid":"2c9d0e1f-a3b4-4c5d-8e6f-8091a2b3c4d5","source_path":"sounds/cracked.wav","metadata":{"sound":{}}},
+    \\ {"name":"chiming","uuid":"3d0e1f2a-b4c5-4d6e-9f70-91a2b3c4d5e6","source_path":"scenes/chiming.json","metadata":{"scene":{}}},
+    \\ {"name":"shrill","uuid":"4e1f2a3b-c5d6-4e7f-8a81-a2b3c4d5e6f7","source_path":"scenes/shrill.json","metadata":{"scene":{}}}]
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
@@ -118,6 +143,8 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/nowhere.json", .data = nowhere_bytes });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/lit_hud.json", .data = lit_hud_bytes });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/deep.json", .data = deep_bytes });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/chiming.json", .data = chiming_bytes });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/shrill.json", .data = shrill_bytes });
     try tmp.dir.createDirPath(std.testing.io, "tilemaps");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tilemaps/ground.json", .data = tilemap_bytes });
     try tmp.dir.createDirPath(std.testing.io, "prefabs");
@@ -139,6 +166,13 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
         .clusters = &.{.{ .bounds = .{ 0.5, 0.5, 0, 1 }, .sphere = .{ 0.5, 0.5, 0, 1 }, .parent_sphere = .{ 0.5, 0.5, 0, 1 }, .deviation = 0, .parent_deviation = std.math.floatMax(f32), .first_index = @intCast(quad_indices.len), .vertex_count = 4, .first_triangle = 0, .triangle_count = 2 }},
         .triangles = &.{ .{ 0, 1, 2, 0 }, .{ 2, 3, 0, 0 } },
     });
+    try writeSound(arena, tmp, "sounds", "chirp", 1, 8000, &chirp_samples);
+    // The same sound a sample short of the frames its header says: refused by the format's name.
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "sounds/cracked.sound", .data = blk: {
+        try writeSound(arena, tmp, "sounds", "cracked", 1, 8000, &chirp_samples);
+        const whole = try tmp.dir.readFileAlloc(std.testing.io, "sounds/cracked.sound", arena, .unlimited);
+        break :blk whole[0 .. whole.len - 2];
+    } });
 
     return std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
 }
@@ -158,6 +192,17 @@ fn writeCollisionMesh(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, name: 
     try layout.write(&written.writer);
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "collision_meshes/{s}.json", .{name}), .data = written.written() });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "collision_meshes/{s}.bin", .{name}), .data = buffer.written() });
+}
+
+/// `<directory>/<name>.sound`, as the baker writes a sound of `samples`, `channels` to a frame.
+pub fn writeSound(arena: std.mem.Allocator, tmp: *std.testing.TmpDir, directory: []const u8, name: []const u8, channels: u8, rate: u32, samples: []const i16) !void {
+    const bytes = try arena.alloc(u8, samples.len * 2);
+    for (samples, 0..) |sample, index| std.mem.writeInt(i16, bytes[2 * index ..][0..2], sample, .little);
+    const clip: asset.SoundClip = .{ .format = .pcm_s16, .channels = channels, .rate = rate, .frame_count = @intCast(samples.len / channels), .samples = bytes };
+    var written: std.Io.Writer.Allocating = .init(arena);
+    try clip.write(&written.writer);
+    try tmp.dir.createDirPath(std.testing.io, directory);
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = try std.fmt.allocPrint(arena, "{s}/{s}.sound", .{ directory, name }), .data = written.written() });
 }
 
 /// What a mesh's clusters add to its buffer: their vertices, as indices after its own, the clusters, and
@@ -299,5 +344,14 @@ pub const deep: asset.SceneHandle = .fromInt(0x125634c3_1ad7_4c28_815f_b35cf71f0
 
 /// A shader the manifest names and no file holds: a test writes the artifact it needs.
 pub const tint: asset.ShaderHandle = .fromInt(0xb2c3d4e5_f6a7_4b8c_9d0e_1f2a3b4c5d6e);
+
+/// `shrill_bytes`: a scene whose one source is too loud.
+pub const shrill: asset.SceneHandle = .fromInt(0x4e1f2a3b_c5d6_4e7f_8a81_a2b3c4d5e6f7);
+/// `chiming_bytes`: a scene whose one entity plays `chirp`.
+pub const chiming: asset.SceneHandle = .fromInt(0x3d0e1f2a_b4c5_4d6e_9f70_91a2b3c4d5e6);
+/// `chirp_samples`, a sound.
+pub const chirp: asset.SoundHandle = .fromInt(0x1b8c9d0e_f2a3_4b4c_9d5e_7f8091a2b3c4);
+/// A sound whose file is a sample short.
+pub const cracked: asset.SoundHandle = .fromInt(0x2c9d0e1f_a3b4_4c5d_8e6f_8091a2b3c4d5);
 
 pub const spinner: asset.AnimatorHandle = .fromInt(0x7e8f9a0b_2c3d_4e4f_9a5b_6c7d8e9f0a1b);

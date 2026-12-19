@@ -227,6 +227,8 @@ pub fn Runtime(comptime desc: application.Desc) type {
                     allocator,
                     io,
                     if (comptime config.hasGpu()) runtime.gpu.gpuContext() else {},
+                    // The mixer's, which the sounds it loads are made in: it is made first and freed last.
+                    if (comptime declaration.audio) runtime.mixer.audio() else null,
                     asset_root,
                 );
             }

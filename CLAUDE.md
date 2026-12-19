@@ -158,8 +158,11 @@ At the root:
     only when it changes, the animator file round-tripped with its parameters read by the build;
     a 3D scene's rules — an entity untagged or placed nowhere, a parent naming nothing or a cycle, a
     starting camera that is none, two suns, a rotation not unit length, a mesh body that moves, a static
-    one that turns, a dynamic one with no mass — each refused by name, every 3D
-    component written and read back to the byte, a 2D file refused, and its assets its meshes and their detail maps' textures;
+    one that turns, a dynamic one with no mass, a source the mixer would not play — each refused by name, every 3D
+    component written and read back to the byte, a 2D file refused, and its assets its meshes and their detail maps' textures
+    and its sources' sounds; an audio source's values each refused by name past the mixer's bounds and passed at them, its voice its sound at its entity's place, or heard unplaced
+    with none, as loud, as high and as heard by distance as it says, and saved and read back in a 2D
+    scene, a file naming its sound alone read at its defaults, its sound among a 2D scene's assets;
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
     for a new frame or place, a texture sprite the whole texture at its own size and filter, with no
     frames to show, a sprite of either source saved and one naming a `ref` refused, one hidden or another group's not handed over, a text laid out again for
@@ -192,7 +195,11 @@ At the root:
     font or mesh load refused by name and a collision mesh read in place, a broken one refused by name, a
     mesh's triangles read into memory — counted apart from the mesh, holding another root back, a
     clustered one's its own, a broken one refused by name, out of memory leaving nothing, read again when
-    a build changed only their buffer; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
+    a build changed only their buffer; a sound made in a real mixer rendered with no output — played as
+    its file holds it, counted, destroyed with its last unload and its voice stopped, refused by name
+    without audio and by the format's name when broken, replaced by a reload that changed it with the
+    old one's voice stopped and kept by one that only moved it, each allocation failed in turn leaving
+    nothing in the manager or the mixer; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
     their own, and a time before the latest owing nothing — and the loop driver's waits: a frame shown
     followed no sooner than nine tenths of the display's period, one no window showed once a step is owed,
@@ -215,10 +222,21 @@ At the root:
     collision mesh, its corners welded to eight, its twelve edges real and no diagonal; and a `.glb`
     sphere of 8192 triangles, the smallest cut into clusters, baked with them; a WAV baked to its samples
     exactly and an Ogg Vorbis tone to within a bound of its sine, each at its own rate), and the
-    engine's `AssetSet` — a failed wait giving back its own reference alone, a sound refused as no load takes one — scene loading, a scene's kind
+    engine's `AssetSet` — a failed wait giving back its own reference alone, a sound refused by name without audio, the
+    pipeline's baked WAV and Ogg loaded into a real mixer at their channels and lengths and the Ogg
+    played with its channels apart — scene loading, a 2D scene's source the mixer would not play refused by name, a scene's kind
     read from its file, a 3D scene's file refused by it by name, a scene
-    requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
-    poll by name — and drawn bounds against the real manager;
+    requested without blocking — its prefabs, nested ones, a missing prefab or asset failing the
+    poll by name, and its sources' sounds loaded for a world with audio and none for one without — and drawn bounds against the real manager;
+  - **`tests/audio/`**: the engine's audio sources (`engine.audio.SourceSet`) in a real mixer rendered
+    with no output, their sounds through the real asset manager — a source heard from where it is
+    placed and moved only once flushed, every source moved flushed however many batches it takes, one
+    not autoplayed played when asked, again from the start, and stopped, a removed one's voice stopped
+    and every voice stopped with the set, one heard unplaced staying so, the set's voices in the root
+    of the view it was made with, a sound that cannot be loaded refused leaving nothing, moves a full
+    queue cannot take kept for the next frame and a place no finite point dropped, an autoplay with no
+    voice free added silent, and after a reload the source that was playing the replaced sound playing
+    the new one, a one-shot that had ended and one never played left silent;
   - **`tests/shaders/`**: the engine's committed shaders, SPIR-V and MSL, each mode's variant, byte
     for byte what their sources compile and convert to;
   - **`imgui_integration`**: the inspector's walk through a headless ImGui frame, key and cursor
@@ -328,7 +346,7 @@ At the root:
   move, drawn halfway between steps and taken at once by a teleport, identity drawing it where it
   is — a scene's prefab
   instances spawned over the real asset
-  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines; and on the pipeline's fixtures loaded
+  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
   no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
@@ -340,7 +358,10 @@ At the root:
   taking descendants and their drawables, two worlds in one renderer, its scene's settings taken, a 2D
   scene refused by name, its bodies — a kinematic platform carrying its child, a walker slid onto a
   collision mesh, a dynamic crate landing on one and left where it landed when its parent moves, the
-  physics drawn into its renderer's lines — and a mesh ready once waited for — its vertices
+  physics drawn into its renderer's lines — its sources in a real mixer heard at their entity's place
+  under a turned parent, moved with it — heard on the other side once a frame hands a move across the
+  listener over — and stopped with it, none with no audio, after a reload the next step playing it
+  again from the new sound — and a mesh ready once waited for — its vertices
   addressable, a texture per page — and freed by its unload, a mesh's clusters loaded into a buffer of their own beside the vertices
   they name and their triangles, a mesh whose layout cannot be read or used, whose buffer is short, long or indexes past
   its vertices, or whose cluster strays more than its parent each refused by name, a wait on an
@@ -696,7 +717,8 @@ piece of work is done and where new work goes. Every rule below protects that.
     own beside the editor's, and Zig refuses an import outside a module's root directory, so the
     files it shares with the editor (`project/tools.zig`) are reachable only from there.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
-  `renderer2d/`, `renderer3d/`, `physics2d/`, `camera/`, `assets/`, `animation/` (an atlas sprite animated
+  `renderer2d/`, `renderer3d/`, `physics2d/`, `camera/`, `assets/`, `audio/` (the sound an entity
+  plays from where it is, in either kind of world, as `camera/` serves both), `animation/` (an atlas sprite animated
   by an animator asset, as a state machine), `scene/` (what every kind of scene shares: how
   authored entities are stored and saved, the tag and its rules, and the hierarchy parents make,
   generic over a kind's components), `scene2d/` (the 2D authored side: what a 2D scene holds — the
@@ -835,7 +857,7 @@ and nothing else — **read the ones your change touches before you edit anythin
   it draws (sprites and their animation, tilemaps, text, lights), `Renderer3D` and its passes in
   `renderer3d/` (the forward and shadow passes on one draw list, meshes, 3D lights, the physically
   based shading), the cameras and controllers, scenes of either kind and both live worlds, entities,
-  physics and its casts, and what the engine facade exports. The largest of these; read it before touching any render path.
+  physics and its casts, a scene's audio sources, and what the engine facade exports. The largest of these; read it before touching any render path.
 - `src/metal/CLAUDE.md` — the Metal backend: its two queues and their timelines, a frame's command
   buffers and drawables, uploads and residency, the global tables, darwin-zig's bindings, the macOS
   and device it needs, its limits. Read it before changing anything per-frame, any resource lifetime
@@ -1228,14 +1250,14 @@ live`).
   committed `registry.json` edited through `asset-reg` (`egg9 build . asset-reg -- …`), a generated manifest, artifacts
   built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, animators, fonts, meshes,
   collision meshes and sounds (textures and the last four baked by `asset_baker`, a mesh and a collision
-  mesh from glTF, a sound from a WAV or an Ogg Vorbis file; no `Assets` entry loads a sound). The formats are
+  mesh from glTF, a sound from a WAV or an Ogg Vorbis file). The formats are
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
   tagged entity, so a rename breaks the build.
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset
   manager behind it — counted loads, started and then waited for or polled, their work run through
   the program's `std.Io` and finished on the manager's thread, a failed load's error kept until its
   last unload, residency per resource, every image a texture baked at build time with its mip chain,
-  uploaded as it is read. A
+  uploaded as it is read, every sound made in the program's mixer on the manager's thread. A
   host may hand what it runs an `Assets` over the runtime's (the editor's overlays). An app declaring
   `reload_assets` has what a build changed read again while it runs, seen as `Assets.revision`.
 - **The GPU** (`src/core/CLAUDE.md`, `src/metal/CLAUDE.md`): `Gpu.Context` and
@@ -1312,7 +1334,9 @@ live`).
   output unit, taking the f32 format it is made for — the mixer's is 48 kHz stereo — and following the
   system's device, calling a render function on Core Audio's real-time thread. An app declaring audio
   (`Declaration.audio`) is handed the mixer's `core.Audio` by the runtime, which renders it through
-  the output (`src/runtime/CLAUDE.md`).
+  the output (`src/runtime/CLAUDE.md`). Sound assets are loaded through `Assets` and made in it. In a
+  scene, an entity's `engine.audio.Source` plays a sound from where it is, in either kind of world,
+  each world's sources into the bus of the `Audio` view the app gives it (`src/engine/CLAUDE.md`, `audio/`).
 - **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa — AppKit's
   run loop calling the program's frames from a display link, its input through the input method (GLFW
   is the `vulkan-glfw` branch's); the runtime drives a program as its window system does
@@ -1388,12 +1412,13 @@ decision changes it.
   Each needs a dynamic library on disk, built for the test — one without the entry symbol, one
   under another fingerprint — which no test root has yet: a dynamic library a build step makes,
   handed to a test root of the build's (`TestRoots`).
-- **A played game's forgotten sounds stay in the editor's mixer until the editor exits.** A sound
+- **A played game's sounds made in code stay in the editor's mixer until the editor exits.** A sound
   belongs to no bus: Stop destroys the game's bus with every voice and bus under it, but a sound the
-  game made and never destroyed keeps its frames in the mixer, play after play. Giving a sound to the
-  view it was made through is a change to `core.Audio` and the mixer, left for step 11 of the audio
-  plan — counted sound assets, loaded through the game's served `Assets` and given back with its
-  play — which may settle it for sounds from assets; one made from frames in code would still need it.
+  game made from frames (`Audio.createSound`) and never destroyed keeps its frames in the mixer, play
+  after play. A sound asset is the asset manager's, destroyed with its last unload like any asset, so
+  a game that balances its loads leaves none behind; one that forgets to unload leaves its load
+  counted, as it would a texture's — the editor gives back no load of a game's it did not see made.
+  Giving a sound to the view it was made through is a change to `core.Audio` and the mixer.
 - **A code swap keeping the game's bus and its voices has no test.** `PlaySession.swap` names nothing
   of the play's audio, so the bus outlives a swap by absence, and a test of it — a sounding game
   swapped for a copy of the same layout, its voice still heard and its bus still found — pins only

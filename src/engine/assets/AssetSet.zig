@@ -9,7 +9,7 @@
 //!   once, so a later call — once every other owner has given its own back — tries again. A load
 //!   `start`ed without waiting is recorded at once, its failure `status`'s to report, and given back
 //!   in `deinit` with the rest.
-//! - **The getters (`texture`, `atlas`, `font`, `mesh`, `collisionMesh`, `tilemap`) answer for what this set holds, never for
+//! - **The getters (`texture`, `atlas`, `font`, `mesh`, `collisionMesh`, `tilemap`, `sound`) answer for what this set holds, never for
 //!   what is loaded.** What another owner loaded can be unloaded under you; `null` means this set has
 //!   not loaded it.
 //!
@@ -55,8 +55,7 @@ fn find(self: *const AssetSet, handle: asset.Handle) ?*Held {
 /// Start loading `handle` unless this set holds it, without waiting: the reference is this set's from
 /// here, given back in `deinit`, and how its load goes is `status`'s to say — for loading while the
 /// app runs, where a blocking `load*` would stall a frame. A later blocking `load*` of it waits for it.
-/// Fails as `Assets`' loads do when the load is refused at once, recording nothing; a sound, which no
-/// `Assets` entry loads, is refused as `error.Unsupported`.
+/// Fails as `Assets`' loads do when the load is refused at once, recording nothing.
 pub fn start(self: *AssetSet, handle: asset.Handle) core.Assets.Error!void {
     if (self.holds(handle)) return;
     try self.held.ensureUnusedCapacity(self.allocator, 1);
@@ -116,6 +115,13 @@ pub fn loadCollisionMesh(self: *AssetSet, handle: asset.CollisionMeshHandle) cor
     return self.assets.collisionMesh(handle) orelse error.AssetNotLoaded;
 }
 
+/// The sound, loading it and waiting until it is made if this set has not. Needs audio
+/// (`error.AssetNeedsAudio`).
+pub fn loadSound(self: *AssetSet, handle: asset.SoundHandle) core.Assets.Error!core.Assets.Sound {
+    try self.take(.{ .sound = handle });
+    return self.assets.sound(handle) orelse error.AssetNotLoaded;
+}
+
 /// The texture if this set holds it, else `null` — whoever else may have it loaded.
 pub fn texture(self: *const AssetSet, handle: asset.TextureHandle) ?core.Assets.Texture {
     if (!self.holds(.{ .texture = handle })) return null;
@@ -144,6 +150,12 @@ pub fn mesh(self: *const AssetSet, handle: asset.MeshHandle) ?core.Assets.Mesh {
 pub fn collisionMesh(self: *const AssetSet, handle: asset.CollisionMeshHandle) ?core.Assets.CollisionMesh {
     if (!self.holds(.{ .collision_mesh = handle })) return null;
     return self.assets.collisionMesh(handle);
+}
+
+/// The sound if this set holds it, else `null`.
+pub fn sound(self: *const AssetSet, handle: asset.SoundHandle) ?core.Assets.Sound {
+    if (!self.holds(.{ .sound = handle })) return null;
+    return self.assets.sound(handle);
 }
 
 /// The tilemap if this set holds it, else `null`.
@@ -184,6 +196,6 @@ fn load(self: *AssetSet, handle: asset.Handle) core.Assets.Error!void {
         .animator => |animator_handle| try self.assets.loadAnimator(animator_handle),
         .mesh => |mesh_handle| try self.assets.loadMesh(mesh_handle),
         .collision_mesh => |collision_mesh_handle| try self.assets.loadCollisionMesh(collision_mesh_handle),
-        .sound => return error.Unsupported,
+        .sound => |sound_handle| try self.assets.loadSound(sound_handle),
     }
 }

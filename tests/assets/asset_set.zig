@@ -1,5 +1,6 @@
 //! The engine's asset ownership and scene format against the runtime's real asset manager, headless:
-//! `engine.AssetSet` over a `Manager(.{})`'s `Assets`, and `engine.scene` reading what it loads.
+//! `engine.AssetSet` over a `Manager(.{})`'s `Assets`, and `engine.scene` reading what it loads — the
+//! pipeline's baked sounds among them, made in a real mixer rendered with no output.
 //!
 //! **A test that crosses modules, so it lives here** (root `CLAUDE.md`, Testing and Structure), not in
 //! the runtime's own test root, whose tests must not import the engine — a module the runtime never
@@ -9,6 +10,8 @@
 const std = @import("std");
 const engine = @import("egg-9");
 const asset_manager = @import("asset_manager");
+const pipeline_fixtures = @import("fixtures");
+const Mixer = @import("mixer").Mixer;
 
 const Manager = asset_manager.Manager;
 const fixtures = asset_manager.testing;
@@ -26,7 +29,7 @@ test "what the manager hands back is what Store.parse reads, and the store outli
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     try manager.loadScene(demo);
@@ -49,7 +52,7 @@ test "a scene breaking a scene's rules is refused by name: an entity untagged, o
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     const level = testing.log_level;
@@ -58,6 +61,7 @@ test "a scene breaking a scene's rules is refused by name: an entity untagged, o
     try testing.expectError(error.EntityUntagged, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.demo));
     try testing.expectError(error.EntityUntransformed, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.nowhere));
     try testing.expectError(error.ScreenEntityNotDrawable, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.lit_hud));
+    try testing.expectError(error.SourceVolumeOutOfRange, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.shrill));
     // Logged at `.warn`, as bad input: a 3D scene is a file a 2D load is handed by mistake.
     try testing.expectError(error.SceneOfAnotherKind, engine.scene2d.load(testing.allocator, manager.assets(), fixtures.deep));
 }
@@ -69,7 +73,7 @@ test "a scene's kind is read from its file: a 2D scene's and a 3D scene's, each 
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     try testing.expectEqual(asset.scene.Format.scene2d, try engine.scene.loadFormat(testing.allocator, manager.assets(), demo));
@@ -85,7 +89,7 @@ test "a scene loads with each prefab instance made whole, its own components kep
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     var level = try engine.scene2d.load(testing.allocator, manager.assets(), fixtures.placed);
@@ -115,7 +119,7 @@ test "a scene loads with a nested prefab's entities under its instance, each fil
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     var level = try engine.scene2d.load(testing.allocator, manager.assets(), fixtures.lamps);
@@ -146,7 +150,7 @@ test "two sets share a map: it outlives the set that goes first, and goes with t
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     // The editor's set, and a game's it hosts. The game's asks twice — one reference all the same.
@@ -175,7 +179,7 @@ test "a set's getters answer for what it holds, not for what is loaded" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     var other: engine.AssetSet = .init(testing.allocator, manager.assets());
@@ -196,7 +200,7 @@ test "a load that fails takes no reference, so the set gives back none" {
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     // Another owner's reference, which this set's failed loads must never give back.
@@ -212,20 +216,57 @@ test "a load that fails takes no reference, so the set gives back none" {
     try testing.expect(manager.tilemap(ground) != null);
 }
 
-test "a sound, which no Assets entry loads, is refused at its start and not held" {
+test "without audio, a sound is refused at its start by name and not held" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     var set: engine.AssetSet = .init(testing.allocator, manager.assets());
     defer set.deinit();
-    const sound: asset.SoundHandle = .fromInt(0x00000000_0000_4000_8000_000000000051);
-    try testing.expectError(error.Unsupported, set.start(.{ .sound = sound }));
-    try testing.expect(!set.holds(.{ .sound = sound }));
+    try testing.expectError(error.AssetNeedsAudio, set.start(.{ .sound = fixtures.chirp }));
+    try testing.expect(!set.holds(.{ .sound = fixtures.chirp }));
+    try testing.expectError(error.AssetNeedsAudio, set.loadSound(fixtures.chirp));
+}
+
+test "the pipeline's baked sounds load through the real manager into a real mixer, and play as baked" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    // The fixtures' manifest names its artifacts where the build put them, so a copy of it anywhere is a root.
+    try tmp.dir.writeFile(testing.io, .{ .sub_path = "manifest.json", .data = try std.Io.Dir.cwd().readFileAlloc(testing.io, pipeline_fixtures.manifest, arena, .limited(1 << 20)) });
+    var mixer: Mixer = try .init(testing.allocator, .{});
+    defer mixer.deinit();
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, mixer.audio(), try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path }));
+    defer manager.deinit();
+    var set: engine.AssetSet = .init(testing.allocator, manager.assets());
+    defer set.deinit();
+
+    // `blip.wav`: 1000 mono frames at 22.05 kHz.
+    const blip = try set.loadSound(engine.asset.SoundHandle.fromInt(0x4b1e9d3a_7c25_4f86_b0a4_93d2e5f6a718));
+    try testing.expectEqual(1, blip.channels);
+    try testing.expectEqual(1000 * std.time.ns_per_s / 22_050, blip.duration.toNanoseconds());
+    // `tone.ogg`: 4410 stereo frames at 44.1 kHz of a sine at 12000 of full scale, the right channel the
+    // left's negative — kept apart by the mixer, which plays a stereo voice at its center as it is.
+    const tone_handle: asset.SoundHandle = .fromInt(0xd07c3a51_2e8b_4c94_a6f1_58b9e0c2d4a3);
+    const tone = try set.loadSound(tone_handle);
+    try testing.expectEqual(2, tone.channels);
+    try testing.expectEqual(std.Io.Duration.fromMilliseconds(100), tone.duration);
+    try testing.expectEqual(tone.handle, set.sound(tone_handle).?.handle);
+    _ = try mixer.audio().play(.{ .sound = tone.handle });
+    var out: [1024 * Mixer.channels]f32 = undefined;
+    mixer.render(&out);
+    var loudest: f32 = 0;
+    for (0..out.len / 2) |frame| {
+        try testing.expectApproxEqAbs(-out[2 * frame], out[2 * frame + 1], 0.02);
+        loudest = @max(loudest, @abs(out[2 * frame]));
+    }
+    try testing.expect(loudest > 0.3 and loudest < 12_600.0 / 32_768.0);
 }
 
 test "a load the wait reports failed gives back the set's own reference, and only that" {
@@ -234,7 +275,7 @@ test "a load the wait reports failed gives back the set's own reference, and onl
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     try tmp.dir.deleteFile(testing.io, "tilemaps/ground.json");
     const level = testing.log_level;
@@ -259,7 +300,7 @@ test "what a scene draws over is each tilemap's whole grid and each shape, and a
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     var set: engine.AssetSet = .init(testing.allocator, manager.assets());
     defer set.deinit();
@@ -318,10 +359,10 @@ test "a scene requested without blocking is ready once its prefabs and what its 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
-    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
+    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), null, fixtures.placed);
     const level = while (true) {
         if (try load.poll()) |level| break level;
     };
@@ -337,16 +378,46 @@ test "a scene requested without blocking is ready once its prefabs and what its 
     try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
 }
 
+test "a scene requested without blocking loads its sources' sounds for a world with audio, and none for one without" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+
+    // An app declaring no audio: its manager has none, and the scene loads silent, never refused.
+    {
+        var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
+        defer manager.deinit();
+        var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), null, fixtures.chiming);
+        defer load.deinit();
+        const level = while (true) {
+            if (try load.poll()) |level| break level;
+        };
+        try testing.expect(level.entity(try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000051")).?.source != null);
+        try testing.expect(!load.assets.holds(.{ .sound = fixtures.chirp }));
+    }
+    // With audio, the sound is ready for the world's own reference.
+    var mixer: Mixer = try .init(testing.allocator, .{});
+    defer mixer.deinit();
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, mixer.audio(), root);
+    defer manager.deinit();
+    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), mixer.audio(), fixtures.chiming);
+    defer load.deinit();
+    while (try load.poll() == null) {}
+    try testing.expect(manager.sound(fixtures.chirp) != null);
+}
+
 test "a scene requested without blocking reads a nested prefab once the prefab nesting it is read" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
-    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), fixtures.lamps);
+    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), null, fixtures.lamps);
     defer load.deinit();
     const level = while (true) {
         if (try load.poll()) |level| break level;
@@ -368,10 +439,10 @@ test "a scene requested without blocking fails its poll with a prefab's or an as
         defer tmp.cleanup();
         const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
         try tmp.dir.deleteFile(testing.io, missing);
-        var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+        var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
         defer manager.deinit();
 
-        var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
+        var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), null, fixtures.placed);
         defer load.deinit();
         const failed = while (true) {
             if (load.poll()) |ready| {

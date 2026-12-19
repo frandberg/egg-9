@@ -197,7 +197,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
     starts it, into `runtime` with `errdefer`s on its fields as for every subsystem; the mixer and the
     output are fields because each holds the other's address — the output the mixer's, the app's
     `Audio` the mixer's, a device's unit the output's once started — so neither may move. The asset
-    manager is between them because what it loads may play.
+    manager is between them because what it loads may play: it makes the sounds it loads in the
+    mixer's `audio()` and destroys them as they are unloaded, its own `deinit` included.
   - **Teardown is the app's `onDeinit`, then the output stopped, then the asset manager, then the
     mixer.** A device's `Output.deinit` stops the unit first and returns once no render runs, which lets
     the mixer go; the mixer drains what its queues still hold — a sound destroyed and not yet let go —
@@ -375,9 +376,20 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   large meshes finished in one frame — a scanned scene's — fill the backend's budget between two
   flushes; refused instead, whichever load came last failed, at random. A wait on the transfer queue,
   not a frame: this is the load's finishing, already off any frame's budget.
-- **No load takes a sound**: the manifest names baked sounds (`asset.SoundClip`), but no `Assets`
-  entry loads one, so `Loaded`'s sound is a type with no value (`noreturn`) and each switch's arm for it
-  is `unreachable`.
+- **A sound is read off the thread and made on it** (`loadSound`, `readSound`): its work reads the
+  baked clip (`asset.SoundClip`), checks it whole — refused by the format's name, logged with the file —
+  and reads its frames out as samples; finishing it hands them to the mixer (`core.Audio.createSound`,
+  which copies them), on the manager's thread, the one the mixer asks every call on. The clip's checks
+  are the mixer's bounds, so making it fails only for want of memory. **The sound is the asset's**:
+  its last unload destroys it, and a reload that changed it makes the new one and destroys the old,
+  each stopping its voices — an app holding a voice of it sees `isPlaying` go false and resolves the
+  asset again when `revision` moves. A queue to the audio thread too full to take the destroy is a
+  warning, and the sound is the mixer's to free when it goes.
+  - **The manager is handed an `Audio`, or `null`** (`Manager.init`'s `audio`): a run-time value, not
+    a compile-time gate like the GPU's, because whether a program has audio is its app's declaration
+    as well as its platform's config, and a tool or test manager has none. With `null` a sound's load
+    is refused at once, taking no reference (`error.AssetNeedsAudio`), as a GPU-less manager refuses a
+    texture's. The runtime hands it the mixer's root view, made before it and freed after it.
 - **A collision mesh is read into memory and checked whole** (`CollisionMeshLayout.validateBuffer`),
   read one byte past the size its counts make as a mesh's buffer is, into an allocation aligned for the
   numbers it is read as in place (`readFileAllocOptions`), and handed out as its parts. No device: it
@@ -439,7 +451,8 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   cover what works without a GPU — scenes, tilemaps, prefabs and animators, reference counting through them (the
   count is kind-independent, so a tilemap stands for an atlas), a reload on a rebuilt artifact root
   (`testing.rebuildArtifactRoot`: every artifact in a new directory, two of them changed), and a broken
-  manifest — and are where a shader load's test belongs.
+  manifest — and are where a shader load's test belongs. Sounds are made in a real mixer
+  (`mixer.Mixer`, no output), rendered in the test to hear what was made.
 - **The engine's half is not here**: `AssetSet` against the manager, and `engine.scene2d.load` reading what
   it loads, are `tests/assets/asset_set.zig`, because a test that crosses modules lives under `tests/` and
   the runtime's tests must not import the engine the runtime never names.

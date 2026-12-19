@@ -3,18 +3,20 @@
 //! `Manager(.{})` has no GPU, which is what makes it testable at all: every operation that does not
 //! upload works without one, and the paths here are those — scenes, prefabs and tilemaps, their
 //! counting and `unload`, a reload, another root, the manifest itself — and a texture's, an atlas's
-//! and a font's refusal without a GPU. The manifest is written with `asset.Manifest`'s own `write`, from a parsed registry,
+//! and a font's refusal without a GPU. Sounds are made in a real mixer, rendered here with no output. The manifest is written with `asset.Manifest`'s own `write`, from a parsed registry,
 //! so this test cannot drift from either format.
 
 const std = @import("std");
 const asset = @import("asset");
 const Manager = @import("manager.zig").Manager;
+const Mixer = @import("mixer").Mixer;
 const fixtures = @import("testing.zig");
 const makeArtifactRoot = fixtures.makeArtifactRoot;
 const scene_bytes = fixtures.scene_bytes;
 const demo = fixtures.demo;
 const ground = fixtures.ground;
 const coin = fixtures.coin;
+const chirp = fixtures.chirp;
 
 const testing = std.testing;
 
@@ -29,7 +31,7 @@ test "a scene asset is read on load, and resident until its last unload" {
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     // Access never loads.
@@ -61,7 +63,7 @@ test "a prefab asset is read on load as its file's bytes, and resident until its
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     try testing.expectEqual(null, manager.prefabBytes(coin));
@@ -91,7 +93,7 @@ test "an animator asset is read on load as its file's bytes, without a GPU, and 
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     try testing.expectEqual(null, manager.animatorBytes(fixtures.spinner));
@@ -113,7 +115,7 @@ test "a scene the manifest does not name is not found" {
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     const unknown: asset.SceneHandle = .fromInt(0x00000000_0000_4000_8000_000000000099);
@@ -127,7 +129,7 @@ test "without a GPU, texture, atlas, font and mesh loads fail by name and nothin
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     const assets = manager.assets();
 
@@ -161,7 +163,7 @@ test "a collision mesh is read without a GPU and handed out in place, refused by
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     const assets = manager.assets();
     const slab: asset.CollisionMeshHandle = try .parse("c3d4e5f6-a7b8-4c9d-8e0f-2a3b4c5d6e7f");
@@ -198,7 +200,7 @@ test "a mesh's triangles are read without a GPU, counted apart from the mesh, re
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     const assets = manager.assets();
 
@@ -251,7 +253,7 @@ test "out of memory, a mesh's triangles are refused and leave nothing behind" {
     var fail_index: usize = 0;
     while (true) : (fail_index += 1) {
         var failing = testing.FailingAllocator.init(testing.allocator, .{});
-        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, root);
+        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, null, root);
         defer manager.deinit();
         failing.fail_index = failing.alloc_index + fail_index;
         if (manager.loadMeshTriangles(quad)) |_| {
@@ -272,7 +274,7 @@ test "a reload reads a mesh's triangles again when a build changed its files, an
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena, &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     try manager.loadMeshTriangles(quad);
     defer manager.unloadMeshTriangles(quad);
@@ -300,7 +302,7 @@ test "a load that fails is reported to every owner, held until the last unload, 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     try tmp.dir.deleteFile(testing.io, "scenes/demo.json");
 
@@ -346,7 +348,7 @@ test "out of memory, a load is refused at once or reports it, and leaves nothing
     var fail_index: usize = 0;
     while (true) : (fail_index += 1) {
         var failing = testing.FailingAllocator.init(testing.allocator, .{});
-        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, root);
+        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, null, root);
         defer manager.deinit();
         failing.fail_index = failing.alloc_index + fail_index;
         manager.loadTilemap(ground) catch |err| {
@@ -373,7 +375,7 @@ test "a tilemap asset is parsed on load, resident until its last unload, and mis
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     try testing.expectEqual(null, manager.tilemap(ground));
@@ -405,7 +407,7 @@ test "two owners of one asset: it outlives the first to unload and goes with the
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     // An editor holds the tilemap; a game it hosts loads it too, and stops first.
@@ -438,7 +440,7 @@ test "a reload reads again what a build changed, in place and its count kept, an
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena, &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     try manager.loadScene(demo);
     try manager.wait(.{ .scene = demo });
@@ -503,7 +505,7 @@ test "out of memory, a reload changes nothing, and the next one finds every chan
     while (true) : (fail_index += 1) {
         const root = try makeArtifactRoot(arena, &tmp);
         var failing = testing.FailingAllocator.init(testing.allocator, .{});
-        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, root);
+        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, null, root);
         defer manager.deinit();
         try manager.loadScene(demo);
         try manager.wait(.{ .scene = demo });
@@ -536,7 +538,7 @@ test "a shader is its SPIR-V and the MSL beside it, and refused without its MSL"
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     try tmp.dir.createDirPath(testing.io, "shaders");
     const words = [_]u32{ 0x07230203, 0x00010600 };
@@ -568,7 +570,7 @@ test "an artifact that is not what its kind needs is refused by name: a shader n
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     try tmp.dir.createDirPath(testing.io, "shaders");
     try tmp.dir.writeFile(testing.io, .{ .sub_path = "shaders/tint.spv", .data = "abc" });
@@ -593,7 +595,7 @@ test "a manifest that cannot be read leaves everything loaded as it was" {
     defer tmp.cleanup();
 
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
     try manager.loadScene(demo);
     defer manager.unload(.{ .scene = demo });
@@ -625,7 +627,7 @@ test "another root is served once nothing is loaded, and one that cannot be read
     const other_scene = "{\"format\":\"egg9.scene2d\",\"version\":2,\"entities\":[]}";
     try second_tmp.dir.writeFile(testing.io, .{ .sub_path = "scenes/demo.json", .data = other_scene });
 
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, first);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, first);
     defer manager.deinit();
     try manager.loadScene(demo);
     // Loaded, though perhaps still loading: refused either way.
@@ -661,7 +663,7 @@ test "a load's work runs within its call on a single-threaded Io, and finishes a
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, single_threaded.io(), {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, single_threaded.io(), {}, null, root);
     defer manager.deinit();
 
     try manager.loadScene(demo);
@@ -679,7 +681,7 @@ test "on a threaded Io a load finishes once its work is done, by finishLoads or 
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     try manager.loadScene(demo);
@@ -702,7 +704,7 @@ test "the last unload of a load still working abandons it, whatever its work has
     // On a pool, the work is anywhere from not started to done when the unload comes; inline, it is
     // done. The testing allocator reports anything either leaves behind.
     for ([_]std.Io{ testing.io, single_threaded.io() }) |io| {
-        var manager = try Manager(.{}).init(testing.allocator, io, {}, root);
+        var manager = try Manager(.{}).init(testing.allocator, io, {}, null, root);
         defer manager.deinit();
         try manager.loadTilemap(ground);
         try manager.loadScene(demo);
@@ -722,7 +724,7 @@ test "a reload finishes the loads still working before it compares, so a build d
     var tmp = testing.tmpDir(.{});
     defer tmp.cleanup();
     const root = try makeArtifactRoot(arena, &tmp);
-    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
     // Started under the first manifest, perhaps read before the build, perhaps after.
@@ -734,4 +736,161 @@ test "a reload finishes the loads still working before it compares, so a build d
     try fixtures.rebuildArtifactRoot(arena, &tmp, "next", rebuilt, fixtures.tilemap_bytes);
     _ = try manager.reloadChanged();
     try testing.expectEqualStrings(rebuilt, manager.sceneBytes(demo).?);
+}
+
+/// `mixer`'s next 512 frames, the last frame's left sample: past the gain ramp of a voice just played.
+fn renderLastLeft(mixer: *Mixer) f32 {
+    var out: [512 * Mixer.channels]f32 = undefined;
+    mixer.render(&out);
+    return out[out.len - Mixer.channels];
+}
+
+test "a sound is made in the mixer on load, counted, and destroyed with its last unload, its voices stopped" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var mixer: Mixer = try .init(testing.allocator, .{});
+    defer mixer.deinit();
+    const audio = mixer.audio();
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, audio, try makeArtifactRoot(arena_state.allocator(), &tmp));
+    defer manager.deinit();
+    const assets = manager.assets();
+
+    try testing.expectEqual(null, assets.sound(chirp));
+    try assets.loadSound(chirp);
+    try assets.wait(.{ .sound = chirp });
+    const made = assets.sound(chirp).?;
+    // 800 mono frames at 8 kHz.
+    try testing.expectEqual(1, made.channels);
+    try testing.expectEqual(std.Io.Duration.fromMilliseconds(100), made.duration);
+
+    // The mixer plays the file's frames: every sample half of full scale, an unplaced mono voice at its
+    // center by the equal-power law, √½ to each side.
+    const voice = try audio.play(.{ .sound = made.handle, .looping = true });
+    try testing.expectApproxEqAbs(0.5 * @sqrt(0.5), renderLastLeft(&mixer), 1e-4);
+
+    // A second load is a second reference to the same sound.
+    try assets.loadSound(chirp);
+    try assets.wait(.{ .sound = chirp });
+    try testing.expectEqual(made.handle, assets.sound(chirp).?.handle);
+    assets.unload(.{ .sound = chirp });
+    try testing.expectEqual(made.handle, assets.sound(chirp).?.handle);
+    try testing.expect(audio.isPlaying(voice));
+
+    // The last unload destroys it: its voice stopped, its handle naming nothing.
+    assets.unload(.{ .sound = chirp });
+    try testing.expectEqual(null, assets.sound(chirp));
+    try testing.expect(!audio.isPlaying(voice));
+    try testing.expectError(error.SoundNotFound, audio.play(.{ .sound = made.handle }));
+    try testing.expectEqual(0, renderLastLeft(&mixer));
+}
+
+test "without audio, a sound's load is refused at once by name and nothing is held" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, try makeArtifactRoot(arena_state.allocator(), &tmp));
+    defer manager.deinit();
+    const assets = manager.assets();
+
+    try testing.expectError(error.AssetNeedsAudio, assets.loadSound(chirp));
+    try testing.expectError(error.AssetNotLoaded, assets.status(.{ .sound = chirp }));
+    try testing.expectEqual(null, assets.sound(chirp));
+}
+
+test "a sound whose file is not one is refused by the format's name, and its failure held until the last unload" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var mixer: Mixer = try .init(testing.allocator, .{});
+    defer mixer.deinit();
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, mixer.audio(), try makeArtifactRoot(arena_state.allocator(), &tmp));
+    defer manager.deinit();
+
+    {
+        // A broken artifact is a warning.
+        const level = testing.log_level;
+        testing.log_level = .err;
+        defer testing.log_level = level;
+        try manager.loadSound(fixtures.cracked);
+        try testing.expectError(error.SoundClipLengthMismatch, manager.wait(.{ .sound = fixtures.cracked }));
+    }
+    try testing.expectError(error.SoundClipLengthMismatch, manager.status(.{ .sound = fixtures.cracked }));
+    try testing.expectEqual(null, manager.sound(fixtures.cracked));
+    manager.unload(.{ .sound = fixtures.cracked });
+    try testing.expectError(error.AssetNotLoaded, manager.status(.{ .sound = fixtures.cracked }));
+}
+
+test "a reload replaces a sound a build changed, stopping the old one's voices, and keeps one moved unchanged" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var mixer: Mixer = try .init(testing.allocator, .{});
+    defer mixer.deinit();
+    const audio = mixer.audio();
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, audio, try makeArtifactRoot(arena, &tmp));
+    defer manager.deinit();
+    try manager.loadSound(chirp);
+    defer manager.unload(.{ .sound = chirp });
+    try manager.wait(.{ .sound = chirp });
+    const first = manager.sound(chirp).?.handle;
+    const voice = try audio.play(.{ .sound = first, .looping = true });
+
+    // Moved, the same bytes: kept, its voice playing on.
+    try fixtures.rebuildArtifactRoot(arena, &tmp, "next", scene_bytes, fixtures.tilemap_bytes);
+    try fixtures.writeSound(arena, &tmp, "next/sounds", "chirp", 1, 8000, &fixtures.chirp_samples);
+    try testing.expectEqual(0, try manager.reloadChanged());
+    try testing.expectEqual(first, manager.sound(chirp).?.handle);
+    try testing.expect(audio.isPlaying(voice));
+
+    // Made stereo by the next build: a new sound, the old one destroyed with its voice, the revision moving.
+    try fixtures.rebuildArtifactRoot(arena, &tmp, "again", scene_bytes, fixtures.tilemap_bytes);
+    try fixtures.writeSound(arena, &tmp, "again/sounds", "chirp", 2, 8000, &fixtures.chirp_stereo_samples);
+    try testing.expectEqual(1, try manager.reloadChanged());
+    try testing.expectEqual(1, manager.revision);
+    const replaced = manager.sound(chirp).?;
+    try testing.expectEqual(2, replaced.channels);
+    try testing.expect(!replaced.handle.eql(first));
+    try testing.expect(!audio.isPlaying(voice));
+    try testing.expectError(error.SoundNotFound, audio.play(.{ .sound = first }));
+    _ = try audio.play(.{ .sound = replaced.handle });
+}
+
+test "out of memory, a sound's load is refused at once or reports it, and leaves nothing in the manager or the mixer" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+
+    var fail_index: usize = 0;
+    while (true) : (fail_index += 1) {
+        // The mixer on the same allocator, so making the sound in it fails in turn too.
+        var failing = testing.FailingAllocator.init(testing.allocator, .{});
+        var mixer: Mixer = try .init(failing.allocator(), .{});
+        defer mixer.deinit();
+        var manager = try Manager(.{}).init(failing.allocator(), single_threaded.io(), {}, mixer.audio(), root);
+        defer manager.deinit();
+        failing.fail_index = failing.alloc_index + fail_index;
+        manager.loadSound(chirp) catch |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+            try testing.expectError(error.AssetNotLoaded, manager.status(.{ .sound = chirp }));
+            continue;
+        };
+        defer manager.unload(.{ .sound = chirp });
+        if (manager.wait(.{ .sound = chirp })) {
+            try testing.expect(!failing.has_induced_failure);
+            try testing.expectEqual(1, manager.sound(chirp).?.channels);
+            break;
+        } else |err| {
+            try testing.expectEqual(error.OutOfMemory, err);
+            try testing.expectEqual(null, manager.sound(chirp));
+            try testing.expectEqual(0, mixer.sounds.count());
+        }
+    }
 }

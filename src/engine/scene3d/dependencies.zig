@@ -22,7 +22,7 @@ pub fn findAssets(allocator: std.mem.Allocator, of: *const Scene3D, handles: *st
     return dependencies.findAssets(Scene3D, &names_none, allocator, of, handles);
 }
 
-test "a 3D scene's assets are its meshes, their detail maps' textures and its bodies' collision meshes, and nothing of what names none" {
+test "a 3D scene's assets are its meshes, their detail maps' textures, its bodies' collision meshes and its sources' sounds, and nothing of what names none" {
     var level: Scene3D = .init(std.testing.allocator);
     defer level.deinit();
     const crate: asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_0000000000e1);
@@ -33,14 +33,18 @@ test "a 3D scene's assets are its meshes, their detail maps' textures and its bo
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000002), .{ .mesh = .{ .mesh = crate }, .body = .{ .collider = .{ .shape = .{ .box = .{} } } } });
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000003), .{ .body = .{ .collider = .{ .shape = .{ .mesh = .{ .mesh = ground } } } } });
     try level.put(.fromInt(0x00000000_0000_4000_8000_000000000004), .{ .mesh = .{ .mesh = crate, .detail_map = .{ .color = gravel, .normal = gravel_normals } } });
+    const hum: asset.SoundHandle = .fromInt(0x00000000_0000_4000_8000_0000000000e5);
+    try level.put(.fromInt(0x00000000_0000_4000_8000_000000000005), .{ .source = .{ .sound = hum } });
     var handles: std.ArrayList(asset.Handle) = .empty;
     defer handles.deinit(std.testing.allocator);
     try findAssets(std.testing.allocator, &level, &handles);
-    try std.testing.expectEqual(@as(usize, 6), handles.items.len);
+    try std.testing.expectEqual(@as(usize, 7), handles.items.len);
     try std.testing.expectEqual(asset.Handle{ .mesh = crate }, handles.items[0]);
     try std.testing.expectEqual(asset.Handle{ .mesh = crate }, handles.items[1]);
     try std.testing.expectEqual(asset.Handle{ .mesh = crate }, handles.items[2]);
     try std.testing.expectEqual(asset.Handle{ .texture = gravel }, handles.items[3]);
     try std.testing.expectEqual(asset.Handle{ .texture = gravel_normals }, handles.items[4]);
-    try std.testing.expectEqual(asset.Handle{ .collision_mesh = ground }, handles.items[5]);
+    // Each component's in the order the scene holds them: sources before bodies.
+    try std.testing.expectEqual(asset.Handle{ .sound = hum }, handles.items[5]);
+    try std.testing.expectEqual(asset.Handle{ .collision_mesh = ground }, handles.items[6]);
 }

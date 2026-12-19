@@ -29,6 +29,11 @@
 //! entity's authored `game` component read into the game's types as it is spawned — from the scene or
 //! a prefab — and dropped with the entity. `engine.World2D` is the world of a game declaring none.
 //!
+//! **Its entities' sources play into the bus of the `Audio` it is given** (`init`'s `audio`, a view
+//! rooted at the bus the app chose for it — `Audio.viewAt`), each heard from its entity's x and y at z 0,
+//! moved with it and stopped with it (`sources`). The listener is the app's to place on that view. A
+//! world given none plays nothing and ignores its sources.
+//!
 //! **The renderer is borrowed, not owned**: a renderer can draw several worlds, each its own group.
 //! It must outlive the world and stay where it is while the world keeps a pointer to it. An app with
 //! a layout of its own uses the systems directly and needs no world.
@@ -48,6 +53,7 @@ const Sprite = @import("../renderer2d/sprite/Sprite.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const background = @import("../renderer2d/background.zig");
 const cameras = @import("../camera/cameras.zig");
+const SourceSet = @import("../audio/SourceSet.zig");
 const world_parts = @import("../world_parts/entities.zig");
 const GameSets = @import("../world_parts/game_components.zig").GameSets;
 const GameComponentsValue = @import("../scene/GameComponents.zig");
@@ -101,6 +107,7 @@ pub fn World(comptime GameComponents: type) type {
             shape: ?Renderer2D.ShapeHandle = null,
             tilemap: ?Renderer2D.TilemapHandle = null,
             tilemap_collider: ?TilemapColliderSet.Handle = null,
+            source: ?SourceSet.Handle = null,
         };
 
         allocator: std.mem.Allocator,
@@ -113,6 +120,9 @@ pub fn World(comptime GameComponents: type) type {
         physics: Physics,
         animators: animations.AnimatorSet,
         tilemap_colliders: TilemapColliderSet,
+        /// Its entities' sources, playing into the root of the `Audio` it was given; `null` for a world
+        /// given none. A source is reached by its entity's `instance.source` — `play`, `stop`, its voice.
+        sources: ?SourceSet,
         /// The view: the starting camera's (`Settings.camera`), or with none an orthographic camera at the
         /// world's origin — the app's to move (an orthographic one through `camera.Follow2D`, `camera.PanZoom2D`),
         /// after `update` in its step.
@@ -136,9 +146,9 @@ pub fn World(comptime GameComponents: type) type {
         /// How many prefabs `spawn` has made: what each spawned instance's uuid is derived from.
         spawned: u128 = 0,
 
-        /// What `init` fails with: placing the scene's entities, loading what they draw, are animated by and
-        /// collide as, and each system's refusal of what it is given.
-        pub const InitError = Hierarchy.BuildError || Renderer2D.GroupError || Renderer2D.AddSpriteError || Renderer2D.AddTextError || Renderer2D.AddTilemapError || Physics.AddError || scenes.AnimatorLoadError || Game.SpawnError;
+        /// What `init` fails with: placing the scene's entities, loading what they draw, are animated by,
+        /// collide as and play, and each system's refusal of what it is given.
+        pub const InitError = Hierarchy.BuildError || Renderer2D.GroupError || Renderer2D.AddSpriteError || Renderer2D.AddTextError || Renderer2D.AddTilemapError || Physics.AddError || scenes.AnimatorLoadError || Game.SpawnError || SourceSet.AddError;
         /// What `update` fails with: out of memory.
         pub const UpdateError = std.mem.Allocator.Error;
         /// What `moveAndSlide` fails with: the simulation's refusals, an entity removed, and one with no body.
@@ -150,20 +160,23 @@ pub fn World(comptime GameComponents: type) type {
         /// What `render` fails with: the canvas's target, and drawing.
         pub const RenderError = core.WindowSystem.Canvas.Error || Renderer2D.RenderError;
 
-        /// The scene asset `handle` loaded (`scene2d.load`) and spawned (`init`), drawn by `renderer`.
-        pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, handle: asset.SceneHandle) LoadError!World2D {
+        /// The scene asset `handle` loaded (`scene2d.load`) and spawned (`init`), drawn by `renderer`, its
+        /// sources played through `audio`.
+        pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, audio: ?core.Audio, handle: asset.SceneHandle) LoadError!World2D {
             var scene = try scenes.load(allocator, assets, handle);
             defer scene.deinit();
-            return init(allocator, assets, renderer, &scene);
+            return init(allocator, assets, renderer, audio, &scene);
         }
 
         /// `scene`'s settings applied — gravity, the starting camera, and its environment, clear color and
         /// backdrops on a group of its own in `renderer` — and every entity of it spawned: its instances made
         /// in the systems, in uuid order, so a level is the same world every time, and kept here with its
-        /// parent as an `Id`. `scene` is read, not kept; `renderer` is borrowed (the file's header). Errors:
-        /// a backdrop or an instance that cannot be made — a sprite, map or font that cannot be loaded
-        /// through `assets`, a body the simulation refuses — and a parent naming nothing or a cycle.
-        pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, scene: *const Scene2D) InitError!World2D {
+        /// parent as an `Id`. `scene` is read, not kept; `renderer` is borrowed (the file's header). Its
+        /// sources play into the root of `audio`, the bus the app chose for this world, or are ignored
+        /// with none. Errors: a backdrop or an instance that cannot be made — a sprite, map, font or sound
+        /// that cannot be loaded through `assets`, a body the simulation refuses, a source the mixer will
+        /// not play — and a parent naming nothing or a cycle.
+        pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer2D, audio: ?core.Audio, scene: *const Scene2D) InitError!World2D {
             const settings = &scene.settings;
             const group = try renderer.createGroup();
             var self: World2D = .{
@@ -174,6 +187,7 @@ pub fn World(comptime GameComponents: type) type {
                 .physics = .init(allocator),
                 .animators = .init(allocator),
                 .tilemap_colliders = .init(allocator),
+                .sources = if (audio) |view| .init(allocator, view) else null,
                 .camera = undefined,
                 .previous_camera = undefined,
                 .bounds = undefined,
@@ -253,6 +267,7 @@ pub fn World(comptime GameComponents: type) type {
             self.prefabs.deinit();
             self.game.deinit();
             self.renderer.destroyGroup(self.group);
+            if (self.sources) |*sources| sources.deinit();
             self.entities.deinit(self.allocator);
             self.tilemap_colliders.deinit();
             self.animators.deinit();
@@ -261,7 +276,8 @@ pub fn World(comptime GameComponents: type) type {
         }
 
         /// An authored entity's instances made in the systems, its bodies naming `id`: a sprite and its
-        /// animator, a light, a text, a shape, a tilemap and its collider, a body — whichever it has. An
+        /// animator, a light, a text, a shape, a tilemap and its collider, a body, a source — whichever it
+        /// has, a source only where the world has audio, heard unplaced on the screen layer. An
         /// animation whose first state its atlas lacks, or on a sprite that is a whole texture, is logged, and
         /// the sprite stands still. On an error,
         /// what was made is removed again: a sprite, map or font that cannot be loaded, or a body
@@ -293,6 +309,12 @@ pub fn World(comptime GameComponents: type) type {
                 const map = try self.assets.loadTilemap(collider.map);
                 instance.tilemap_collider = try self.tilemap_colliders.add(Id, &self.physics, map, collider, .{ .placement = transform, .pitch = map.cell_size }, id);
             }
+            if (components.source) |source| if (self.sources) |*sources| {
+                instance.source = try sources.add(&self.assets, source, switch (space) {
+                    .world => heardAt(transform),
+                    .screen => null,
+                });
+            };
             return instance;
         }
 
@@ -311,11 +333,18 @@ pub fn World(comptime GameComponents: type) type {
         }
 
         /// Every instance moved, turned or scaled — its body to `transform`, moved and turned, never
-        /// rescaled (`Simulation.setTransform`), its drawables to `drawn` by its matrix. A tilemap
-        /// collider's bodies stay where they were made.
+        /// rescaled (`Simulation.setTransform`), its source to where `transform` is heard from, its
+        /// drawables to `drawn` by its matrix. A tilemap collider's bodies stay where they were made.
         fn placeInstance(self: *World2D, instance: Instance, transform: math.Transform2D, drawn: math.Transform2D) void {
             if (instance.body) |body| self.physics.setTransform(body, transform);
+            if (instance.source) |source| self.sources.?.setPosition(source, heardAt(transform));
             self.drawInstanceAt(instance, drawn);
+        }
+
+        /// Where an entity placed at `transform` is heard from: its x and y, at z 0 — a 2D position's z
+        /// is its draw depth, not a place.
+        fn heardAt(transform: math.Transform2D) math.Vec3f {
+            return .{ .x = transform.position.x, .y = transform.position.y, .z = 0 };
         }
 
         /// Every drawable of `instance` drawn at `transform`.
@@ -349,6 +378,7 @@ pub fn World(comptime GameComponents: type) type {
             if (instance.shape) |shape| self.renderer.remove(.{ .shape = shape });
             if (instance.tilemap) |tilemap| self.renderer.remove(.{ .tilemap = tilemap });
             if (instance.tilemap_collider) |collider| self.tilemap_colliders.remove(Id, &self.physics, collider);
+            if (instance.source) |source| self.sources.?.remove(source);
         }
 
         /// The entity `id` names, or `null` once it is removed. A read: an entity is moved through `place`.
@@ -450,9 +480,11 @@ pub fn World(comptime GameComponents: type) type {
         /// places and the camera's move, so a frame drawn between steps draws them from where they were:
         /// physics stepped, every entity whose body moved or turned placed where the body now is, with
         /// everything under it, so what it draws follows; then every animator moved on, each frame it now
-        /// shows handed to the renderer. The step's contacts are `contacts`.
+        /// shows handed to the renderer. The step's contacts are `contacts`. After a reload, each source
+        /// that was playing a sound it replaced plays again from the new one (`SourceSet.refreshSounds`).
         pub fn update(self: *World2D, dt: f32) UpdateError!void {
             self.entities.beginStep();
+            if (self.sources) |*sources| sources.refreshSounds(&self.assets);
             self.previous_camera = self.camera;
             self.contacts = try self.physics.step(dt);
             self.syncBodies();
@@ -513,11 +545,14 @@ pub fn World(comptime GameComponents: type) type {
         /// The world rendered onto `canvas` — its group, and whatever was drawn into the renderer for this
         /// frame — `step_fraction` of a step past the last (`onRender`'s): each entity that moved in the last
         /// step drawn that far from where it was when the step began to where it is, and through the camera
-        /// blended the same way (`cameras.Camera.lerp`). The last world call of the frame.
+        /// blended the same way (`cameras.Camera.lerp`). Then every source moved since the last frame handed
+        /// to the mixer where its entity is (`SourceSet.flush`), not blended: what is heard is where things
+        /// are. The last world call of the frame.
         pub fn render(self: *World2D, frame: rendering.Frame, canvas: core.WindowSystem.Canvas, step_fraction: f32) RenderError!void {
             self.entities.drawBetweenSteps(self, step_fraction);
             const camera = cameras.Camera.lerp(self.previous_camera, self.camera, step_fraction);
             try self.renderer.render(frame, self.group, camera, try canvas.target(), (try canvas.contentScale()).y);
+            if (self.sources) |*sources| sources.flush();
         }
     };
 }

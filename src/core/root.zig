@@ -9,7 +9,7 @@ pub const Input = @import("input/Input.zig");
 /// keep its own, fed with only the events meant for what it hosts.
 pub const InputState = @import("input/InputState.zig");
 /// The asset service, and what it hands back: a loaded atlas is `Assets.Atlas`, a texture
-/// `Assets.Texture`, a font `Assets.Font` — one spelling each.
+/// `Assets.Texture`, a font `Assets.Font`, a sound `Assets.Sound` — one spelling each.
 pub const Assets = @import("assets/Assets.zig");
 /// Audio: sounds, voices, buses and the listener, as a view of a mixer rooted at one bus.
 pub const Audio = @import("audio/Audio.zig");
@@ -26,6 +26,7 @@ test {
     _ = @import("assets/Mesh.zig");
     _ = @import("assets/CollisionMesh.zig");
     _ = @import("assets/MeshTriangles.zig");
+    _ = @import("assets/Sound.zig");
     _ = @import("gpu/format.zig");
     _ = @import("gpu/texture.zig");
     _ = @import("input/InputState.zig");

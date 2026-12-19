@@ -20,6 +20,7 @@ const shapes = @import("../renderer2d/shape/shapes.zig");
 const lights = @import("../renderer2d/light/lights.zig");
 const physics2d = @import("../physics2d/physics2d.zig");
 const cameras = @import("../camera/cameras.zig");
+const audio = @import("../audio/audio.zig");
 const animations = @import("../animation/animations.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const OverrideEntry = @import("OverrideEntry.zig");
@@ -71,6 +72,8 @@ text: texts.Text,
 shape: shapes.Shape,
 /// A light at its position — a point light, the one kind there is (`Light.kind`).
 light: lights.Light,
+/// A sound it plays from its position — its x and y — or, on the screen layer, heard unplaced.
+source: audio.Source,
 /// A view of the scene from where the transform puts it; the scene's settings name the one it starts
 /// with (`Settings.camera`).
 camera: cameras.SceneCamera,
@@ -108,6 +111,43 @@ test "a shape of either kind, filled or outlined, is saved and read back as it w
     for ([_]asset.EntityUuid{ box, ring }) |uuid| {
         try std.testing.expect(storage.eql(Scene2D.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
     }
+}
+
+test "a source is saved and read back as it was, and one left at its defaults written as its sound alone" {
+    const std = @import("std");
+    const Scene2D = @import("scene2d.zig").Scene2D;
+    var authored: Scene2D = .init(std.testing.allocator);
+    defer authored.deinit();
+    const brook = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000001");
+    const bell = try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000002");
+    try authored.put(brook, .{
+        .tag = try .fromText("brook"),
+        .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0 } },
+        .source = .{ .sound = .fromInt(0x00000000_0000_4000_8000_0000000000c1), .volume = 0.25, .pitch = 0.5, .looping = true, .autoplay = false, .spatial = .{ .min_distance = 3, .max_distance = 12, .rolloff = .linear } },
+    });
+    try authored.put(bell, .{
+        .tag = try .fromText("bell"),
+        .transform = .{ .position = .{ .x = -1, .y = 0, .z = 0 } },
+        .source = .{ .sound = .fromInt(0x00000000_0000_4000_8000_0000000000c2) },
+    });
+
+    var written: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer written.deinit();
+    try authored.save(&written.writer, null);
+    var loaded = try Scene2D.parse(std.testing.allocator, written.written(), null);
+    defer loaded.deinit();
+    for ([_]asset.EntityUuid{ brook, bell }) |uuid| {
+        try std.testing.expect(storage.eql(Scene2D.Entity, authored.entity(uuid).?, loaded.entity(uuid).?));
+    }
+    // What a file omits is the source's default: one naming its sound alone plays it once, at once.
+    const terse =
+        \\{ "format": "egg9.scene2d", "version": 2, "entities": [ { "uuid": "00000000-0000-4000-8000-000000000001",
+        \\  "components": { "tag": "bell", "transform": { "position": { "x": 0, "y": 0, "z": 0 } },
+        \\    "source": { "sound": "00000000-0000-4000-8000-0000000000c2" } } } ] }
+    ;
+    var read = try Scene2D.parse(std.testing.allocator, terse, null);
+    defer read.deinit();
+    try std.testing.expectEqual(authored.constGet(bell, .source).?.*, read.constGet(brook, .source).?.*);
 }
 
 test "a sprite of either source is saved and read back as it was, and the old reference is refused" {

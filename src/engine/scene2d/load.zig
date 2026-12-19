@@ -14,13 +14,14 @@ const tags = @import("../scene/tags.zig");
 const hierarchy = @import("../scene/hierarchy.zig");
 const Hierarchy = hierarchy.Hierarchy(Scene2D);
 const findScreenConflict = @import("space.zig").findScreenConflict;
+const Source = @import("../audio/Source.zig");
 
 const log = std.log.scoped(.engine);
 
 /// What `load` fails with: loading the file, reading it, the scene's rules — an entity untagged or
 /// placed nowhere, an override entry, a parent or a starting camera naming nothing, a screen entity
-/// with what only the world has — and resolving its prefab instances.
-pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveError || Hierarchy.BuildError || error{
+/// with what only the world has, a source the mixer would not play — and resolving its prefab instances.
+pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveError || Hierarchy.BuildError || Source.CheckError || error{
     EntityUntagged,
     EntityUntransformed,
     OverridePathEmpty,
@@ -41,7 +42,9 @@ pub const LoadError = core.Assets.Error || storage.LoadError || prefab.ResolveEr
 /// (`error.EntityUntagged`) or a transform (`error.EntityUntransformed`), a parent naming nothing
 /// (`error.ParentUnknown`) or a cycle of parents (`error.ParentCycle`), an entity on the screen layer
 /// with a body, light, tilemap or camera, or a screen anchor under a parent
-/// (`error.ScreenEntityNotDrawable`), an override entry with a tag,
+/// (`error.ScreenEntityNotDrawable`), a source the mixer would not play — its volume, its pitch, its
+/// spatial range (`error.SourceVolumeOutOfRange`, `SourcePitchOutOfRange`, `SourceSpatialRangeInvalid`),
+/// an instance's from its prefab included — an override entry with a tag,
 /// parent or prefab of its own (`checkOverrides`), a starting camera that is no camera
 /// (`error.CameraUnknown`), a prefab that cannot be loaded or parsed, includes itself
 /// (`error.PrefabCycle`) or nests too deep (`error.PrefabTooDeep`), and the loader's and
@@ -100,6 +103,11 @@ pub fn resolveFile(allocator: std.mem.Allocator, prefabs: *Prefabs, handle: asse
         log.warn("scene {f}: entity {f} is on the screen layer with a body, light, tilemap or camera, which only the world has, or has a screen anchor under a parent", .{ handle, uuid });
         return error.ScreenEntityNotDrawable;
     }
+    var sources = whole.constQuery(&.{.source});
+    while (sources.next()) |entity| entity.source.check() catch |err| {
+        log.warn("scene {f}: entity {f} has a source the mixer would not play ({t}): a volume, pitch or spatial range out of its bounds", .{ handle, entity.uuid, err });
+        return err;
+    };
     for (resolution.stale.items) |stale| {
         if (stale.prefab) |nested| {
             log.warn("scene {f}: prefab {f}'s override entry {f} names no entity of its instance; skipped", .{ handle, nested, stale.entry });

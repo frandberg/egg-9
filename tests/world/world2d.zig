@@ -10,6 +10,7 @@ const asset_manager = @import("asset_manager");
 const asset = @import("asset");
 const pipeline_fixtures = @import("fixtures");
 const OffscreenCanvas = @import("canvas.zig");
+const Mixer = @import("mixer").Mixer;
 
 const math = engine.math;
 const World2D = engine.World2D;
@@ -46,7 +47,7 @@ const Fixture = struct {
         const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
         self.renderer = try .init(std.testing.allocator, backend.gpuContext(), .{});
         errdefer self.renderer.deinit();
-        self.world = try .init(std.testing.allocator, assets, &self.renderer, scene);
+        self.world = try .init(std.testing.allocator, assets, &self.renderer, null, scene);
     }
 
     fn deinit(self: *Fixture) void {
@@ -239,7 +240,7 @@ test "a world's drawables go with it, and another world's in the same renderer s
     var fixture: Fixture = undefined;
     try fixture.init(&scene);
     defer fixture.deinit();
-    var other: World2D = try .init(std.testing.allocator, no_assets, &fixture.renderer, &scene);
+    var other: World2D = try .init(std.testing.allocator, no_assets, &fixture.renderer, null, &scene);
     const theirs = other.get(other.findByUuid(testUuid(5)).?).?.instance.light.?;
     other.deinit();
     try std.testing.expectEqual(@as(?math.Mat4f, null), fixture.renderer.transform(.{ .light = theirs }));
@@ -440,7 +441,7 @@ test "a scene's prefab instances spawn as authored, and the map their colliders 
     defer tmp.cleanup();
     const fixtures = asset_manager.testing;
     const root = try fixtures.makeArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, null, root);
     defer manager.deinit();
     var level = try engine.scene2d.load(std.testing.allocator, manager.assets(), fixtures.placed);
     defer level.deinit();
@@ -466,7 +467,7 @@ test "a prefab spawned while the world runs is made as an instance would be, and
     defer tmp.cleanup();
     const fixtures = asset_manager.testing;
     const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, null, root);
     defer manager.deinit();
     var level = try engine.scene2d.load(std.testing.allocator, manager.assets(), fixtures.lamps);
     defer level.deinit();
@@ -512,7 +513,7 @@ test "a prefab the assets lack is refused, and the world is left as it was" {
     defer tmp.cleanup();
     const fixtures = asset_manager.testing;
     const root = try fixtures.makeNestedArtifactRoot(arena_state.allocator(), &tmp);
-    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, root);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, null, root);
     defer manager.deinit();
     var level = try engine.scene2d.load(std.testing.allocator, manager.assets(), fixtures.lamps);
     defer level.deinit();
@@ -591,14 +592,14 @@ test "a game's own components are read typed from its scene and its spawned pref
     try tmp.dir.writeFile(io, .{ .sub_path = "scenes/keepers.json", .data = keepers_bytes });
     const root = try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path });
 
-    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, io, {}, root);
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, io, {}, null, root);
     defer manager.deinit();
     var scene = try engine.scene2d.load(std.testing.allocator, manager.assets(), keepers);
     defer scene.deinit();
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
     defer renderer.deinit();
-    var world: LanternWorld = try .init(std.testing.allocator, manager.assets(), &renderer, &scene);
+    var world: LanternWorld = try .init(std.testing.allocator, manager.assets(), &renderer, null, &scene);
     defer world.deinit();
     const game = &world.game;
 
@@ -667,7 +668,7 @@ test "a game component its type refuses fails the world's making by name" {
     defer renderer.deinit();
     std.testing.log_level = .err;
     defer std.testing.log_level = .warn;
-    try std.testing.expectError(error.UnexpectedToken, LanternWorld.init(std.testing.allocator, no_assets, &renderer, &scene));
+    try std.testing.expectError(error.UnexpectedToken, LanternWorld.init(std.testing.allocator, no_assets, &renderer, null, &scene));
     // Nothing of it is left in the renderer.
     try std.testing.expectEqual(@as(u32, 0), renderer.lights.entries.count());
 }
@@ -717,7 +718,7 @@ test "an atlas sprite its atlas lacks is refused by name, and one it has is foun
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
     var set: engine.AssetSet = .init(std.testing.allocator, manager.assets());
     defer set.deinit();
@@ -735,7 +736,7 @@ test "waiting on an asset nothing loaded is refused by name" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
     try std.testing.expectError(error.AssetNotLoaded, manager.wait(.{ .texture = test_texture }));
@@ -750,7 +751,7 @@ test "a mesh is ready once waited for, its buffers and textures on the device, a
     defer tmp.cleanup();
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
     try manager.loadMesh(quad);
@@ -825,7 +826,7 @@ test "a mesh's clusters load into a buffer of their own, beside the vertices the
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
     const gpu = backend.gpuContext();
     try writeClusteredQuad(arena_state.allocator(), tmp.dir, false);
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, gpu, null, try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
     defer manager.deinit();
 
     try manager.loadMesh(quad);
@@ -851,7 +852,7 @@ test "a mesh whose cluster strays more than its parent is refused by name" {
     std.testing.log_level = .err;
     defer std.testing.log_level = level;
     try writeClusteredQuad(arena_state.allocator(), tmp.dir, true);
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, .{ .mesh = quad }, "mesh/quad.json"));
     defer manager.deinit();
     try manager.loadMesh(quad);
     defer manager.unload(.{ .mesh = quad });
@@ -908,7 +909,7 @@ test "an atlas or a font whose layout cannot be read or used, a texture no baked
         try tmp.dir.writeFile(io, .{ .sub_path = "atlas/bumps.png.texture", .data = case.page });
         try tmp.dir.writeFile(io, .{ .sub_path = "atlas/bumps_n.png.texture", .data = case.normal_map });
 
-        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try makeFixtureRoot(arena, &tmp, case.handle, case.artifact));
+        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), null, try makeFixtureRoot(arena, &tmp, case.handle, case.artifact));
         defer manager.deinit();
         // Started, and the failure the load's: reported by the wait, its reference held until unloaded.
         switch (case.handle) {
@@ -958,7 +959,7 @@ test "a mesh whose layout cannot be read or used, or whose buffer holds other th
         }
         try tmp.dir.writeFile(io, .{ .sub_path = "mesh/quad.bin", .data = case.buffer });
 
-        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try makeFixtureRoot(arena, &tmp, .{ .mesh = quad }, case.artifact));
+        var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), null, try makeFixtureRoot(arena, &tmp, .{ .mesh = quad }, case.artifact));
         defer manager.deinit();
         // Started, and the failure the load's: reported by the wait, its reference held until unloaded.
         try manager.loadMesh(quad);
@@ -973,7 +974,7 @@ test "a texture sprite spawns drawn, and one an animator names stands still" {
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
     const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
     defer manager.deinit();
 
     var scene: Scene2D = .init(std.testing.allocator);
@@ -1017,7 +1018,7 @@ const JumperFixture = struct {
         self.tmp = std.testing.tmpDir(.{});
         errdefer self.tmp.cleanup();
         const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
-        self.manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), try makeFixtureRoot(self.arena.allocator(), &self.tmp, null, ""));
+        self.manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(self.arena.allocator(), &self.tmp, null, ""));
         errdefer self.manager.deinit();
         var scene: Scene2D = .init(std.testing.allocator);
         defer scene.deinit();
@@ -1167,10 +1168,10 @@ test "a world made from a scene requested without blocking loads nothing it did 
         try file[1].save(&out.writer, null);
         try tmp.dir.writeFile(io, .{ .sub_path = file[0], .data = out.written() });
     }
-    var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path }));
+    var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), null, try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path }));
     defer manager.deinit();
 
-    var load = try engine.scene2d.SceneLoad.start(std.testing.allocator, manager.assets(), scene_handle);
+    var load = try engine.scene2d.SceneLoad.start(std.testing.allocator, manager.assets(), null, scene_handle);
     defer load.deinit();
     const scene = while (true) {
         if (try load.poll()) |scene| break scene;
@@ -1182,8 +1183,114 @@ test "a world made from a scene requested without blocking loads nothing it did 
     const loaded = manager.loaded.count();
     var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
     defer renderer.deinit();
-    var world: World2D = try .init(std.testing.allocator, manager.assets(), &renderer, scene);
+    var world: World2D = try .init(std.testing.allocator, manager.assets(), &renderer, null, scene);
     defer world.deinit();
     try std.testing.expectEqual(loaded, manager.loaded.count());
     try std.testing.expect(world.findByUuid(testUuid(5)) != null);
+}
+
+/// `mixer`'s next 512 frames, the last frame's left and right: past the ramp of a move.
+fn hear(mixer: *Mixer) struct { left: f32, right: f32 } {
+    var out: [512 * Mixer.channels]f32 = undefined;
+    mixer.render(&out);
+    return .{ .left = out[out.len - 2], .right = out[out.len - 1] };
+}
+
+test "a scene's sources play where their entities are, at z 0, move and stop with them, and are ignored with no audio" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var mixer: Mixer = try .init(std.testing.allocator, .{});
+    defer mixer.deinit();
+    const audio = mixer.audio();
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, audio, try asset_manager.testing.makeArtifactRoot(arena.allocator(), &tmp));
+    defer manager.deinit();
+    const chirp = asset_manager.testing.chirp;
+
+    // A cart at depth 0.5 with a horn under it, 1 across and 2 up, at depth 0.25 more; a bell on the
+    // screen layer.
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(1), .{ .tag = try .fromText("cart"), .transform = .{ .position = .{ .x = 10, .y = 0, .z = 0.5 } } });
+    try scene.put(testUuid(2), .{ .tag = try .fromText("horn"), .parent = testUuid(1), .transform = .{ .position = .{ .x = 1, .y = 2, .z = 0.25 } }, .source = .{ .sound = chirp, .looping = true } });
+    try scene.put(testUuid(3), .{ .tag = try .fromText("bell"), .transform = at(5, 5), .screen_anchor = .{}, .source = .{ .sound = chirp, .looping = true } });
+
+    var fixture: Fixture = undefined;
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    fixture.renderer = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer fixture.renderer.deinit();
+    const bus = try audio.createBus(.{});
+    fixture.world = try .init(std.testing.allocator, manager.assets(), &fixture.renderer, audio.viewAt(bus), &scene);
+    defer fixture.world.deinit();
+    const world = &fixture.world;
+    const sources = &world.sources.?;
+
+    // Heard where its world placement is, its depth no place.
+    const horn = world.get(world.findByUuid(testUuid(2)).?).?.instance.source.?;
+    try std.testing.expectEqual(math.Vec3f{ .x = 11, .y = 2, .z = 0 }, sources.position(horn).?);
+    const voice = sources.voice(horn).?;
+    try std.testing.expect(audio.isPlaying(voice));
+    // On the screen layer, heard unplaced.
+    const bell = world.get(world.findByUuid(testUuid(3)).?).?.instance.source.?;
+    try std.testing.expectEqual(null, sources.position(bell));
+
+    // The cart moved carries the horn with it, and the frame hands the move over: heard to the right of
+    // the listener at the origin, then — the cart moved across it — to its left. The bell, unplaced, is
+    // as loud on either side, so the side heard louder is the horn's.
+    const cart = world.findByUuid(testUuid(1)).?;
+    world.place(cart, .{ .position = .{ .x = 20, .y = 0, .z = 0.5 } });
+    try std.testing.expectEqual(math.Vec3f{ .x = 21, .y = 2, .z = 0 }, sources.position(horn).?);
+    try fixture.renderAt(1);
+    const right = hear(&mixer);
+    try std.testing.expect(right.right > right.left + 0.01);
+    world.place(cart, .{ .position = .{ .x = -20, .y = 0, .z = 0.5 } });
+    try fixture.renderAt(1);
+    const left = hear(&mixer);
+    try std.testing.expect(left.left > left.right + 0.01);
+
+    // Into the bus the app chose: muted, nothing is heard.
+    try audio.setBusMuted(bus, true);
+    try std.testing.expectEqual(0, hear(&mixer).left);
+    try audio.setBusMuted(bus, false);
+
+    // The cart removed takes the horn, its voice stopped.
+    try std.testing.expect(world.remove(cart));
+    try std.testing.expect(!audio.isPlaying(voice));
+
+    // With no audio, a source is no instance and its sound is never loaded.
+    var silent: World2D = try .init(std.testing.allocator, manager.assets(), &fixture.renderer, null, &scene);
+    defer silent.deinit();
+    try std.testing.expectEqual(null, silent.sources);
+    try std.testing.expectEqual(null, silent.get(silent.findByUuid(testUuid(2)).?).?.instance.source);
+    try std.testing.expect(!silent.assets.holds(.{ .sound = chirp }));
+}
+
+test "after a reload, a world's update plays again each source that was playing a sound it replaced" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    var mixer: Mixer = try .init(std.testing.allocator, .{});
+    defer mixer.deinit();
+    const audio = mixer.audio();
+    const testing_root = asset_manager.testing;
+    var manager = try asset_manager.Manager(.{}).init(std.testing.allocator, std.testing.io, {}, audio, try testing_root.makeArtifactRoot(arena.allocator(), &tmp));
+    defer manager.deinit();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var renderer: Renderer2D = try .init(std.testing.allocator, backend.gpuContext(), .{});
+    defer renderer.deinit();
+    var world: World2D = try .load(std.testing.allocator, manager.assets(), &renderer, audio, testing_root.chiming);
+    defer world.deinit();
+    const bell = world.get(world.findByUuid(try .parse("00000000-0000-4000-8000-000000000051")).?).?.instance.source.?;
+    const before = world.sources.?.voice(bell).?;
+
+    try testing_root.rebuildArtifactRoot(arena.allocator(), &tmp, "next", testing_root.scene_bytes, testing_root.tilemap_bytes);
+    try testing_root.writeSound(arena.allocator(), &tmp, "next/sounds", "chirp", 2, 8000, &testing_root.chirp_stereo_samples);
+    try tmp.dir.createDirPath(std.testing.io, "next/scenes");
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "next/scenes/chiming.json", .data = testing_root.chiming_bytes });
+    _ = try manager.reloadChanged();
+    try std.testing.expect(!audio.isPlaying(before));
+    try world.update(1.0 / 60.0);
+    try std.testing.expect(audio.isPlaying(world.sources.?.voice(bell).?));
 }

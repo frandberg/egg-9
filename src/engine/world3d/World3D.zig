@@ -15,6 +15,11 @@
 //! What an entity draws itself is drawn offset from where it is by `setDrawOffset`, its body and what
 //! is under it left where they are.
 //!
+//! **Its entities' sources play into the bus of the `Audio` it is given** (`init`'s `audio`, a view
+//! rooted at the bus the app chose for it — `Audio.viewAt`), each heard from its entity's position,
+//! moved with it and stopped with it (`sources`). The listener is the app's to place on that view. A
+//! world given none plays nothing and ignores its sources.
+//!
 //! **The renderer is borrowed, not owned**: one renderer draws several worlds, each its own group. It
 //! must outlive the world and stay where it is while the world keeps a pointer to it.
 
@@ -29,6 +34,7 @@ const Renderer3D = @import("../renderer3d/Renderer3D.zig");
 const cameras = @import("../camera/cameras.zig");
 const world_parts = @import("../world_parts/entities.zig");
 const physics3d = @import("../physics3d/physics3d.zig");
+const SourceSet = @import("../audio/SourceSet.zig");
 
 const EntityUuid = asset.EntityUuid;
 const Scene3D = scenes.Scene3D;
@@ -61,6 +67,7 @@ pub const Instance = struct {
     mesh: ?Renderer3D.MeshHandle = null,
     light: ?Renderer3D.LightHandle = null,
     body: ?physics3d.BodyHandle = null,
+    source: ?SourceSet.Handle = null,
 };
 
 allocator: std.mem.Allocator,
@@ -80,11 +87,15 @@ entities: Entities,
 physics: Physics,
 /// The last step's contacts, valid until the next `update`.
 contacts: []const Physics.Contact = &.{},
+/// Its entities' sources, playing into the root of the `Audio` it was given; `null` for a world given
+/// none. A source is reached by its entity's `instance.source` — `play`, `stop`, its voice.
+sources: ?SourceSet,
 
 /// What `init` fails with: a parent naming nothing or a cycle, a drawable that cannot be made — a mesh
 /// that cannot be loaded, a second sun — a body that cannot be — its collision mesh not loaded, a body
-/// its simulation refuses — and out of memory.
-pub const InitError = Hierarchy.BuildError || Renderer3D.AddMeshError || Renderer3D.AddLightError || core.Assets.Error || Physics.AddError;
+/// its simulation refuses — a source whose sound cannot be loaded or the mixer will not play, and out
+/// of memory.
+pub const InitError = Hierarchy.BuildError || Renderer3D.AddMeshError || Renderer3D.AddLightError || core.Assets.Error || Physics.AddError || SourceSet.AddError;
 /// What `update` fails with: out of memory.
 pub const UpdateError = std.mem.Allocator.Error;
 /// What `moveAndSlide` fails with: the simulation's refusals, an entity removed, and one with no body.
@@ -94,19 +105,20 @@ pub const LoadError = scenes.LoadError || InitError;
 /// What `render` fails with: the canvas's target, and drawing.
 pub const RenderError = core.WindowSystem.Canvas.Error || Renderer3D.RenderError;
 
-/// The 3D scene asset `handle` loaded (`scene3d.load`) and its world made (`init`). A 2D scene's file
-/// is `error.SceneOfAnotherKind`.
-pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer3D, handle: asset.SceneHandle) LoadError!World3D {
+/// The 3D scene asset `handle` loaded (`scene3d.load`) and its world made (`init`), its sources played
+/// through `audio`. A 2D scene's file is `error.SceneOfAnotherKind`.
+pub fn load(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer3D, audio: ?core.Audio, handle: asset.SceneHandle) LoadError!World3D {
     var scene = try scenes.load(allocator, assets, handle);
     defer scene.deinit();
-    return init(allocator, assets, renderer, &scene);
+    return init(allocator, assets, renderer, audio, &scene);
 }
 
 /// `scene`'s settings applied — the starting camera, and its environment and clear color on a group
 /// of its own in `renderer` — and every entity of it spawned: its drawables made, in uuid order, each
 /// placed where its hierarchy puts it, and kept here with its parent as an `Id`. `scene` is read, not
-/// kept; `renderer` is borrowed (the file's header).
-pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer3D, scene: *const Scene3D) InitError!World3D {
+/// kept; `renderer` is borrowed (the file's header). Its sources play into the root of `audio`, the bus
+/// the app chose for this world, or are ignored with none.
+pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Renderer3D, audio: ?core.Audio, scene: *const Scene3D) InitError!World3D {
     const settings = &scene.settings;
     const group = try renderer.createGroup();
     var self: World3D = .{
@@ -118,6 +130,7 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
         .previous_camera = undefined,
         .entities = .init(allocator),
         .physics = .init(allocator),
+        .sources = if (audio) |view| .init(allocator, view) else null,
     };
     errdefer self.deinit();
     self.physics.gravity = settings.gravity;
@@ -146,13 +159,15 @@ pub fn init(allocator: std.mem.Allocator, assets: core.Assets, renderer: *Render
 /// and what they loaded given back — the drawables and bodies first, so none outlives what it uses.
 pub fn deinit(self: *World3D) void {
     self.renderer.destroyGroup(self.group);
+    if (self.sources) |*sources| sources.deinit();
     self.physics.deinit();
     self.entities.deinit(self.allocator);
     self.assets.deinit();
 }
 
-/// An authored entity's drawables and body made: a mesh, a light and a body, whichever it has, the body
-/// at its world placement with its collision mesh loaded. On an error, what was made is removed again.
+/// An authored entity's drawables, body and source made: a mesh, a light, a body and a source, whichever
+/// it has, the body at its world placement with its collision mesh loaded, the source only where the
+/// world has audio. On an error, what was made is removed again.
 fn instantiate(self: *World3D, components: Scene3D.Entity, transform: math.Transform3D, id: Id) !Instance {
     var instance: Instance = .{};
     errdefer self.removeInstance(instance);
@@ -166,13 +181,17 @@ fn instantiate(self: *World3D, components: Scene3D.Entity, transform: math.Trans
         };
         instance.body = try self.physics.addFromDesc(desc, transform, id, mesh);
     }
+    if (components.source) |source| if (self.sources) |*sources| {
+        instance.source = try sources.add(&self.assets, source, transform.position);
+    };
     return instance;
 }
 
-/// Every drawable of `instance` drawn at `drawn`, and its body moved to `transform`.
+/// Every drawable of `instance` drawn at `drawn`, and its body and its source moved to `transform`.
 fn placeInstance(self: *World3D, instance: Instance, transform: math.Transform3D, drawn: math.Transform3D) void {
     self.drawInstanceAt(instance, drawn);
     if (instance.body) |body| self.physics.setTransform(body, transform);
+    if (instance.source) |source| self.sources.?.setPosition(source, transform.position);
 }
 
 /// Every drawable of `instance` drawn at `transform`.
@@ -190,6 +209,7 @@ fn removeInstance(self: *World3D, instance: Instance) void {
     if (instance.mesh) |mesh| self.renderer.remove(.{ .mesh = mesh });
     if (instance.light) |light| self.renderer.remove(.{ .light = light });
     if (instance.body) |body| self.physics.remove(body);
+    if (instance.source) |source| self.sources.?.remove(source);
 }
 
 /// Whether the entity's body is moved by physics, which a parent's move must leave where it is.
@@ -248,9 +268,11 @@ pub fn remove(self: *World3D, id: Id) bool {
 /// places and the camera's move, so a frame drawn between steps draws them from where they were:
 /// physics stepped (`physics3d.Simulation.step`), and each body it moved carried back to its entity,
 /// which carries what is under it — its drawables, its children. The step's contacts are `contacts`
-/// until the next.
+/// until the next. After a reload, each source that was playing a sound it replaced plays again from
+/// the new one (`SourceSet.refreshSounds`).
 pub fn update(self: *World3D, dt: f32) UpdateError!void {
     self.entities.beginStep();
+    if (self.sources) |*sources| sources.refreshSounds(&self.assets);
     self.previous_camera = self.camera;
     self.contacts = try self.physics.step(dt);
     self.syncBodies();
@@ -314,10 +336,12 @@ const LinesDrawer = struct {
 
 /// The world rendered onto `canvas` `step_fraction` of a step past the last (`onRender`'s): each entity
 /// that moved in the last step drawn that far from where it was when the step began to where it is,
-/// and through the camera blended the same way (`cameras.Camera.lerp`). The last world call of the
-/// frame.
+/// and through the camera blended the same way (`cameras.Camera.lerp`). Then every source moved since the
+/// last frame handed to the mixer where its entity is (`SourceSet.flush`), not blended: what is heard is
+/// where things are. The last world call of the frame.
 pub fn render(self: *World3D, frame: rendering.Frame, canvas: core.WindowSystem.Canvas, step_fraction: f32) RenderError!void {
     self.entities.drawBetweenSteps(self, step_fraction);
     const camera = cameras.Camera.lerp(self.previous_camera, self.camera, step_fraction);
     try self.renderer.render(frame, self.group, camera, try canvas.target());
+    if (self.sources) |*sources| sources.flush();
 }

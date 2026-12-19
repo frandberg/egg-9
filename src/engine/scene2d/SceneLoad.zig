@@ -4,10 +4,10 @@
 //! for nothing. What an app holds while a level loads behind the one it plays.
 //!
 //! ```
-//! var next = try engine.scene.SceneLoad.start(allocator, assets, asset_names.cave);
+//! var next = try engine.scene.SceneLoad.start(allocator, assets, audio, asset_names.cave);
 //! // each update, until it answers:
 //! if (try next.poll()) |cave| {
-//!     world = try engine.World2D.init(allocator, assets, &renderer, cave);
+//!     world = try engine.World2D.init(allocator, assets, &renderer, audio, cave);
 //!     next.deinit();
 //! }
 //! ```
@@ -36,6 +36,9 @@ started_prefabs: std.ArrayList(asset.PrefabHandle) = .empty,
 stage: Stage = .file,
 /// The scene, once its file and its prefabs were read.
 scene: ?Scene2D = null,
+/// Whether the world it is for plays sound: without, its sources' sounds are not loaded, as the world
+/// loads none.
+plays_sound: bool,
 
 const Stage = enum {
     /// The scene's file is loading.
@@ -52,12 +55,14 @@ pub const StartError = core.Assets.Error;
 /// What `poll` fails with: a load's error, and the scene's rules, as `scene2d.load` fails.
 pub const PollError = load_file.LoadError;
 
-/// Start loading the scene `handle`, through `assets`. Nothing waits; `poll` moves it on.
-pub fn start(allocator: std.mem.Allocator, assets: core.Assets, handle: asset.SceneHandle) StartError!SceneLoad {
+/// Start loading the scene `handle`, through `assets`, for a world whose sources play through `audio`
+/// — the `World2D.init` it is for — or play nothing with none, when no sound of it is loaded. Nothing
+/// waits; `poll` moves it on.
+pub fn start(allocator: std.mem.Allocator, assets: core.Assets, audio: ?core.Audio, handle: asset.SceneHandle) StartError!SceneLoad {
     var set: AssetSet = .init(allocator, assets);
     errdefer set.deinit();
     try set.start(.{ .scene = handle });
-    return .{ .allocator = allocator, .handle = handle, .assets = set, .prefabs = .init(allocator, assets) };
+    return .{ .allocator = allocator, .handle = handle, .assets = set, .prefabs = .init(allocator, assets), .plays_sound = audio != null };
 }
 
 /// The scene, if `poll` made it, and every reference this load took, given back.
@@ -86,7 +91,10 @@ pub fn poll(self: *SceneLoad) PollError!?*const Scene2D {
                 var handles: std.ArrayList(asset.Handle) = .empty;
                 defer handles.deinit(self.allocator);
                 try dependencies.findAssets(self.allocator, &self.scene.?, &handles);
-                for (handles.items) |handle| try self.assets.start(handle);
+                for (handles.items) |handle| {
+                    if (handle == .sound and !self.plays_sound) continue;
+                    try self.assets.start(handle);
+                }
                 self.stage = .assets;
             },
             .assets => if (try self.startMapAssets() == 0) {

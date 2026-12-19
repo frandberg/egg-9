@@ -203,7 +203,8 @@ Key pieces:
     `null`; the manager fills those entries (`Manager.NoGpu`). A named error rather than a no-op: an
     app run by a GPU-less host has to know it is headless anyway — it creates renderers and is handed
     a device — and one that forgot would pass a no-op load and fail later in `resolve`, far from the
-    cause.
+    cause. **Sounds the same way with audio**: without it a sound's load fails with
+    **`error.AssetNeedsAudio`** and `sound` returns `null`.
   - **A load starts; `wait` and `status` say how it went.** `load*` takes the reference and starts
     the work; `wait` blocks until it is done and returns its error, `status` answers at once —
     loading, ready, or the error. A load is refused at once, taking no reference, only for what is
@@ -500,6 +501,10 @@ Key pieces:
   the call**, so a failure is returned by the load and takes no reference, and it has no `wait`; nor a
   handle of its own, since it is no asset of the manifest's but a view of one — hence its own
   `unloadMeshTriangles`.
+- `assets/Sound.zig` — a loaded sound: the mixer's `Audio.Sound.Handle`, its channels and its duration,
+  as `Assets.sound` hands it back. **A sound asset is made in the program's mixer and owned by the
+  asset**: destroyed with its last unload and replaced by a reload, each stopping its voices, so an
+  app plays it and never destroys it. Its handle is valid until `revision` moves, like a texture's.
 - `assets/Atlas.zig` — a loaded atlas: the page texture, its normal page if it has one, plus its
   layout resolved into normalized rects. **This is where the format's pixels become texture
   coordinates**, because `src/assets/` is pure std and cannot speak `math`. `Sprite.transform` owns the one subtle conversion:

@@ -264,7 +264,7 @@ fn appendFacing(arena: std.mem.Allocator, indices: *std.ArrayList(u32), vertices
 
 fn measure(allocator: std.mem.Allocator, io: std.Io, backend: *Backend, meshes: Meshes, run: Run, out: *std.Io.Writer) !void {
     const gpu = backend.gpuContext();
-    var manager = try Manager.init(allocator, io, gpu, root);
+    var manager = try Manager.init(allocator, io, gpu, null, root);
     defer manager.deinit();
     var assets: engine.AssetSet = .init(allocator, manager.assets());
     defer assets.deinit();
