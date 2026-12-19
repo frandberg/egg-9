@@ -178,7 +178,9 @@ At the root:
     the renderer's drawables kept ready to draw — a sprite's frame quad where it is placed and again
     for a new frame or place, a texture sprite the whole texture at its own size and filter, with no
     frames to show, a sprite of either source saved and one naming a `ref` refused, one hidden or another group's not handed over, a text laid out again for
-    a new string with no assets, a moved map's tiles and a moved shape's quads — what it keeps drawn
+    a new string with no assets, a moved map's tiles and a moved shape's quads, a rig's mesh part's
+    triangles where its pose put their vertices, sampling its sprite's rect in the page, copied and
+    re-placed with the figure, a trimmed or rotated sprite refused by name — what it keeps drawn
     under the frame's own at one depth, a quad's affine its transform's matrix and bounds; the screen
     layer — an entity on it by its anchor or an ancestor's, what it refuses, a placement in points put
     in pixels and back, and the matrix that does it; a kinematic body

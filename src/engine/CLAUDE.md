@@ -1499,6 +1499,17 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
   depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
   were added.
+- **A mesh part is its sprite's image as triangles whose vertices the pose places**
+  (`Renderer2D.RigMesh`, `RigPartPose.Shape.vertices`): its uvs, in the sprite's pixels, resolved once
+  into its page's coordinates and kept with its triangles, both copied; each pose hands every vertex's
+  place in the rig's frame, which the renderer copies, and the placement takes into the world as it
+  takes a region's matrix — so a bent figure is re-placed without posing again, at the placement's
+  depth, its triangles in the mesh's order within the part's place in the pose. Drawn through the
+  sprite pass's triangles. **A mesh part's sprite may be neither trimmed nor rotated in its atlas**
+  (`error.RigMeshSpriteTrimmed`, logged with the name): its uvs are on the whole upright image, which
+  such a page rect does not hold. Packing a rig's atlas untrimmed for its meshes is the artist's
+  setting, as Spine's export is. A matrix for a mesh part, vertices for a region, a count other than
+  its uvs' or an index past them are caller faults, asserted: the rig format refuses such a file.
 - **Skeletons and clips own copies of their files** (`owned.zig`): a reload replaces the asset — its
   memory freed — and a rig playing goes on with its copy until the world is made again. Not borrowed
   slices, which a reload would leave pointing at freed memory under a running rig.

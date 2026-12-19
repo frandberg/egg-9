@@ -592,7 +592,7 @@ pub fn World(comptime GameComponents: type) type {
                 };
                 self.rig_poses.clearRetainingCapacity();
                 try self.rig_poses.ensureTotalCapacity(self.allocator, self.rig_draws.items.len);
-                for (self.rig_draws.items) |draw| self.rig_poses.appendAssumeCapacity(.{ .part = draw.attachment, .matrix = draw.matrix, .tint = draw.color });
+                for (self.rig_draws.items) |draw| self.rig_poses.appendAssumeCapacity(.{ .part = draw.attachment, .shape = .{ .matrix = draw.matrix }, .tint = draw.color });
                 try self.renderer.poseRig(rig.drawn, self.rig_poses.items);
             }
         }

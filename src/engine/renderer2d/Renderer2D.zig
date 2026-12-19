@@ -70,9 +70,12 @@ pub const LightHandle = LightSet.Handle;
 pub const TilemapHandle = TilemapSet.Handle;
 /// A rig's figure of parts in the renderer (`addRig`).
 pub const RigHandle = PartSet.Handle;
-/// A part a rig can draw: a sprite of an atlas, by name.
+/// A part a rig can draw: a sprite of an atlas, by name — its rectangle, or a mesh of its image.
 pub const RigPart = PartSet.Part;
-/// A rig's part as posed: which part, its matrix in the rig's frame and its tint (`poseRig`).
+/// A rig's mesh part's triangles over its sprite's image (`RigPart.mesh`).
+pub const RigMesh = PartSet.Mesh;
+/// A rig's part as posed: which part, its tint, and its matrix — or a mesh part's vertices — in the
+/// rig's frame (`poseRig`).
 pub const RigPartPose = PartSet.PartPose;
 
 /// Any drawable: what `setTransform`, `setVisible`, `transform` and `remove` take.
@@ -312,21 +315,23 @@ pub fn addTilemap(self: *Renderer2D, group: Group, assets: *AssetSet, tilemap: T
 
 /// A rig's figure added to `group` at `placement` — its entity's — drawing none of `parts` until posed
 /// (`poseRig`), their atlases loaded into `assets`. A sprite an atlas lacks is `error.AtlasSpriteUnknown`,
-/// logged with the name.
+/// and a mesh part's sprite trimmed or rotated in its atlas `error.RigMeshSpriteTrimmed`, each logged
+/// with the name.
 pub fn addRig(self: *Renderer2D, group: Group, assets: *AssetSet, parts: []const RigPart, placement: math.Mat4f) AddRigError!RigHandle {
     _ = try self.groups.validate(group);
     return self.rigs.add(assets, group, parts, placement);
 }
 
 /// `part` added to the rig, at the index it returns — a part the rig's file does not name, a weapon the
-/// game hands it. Nothing for a removed rig.
+/// game hands it. Errors as `addRig`'s. Nothing for a removed rig.
 pub fn addRigPart(self: *Renderer2D, rig: RigHandle, assets: *AssetSet, part: RigPart) PartSet.AddError!u16 {
     return self.rigs.addPart(rig, assets, part);
 }
 
 /// The rig drawing `poses` from the next `render`, in their order at its depth, the first behind: what
-/// its rig system posed, each part's matrix in the rig's frame, which the rig's placement takes into
-/// the world (`setTransform`). Nothing for a removed rig.
+/// its rig system posed, each region part's matrix or mesh part's vertices in the rig's frame, which
+/// the rig's placement takes into the world (`setTransform`) — a mesh's triangles in its order. The
+/// vertices are copied. Nothing for a removed rig.
 pub fn poseRig(self: *Renderer2D, rig: RigHandle, poses: []const RigPartPose) std.mem.Allocator.Error!void {
     return self.rigs.pose(rig, poses);
 }
@@ -357,9 +362,9 @@ pub fn transform(self: *const Renderer2D, drawable: Drawable) ?math.Mat4f {
 }
 
 /// The depth at which `drawable` covers `point` in the world, as it is drawn — a sprite its frame's
-/// rectangle, transparent texels too; a text its glyphs' boxes; a shape its disc or its outline's band
-/// — or `null` where it does not, or is hidden, on the screen layer, or removed. Lights and tilemaps
-/// cover nothing. What picking a drawable in the world asks (`World2D.pick`).
+/// rectangle, transparent texels too; a text its glyphs' boxes; a shape its disc or its outline's band;
+/// a rig its region parts' rectangles and its mesh parts' triangles — or `null` where it does not, or
+/// is hidden, on the screen layer, or removed. Lights and tilemaps cover nothing. What picking a drawable in the world asks (`World2D.pick`).
 pub fn findDepthAt(self: *const Renderer2D, drawable: Drawable, point: math.Vec2f) ?f32 {
     return switch (drawable) {
         .sprite => |handle| self.sprites.findDepthAt(handle, point),
