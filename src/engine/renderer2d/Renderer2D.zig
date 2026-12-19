@@ -10,8 +10,8 @@
 //! resolved when it changes, so `render(…, group, …)` draws the group's visible drawables the camera
 //! sees with nothing handed over that frame. The renderer must outlive the handles into it.
 //!
-//! **And it draws what it is handed for one frame.** `drawBackground`, `draw` (quads), `lines`,
-//! `drawLight` and `drawScreen` record for the next `render`, which draws them over the group's at an
+//! **And it draws what it is handed for one frame.** `drawBackground`, `draw` (quads),
+//! `drawTriangle`, `lines`, `drawLight` and `drawScreen` record for the next `render`, which draws them over the group's at an
 //! equal depth and forgets them: a debug view, an editor's view of a scene, an app's own quads.
 //!
 //! **Handed its output each frame.** `render` takes any `RenderTarget` — a window's surface, an
@@ -122,6 +122,9 @@ screen_pass: SpritePass,
 
 /// A textured, solid or distance-field quad: what `draw` and `drawScreen` take.
 pub const Quad = SpritePass.Quad;
+/// A textured or solid triangle, placed corner by corner, its texture coordinates any three points:
+/// what `drawTriangle` takes.
+pub const Triangle = SpritePass.Triangle;
 /// A tiled, parallax-scrolled background layer: what `drawBackground` takes.
 pub const BackgroundLayer = BackgroundPass.Layer;
 /// A point light in the world: what `drawLight` takes, usually made by `light.Light.placeAt`.
@@ -134,9 +137,12 @@ pub const Options = struct {
     formats: SceneImages.Formats = .{},
     /// The sprite buffer's starting capacity, in quads. It doubles whenever a frame needs more.
     max_quads: u32 = 1024,
+    /// The triangle buffer's starting capacity, in triangles — a rig's mesh parts, `drawTriangle`. It
+    /// doubles whenever a frame needs more.
+    max_triangles: u32 = 1024,
 };
 
-/// What `init` fails with: the device's errors, and a sprite capacity of no quads.
+/// What `init` fails with: the device's errors, and a sprite capacity of no quads or no triangles.
 pub const InitError = SpritePass.InitError;
 /// What adding to a group fails with: a removed or never-issued group, and out of memory.
 pub const GroupError = std.mem.Allocator.Error || error{ HandleInvalid, HandleStale };
@@ -165,13 +171,14 @@ pub fn init(allocator: std.mem.Allocator, gpu: Gpu.Context, options: Options) In
     // Loads what the background drew; clears only depth.
     var sprites = try SpritePass.init(allocator, gpu, .{
         .max_quads = options.max_quads,
+        .max_triangles = options.max_triangles,
         .clear_color = null,
     });
     errdefer sprites.deinit();
 
     // Over what the post pass wrote: it loads the output and has no depth. A HUD is a handful of
     // quads, and the buffer grows if one is not.
-    var screen = try SpritePass.init(allocator, gpu, .{ .max_quads = 64, .clear_color = null });
+    var screen = try SpritePass.init(allocator, gpu, .{ .max_quads = 64, .max_triangles = 64, .clear_color = null });
     errdefer screen.deinit();
 
     var post = try PostPass.init(allocator, gpu);
@@ -412,6 +419,12 @@ pub fn setString(self: *Renderer2D, text: TextHandle, string: []const u8) SetStr
 /// Nothing is kept past that `render`.
 pub fn draw(self: *Renderer2D, quad: Quad) std.mem.Allocator.Error!void {
     try self.sprite_pass.draw(quad);
+}
+
+/// Record a triangle for the next `render`, in the world, sorted among the quads by its depth and
+/// `sort_order` and drawn over what the group draws at its depth. Nothing is kept past that `render`.
+pub fn drawTriangle(self: *Renderer2D, triangle: Triangle) std.mem.Allocator.Error!void {
+    try self.sprite_pass.drawTriangle(triangle);
 }
 
 /// Record a light for the next `render`. It lights only a frame whose environment has an ambient; an

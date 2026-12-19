@@ -31,6 +31,17 @@ pub fn isBoxVisible(view_projection: math.Mat4f, center: math.Vec3f, axes: [3]ma
     return @reduce(.And, deepest >= @as(Sides, @splat(0)));
 }
 
+/// Whether the triangle of `corners` may be on screen through `view_projection`: false only when every
+/// corner is outside one side of the clip volume, as `isVisible` decides for a parallelogram. A side's
+/// test is linear in clip space, so the triangle is wholly past it exactly when its corners all are —
+/// through a perspective matrix too. A sprite pass's triangle is one, its corners at its depth.
+pub fn isTriangleVisible(view_projection: math.Mat4f, corners: [3]math.Vec3f) bool {
+    const m = view_projection;
+    var deepest: Sides = @splat(-std.math.inf(f32));
+    for (corners) |corner| deepest = @max(deepest, sides(m[0] * splat(corner.x) + m[1] * splat(corner.y) + m[2] * splat(corner.z) + m[3]));
+    return @reduce(.And, deepest >= @as(Sides, @splat(0)));
+}
+
 /// The six sides of the clip volume `view_projection` sees, in the world: each a plane `{ n, d }`, `n`
 /// of unit length toward the inside, so `dot(n, p) + d` is how far a point is inside it — left, right,
 /// bottom, top, near and far, the sides `isBoxVisible` tests. What a test of many spheres against one
@@ -124,6 +135,30 @@ test "through a perspective matrix, the view widens with distance and nothing be
     try std.testing.expect(!isSquareVisible(perspective, 5, 0, 3, 0.5));
     // Behind the eye.
     try std.testing.expect(!isSquareVisible(perspective, 0, 0, -3, 0.5));
+}
+
+/// Whether the triangle of `(x, y)` corners at depth `z` may be seen through `matrix`.
+fn isFlatTriangleVisible(matrix: math.Mat4f, corners: [3][2]f32, z: f32) bool {
+    var at: [3]math.Vec3f = undefined;
+    for (&at, corners) |*corner, xy| corner.* = .{ .x = xy[0], .y = xy[1], .z = z };
+    return isTriangleVisible(matrix, at);
+}
+
+test "a triangle is kept while a corner is in the view, and dropped once every corner is past one side" {
+    // Mostly past the right edge, its centroid at x 1.3, but one corner reaching in to x 0.9: kept.
+    try std.testing.expect(isFlatTriangleVisible(flat, .{ .{ 0.9, 0 }, .{ 1.5, 0.5 }, .{ 1.5, -0.5 } }, 0.5));
+    // The same moved right by 0.2: every corner past x 1.
+    try std.testing.expect(!isFlatTriangleVisible(flat, .{ .{ 1.1, 0 }, .{ 1.7, 0.5 }, .{ 1.7, -0.5 } }, 0.5));
+    // Past each other side, and before the near plane and past the far one.
+    try std.testing.expect(!isFlatTriangleVisible(flat, .{ .{ -1.1, 0 }, .{ -1.7, 0.5 }, .{ -1.7, -0.5 } }, 0.5));
+    try std.testing.expect(!isFlatTriangleVisible(flat, .{ .{ 0, 1.1 }, .{ 0.5, 1.7 }, .{ -0.5, 1.7 } }, 0.5));
+    try std.testing.expect(!isFlatTriangleVisible(flat, .{ .{ 0, -1.1 }, .{ 0.5, -1.7 }, .{ -0.5, -1.7 } }, 0.5));
+    try std.testing.expect(!isFlatTriangleVisible(flat, .{ .{ 0, 0 }, .{ 0.5, 0 }, .{ 0, 0.5 } }, -0.5));
+    try std.testing.expect(!isFlatTriangleVisible(flat, .{ .{ 0, 0 }, .{ 0.5, 0 }, .{ 0, 0.5 } }, 1.5));
+    // Spanning the whole view with every corner outside it, past different sides: kept.
+    try std.testing.expect(isFlatTriangleVisible(flat, .{ .{ -5, -5 }, .{ 5, -5 }, .{ 0, 5 } }, 0.5));
+    // Past the view's corner, yet on no one side wholly: kept, the conservative way.
+    try std.testing.expect(isFlatTriangleVisible(flat, .{ .{ 1.2, 0.9 }, .{ 0.9, 1.2 }, .{ 1.5, 1.5 } }, 0.5));
 }
 
 /// A perspective view from the origin looking along +z, a quarter turn wide: depth from 0.5 to 10.
