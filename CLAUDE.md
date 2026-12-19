@@ -147,7 +147,12 @@ At the root:
     through a perspective matrix too — the camera and its controllers, a camera's answers through its
     union, a camera blended between two, a perspective camera's frustum corners on clip space's, a pixel through its focus plane and
     back, its zoom by field of view, the quaternion, the 3D placement against the 2D one and the
-    product of matrices, and the projections, collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
+    product of matrices, and the projections, a rig's bones placed by their parents by what each
+    inherits, stretched along and across and sheared, its clips' keys eased — a turn the short way
+    round, attachments and draw orders stepping — laid over its rest and mixed by an alpha, playback
+    stepped and fitted to a duration, events once each in the step that passes them round a loop and at
+    an end, a fade, the game's overrides, swapped and added parts and their points, the figure posed and
+    placed as a whole, a clip of another rig or naming what its rig lacks refused by name; collision and where it meets — a face cut to the face it meets, a corner alone, a circle's
     one point — dynamics and rotation — an impulse's spin, a corner landing flat, a ball rolling, a
     face's two points solved together, a turning platform carrying what stands on it — bouncing — a box
     as high as a ball, across a tile seam as on a flat floor, the threshold the app's — `moveAndSlide`
@@ -354,7 +359,7 @@ At the root:
   move, drawn halfway between steps and taken at once by a teleport, identity drawing it where it
   is — a scene's prefab
   instances spawned over the real asset
-  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; and on the pipeline's fixtures loaded
+  manager, a game's own components read typed from its scene and a prefab spawned and dropped with their entity, one the game's type refuses failing the world by name, its physics view drawn through its renderer's lines, its sources in a real mixer — heard at their world placement's x and y at z 0, on the screen layer unplaced, moved with their parent — heard on the other side once a frame hands a move across the listener over — and stopped with it, into the bus the world was given, and with no audio no instance and no sound loaded, and after a reload the next step playing a source again from the sound it replaced; a rig spawned from a scene and posed by its clip each step, its event reported once, its parts' points where they are drawn, its figure placed with its entity, parts swapped and added by the game and bones overridden, an id of another rig refused by name; and on the pipeline's fixtures loaded
   by the device's asset manager, a texture sprite spawned and one an animator names left standing, a
   sprite its atlas lacks refused, an atlas or a font whose layout cannot be read or used, a texture
   no baked texture or baked from other metadata and a normal map not its page's size each refused by name; and the live 3D world (`tests/world/world3d.zig`) — its
