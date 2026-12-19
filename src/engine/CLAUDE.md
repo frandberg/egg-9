@@ -1468,8 +1468,17 @@ parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
   flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
   depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
   were added.
-- **Clips borrow their files, skeletons theirs**: a `Skeleton` and a `Clip` hold slices of the parsed
-  asset, valid while it is loaded, as a mesh drawn borrows its mesh.
+- **Skeletons and clips own copies of their files** (`owned.zig`): a reload replaces the asset — its
+  memory freed — and a rig playing goes on with its copy until the world is made again. Not borrowed
+  slices, which a reload would leave pointing at freed memory under a running rig.
+- **In `World2D`** (`world2d/RigAssets.zig`): a skeleton per rig asset and a clip per clip asset, made
+  the first time an entity needs them; each step every rig stepped and posed after the animators, its
+  events kept as `rig_events` with their entities, as contacts are, and each figure handed its pose; the
+  game's calls take the ids the build generates (`asset.RigBone`, `RigSlot`, `RigAttachment`) and refuse
+  one of another rig by name (`error.RigIdOfAnotherRig`), as a parameter of another animator is refused.
+  A clip whose file names another rig is refused by name (`error.RigClipOfAnotherRig`). Poses are a
+  step's, not blended between steps: the figure's placement is blended as every drawable's is, the
+  bones' motion within it steps at the step's rate.
 
 ## audio/
 

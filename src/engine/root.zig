@@ -250,6 +250,7 @@ test {
     _ = @import("camera/Fly3D.zig");
     _ = @import("camera/Orbit3D.zig");
     _ = @import("world2d/world.zig");
+    _ = @import("world2d/RigAssets.zig");
     _ = @import("world3d/World3D.zig");
     _ = @import("world_parts/entities.zig");
     _ = @import("world_parts/game_components.zig");

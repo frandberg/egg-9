@@ -29,9 +29,9 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
 
     const manifest_bytes = try std.Io.Dir.cwd().readFileAlloc(io, fixtures.manifest, arena, .limited(1 << 20));
     const manifest = try asset.Manifest.parse(arena, manifest_bytes);
-    // The fixtures' two textures, two shaders, a font, an atlas, three meshes, a collision mesh and two
-    // sounds: an entry dropped on the way is a miss too.
-    try std.testing.expectEqual(@as(usize, 12), manifest.entries.count());
+    // The fixtures' two textures, two shaders, a font, an atlas, three meshes, a collision mesh, two
+    // sounds, a rig and a clip of it: an entry dropped on the way is a miss too.
+    try std.testing.expectEqual(@as(usize, 14), manifest.entries.count());
 
     var shaders: usize = 0;
     var textures: usize = 0;
@@ -40,6 +40,8 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
     var meshes: usize = 0;
     var collision_meshes: usize = 0;
     var sounds: usize = 0;
+    var rigs: usize = 0;
+    var rig_clips: usize = 0;
     for (manifest.entries.values()) |entry| {
         // A default build's manifest names artifacts absolutely, inside the artifact directory — which
         // the build hands this test relative to the build root, where the test runs.
@@ -90,6 +92,17 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
                 try expectBakedSound(arena, entry.artifact_path, bytes);
                 sounds += 1;
             },
+            // Copied as authored: it reads as its format does.
+            .rig => {
+                const rig = try asset.Rig.parse(arena, bytes);
+                try std.testing.expectEqual(@as(usize, 2), rig.bones.len);
+                rigs += 1;
+            },
+            .rig_clip => {
+                const clip = try asset.RigClip.parse(arena, bytes);
+                try std.testing.expectEqual(@as(f32, 1), clip.duration);
+                rig_clips += 1;
+            },
             else => return error.UnexpectedFixtureKind,
         }
     }
@@ -100,6 +113,8 @@ test "every manifest entry names an artifact the pipeline made, of its kind" {
     try std.testing.expectEqual(@as(usize, 3), meshes);
     try std.testing.expectEqual(@as(usize, 1), collision_meshes);
     try std.testing.expectEqual(@as(usize, 2), sounds);
+    try std.testing.expectEqual(@as(usize, 1), rigs);
+    try std.testing.expectEqual(@as(usize, 1), rig_clips);
 }
 
 /// A sound baked from its source, told by the artifact's name: `blip.wav`, 1000 mono frames at

@@ -1294,3 +1294,113 @@ test "after a reload, a world's update plays again each source that was playing 
     try world.update(1.0 / 60.0);
     try std.testing.expect(audio.isPlaying(world.sources.?.voice(bell).?));
 }
+
+const puppet: asset.RigHandle = .fromInt(0x7e0b1f52_3c4d_4a5e_9f60_718293a4b5c6);
+const puppet_swing: asset.RigClipHandle = .fromInt(0x8f1c2a63_4d5e_4b6f_a071_8293a4b5c6d7);
+const arm: asset.RigBone = .{ .rig = puppet, .index = 1 };
+const item: asset.RigSlot = .{ .rig = puppet, .index = 1 };
+const hit: asset.RigEvent = .{ .clip = puppet_swing, .index = 0 };
+
+// The fixtures' puppet: a root and an arm 8 pixels out, at 8 pixels a unit; its swing turns the arm a
+// quarter over a second, `hit` half way. The world spawns it from a scene, plays its clip, reports the
+// event in the step that passes it, and hands the renderer a figure placed by the entity.
+test "a rig is spawned, posed by its clip each step, its event reported, its figure drawn where its entity is" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(0), .{ .tag = try .fromText("puppet"), .transform = at(10, 0), .rig = .{ .rig = puppet, .clip = puppet_swing } });
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const id = world.findByUuid(testUuid(0)).?;
+
+    // At rest: the arm starts one unit along x from the entity.
+    const rest = try world.findBoneTransform(id, arm);
+    try std.testing.expectApproxEqAbs(@as(f32, 11), rest[3][0], 1e-4);
+
+    // A quarter second in, before `hit`; then past it.
+    for (0..15) |_| try world.update(1.0 / 60.0);
+    try std.testing.expectEqual(@as(usize, 0), world.rig_events.len);
+    var reported: usize = 0;
+    for (0..30) |_| {
+        try world.update(1.0 / 60.0);
+        for (world.rig_events) |event| {
+            try std.testing.expect(event.entity.eql(id));
+            try std.testing.expectEqual(hit, event.event);
+            reported += 1;
+        }
+    }
+    try std.testing.expectEqual(@as(usize, 1), reported);
+
+    // The tip: on the arm 4 pixels out, its point 4 more — one unit along the arm, which has turned.
+    const tip = (try world.findRigPoint(id, item, "tip")).?;
+    const turned = try world.findBoneTransform(id, arm);
+    const along = math.Vec2f{ .x = turned[0][0], .y = turned[0][1] };
+    try std.testing.expectApproxEqAbs(turned[3][0] + along.x * 8, tip[3][0], 1e-3);
+    try std.testing.expectApproxEqAbs(turned[3][1] + along.y * 8, tip[3][1], 1e-3);
+
+    // The figure is placed where the entity is, and moves with it.
+    const rig = world.get(id).?.instance.rig.?;
+    try std.testing.expectEqual(@as(f32, 10), fixture.renderer.transform(.{ .rig = rig.drawn }).?[3][0]);
+    world.teleport(id, at(-5, 0));
+    try std.testing.expectEqual(@as(f32, -5), fixture.renderer.transform(.{ .rig = rig.drawn }).?[3][0]);
+    try std.testing.expectApproxEqAbs(@as(f32, -5), (try world.findBoneTransform(id, .{ .rig = puppet, .index = 0 }))[3][0], 1e-5);
+    try fixture.renderAt(1);
+
+    // An id of another rig is refused by name, and an entity without a rig too.
+    try std.testing.expectError(error.RigIdOfAnotherRig, world.findBoneTransform(id, .{ .rig = .fromInt(0x00000000_0000_4000_8000_000000000099), .index = 1 }));
+}
+
+test "a rig's parts are swapped by the game, one added drawn and its points read, and its bones overridden" {
+    var arena_state: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena_state.deinit();
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const backend = try gpu_backend.testing.device(gpu_backend.testing.headless(1));
+    var manager = try GpuManager.init(std.testing.allocator, std.testing.io, backend.gpuContext(), null, try makeFixtureRoot(arena_state.allocator(), &tmp, null, ""));
+    defer manager.deinit();
+
+    var scene: Scene2D = .init(std.testing.allocator);
+    defer scene.deinit();
+    try scene.put(testUuid(0), .{ .tag = try .fromText("puppet"), .transform = at(0, 0), .rig = .{ .rig = puppet } });
+    try scene.put(testUuid(1), .{ .tag = try .fromText("lamp"), .transform = at(0, 0), .light = .{} });
+    var fixture: Fixture = undefined;
+    try fixture.initWith(manager.assets(), &scene);
+    defer fixture.deinit();
+    const world = &fixture.world;
+    const id = world.findByUuid(testUuid(0)).?;
+
+    // A part the rig file never named — a longer blade, its tip 6 pixels out — swapped into the hand.
+    const blade = try world.addRigPart(id, bumps, "flat", .{ .x = 4 }, &.{.{ .name = "tip", .x = 6 }});
+    try world.setRigPart(id, item, .{ .added = blade });
+    try world.update(1.0 / 60.0);
+    // The arm 8 pixels out, the blade 4 more, its tip 6 more: 18 pixels, 2.25 units.
+    try std.testing.expectApproxEqAbs(@as(f32, 2.25), (try world.findRigPoint(id, item, "tip")).?[3][0], 1e-4);
+
+    // The slot emptied shows no point; back to the rig's own part, its tip at 16 pixels.
+    try world.setRigPart(id, item, null);
+    try world.update(1.0 / 60.0);
+    try std.testing.expectEqual(@as(?math.Mat4f, null), try world.findRigPoint(id, item, "tip"));
+    try world.setRigPart(id, item, .{ .rig = .{ .rig = puppet, .index = 1 } });
+    // The arm held turned a quarter by the game: the tip straight up from the arm's start.
+    try world.setBoneOverride(id, arm, .{ .x = 8, .rotation = 90 });
+    try world.update(1.0 / 60.0);
+    const tip = (try world.findRigPoint(id, item, "tip")).?;
+    try std.testing.expectApproxEqAbs(@as(f32, 1), tip[3][0], 1e-4);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), tip[3][1], 1e-4);
+
+    // A clip of the rig played by the game; one of another rig, or on an entity without a rig, refused.
+    try world.playRig(id, puppet_swing, .{ .duration = 0.5, .loop = false });
+    try std.testing.expectError(error.EntityWithoutRig, world.playRig(world.findByUuid(testUuid(1)).?, puppet_swing, .{}));
+    try std.testing.expectError(error.PlayDurationInvalid, world.playRig(id, puppet_swing, .{ .duration = -1 }));
+    try std.testing.expect(world.remove(id));
+    try std.testing.expectError(error.EntityHandleStale, world.playRig(id, puppet_swing, .{}));
+}

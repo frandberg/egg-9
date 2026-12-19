@@ -1,0 +1,17 @@
+{
+  "format": "egg9.rig", "version": 1,
+  "pixels_per_unit": 8,
+  "bones": [
+    { "name": "root" },
+    { "name": "arm", "parent": "root", "x": 8, "length": 8 }
+  ],
+  "slots": [
+    { "name": "body", "bone": "root", "attachment": "flat" },
+    { "name": "item", "bone": "arm", "attachment": "tilted" }
+  ],
+  "attachments": [
+    { "name": "flat", "atlas": "ebd99c00-80c8-4b0c-8f81-0795db67ffff", "sprite": "flat" },
+    { "name": "tilted", "atlas": "ebd99c00-80c8-4b0c-8f81-0795db67ffff", "sprite": "tilted", "x": 4,
+      "points": [{ "name": "tip", "x": 4 }] }
+  ]
+}

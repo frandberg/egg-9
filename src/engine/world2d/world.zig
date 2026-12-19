@@ -21,6 +21,11 @@
 //! field: physics queries and settings (`physics`), the camera (`camera`), an animator's parameters
 //! (`animators.setBool`), and for anything drawn, the renderer (`renderer.setString`, `renderer.lines`).
 //!
+//! **Its rigs play clips** (`rig2d`, `playRig`): each entity with a `rig` component is a skeleton in
+//! the world's `rigs`, posed each step and drawn by the renderer as a figure placed by the entity; the
+//! events playback passed are `rig_events` for the step, as the contacts are `contacts`, and the game
+//! reads and drives its bones and parts through the world's rig calls, by the ids the build generates.
+//!
 //! **An app spawns a prefab while the world runs** (`spawn`): its instance made whole as a scene's
 //! would be, every entity it makes given an id and its instances, placed where the app says. Removed
 //! as any entity is (`remove`).
@@ -49,6 +54,8 @@ const physics2d = @import("../physics2d/physics2d.zig");
 const BodyHandle = physics2d.BodyHandle;
 const TilemapColliderSet = physics2d.tilemap.TilemapColliderSet;
 const animations = @import("../animation/animations.zig");
+const rig2d = @import("../rig2d/rigs.zig");
+const RigAssets = @import("RigAssets.zig");
 const Sprite = @import("../renderer2d/sprite/Sprite.zig");
 const screen = @import("../renderer2d/screen/screen.zig");
 const background = @import("../renderer2d/background.zig");
@@ -108,6 +115,26 @@ pub fn World(comptime GameComponents: type) type {
             tilemap: ?Renderer2D.TilemapHandle = null,
             tilemap_collider: ?TilemapColliderSet.Handle = null,
             source: ?SourceSet.Handle = null,
+            rig: ?RigInstance = null,
+        };
+
+        /// An entity's rig: the asset, the rig playing in `rigs`, and its figure in the renderer.
+        pub const RigInstance = struct {
+            asset: asset.RigHandle,
+            played: rig2d.RigSet.Handle,
+            drawn: Renderer2D.RigHandle,
+        };
+
+        /// An event a rig's playback passed in the last step: the entity, and which event of which clip.
+        pub const RigEvent = struct {
+            entity: Id,
+            event: asset.RigEvent,
+        };
+
+        /// What a slot of a rig shows: a part of its rig's, or one the game added (`addRigPart`).
+        pub const RigPart = union(enum) {
+            rig: asset.RigAttachment,
+            added: u16,
         };
 
         allocator: std.mem.Allocator,
@@ -120,6 +147,20 @@ pub fn World(comptime GameComponents: type) type {
         physics: Physics,
         animators: animations.AnimatorSet,
         tilemap_colliders: TilemapColliderSet,
+        /// Its entities' rigs: playback, overrides and swapped parts, reached by an entity's
+        /// `instance.rig.played` — or, by the generated ids, through the world's rig calls.
+        rigs: rig2d.RigSet,
+        /// The skeletons and clips its rigs run on.
+        rig_assets: RigAssets,
+        /// Which entity each rig is.
+        rig_entities: std.AutoHashMapUnmanaged(rig2d.RigSet.Handle, Id) = .empty,
+        /// The events rigs' playback passed in the last step (`update`), each naming its entity: valid until
+        /// the next step.
+        rig_events: []const RigEvent = &.{},
+        rig_event_list: std.ArrayList(RigEvent) = .empty,
+        /// Scratch for handing poses on, kept for its capacity.
+        rig_draws: std.ArrayList(rig2d.RigSet.Draw) = .empty,
+        rig_poses: std.ArrayList(Renderer2D.RigPartPose) = .empty,
         /// Its entities' sources, playing into the root of the `Audio` it was given; `null` for a world
         /// given none. A source is reached by its entity's `instance.source` — `play`, `stop`, its voice.
         sources: ?SourceSet,
@@ -148,7 +189,7 @@ pub fn World(comptime GameComponents: type) type {
 
         /// What `init` fails with: placing the scene's entities, loading what they draw, are animated by,
         /// collide as and play, and each system's refusal of what it is given.
-        pub const InitError = Hierarchy.BuildError || Renderer2D.GroupError || Renderer2D.AddSpriteError || Renderer2D.AddTextError || Renderer2D.AddTilemapError || Physics.AddError || scenes.AnimatorLoadError || Game.SpawnError || SourceSet.AddError;
+        pub const InitError = Hierarchy.BuildError || Renderer2D.GroupError || Renderer2D.AddSpriteError || Renderer2D.AddTextError || Renderer2D.AddTilemapError || Renderer2D.AddRigError || Physics.AddError || scenes.AnimatorLoadError || Game.SpawnError || SourceSet.AddError || RigAssets.FindClipError;
         /// What `update` fails with: out of memory.
         pub const UpdateError = std.mem.Allocator.Error;
         /// What `moveAndSlide` fails with: the simulation's refusals, an entity removed, and one with no body.
@@ -187,6 +228,8 @@ pub fn World(comptime GameComponents: type) type {
                 .physics = .init(allocator),
                 .animators = .init(allocator),
                 .tilemap_colliders = .init(allocator),
+                .rigs = .init(allocator),
+                .rig_assets = .init(allocator),
                 .sources = if (audio) |view| .init(allocator, view) else null,
                 .camera = undefined,
                 .previous_camera = undefined,
@@ -270,6 +313,12 @@ pub fn World(comptime GameComponents: type) type {
             if (self.sources) |*sources| sources.deinit();
             self.entities.deinit(self.allocator);
             self.tilemap_colliders.deinit();
+            self.rigs.deinit();
+            self.rig_assets.deinit();
+            self.rig_entities.deinit(self.allocator);
+            self.rig_event_list.deinit(self.allocator);
+            self.rig_draws.deinit(self.allocator);
+            self.rig_poses.deinit(self.allocator);
             self.animators.deinit();
             self.physics.deinit();
             self.assets.deinit();
@@ -300,6 +349,7 @@ pub fn World(comptime GameComponents: type) type {
                     };
                 }
             }
+            if (components.rig) |rig| instance.rig = try self.addRig(rig, placement, id);
             if (components.light) |light| instance.light = try renderer.addLight(self.group, light, placement);
             if (components.text) |text| instance.text = try renderer.addText(self.group, &self.assets, text, placement, space);
             if (components.shape) |shape| instance.shape = try renderer.addShape(self.group, shape, placement, space);
@@ -338,6 +388,8 @@ pub fn World(comptime GameComponents: type) type {
         fn placeInstance(self: *World2D, instance: Instance, transform: math.Transform2D, drawn: math.Transform2D) void {
             if (instance.body) |body| self.physics.setTransform(body, transform);
             if (instance.source) |source| self.sources.?.setPosition(source, heardAt(transform));
+            // A rig the entity has is live: its handle is the world's own.
+            if (instance.rig) |rig| self.rigs.setPlacement(rig.played, transform.mat4()) catch unreachable;
             self.drawInstanceAt(instance, drawn);
         }
 
@@ -355,6 +407,28 @@ pub fn World(comptime GameComponents: type) type {
             if (instance.text) |text| self.renderer.setTransform(.{ .text = text }, placement);
             if (instance.shape) |shape| self.renderer.setTransform(.{ .shape = shape }, placement);
             if (instance.tilemap) |tilemap| self.renderer.setTransform(.{ .tilemap = tilemap }, placement);
+            if (instance.rig) |rig| self.renderer.setTransform(.{ .rig = rig.drawn }, placement);
+        }
+
+        /// `rig` made in the rig system and drawn in the renderer at `placement`, its clip playing from now.
+        fn addRig(self: *World2D, rig: rig2d.Rig, placement: math.Mat4f, id: Id) !RigInstance {
+            const skeleton = try self.rig_assets.findSkeleton(&self.assets, rig.rig);
+            const played = try self.rigs.add(skeleton);
+            errdefer self.rigs.remove(played);
+            self.rigs.setPlacement(played, placement) catch unreachable; // made above
+            const parts = try self.allocator.alloc(Renderer2D.RigPart, skeleton.attachments.len);
+            defer self.allocator.free(parts);
+            for (skeleton.attachments, parts) |attachment, *part| part.* = .{ .atlas = attachment.atlas, .sprite = attachment.sprite };
+            const drawn = try self.renderer.addRig(self.group, &self.assets, parts, placement);
+            errdefer self.renderer.remove(.{ .rig = drawn });
+            try self.rig_entities.put(self.allocator, played, id);
+            errdefer _ = self.rig_entities.remove(played);
+            if (rig.clip) |clip| {
+                const resolved = try self.rig_assets.findClip(&self.assets, rig.rig, clip);
+                // A new rig and the default options, which `play` takes.
+                self.rigs.play(played, resolved, .{}) catch unreachable;
+            }
+            return .{ .asset = rig.rig, .played = played, .drawn = drawn };
         }
 
         /// Whether `instance` has a body physics moves.
@@ -379,6 +453,11 @@ pub fn World(comptime GameComponents: type) type {
             if (instance.tilemap) |tilemap| self.renderer.remove(.{ .tilemap = tilemap });
             if (instance.tilemap_collider) |collider| self.tilemap_colliders.remove(Id, &self.physics, collider);
             if (instance.source) |source| self.sources.?.remove(source);
+            if (instance.rig) |rig| {
+                self.rigs.remove(rig.played);
+                self.renderer.remove(.{ .rig = rig.drawn });
+                _ = self.rig_entities.remove(rig.played);
+            }
         }
 
         /// The entity `id` names, or `null` once it is removed. A read: an entity is moved through `place`.
@@ -407,6 +486,7 @@ pub fn World(comptime GameComponents: type) type {
                 const instance = entry.value.instance;
                 // What each draws, ranked as one over another at one depth.
                 const drawn = [_]struct { drawable: ?Renderer2D.Drawable, rank: u2 }{
+                    .{ .drawable = if (instance.rig) |rig| .{ .rig = rig.drawn } else null, .rank = 3 },
                     .{ .drawable = if (instance.sprite) |sprite| .{ .sprite = sprite } else null, .rank = 2 },
                     .{ .drawable = if (instance.text) |text| .{ .text = text } else null, .rank = 1 },
                     .{ .drawable = if (instance.shape) |shape| .{ .shape = shape } else null, .rank = 0 },
@@ -489,6 +569,119 @@ pub fn World(comptime GameComponents: type) type {
             self.contacts = try self.physics.step(dt);
             self.syncBodies();
             for (try self.animators.update(dt)) |change| self.renderer.setFrame(change.sprite, change.frame, change.mirrored);
+            try self.updateRigs(dt);
+        }
+
+        /// Every rig stepped and posed, its events kept with their entities, and its figure handed the pose.
+        fn updateRigs(self: *World2D, dt: f32) std.mem.Allocator.Error!void {
+            self.rig_event_list.clearRetainingCapacity();
+            self.rig_events = &.{};
+            for (try self.rigs.update(dt)) |event| {
+                const id = self.rig_entities.get(event.rig) orelse continue;
+                try self.rig_event_list.append(self.allocator, .{ .entity = id, .event = .{ .clip = RigAssets.findClipHandle(event.clip), .index = event.id } });
+            }
+            self.rig_events = self.rig_event_list.items;
+            var it = self.entities.entries.iterator();
+            while (it.next()) |entry| {
+                const rig = entry.value.instance.rig orelse continue;
+                self.rig_draws.clearRetainingCapacity();
+                self.rigs.listDraws(rig.played, self.allocator, &self.rig_draws) catch |err| switch (err) {
+                    error.OutOfMemory => |e| return e,
+                    // The entity's rig is live.
+                    error.HandleStale, error.HandleInvalid => unreachable,
+                };
+                self.rig_poses.clearRetainingCapacity();
+                try self.rig_poses.ensureTotalCapacity(self.allocator, self.rig_draws.items.len);
+                for (self.rig_draws.items) |draw| self.rig_poses.appendAssumeCapacity(.{ .part = draw.attachment, .matrix = draw.matrix, .tint = draw.color });
+                try self.renderer.poseRig(rig.drawn, self.rig_poses.items);
+            }
+        }
+
+        /// What a call on an entity's rig fails with: an entity removed, one with no rig, and an id — a
+        /// bone, a slot, a part — of another rig than the entity's.
+        pub const RigError = error{ EntityHandleStale, EntityWithoutRig, RigIdOfAnotherRig };
+
+        fn findRig(self: *const World2D, id: Id) RigError!RigInstance {
+            const entity = self.entities.get(id) orelse return error.EntityHandleStale;
+            return entity.instance.rig orelse error.EntityWithoutRig;
+        }
+
+        /// What `playRig` fails with: the entity, loading the clip, a clip of another rig, one naming what the
+        /// rig lacks, and an option `RigSet.play` refuses.
+        pub const PlayRigError = RigError || RigAssets.FindClipError || error{ PlaySpeedInvalid, PlayDurationInvalid, PlayFadeInvalid, PlayStartOutOfRange };
+
+        /// `id`'s rig playing `clip` from the next step, as `options` say — looped or once, at a speed or
+        /// fitted to a duration, from a time, faded in over what played (`rig2d.RigSet.PlayOptions`). The clip
+        /// is loaded the first time and kept. A clip of another rig is `error.RigClipOfAnotherRig`.
+        pub fn playRig(self: *World2D, id: Id, clip: asset.RigClipHandle, options: rig2d.RigSet.PlayOptions) PlayRigError!void {
+            const rig = try self.findRig(id);
+            const resolved = try self.rig_assets.findClip(&self.assets, rig.asset, clip);
+            self.rigs.play(rig.played, resolved, options) catch |err| switch (err) {
+                error.HandleStale, error.HandleInvalid => unreachable,
+                else => |e| return e,
+            };
+        }
+
+        /// `id`'s rig back at rest from the next step: nothing playing, its overrides and swaps kept.
+        pub fn stopRig(self: *World2D, id: Id) RigError!void {
+            const rig = try self.findRig(id);
+            self.rigs.stop(rig.played) catch unreachable;
+        }
+
+        /// Where `bone` of `id`'s rig is in the world, as the last step posed it: its origin where the bone
+        /// starts, its x axis along it.
+        pub fn findBoneTransform(self: *const World2D, id: Id, bone: asset.RigBone) RigError!math.Mat4f {
+            const rig = try self.findRig(id);
+            if (!bone.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            return self.rigs.boneTransform(rig.played, bone.index) catch unreachable;
+        }
+
+        /// `bone` of `id`'s rig held at `local` — relative to its parent, in the rig's pixels and degrees —
+        /// over whatever its clips say, from the next step until set again or to `null`: aiming, a cloak's
+        /// spring.
+        pub fn setBoneOverride(self: *World2D, id: Id, bone: asset.RigBone, local: ?rig2d.Skeleton.Local) RigError!void {
+            const rig = try self.findRig(id);
+            if (!bone.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            self.rigs.setOverride(rig.played, bone.index, local) catch unreachable;
+        }
+
+        /// What `slot` of `id`'s rig shows under its clips from the next step: a part of its rig's, one the
+        /// game added (`addRigPart`), or nothing. A clip keying the slot still shows its own while it says so.
+        pub fn setRigPart(self: *World2D, id: Id, slot: asset.RigSlot, part: ?RigPart) RigError!void {
+            const rig = try self.findRig(id);
+            if (!slot.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            const index: ?u16 = if (part) |shown| switch (shown) {
+                .rig => |own| own: {
+                    if (!own.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+                    break :own own.index;
+                },
+                .added => |added| added,
+            } else null;
+            self.rigs.setAttachment(rig.played, slot.index, index) catch unreachable;
+        }
+
+        /// A part added to `id`'s rig alone — a weapon its rig file does not name — drawn from `atlas`'s
+        /// sprite `sprite`, placed on the bone of the slot showing it, with named points; its index, which
+        /// `setRigPart` takes as `.added`. Its name and points are copied.
+        pub fn addRigPart(self: *World2D, id: Id, atlas: asset.AtlasHandle, sprite: []const u8, placement: rig2d.Skeleton.Local, points: []const asset.Rig.Point) (RigError || Renderer2D.AddRigError)!u16 {
+            const rig = try self.findRig(id);
+            const kept = try self.rig_assets.keepPart(.{ .placement = placement, .atlas = atlas, .sprite = sprite, .points = points });
+            const drawn = try self.renderer.addRigPart(rig.drawn, &self.assets, .{ .atlas = atlas, .sprite = kept.sprite });
+            const played = self.rigs.addAttachment(rig.played, kept) catch |err| switch (err) {
+                error.OutOfMemory => |e| return e,
+                error.HandleStale, error.HandleInvalid => unreachable,
+            };
+            // The renderer and the rig count the rig's parts alike.
+            std.debug.assert(drawn == played);
+            return played;
+        }
+
+        /// The point named `name` on the part `slot` of `id`'s rig shows, in the world — a blade's tip — or
+        /// `null` when it shows nothing or its part has no such point.
+        pub fn findRigPoint(self: *const World2D, id: Id, slot: asset.RigSlot, name: []const u8) RigError!?math.Mat4f {
+            const rig = try self.findRig(id);
+            if (!slot.rig.eql(rig.asset)) return error.RigIdOfAnotherRig;
+            return self.rigs.findPoint(rig.played, slot.index, name) catch unreachable;
         }
 
         /// Every entity whose body is not where it is placed, placed there. Static bodies never move, and are

@@ -129,5 +129,21 @@
     "metadata": {
       "sound": {}
     }
+  },
+  {
+    "name": "puppet",
+    "uuid": "7e0b1f52-3c4d-4a5e-9f60-718293a4b5c6",
+    "source_path": "rigs/puppet.json",
+    "metadata": {
+      "rig": {}
+    }
+  },
+  {
+    "name": "puppet_swing",
+    "uuid": "8f1c2a63-4d5e-4b6f-a071-8293a4b5c6d7",
+    "source_path": "rigs/puppet_swing.json",
+    "metadata": {
+      "rig_clip": {}
+    }
   }
 ]

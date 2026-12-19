@@ -1,0 +1,9 @@
+{
+  "format": "egg9.rig_clip", "version": 1,
+  "rig": "7e0b1f52-3c4d-4a5e-9f60-718293a4b5c6",
+  "duration": 1,
+  "bones": [
+    { "bone": "arm", "rotate": [{ "time": 0, "angle": 0 }, { "time": 1, "angle": 90 }] }
+  ],
+  "events": [{ "time": 0.5, "name": "hit" }]
+}
