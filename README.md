@@ -55,7 +55,16 @@ there is to learn here.
   separating axes, the same solver with friction at each contact's patch and its pushes kept across
   steps so stacks stand, islands that sleep, a character controller that climbs steps and keeps to
   ramps, rays and shape casts, and a debug view drawn as lines.
-- **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light, camera…)
+- **Audio** — a game declares it and is handed an audio interface: sounds, voices playing them with
+  volume, pitch, fades and looping, buses made at run time — each with its volume, mute and pause, over
+  everything under it — and a listener a placed voice is heard from, attenuated by its distance and
+  panned by its side. Our own mixer in portable Zig, at 48 kHz stereo, played through Core Audio's
+  default output and following the system's device; silent, and still running, headless or with no
+  device. Sounds are registered like any asset and baked from WAV or Ogg Vorbis, loaded and played in a
+  call each, and replaced when a build changes them. In a scene, an entity's sound source plays from
+  where the entity is, in a 2D world as in a 3D one.
+- **Scenes** — entities as components (transform, sprite, body, tilemap, text, shape, light, camera,
+  sound source…)
   saved as readable JSON, beside settings a scene has one of — its environment, clear color,
   backdrops, gravity and starting camera; tags that name entities for your code, checked at build
   time; prefabs of several entities, nested in each other, with per-component overrides on any entity
@@ -66,7 +75,7 @@ there is to learn here.
   rendered in another — and your game adds what its things mean. A level can load behind the one
   being played: requested, polled each update, and spawned once it and everything it draws is ready.
 - **Assets** — a registry of textures, atlases, shaders, scenes, tilemaps, prefabs, animators, fonts,
-  meshes and collision meshes, built
+  meshes, collision meshes and sounds, built
   into artifacts by `zig build` — images baked into textures with their mip levels, uploaded as they
   are read; every asset, sprite and tagged entity named in generated code, so a
   rename breaks the build instead of the game. Loaded through Zig's `std.Io` — read and parsed on
@@ -75,8 +84,9 @@ there is to learn here.
 - **The editor** — 2D and 3D scenes in a dockable scene view with a gizmo, grid, multi-selection, undo,
   a hierarchy with drag-to-reparent, an inspector; a 3D scene flown through, orbited, picked by its
   triangles and its meshes dropped where they land; a tile brush, animators edited in the inspector with every entity
-  they animate following, prefab placement, and prefabs edited with every instance following; play the scene with your game's own code without saving; build, run and export
-  the project; and keep it open while you change the game's code — it reloads the game when it is
+  they animate following, sound sources shown by how far they carry and sounds heard from the Assets panel, prefab placement, and prefabs edited with every instance following; play the scene with your game's own code without saving; build, run and export
+  the project, a game played heard on a bus of the editor's own that its pause and stop hold; and keep it
+  open while you change the game's code — it reloads the game when it is
   rebuilt, and a game being played carries on where it was on its new code, unless its state's layout
   changed.
 - **Projects** — a generator for new ones; each builds its game, a packaged app to ship, and runs
@@ -205,6 +215,7 @@ program for every project: it opens, makes and switches projects itself.
 | `zig build test --fuzz=1M --release=safe` | the same, with the fuzz tests' inputs searched for a failure |
 | `zig build test-gpu` | the Metal backend against a real headless device |
 | `zig build test-golden` | rendering compared against reference images |
+| `zig build test-audio` | the audio output on this Mac's real default output, playing silence |
 | `zig build editor -- ../egg9-examples` | the editor, built from your checkout, on a project |
 | `zig build test-project` | a generated project and the examples, built against this checkout |
 | `zig build bench-physics --release=fast` | the physics benchmark |
@@ -213,8 +224,12 @@ program for every project: it opens, makes and switches projects itself.
 
 Per area, as a game needs them:
 
-- **Audio**: an audio interface beside the GPU's, a platform backend behind it, sound assets, and
-  one-shots, music and positioned sound for games.
+- **Audio**: music streamed rather than loaded whole (a three-minute stereo track is about 31 MB in
+  memory today), behind the same sound handle; effects on a bus — a filter, a reverb; 3D sound — a
+  head-related panner in place of today's left-right one, and doppler from a voice's velocity — behind
+  the placement a voice already has; more output channels than two; FLAC and MP3 when a game needs
+  them; a voice taken from a quieter one when every voice plays, where a full mixer refuses a play by
+  name today.
 - **The live world**: configured at compile time — which systems a world has — where `World2D` and
   `World3D` are two types today (a system that only reads a placement takes a `Mat4`, never a `Mat3`); several worlds drawn into one frame, each group rendered
   in turn or a list of a group and a camera; its drawables re-resolved when the assets they came from
@@ -290,7 +305,8 @@ Per area, as a game needs them:
 - macOS alone on `main`. Windows and Linux are the `vulkan-glfw` branch's, not yet run on either;
   its Vulkan refuses the GPU's time per pass and compute by name, and draws a large mesh by its
   levels.
-- No audio yet.
+- Audio holds every sound whole in memory, music too, and pans between two speakers by side alone: no
+  streaming, effects, head-related 3D sound or doppler yet.
 - Reloading the game's code keeps a playing game's state only while the state's layout is unchanged;
   a field added or retyped starts play again.
 

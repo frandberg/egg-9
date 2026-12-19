@@ -1,5 +1,7 @@
-//! The Assets panel: the game's scenes, to open with a double-click, and its atlases, textures,
-//! tilemaps, prefabs and fonts, to drag into the scene.
+//! The Assets panel: the game's scenes, to open with a double-click, its atlases, textures,
+//! tilemaps, prefabs, fonts and meshes, to drag into the scene, and the rest of what it has — animators,
+//! collision meshes, sounds — to drag onto the fields that name them. A sound is heard from its row
+//! (`SoundPreview`).
 //!
 //! **Dragged, not clicked into place.** A sprite, a texture, a tilemap, a prefab or a font dragged onto
 //! the viewport becomes an entity where it is dropped — a texture, a sprite of the whole texture; a
@@ -23,6 +25,7 @@ const asset = @import("asset");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const unregistered = @import("../assets/unregistered.zig");
 const MetaDataForm = @import("MetaDataForm.zig");
+const SoundPreview = @import("SoundPreview.zig");
 const panels = @import("../ui/panels.zig");
 const icons = @import("../ui/icons.zig");
 const Commands = @import("../ui/Commands.zig");
@@ -51,6 +54,11 @@ scan_due: bool = true,
 /// The unregistered file being registered, an index into `found`, and its form.
 registering: ?usize = null,
 form: MetaDataForm = .{},
+/// The sound heard from its row, on a bus of the editor's mixer of its own.
+preview: SoundPreview = .{},
+/// The sound the last press of its Play or Stop could not play or stop, and why: shown under its row
+/// until a press succeeds.
+refused_sound: ?RefusedSound = null,
 
 pub const Shown = union(enum) {
     atlas: usize,
@@ -61,6 +69,11 @@ pub const Refused = struct {
     texture: engine.asset.TextureHandle,
     failure: engine.Assets.Error,
     revision: u64,
+};
+
+pub const RefusedSound = struct {
+    sound: engine.asset.SoundHandle,
+    failure: SoundPreview.PlayError,
 };
 
 /// What the panel asks of the application: a scene opened, a file registered — each the
@@ -74,6 +87,7 @@ pub const Request = union(enum) {
 };
 
 pub fn deinit(self: *AssetBrowser) void {
+    self.preview.deinit();
     if (self.found) |*found| found.deinit();
 }
 
@@ -84,8 +98,9 @@ pub fn rescan(self: *AssetBrowser) void {
 }
 
 /// The panel, and what it asks of the application this frame, if anything: a scene double-clicked to
-/// open, a prefab to edit, or a file to register.
-pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, commands: *Commands, owned: *engine.AssetSet, gui: *imgui.Gui, open: *bool) unregistered.FindError!?Request {
+/// open, a prefab to edit, or a file to register. A sound is previewed through `audio`, the editor's
+/// mixer, loaded through `owned`.
+pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, registry_path: []const u8, registry_index: *const RegistryIndex, commands: *Commands, owned: *engine.AssetSet, audio: engine.Audio, gui: *imgui.Gui, open: *bool) unregistered.FindError!?Request {
     defer ig.end();
     if (!ig.begin(panels.title(.assets), open, .{})) return null;
     if (self.scan_due) {
@@ -135,6 +150,7 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         _ = listDraggable(RegistryIndex.Animator, "Animators", registry_index.animators, payload_kinds.animator, null, "Drag onto an Animation's Animator; the Inspector of an entity it animates edits it");
         _ = listDraggable(RegistryIndex.Mesh, "Meshes", registry_index.meshes, payload_kinds.mesh, null, "Drag into a 3D scene's Viewport to place it where it lands, or onto a mesh's Mesh");
         _ = listDraggable(RegistryIndex.CollisionMesh, "Collision meshes", registry_index.collision_meshes, payload_kinds.collision_mesh, null, "Drag onto a static body's mesh shape: the triangles it collides as");
+        try self.listSounds(registry_index.sounds, audio, owned);
         self.listUnregistered();
         if (ig.beginPopupContextWindowEx("##make", .{ .mouse_button_right = true, .no_open_over_items = true })) {
             defer ig.endPopup();
@@ -198,6 +214,41 @@ fn listTextures(self: *AssetBrowser, textures: []const RegistryIndex.Texture) vo
         };
         if (ig.selectableEx(entry.name, chosen, .{}, .{ .x = 0, .y = 0 })) self.shown = .{ .texture = index };
         offerTexture(entry);
+    }
+}
+
+/// The sounds, each a drag source offering its handle, set on a source's Sound, with a button before
+/// it that plays it once through the editor's mixer, or stops it while it plays (`SoundPreview`).
+/// What a press cannot do is said under its row. Out of memory is the press's failure, returned.
+fn listSounds(self: *AssetBrowser, sounds: []const RegistryIndex.Sound, audio: engine.Audio, owned: *engine.AssetSet) std.mem.Allocator.Error!void {
+    ig.separatorText("Sounds");
+    ig.pushID("sounds");
+    defer ig.popID();
+    for (sounds, 0..) |entry, index| {
+        ig.pushIDInt(@intCast(index));
+        defer ig.popID();
+        const playing = self.preview.isPlaying(entry.handle);
+        if (ig.smallButton(if (playing) icons.stop else icons.play)) {
+            const pressed: SoundPreview.PlayError!void = if (playing) self.preview.stop() else self.preview.play(audio, owned, entry.handle);
+            if (pressed) |_| {
+                self.refused_sound = null;
+            } else |failure| {
+                if (failure == error.OutOfMemory) return error.OutOfMemory;
+                self.refused_sound = .{ .sound = entry.handle, .failure = failure };
+            }
+        }
+        ig.setItemTooltip(if (playing) "Stop it" else "Play it once, through the editor's own output");
+        ig.sameLine();
+        _ = ig.selectableEx(entry.name, false, .{}, .{ .x = 0, .y = 0 });
+        if (ig.beginDragDropSource(.{})) {
+            imgui.payload.offer(payload_kinds.sound, entry.handle);
+            ig.text("%s", entry.name.ptr);
+            ig.endDragDropSource();
+        }
+        ig.setItemTooltip("Drag onto a source's Sound");
+        if (self.refused_sound) |refused| if (refused.sound.eql(entry.handle)) {
+            ig.textDisabled("Cannot play it: %s", @errorName(refused.failure).ptr);
+        };
     }
 }
 

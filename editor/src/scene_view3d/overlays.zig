@@ -1,7 +1,7 @@
 //! What the 3D view draws over the scene, worked out before it reaches the UI's draw list: a world
 //! segment projected through the camera and cut where it passes the near plane — a hairline at any
 //! distance, never a line thrown across the screen by a point behind the eye — a placed box's corners
-//! and edges, and how far apart the ground grid's lines are.
+//! and edges, a circle in the world, and how far apart the ground grid's lines are.
 
 const std = @import("std");
 const engine = @import("egg-9");
@@ -63,6 +63,22 @@ pub const box_edges = [12][2]u3{
     .{ 4, 5 }, .{ 5, 6 }, .{ 6, 7 }, .{ 7, 4 },
     .{ 0, 4 }, .{ 1, 5 }, .{ 2, 6 }, .{ 3, 7 },
 };
+
+/// How many points a circle in the world is traced through (`traceCircle`).
+pub const circle_sides = 32;
+
+/// A circle round `center` of `radius`, in the plane of the unit axes `u` and `v`, as `circle_sides`
+/// points evenly round it from `center + radius · u` toward `v`: what the view outlines a reach by,
+/// each point joined to the next and the last to the first.
+pub fn traceCircle(center: math.Vec3f, radius: f32, u: math.Vec3f, v: math.Vec3f) [circle_sides]math.Vec3f {
+    var points: [circle_sides]math.Vec3f = undefined;
+    for (&points, 0..) |*point, index| {
+        const angle = std.math.tau * @as(f32, @floatFromInt(index)) / circle_sides;
+        const spoke = math.Vector.add(math.Vector.mulScalar(u, radius * @cos(angle)), math.Vector.mulScalar(v, radius * @sin(angle)));
+        point.* = math.Vector.add(center, spoke);
+    }
+    return points;
+}
 
 /// How far apart the ground grid's lines are for an eye `height` above it: the snapping step doubled
 /// until about thirty-two lines span the height, so the lines stay a few pixels apart as the view rises,

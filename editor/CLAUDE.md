@@ -17,8 +17,8 @@ the ImGui integration's rules.
 ## An app, in parts
 
 - **The editor is an app like any other** (`application`, `src/application/CLAUDE.md`). It declares
-  one canvas, `.main`, which its UI draws to, the device, audio — which it makes no sound with of its
-  own, and lends the game it plays a bus of — `on_close = .ask` and `reload_assets`; its program
+  one canvas, `.main`, which its UI draws to, the device, audio — which it lends the game it plays a bus
+  of, and previews a sound through on a bus of its own — `on_close = .ask` and `reload_assets`; its program
   (`root.zig`) makes that canvas a 1280×800 window, "egg-9 Editor", and the runtime makes the
   window and its surface, and its mixer and output. It plays its game the way the runtime runs one — as an app it hosts
   (`play/`, below). It owns one `Renderer2D` of its own, which draws the edit view into the viewport's
@@ -47,7 +47,8 @@ the ImGui integration's rules.
     projects made and others opened, each a `zig build` it watches (below);
   - `panels/` — the `Hierarchy` tree, the `Inspector` with its widgets, the `Log`, and the Assets panel
     (`AssetBrowser`), each owning its own state (which rows are closed and a rename under way; the
-    sprite filter; the log's lines and its debug toggle; the unregistered files and the form);
+    sprite filter; the log's lines and its debug toggle; the unregistered files, the form and the sound
+    previewed);
   - `ui/` — the UI over every part, and so the only code that takes `*Application`: `Commands`, every
     action the editor offers with its state each frame (below); `Palette`, the command palette;
     `menus.zig`, the menu, the toolbar, the status bar and the confirm dialog, drawn from the commands;
@@ -72,7 +73,7 @@ the ImGui integration's rules.
   hand back), `scene_view3d/` (`SceneView3D`, `SceneDrawing3D`, `framing`, `overlays`, `picking`,
   `MeshTriangles`, `gizmo`), `play/` (`PlaySession`, `ServedScene`, `GameLibrary`, and `GameLibraries` — the one loaded and those a play still runs on), `project/`
   (`Project`, `Process`, and `tools`, the build tools every build of a project runs), `panels/` (with `widgets`, the inspector's overrides; `inspector2d` and `inspector3d`, what it shows of one kind alone; `game_components`, a 2D entity's own game components drawn by the game's description of them; `ScenePanel`, what it shows with nothing selected; `MetaDataForm`, the registration
-  form; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
+  form; `SoundPreview`, a sound heard from the Assets panel; and `log_sink`, the `logFn` and the ring the Log panel shows). What every part shares has a
   directory by concern: `assets/` — the `RegistryIndex`, `SourceAssets`, `registering`, `unregistered`
   and `assets_overlay` (the one way the editor serves an `Assets` over another, for `TileEdits`,
   `AnimatorEdits`, `ServedScene` and `SourceAssets` alike); `settings/` — what the editor remembers between runs:
@@ -327,7 +328,8 @@ play stopped first drops it with a warning.
     `onUpdate`, playing or not) — one kept at most, since only an output that stopped calling keeps the
     queue full across two plays' ends, and then nothing is heard.
   - **The game's listener is its bus's** (`setListener` places the view's root's), so a placed voice
-    of the game's is heard from the game's camera, and the editor's own sounds keep the editor's.
+    of the game's is heard from the game's camera, and the editor's own sounds — a preview — keep the
+    editor's.
   - **A code reload keeps its voices**: the mixer is the editor's, not the library's, so a swap
     (`swap`) leaves the bus and what plays under it alone.
 - **Stop is `onDeinit`.** Ownership is explicit and nothing is global, so there is no state to reset by
@@ -680,8 +682,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   entry names (`assets/unregistered.zig`) — not an atlas's page or its normal map, which the atlas
   reaches, nor a model's buffers and images, which a mesh's model names (`asset.gltf.findExternalFiles`,
   the build's own reading), nor a file no kind fits (a license, a note) — each with the kind its extension and, for JSON,
-  its directory suggest; a `.wav` or an `.ogg` is a sound, built by the next build and used by nothing in
-  the editor yet. One chosen opens a form (`panels/MetaDataForm.zig`): its kind, a name (empty
+  its directory suggest; a `.wav` or an `.ogg` is a sound, built by the next build and then a source's to
+  play. One chosen opens a form (`panels/MetaDataForm.zig`): its kind, a name (empty
   takes the one derived from the file) and the kind's metadata, each field by its type, as `asset-reg --
   add` takes them as flags — enums, bools, numbers, strings and optional strings, a compile error for
   any other type, so a new field cannot be left out. Not the inspector's reflection, which refuses the
@@ -693,12 +695,23 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   tilemaps and animators are used at once, and textures, atlases, fonts, shaders and meshes after the next build, which the
   form says. Scanned when the panel opens, on request and after a registration, never each frame.
 - **The Assets panel (`panels/AssetBrowser.zig`) lists the game's scenes, atlases, textures, tilemaps,
-  prefabs, fonts, animators, meshes and collision meshes** from the registry, and an atlas's sprites as thumbnails, filtered by
+  prefabs, fonts, animators, meshes, collision meshes and sounds** from the registry, and an atlas's sprites as thumbnails, filtered by
   name, at a size the slider sets, or a texture chosen, as large as the panel allows with its size. A
   scene double-clicked opens. The panel loads an atlas or a texture the first time it is shown, through
   the editor's `AssetSet`, so the editor holds one reference per atlas and texture it has shown. A
   texture that cannot be loaded — not built yet, or not decodable — says why and is tried again only
   once the assets reload (`AssetBrowser.loadTexture`), as a refused backdrop is.
+  - **A sound is heard from its row** (`panels/SoundPreview.zig`): a Play button before its name plays it
+    once through the editor's own mixer — Stop while it plays — loaded through the editor's `AssetSet`,
+    as a texture shown is, so the editor holds a reference to each sound it has played. One plays at a
+    time. It plays on a bus of the preview's under the mixer's root, made the first time something
+    plays, never the bus a played game is lent: pausing or stopping the game, which pauses or
+    destroys that bus, leaves a preview playing, and closing the project destroys the preview's bus
+    with the panel. A press that cannot play or stop — a sound not built yet, the mixer's queue full —
+    says why under its row until one succeeds; out of memory fails the frame, as anywhere. **Headless,
+    or with no output device, it plays silently**, ending when it would, through the runtime's silent
+    output (`src/runtime/CLAUDE.md`); a device that stops calling mid-run holds it, showing Stop until
+    it is stopped (`src/mixer/CLAUDE.md`).
   - **Its assets are dragged, not clicked into place**: a sprite, a texture, a tilemap, a prefab or a
     font dropped on the viewport becomes an entity under the cursor — a texture, a sprite of the whole
     texture — (snapped to the grid while snapping is on), named
@@ -706,7 +719,8 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
     Hierarchy row, a new child of it; dropped on a field of its kind in the inspector, it sets that
     field. Either is one undo step, by being an edit. `Document.addAsset` is the one way an entity is
     made from a dropped asset, and `payload_kinds.acceptAsset` the one reading of the drop. An animator
-    makes no entity alone, so it is dropped on an Animation's Animator only.
+    makes no entity alone, so it is dropped on an Animation's Animator only, and a sound on a source's
+    Sound only.
   - **A dropped tilemap gets both its components** — the renderer's `Tilemap` and physics'
     `TilemapCollider` — naming the one map: a map is usually both, and taking the collider off scenery
     is one click. A map's cell size is the map file's (`cell_size`), like an atlas's
@@ -794,7 +808,12 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   the point below the eye, its lines the snapping step doubled until about thirty-two span the eye's
   height (`findGridGap`), the lines through the origin red along x and blue along z; each camera's view
   as a short frustum — the starting camera's stronger; each light's handle, a disc of its color, and a
-  sun's way as a short line along it; and each selected entity's box — its mesh's bounds as placed, or a
+  sun's way as a short line along it; each source's handle, a blue disc, and its reach
+  (`SceneDrawing3D.SourceReach`) — `min_distance` and `max_distance` each a level ring round it,
+  always, and while it is selected the whole spheres, their two upright great circles added. Rings
+  alone unselected, because two spheres per source drawn flat over the scene turn a level of ambience
+  into a web of lines, where a level ring reads as how far across the ground it carries; and each
+  selected entity's box — its mesh's bounds as placed, or a
   small box round an entity with none — the primary's heavier.
 - **The view is moved as in other 3D tools**: the right button held flies it (`engine.camera.Fly3D`,
   its intent built from ImGui's keys) — W, A, S, D along the view, Q and E down and up — and, while it
@@ -808,7 +827,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   half wide — and hidden behind what is nearer, unlike the overlays: a level's colliders crossing each
   other on a flat draw list read as nothing. A collision mesh is loaded through the editor's `AssetSet`,
   one that cannot be refused once, as a mesh is. C toggles them in either view (`ViewOptions`).
-- **A click picks by triangles, not boxes** (`picking.zig`): first a light's or a camera's handle within
+- **A click picks by triangles, not boxes** (`picking.zig`): first a light's, a camera's or a source's handle within
   its radius on screen — the nearest the eye — since each is a point nothing else lets a click reach;
   else the mesh whose triangles the ray through the cursor meets nearest the eye, the ray carried into
   each mesh's own space by its inverse placement, direction and all, so a distance there is one along
@@ -1012,10 +1031,17 @@ what it is fitted to.
     shows nothing: a prefab has no settings, and its light shows in whatever scene it is placed in.
   - **A light is outlined by its reach and picked by a handle**: a faint circle of its radius, and at its
     center a disc of its color a fixed 14 pixels across, whatever the zoom. Handles are picked ahead of
-    anything drawn (`SceneDrawing2D.pickLight`): a light inside a sprite is still reachable, and one with
+    anything drawn (`SceneDrawing2D.pickHandle`): a light inside a sprite is still reachable, and one with
     nothing else on its entity has only its handle. Picking by its reach instead would make a light the
     topmost thing across most of the screen around it. Its bounds for framing and box selection are the
     square its radius reaches. `light` is inspected through reflection.
+  - **A source is shown as a light is** (`SceneDrawing2D.findSourceReach`): two faint blue circles round
+    where its entity is in the world — its `spatial` `min_distance`, inside which it is heard whole, and
+    its `max_distance`, past which it is heard no quieter — in world units whatever its entity's scale,
+    as the mixer hears it, and always, as a light's radius is; and at its center a blue handle of the
+    same 14 pixels, picked with the lights' (`pickHandle`). Its bounds for framing and box selection are
+    the square it is heard whole in. On the screen layer, which a world plays unplaced and heard the
+    same everywhere, it has its handle where its entity shows and no circles.
   - **Normal maps need nothing of the editor**: the edit view draws through the same renderer, sprite
     resolution hands each quad its atlas's normal page, and a light's `height` is inspected by
     reflection.
@@ -1099,7 +1125,7 @@ what it is fitted to.
 - **The editor's own widgets are what needs the game's assets (`panels/widgets.zig`)**, handed to the
   inspector as its overrides: a `SpriteRef` is an atlas picked by name and a sprite picked from a list
   with a thumbnail of each (and a filter), then a larger preview; a `Tilemap`'s map, a
-  `TilemapCollider`'s, a prefab and a font are picked by name, the collider's friction drawn with its
+  `TilemapCollider`'s, a prefab, a font and a source's sound are picked by name, the collider's friction drawn with its
   range, and the rest of each handed back to reflection (`inspector.editOtherFields`). The engine's
   `Sprite` is drawn flat — From (an atlas sprite or a texture), then atlas, sprite and preview, or the
   texture and its preview, then the tint — rather than as a row called "Source" that opens; a sprite or

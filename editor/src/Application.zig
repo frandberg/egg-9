@@ -69,7 +69,7 @@ const Application = @This();
 pub const declaration: application.Declaration = .{
     .canvases = &.{.main},
     .gpu = true,
-    // The editor makes no sound of its own: its audio is what the game it plays is lent a bus of.
+    // What the game it plays is lent a bus of, and the Assets panel previews a sound through.
     .audio = true,
     .time_step = application.hertz(60),
     .on_close = .ask,
@@ -965,7 +965,7 @@ fn showPanel(self: *Application, id: panels.Id, open: *bool) !void {
                 .edit_prefab => |handle| self.openPrefab(handle, false),
             },
         },
-        .assets => if (try self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.commands, &self.owned, self.gui, open)) |request| switch (request) {
+        .assets => if (try self.asset_browser.show(self.ctx.allocator, self.ctx.io, self.paths().registry_path, &self.registry_index, &self.commands, &self.owned, self.ctx.audio(), self.gui, open)) |request| switch (request) {
             .open_scene => |scene| {
                 const path = try self.registry_index.makeSourcePath(self.ctx.allocator, scene.source_path);
                 defer self.ctx.allocator.free(path);

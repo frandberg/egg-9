@@ -1,4 +1,4 @@
-//! What a click in the 3D view picks: the light or camera whose handle is under the cursor — each is a
+//! What a click in the 3D view picks: the light, camera or source whose handle is under the cursor — each is a
 //! point, which nothing else would let a click reach — else the mesh whose triangles the ray through the
 //! cursor meets nearest the eye (`MeshTriangles`), so a ground does not swallow a click beside what
 //! stands on it, as its box would, and a stretched or turned mesh is picked where it is drawn.
@@ -11,14 +11,14 @@ const SceneDrawing3D = @import("SceneDrawing3D.zig");
 const math = engine.math;
 const EntityUuid = engine.asset.EntityUuid;
 
-/// The entity under `pixel`, on a target of `size` seen through `camera`: a light's or a camera's handle
+/// The entity under `pixel`, on a target of `size` seen through `camera`: a light's, a camera's or a source's handle
 /// within `handle_radius` pixels of it — the nearest the eye of those — first, else the mesh nearest
 /// the eye whose triangles the ray through `pixel` meets, its triangles loaded through `assets`; `null`
 /// over nothing.
 pub fn pick(of: SceneDrawing3D.Drawn, triangles: *MeshTriangles, assets: engine.Assets, camera: engine.camera.Camera, size: math.Size2Du, pixel: math.Vec2f, handle_radius: f32) std.mem.Allocator.Error!?EntityUuid {
     const eye = camera.transform();
     var handle: ?struct { uuid: EntityUuid, depth: f32 } = null;
-    inline for (.{ .light, .camera }) |component| {
+    inline for (.{ .light, .camera, .source }) |component| {
         var held = of.scene.constQuery(&.{component});
         while (held.next()) |item| {
             const position = of.hierarchy.world(item.uuid).position;
@@ -100,7 +100,7 @@ const triangle_mesh = MeshTriangles.testing.triangle;
 const unbuilt_mesh: engine.asset.MeshHandle = .fromInt(0x00000000_0000_4000_8000_0000000000a3);
 
 /// A scene picked at once from one fixture: a ground — the quad laid flat, 20 a side — a triangle
-/// standing on it at the origin, facing the camera, a quad 2 behind it, and a light.
+/// standing on it at the origin, facing the camera, a quad 2 behind it, a light, and a source.
 const Fixture = struct {
     served: MeshTriangles.testing.Served,
     scene: Scene3D,
@@ -119,6 +119,9 @@ const Fixture = struct {
         try self.scene.put(uuidOf(2), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .mesh = .{ .mesh = triangle_mesh } });
         try self.scene.put(uuidOf(3), .{ .transform = .{ .position = .{ .x = 0, .y = 0.5, .z = 2 } }, .mesh = .{ .mesh = quad_mesh } });
         try self.scene.put(uuidOf(4), .{ .transform = .{ .position = .{ .x = -3, .y = 2, .z = 0 } }, .light = .{} });
+        // Under a parent: picked where its hierarchy places it, (3, 2, 0).
+        try self.scene.put(uuidOf(6), .{ .transform = .{ .position = .{ .x = 2, .y = 2, .z = 0 } } });
+        try self.scene.put(uuidOf(5), .{ .parent = uuidOf(6), .transform = .{ .position = .{ .x = 1, .y = 0, .z = 0 } }, .source = .{ .sound = .fromInt(0x00000000_0000_4000_8000_0000000000c1) } });
         self.hierarchy = try .build(testing.allocator, &self.scene, .fail);
         self.triangles = .init(testing.allocator);
         self.camera = .{ .perspective = .init(.{ .projection = .{ .fov_y = std.math.pi / 2.0 }, .transform = .{ .position = .{ .x = 0, .y = 1, .z = -10 } } }) };
@@ -182,6 +185,17 @@ test "a light's handle is picked over the mesh behind it, and a mesh not built i
     testing.log_level = .err;
     defer testing.log_level = level;
     try testing.expect((try fixture.pickAt(fixture.pixelOf(.{ .x = 0.2, .y = 0.2, .z = 0 }))).?.eql(uuidOf(3)));
+}
+
+test "a source's handle is picked where its hierarchy places it, over the mesh behind it" {
+    var fixture: Fixture = undefined;
+    try fixture.init();
+    defer fixture.deinit();
+    const at = fixture.pixelOf(.{ .x = 3, .y = 2, .z = 0 });
+    try testing.expect((try fixture.pickAt(.{ .x = at.x, .y = at.y + 5 })).?.eql(uuidOf(5)));
+    try testing.expect(!((try fixture.pickAt(.{ .x = at.x, .y = at.y + 9 })) orelse uuidOf(9)).eql(uuidOf(5)));
+    // Not where its own transform alone would put it, at (1, 0, 0) — on the ground in front of the eye.
+    try testing.expect(!((try fixture.pickAt(fixture.pixelOf(.{ .x = 1, .y = 0, .z = 0 }))) orelse uuidOf(9)).eql(uuidOf(5)));
 }
 
 test "a drop lands on the mesh the ray meets, else on the ground ahead, else ten along the view" {

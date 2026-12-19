@@ -249,7 +249,7 @@ At the root:
     written back relative to a parent, the commands' four rules and their keys — a 2D scene's own not
     offered on a 3D one — an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
     the panels' titles and the settings kept between runs — never read as none for want of memory — the Hierarchy's natural order and its rows drawn when the top level is scrolled out of view, scenes and
-    prefabs served from source, the unregistered files found — a WAV or an Ogg file suggested as a sound — and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
+    prefabs served from source, the unregistered files found — a WAV or an Ogg file suggested as a sound — and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, a source picked by its handle in either view — where its entity shows, over what is drawn — and its reach where its hierarchy places it, unscaled, level rings or whole spheres in 3D and none on the 2D screen layer, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the animators edited — read, undone, saved to their files and reverted, one left
     alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the
     registry lacks, its audio a bus of a real mixer paused with it, left paused by a step and taken
@@ -275,7 +275,7 @@ At the root:
     fit and kept in the editor's file beside the scene or prefab, in uuid order — or a mesh, a box
     holding its corners at any turn and stretch, a sphere and a capsule kept, undone, saved and copied
     in a 3D document, colliders offered on a 3D scene, a turn carried whole across a selection — the registry index, text's
-    drawing cache, a backdrop refused once until the assets reload, a texture dropped as a sprite of it, drawn whole and left standing by an animator, the Assets panel's texture refused once until a reload, a sprite added naming the registry's first atlas or texture through its source, an image suggested as sRGB, the commands the Game and File menus run on a project and the level of a build's line; a game's own components added to each selected entity lacking one at its default, an edit carried as the one field it changed, the last removed taking the game component with it, and drawn by the game's description, by their JSON without one, and as JSON where the game describes none.
+    drawing cache, a backdrop refused once until the assets reload, a texture dropped as a sprite of it, drawn whole and left standing by an animator, the Assets panel's texture refused once until a reload, a sound previewed through a real mixer with no output on a bus of its own — silenced with it alone, left playing when a game's bus is destroyed, stopped, played again from the sound held and taken with its bus — a sprite added naming the registry's first atlas or texture through its source and a source its first sound, the registry index naming sounds, an image suggested as sRGB, the commands the Game and File menus run on a project and the level of a build's line; a game's own components added to each selected entity lacking one at its default, an edit carried as the one field it changed, the last removed taking the game component with it, and drawn by the game's description, by their JSON without one, and as JSON where the game describes none.
 
   What it leaves out needs a device or a window: the next two steps, `test-audio` and the smoke
   tests. Add roots to `Modules` in `build/internal/modules.zig` and their steps to `addTests` in `build.zig` as
@@ -1334,9 +1334,14 @@ live`).
   output unit, taking the f32 format it is made for — the mixer's is 48 kHz stereo — and following the
   system's device, calling a render function on Core Audio's real-time thread. An app declaring audio
   (`Declaration.audio`) is handed the mixer's `core.Audio` by the runtime, which renders it through
-  the output (`src/runtime/CLAUDE.md`). Sound assets are loaded through `Assets` and made in it. In a
-  scene, an entity's `engine.audio.Source` plays a sound from where it is, in either kind of world,
-  each world's sources into the bus of the `Audio` view the app gives it (`src/engine/CLAUDE.md`, `audio/`).
+  the output (`src/runtime/CLAUDE.md`); with no device, or headless, a silent output renders it by the
+  time passed. Sound assets are baked from WAV or Ogg Vorbis, loaded through `Assets` and made in it,
+  and replaced by a reload. In a scene, an entity's `engine.audio.Source` — sound, volume, pitch,
+  looping, autoplay, how it is heard by distance — plays a sound from where it is, in either kind of
+  world, each world's sources into the bus of the `Audio` view the app gives it, the listener the app's
+  to place (`src/engine/CLAUDE.md`, `audio/`). The editor lends a game it plays a bus of its own mixer,
+  paused and destroyed with play, shows a source in either view by a handle and its reach, and previews
+  a sound from the Assets panel on a bus of its own (`editor/CLAUDE.md`).
 - **Windows** (`src/core/CLAUDE.md`, `src/cocoa/CLAUDE.md`): `core.WindowSystem` on Cocoa — AppKit's
   run loop calling the program's frames from a display link, its input through the input method (GLFW
   is the `vulkan-glfw` branch's); the runtime drives a program as its window system does
@@ -1366,7 +1371,7 @@ live`).
   undo by diffing, multi-selection, a clipboard of scene fragments, the gizmo and the grid, an Assets
   panel — textures among its assets, placed as sprites — a tile brush, prefab placement and overrides, an override applied to its prefab and a prefab
   edited over its scene, text placed in a font, animators edited in the inspector and playing, bodies
-  fitted to their shape, sprite or mesh, colliders outlined in either view, the scene lit as its game lights it, with lights outlined and picked by a handle; children dragged in
+  fitted to their shape, sprite or mesh, colliders outlined in either view, the scene lit as its game lights it, with lights outlined and picked by a handle, sources so too by their reach, sounds named in the inspector and heard from the Assets panel; children dragged in
   the world and reparented in place, copied and deleted with their parents. Every action a command,
   defined once, with a palette; panels declared once and closable; a Hierarchy tree with icons, a
   filter, drag-to-reparent and retagging in place; a scene's settings edited with nothing selected,
@@ -1375,7 +1380,7 @@ live`).
   from their source files, so what the editor makes needs no build; one editor for every project,
   opening, making and switching projects in place, folders picked with the platform's own picker,
   each project built, run as its own program and
-  exported, each build's lines in the Log; the game played from its library and its code swapped
+  exported, each build's lines in the Log; the game played from its library, heard on a bus of the editor's mixer, and its code swapped
   under it when it is rebuilt, its state kept while its layout is the same, the editor and its unsaved
   edits left open.
 - **Projects** (`build/CLAUDE.md`, `src/tools/project_init/CLAUDE.md`): a game is a directory on

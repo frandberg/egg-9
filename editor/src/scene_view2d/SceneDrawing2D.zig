@@ -14,8 +14,8 @@
 //! game walking its scene does.
 //!
 //! Over the engine's scene (`engine.scene2d.Scene2D`): `Sprite`, `Tilemap`, `Text` and `Shape` are drawn,
-//! `Light`s cast, `BodyDesc` and `TilemapCollider` outlined and collided, each placed where its hierarchy puts
-//! it in the world (`Drawn`). Assets come from an `AssetSet` the caller passes in on each call.
+//! `Light`s cast, a `Source`'s reach found, `BodyDesc` and `TilemapCollider` outlined and collided, each
+//! placed where its hierarchy puts it in the world (`Drawn`). Assets come from an `AssetSet` the caller passes in on each call.
 //!
 //! **What is on the screen layer is drawn there**, as the game draws it — at the view's corners and
 //! scale, whatever the camera does — and is picked, outlined and moved where it shows: its placement
@@ -53,6 +53,7 @@ const SpriteQuery = Scene2D.ConstQuery(&.{ .transform, .sprite });
 const TextQuery = Scene2D.ConstQuery(&.{ .transform, .text });
 const ShapeQuery = Scene2D.ConstQuery(&.{ .transform, .shape });
 const LightQuery = Scene2D.ConstQuery(&.{ .transform, .light });
+const SourceQuery = Scene2D.ConstQuery(&.{ .transform, .source });
 
 const SceneDrawing2D = @This();
 
@@ -212,7 +213,7 @@ pub fn isOnScreen(of: Drawn, uuid: EntityUuid) bool {
     return engine.scene2d.findSpace(of.scene, of.hierarchy, uuid) != .world;
 }
 
-pub const Kind = enum { tilemap, sprite, text, shape, light };
+pub const Kind = enum { tilemap, sprite, text, shape, light, source };
 pub const Item = struct { uuid: EntityUuid, kind: Kind };
 
 pub fn init(allocator: std.mem.Allocator) SceneDrawing2D {
@@ -247,9 +248,10 @@ pub fn forgetBuilt(self: *SceneDrawing2D) void {
     self.writing.clearRetainingCapacity();
 }
 
-/// The entities that draw, each kind in scene order: tilemaps, then sprites, texts, shapes and lights,
-/// though which kind comes first decides nothing (`Quad.sort_order` does, and lights add up in any
-/// order). An entity with several is visited for each.
+/// The entities that draw, each kind in scene order: tilemaps, then sprites, texts, shapes, lights and
+/// sources — which draw nothing of the renderer's, and are the view's to show — though which kind comes
+/// first decides nothing (`Quad.sort_order` does, and lights add up in any order). An entity with
+/// several is visited for each.
 pub fn walk(of: Drawn) Walk {
     return .{
         .tilemaps = of.scene.constQuery(&.{ .transform, .tilemap }),
@@ -257,6 +259,7 @@ pub fn walk(of: Drawn) Walk {
         .texts = of.scene.constQuery(&.{ .transform, .text }),
         .shapes = of.scene.constQuery(&.{ .transform, .shape }),
         .lights = of.scene.constQuery(&.{ .transform, .light }),
+        .sources = of.scene.constQuery(&.{ .transform, .source }),
     };
 }
 
@@ -266,6 +269,7 @@ pub const Walk = struct {
     texts: TextQuery,
     shapes: ShapeQuery,
     lights: LightQuery,
+    sources: SourceQuery,
 
     pub fn next(self: *Walk) ?Item {
         if (self.tilemaps.next()) |item| return .{ .uuid = item.uuid, .kind = .tilemap };
@@ -273,6 +277,7 @@ pub const Walk = struct {
         if (self.texts.next()) |item| return .{ .uuid = item.uuid, .kind = .text };
         if (self.shapes.next()) |item| return .{ .uuid = item.uuid, .kind = .shape };
         if (self.lights.next()) |item| return .{ .uuid = item.uuid, .kind = .light };
+        if (self.sources.next()) |item| return .{ .uuid = item.uuid, .kind = .source };
         return null;
     }
 };
@@ -308,6 +313,8 @@ pub fn draw(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, renderer: *Rend
         .shape => try shapes.draw(renderer, placeShape(of, item.uuid).?),
         // Cast whether or not the view is lit: an unlit frame drops them (`Renderer2D.setEnvironment`).
         .light => try renderer.drawLight(placeLight(of, item.uuid).?),
+        // Heard, not seen: the view shows its handle and reach (`findSourceReach`).
+        .source => {},
     };
 }
 
@@ -342,7 +349,7 @@ fn drawOnScreen(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, renderer: *
             var buffer: [shapes.max_quads]Renderer2D.Quad = undefined;
             for (shapes.makeQuads(entity.shape.?.placeAt(pixels), &buffer)) |quad| try renderer.drawScreen(quad);
         },
-        .tilemap, .light => {},
+        .tilemap, .light, .source => {},
     }
 }
 
@@ -353,6 +360,29 @@ pub fn placeLight(of: Drawn, uuid: EntityUuid) ?PointLight {
     const light = entity.light orelse return null;
     if (entity.transform == null) return null;
     return light.placeAt(of.hierarchy.world(uuid));
+}
+
+/// Where a source is heard from and how far: its entity's x and y in the world, as a world plays it, and
+/// its spatial distances, in world units however its entity is scaled.
+pub const SourceReach = struct {
+    center: math.Vec2f,
+    /// Within this, heard at its whole volume.
+    min_distance: f32,
+    /// Past this, heard no quieter.
+    max_distance: f32,
+};
+
+/// The reach of an entity's source (`SourceReach`); `null` without both a transform and a source, and
+/// for one on the screen layer, which a world plays unplaced, heard the same everywhere.
+pub fn findSourceReach(of: Drawn, uuid: EntityUuid) ?SourceReach {
+    const entity = of.scene.entity(uuid) orelse return null;
+    const source = entity.source orelse return null;
+    if (entity.transform == null or isOnScreen(of, uuid)) return null;
+    return .{
+        .center = of.hierarchy.world(uuid).xy(),
+        .min_distance = source.spatial.min_distance,
+        .max_distance = source.spatial.max_distance,
+    };
 }
 
 /// Where an entity's shape is drawn, placed where it is in the world (`Shape.placeAt`); `null` without
@@ -565,14 +595,14 @@ pub fn findFailure(self: *const SceneDrawing2D, uuid: EntityUuid, kind: Kind) ?F
     return switch (kind) {
         .tilemap => (self.tiles.get(uuid) orelse return null).failure,
         .text => (self.writing.get(uuid) orelse return null).failure,
-        .sprite, .shape, .light => null,
+        .sprite, .shape, .light, .source => null,
     };
 }
 
 /// The rectangle an entity draws over, as the transform of a unit quad: its sprite's quad, the whole
 /// of its tilemap, empty cells included, what its text covers, its shape's rectangle — a circle's
-/// square — or the square its light reaches. `null`
-/// if it draws nothing that resolves.
+/// square — the square its light reaches, or the square its source is heard at whole volume in — a point
+/// where it shows for a source on the screen layer. `null` if it draws nothing that resolves.
 pub fn measureBounds(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: EntityUuid) ?math.Transform2D {
     if (of.scene.has(uuid, .sprite)) {
         if (self.resolveSprite(of, assets, uuid)) |quad| return quad.transform else |_| {}
@@ -594,14 +624,24 @@ pub fn measureBounds(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, uuid: 
             .scale = .{ .x = reach.max.x - reach.min.x, .y = reach.max.y - reach.min.y },
         };
     }
+    if (findSourceReach(of, uuid)) |reach| return .{
+        .position = .{ .x = reach.center.x, .y = reach.center.y, .z = of.hierarchy.world(uuid).position.z },
+        .rotation = 0,
+        .scale = .{ .x = 2 * reach.min_distance, .y = 2 * reach.min_distance },
+    };
+    if (of.scene.has(uuid, .source)) if (findPlacement(of, uuid)) |shows| return .{
+        .position = shows.position,
+        .rotation = 0,
+        .scale = .{ .x = 0, .y = 0 },
+    };
     return null;
 }
 
 /// The entity drawn on top at `point`, or `null` over empty space — by drawn rectangle, since
-/// every entity is drawn and not every one collides. A light's handle, `handle` world units across,
-/// is picked first (`pickLight`).
+/// every entity is drawn and not every one collides. A light's or a source's handle, `handle` world
+/// units across, is picked first (`pickHandle`).
 pub fn pick(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, point: math.Vec2f, handle: f32) ?EntityUuid {
-    if (pickLight(of, point, handle)) |uuid| return uuid;
+    if (pickHandle(of, point, handle)) |uuid| return uuid;
     // The screen layer is over everything the world draws, so what is on it is picked first.
     var on_screen: Topmost = .{};
     var in_world: Topmost = .{};
@@ -631,24 +671,27 @@ pub fn pick(self: *SceneDrawing2D, of: Drawn, assets: *AssetSet, point: math.Vec
                 topmost.consider(item.uuid, placement.transform, placement.sort_order, point);
             },
             // By its handle alone: what it reaches is most of the screen around it.
-            .light => {},
+            .light, .source => {},
         }
     }
     return on_screen.best orelse in_world.best;
 }
 
-/// The light whose handle — a square `handle` world units across at its center — is under `point`, the
-/// nearest of two that overlap. Handles are the view's, drawn over the scene, so one is picked ahead
-/// of anything drawn: a light inside a sprite is still reachable, and one with nothing else to show
-/// has only its handle to be picked by.
-pub fn pickLight(of: Drawn, point: math.Vec2f, handle: f32) ?EntityUuid {
+/// The light or source whose handle — a square `handle` world units across at its center, a light's in
+/// the world, a source's where its entity shows — is under `point`, the nearest of two that overlap.
+/// Handles are the view's, drawn over the scene, so one is picked ahead of anything drawn: a light
+/// inside a sprite is still reachable, and one with nothing else to show has only its handle to be
+/// picked by.
+pub fn pickHandle(of: Drawn, point: math.Vec2f, handle: f32) ?EntityUuid {
     var topmost: Topmost = .{};
+    const size: math.Vec2f = .{ .x = handle, .y = handle };
     var lights = of.scene.constQuery(&.{ .transform, .light });
-    while (lights.next()) |item| topmost.consider(item.uuid, .{
-        .position = of.hierarchy.world(item.uuid).position,
-        .rotation = 0,
-        .scale = .{ .x = handle, .y = handle },
-    }, 0, point);
+    while (lights.next()) |item| topmost.consider(item.uuid, .{ .position = of.hierarchy.world(item.uuid).position, .rotation = 0, .scale = size }, 0, point);
+    var sources = of.scene.constQuery(&.{ .transform, .source });
+    while (sources.next()) |item| {
+        const shows = findPlacement(of, item.uuid) orelse continue;
+        topmost.consider(item.uuid, .{ .position = shows.position, .rotation = 0, .scale = size }, 0, point);
+    }
     return topmost.best;
 }
 
@@ -735,6 +778,8 @@ test "each kind is walked in uuid order" {
     try authored.put(testUuid(8), .{ .transform = transform, .light = .{} });
     try authored.put(testUuid(11), .{ .transform = transform, .shape = .{} });
     try authored.put(testUuid(10), .{ .transform = transform, .shape = .{} });
+    try authored.put(testUuid(13), .{ .transform = transform, .source = .{ .sound = .fromInt(0x00000000_0000_4000_8000_0000000000c1) } });
+    try authored.put(testUuid(12), .{ .transform = transform, .source = .{ .sound = .fromInt(0x00000000_0000_4000_8000_0000000000c1) } });
 
     // Submission order is the tie-break left after depth and `sort_order`, which only ever falls
     // between two of a kind: so each kind must come in the order a game walking the scene meets it.
@@ -748,6 +793,8 @@ test "each kind is walked in uuid order" {
     defer glows.deinit(std.testing.allocator);
     var figures: std.ArrayList(u8) = .empty;
     defer figures.deinit(std.testing.allocator);
+    var speakers: std.ArrayList(u8) = .empty;
+    defer speakers.deinit(std.testing.allocator);
     var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
     defer placed.deinit();
     // A walk reads no edits.
@@ -759,6 +806,7 @@ test "each kind is walked in uuid order" {
             .text => &words,
             .shape => &figures,
             .light => &glows,
+            .source => &speakers,
         };
         try list.append(std.testing.allocator, @intCast(item.uuid.value & 0xff));
     }
@@ -767,6 +815,7 @@ test "each kind is walked in uuid order" {
     try std.testing.expectEqualSlices(u8, &.{ 6, 7 }, words.items);
     try std.testing.expectEqualSlices(u8, &.{ 8, 9 }, glows.items);
     try std.testing.expectEqualSlices(u8, &.{ 10, 11 }, figures.items);
+    try std.testing.expectEqualSlices(u8, &.{ 12, 13 }, speakers.items);
 }
 
 test "a shape is picked and bounded by its rectangle, where its parent puts it, and the nearer of two" {
@@ -856,11 +905,56 @@ test "a light is picked by its handle where it is in the world, over what is dra
     // Picking a light reads no edits.
     const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = undefined, .animator_edits = undefined };
     // Inside the big light's reach, outside every handle: nothing.
-    try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(of, .{ .x = 1.5, .y = 0 }, 0.5));
-    try std.testing.expect(pickLight(of, .{ .x = 3.15, .y = 0.15 }, 0.5).?.eql(testUuid(3)));
-    try std.testing.expect(pickLight(of, .{ .x = 0.05, .y = 0 }, 0.5).?.eql(testUuid(1)));
+    try std.testing.expectEqual(@as(?EntityUuid, null), pickHandle(of, .{ .x = 1.5, .y = 0 }, 0.5));
+    try std.testing.expect(pickHandle(of, .{ .x = 3.15, .y = 0.15 }, 0.5).?.eql(testUuid(3)));
+    try std.testing.expect(pickHandle(of, .{ .x = 0.05, .y = 0 }, 0.5).?.eql(testUuid(1)));
     // A smaller handle reaches less far.
-    try std.testing.expectEqual(@as(?EntityUuid, null), pickLight(of, .{ .x = 3.15, .y = 0.15 }, 0.2));
+    try std.testing.expectEqual(@as(?EntityUuid, null), pickHandle(of, .{ .x = 3.15, .y = 0.15 }, 0.2));
+}
+
+test "a source is picked by its handle where its entity shows, over what is drawn, and heard across its reach where its entity is" {
+    const vtab = comptime @import("../assets/assets_overlay.zig").fake(struct {});
+    var owned = AssetSet.init(std.testing.allocator, .{ .ctx = undefined, .vtab = &vtab });
+    defer owned.deinit();
+    var authored = Scene2D.init(std.testing.allocator);
+    defer authored.deinit();
+    const hum: engine.asset.SoundHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
+    // At (4, 1) by a parent stretched three times: its reach is in world units all the same.
+    try authored.put(testUuid(1), .{ .transform = .{ .position = .{ .x = 4, .y = 1, .z = 0.5 }, .scale = .{ .x = 3, .y = 3 } } });
+    try authored.put(testUuid(2), .{ .parent = testUuid(1), .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .source = .{ .sound = hum, .spatial = .{ .min_distance = 2, .max_distance = 9 } } });
+    // A floor nearer than it, under its handle.
+    try authored.put(testUuid(3), .{ .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0.1 } }, .shape = .{ .kind = .{ .rectangle = .{ .size = .{ .x = 20, .y = 20 } } } } });
+    // A source on the screen layer, 50 points in from the top-left: heard unplaced.
+    try authored.put(testUuid(4), .{ .transform = .{ .position = .{ .x = 50, .y = -50, .z = 0 } }, .source = .{ .sound = hum }, .screen_anchor = .{ .anchor = .top_left } });
+    var placed = try Hierarchy.build(std.testing.allocator, &authored, .fail);
+    defer placed.deinit();
+    var edits: TileEdits = .init(std.testing.allocator, undefined);
+    defer edits.deinit();
+    var animator_edits: AnimatorEdits = .init(std.testing.allocator, undefined);
+    defer animator_edits.deinit();
+    var drawing: SceneDrawing2D = .init(std.testing.allocator);
+    defer drawing.deinit();
+    // As the screen-layer test sees it: 800 by 600 at two pixels a point, 100 pixels a unit, so the
+    // screen source shows at (-3, 2).
+    const camera: engine.camera.Camera = .{ .orthographic = .init(.{ .projection = .{ .fixed_scale = 100 } }) };
+    const of: Drawn = .{ .scene = &authored, .hierarchy = &placed, .edits = &edits, .animator_edits = &animator_edits, .shown = .{ .view = .{ .size = .{ .width = 800, .height = 600 }, .content_scale = 2 }, .camera = camera } };
+
+    const reach = findSourceReach(of, testUuid(2)).?;
+    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 1 }, reach.center);
+    try std.testing.expectEqual(@as(f32, 2), reach.min_distance);
+    try std.testing.expectEqual(@as(f32, 9), reach.max_distance);
+    // Framed and boxed by where it is heard whole.
+    const bounds = drawing.measureBounds(of, &owned, testUuid(2)).?;
+    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 4 }, bounds.scale);
+    try std.testing.expectEqual(@as(f32, 4), bounds.position.x);
+    // Its handle over the floor in front of it; beside the handle, inside its reach, the floor.
+    try std.testing.expect(drawing.pick(of, &owned, .{ .x = 4.1, .y = 1.1 }, 0.5).?.eql(testUuid(2)));
+    try std.testing.expect(drawing.pick(of, &owned, .{ .x = 5, .y = 1 }, 0.5).?.eql(testUuid(3)));
+
+    // On the screen layer: no reach, and its handle where it shows.
+    try std.testing.expectEqual(@as(?SourceReach, null), findSourceReach(of, testUuid(4)));
+    try std.testing.expect(pickHandle(of, .{ .x = -3.1, .y = 2.1 }, 0.5).?.eql(testUuid(4)));
+    try std.testing.expectEqual(@as(?EntityUuid, null), pickHandle(of, .{ .x = 0.5, .y = -0.5 }, 0.5));
 }
 
 test "a text's cache goes when its entity or component does, and only then" {

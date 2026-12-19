@@ -35,8 +35,8 @@ const SceneView2D = @This();
 /// (`frameScene`): the editor has no game's word for a starting zoom, and needs none.
 const default_scale: f32 = 64;
 
-/// How wide a light's handle is on screen, in pixels: what picks it, whatever the zoom.
-const light_handle_pixels: f32 = 14;
+/// How wide a light's or a source's handle is on screen, in pixels: what picks it, whatever the zoom.
+const handle_pixels: f32 = 14;
 
 allocator: std.mem.Allocator,
 /// Draws the edit view into the viewport's target.
@@ -354,9 +354,16 @@ fn drawOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document
     var entities = SceneDrawing2D.walk(self.drawnOf(document));
     while (entities.next()) |item| {
         const selected = document.selection.contains(item.uuid);
-        if (item.kind == .light) {
-            self.drawLightOverlay(draw_list, document, item.uuid, selected);
-            continue;
+        switch (item.kind) {
+            .light => {
+                self.drawLightOverlay(draw_list, document, item.uuid, selected);
+                continue;
+            },
+            .source => {
+                self.drawSourceOverlay(draw_list, document, item.uuid, selected);
+                continue;
+            },
+            else => {},
         }
         if (selected) if (self.drawing.measureBounds(self.drawnOf(document), owned, item.uuid)) |drawn| {
             self.outline(draw_list, &drawn.corners(), theme.selection, outlineWidth(document, item.uuid));
@@ -373,7 +380,7 @@ fn drawOverlays(self: *SceneView2D, draw_list: *ig.DrawList, document: *Document
 }
 
 /// A light's reach as a circle — in the selection's color while selected — and its handle, a disc of
-/// its own color at its center, which is what picks it (`SceneDrawing2D.pickLight`).
+/// its own color at its center, which is what picks it (`SceneDrawing2D.pickHandle`).
 fn drawLightOverlay(self: *SceneView2D, draw_list: *ig.DrawList, document: *const Document, uuid: EntityUuid, selected: bool) void {
     const light = SceneDrawing2D.placeLight(self.drawnOf(document), uuid) orelse return;
     var points: [max_outline_points]math.Vec2f = undefined;
@@ -381,8 +388,26 @@ fn drawLightOverlay(self: *SceneView2D, draw_list: *ig.DrawList, document: *cons
     const center = self.toScreen(light.position);
     const shown = light.color.encodeSrgb();
     const fill = ig.colorConvertFloat4ToU32(.{ .x = shown.r, .y = shown.g, .z = shown.b, .w = 1 });
-    draw_list.addCircleFilled(center, light_handle_pixels / 2, fill, 0);
-    draw_list.addCircleEx(center, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
+    draw_list.addCircleFilled(center, handle_pixels / 2, fill, 0);
+    draw_list.addCircleEx(center, handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
+}
+
+/// A source's reach as two circles — where it is heard whole and where it is quietest, in the selection's
+/// color while selected — and its handle at its center, which is what picks it
+/// (`SceneDrawing2D.pickHandle`). On the screen layer, heard the same everywhere, its handle alone.
+fn drawSourceOverlay(self: *SceneView2D, draw_list: *ig.DrawList, document: *const Document, uuid: EntityUuid, selected: bool) void {
+    const of = self.drawnOf(document);
+    const shows = SceneDrawing2D.findPlacement(of, uuid) orelse return;
+    if (SceneDrawing2D.findSourceReach(of, uuid)) |reach| {
+        var points: [max_outline_points]math.Vec2f = undefined;
+        const color: u32 = if (selected) theme.selection else theme.source;
+        const width: f32 = if (selected) outlineWidth(document, uuid) else 1;
+        self.outline(draw_list, math.outlineCircle(reach.center, reach.min_distance, &points), color, width);
+        self.outline(draw_list, math.outlineCircle(reach.center, reach.max_distance, &points), color, width);
+    }
+    const center = self.toScreen(shows.xy());
+    draw_list.addCircleFilled(center, handle_pixels / 2, theme.source_handle, 0);
+    draw_list.addCircleEx(center, handle_pixels / 2, if (selected) theme.selection else theme.source_rim, 0, 1.5, .{});
 }
 
 /// Each camera's view as a frame: what it shows at the viewport's size, which is what the game shows
@@ -493,7 +518,7 @@ fn findInBox(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, a
 /// and selecting it by its gaps would be a game of finding a tile.
 fn pick(self: *SceneView2D, document: *Document, owned: *engine.AssetSet, cursor: math.Vec2f) ?EntityUuid {
     const world = self.camera.pixelToWorld(self.viewport.pixelAt(cursor), self.viewport.size);
-    return self.drawing.pick(self.drawnOf(document), owned, world, light_handle_pixels / self.measurePixelsPerUnit());
+    return self.drawing.pick(self.drawnOf(document), owned, world, handle_pixels / self.measurePixelsPerUnit());
 }
 
 /// The tile brush, on the primary selection's tilemap: the cell under the cursor outlined, a left drag

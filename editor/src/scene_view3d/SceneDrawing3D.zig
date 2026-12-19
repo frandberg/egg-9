@@ -196,11 +196,88 @@ pub fn measureCorners(of: Drawn, assets: *const engine.AssetSet, uuid: EntityUui
     }, math.Matrix.identity(4, f32));
 }
 
+/// Where a source is heard from and how far: its entity's position in the world, as a world plays it,
+/// and its spatial distances, in world units however its entity is scaled or turned.
+pub const SourceReach = struct {
+    center: math.Vec3f,
+    /// Within this, heard at its whole volume.
+    min_distance: f32,
+    /// Past this, heard no quieter.
+    max_distance: f32,
+
+    /// The most circles `traceCircles` gives.
+    pub const max_circles = 6;
+
+    /// The circles the view outlines it by, written into `out` and returned: each distance's ring
+    /// level round its center — a reach seen across a level — and, `whole`, its sphere's two upright
+    /// great circles as well.
+    pub fn traceCircles(self: SourceReach, whole: bool, out: *[max_circles][overlays.circle_sides]math.Vec3f) [][overlays.circle_sides]math.Vec3f {
+        const x: math.Vec3f = .{ .x = 1, .y = 0, .z = 0 };
+        const y: math.Vec3f = .{ .x = 0, .y = 1, .z = 0 };
+        const z: math.Vec3f = .{ .x = 0, .y = 0, .z = 1 };
+        var count: usize = 0;
+        for ([2]f32{ self.min_distance, self.max_distance }) |radius| {
+            out[count] = overlays.traceCircle(self.center, radius, x, z);
+            count += 1;
+            if (!whole) continue;
+            out[count] = overlays.traceCircle(self.center, radius, x, y);
+            out[count + 1] = overlays.traceCircle(self.center, radius, y, z);
+            count += 2;
+        }
+        return out[0..count];
+    }
+};
+
+/// The reach of an entity's source (`SourceReach`), `null` for an entity with none.
+pub fn findSourceReach(of: Drawn, uuid: EntityUuid) ?SourceReach {
+    const source = of.scene.constGet(uuid, .source) orelse return null;
+    return .{
+        .center = of.hierarchy.world(uuid).position,
+        .min_distance = source.spatial.min_distance,
+        .max_distance = source.spatial.max_distance,
+    };
+}
+
 /// The box in the world round `corners`.
 pub fn boxAround(corners: []const math.Vec3f) math.AABB3f {
     var box = math.AABB3f.empty;
     for (corners) |corner| box = box.extend(corner);
     return box;
+}
+
+test "a source is heard across its reach where its entity is, its rings level round it, and its whole spheres while selected" {
+    var scene = Scene3D.init(std.testing.allocator);
+    defer scene.deinit();
+    const hum: engine.asset.SoundHandle = .fromInt(0x00000000_0000_4000_8000_0000000000c1);
+    const parent: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000001);
+    const speaker: EntityUuid = .fromInt(0x00000000_0000_4000_8000_000000000002);
+    // At (2, 3, -1) by a parent turned and stretched: its reach is in world units all the same.
+    try scene.put(parent, .{ .transform = .{ .position = .{ .x = 2, .y = 3, .z = -1 }, .rotation = .fromAxisAngle(.{ .x = 1, .y = 0, .z = 0 }, 1), .scale = .{ .x = 4, .y = 4, .z = 4 } } });
+    try scene.put(speaker, .{ .parent = parent, .transform = .{ .position = .{ .x = 0, .y = 0, .z = 0 } }, .source = .{ .sound = hum, .spatial = .{ .min_distance = 1.5, .max_distance = 12 } } });
+    var hierarchy = try Hierarchy.build(std.testing.allocator, &scene, .fail);
+    defer hierarchy.deinit();
+    const of: Drawn = .{ .scene = &scene, .hierarchy = &hierarchy };
+    try std.testing.expectEqual(@as(?SourceReach, null), findSourceReach(of, parent));
+    const reach = findSourceReach(of, speaker).?;
+    const center: math.Vec3f = .{ .x = 2, .y = 3, .z = -1 };
+    try std.testing.expectEqual(center, reach.center);
+
+    var circles: [SourceReach.max_circles][overlays.circle_sides]math.Vec3f = undefined;
+    const rings = reach.traceCircles(false, &circles);
+    try std.testing.expectEqual(@as(usize, 2), rings.len);
+    for (rings, [2]f32{ 1.5, 12 }) |ring, radius| for (ring) |point| {
+        try std.testing.expectApproxEqAbs(radius, math.Vector.length(math.Vector.sub(point, center)), 1e-4);
+        try std.testing.expectApproxEqAbs(center.y, point.y, 1e-4);
+    };
+    const spheres = reach.traceCircles(true, &circles);
+    try std.testing.expectEqual(@as(usize, 6), spheres.len);
+    var highest: f32 = -std.math.inf(f32);
+    for (spheres[3..]) |circle| for (circle) |point| {
+        try std.testing.expectApproxEqAbs(@as(f32, 12), math.Vector.length(math.Vector.sub(point, center)), 1e-4);
+        highest = @max(highest, point.y);
+    };
+    // Its top is on them: the sphere, not two rings.
+    try std.testing.expectApproxEqAbs(center.y + 12, highest, 1e-4);
 }
 
 test "the box round a set of corners holds each, and touches the extremes" {
