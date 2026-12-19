@@ -1,6 +1,8 @@
 // stb_vorbis behind a narrow C interface, for `Vorbis.zig` to declare by hand — the pattern the
 // TrueType shim follows (font/truetype_shim.c): no translate-c, and no struct of stb's crossing into
-// Zig. A file is decoded from memory only, so stdio and the push API are left out.
+// Zig. A file is decoded from memory only, so stdio and the push API are left out. The stb_vorbis.c
+// included is the build's patched copy, fixed where a corrupt stream breaks it
+// (`build/internal/modules.zig`'s `stb_vorbis_fixes`).
 
 #define STB_VORBIS_NO_STDIO
 #define STB_VORBIS_NO_PUSHDATA_API

@@ -17,7 +17,7 @@ extern fn egg9_vorbis_length(stream: *Stream) c_uint;
 extern fn egg9_vorbis_fault(stream: *Stream) c_int;
 
 /// What `open` fails with: bytes that are no Ogg Vorbis stream stb_vorbis reads — another codec in an
-/// Ogg, say — a file larger than it can address, and out of memory.
+/// Ogg, say, or headers that are corrupt — a file larger than it can address, and out of memory.
 pub const OpenError = std.mem.Allocator.Error || error{ VorbisFileTooLarge, VorbisUnrecognized };
 
 /// `bytes` must outlive the stream: its pages are read in place.
@@ -111,4 +111,102 @@ test "a stream cut inside its last page is refused, not decoded short" {
     const vorbis = try open(fixture[0 .. fixture.len - 400]);
     defer vorbis.close();
     try std.testing.expectError(error.VorbisStreamInvalid, vorbis.decode(std.testing.allocator));
+}
+
+test "a comment header's length that is negative, overflows or runs past its packet is refused by name, not as out of memory" {
+    // The fixture's comment header: its vendor string's length at 110, the string at 114, its count of
+    // comments, none, at 166 and the packet's last byte at 170, its framing bit.
+    const Edit = struct { at: usize, bytes: []const u8 };
+    const cases = [_][]const Edit{
+        // A vendor string of -1 bytes, whose terminator's byte stb allocates as none: out of memory.
+        &.{.{ .at = 110, .bytes = "\xff\xff\xff\xff" }},
+        // Of 2^31 - 1, whose terminator overflows an int.
+        &.{.{ .at = 110, .bytes = "\xff\xff\xff\x7f" }},
+        // Of 1000, inside the file but past the packet: the count after it read past the packet's end.
+        &.{.{ .at = 110, .bytes = "\xe8\x03\x00\x00" }},
+        // -1 comments, and more than the file has bytes for.
+        &.{.{ .at = 166, .bytes = "\xff\xff\xff\xff" }},
+        &.{.{ .at = 166, .bytes = "\x00\x00\x00\x40" }},
+        // A vendor string of 40 bytes and one comment after it, of 2^31 - 1 bytes, then of 100, past
+        // the packet: the last comment's bytes read past its end, then a framing bit there.
+        &.{ .{ .at = 110, .bytes = "\x28\x00\x00\x00" }, .{ .at = 154, .bytes = "\x01\x00\x00\x00\xff\xff\xff\x7f" } },
+        &.{ .{ .at = 110, .bytes = "\x28\x00\x00\x00" }, .{ .at = 154, .bytes = "\x01\x00\x00\x00\x64\x00\x00\x00" } },
+    };
+    for (cases) |edits| {
+        var bytes = @embedFile("vorbis_fixture").*;
+        for (edits) |edit| @memcpy(bytes[edit.at..][0..edit.bytes.len], edit.bytes);
+        try std.testing.expectError(error.VorbisUnrecognized, open(&bytes));
+    }
+}
+
+test "a codebook of no entries is refused by name, not as out of memory" {
+    // The fixture's first codebook, at 179: its sync pattern, a dimension and 8 entries, at 184 — made
+    // none, whose table of no bytes stb allocates as none.
+    var bytes = @embedFile("vorbis_fixture").*;
+    try std.testing.expectEqualSlices(u8, "BCV\x01\x00\x08\x00\x00", bytes[179..187]);
+    @memset(bytes[184..187], 0);
+    try std.testing.expectError(error.VorbisUnrecognized, open(&bytes));
+}
+
+test "a codebook whose lookup values' power is past what a double holds is refused by name" {
+    // One byte of the fixture's setup header edited, at 2804: a codebook of 81 entries in 40450
+    // dimensions, whose lookup values stb finds by a power of that many — infinite, converted to an int.
+    var bytes = @embedFile("vorbis_fixture").*;
+    bytes[2804] = 0xcf;
+    try std.testing.expectError(error.VorbisUnrecognized, open(&bytes));
+}
+
+test "a codeword of 31 bits is searched for without overflow, and the stream refused once decoding faults" {
+    // Two bytes of the fixture's setup header edited, at 780 and 782: a small codebook given a codeword
+    // 31 bits long, which its linear search masks the accumulator by. The audio then fails to decode.
+    var bytes = @embedFile("vorbis_fixture").*;
+    bytes[780] = 0x0a;
+    bytes[782] = 0x7a;
+    const vorbis = try open(&bytes);
+    defer vorbis.close();
+    try std.testing.expectError(error.VorbisStreamInvalid, vorbis.decode(std.testing.allocator));
+}
+
+test "a sample decoded far out of range is converted to 16 bits without overflow, every frame kept" {
+    // One byte of the fixture's audio edited, at 3105: a packet decoding to a sample whose conversion
+    // to 16 bits overflows an int unless done as the unsigned arithmetic it wraps as. Every frame is
+    // still there, and kept.
+    var bytes = @embedFile("vorbis_fixture").*;
+    bytes[3105] = 0xc5;
+    const vorbis = try open(&bytes);
+    defer vorbis.close();
+    const samples = try vorbis.decode(std.testing.allocator);
+    defer std.testing.allocator.free(samples);
+    try std.testing.expectEqual(@as(usize, 2 * 4410), samples.len);
+}
+
+test "any stream is refused by name or decoded to exactly the frames its last page counts" {
+    // A trap in stb's C, out of memory reported for what the bytes say, or a stream decoded short fails
+    // here: the file is the user's. The input is the fixture edited; the corpus's empty input is the
+    // fixture unedited.
+    try std.testing.fuzz({}, decodeEditedVorbis, .{ .corpus = &.{""} });
+}
+
+fn decodeEditedVorbis(_: void, smith: *std.testing.Smith) anyerror!void {
+    var buffer = @embedFile("vorbis_fixture").*;
+    for (0..smith.valueRangeAtMost(u8, 0, 8)) |_| {
+        const at = smith.index(buffer.len);
+        const len = @min(smith.valueRangeAtMost(u8, 1, 4), buffer.len - at);
+        smith.bytes(buffer[at..][0..len]);
+    }
+    const bytes = buffer[0 .. buffer.len - smith.valueRangeAtMost(u32, 0, buffer.len)];
+
+    const vorbis = open(bytes) catch |err| switch (err) {
+        error.VorbisUnrecognized => return,
+        error.VorbisFileTooLarge, error.OutOfMemory => return err,
+    };
+    defer vorbis.close();
+    const channels = vorbis.info().channels;
+    try std.testing.expect(channels >= 1);
+    const samples = vorbis.decode(std.testing.allocator) catch |err| switch (err) {
+        error.VorbisStreamInvalid => return,
+        error.OutOfMemory => return err,
+    };
+    defer std.testing.allocator.free(samples);
+    try std.testing.expectEqual(@as(usize, egg9_vorbis_length(vorbis.handle)) * channels, samples.len);
 }

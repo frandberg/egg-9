@@ -231,6 +231,30 @@ it.
   for the same reason — no C in a fuzzed module. From memory only: stdio and the push API are compiled
   out. Not ExtAudioFile or another platform decoder: the baker is a host tool on every platform, and
   a bake must be the same bytes on each. Not libvorbis: one file of C, public domain, already pinned.
+- **stb_vorbis is compiled with what a corrupt stream breaks fixed** (`build/internal/modules.zig`'s
+  `patchSource`, with `stb_vorbis_fixes`), as MikkTSpace is, the patched file in a directory of its own
+  that the shim's `#include` finds. stb checks a stream's structure but not the arithmetic on what it
+  reads, and reports every failed allocation as out of memory: unpatched, a corrupt stream traps the
+  baker under the sanitizer, or is refused as out of memory. Fixed: a packet's end, read as -1,
+  shifted only unsigned; the comment header's lengths refused when negative or past the stream, and
+  the last comment when it runs past its packet; the comment list zeroed, so a header refused partway
+  frees only what it read, and not walked when it could not be allocated; a codebook's lookup values
+  compared as the floating-point power they are, and their product checked before it overflows; a
+  31-bit codeword's mask made unsigned; a sample far out of range converted to 16 bits by unsigned
+  arithmetic.
+  - **A table of no bytes, or of more than an int addresses, is the stream's fault**: stb passes a
+    size as an int, so one that overflowed reaches its allocation truncated, and it reports both as
+    out of memory. The patched allocation refuses them and marks the stream, and its error turns out
+    of memory into a corrupt setup for a stream so marked — so `error.OutOfMemory` from `Vorbis.open`
+    is a `malloc` that failed, never what the bytes say. Not each allocation's caller patched: there
+    are thirty.
+  - **Fuzzed from the fixture** (`tests/assets/sounds/tone.ogg`): any edit or cut of it is refused by
+    name or decoded to the frames its last page counts — a trap in the C, or out of memory, fails it.
+    Each fix has a unit test, a hand-made edit of the fixture that fails without it — a trap, out of
+    memory, or a corrupt stream opened — but for three no edit reaches deterministically: the
+    comment list's zeroing, which matters only where `malloc` hands back memory not zeroed, its
+    walk, which only a failed allocation reaches, and the lookup values' product, which no stream
+    the fuzzing made reached.
 - **A stream is whole only when it decodes to the frames its last page counts.** stb stops at a
   stream cut short with no fault of its own, decoding the packets that are whole; and one cut inside
   a page has no last page stb can find. Either is refused (`VorbisStreamInvalid`), as is a fault stb

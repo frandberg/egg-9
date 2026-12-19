@@ -622,7 +622,8 @@ fn createAssetBaker(b: *std.Build, tools: ToolModules) *std.Build.Step.Compile {
         .name = "vorbis",
         .root_module = b.createModule(.{ .target = tools.target, .optimize = tool_optimize, .link_libc = true }),
     });
-    vorbis.root_module.addIncludePath(stb.path(""));
+    // The shim includes stb_vorbis.c patched, from a directory of its own.
+    vorbis.root_module.addIncludePath(patchSource(b, stb, "stb_vorbis.c", &stb_vorbis_fixes).dirname());
     vorbis.root_module.addCSourceFile(.{ .file = b.path("src/tools/asset_baker/sound/vorbis_shim.c") });
     const meshoptimizer = b.dependency("meshoptimizer", .{});
     const meshopt = b.addLibrary(.{
@@ -696,6 +697,186 @@ fn patchSource(b: *std.Build, dependency: *std.Build.Dependency, file: []const u
 /// Masked to `(32 - t) & 31`, the shift x86 and arm64 make of it anyway.
 const mikktspace_fixes = [_]SourceFix{
     .{ .broken = "t=(uSeed<<t)|(uSeed>>(32-t));", .fixed = "t=(uSeed<<t)|(uSeed>>((32-t)&31));", .count = 2 },
+};
+
+/// stb_vorbis's fixes: what a corrupt stream makes undefined in C — a trap under the sanitizer, or
+/// memory read and written out of bounds — or reports as out of memory
+/// (`src/tools/asset_baker/CLAUDE.md`, Sounds).
+const stb_vorbis_fixes = [_]SourceFix{
+    // A packet's bytes past its end read as -1, which a shift of the signed byte is undefined on.
+    .{
+        .broken =
+        \\   x += get8_packet(f) << 8;
+        \\   x += get8_packet(f) << 16;
+        ,
+        .fixed =
+        \\   x += (uint32) get8_packet(f) << 8;
+        \\   x += (uint32) get8_packet(f) << 16;
+        ,
+    },
+    // The comment header's lengths, refused when negative or past the end of the stream — an
+    // allocation of none, a size that overflows or one larger than the file — and the last comment
+    // when it runs past the end of its packet: whatever follows another is read as -1.
+    .{
+        .broken =
+        \\   len = get32_packet(f);
+        \\   f->vendor = (char*)setup_malloc(f, sizeof(char) * (len+1));
+        ,
+        .fixed =
+        \\   len = get32_packet(f);
+        \\   if (len < 0 || len > f->stream_end - f->stream) return error(f, VORBIS_invalid_setup);
+        \\   f->vendor = (char*)setup_malloc(f, sizeof(char) * (len+1));
+        ,
+    },
+    .{
+        .broken =
+        \\   f->comment_list_length = get32_packet(f);
+        ,
+        .fixed =
+        \\   f->comment_list_length = get32_packet(f);
+        \\   if (f->comment_list_length < 0 || f->comment_list_length > (f->stream_end - f->stream) / 4) return error(f, VORBIS_invalid_setup);
+        ,
+    },
+    // Zeroed, so a header refused partway frees only the comments it read.
+    .{
+        .broken =
+        \\      if (f->comment_list == NULL)                  return error(f, VORBIS_outofmem);
+        ,
+        .fixed =
+        \\      if (f->comment_list == NULL)                  return error(f, VORBIS_outofmem);
+        \\      memset(f->comment_list, 0, sizeof(char*) * (f->comment_list_length));
+        ,
+    },
+    .{
+        .broken =
+        \\      len = get32_packet(f);
+        \\      f->comment_list[i] = (char*)setup_malloc(f, sizeof(char) * (len+1));
+        ,
+        .fixed =
+        \\      len = get32_packet(f);
+        \\      if (len < 0 || len > f->stream_end - f->stream) return error(f, VORBIS_invalid_setup);
+        \\      f->comment_list[i] = (char*)setup_malloc(f, sizeof(char) * (len+1));
+        ,
+    },
+    .{
+        .broken =
+        \\         f->comment_list[i][j] = get8_packet(f);
+        ,
+        .fixed =
+        \\         int c = get8_packet(f);
+        \\         if (c == EOP) return error(f, VORBIS_invalid_setup);
+        \\         f->comment_list[i][j] = (char) c;
+        ,
+    },
+    // A list that could not be allocated is not walked when the stream is freed.
+    .{
+        .broken =
+        \\   for (i=0; i < p->comment_list_length; ++i) {
+        \\      setup_free(p, p->comment_list[i]);
+        ,
+        .fixed =
+        \\   for (i=0; p->comment_list && i < p->comment_list_length; ++i) {
+        \\      setup_free(p, p->comment_list[i]);
+        ,
+    },
+    // A power past what an int holds is compared as the floating-point value it is, not converted.
+    .{
+        .broken =
+        \\   if ((int) floor(pow((float) r+1, dim)) <= entries)
+        ,
+        .fixed =
+        \\   if (floor(pow((float) r+1, dim)) <= entries)
+        ,
+    },
+    .{
+        .broken =
+        \\   if ((int) floor(pow((float) r, dim)) > entries)
+        ,
+        .fixed =
+        \\   if (floor(pow((float) r, dim)) > entries)
+        ,
+    },
+    .{
+        .broken =
+        \\            c->lookup_values = c->entries * c->dimensions;
+        ,
+        .fixed =
+        \\            if (c->dimensions && c->entries > INT_MAX / c->dimensions) return error(f, VORBIS_invalid_setup);
+        \\            c->lookup_values = c->entries * c->dimensions;
+        ,
+    },
+    // A codeword of 31 bits, which a small codebook's linear search masks the accumulator by.
+    .{
+        .broken =
+        \\      if (c->codewords[i] == (f->acc & ((1 << c->codeword_lengths[i])-1))) {
+        ,
+        .fixed =
+        \\      if (c->codewords[i] == (f->acc & ((1u << c->codeword_lengths[i])-1))) {
+        ,
+    },
+    // A sample decoded far out of range overflows the float-to-int trick and its clamp: both are done
+    // unsigned, as they wrap.
+    .{
+        .broken = "(temp.f = (x) + MAGIC(s), temp.i - ADDEND(s))",
+        .fixed = "(temp.f = (x) + MAGIC(s), (int) ((uint32) temp.i - ADDEND(s)))",
+    },
+    .{ .broken = "if ((unsigned int) (v + 32768) > 65535)", .fixed = "if ((unsigned int) v + 32768 > 65535)", .count = 4 },
+    // A table of no bytes, or of more than an int addresses — a size that overflowed, which stb passes
+    // on as an int — is the stream's fault: refused as a corrupt setup, not reported as out of memory.
+    .{
+        .broken =
+        \\   enum STBVorbisError error;
+        \\
+        ,
+        .fixed =
+        \\   enum STBVorbisError error;
+        \\   int size_unaddressable;
+        \\
+        ,
+    },
+    .{
+        .broken =
+        \\static int error(vorb *f, enum STBVorbisError e)
+        \\{
+        \\
+        ,
+        .fixed =
+        \\static int error(vorb *f, enum STBVorbisError e)
+        \\{
+        \\   if (e == VORBIS_outofmem && f->size_unaddressable) e = VORBIS_invalid_setup;
+        \\
+        ,
+    },
+    .{
+        .broken =
+        \\static void *setup_malloc(vorb *f, int sz)
+        \\{
+        \\
+        ,
+        .fixed =
+        \\static void *setup_malloc(vorb *f, size_t request)
+        \\{
+        \\   int sz;
+        \\   if (request == 0 || request > INT_MAX - 7) { f->size_unaddressable = 1; return NULL; }
+        \\   sz = (int) request;
+        \\
+        ,
+    },
+    .{
+        .broken =
+        \\static void *setup_temp_malloc(vorb *f, int sz)
+        \\{
+        \\
+        ,
+        .fixed =
+        \\static void *setup_temp_malloc(vorb *f, size_t request)
+        \\{
+        \\   int sz;
+        \\   if (request == 0 || request > INT_MAX - 7) { f->size_unaddressable = 1; return NULL; }
+        \\   sz = (int) request;
+        \\
+        ,
+    },
 };
 
 /// The fingerprint tool (`src/tools/fingerprint/`), which `fingerprint.zig`'s `makeFingerprint` runs.

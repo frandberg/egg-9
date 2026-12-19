@@ -63,7 +63,7 @@ At the root:
     gives inside the font where its record says; the baker's WAV reader — each encoding, plain and
     extensible, to hand-derived samples, each refusal by name, fuzzed: any edited WAV refused or read to
     frames inside its data chunk — and a sound baked from a WAV to its samples, more than two channels, a rate the
-    mixer lacks and no frame refused by name, an Ogg Vorbis fixture decoded to every frame and refused cut inside its page; the mesh format round-tripped, each refusal by name,
+    mixer lacks and no frame refused by name, an Ogg Vorbis fixture decoded to every frame and refused cut inside its page, a corrupt comment header or codebook refused by name, never as out of memory, a 31-bit codeword and a sample far out of range decoded without overflow, fuzzed: any edited stream refused by name or decoded to the frames its last page counts; the mesh format round-tripped, each refusal by name,
     a buffer whose index names no vertex refused, a cluster whose vertices are past the indices or triangles past its triangles, a corner naming none of its vertices, a cluster larger than one holds or straying more than its parent refused, any edited layout parsed or refused, and the files a
     glTF reaches named as the build reads them; a model baked — z mirrored with winding kept, a mirrored
     node turned round, normals square to a stretched surface, the normal texture's green up the image
