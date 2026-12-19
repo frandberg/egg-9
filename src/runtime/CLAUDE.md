@@ -105,15 +105,22 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   target. **`windows` is also the pairing that keeps a surface its window's size**: `resizeSurfaces`
   follows each `window_resized` before the app hears of it.
 - **It writes frames as PNGs** (`presentation/Capture.zig`): the next frame presented, when the app
-  asks (`Request.capture`).
+  asks (`Request.capture`), and every Nth when the program's environment says so — `EGG9_CAPTURE_DIR`, a
+  directory made if it is not there, and `EGG9_CAPTURE_EVERY`, a count of presented frames — as
+  `frame-000001.png`, `frame-000002.png`, …: a game captured with no code of its own. Both are read once,
+  at `init`; one without the other, or a count that is no whole number from 1, is a warning and no run.
   - **The first canvas's surface, as the frame presents it**: copied on a command buffer vended after
     the app's (`CommandBuffer.copySurfaceToBuffer`), read back after the frame's `present` — a stall of
     the device, which a capture is worth — and written in RGBA. A frame with no drawable for the surface
-    shows nothing, so the capture waits for the next one presented. **So nothing is captured while the window is off screen** — minimized, or the screen
+    shows nothing, so the capture waits for the next one presented, and the run counts only frames
+    presented. **So nothing is captured while the window is off screen** — minimized, or the screen
     locked — where Cocoa's display link stops and the timer's frames have no drawable. Not a drawable
     asked of the layer for such a frame: a layer a `CAMetalDisplayLink` drives raises an exception when
     asked for one (`nextDrawable`). Any other failure — no memory, a path not writable — is a warning, and the program runs
     on: the runtime is the top of the program, and a capture is never worth stopping a game for.
+  - **The environment, not a `Desc` field or a flag**: a run is a decision about one launch, made by
+    whoever starts the program — a script, an agent — and a shipped program reads it as well, with no
+    rebuild.
 - **`context()` builds through `application.Context.init`**, which asserts the app was given what it
   declared, and reads each canvas from `windows` by name, asserting every one was made.
 - **`windows_made` counts the windows as each is finished**, and `destroyWindows` takes exactly that

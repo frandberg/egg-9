@@ -193,7 +193,9 @@ At the root:
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
     their own, and a time before the latest owing nothing — and the loop driver's waits: a frame shown
     followed no sooner than nine tenths of the display's period, one no window showed once a step is owed;
-    and a frame due when the app asked for a capture, written where it asked;
+    and the captures' schedule — a run asked by `EGG9_CAPTURE_DIR` and `EGG9_CAPTURE_EVERY` together,
+    its directory made, none and a warning for one alone or a count that is no whole number from 1, a
+    frame due every Nth presented or when the app asked, written to each, its files numbered from 1;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; each texture baked from its image, every
@@ -1292,7 +1294,8 @@ live`).
   through `Context` and `onInit` and runs it as a `Hosted`, stepping it at its step and drawing it at
   the display's pace, each frame at the fraction of a step it is past the last — which the engine's
   worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). An app asks its host to quit
-  or to write its next frame as a PNG (`Request.capture`). The
+  or to write its next frame as a PNG (`Request.capture`); the runtime also captures every Nth frame
+  when its environment says so (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`). The
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **Game UI** (`src/engine/CLAUDE.md`, `ui/`): `engine.ui.Ui`, immediate-mode on the screen layer in
   the game's font and sliced art — windows anchored to the canvas, labels kept at points of the world,

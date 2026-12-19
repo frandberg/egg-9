@@ -1,5 +1,5 @@
 //! The runtime's own tests: what runs without an app or a window — the asset manager headless, the
-//! fixed step's pacing and the captures asked for. It names every file that compiles
+//! fixed step's pacing and the captures' schedule. It names every file that compiles
 //! without an app, so a test written in any of them runs. A root of its own because the `runtime`
 //! module is a per-app template that needs `install_options` and an `app`, which a test has neither of.
 

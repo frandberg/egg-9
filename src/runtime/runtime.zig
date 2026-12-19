@@ -76,7 +76,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
         /// How many of `windows` exist — made in declaration order, so these are the first ones. What
         /// an unwind and `deinit` destroy.
         windows_made: usize = 0,
-        /// The frames written as PNGs: those the app asks for.
+        /// The frames written as PNGs: those the app asks for, and a run the environment asks for.
         capture: if (captures) Capture else void,
 
         const Self = @This();
@@ -126,7 +126,7 @@ pub fn Runtime(comptime desc: application.Desc) type {
             runtime.frame_arena = std.heap.ArenaAllocator.init(allocator);
             errdefer runtime.frame_arena.deinit();
 
-            if (comptime captures) runtime.capture = Capture.init(allocator);
+            if (comptime captures) runtime.capture = try Capture.init(allocator, io, environ);
             // Nothing is copied before the app's first frame, so there is no buffer yet.
             errdefer if (comptime captures) runtime.capture.deinit(null);
 
