@@ -252,7 +252,8 @@ in `std.json.Value` calls.
   texture one of the baker (`asset_baker texture`), an atlas its layout copied and a bake per page —
   its page and its normal map, the layout a file argument of each, which says how deep they are mipped
   (`addTextureBake`) — a font one of the baker (`asset_baker font`, both its outputs
-  copied to their artifact paths), a mesh one too (`asset_baker mesh`, below), anything else an
+  copied to their artifact paths), a mesh one too (`asset_baker mesh`, below), a sound one
+  (`asset_baker sound`, its clip copied to `sounds/<stem>.sound`), anything else an
   `addCopyFile` of the source. Each is cached
   per-artifact by the build system itself, so editing one shader recompiles that shader and
   nothing else. Resist wrapping these in a shared "create one artifact" routine — `Step.make`

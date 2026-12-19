@@ -415,8 +415,8 @@ fn pickAsset(allocator: std.mem.Allocator, registry_index: *const RegistryIndex,
         .animator => pickNamed(RegistryIndex.Animator, allocator, registry_index.animators, label, text),
         .mesh => pickNamed(RegistryIndex.Mesh, allocator, registry_index.meshes, label, text),
         .collision_mesh => pickNamed(RegistryIndex.CollisionMesh, allocator, registry_index.collision_meshes, label, text),
-        // The registry index lists no shaders: one is named by its uuid.
-        .shader => {
+        // The registry index lists no shaders and no sounds: one is named by its uuid.
+        .shader, .sound => {
             imgui.inspector.row(label);
             var shown: [40:0]u8 = undefined;
             ig.textDisabled("%s", imgui.c_string.terminate(&shown, text).ptr);

@@ -252,6 +252,9 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   large meshes finished in one frame — a scanned scene's — fill the backend's budget between two
   flushes; refused instead, whichever load came last failed, at random. A wait on the transfer queue,
   not a frame: this is the load's finishing, already off any frame's budget.
+- **No load takes a sound**: the manifest names baked sounds (`asset.SoundClip`), but no `Assets`
+  entry loads one, so `Loaded`'s sound is a type with no value (`noreturn`) and each switch's arm for it
+  is `unreachable`.
 - **A collision mesh is read into memory and checked whole** (`CollisionMeshLayout.validateBuffer`),
   read one byte past the size its counts make as a mesh's buffer is, into an allocation aligned for the
   numbers it is read as in place (`readFileAllocOptions`), and handed out as its parts. No device: it

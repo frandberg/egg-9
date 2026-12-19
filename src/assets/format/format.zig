@@ -38,6 +38,8 @@ pub const collision_mesh = @import("collision_mesh.zig");
 /// A collision mesh baked from a model: the triangles a static body collides as, which edges are real
 /// and a tree of boxes over them. See `CollisionMeshLayout.zig`.
 pub const CollisionMeshLayout = @import("CollisionMeshLayout.zig");
+/// What the registry stores for a sound. See `sound.zig`.
+pub const sound = @import("sound.zig");
 /// The files a glTF model reaches beside it. See `gltf.zig`.
 pub const gltf = @import("gltf.zig");
 /// A texture baked for the GPU — every image the runtime loads: its texels and mip levels, ready to
@@ -92,6 +94,7 @@ test {
     _ = @import("MeshLayout.zig");
     _ = @import("CollisionMeshLayout.zig");
     _ = @import("collision_mesh.zig");
+    _ = @import("sound.zig");
     _ = @import("gltf.zig");
     _ = @import("pages.zig");
     _ = @import("TextureImage.zig");

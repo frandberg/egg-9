@@ -60,7 +60,10 @@ At the root:
     decoded to its pixels; the baker's face refused by name when its bytes are no font or more than stb_truetype addresses,
     its packer and its GPOS kerning reader — any table, edited at random, kerned or refused,
     never a crash, and a coverage index past 65535 refused — and the table directory, any table it
-    gives inside the font where its record says; the mesh format round-tripped, each refusal by name,
+    gives inside the font where its record says; the baker's WAV reader — each encoding, plain and
+    extensible, to hand-derived samples, each refusal by name, fuzzed: any edited WAV refused or read to
+    frames inside its data chunk — and a sound baked from a WAV to its samples, more than two channels, a rate the
+    mixer lacks and no frame refused by name, an Ogg Vorbis fixture decoded to every frame and refused cut inside its page; the mesh format round-tripped, each refusal by name,
     a buffer whose index names no vertex refused, a cluster whose vertices are past the indices or triangles past its triangles, a corner naming none of its vertices, a cluster larger than one holds or straying more than its parent refused, any edited layout parsed or refused, and the files a
     glTF reaches named as the build reads them; a model baked — z mirrored with winding kept, a mirrored
     node turned round, normals square to a stretched surface, the normal texture's green up the image
@@ -195,8 +198,9 @@ At the root:
     sit beside it, its pages baked in their roles' color spaces and its tangents MikkTSpace's, and a
     `.glb` cube placed by its nodes — each triangle facing its normal — and the cube baked as a
     collision mesh, its corners welded to eight, its twelve edges real and no diagonal; and a `.glb`
-    sphere of 8192 triangles, the smallest cut into clusters, baked with them), and the
-    engine's `AssetSet` — a failed wait giving back its own reference alone — scene loading, a scene's kind
+    sphere of 8192 triangles, the smallest cut into clusters, baked with them; a WAV baked to its samples
+    exactly and an Ogg Vorbis tone to within a bound of its sine, each at its own rate), and the
+    engine's `AssetSet` — a failed wait giving back its own reference alone, a sound refused as no load takes one — scene loading, a scene's kind
     read from its file, a 3D scene's file refused by it by name, a scene
     requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
     poll by name — and drawn bounds against the real manager;
@@ -212,7 +216,7 @@ At the root:
     written back relative to a parent, the commands' four rules and their keys — a 2D scene's own not
     offered on a 3D one — an override applied to its prefab's file — at each level of a nested one — a prefab document drawn at the origin and saved by a prefab's rules, its entities under its root, an instance's entities overridden, moved, picked and carried through override entries, a subtree saved as a prefab, the palette's matching,
     the panels' titles and the settings kept between runs — never read as none for want of memory — the Hierarchy's natural order and its rows drawn when the top level is scrolled out of view, scenes and
-    prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
+    prefabs served from source, the unregistered files found — a WAV or an Ogg file suggested as a sound — and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the animators edited — read, undone, saved to their files and reverted, one left
     alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the
     registry lacks — carrying an edit across a selection, a scene's collections — opened with it, what
@@ -1189,9 +1193,9 @@ live`).
 
 - **Assets** (`src/assets/CLAUDE.md`, `src/tools/asset_registry/CLAUDE.md`, `build/CLAUDE.md`): a
   committed `registry.json` edited through `asset-reg` (`egg9 build . asset-reg -- …`), a generated manifest, artifacts
-  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, animators, fonts, meshes
-  and collision meshes (each of the last three baked by `asset_baker`, a mesh and a collision mesh from
-  glTF). The formats are
+  built per entry; kinds are textures, shaders, atlases, scenes, tilemaps, prefabs, animators, fonts, meshes,
+  collision meshes and sounds (textures and the last four baked by `asset_baker`, a mesh and a collision
+  mesh from glTF, a sound from a WAV or an Ogg Vorbis file; no `Assets` entry loads a sound). The formats are
   pure `std` (`format/`), shared with the build graph. `asset_names.zig` names every asset, sprite and
   tagged entity, so a rename breaks the build.
 - **Loading** (`src/runtime/CLAUDE.md`, `src/core/CLAUDE.md`): `core.Assets`, the runtime's asset

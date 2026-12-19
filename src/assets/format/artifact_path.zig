@@ -8,6 +8,7 @@ const std = @import("std");
 
 const kind = @import("kind.zig");
 const TextureImage = @import("TextureImage.zig");
+const SoundClip = @import("SoundClip.zig");
 
 /// The generated manifest's filename, at the artifact root beside what it names. A single definition
 /// because three places must agree: the build names the `Run` output, the installer names the
@@ -15,8 +16,9 @@ const TextureImage = @import("TextureImage.zig");
 pub const manifest_file_name = "manifest.json";
 
 /// `source_path`'s artifact, relative to the artifact root: `<kind's directory>/<basename>`, a shader
-/// gaining `.spv` unless it has it, a texture `.texture` (`TextureImage.file_extension`), and a font, a
-/// mesh and a collision mesh named for their stem, `.json`. Only the basename counts, so
+/// gaining `.spv` unless it has it, a texture `.texture` (`TextureImage.file_extension`), a font, a
+/// mesh and a collision mesh named for their stem, `.json`, and a sound for its stem, `.sound`
+/// (`SoundClip.file_extension`). Only the basename counts, so
 /// two sources of one kind with one basename build to one file — which `Registry` refuses
 /// (`isSameArtifact`). The caller owns the result.
 pub fn makeArtifactPath(allocator: std.mem.Allocator, asset_kind: kind.Kind, source_path: []const u8) std.mem.Allocator.Error![]u8 {
@@ -67,6 +69,9 @@ fn artifactName(asset_kind: kind.Kind, source_path: []const u8) ArtifactName {
         // A collision mesh's the same way, its buffer beside it, in a directory of its own: one model
         // may be a mesh and a collision mesh both.
         .collision_mesh => .{ .base = meshName(source_path), .suffix = ".json" },
+        // Baked: what the WAV or Ogg Vorbis file became, named for its stem — so `hit.wav` and `hit.ogg`
+        // are one artifact, which `Registry` refuses, as two faces of one name are.
+        .sound => .{ .base = std.fs.path.stem(basename), .suffix = SoundClip.file_extension },
         // Baked: the image's name, then what it became — so `hero.png` and `hero.jpg` stay two files.
         .texture => .{ .base = basename, .suffix = TextureImage.file_extension },
         // A scene, a prefab and a tilemap are copied as authored (a tilemap once the build has parsed
@@ -88,6 +93,7 @@ fn kindDirectory(asset_kind: kind.Kind) []const u8 {
         .animator => "animators",
         .mesh => "meshes",
         .collision_mesh => "collision_meshes",
+        .sound => "sounds",
     };
 }
 
@@ -177,6 +183,11 @@ test "artifact paths follow the per-kind scheme" {
     defer allocator.free(collision);
     try std.testing.expectEqualStrings("collision_meshes/crate.json", collision);
 
+    // A sound's is what was baked from it, named for the source's stem.
+    const sound = try makeArtifactPath(allocator, .sound, "sounds/jump.wav");
+    defer allocator.free(sound);
+    try std.testing.expectEqualStrings("sounds/jump.sound", sound);
+
     const font_page = try makeFontPageName(allocator, "fonts/Inter-Regular.ttf");
     defer allocator.free(font_page);
     try std.testing.expectEqualStrings("Inter-Regular.texture", font_page);
@@ -203,6 +214,9 @@ test "two sources build to one artifact exactly when their artifact paths are eq
         .{ .mesh, "models/crate.gltf", "props/crate.glb", true },
         .{ .mesh, "models/crate.gltf", "models/barrel.gltf", false },
         .{ .collision_mesh, "models/crate.gltf", "props/crate.glb", true },
+        // A sound is its stem: a WAV and an Ogg of one name.
+        .{ .sound, "sounds/hit.wav", "music/hit.ogg", true },
+        .{ .sound, "sounds/hit.wav", "sounds/hit2.wav", false },
     };
     for (cases) |case| {
         const a = try makeArtifactPath(allocator, case[0], case[1]);

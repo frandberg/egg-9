@@ -31,15 +31,15 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 
 ## Kinds, handles and metadata
 
-- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font/animator/mesh/collision_mesh); `Uuid` (a kind-less asset id, what the
+- `Kind` (texture/shader/atlas/scene/tilemap/prefab/font/animator/mesh/collision_mesh/sound); `Uuid` (a kind-less asset id, what the
   file format stores) and the kind-typed `Handle`/`TextureHandle`/`ShaderHandle`/`AtlasHandle`/
   `SceneHandle`/`TilemapHandle`/`PrefabHandle`/`FontHandle`/`AnimatorHandle`/`MeshHandle`/
-  `CollisionMeshHandle` built from it (`Handle.fromUuid`), which
+  `CollisionMeshHandle`/`SoundHandle` built from it (`Handle.fromUuid`), which
   exist for type safety at *use* sites rather than in the file format; per-kind `MetaData`
   (`shader.zig`: stage and entry point; `texture.zig` and `AtlasLayout.zig`: color space, pixels per
   unit, filter and mipmaps; `font.zig`: bake size, distance range and charset; `scene.zig`: its
-  collections file, if it has one; `Tilemap.zig`, `prefab.zig`, `mesh.zig` and `collision_mesh.zig`:
-  nothing) — plain data only; the compiler and the baker are external,
+  collections file, if it has one; `mesh.zig`: how many simpler levels and whether clusters;
+  `Tilemap.zig`, `prefab.zig`, `collision_mesh.zig` and `sound.zig`: nothing) — plain data only; the compiler and the baker are external,
   invoked by the build.
 - **Compiler inputs that aren't authored in the registry** (the target environment, the optimize
   mode) are decided by `build/internal/shaders.zig`, deliberately *not* `MetaData` fields, so they
@@ -50,7 +50,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
   `shader.stage` has the build. A field nothing reads — a texture's intended usage, say — does not go
   in until something consumes it (compression is the likely first); adding one then is a field plus
   a generated flag, so leaving it out costs no capability.
-- **Empty metadata rather than speculative**, for scenes, prefabs and tilemaps alike, because the two
+- **Empty metadata rather than speculative**, for scenes, prefabs, tilemaps, collision meshes and sounds alike, because the two
   directions are not symmetric: adding a field later costs nothing, removing one breaks every
   registry that carries it (`Registry.parse`, below). `{"scene": {}}` is what an entry looks like,
   pinned by the registry round-trip test.
@@ -115,6 +115,12 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     version.
   - **Samples are read through `readSamples`**, not as `i16`s in place: the file says little-endian,
     and a slice of the file's bytes is aligned to nothing in particular.
+- **A sound is a kind of its own, registered from its source** (`asset-reg -- add
+  --sound=sounds/jump.wav`, a WAV or an Ogg Vorbis file) and baked by the build into
+  `sounds/<stem>.sound` (`artifact_path.zig`): named for its stem, as a font is, so `jump.wav` and
+  `jump.ogg` are one artifact, refused like any other pair (`isSameArtifact`). Its metadata is empty
+  (`sound.zig`): its channels and rate are its source's, and nothing reads a field — a volume, a
+  loop point — that would be the art's to say.
 
 ## Scenes and prefabs
 
@@ -499,7 +505,7 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
 - `Manifest.zig` — `Manifest`/`Manifest.Entry`, generated from a `Registry` by `fromRegistry`
   and never hand-authored. The `shaders/<name>.spv` (its MSL beside it, `makeShaderMslPath`) / `textures/<name>.texture` / `atlases/<name>` /
   `scenes/<name>` / `tilemaps/<name>` / `prefabs/<name>` / `animators/<name>` / `fonts/<stem>.json` /
-  `meshes/<stem>.json` / `collision_meshes/<stem>.json` scheme lives in
+  `meshes/<stem>.json` / `collision_meshes/<stem>.json` / `sounds/<stem>.sound` scheme lives in
   `format/artifact_path.zig` (`makeArtifactPath`), beside `manifest_file_name` — **the single
   definition**, called both when writing `manifest.json` and when deciding where the build writes
   artifacts, so the two cannot drift. It sits in `format/` rather than here because the build needs

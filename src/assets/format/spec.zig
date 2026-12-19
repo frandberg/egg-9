@@ -45,7 +45,7 @@ pub fn makeDefaultName(
             }
             return name;
         },
-        .texture, .atlas, .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh => {
+        .texture, .atlas, .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh, .sound => {
             return allocator.dupe(u8, std.fs.path.stem(basename));
         },
     }

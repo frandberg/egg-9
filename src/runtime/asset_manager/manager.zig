@@ -104,6 +104,8 @@ const Loaded = union(asset.Kind) {
     animator: []const u8,
     mesh: LoadedMesh,
     collision_mesh: LoadedCollisionMesh,
+    /// None: no `load*` takes a sound, so none is ever loaded.
+    sound: noreturn,
 };
 
 /// A parsed tilemap and the arena its strings and cells live in — per tilemap, like an atlas layout,
@@ -382,6 +384,7 @@ pub fn Manager(comptime config: Config) type {
                     arena.deinit();
                     self.allocator.destroy(loaded_tilemap.map);
                 },
+                .sound => unreachable,
             }
         }
 
@@ -497,6 +500,7 @@ pub fn Manager(comptime config: Config) type {
                 } },
                 .shader => |metadata| .{ .shader = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0) },
                 .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh => .none,
+                .sound => unreachable,
             } };
         }
 
@@ -523,6 +527,7 @@ pub fn Manager(comptime config: Config) type {
                 .animator => .{ .ready = .{ .animator = try readSceneFile(allocator, io, job) } },
                 .tilemap => .{ .ready = .{ .tilemap = try readTilemap(allocator, io, job.path) } },
                 .collision_mesh => .{ .ready = .{ .collision_mesh = try readCollisionMesh(allocator, io, job.path) } },
+                .sound => unreachable,
             };
         }
 
@@ -933,6 +938,7 @@ pub fn Manager(comptime config: Config) type {
                 .font => |loaded_font| loaded_font.page.upload_ticket,
                 .mesh => |loaded_mesh| loaded_mesh.upload_ticket,
                 .shader, .scene, .tilemap, .prefab, .animator, .collision_mesh => null,
+                .sound => unreachable,
             };
         }
 
@@ -1481,6 +1487,7 @@ pub fn Manager(comptime config: Config) type {
                 },
                 .collision_mesh => |loaded| if (!try self.isSamePage(old, new, loaded.layout.buffer)) return false,
                 .texture, .shader, .scene, .prefab, .tilemap, .animator => {},
+                .sound => unreachable,
             }
             return true;
         }

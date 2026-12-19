@@ -212,6 +212,22 @@ test "a load that fails takes no reference, so the set gives back none" {
     try testing.expect(manager.tilemap(ground) != null);
 }
 
+test "a sound, which no Assets entry loads, is refused at its start and not held" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, root);
+    defer manager.deinit();
+
+    var set: engine.AssetSet = .init(testing.allocator, manager.assets());
+    defer set.deinit();
+    const sound: asset.SoundHandle = .fromInt(0x00000000_0000_4000_8000_000000000051);
+    try testing.expectError(error.Unsupported, set.start(.{ .sound = sound }));
+    try testing.expect(!set.holds(.{ .sound = sound }));
+}
+
 test "a load the wait reports failed gives back the set's own reference, and only that" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();

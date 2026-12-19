@@ -175,7 +175,8 @@ fn checkTilemap(b: *std.Build, merged: *std.Build.Step.WriteFile, registry_path:
 /// Adds every registry entry's artifact to `merged`, at the path `manifest.json` will name it.
 ///
 /// Plain build primitives, one per entry: a shader a `Run` of the compiler and one of the converter,
-/// a font, a mesh and a collision mesh one of the baker, anything else an `addCopyFile` of the source.
+/// a texture, a font, a mesh, a collision mesh and a sound one of the baker, anything else an
+/// `addCopyFile` of the source.
 /// Each is cached per artifact by the build system itself, so editing one shader recompiles that shader alone, and `registry.json` is an
 /// input to none of them (`build/CLAUDE.md`).
 fn addArtifacts(
@@ -309,6 +310,16 @@ fn addArtifacts(
                 const baked = bake.addOutputDirectoryArg2("collision_mesh", .{ .prefix = "--out-dir=" });
                 _ = merged.addCopyDirectory(baked, std.fs.path.dirname(artifact_path).?, .{});
             },
+            // Baked, not copied: the WAV or Ogg Vorbis file becomes an `asset.SoundClip`, its frames at
+            // 16 bits, so a load decodes nothing.
+            .sound => {
+                const bake = std.Build.Step.Run.create(b, b.fmt("run asset_baker sound ({s})", .{spec.source_path}));
+                bake.addFileArg(asset_baker);
+                bake.addArg("sound");
+                bake.addPrefixedFileArg("--source=", source);
+                const baked = bake.addPrefixedOutputFileArg("--out=", std.fs.path.basename(artifact_path));
+                _ = merged.addCopyFile(baked, artifact_path);
+            },
         }
     }
 }
@@ -336,7 +347,7 @@ fn addTextureBake(
 
 /// A single directory holding every artifact (`shaders/<name>.spv`, `textures/<name>`,
 /// `atlases/<name>`, `scenes/<name>`, `tilemaps/<name>`, `prefabs/<name>`, `fonts/<stem>.json`,
-/// `meshes/<stem>.json`, `collision_meshes/<stem>.json` and `animators/<name>`, and their pages and buffers), for `install.zig` to
+/// `meshes/<stem>.json`, `collision_meshes/<stem>.json`, `sounds/<stem>.sound` and `animators/<name>`, and their pages and buffers), for `install.zig` to
 /// install or to point a manifest at.
 ///
 /// **`manifest.json` is not in here.** A default build names these artifacts by this
