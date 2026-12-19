@@ -1451,8 +1451,10 @@ how distance is heard (`core.Audio.Voice.Spatial`), placed by its entity's world
   the last frame, where it is now, in batches of `Audio.setPositions` — never a call per move, which
   would be a command per `place`. **Where things are, not blended**: drawing between steps is the eye's
   smoothing; the mixer ramps a move over its block, and a sound drawn a step behind would lag its
-  picture's newest state for nothing. A batch refused leaves its moves to the next frame and fails the
-  render by name.
+  picture's newest state for nothing. **Neither fails the frame**: a queue to the audio thread too
+  full for a batch keeps its moves for the next frame, and a place that is no finite point — the app's
+  bad data — is dropped, each warned of once, as the mixer warns of its own waits. A frame not drawn
+  for a sound's place would be the wrong trade.
 - **A source's sound is resolved when it plays** (`play` through the `AssetSet` it was added through),
   so a reload that replaced the sound — stopping the voice playing the old one — plays the new one the
   next time; a world rebuilt on `revision` starts its autoplayed sources again.

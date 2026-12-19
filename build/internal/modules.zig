@@ -367,7 +367,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .root_source_file = b.path("tests/audio/sources.zig"),
             .target = target,
             .optimize = optimize,
-            .imports = &.{ engine_import, asset_manager_tests_import, .{ .name = "mixer", .module = mixer } },
+            .imports = &.{ engine_import, asset_manager_tests_import, config_import, .{ .name = "mixer", .module = mixer } },
         });
 
         // The pipeline's fixtures, built by the real pipeline — what an app's install does — and

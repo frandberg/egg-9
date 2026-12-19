@@ -9,6 +9,7 @@ const std = @import("std");
 const engine = @import("egg-9");
 const asset_manager = @import("asset_manager");
 const Mixer = @import("mixer").Mixer;
+const AudioConfig = @import("config").AudioConfig;
 
 const Manager = asset_manager.Manager(.{});
 const fixtures = asset_manager.testing;
@@ -25,12 +26,12 @@ const Fixture = struct {
     manager: Manager,
     assets: engine.AssetSet,
 
-    fn init(self: *Fixture, max_voices: u32) !void {
+    fn init(self: *Fixture, options: AudioConfig) !void {
         self.arena = .init(testing.allocator);
         errdefer self.arena.deinit();
         self.tmp = testing.tmpDir(.{});
         errdefer self.tmp.cleanup();
-        self.mixer = try .init(testing.allocator, .{ .max_voices = max_voices });
+        self.mixer = try .init(testing.allocator, options);
         errdefer self.mixer.deinit();
         self.manager = try .init(testing.allocator, testing.io, {}, self.mixer.audio(), try fixtures.makeArtifactRoot(self.arena.allocator(), &self.tmp));
         self.assets = .init(testing.allocator, self.manager.assets());
@@ -57,7 +58,7 @@ const looping_chirp: Source = .{ .sound = fixtures.chirp, .looping = true };
 
 test "a source is heard from where it is placed, and moved once its move is flushed" {
     var fixture: Fixture = undefined;
-    try fixture.init(128);
+    try fixture.init(.{});
     defer fixture.deinit();
     var sources: SourceSet = .init(testing.allocator, fixture.mixer.audio());
     defer sources.deinit();
@@ -73,14 +74,14 @@ test "a source is heard from where it is placed, and moved once its move is flus
     try testing.expectEqual(engine.math.Vec3f{ .x = -10, .y = 0, .z = 0 }, sources.position(handle).?);
     const before = fixture.hear();
     try testing.expect(before.right > 0.01 and before.left < 1e-4);
-    try sources.flush();
+    sources.flush();
     const left = fixture.hear();
     try testing.expect(left.left > 0.01 and left.right < 1e-4);
 }
 
 test "every source moved is flushed, however many batches they take" {
     var fixture: Fixture = undefined;
-    try fixture.init(256);
+    try fixture.init(.{ .max_voices = 256 });
     defer fixture.deinit();
     var sources: SourceSet = .init(testing.allocator, fixture.mixer.audio());
     defer sources.deinit();
@@ -89,7 +90,7 @@ test "every source moved is flushed, however many batches they take" {
     var handles: [150]SourceSet.Handle = undefined;
     for (&handles) |*handle| handle.* = try sources.add(&fixture.assets, quiet, .{ .x = 10, .y = 0, .z = 0 });
     for (handles) |handle| sources.setPosition(handle, .{ .x = -10, .y = 0, .z = 0 });
-    try sources.flush();
+    sources.flush();
     // A source left behind in a batch not sent would still be heard on the right.
     const heard = fixture.hear();
     try testing.expect(heard.left > 0.01 and heard.right < 1e-4);
@@ -97,7 +98,7 @@ test "every source moved is flushed, however many batches they take" {
 
 test "a source not autoplayed plays when asked, from the start again, and stops when asked" {
     var fixture: Fixture = undefined;
-    try fixture.init(128);
+    try fixture.init(.{});
     defer fixture.deinit();
     var sources: SourceSet = .init(testing.allocator, fixture.mixer.audio());
     defer sources.deinit();
@@ -124,7 +125,7 @@ test "a source not autoplayed plays when asked, from the start again, and stops 
 
 test "a removed source's voice stops, and every voice of a set stops when it goes" {
     var fixture: Fixture = undefined;
-    try fixture.init(128);
+    try fixture.init(.{});
     defer fixture.deinit();
     const audio = fixture.mixer.audio();
     var sources: SourceSet = .init(testing.allocator, audio);
@@ -143,13 +144,13 @@ test "a removed source's voice stops, and every voice of a set stops when it goe
 
 test "a source heard unplaced is heard as it is, and stays unplaced when its entity moves" {
     var fixture: Fixture = undefined;
-    try fixture.init(128);
+    try fixture.init(.{});
     defer fixture.deinit();
     var sources: SourceSet = .init(testing.allocator, fixture.mixer.audio());
     defer sources.deinit();
     const handle = try sources.add(&fixture.assets, looping_chirp, null);
     sources.setPosition(handle, .{ .x = 10, .y = 0, .z = 0 });
-    try sources.flush();
+    sources.flush();
     try testing.expectEqual(null, sources.position(handle));
     // Half of full scale at the center, √½ to each side by the equal-power law.
     const heard = fixture.hear();
@@ -159,7 +160,7 @@ test "a source heard unplaced is heard as it is, and stays unplaced when its ent
 
 test "a set's sources play into the root of the view it is made with" {
     var fixture: Fixture = undefined;
-    try fixture.init(128);
+    try fixture.init(.{});
     defer fixture.deinit();
     const audio = fixture.mixer.audio();
     const bus = try audio.createBus(.{});
@@ -173,7 +174,7 @@ test "a set's sources play into the root of the view it is made with" {
 
 test "a source's sound not loaded through the set it plays from is refused, and nothing is added" {
     var fixture: Fixture = undefined;
-    try fixture.init(128);
+    try fixture.init(.{});
     defer fixture.deinit();
     var sources: SourceSet = .init(testing.allocator, fixture.mixer.audio());
     defer sources.deinit();
@@ -184,4 +185,58 @@ test "a source's sound not loaded through the set it plays from is refused, and 
     defer testing.log_level = level;
     try testing.expectError(error.SoundClipLengthMismatch, sources.add(&fixture.assets, broken, null));
     try testing.expectEqual(0, sources.entries.count());
+}
+
+test "moves a full queue cannot take wait for the next frame, and fail nothing" {
+    var fixture: Fixture = undefined;
+    try fixture.init(.{ .command_capacity = 8 });
+    defer fixture.deinit();
+    const audio = fixture.mixer.audio();
+    var sources: SourceSet = .init(testing.allocator, audio);
+    defer sources.deinit();
+    const handle = try sources.add(&fixture.assets, looping_chirp, .{ .x = 10, .y = 0, .z = 0 });
+    _ = fixture.hear();
+
+    // The queue filled by other calls before the frame's moves.
+    sources.setPosition(handle, .{ .x = -10, .y = 0, .z = 0 });
+    while (true) audio.setBusVolume(audio.master(), 1, .zero) catch break;
+    {
+        const level = testing.log_level;
+        testing.log_level = .err;
+        defer testing.log_level = level;
+        sources.flush();
+    }
+    const kept = fixture.hear();
+    try testing.expect(kept.right > 0.01 and kept.left < 1e-4);
+    // The queue drained by that render, the next frame's flush sends the move kept.
+    sources.flush();
+    const moved = fixture.hear();
+    try testing.expect(moved.left > 0.01 and moved.right < 1e-4);
+}
+
+test "a move to no finite point is dropped, the source heard where it was, and later moves still go" {
+    var fixture: Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    var sources: SourceSet = .init(testing.allocator, fixture.mixer.audio());
+    defer sources.deinit();
+    const handle = try sources.add(&fixture.assets, looping_chirp, .{ .x = 10, .y = 0, .z = 0 });
+    const other = try sources.add(&fixture.assets, looping_chirp, .{ .x = 10, .y = 0, .z = 0 });
+    sources.setPosition(handle, .{ .x = std.math.nan(f32), .y = 0, .z = 0 });
+    // Moved in the same frame: not refused with the bad one.
+    sources.setPosition(other, .{ .x = -10, .y = 0, .z = 0 });
+    {
+        const level = testing.log_level;
+        testing.log_level = .err;
+        defer testing.log_level = level;
+        sources.flush();
+    }
+    // One on each side, at one distance: as loud on the left as on the right.
+    const heard = fixture.hear();
+    try testing.expect(heard.left > 0.01);
+    try testing.expectApproxEqAbs(heard.left, heard.right, 1e-4);
+    sources.setPosition(handle, .{ .x = -10, .y = 0, .z = 0 });
+    sources.flush();
+    const both_left = fixture.hear();
+    try testing.expect(both_left.left > 0.01 and both_left.right < 1e-4);
 }

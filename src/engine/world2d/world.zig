@@ -157,9 +157,8 @@ pub fn World(comptime GameComponents: type) type {
         pub const LoadError = scenes.LoadError || InitError;
         /// What `spawn` fails with: the prefab's load, parse and check, and making its entities' instances.
         pub const SpawnError = scenes.ResolveError || InitError;
-        /// What `render` fails with: the canvas's target, drawing, and the sources' moves refused by the
-        /// mixer.
-        pub const RenderError = core.WindowSystem.Canvas.Error || Renderer2D.RenderError || SourceSet.FlushError;
+        /// What `render` fails with: the canvas's target, and drawing.
+        pub const RenderError = core.WindowSystem.Canvas.Error || Renderer2D.RenderError;
 
         /// The scene asset `handle` loaded (`scene2d.load`) and spawned (`init`), drawn by `renderer`, its
         /// sources played through `audio`.
@@ -551,7 +550,7 @@ pub fn World(comptime GameComponents: type) type {
             self.entities.drawBetweenSteps(self, step_fraction);
             const camera = cameras.Camera.lerp(self.previous_camera, self.camera, step_fraction);
             try self.renderer.render(frame, self.group, camera, try canvas.target(), (try canvas.contentScale()).y);
-            if (self.sources) |*sources| try sources.flush();
+            if (self.sources) |*sources| sources.flush();
         }
     };
 }

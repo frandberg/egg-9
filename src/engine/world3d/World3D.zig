@@ -102,8 +102,8 @@ pub const UpdateError = std.mem.Allocator.Error;
 pub const SlideError = Physics.SlideError || error{ EntityHandleStale, EntityWithoutBody };
 /// What `load` fails with: loading and checking the scene, and making its world.
 pub const LoadError = scenes.LoadError || InitError;
-/// What `render` fails with: the canvas's target, drawing, and the sources' moves refused by the mixer.
-pub const RenderError = core.WindowSystem.Canvas.Error || Renderer3D.RenderError || SourceSet.FlushError;
+/// What `render` fails with: the canvas's target, and drawing.
+pub const RenderError = core.WindowSystem.Canvas.Error || Renderer3D.RenderError;
 
 /// The 3D scene asset `handle` loaded (`scene3d.load`) and its world made (`init`), its sources played
 /// through `audio`. A 2D scene's file is `error.SceneOfAnotherKind`.
@@ -341,5 +341,5 @@ pub fn render(self: *World3D, frame: rendering.Frame, canvas: core.WindowSystem.
     self.entities.drawBetweenSteps(self, step_fraction);
     const camera = cameras.Camera.lerp(self.previous_camera, self.camera, step_fraction);
     try self.renderer.render(frame, self.group, camera, try canvas.target());
-    if (self.sources) |*sources| try sources.flush();
+    if (self.sources) |*sources| sources.flush();
 }

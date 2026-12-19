@@ -7,7 +7,9 @@
 //! is the app's to place on that view (`Audio.setListener`).
 //!
 //! **Positions reach the mixer once a frame** (`flush`): a source moved many times between two frames
-//! is sent where it ended, and every moved source in as few calls as the batch takes.
+//! is sent where it ended, and every moved source in as few calls as the batch takes. A queue to the
+//! audio thread too full to take them keeps them for the next frame, and a place that is no finite
+//! point is dropped: each warned of once, and neither fails the frame.
 //!
 //! **A source's sound is resolved each time it plays**, through the `AssetSet` it was added through,
 //! which holds the sound asset: a reload replaces the sound, stopping the voice playing it, and the
@@ -42,6 +44,10 @@ const Entry = struct {
 
 audio: Audio,
 entries: utils.SlotMap(.audio_source, Entry),
+/// Whether `flush` has warned that the mixer's queue was too full for its moves, which it does once.
+warned_of_full_queue: bool = false,
+/// Whether `flush` has warned of a place that is no finite point, which it does once.
+warned_of_invalid_position: bool = false,
 
 /// A set whose voices play through `audio`, into its view's root bus.
 pub fn init(allocator: std.mem.Allocator, audio: Audio) SourceSet {
@@ -129,13 +135,11 @@ pub fn setPosition(self: *SourceSet, handle: Handle, at: math.Vec3f) void {
     entry.moved = true;
 }
 
-/// What `flush` fails with: the mixer's refusals of a batch (`Audio.setPositions`) — its queue full, a
-/// position not a finite point.
-pub const FlushError = Audio.Error;
-
 /// Every source moved since the last flush handed to the mixer where it is now (`Audio.setPositions`),
-/// once a frame. A batch refused leaves its sources and the rest to the next flush.
-pub fn flush(self: *SourceSet) FlushError!void {
+/// once a frame. A queue too full for a batch keeps it and the rest for the next flush; a place that
+/// is no finite point — bad data of the app's — is dropped, the source heard where it last was. Each
+/// is warned of once.
+pub fn flush(self: *SourceSet) void {
     var batch: [64]Voice.PositionUpdate = undefined;
     var in_batch: [64]*Entry = undefined;
     var count: usize = 0;
@@ -143,24 +147,45 @@ pub fn flush(self: *SourceSet) FlushError!void {
     while (it.next()) |found| {
         const entry = found.value;
         if (!entry.moved) continue;
+        const at = entry.position.?;
         const live = entry.voice orelse {
             entry.moved = false;
             continue;
         };
-        batch[count] = .{ .voice = live, .position = entry.position.? };
+        if (!(std.math.isFinite(at.x) and std.math.isFinite(at.y) and std.math.isFinite(at.z))) {
+            entry.moved = false;
+            if (!self.warned_of_invalid_position) {
+                self.warned_of_invalid_position = true;
+                log.warn("a source was moved to a place that is no finite point; it is heard where it was", .{});
+            }
+            continue;
+        }
+        batch[count] = .{ .voice = live, .position = at };
         in_batch[count] = entry;
         count += 1;
         if (count == batch.len) {
-            try self.send(batch[0..count], in_batch[0..count]);
+            if (!self.send(batch[0..count], in_batch[0..count])) return;
             count = 0;
         }
     }
-    try self.send(batch[0..count], in_batch[0..count]);
+    _ = self.send(batch[0..count], in_batch[0..count]);
 }
 
-/// One batch of moves handed to the mixer, its sources no longer moved.
-fn send(self: *SourceSet, updates: []const Voice.PositionUpdate, entries: []const *Entry) FlushError!void {
-    if (updates.len == 0) return;
-    try self.audio.setPositions(updates);
+/// One batch of moves handed to the mixer, its sources no longer moved; whether it was taken. A queue
+/// too full for it leaves them moved.
+fn send(self: *SourceSet, updates: []const Voice.PositionUpdate, entries: []const *Entry) bool {
+    if (updates.len == 0) return true;
+    self.audio.setPositions(updates) catch |err| switch (err) {
+        error.CommandQueueFull => {
+            if (!self.warned_of_full_queue) {
+                self.warned_of_full_queue = true;
+                log.warn("the queue to the audio thread was too full for the sources' moves; they wait for the next frame", .{});
+            }
+            return false;
+        },
+        // Every place was checked a finite point, and the mixer refuses nothing else of a batch.
+        else => unreachable,
+    };
     for (entries) |entry| entry.moved = false;
+    return true;
 }
