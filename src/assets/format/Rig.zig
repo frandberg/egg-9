@@ -77,7 +77,7 @@ pub const Inherit = enum {
     normal,
     /// Placed and turned by its parent, at its own scale: a head that does not stretch with its torso.
     no_scale,
-    /// Placed by its parent, turned and scaled only by itself: a cape that stays upright.
+    /// Placed and scaled by its parent, turned only by itself: a cape that stays upright.
     no_rotation,
     /// Placed by its parent alone.
     translation_only,
