@@ -25,7 +25,8 @@ holds, the engine's 2D components and no others, above the systems whose compone
 prefabs, and a scene asset loaded and checked; `world2d/`, `World2D`, the engine's live 2D world,
 opt-in, above the scene and the systems: a scene's entities, the systems they move in, and their
 drawables in a renderer it borrows, updated and rendered as one; `animation/`, an atlas sprite
-animated by an animator asset; and for 3D, `renderer3d/` (`Renderer3D`, its forward, shadow, post
+animated by an animator asset; `rig2d/`, a 2D skeleton of bones with sprite parts on them, animated by
+clips (`Skeleton`, `Clip`, `Pose`, `RigSet`); and for 3D, `renderer3d/` (`Renderer3D`, its forward, shadow, post
 and lines passes, and its `mesh/` and `light/` components), `physics3d/`, `scene3d/` and `world3d/`,
 each the 2D system's counterpart; `render_parts/`, `physics_parts/` and `world_parts/`, what every
 renderer, every physics system and both worlds are built from. What runs an
@@ -1420,6 +1421,55 @@ carries and never looks inside.
   turns, a direction the atlas lacks skipped, a machine freeing what it had at every allocation
   failure, and the file round-tripped — directional states and an older file included — with the
   build reading its parameters from the same bytes.
+
+## rig2d/
+
+**A rig is a system of its own: a 2D skeleton of bones with parts — atlas sprites — on them,
+animated by clips** (`asset.Rig`, `asset.RigClip`, `src/assets/CLAUDE.md`). Cutout animation: Spine's,
+DragonBones', Godot's Skeleton2D. `Skeleton` resolves a rig file into bones, slots and parts by index;
+`Clip` resolves a clip against it; `Pose` is the bones and slots at a moment; `RigSet` runs rigs behind
+handles. Its results — where each bone is, what each slot draws, the events playback passed — are handed
+on by whoever owns a renderer, the world; the system names no renderer, and the renderer's figure of
+parts (`Renderer2D.addRig`, `renderer2d/rig/PartSet.zig`) names no rig.
+
+- **Bones are placed in the rig's own space, then the rig as a whole.** A bone's matrix is its
+  parent's and its own, by what it inherits (`asset.Rig.Inherit`), computed in bone order, which the
+  file's parents-first rule makes one pass; the rig's pixels are scaled to world units and placed by its
+  entity after. So what a bone inherits is said within the rig — a cape upright as the rig stands — and
+  turning the entity turns all of it. Not the entity's placement folded into the root bones, which would
+  make `no_rotation` keep a cape upright against its own entity's turn.
+- **A bone's local matrix is Spine's**: its x axis turned by rotation plus x shear and stretched by
+  x scale, its y axis turned by rotation plus 90 plus y shear and stretched by y scale. Scale along and
+  across the bone, and shear, are what fake a part turning toward or away from the camera.
+- **A clip's values are relative to the rig's rest** (added, or multiplied for scale), so a clip plays
+  on any rig of the same bones however each stands at rest; a channel it leaves out is not touched, so
+  a clip moving only the arms leaves the legs to what is under it.
+- **Sampling is pure — a time in, a value out** (`Clip.sample*`). A pose sampled twice at one time is the
+  same, so playback is deterministic at any step, headless included, and a fade or a layer is clips
+  applied in turn with an alpha (`Pose.apply`): from where the pose is toward the clip's value by how
+  much it counts, a turn the short way round, attachments and draw order taken from half way.
+- **Between keys a turn goes the short way**, as Spine's does: a swing of more than half a turn needs a
+  key between.
+- **Playback is stepped**: `RigSet.update` advances every rig by the step it is handed and reports each
+  event in the step that passes it — from the time it was at, up to where it got, round a loop as many
+  times as the step wraps, and at a clip's end when played once. A clip fading out reports nothing: the
+  clip replacing it owns the moment.
+- **A clip fitted to a duration** (`PlayOptions.duration`) is a speed, the clip's length over it: what a
+  game timing its own phases asks — an attack wound up in its phase's time, whatever the clip's own.
+- **The game's own hold on a rig**: a bone overridden (`setOverride`) stands over every clip until set
+  again; what a slot shows under clips is the game's to swap (`setAttachment`) — a part of the rig's, or
+  one it adds to that rig alone (`addAttachment`), a weapon the rig file never named — and a clip keying
+  that slot still shows its own while it says so; a part's named points are read in the world
+  (`findPoint`), a blade's tip for an effect or a hit.
+- **What a rig draws is listed in the rig's frame** (`listDraws`): scaled to world units, not placed, so
+  the renderer places the whole figure by the entity's transform (`setTransform`) and a frame drawn
+  between steps blends the entity's move without posing again.
+- **The renderer resolves each part once, in pixels** — its sprite's untrimmed size, trimmed and
+  flipped as its atlas says — and a pose hands each drawn part a matrix and a tint, in draw order at one
+  depth. Rigs draw after sprites, so at one depth a rig is over a sprite, and two rigs keep the order they
+  were added.
+- **Clips borrow their files, skeletons theirs**: a `Skeleton` and a `Clip` hold slices of the parsed
+  asset, valid while it is loaded, as a mesh drawn borrows its mesh.
 
 ## audio/
 

@@ -727,7 +727,8 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **Each level of the tree holds one level of abstraction.** `src/engine/` holds systems only —
   `renderer2d/`, `renderer3d/`, `physics2d/`, `camera/`, `assets/`, `audio/` (the sound an entity
   plays from where it is, in either kind of world, as `camera/` serves both), `animation/` (an atlas sprite animated
-  by an animator asset, as a state machine), `scene/` (what every kind of scene shares: how
+  by an animator asset, as a state machine), `rig2d/` (a 2D skeleton of bones with sprite parts on them,
+  animated by clips — cutout animation), `scene/` (what every kind of scene shares: how
   authored entities are stored and saved, the tag and its rules, and the hierarchy parents make,
   generic over a kind's components), `scene2d/` (the 2D authored side: what a 2D scene holds — the
   engine's 2D components, named together above the systems that own them — its prefabs, and a scene
