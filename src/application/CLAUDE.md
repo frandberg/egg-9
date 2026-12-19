@@ -99,7 +99,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
     `Desc` exists only at compile time, as a `Declaration` does.
 - **An app never creates a window or a surface.** A declared canvas a host provides is what makes an
   app hostable without the app owning anything. What an app keeps is the use of what it declared
-  (`WindowSystem.Canvas`: sizes, scale, cursor) and the clipboard.
+  (`WindowSystem.Canvas`: sizes, scale, cursor) and the clipboard — the system's, or its host's own
+  where the host has no window system (the runtime run headless).
   - **What it gives up, and how each comes back.** A second window is a second declared canvas. A
     window that settings decide is resized through its canvas once that method exists — none of
     fullscreen, title or size changes does yet. A window made on demand — ImGui panels dragged out
@@ -182,8 +183,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Assets`, `Input`, `W
   - **What every host does with a capture is `capture.zig`'s** — the paths kept, a readback in any
     8-bit RGBA order written as a PNG through `utils.png` (`writePng`), a capture that cannot be made a
     warning and the app running on — written once, as `Hosted` is. Reading the frame back is each
-    host's: the runtime copies its window's surface (`src/runtime/CLAUDE.md`), the editor its viewport's
-    target (`editor/CLAUDE.md`).
+    host's: the runtime copies its window's surface, or run headless the offscreen target it gives the
+    canvas instead (`src/runtime/CLAUDE.md`), the editor its viewport's target (`editor/CLAUDE.md`).
 - **`onEvent` returns nothing.** A "handled" `bool` would serve a layer stack, and there is none
   (root `CLAUDE.md`, design principles). Routing events between the things an app composes is the
   app's job (`core.InputState.forwards`).

@@ -113,6 +113,9 @@ pub const DeviceRoots = struct {
     world: *std.Build.Module,
     /// `tests/world/world3d.zig`: the engine's live 3D world, the same way.
     world3d: *std.Build.Module,
+    /// `src/runtime/device_tests.zig`: what the runtime provides that only a device shows — a headless
+    /// canvas's offscreen target, drawn into and captured.
+    runtime: *std.Build.Module,
 };
 
 /// The build tools a build runs and the editor carries, each built for one target in `tool_optimize`.
@@ -482,6 +485,14 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
                     .target = target,
                     .optimize = optimize,
                     .imports = &.{ engine_import, backend_import, asset_manager_tests_import, asset_import, fixtures_import },
+                }),
+                // The runtime's own device tests, in a module instance of their own as its headless
+                // tests are: no `egg-9`, which the runtime never names.
+                .runtime = b.createModule(.{
+                    .root_source_file = b.path("src/runtime/device_tests.zig"),
+                    .target = target,
+                    .optimize = optimize,
+                    .imports = &.{ core_import, math_import, utils_import, application_import, backend_import },
                 }),
             }) catch @panic("OOM");
         }

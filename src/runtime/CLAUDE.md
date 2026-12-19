@@ -5,20 +5,23 @@ layering diagram and the project-wide design principles; `src/core/CLAUDE.md` ho
 the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract it runs.
 
 - **Layout** (root `CLAUDE.md`, Structure): the root holds the program — `main.zig`, `runtime.zig`
-  (the frame) and `tests.zig` — and each service it provides has a directory: `asset_manager/` (the
-  loader, and `install_root.zig`, where an install keeps its artifacts), `presentation/`
-  (`CanvasWindow`: the window and surface it makes for each of an app's canvases, as the canvas;
-  `Capture`: the frames it writes as PNGs),
-  `pacing/` (`FixedStep`: the app's step against the clock) and `platform/` (the window system's part —
-  each one's in `window_system/`, its backend and driver — the GPU backend's, each one's in `gpu/`, the
-  loop a program on no run loop is driven by, `loop.zig`, and `shutdown.zig`, the signals the process
-  gets from its platform).
+  (the frame) — and its test roots, `tests.zig` and `device_tests.zig`; each service it provides has a
+  directory: `asset_manager/` (the loader, and `install_root.zig`, where an install keeps its
+  artifacts), `presentation/` (what an app's canvases are: `CanvasWindow`, the window and surface it
+  makes for each, as the canvas, and the system clipboard through it; `CanvasOffscreen`, the offscreen
+  target a headless run makes instead, and `MemoryClipboard`, the clipboard it hands; `Capture`: the
+  frames it writes as PNGs), `pacing/` (`FixedStep`: the app's step against the clock) and `platform/`
+  (the window system's part — each one's in `window_system/`, its backend and driver — the GPU
+  backend's, each one's in `gpu/`, the loop a program on no run loop is driven by, `loop.zig`, a
+  headless run as the environment asks for it, `headless.zig`, and `shutdown.zig`, the signals the
+  process gets from its platform).
 
 ## The program (`main.zig`)
 
 - **`main.zig` is the actual `pub fn main`**; it hands `Runtime(app_desc)`, from the `app` module's
   `app_desc` (an `application.Desc`), to the program's driver, which starts it, runs its frames and
-  stops it. The step is the app's (`Declaration.time_step`), so the editor playing a game reads the
+  stops it — the window system's, or the loop's when the run is headless (`### Headless`), decided
+  from the environment before any window system starts. The step is the app's (`Declaration.time_step`), so the editor playing a game reads the
   same one.
 - **It forwards the app's `std_options`** when the app's root module declares one. Only an
   executable's root module can set `std_options` — and with them a `logFn` — and `main.zig` is that
@@ -109,22 +112,27 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
   directory made if it is not there, and `EGG9_CAPTURE_EVERY`, a count of presented frames — as
   `frame-000001.png`, `frame-000002.png`, …: a game captured with no code of its own. Both are read once,
   at `init`; one without the other, or a count that is no whole number from 1, is a warning and no run.
-  - **The first canvas's surface, as the frame presents it**: copied on a command buffer vended after
-    the app's (`CommandBuffer.copySurfaceToBuffer`), read back after the frame's `present` — a stall of
-    the device, which a capture is worth — and written in RGBA. A frame with no drawable for the surface
+  - **The first canvas's target, as the frame presents it**: a window's surface or, headless, its
+    offscreen target, copied on a command buffer vended after the app's
+    (`CommandBuffer.copySurfaceToBuffer`, `copyOffscreenTargetToBuffer`), read back after the frame's
+    `present` — a stall of the device, which a capture is worth — and written in RGBA. **Every headless
+    frame the app draws is presented** to the capture's count: there is no window to show it or not. A frame with no drawable for the surface
     shows nothing, so the capture waits for the next one presented, and the run counts only frames
     presented. **So nothing is captured while the window is off screen** — minimized, or the screen
     locked — where Cocoa's display link stops and the timer's frames have no drawable. Not a drawable
     asked of the layer for such a frame: a layer a `CAMetalDisplayLink` drives raises an exception when
-    asked for one (`nextDrawable`). Any other failure — no memory, a path not writable — is a warning, and the program runs
+    asked for one (`nextDrawable`); a headless run is what captures with the screen locked. Any other failure — no memory, a path not writable — is a warning, and the program runs
     on: the runtime is the top of the program, and a capture is never worth stopping a game for.
   - **The environment, not a `Desc` field or a flag**: a run is a decision about one launch, made by
     whoever starts the program — a script, an agent — and a shipped program reads it as well, with no
     rebuild.
 - **`context()` builds through `application.Context.init`**, which asserts the app was given what it
-  declared, and reads each canvas from `windows` by name, asserting every one was made.
+  declared, and reads each canvas from `windows` — headless, `offscreens` — by name, asserting every
+  one was made. The clipboard is the system's through the first canvas's window
+  (`CanvasWindow.clipboard`), or headless the runtime's own (`MemoryClipboard`).
 - **`windows_made` counts the windows as each is finished**, and `destroyWindows` takes exactly that
-  many, last first — the unwind for a failed `init` and `deinit` alike. A window whose surface fails
+  many, last first — the unwind for a failed `init` and `deinit` alike; `offscreens_made` the same for
+  a headless run's targets, both taken by `destroyCanvases`. A window whose surface fails
   is destroyed where it was made, being not yet counted. The `errdefer` names `runtime`, as below.
 - **Closing a window ends the program unless the app asks** (`on_close = .ask`): then
   `window_quit` reaches its `onEvent` and the program ends when `onUpdate` returns `.quit`. The
@@ -179,6 +187,52 @@ the runtime hands to an app; `src/application/CLAUDE.md` holds the app contract 
 - **`platform/shutdown.zig` installs a signal handler** so `SIGINT` or `SIGTERM` flips `is_running`,
   which the driver reads after each frame — what the
   smoke test under `### Verifying changes` in the root `CLAUDE.md` relies on.
+
+## Headless (`platform/headless.zig`)
+
+- **Any program runs with no window when its environment asks** (`EGG9_HEADLESS`): no window system
+  starts — no application, no window, no display link, no surface — and each canvas its app declares is
+  an offscreen color target (`presentation/CanvasOffscreen.zig`) the size of the window its program's
+  `Desc.windows` gives it, in pixels: a window's format (8-bit sRGB, BGRA), `readable` so a capture
+  copies it, its window size its framebuffer size, its content scale 1, its cursor calls doing nothing.
+  The app renders into it each frame as into a surface. What it is for: a game reviewed, tested or
+  driven by a script, CI or an agent from a shell, with no display and no unlocked screen, its frames
+  written by the captures (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`).
+  - **A run-time choice of the host, not a build option or a declaration.** An app declares canvases
+    and whoever runs it provides them (`src/application/CLAUDE.md`); the editor already provides them
+    offscreen. So headless is how the runtime provides them on one launch, and like a capture run it
+    is read from the environment — a decision made by whoever starts the program, the same binary the
+    editor's `egg9 build <project> install` made, with no rebuild. Not a `-D` option, which would make
+    the game a different program to build before it could be reviewed; not a `Desc` or `Declaration`
+    field, which would make it the program's or the app's.
+  - **`main.zig` reads it before any window system starts** (`headless.fromEnviron`, a `loop.Run`), and
+    hands a headless run to the loop driver (`platform/loop.zig`) rather than the window system's,
+    with no display to ask (`findDisplayPeriod` null); `Runtime.init` is told (`headless`) and starts
+    the GPU backend with no window system (`gpu_backend.start(…, null, …)`), as the device tests do. A
+    platform with a window system compiles both paths and chooses at `init`; one with none is headless
+    whatever the environment says, its clock and frame count still the environment's.
+  - **`1` runs at the app's own pace**: the loop's real clock, every frame shown, so after each it waits
+    until the next step is owed — a frame a step. **`fast` runs on a simulated clock**
+    (`loop.Run.Clock.simulated`): each frame handed a time exactly one step after the last, from zero,
+    and no wait, so `FixedStep` owes exactly one step a frame, drawn at a fraction of 0 — as fast as the
+    machine goes, and the same steps on every run, which is what makes a capture compared between runs
+    mean anything. The clock is the driver's, not the runtime's: `FixedStep` is fed a time either way.
+  - **`EGG9_HEADLESS_FRAMES` ends the run after that many frames**, counted by the loop, which then
+    stops the program as cleanly as an app's `.quit`. A signal still ends a run without it.
+  - **A bad value is bad input**, a warning (root `CLAUDE.md`, the levels): another value of
+    `EGG9_HEADLESS` and the program runs in its windows, as if unset; `EGG9_HEADLESS_FRAMES` set alone
+    is ignored; a count that is no whole number from 1 leaves the run without a limit — as a capture
+    run's bad count is handled.
+  - **No events**: nothing feeds the window system's events, so input reaches the app only as it makes
+    it — an app driving itself through its own `InputState`. **A clipboard of its own**
+    (`presentation/MemoryClipboard.zig`): an app declaring a canvas is promised one
+    (`Context.init`'s assertion, `library`'s `MissingClipboard`), and with no window system there is
+    no system clipboard to own — nor one an automated run should write over.
+  - **Its tests**: the environment's values and the simulated clock are unit tests
+    (`platform/headless.zig`, `platform/loop.zig`); the canvas and a frame captured from it on a real
+    device are `presentation/headless_test.zig`, rooted at `device_tests.zig` in `zig build test-gpu`.
+    The `Runtime` itself has no test of its own — a per-app template — so the smoke test under the root
+    `CLAUDE.md`'s `### Verifying changes`, run headless, is what drives it whole.
 
 ## The asset manager (`asset_manager/`)
 

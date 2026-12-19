@@ -1,6 +1,7 @@
 //! A canvas the runtime provides: the window it made for one canvas an app declared, and the surface it
 //! made for that window — handed to the app as a `core.WindowSystem.Canvas` whose context is this, so
-//! each entry knows its window and surface without looking them up.
+//! each entry knows its window and surface without looking them up. The system clipboard through the
+//! window as well (`clipboard`), which some platforms tie clipboard ownership to.
 //!
 //! The canvas's id is the window's handle, so the events the window system reports for it name it
 //! already. The runtime keeps one per canvas for as long as the app runs (`Runtime.windows`), which is
@@ -21,6 +22,24 @@ surface: core.Gpu.Surface.Handle,
 /// This window as an app's canvas. It must stay where it is while the canvas is used.
 pub fn canvas(self: *CanvasWindow) WindowSystem.Canvas {
     return .{ .id = self.window, .ctx = self, .vtab = &vtab };
+}
+
+/// The window system's clipboard, through this window. It must stay where it is while the clipboard is
+/// used.
+pub fn clipboard(self: *CanvasWindow) WindowSystem.Clipboard {
+    return .{ .ctx = self, .vtab = &clipboard_vtab };
+}
+
+const clipboard_vtab: WindowSystem.Clipboard.VTab = .{ .text = &clipboardText, .set_text = &setClipboardText };
+
+fn clipboardText(ctx: *anyopaque) ?[:0]const u8 {
+    const self = from(ctx);
+    return self.window_system.clipboardText(self.window);
+}
+
+fn setClipboardText(ctx: *anyopaque, value: [:0]const u8) void {
+    const self = from(ctx);
+    self.window_system.setClipboardText(self.window, value);
 }
 
 const vtab = core.boundary.implement(WindowSystem.Canvas.VTab, .{

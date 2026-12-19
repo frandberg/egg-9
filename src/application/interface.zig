@@ -180,7 +180,8 @@ pub fn Context(comptime declaration: Declaration) type {
         /// What the host provides of what was declared, read through `gpu`, `clipboard` and `canvas`.
         /// The device when the app declared it.
         device: ?Gpu.Context,
-        /// The system clipboard, which there is only where there is a window.
+        /// The clipboard, which there is only where there is a canvas: the system's where the host runs on
+        /// a window system, the host's own where it runs on none (a run with no window).
         system_clipboard: ?WindowSystem.Clipboard,
         /// Each declared canvas, as its host provides it.
         canvases: std.enums.EnumArray(Name, WindowSystem.Canvas),
@@ -201,10 +202,10 @@ pub fn Context(comptime declaration: Declaration) type {
             return self.device.?;
         }
 
-        /// The system clipboard. A compile error in an app declaring no canvas, since there is a clipboard
-        /// only where there is a window.
+        /// The clipboard: the system's, or the host's own where it has no window system. A compile error
+        /// in an app declaring no canvas, since there is a clipboard only where there is a canvas.
         pub fn clipboard(self: Self) WindowSystem.Clipboard {
-            if (comptime !has_canvases) @compileError("application: this app declares no canvas, so it has no clipboard; a clipboard comes with a window");
+            if (comptime !has_canvases) @compileError("application: this app declares no canvas, so it has no clipboard; a clipboard comes with a canvas");
             return self.system_clipboard.?;
         }
 

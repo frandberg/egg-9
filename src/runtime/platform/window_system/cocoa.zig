@@ -78,7 +78,9 @@ fn Driver(comptime Program: type) type {
 
         fn launch(context: *anyopaque) void {
             const self = from(context);
-            self.program = Program.init(self.allocator, self.io, self.environ, self.args) catch |err| return self.fail(err);
+            // In its windows: a headless run is the loop's (`main.zig`).
+            const headless = false;
+            self.program = Program.init(self.allocator, self.io, self.environ, self.args, headless) catch |err| return self.fail(err);
             self.startLinks() catch |err| return self.fail(err);
         }
 
