@@ -28,6 +28,16 @@ pub fn lerp(a: Pose, b: Pose, t: f32) Pose {
     };
 }
 
+/// It drawn in `by` on top: moved by both offsets, scaled and faded by both, turned by both.
+pub fn compose(self: Pose, by: Pose) Pose {
+    return .{
+        .offset = .{ .x = self.offset.x + by.offset.x, .y = self.offset.y + by.offset.y },
+        .scale = self.scale * by.scale,
+        .rotation = self.rotation + by.rotation,
+        .alpha = self.alpha * by.alpha,
+    };
+}
+
 /// Whether it is within `tolerance` of `other` in every part.
 pub fn isNear(self: Pose, other: Pose, tolerance: f32) bool {
     return @abs(self.offset.x - other.offset.x) <= tolerance and @abs(self.offset.y - other.offset.y) <= tolerance and

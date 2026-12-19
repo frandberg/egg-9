@@ -75,7 +75,9 @@ At the root:
   - **`math`, `utils`**: vectors, matrices, transforms and their composition and their blends — the
     turn the short way, a flip at once, a quaternion's arc at an even speed — the one rotation, the
     grid, boxes, an affine matrix's largest scale, color from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
-    an atomic write, and the tracking allocator's count and its free of what was left;
+    an atomic write, the tracking allocator's count and its free of what was left, and a PNG's chunks
+    and out of memory while writing one — and, in `tests/png/`, the PNG read back by a decoder, every
+    pixel as it was written;
   - **`cocoa_api`**: a key by its code — each where its code puts it, no two codes one key —
     the modifiers, which characters are text, and an event there is no memory for reported by the next
     poll;
@@ -124,9 +126,13 @@ At the root:
     input fold's edges and focus rules; an app initialized where it lives, at its fields' defaults, its declaration checked —
     `onInit` against its start scene, a program's start scene against its app — and started on the
     scene its host names, the settings directory in Application Support, a game behind its library api — the description of its own components carried — started
-    in the host's memory, on the scene and the audio lent or refused without either,
+    in the host's memory, on the scene and the audio lent or refused without either, a capture's path
+    crossing as the game's own memory,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
-    anywhere the state reaches;
+    anywhere the state reaches; a capture's paths copied from the app's, each written the next frame
+    read back — a BGRA readback as the PNG of its pixels in RGBA order — a format with no 8-bit RGBA
+    form refused by name, a path not writable a warning and the rest written, and out of memory a
+    capture not taken; an 8-bit format's channel order;
   - **`engine`**: what a scene needs loaded, listed by each component that names an asset; the sprite pass's draw order, quad packing and view culling — in clip space,
     through a perspective matrix too — the camera and its controllers, a camera's answers through its
     union, a camera blended between two, a perspective camera's frustum corners on clip space's, a pixel through its focus plane and
@@ -186,7 +192,13 @@ At the root:
     a build changed only their buffer; and the frame's fixed step — the steps a frame owes, the rest carried, a hitch past
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
     their own, and a time before the latest owing nothing — and the loop driver's waits: a frame shown
-    followed no sooner than nine tenths of the display's period, one no window showed once a step is owed;
+    followed no sooner than nine tenths of the display's period, one no window showed once a step is owed,
+    and on the simulated clock n frames running exactly n steps with no wait and stopping after them; a
+    headless run read from the environment — `1` and `fast` with their frame count, any other value or a
+    count alone none and a warning, a count that is no whole number from 1 no limit; the memory
+    clipboard holding its own copy and, out of memory, what it held; and the captures' schedule — a run asked by `EGG9_CAPTURE_DIR` and `EGG9_CAPTURE_EVERY` together,
+    its directory made, none and a warning for one alone or a count that is no whole number from 1, a
+    frame due every Nth presented or when the app asked, written to each, its files numbered from 1;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; each texture baked from its image, every
@@ -217,7 +229,8 @@ At the root:
     alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the
     registry lacks, its audio a bus of a real mixer paused with it, left paused by a step and taken
     whole with what it forgot when it stops, a pause the mixer has no room for refused and a bus it has
-    no room to destroy destroyed once it has — carrying an edit across a selection, a scene's collections — opened with it, what
+    no room to destroy destroyed once it has, a capture it asks for kept as the session's own copy of
+    its path and dropped with play, one from a game drawing no canvas not kept — carrying an edit across a selection, a scene's collections — opened with it, what
     they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
     duplicate joining after its original and a paste joining none, the first save writing them and
     recording their file — what the editor returns itself refused by name: a game needing a device, audio or a canvas
@@ -277,7 +290,8 @@ At the root:
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the device's limits —
   its sampler table, anisotropy and constants — texture uploads (a mip chain in one write, staging
   offsets aligned, a chain the texture cannot hold refused, a second write refused), the
-  frame-scoped-write rejections, offscreen frames headless with every slot reused, a canceled frame
+  frame-scoped-write rejections, a surface on a layer no window shows read back as its frame presents
+  it — in its own order, sRGB-encoded, every pixel — and each refusal by name, offscreen frames headless with every slot reused, a canceled frame
   and a refused render pass leaving their targets as the last submitted frame left them, a depth target written by a pass with no color and sampled by the next at frame depths 1
   and 3, a static index buffer written and bound with 32-bit indices, a sampler asking more anisotropy than
   the device allows held to it, stencil targets refused at creation, a target of four samples resolved
@@ -324,7 +338,10 @@ At the root:
   they name and their triangles, a mesh whose layout cannot be read or used, whose buffer is short, long or indexes past
   its vertices, or whose cluster strays more than its parent each refused by name, a wait on an
   asset nothing loaded refused, and a world made from a scene requested without blocking loading
-  nothing the load did not list. Always run, never cached: the device and its driver are inputs the
+  nothing the load did not list; and the runtime's headless canvas (`src/runtime/device_tests.zig`) —
+  its window's size at scale 1, its offscreen target in a window's format, drawn into, and a capture run
+  writing the frame it is due on as the PNG of what was drawn, every headless frame counted as
+  presented. Always run, never cached: the device and its driver are inputs the
   cache cannot see. Never part of `test`. See `### Testing`
   below.
 - `zig build test-audio` — the audio output (`coreaudio_api`) on this Mac's **real default output**,
@@ -661,8 +678,9 @@ piece of work is done and where new work goes. Every rule below protects that.
 - **A module's root holds its facade and its principal type, nothing else** (`root.zig`,
   `backend.zig`). The root is for everything, so nothing specific may live there.
   - **Recorded exception: a test root sits at its module's root** — `runtime/tests.zig`,
-    `editor/src/tests.zig`. It is the root of a build module of its own (the runtime's is a per-app
-    template a test cannot instantiate; the editor's tests need no window), so it is an entry point
+    `runtime/device_tests.zig`, `editor/src/tests.zig`. It is the root of a build module of its own (the
+    runtime's is a per-app template a test cannot instantiate, its device tests a module with the GPU
+    backend beside it; the editor's tests need no window), so it is an entry point
     beside the facade, as `main.zig` is, not something specific living there. It names the files
     whose tests it collects and defines nothing.
   - **Recorded exception: a second program of a module sits at its root as well** —
@@ -1295,12 +1313,16 @@ live`).
   audio, its step, what closing means and whether it starts on a scene its host names; any host provides them
   through `Context` and `onInit` and runs it as a `Hosted`, stepping it at its step and drawing it at
   the display's pace, each frame at the fraction of a step it is past the last — which the engine's
-  worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). The
-  runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
+  worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). An app asks its host to quit
+  or to write its next frame as a PNG (`Request.capture`); the runtime also captures every Nth frame
+  when its environment says so (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`), and runs any program
+  headless when it says that — no window system, each canvas an offscreen target, at the app's pace or
+  one step a frame on a simulated clock, for a count of frames (`EGG9_HEADLESS`,
+  `EGG9_HEADLESS_FRAMES`). The runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **Game UI** (`src/engine/CLAUDE.md`, `ui/`): `engine.ui.Ui`, immediate-mode on the screen layer in
   the game's font and sliced art — windows anchored to the canvas, labels kept at points of the world,
-  text wrapped at its words and colored as asked, buttons, icons, progress bars, item slots — square or hexagonal, in grids or a honeycomb — tooltips holding any widgets, any element eased toward a pose — a slot's pop under the pointer, a window sliding in and away, a follower in hand — scroll areas
-  clipped to their edges, and boxes of the game's own — laid out in Clay's model (`engine.ui.Layout`:
+  text wrapped at its words and colored as asked, buttons, icons, progress bars, item slots — square, round or hexagonal, in grids or a honeycomb — tooltips holding any widgets, any element eased toward a pose — a slot's pop under the pointer, a window sliding in and away, a follower in hand — scroll areas
+  clipped to their edges, and boxes of the game's own, interactive in a shape, their state read and moving by it as a slot does — laid out in Clay's model (`engine.ui.Layout`:
   boxes that fit, grow, take a fixed size or a share, float and clip), taking the clicks and the wheel
   it uses before the game's input sees them. `World2D.pick` finds the entity drawn under a world point.
 - **ImGui** (`src/imgui/CLAUDE.md`): on the engine's own interfaces, no stock backends — a reflected

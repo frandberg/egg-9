@@ -273,6 +273,19 @@ pub const Format = union(enum) {
             return false;
         }
 
+        /// Where red, green, blue and alpha each sit in a texel of a format of four 8-bit unsigned
+        /// normalized channels, as a readback holds it: `.{ 0, 1, 2, 3 }` for RGBA, `.{ 2, 1, 0, 3 }`
+        /// for BGRA. `null` for every other format. The bytes are as the format encodes them —
+        /// sRGB-encoded in an `_srgb` format, as written in a `_unorm` one — so this reorders, never
+        /// converts. A packed `a8b8g8r8` texel is a little-endian `u32`, red its lowest byte.
+        pub fn rgba8Order(format: Color) ?[4]u2 {
+            return switch (format) {
+                .r8g8b8a8_unorm, .r8g8b8a8_srgb, .a8b8g8r8_unorm_pack32, .a8b8g8r8_srgb_pack32 => .{ 0, 1, 2, 3 },
+                .b8g8r8a8_unorm, .b8g8r8a8_srgb => .{ 2, 1, 0, 3 },
+                else => null,
+            };
+        }
+
         /// Bytes per texel, or `null` for a format without a whole number of bytes per texel — a
         /// compressed one, or one this list does not know: what a staged copy sizes its buffer by, and
         /// a readback its rows. The one place a texel's size is answered; the backend's uploads and
@@ -409,6 +422,18 @@ test "a texel's size is its channels' bytes, and a compressed format has none" {
     try std.testing.expectEqual(@as(?usize, 8), Format.Color.r16g16b16a16_sfloat.texelSize());
     try std.testing.expectEqual(@as(?usize, 12), Format.Color.r32g32b32_sfloat.texelSize());
     try std.testing.expectEqual(@as(?usize, null), Format.Color.bc1_rgba_srgb_block.texelSize());
+}
+
+test "a texel of eight-bit channels is read as RGBA from its own order, and a texel of others is not" {
+    // A BGRA texel's red is its third byte: an order that took the first would swap red and blue.
+    try std.testing.expectEqual(@as(?[4]u2, .{ 2, 1, 0, 3 }), Format.Color.b8g8r8a8_srgb.rgba8Order());
+    try std.testing.expectEqual(@as(?[4]u2, .{ 2, 1, 0, 3 }), Format.Color.b8g8r8a8_unorm.rgba8Order());
+    try std.testing.expectEqual(@as(?[4]u2, .{ 0, 1, 2, 3 }), Format.Color.r8g8b8a8_srgb.rgba8Order());
+    try std.testing.expectEqual(@as(?[4]u2, .{ 0, 1, 2, 3 }), Format.Color.a8b8g8r8_srgb_pack32.rgba8Order());
+    // Four bytes a texel, but not of one byte a channel, or not normalized.
+    try std.testing.expectEqual(@as(?[4]u2, null), Format.Color.a2b10g10r10_unorm_pack32.rgba8Order());
+    try std.testing.expectEqual(@as(?[4]u2, null), Format.Color.r8g8b8a8_uint.rgba8Order());
+    try std.testing.expectEqual(@as(?[4]u2, null), Format.Color.r16g16b16a16_sfloat.rgba8Order());
 }
 
 test "a packed format's texel is its pack's bytes" {

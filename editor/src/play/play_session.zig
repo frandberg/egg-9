@@ -115,6 +115,17 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// A play's bus its mixer had no room to destroy when the play ended, destroyed by
         /// `destroyKeptBus`: until it is, what the game left playing goes on.
         kept_bus: ?GameBus = null,
+        /// The captures the game asked for (`application.Request.capture`), the editor's copies of their
+        /// paths, in the editor's memory (`Playing.heap.backing`): its first canvas as the next frame it
+        /// draws leaves it, written once read back. Only while it plays.
+        captures: application.capture.Captures = .{},
+        /// Where that frame is copied, made for the first capture and again for another size.
+        capture_readback: ?Readback = null,
+        /// The frame copied into `capture_readback`, read back once it is submitted (`finishCapture`).
+        capture_copied: ?Copied = null,
+
+        pub const Readback = struct { gpu: engine.Gpu.Context, buffer: engine.Gpu.Buffer.Handle, size: usize };
+        pub const Copied = struct { size: engine.math.Size2Du, format: engine.Gpu.Format.Color };
 
         pub fn isPlaying(self: *const Self) bool {
             return self.current != null;
@@ -246,6 +257,12 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         /// into `leaked`, logged, and freed.
         pub fn stop(self: *Self, allocator: std.mem.Allocator) void {
             const current = if (self.current) |*current| current else return;
+            self.captures.drop(current.heap.backing, "play stopped first");
+            self.captures.deinit(current.heap.backing);
+            self.captures = .{};
+            self.capture_copied = null;
+            if (self.capture_readback) |readback| readback.gpu.destroyBuffer(readback.buffer);
+            self.capture_readback = null;
             current.api.stop(current.memory.ptr);
             if (current.audio) |audio| self.destroyBus(audio);
             self.leaked = current.heap.count();
@@ -370,7 +387,8 @@ pub fn PlaySession(comptime host: application.Declaration) type {
         }
 
         /// The game's frame, once every canvas it declared has a target to draw into, `step_fraction`
-        /// past its last step — or, paused, its last step whole.
+        /// past its last step — or, paused, its last step whole. A capture the game asked for copies
+        /// its first canvas after it drew.
         pub fn render(self: *Self, frame: engine.rendering.Frame, step_fraction: f32) error{GameFailed}!void {
             const current = if (self.current) |*current| current else return;
             for (0..current.api.canvases.len) |index| if (viewport(current, index).target == null) return;
@@ -378,6 +396,44 @@ pub fn PlaySession(comptime host: application.Declaration) type {
                 self.recordFailure(failure);
                 return error.GameFailed;
             }
+            if (self.captures.isPending() and self.capture_copied == null) {
+                // On a command buffer vended after the game's, so it runs after what the game drew.
+                self.copyCapture(viewport(current, 0), frame) catch |err| self.captures.drop(current.heap.backing, @errorName(err));
+            }
+        }
+
+        /// The game asked for its next frame (`Request.capture`), which the editor intercepts as it does
+        /// `.quit`: the path copied, since the game's is its own once its step returns. A game drawing no
+        /// canvas has no frame to give, and the capture is a warning.
+        pub fn askCapture(self: *Self, capture: application.Request.Capture) void {
+            const current = if (self.current) |*current| current else return;
+            if (current.api.canvases.len == 0) return log.warn("frame not captured to {s}: the game draws no canvas", .{capture.path});
+            self.captures.ask(current.heap.backing, capture);
+        }
+
+        /// `shown`'s target, as the game left it this frame, copied into the readback buffer.
+        fn copyCapture(self: *Self, shown: *imgui.Viewport, frame: engine.rendering.Frame) !void {
+            const target = shown.target.?;
+            const needed = engine.Gpu.OffscreenTarget.computeReadbackSize(shown.size, .{ .color = shown.format }) orelse return error.ReadbackFormatUnsupported;
+            if (self.capture_readback == null or self.capture_readback.?.size != needed) {
+                const buffer = try shown.gpu.createReadbackBuffer(needed);
+                if (self.capture_readback) |old| old.gpu.destroyBuffer(old.buffer);
+                self.capture_readback = .{ .gpu = shown.gpu, .buffer = buffer, .size = needed };
+            }
+            const cmd = try frame.commandBuffer();
+            try cmd.copyOffscreenTargetToBuffer(target, self.capture_readback.?.buffer);
+            self.capture_copied = .{ .size = shown.size, .format = shown.format };
+        }
+
+        /// The frame a capture copied, read back — its frame submitted by now — and written to every path
+        /// the game asked for. Called before the next frame records.
+        pub fn finishCapture(self: *Self, io: std.Io) void {
+            const current = if (self.current) |*current| current else return;
+            const copied = self.capture_copied orelse return;
+            self.capture_copied = null;
+            const readback = self.capture_readback.?;
+            const texels = readback.gpu.readbackBytes(readback.buffer) catch |err| return self.captures.drop(current.heap.backing, @errorName(err));
+            self.captures.write(current.heap.backing, io, texels, copied.size, copied.format);
         }
 
         /// Hold the game still, or let it go on: its audio's bus paused or resumed with it.
@@ -621,6 +677,86 @@ test "what a game leaves allocated is counted when it stops, and freed with its 
     // The testing allocator fails the test if the two allocations outlive the play.
     try std.testing.expectEqual(@as(usize, 2), session.leaked.allocations);
     try std.testing.expectEqual(@as(usize, 48), session.leaked.bytes);
+}
+
+/// A fake game asking for a capture each step, to a path in its own state numbered by the step: what
+/// the session keeps must be its own copy, since the game writes over its buffer at its next step.
+fn Capturing(comptime canvases: []const @EnumLiteral()) type {
+    return struct {
+        pub const declaration: application.Declaration = .{ .canvases = canvases, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+        steps: u32,
+        path: [32]u8,
+        pub fn onInit(self: *@This(), _: application.Context(declaration)) !void {
+            self.steps = 0;
+        }
+        pub fn onDeinit(_: *@This()) void {}
+        pub fn onUpdate(self: *@This(), _: engine.Input, _: std.Io.Duration) !application.Request {
+            self.steps += 1;
+            return .{ .capture = .{ .path = try std.fmt.bufPrint(&self.path, "step-{d}.png", .{self.steps}) } };
+        }
+    };
+}
+
+/// A host lending one canvas and no device, as `test_host` lends nothing.
+const canvas_host: application.Declaration = .{ .canvases = &.{.main}, .gpu = false, .audio = false, .time_step = application.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+
+// The game's capture reaches the editor as a request, as `.quit` does; the session keeps the path as
+// its own copy, which the game's next step writing over its buffer does not touch, and a play stopped
+// before the frame drops what waited, with a warning each.
+test "a capture the game asks for is the session's own copy, kept for its first canvas's next frame" {
+    const Session = PlaySession(canvas_host);
+    var authored = Session.Scene2D.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    // A canvas the game is lent and never draws into: no device is reached.
+    var shown = imgui.Viewport.init(undefined, .b8g8r8a8_srgb);
+    const ctx: Session.HostContext = .init(.{
+        .allocator = std.testing.allocator,
+        .io = std.testing.io,
+        .assets = undefined,
+        .environ = &environ,
+        .args = &.{},
+        .device = null,
+        .mixer = null,
+        .system_clipboard = .{ .ctx = undefined, .vtab = undefined },
+        .canvases = .initUndefined(),
+    });
+    var session: Session = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
+    try session.start(ctx, application.library.Library(Capturing(&.{.main}), test_fingerprint, &.{}).entry(), undefined, &shown, .b8g8r8a8_srgb, Session.Scene2D, &authored, null, &diagnostics);
+
+    const request = try session.tick(step_time);
+    try std.testing.expectEqualStrings("step-1.png", request.capture.path);
+    session.askCapture(request.capture);
+    _ = try session.tick(step_time);
+    try std.testing.expectEqual(@as(usize, 1), session.captures.paths.items.len);
+    try std.testing.expectEqualStrings("step-1.png", session.captures.paths.items[0]);
+
+    const log_level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = log_level;
+    session.stop(std.testing.allocator);
+    try std.testing.expect(!session.captures.isPending());
+}
+
+test "a capture asked by a game drawing no canvas is not kept" {
+    var authored = TestSession.Scene2D.init(std.testing.allocator);
+    defer authored.deinit();
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var session: TestSession = .{};
+    var diagnostics: engine.scene.storage.Diagnostics = .{};
+    try session.start(testHostContext(&environ), application.library.Library(Capturing(&.{}), test_fingerprint, &.{}).entry(), undefined, null, .r8g8b8a8_srgb, TestSession.Scene2D, &authored, null, &diagnostics);
+    defer session.stop(std.testing.allocator);
+    const request = try session.tick(step_time);
+    {
+        const log_level = std.testing.log_level;
+        std.testing.log_level = .err;
+        defer std.testing.log_level = log_level;
+        session.askCapture(request.capture);
+    }
+    try std.testing.expect(!session.captures.isPending());
 }
 
 /// What a swapped game last counted, and how often it was reloaded: test-only globals, read after each

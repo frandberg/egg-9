@@ -106,7 +106,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Audio`, `Assets`, `I
     `Desc` exists only at compile time, as a `Declaration` does.
 - **An app never creates a window or a surface.** A declared canvas a host provides is what makes an
   app hostable without the app owning anything. What an app keeps is the use of what it declared
-  (`WindowSystem.Canvas`: sizes, scale, cursor) and the clipboard.
+  (`WindowSystem.Canvas`: sizes, scale, cursor) and the clipboard — the system's, or its host's own
+  where the host has no window system (the runtime run headless).
   - **What it gives up, and how each comes back.** A second window is a second declared canvas. A
     window that settings decide is resized through its canvas once that method exists — none of
     fullscreen, title or size changes does yet. A window made on demand — ImGui panels dragged out
@@ -175,8 +176,24 @@ holds the interfaces the context hands out (`Gpu.Context`, `Audio`, `Assets`, `I
   behind the newest, never a guess ahead of it. Not a time in seconds: the app's own step converts a
   fraction, and a blend needs nothing else. The engine's worlds blend by it (`src/engine/CLAUDE.md`);
   an app drawing on its own blends what it moves, or draws the last step whole.
-- **`onUpdate` returns a `Request`** — `.quit` today — instead of calling `ctx.quit()`. A host
+- **`onUpdate` returns a `Request`** — `.quit`, or `.capture` — instead of calling `ctx.quit()`. A host
   intercepts a returned value with no setup: the runtime ends the program, the editor stops playing.
+  - **A tagged union, its bare tags spelled as an enum's** (`return .quit`, `request == .quit`), so a
+    request carrying something — a capture's path — is one more arm, not a second channel.
+  - **`.capture` asks for the next frame presented on the app's first declared canvas**, written as a
+    PNG: what a script driving a game, or an agent that cannot see its window, reviews. Not a call
+    into the host: an app asks only through what it returns, so the editor intercepts a capture as it
+    intercepts `.quit`. **The first canvas, not one named**: no app with two canvases has asked, and a
+    name would be a second way to say which until one does — a field added then. **The next frame
+    presented**, not the one being drawn: a step comes before its frame, and an app asking mid-step has
+    drawn nothing yet. **The host copies the path when the step returns** (`capture.Captures`), so it
+    may live in the app's state and be written over at its next step — a slice into the step's stack
+    would be gone before the host read it, whatever the contract said.
+  - **What every host does with a capture is `capture.zig`'s** — the paths kept, a readback in any
+    8-bit RGBA order written as a PNG through `utils.png` (`writePng`), a capture that cannot be made a
+    warning and the app running on — written once, as `Hosted` is. Reading the frame back is each
+    host's: the runtime copies its window's surface, or run headless the offscreen target it gives the
+    canvas instead (`src/runtime/CLAUDE.md`), the editor its viewport's target (`editor/CLAUDE.md`).
 - **`onEvent` returns nothing.** A "handled" `bool` would serve a layer stack, and there is none
   (root `CLAUDE.md`, design principles). Routing events between the things an app composes is the
   app's job (`core.InputState.forwards`).
@@ -257,7 +274,8 @@ holds the interfaces the context hands out (`Gpu.Context`, `Audio`, `Assets`, `I
   runtime never reloads. A layout the same but meaning something else — a field reused for another
   purpose — is not detected; a host offers a restart for that.
 - Its tests run fake games: started in host memory, stepped, a request and an error carried back (the
-  error as its name), and a start refused, by name, when the host lends no canvas the game declared,
-  no audio it declared or no scene it starts on, and started on the view and the scene lent;
+  error as its name), a capture's path crossing as the game's own memory, and a start refused, by
+  name, when the host lends no canvas the game declared, no audio it declared or no scene it starts on,
+  and started on the view and the scene lent;
   two builds of one state, the second carrying on from the first's count and reloaded once, and a
   third, a field grown, of another layout.

@@ -195,5 +195,5 @@ test "an idle step clears edges without updating, so a press made while held sti
 
 test "the app's request reaches its host" {
     var hosted: Hosted(Counter) = .{ .app = .{ .quit_next = true } };
-    try std.testing.expectEqual(interface.Request.quit, try hosted.tick(step_time));
+    try std.testing.expectEqual(@as(interface.Request, .quit), try hosted.tick(step_time));
 }

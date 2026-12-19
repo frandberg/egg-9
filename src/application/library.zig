@@ -71,7 +71,9 @@ pub const GameApi = struct {
     /// End the game: its `onDeinit`, then the library's I/O. The host frees `game` afterwards.
     stop: *const fn (game: *anyopaque) void,
     feed: *const fn (game: *anyopaque, event: core.WindowSystem.Event) ?[*:0]const u8,
-    /// One step; what the game asked of its host in `request`.
+    /// One step; what the game asked of its host in `request`. A capture's path points into the game's
+    /// memory, valid until the host next calls the game: the host copies it before it does
+    /// (`capture.Captures`).
     tick: *const fn (game: *anyopaque, time_step: std.Io.Duration, request: *interface.Request) ?[*:0]const u8,
     idle: *const fn (game: *anyopaque) void,
     /// A frame drawn `step_fraction` of a step past the last step.
@@ -321,6 +323,53 @@ test "a game behind its api: started in the host's memory, stepped, its requests
     // An error goes back as its name: the host's numbering is not this binary's.
     const failed = api.tick(memory.ptr, api.time_step, &request) orelse return error.TestExpectedError;
     try std.testing.expectEqualStrings("ThirdUpdate", std.mem.span(failed));
+}
+
+/// A fake game asking for a capture to a path in its own state, numbered by its update.
+const Capturing = struct {
+    pub const declaration: interface.Declaration = .{ .canvases = &.{}, .gpu = false, .audio = false, .time_step = interface.hertz(60), .on_close = .quit, .reload_assets = false, .start_scene = false };
+    updates: u32 = 0,
+    path: [32]u8 = undefined,
+
+    pub fn onInit(self: *Capturing, _: interface.Context(declaration)) !void {
+        self.* = .{};
+    }
+    pub fn onDeinit(_: *Capturing) void {}
+    pub fn onUpdate(self: *Capturing, _: core.Input, _: std.Io.Duration) !interface.Request {
+        self.updates += 1;
+        return .{ .capture = .{ .path = try std.fmt.bufPrint(&self.path, "shot-{d}.png", .{self.updates}) } };
+    }
+};
+
+test "a game's capture crosses to its host with its path, which is the game's until it is next called" {
+    const api = Library(Capturing, test_fingerprint, &.{}).entry();
+    const memory = try api.allocate(std.testing.allocator);
+    defer api.free(std.testing.allocator, memory);
+    var environ: std.process.Environ.Map = .init(std.testing.allocator);
+    defer environ.deinit();
+    var empty: u8 = 0;
+    const lent: Lent = .{
+        .allocator = std.testing.allocator,
+        .assets = .{ .ctx = &empty, .vtab = undefined },
+        .environ = &environ,
+        .args = &.{},
+        .device = null,
+        .audio = null,
+        .clipboard = null,
+        .canvases = &.{},
+        .start_scene = null,
+    };
+    try std.testing.expectEqual(null, api.start(memory.ptr, &lent));
+    defer api.stop(memory.ptr);
+
+    var request: interface.Request = .none;
+    try std.testing.expectEqual(null, api.tick(memory.ptr, api.time_step, &request));
+    try std.testing.expectEqualStrings("shot-1.png", request.capture.path);
+    const first = request.capture.path;
+    try std.testing.expectEqual(null, api.tick(memory.ptr, api.time_step, &request));
+    try std.testing.expectEqualStrings("shot-2.png", request.capture.path);
+    // The same bytes, rewritten by the game's next step: why a host copies a path before calling again.
+    try std.testing.expectEqualStrings("shot-2.png", first);
 }
 
 test "a game whose host lends no canvas it declared does not start, and says which is missing" {

@@ -51,6 +51,16 @@ pub fn headless(comptime frames: u32) config.GpuConfig {
     };
 }
 
+/// A device that presents as well, for the tests of a surface: a layer made in the test, never shown in
+/// a window, its drawables asked of it directly.
+pub fn presenting(comptime frames: u32) config.GpuConfig {
+    return .{
+        .rendering = true,
+        .presentation = true,
+        .max_frames_in_flight = frames,
+    };
+}
+
 /// Drop a frame a failing test left open, so the next test on the shared device does not fail with
 /// `error.FrameAlreadyActive` and bury the real failure under a cascade. `errdefer` it right after
 /// `beginRendering`; after a successful `submit` there is no open frame and it does nothing.

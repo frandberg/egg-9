@@ -27,6 +27,14 @@ own rules are `src/core/CLAUDE.md`'s; this file holds what is Metal's.
   draws nothing there and never asks the layer, and one handed and not drawn is released after the
   frame (`dropHandedDrawables`). Not asked of the layer at a frame's first pass (`nextDrawable`), which
   returns at once while the window is off screen and leaves the frame unpaced.
+- **A surface's drawables are always readable** (`framebufferOnly = false`, `ResourceManager.createSurface`),
+  so a frame can be copied out (`copySurfaceToBuffer`). **Not set only while a capture is asked**: a
+  capture is asked by a step, and the drawable the frame after it draws into was handed over before
+  that step ran, so a toggled layer would put the capture a frame or more late — after drawables made
+  before the change are used up — and need a path that waits for one. The cost is that Metal may not
+  keep the drawables in its display-only form; not measured, and nothing renders differently. Metal
+  copies a display-only drawable without a word unless its validation layer is on (`MTL_DEBUG_LAYER=1`),
+  so the copy asserts it is not one.
 - **Uploads stage through a shared buffer per write**, copied by one blit batch on the transfer queue
   (`transfer/TransferContext.zig`) and freed when its value passes, under the interface's staging
   budget and its refusals (`error.StagingMemoryBudgetExceeded`). Static buffers and textures are

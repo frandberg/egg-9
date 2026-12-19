@@ -120,6 +120,14 @@ Key pieces:
     backend's uploads read too) — checked at target creation, so an unsupported format fails when the
     target is made rather than at the first screenshot. Exists for screenshots and for
     `zig build test-golden`.
+    - **What a frame presents is copied the same way** (`CommandBuffer.copySurfaceToBuffer`): the
+      surface's image for the recording frame, in the surface's format, its order and encoding as
+      they are (`Format.Color.rgba8Order` reorders an 8-bit one to RGBA). On the recorder, since the
+      image is the frame's; refused by name when the frame has none (`AttachmentUnavailable`, as a pass
+      naming it is) or drew none into it (`SurfaceNeverRendered`), whose contents are undefined. Not a
+      `readable` flag on the surface: every backend can make its surface's images copyable when it
+      makes the surface, and a surface is the host's, never a game's to configure. What a host
+      captures with (`application.Request.capture`, `src/application/CLAUDE.md`).
   - **A texture has `mip_levels`, and one write fills a chain** (`UploadDesc.chain`): `WriteDesc.levels`
     holds a slice per level, each tight, written as rows like level 0. `Texture.computeLevelSize` and
     `countLevels` are the one statement of a chain's sizes. One write rather than one per level, so an
@@ -395,9 +403,13 @@ Key pieces:
     its context**, which is the canvas: a window handle beside it would be ignored by a host with a
     context per canvas and looked up by one with a single context for every window. `imgui.Gui` draws
     on one, so the UI works on whatever it is handed.
-  - **`Clipboard` is a view, not an interface**: one clipboard, which no host has reason to answer
-    differently, so a host hands what it runs its own. It names a window only because X11 and Wayland
-    tie clipboard ownership to one.
+  - **`Clipboard` is an interface of two entries, `text` and `set_text`**, each taking only its
+    context, as a canvas's do: a host hands what it runs the clipboard it has. On a window system that
+    is the system's, through a window (`src/runtime/presentation/CanvasWindow.zig`), since X11 and
+    Wayland tie clipboard ownership to one; a run with no window system has no system clipboard to
+    own, and keeps one of its own in memory (`src/runtime/presentation/MemoryClipboard.zig`). Not a
+    view over `WindowSystem.Context`, which a host with no window system would have to fake whole for
+    two of its nine entries. Neither entry fails: a clipboard that cannot be read reads as empty.
 - `input/` — `Input`, the polled state an app's `onUpdate` is handed by whatever runs it;
   `InputState`, the fold that fills it (`application.Hosted` keeps one per app); and the vocabulary both speak
   (`keys.zig`), exported as `Input.Key`, `Input.KeyAction`, `Input.MouseButton`, `Input.Modifiers`.

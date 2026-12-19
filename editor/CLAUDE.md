@@ -264,7 +264,11 @@ itself (below).
 **Play runs the game on the scene being edited, unsaved edits included** — the game's own code, from
 its library, an app hosted the way the runtime runs one alone. Game → Play, or F5 to play and stop,
 F6 to pause and resume, F10 to step once while paused. A game that asks to quit (`Request.quit`) is
-stopped: what that means is the host's to decide.
+stopped: what that means is the host's to decide. A game that asks for a capture (`Request.capture`)
+has its first canvas written as its viewport shows it: the viewport's target copied after the game
+draws (`PlaySession.render`, viewports are made `readable`) and read back before the next frame records
+(`PlaySession.finishCapture`), its path the session's own copy (`application.capture.Captures`); a
+play stopped first drops it with a warning.
 
 - **`play/play_session.zig` is the session**: the game behind its `GameApi`, paused or stepping, a
   start or stop waiting for the next `onUpdate`, and what the game is lent. **Run-time, not generic
