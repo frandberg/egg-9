@@ -795,7 +795,12 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   the point below the eye, its lines the snapping step doubled until about thirty-two span the eye's
   height (`findGridGap`), the lines through the origin red along x and blue along z; each camera's view
   as a short frustum — the starting camera's stronger; each light's handle, a disc of its color, and a
-  sun's way as a short line along it; and each selected entity's box — its mesh's bounds as placed, or a
+  sun's way as a short line along it; each source's handle, a blue disc, and its reach
+  (`SceneDrawing3D.SourceReach`) — `min_distance` and `max_distance` each a level ring round it,
+  always, and while it is selected the whole spheres, their two upright great circles added. Rings
+  alone unselected, because two spheres per source drawn flat over the scene turn a level of ambience
+  into a web of lines, where a level ring reads as how far across the ground it carries; and each
+  selected entity's box — its mesh's bounds as placed, or a
   small box round an entity with none — the primary's heavier.
 - **The view is moved as in other 3D tools**: the right button held flies it (`engine.camera.Fly3D`,
   its intent built from ImGui's keys) — W, A, S, D along the view, Q and E down and up — and, while it
@@ -809,7 +814,7 @@ load uses `.fail`). `instances.zig` keeps what is the editor's: overriding and r
   half wide — and hidden behind what is nearer, unlike the overlays: a level's colliders crossing each
   other on a flat draw list read as nothing. A collision mesh is loaded through the editor's `AssetSet`,
   one that cannot be refused once, as a mesh is. C toggles them in either view (`ViewOptions`).
-- **A click picks by triangles, not boxes** (`picking.zig`): first a light's or a camera's handle within
+- **A click picks by triangles, not boxes** (`picking.zig`): first a light's, a camera's or a source's handle within
   its radius on screen — the nearest the eye — since each is a point nothing else lets a click reach;
   else the mesh whose triangles the ray through the cursor meets nearest the eye, the ray carried into
   each mesh's own space by its inverse placement, direction and all, so a distance there is one along
@@ -1013,10 +1018,17 @@ what it is fitted to.
     shows nothing: a prefab has no settings, and its light shows in whatever scene it is placed in.
   - **A light is outlined by its reach and picked by a handle**: a faint circle of its radius, and at its
     center a disc of its color a fixed 14 pixels across, whatever the zoom. Handles are picked ahead of
-    anything drawn (`SceneDrawing2D.pickLight`): a light inside a sprite is still reachable, and one with
+    anything drawn (`SceneDrawing2D.pickHandle`): a light inside a sprite is still reachable, and one with
     nothing else on its entity has only its handle. Picking by its reach instead would make a light the
     topmost thing across most of the screen around it. Its bounds for framing and box selection are the
     square its radius reaches. `light` is inspected through reflection.
+  - **A source is shown as a light is** (`SceneDrawing2D.findSourceReach`): two faint blue circles round
+    where its entity is in the world — its `spatial` `min_distance`, inside which it is heard whole, and
+    its `max_distance`, past which it is heard no quieter — in world units whatever its entity's scale,
+    as the mixer hears it, and always, as a light's radius is; and at its center a blue handle of the
+    same 14 pixels, picked with the lights' (`pickHandle`). Its bounds for framing and box selection are
+    the square it is heard whole in. On the screen layer, which a world plays unplaced and heard the
+    same everywhere, it has its handle where its entity shows and no circles.
   - **Normal maps need nothing of the editor**: the edit view draws through the same renderer, sprite
     resolution hands each quad its atlas's normal page, and a light's `height` is inspected by
     reflection.

@@ -113,6 +113,11 @@ pub fn toLinear(comptime abgr: u32) engine.math.Color {
 /// A light's reach faint and warm, so a level of them stays readable; its handle's rim stronger.
 pub const light: u32 = 0x6050C8F0;
 pub const light_handle: u32 = 0xE050C8F0;
+/// A source's reach faint and cool, apart from a light's; its handle a disc of the same blue, its rim
+/// stronger.
+pub const source: u32 = 0x60E8C060;
+pub const source_handle: u32 = 0xFFE8C060;
+pub const source_rim: u32 = 0xFF5A3A20;
 /// What a camera shows, at the viewport's size: the scene's starting camera stronger than the rest.
 pub const camera: u32 = 0xC0F0F0F0;
 pub const camera_other: u32 = 0x50F0F0F0;

@@ -29,8 +29,8 @@ const EntityUuid = engine.asset.EntityUuid;
 
 const SceneView3D = @This();
 
-/// How wide a light's handle is on screen, in pixels.
-const light_handle_pixels: f32 = 14;
+/// How wide a light's or a source's handle is on screen, in pixels.
+const handle_pixels: f32 = 14;
 
 allocator: std.mem.Allocator,
 /// Draws the edit view into the viewport's target.
@@ -249,7 +249,7 @@ fn selectInput(self: *SceneView3D, draw_list: *ig.DrawList, document: *Document,
     }
     // A handle's radius in the target's pixels, which the image may show at another scale.
     const pixels_per_point = if (self.viewport.rect.size.x > 0) @as(f32, @floatFromInt(size.width)) / self.viewport.rect.size.x else 1;
-    const picked = try picking.pick(self.drawnOf(document), &self.triangles, owned.assets, self.camera, size, self.viewport.pixelAt(drag.start), light_handle_pixels / 2 * pixels_per_point) orelse {
+    const picked = try picking.pick(self.drawnOf(document), &self.triangles, owned.assets, self.camera, size, self.viewport.pixelAt(drag.start), handle_pixels / 2 * pixels_per_point) orelse {
         if (!modified) document.selection.clear();
         return;
     };
@@ -330,8 +330,8 @@ fn frameScene(self: *SceneView3D, document: *Document, owned: *const engine.Asse
     self.orbit.pivot = framing.frame(&self.camera.perspective, self.viewport.size, SceneDrawing3D.boxAround(corners.items));
 }
 
-/// The grid on the ground, each camera's view, each light's handle — and a sun's way — and each
-/// selected entity's box, the primary's heavier.
+/// The grid on the ground, each camera's view, each light's handle — and a sun's way — each source's
+/// handle and reach, and each selected entity's box, the primary's heavier.
 fn drawOverlays(self: *SceneView3D, draw_list: *ig.DrawList, document: *const Document, owned: *const engine.AssetSet) void {
     const size = self.viewport.size;
     if (size.width == 0 or size.height == 0) return;
@@ -363,8 +363,24 @@ fn drawOverlays(self: *SceneView3D, draw_list: *ig.DrawList, document: *const Do
         const center = self.viewport.screenAt(pixel);
         const shown = entry.light.color.encodeSrgb();
         const fill = ig.colorConvertFloat4ToU32(.{ .x = shown.r, .y = shown.g, .z = shown.b, .w = 1 });
-        draw_list.addCircleFilled(.{ .x = center.x, .y = center.y }, light_handle_pixels / 2, fill, 0);
-        draw_list.addCircleEx(.{ .x = center.x, .y = center.y }, light_handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
+        draw_list.addCircleFilled(.{ .x = center.x, .y = center.y }, handle_pixels / 2, fill, 0);
+        draw_list.addCircleEx(.{ .x = center.x, .y = center.y }, handle_pixels / 2, if (selected) theme.selection else theme.light_handle, 0, 1.5, .{});
+    }
+
+    // A source's reach: each distance's ring, faint, and its whole spheres while it is selected.
+    var sources = document.scene.constQuery(&.{.source});
+    while (sources.next()) |entry| {
+        const reach = SceneDrawing3D.findSourceReach(of, entry.uuid).?;
+        const selected = document.selection.contains(entry.uuid);
+        var circles: [SceneDrawing3D.SourceReach.max_circles][overlays.circle_sides]math.Vec3f = undefined;
+        for (reach.traceCircles(selected, &circles)) |circle| for (circle, 0..) |point, index| {
+            const next = circle[(index + 1) % circle.len];
+            self.drawLine(draw_list, view_projection, point, next, if (selected) theme.selection else theme.source, 1);
+        };
+        const pixel = self.camera.projectToPixel(reach.center, size) orelse continue;
+        const center = self.viewport.screenAt(pixel);
+        draw_list.addCircleFilled(.{ .x = center.x, .y = center.y }, handle_pixels / 2, theme.source_handle, 0);
+        draw_list.addCircleEx(.{ .x = center.x, .y = center.y }, handle_pixels / 2, if (selected) theme.selection else theme.source_rim, 0, 1.5, .{});
     }
 
     for (document.selection.uuids()) |uuid| {
