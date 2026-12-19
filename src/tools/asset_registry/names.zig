@@ -137,7 +137,9 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
                 const rig = try readRig(ctx, rig_entry.name, rig_path);
                 if (clip.checkAgainst(rig)) |mismatch| switch (mismatch.what) {
                     .draw_order => return fail("rig clip '{s}' ({s}) has a draw order that does not name each slot of its rig '{s}' once: '{s}'", .{ entry.name, path, rig_entry.name, mismatch.name }),
-                    else => |what| return fail("rig clip '{s}' ({s}) names the {t} '{s}', which its rig '{s}' has none of", .{ entry.name, path, what, mismatch.name, rig_entry.name }),
+                    .deform_not_mesh => return fail("rig clip '{s}' ({s}) deforms the attachment '{s}', which its rig '{s}' draws as a quad, not a mesh", .{ entry.name, path, mismatch.name, rig_entry.name }),
+                    .deform_miscounted => return fail("rig clip '{s}' ({s}) deforms the attachment '{s}' by offsets that are not one per vertex of its mesh in its rig '{s}'", .{ entry.name, path, mismatch.name, rig_entry.name }),
+                    .bone, .slot, .attachment => |what| return fail("rig clip '{s}' ({s}) names the {t} '{s}', which its rig '{s}' has none of", .{ entry.name, path, what, mismatch.name, rig_entry.name }),
                 };
                 try renderRigEvents(ctx.allocator, writer, entry.name, entry.uuid.as(asset.RigClipHandle), clip);
             },

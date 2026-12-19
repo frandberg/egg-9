@@ -418,7 +418,11 @@ pub fn World(comptime GameComponents: type) type {
             self.rigs.setPlacement(played, placement) catch unreachable; // made above
             const parts = try self.allocator.alloc(Renderer2D.RigPart, skeleton.attachments.len);
             defer self.allocator.free(parts);
-            for (skeleton.attachments, parts) |attachment, *part| part.* = .{ .atlas = attachment.atlas, .sprite = attachment.sprite };
+            for (skeleton.attachments, parts) |attachment, *part| part.* = .{
+                .atlas = attachment.atlas,
+                .sprite = attachment.sprite,
+                .mesh = if (attachment.mesh) |mesh| .{ .uvs = mesh.uvs, .triangles = mesh.triangles } else null,
+            };
             const drawn = try self.renderer.addRig(self.group, &self.assets, parts, placement);
             errdefer self.renderer.remove(.{ .rig = drawn });
             try self.rig_entities.put(self.allocator, played, id);
@@ -592,7 +596,10 @@ pub fn World(comptime GameComponents: type) type {
                 };
                 self.rig_poses.clearRetainingCapacity();
                 try self.rig_poses.ensureTotalCapacity(self.allocator, self.rig_draws.items.len);
-                for (self.rig_draws.items) |draw| self.rig_poses.appendAssumeCapacity(.{ .part = draw.attachment, .shape = .{ .matrix = draw.matrix }, .tint = draw.color });
+                for (self.rig_draws.items) |draw| self.rig_poses.appendAssumeCapacity(.{ .part = draw.attachment, .tint = draw.color, .shape = switch (draw.shape) {
+                    .matrix => |matrix| .{ .matrix = matrix },
+                    .vertices => |vertices| .{ .vertices = vertices },
+                } });
                 try self.renderer.poseRig(rig.drawn, self.rig_poses.items);
             }
         }

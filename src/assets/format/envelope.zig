@@ -17,6 +17,15 @@ pub const Error = error{
 /// not an integer, it is not this format's envelope (`error.OtherFormat`); an integer that is not
 /// `version` is `error.VersionUnsupported`.
 pub fn checkEnvelope(root: std.json.Value, name: []const u8, version: i64) Error!std.json.ObjectMap {
+    return checkEnvelopeVersions(root, name, version, version);
+}
+
+/// `root`'s object, once it names the format `name` at a version from `oldest` to `newest`: what a
+/// reader of a format that grew without changing what an older file means takes, an older file being a
+/// newer one without what was added. Read as `checkEnvelope` reads it; an integer outside the range is
+/// `error.VersionUnsupported`.
+pub fn checkEnvelopeVersions(root: std.json.Value, name: []const u8, oldest: i64, newest: i64) Error!std.json.ObjectMap {
+    std.debug.assert(oldest <= newest);
     if (root != .object) return error.OtherFormat;
     const format = root.object.get("format") orelse return error.OtherFormat;
     if (format != .string or !std.mem.eql(u8, format.string, name)) return error.OtherFormat;
@@ -25,7 +34,7 @@ pub fn checkEnvelope(root: std.json.Value, name: []const u8, version: i64) Error
         .number_string => |text| std.fmt.parseInt(i64, text, 10) catch return error.OtherFormat,
         else => return error.OtherFormat,
     };
-    if (found != version) return error.VersionUnsupported;
+    if (found < oldest or found > newest) return error.VersionUnsupported;
     return root.object;
 }
 
@@ -48,4 +57,17 @@ test "an envelope names its format and version, read with numbers either way" {
     try std.testing.expectError(error.OtherFormat, checkEnvelope(try parse(allocator, "[]", false), "egg9.thing", 3));
     try std.testing.expectError(error.OtherFormat, checkEnvelope(try parse(allocator, "{\"format\":\"egg9.thing\"}", false), "egg9.thing", 3));
     try std.testing.expectError(error.OtherFormat, checkEnvelope(try parse(allocator, "{\"format\":\"egg9.thing\",\"version\":\"3\"}", false), "egg9.thing", 3));
+}
+
+test "an envelope read across versions takes each from the oldest to the newest and none outside them" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const allocator = arena.allocator();
+    for ([_]i64{ 1, 2, 3 }) |version| {
+        const text = try std.fmt.allocPrint(allocator, "{{\"format\":\"egg9.thing\",\"version\":{d}}}", .{version});
+        const root = try std.json.parseFromSliceLeaky(std.json.Value, allocator, text, .{});
+        _ = try checkEnvelopeVersions(root, "egg9.thing", 1, 3);
+        try std.testing.expectError(error.VersionUnsupported, checkEnvelopeVersions(root, "egg9.thing", version + 1, 4));
+        try std.testing.expectError(error.VersionUnsupported, checkEnvelopeVersions(root, "egg9.thing", 0, version - 1));
+    }
 }

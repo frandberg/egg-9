@@ -42,21 +42,48 @@ pub fn deinit(self: *RigAssets) void {
     self.added.deinit();
 }
 
-/// The skeleton of the rig `handle`, made from it through `assets` the first time. Its load's errors.
-pub fn findSkeleton(self: *RigAssets, assets: *AssetSet, handle: asset.RigHandle) (core.Assets.Error || std.mem.Allocator.Error)!*const rig2d.Skeleton {
+/// What `findSkeleton` fails with: its load, its meshes' atlases' loads, a mesh's sprite its atlas lacks,
+/// and a skeleton its rig cannot make (`rig2d.Skeleton.InitError`) — each logged with the rig.
+pub const FindSkeletonError = core.Assets.Error || rig2d.Skeleton.InitError || error{AtlasSpriteUnknown};
+
+/// The skeleton of the rig `handle`, made from it through `assets` the first time, its meshes' atlases
+/// loaded for their sprites' sizes.
+pub fn findSkeleton(self: *RigAssets, assets: *AssetSet, handle: asset.RigHandle) FindSkeletonError!*const rig2d.Skeleton {
     if (self.skeletons.get(handle)) |skeleton| return skeleton;
     const file = try assets.loadRig(handle);
+    // A mesh's vertices are placed by its sprite's size; a quad's is not read.
+    const sizes = try self.allocator.alloc([2]f32, file.attachments.len);
+    defer self.allocator.free(sizes);
+    for (file.attachments, sizes) |attachment, *size| {
+        size.* = .{ 0, 0 };
+        if (attachment.mesh == null) continue;
+        const atlas_handle = asset.AtlasHandle.parse(attachment.atlas) catch unreachable; // the rig's own validation checked it
+        const atlas = try assets.loadAtlas(atlas_handle);
+        const index = atlas.find(attachment.sprite) orelse {
+            log.warn("rig {f}: atlas {f} has no sprite named '{s}'", .{ handle, atlas_handle, attachment.sprite });
+            return error.AtlasSpriteUnknown;
+        };
+        const sprite = atlas.sprite(index) orelse unreachable; // found above
+        size.* = .{ @floatFromInt(sprite.size.width), @floatFromInt(sprite.size.height) };
+    }
     try self.skeletons.ensureUnusedCapacity(self.allocator, 1);
     const skeleton = try self.allocator.create(rig2d.Skeleton);
     errdefer self.allocator.destroy(skeleton);
-    skeleton.* = try .init(self.allocator, file);
+    skeleton.* = rig2d.Skeleton.init(self.allocator, file, sizes) catch |err| {
+        switch (err) {
+            error.OutOfMemory => {},
+            error.RigMeshVertexOutOfBounds => log.warn("rig {f} has a mesh vertex outside its sprite", .{handle}),
+            error.RigMeshBoneDegenerate => log.warn("rig {f} weights a mesh to a bone scaled to nothing at rest", .{handle}),
+        }
+        return err;
+    };
     self.skeletons.putAssumeCapacity(handle, skeleton);
     return skeleton;
 }
 
 /// What `findClip` fails with: its load, a clip of another rig — logged with both — and what it names
 /// that its rig lacks, logged with the name.
-pub const FindClipError = core.Assets.Error || rig2d.Clip.InitError || error{RigClipOfAnotherRig};
+pub const FindClipError = FindSkeletonError || rig2d.Clip.InitError || error{RigClipOfAnotherRig};
 
 /// The clip `handle` resolved against the skeleton of `rig`, made the first time. A clip whose file names
 /// another rig is `error.RigClipOfAnotherRig`.
@@ -74,9 +101,12 @@ pub fn findClip(self: *RigAssets, assets: *AssetSet, rig: asset.RigHandle, handl
     const loaded = try self.allocator.create(Loaded);
     errdefer self.allocator.destroy(loaded);
     loaded.* = .{ .handle = handle, .clip = rig2d.Clip.init(self.allocator, skeleton, file) catch |err| {
-        if (err == error.RigClipNameMissing) {
+        if (err != error.OutOfMemory) {
             const mismatch = file.checkAgainst(skeleton.rig).?;
-            log.warn("rig clip {f} names the {t} '{s}', which its rig {f} lacks", .{ handle, mismatch.what, mismatch.name, rig });
+            switch (mismatch.what) {
+                .bone, .slot, .attachment, .draw_order => log.warn("rig clip {f} names the {t} '{s}', which its rig {f} lacks", .{ handle, mismatch.what, mismatch.name, rig }),
+                .deform_not_mesh, .deform_miscounted => log.warn("rig clip {f} deforms the attachment '{s}' of its rig {f}, which is no mesh of as many vertices", .{ handle, mismatch.name, rig }),
+            }
         }
         return err;
     } };
@@ -162,4 +192,65 @@ test "a clip of another rig, or naming what its rig lacks, is refused by name; a
     defer std.testing.log_level = level;
     try std.testing.expectError(error.RigClipOfAnotherRig, rigs.findClip(&set, rig_handle, .fromInt(0x00000000_0000_4000_8000_000000000c01)));
     try std.testing.expectError(error.RigClipNameMissing, rigs.findClip(&set, rig_handle, .fromInt(0x00000000_0000_4000_8000_000000000c02)));
+}
+
+test "a rig's meshes are placed by their sprites' sizes from their atlases; a sprite the atlas lacks or a vertex outside it is refused by name" {
+    // An `Assets` holding three rigs of one mesh each and the atlas they name, whose one sprite, `flag`,
+    // is 10 by 6: the calls a set makes to load, wait for, read and give back a rig or an atlas.
+    const Files = struct {
+        var arena: std.heap.ArenaAllocator = undefined;
+        var rigs: [3]asset.Rig = undefined;
+        var layout: asset.AtlasLayout = undefined;
+        fn loadRig(_: *anyopaque, _: asset.RigHandle) core.Assets.Error!void {}
+        fn loadAtlas(_: *anyopaque, _: asset.AtlasHandle) core.Assets.Error!void {}
+        fn wait(_: *anyopaque, _: asset.Handle) core.Assets.Error!void {}
+        fn getRig(_: *anyopaque, handle: asset.RigHandle) ?*const asset.Rig {
+            return &rigs[@intCast(handle.value & 0xf)];
+        }
+        fn getAtlas(_: *anyopaque, _: asset.AtlasHandle) ?core.Assets.Atlas {
+            return .{ .page = .{ .value = 0 }, .layout = &layout, .pixels_per_unit = 10, .filter = .linear };
+        }
+        fn unload(_: *anyopaque, _: asset.Handle) void {}
+        const vtab: core.Assets.VTab = vtab: {
+            var table: core.Assets.VTab = undefined;
+            table.loadRig = &loadRig;
+            table.loadAtlas = &loadAtlas;
+            table.wait = &wait;
+            table.rig = &getRig;
+            table.atlas = &getAtlas;
+            table.unload = &unload;
+            break :vtab table;
+        };
+    };
+    Files.arena = .init(std.testing.allocator);
+    defer Files.arena.deinit();
+    const arena = Files.arena.allocator();
+    Files.layout = try asset.AtlasLayout.parse(arena,
+        \\{"frames": [{"filename": "flag", "frame": {"x": 0, "y": 0, "w": 10, "h": 6}, "rotated": false, "trimmed": false,
+        \\  "spriteSourceSize": {"x": 0, "y": 0, "w": 10, "h": 6}, "sourceSize": {"w": 10, "h": 6}}],
+        \\ "meta": {"image": "flag.png", "size": {"w": 10, "h": 6}}}
+    );
+    const head = "{\"format\": \"egg9.rig\", \"version\": 2, \"bones\": [{\"name\": \"root\"}], \"attachments\": [{\"name\": \"flag\", \"atlas\": \"00000000-0000-4000-8000-000000000001\", ";
+    Files.rigs = .{
+        try asset.Rig.parse(arena, head ++ "\"sprite\": \"flag\", \"mesh\": {\"vertices\": [[0, 0], [10, 6], [5, 3]], \"triangles\": [[0, 1, 2]]}}]}"),
+        try asset.Rig.parse(arena, head ++ "\"sprite\": \"banner\", \"mesh\": {\"vertices\": [[0, 0], [10, 6], [5, 3]], \"triangles\": [[0, 1, 2]]}}]}"),
+        try asset.Rig.parse(arena, head ++ "\"sprite\": \"flag\", \"mesh\": {\"vertices\": [[0, 0], [11, 6], [5, 3]], \"triangles\": [[0, 1, 2]]}}]}"),
+    };
+    var context: u8 = 0;
+    var set: AssetSet = .init(std.testing.allocator, .{ .ctx = &context, .vtab = &Files.vtab });
+    defer set.deinit();
+    var rigs = init(std.testing.allocator);
+    defer rigs.deinit();
+
+    // The flag's bottom-right corner, at (10, 6) on its sprite, is 5 right of its center and 3 down.
+    const skeleton = try rigs.findSkeleton(&set, .fromInt(0x00000000_0000_4000_8000_0000000000a0));
+    const corner = skeleton.attachments[0].mesh.?.vertices[1];
+    try std.testing.expectEqual(@as(f32, 5), corner.x);
+    try std.testing.expectEqual(@as(f32, -3), corner.y);
+
+    const level = std.testing.log_level;
+    std.testing.log_level = .err;
+    defer std.testing.log_level = level;
+    try std.testing.expectError(error.AtlasSpriteUnknown, rigs.findSkeleton(&set, .fromInt(0x00000000_0000_4000_8000_0000000000a1)));
+    try std.testing.expectError(error.RigMeshVertexOutOfBounds, rigs.findSkeleton(&set, .fromInt(0x00000000_0000_4000_8000_0000000000a2)));
 }

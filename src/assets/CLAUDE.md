@@ -279,8 +279,32 @@ design principles; `build/CLAUDE.md` holds the build graph that consumes these f
     the reference belongs in the file for the tilemap's reason: the file is what the tool that authors
     it writes, and a metadata field would be a second place to keep in step with it. Each format
     checks only that the text is a version-4 uuid (`uuid_text.zig`).
+  - **A part may be a mesh** (`Rig.Mesh`): its sprite as triangles over vertices placed on the
+    sprite's image — given with their triangles, or a grid over the whole sprite — and **weighted** to
+    bones by hand (`weights`, at most four a vertex, summing to 1), by a skin worked out at rest from
+    how near each listed bone's segment is (`skin`), or by neither, when the slot's bone moves it as it
+    moves a quad. A weighted mesh names the bone it is laid out on, so its placement means what a
+    quad's does, relative to a bone. **A clip deforms a mesh** (`RigClip.DeformTrack`), an offset per
+    vertex in the part's own frame, keyed under a slot and eased like every key. Spine's model, which
+    is what an artist's tool writes and what punchy squash and stretch needs: a quad turns and scales,
+    a mesh bends.
+    - **Vertices are in the sprite's pixels, y down, as the image is**, not the part's frame: what an
+      artist places on the art, and what a renderer samples. The part's frame — centered, +y up — is
+      derived where the sprite's size is known (`engine.rig2d.Skeleton`), which the format is not:
+      that a vertex lies on its sprite is checked there, as a sprite's existence is.
+    - **A grid is a mesh of its own shape**, not vertices a tool writes out, so the squash-and-stretch
+      case — a body bent along a bone — is three numbers in the file.
+    - **What a weight or a skin names is checked in the rig** (`validate`); what a deform names — a
+      mesh of the rig, with as many vertices as it has offsets — is `checkAgainst`'s, as every name a
+      clip holds is.
+  - **Versions grow by what they add**: a rig and a clip at version 2 are read from version 1
+    (`envelope.checkEnvelopeVersions`), a version-1 file being a version-2 one without meshes or
+    deforms. The version is bumped so that a reader of version 1 refuses a file that may hold them by
+    its version, not by an unknown field; a file of version 1 that holds them anyway is read, since
+    nothing it means changes.
   - **The build checks a clip against its rig** (`RigClip.checkAgainst`: every bone, slot and
-    attachment it names is its rig's, and each draw order names each slot once), which the format
+    attachment it names is its rig's, each draw order names each slot once, and each deform names a
+    mesh of as many vertices as its offsets), which the format
     alone cannot: it needs the rig the uuid names, and the build never handles a uuid, so it is
     `asset_registry names`' (`src/tools/asset_registry/CLAUDE.md`), which already reads both files to
     name their parts. A clip naming no registered rig, or an asset of another kind, fails the step the

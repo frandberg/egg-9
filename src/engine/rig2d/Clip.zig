@@ -25,6 +25,28 @@ pub const SlotTracks = struct {
     /// Each attachment key's attachment, by index into the skeleton's, beside its time.
     attachment_times: []f32,
     attachments: []?u16,
+    deforms: []Deform,
+};
+
+/// A mesh part's vertices moved over time: an index into the skeleton's attachments, a mesh's, and
+/// its keys, each an offset per vertex of the mesh.
+pub const Deform = struct {
+    attachment: u16,
+    keys: []const RigClip.DeformKey,
+};
+
+/// A deform at a time: each vertex's offset is `from`'s eased `along` the way to `to`'s.
+pub const DeformSample = struct {
+    from: []const [2]f32,
+    to: []const [2]f32,
+    along: f32,
+
+    /// The offset of the vertex at `index`.
+    pub fn offset(self: DeformSample, index: usize) math.Vec2f {
+        const from = self.from[index];
+        const to = self.to[index];
+        return .{ .x = from[0] + (to[0] - from[0]) * self.along, .y = from[1] + (to[1] - from[1]) * self.along };
+    }
 };
 
 pub const DrawOrder = struct {
@@ -48,16 +70,20 @@ slots: []SlotTracks,
 draw_orders: []DrawOrder,
 events: []Event,
 
-/// What `init` fails with: what the clip names that the skeleton's rig lacks — logged by the caller,
-/// who knows the clip's name — and out of memory.
-pub const InitError = std.mem.Allocator.Error || error{RigClipNameMissing};
+/// What `init` fails with: what the clip names that the skeleton's rig lacks, and a deform its rig's
+/// part cannot take — logged by the caller, who knows the clip's name — and out of memory.
+pub const InitError = std.mem.Allocator.Error || error{ RigClipNameMissing, RigClipDeformMismatched };
 
 /// `file` resolved against `skeleton`. `error.RigClipNameMissing` when it names a bone, a slot or an
-/// attachment the skeleton's rig lacks, or a draw order not of its slots (`RigClip.checkAgainst` says
-/// which).
+/// attachment the skeleton's rig lacks, or a draw order not of its slots;
+/// `error.RigClipDeformMismatched` when it deforms a part that is no mesh, or by offsets not one per
+/// vertex of its mesh (`RigClip.checkAgainst` says which).
 pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *const RigClip) InitError!Clip {
     const rig = &skeleton.rig;
-    if (file.checkAgainst(rig.*) != null) return error.RigClipNameMissing;
+    if (file.checkAgainst(rig.*)) |mismatch| return switch (mismatch.what) {
+        .bone, .slot, .attachment, .draw_order => error.RigClipNameMissing,
+        .deform_not_mesh, .deform_miscounted => error.RigClipDeformMismatched,
+    };
     var arena_state: std.heap.ArenaAllocator = .init(allocator);
     errdefer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -74,7 +100,9 @@ pub fn init(allocator: std.mem.Allocator, skeleton: *const Skeleton, file: *cons
             time.* = key.time;
             attachment.* = if (key.name) |name| @intCast(rig.findAttachment(name).?) else null;
         }
-        made.* = .{ .slot = @intCast(rig.findSlot(tracks.slot).?), .color = tracks.color, .attachment_times = times, .attachments = attachments };
+        const deforms = try arena.alloc(Deform, tracks.deform.len);
+        for (tracks.deform, deforms) |deform, *resolved| resolved.* = .{ .attachment = @intCast(rig.findAttachment(deform.attachment).?), .keys = deform.keys };
+        made.* = .{ .slot = @intCast(rig.findSlot(tracks.slot).?), .color = tracks.color, .attachment_times = times, .attachments = attachments, .deforms = deforms };
     }
 
     const draw_orders = try arena.alloc(DrawOrder, clip.draw_order.len);
@@ -164,6 +192,14 @@ pub fn sampleColor(keys: []const RigClip.ColorKey, time: f32) ?math.Color {
     return .{ .r = mixed[0], .g = mixed[1], .b = mixed[2], .a = mixed[3] };
 }
 
+/// A deform's offsets at `time`; `null` before its first key, or with none.
+pub fn sampleDeform(keys: []const RigClip.DeformKey, time: f32) ?DeformSample {
+    const span = findSpan(RigClip.DeformKey, keys, time) orelse return null;
+    const from = keys[span.index];
+    if (span.fraction == 0) return .{ .from = from.offsets, .to = from.offsets, .along = 0 };
+    return .{ .from = from.offsets, .to = keys[span.index + 1].offsets, .along = ease(from, span.fraction) };
+}
+
 /// The attachment a slot's track shows at `time`; `null` before its first key, and the outer optional
 /// set but empty for a key showing nothing.
 pub fn sampleAttachment(slot: SlotTracks, time: f32) ??u16 {
@@ -207,7 +243,7 @@ test "a clip resolves its names to the skeleton's indices, and refuses one the r
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes);
     defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(), testing.clip_json);
     var clip = try init(std.testing.allocator, &skeleton, &file);
@@ -222,13 +258,43 @@ test "a clip resolves its names to the skeleton's indices, and refuses one the r
 
     const other = try RigClip.parse(arena.allocator(), "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"rig\": \"00000000-0000-4000-8000-0000000000a1\", \"duration\": 1, \"bones\": [{\"bone\": \"tail\"}]}");
     try std.testing.expectError(error.RigClipNameMissing, init(std.testing.allocator, &skeleton, &other));
+    // The sword is drawn as its quad: it has no vertices to move.
+    const quad = try RigClip.parse(arena.allocator(), "{\"format\": \"egg9.rig_clip\", \"version\": 2, \"rig\": \"00000000-0000-4000-8000-0000000000a1\", \"duration\": 1, \"slots\": [{\"slot\": \"item\", \"deform\": [{\"attachment\": \"sword\", \"keys\": [{\"time\": 0, \"offsets\": []}]}]}]}");
+    try std.testing.expectError(error.RigClipDeformMismatched, init(std.testing.allocator, &skeleton, &quad));
+}
+
+test "a deform resolves to its mesh's index, refuses offsets not one per vertex, and eases between its keys" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.mesh_rig_json);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.mesh_sizes);
+    defer skeleton.deinit();
+    const file = try RigClip.parse(arena.allocator(),
+        \\{"format": "egg9.rig_clip", "version": 2, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "slots": [{"slot": "body", "deform": [{"attachment": "weighted", "keys": [
+        \\   {"time": 0.5, "offsets": [[0, 0], [2, 4], [0, 0]], "ease": "out_quad"}, {"time": 1, "offsets": [[0, 0], [4, 0], [0, 0]]}]}]}]}
+    );
+    var clip = try init(std.testing.allocator, &skeleton, &file);
+    defer clip.deinit();
+    const deform = clip.slots[0].deforms[0];
+    try std.testing.expectEqual(@as(u16, 1), deform.attachment);
+    try std.testing.expectEqual(@as(?DeformSample, null), sampleDeform(deform.keys, 0.25));
+    // Out-quad half way is three quarters: (2, 4) three quarters toward (4, 0).
+    const eased = sampleDeform(deform.keys, 0.75).?.offset(1);
+    try std.testing.expectApproxEqAbs(@as(f32, 3.5), eased.x, 1e-5);
+    try std.testing.expectApproxEqAbs(@as(f32, 1), eased.y, 1e-5);
+    try std.testing.expectEqual(math.Vec2f{ .x = 4, .y = 0 }, sampleDeform(deform.keys, 1).?.offset(1));
+
+    // The weighted mesh has three vertices, not two.
+    const short = try RigClip.parse(arena.allocator(), "{\"format\": \"egg9.rig_clip\", \"version\": 2, \"rig\": \"00000000-0000-4000-8000-0000000000a1\", \"duration\": 1, \"slots\": [{\"slot\": \"body\", \"deform\": [{\"attachment\": \"weighted\", \"keys\": [{\"time\": 0, \"offsets\": [[0, 0], [0, 0]]}]}]}]}");
+    try std.testing.expectError(error.RigClipDeformMismatched, init(std.testing.allocator, &skeleton, &short));
 }
 
 test "a clip resolving runs out of memory at every allocation, leaving nothing" {
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes);
     defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(), testing.clip_json);
     var index: usize = 0;
@@ -278,7 +344,7 @@ test "attachments and draw orders step, and events are found once each within a 
     var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
     defer arena.deinit();
     const rig = try asset.Rig.parse(arena.allocator(), Skeleton.testing.rig_json);
-    var skeleton = try Skeleton.init(std.testing.allocator, &rig);
+    var skeleton = try Skeleton.init(std.testing.allocator, &rig, &Skeleton.testing.sizes);
     defer skeleton.deinit();
     const file = try RigClip.parse(arena.allocator(), testing.clip_json);
     var clip = try init(std.testing.allocator, &skeleton, &file);
