@@ -226,8 +226,8 @@ At the root:
     pipeline's baked WAV and Ogg loaded into a real mixer at their channels and lengths and the Ogg
     played with its channels apart — scene loading, a scene's kind
     read from its file, a 3D scene's file refused by it by name, a scene
-    requested without blocking — its prefabs, nested ones, and a missing prefab or asset failing the
-    poll by name — and drawn bounds against the real manager;
+    requested without blocking — its prefabs, nested ones, a missing prefab or asset failing the
+    poll by name, and its sources' sounds loaded for a world with audio and none for one without — and drawn bounds against the real manager;
   - **`tests/audio/`**: the engine's audio sources (`engine.audio.SourceSet`) in a real mixer rendered
     with no output, their sounds through the real asset manager — a source heard from where it is
     placed and moved only once flushed, every source moved flushed however many batches it takes, one

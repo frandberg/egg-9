@@ -361,7 +361,7 @@ test "a scene requested without blocking is ready once its prefabs and what its 
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
-    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
+    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), null, fixtures.placed);
     const level = while (true) {
         if (try load.poll()) |level| break level;
     };
@@ -377,6 +377,36 @@ test "a scene requested without blocking is ready once its prefabs and what its 
     try testing.expectEqual(null, manager.sceneBytes(fixtures.placed));
 }
 
+test "a scene requested without blocking loads its sources' sounds for a world with audio, and none for one without" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const root = try makeArtifactRoot(arena_state.allocator(), &tmp);
+
+    // An app declaring no audio: its manager has none, and the scene loads silent, never refused.
+    {
+        var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
+        defer manager.deinit();
+        var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), null, fixtures.chiming);
+        defer load.deinit();
+        const level = while (true) {
+            if (try load.poll()) |level| break level;
+        };
+        try testing.expect(level.entity(try asset.EntityUuid.parse("00000000-0000-4000-8000-000000000051")).?.source != null);
+        try testing.expect(!load.assets.holds(.{ .sound = fixtures.chirp }));
+    }
+    // With audio, the sound is ready for the world's own reference.
+    var mixer: Mixer = try .init(testing.allocator, .{});
+    defer mixer.deinit();
+    var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, mixer.audio(), root);
+    defer manager.deinit();
+    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), mixer.audio(), fixtures.chiming);
+    defer load.deinit();
+    while (try load.poll() == null) {}
+    try testing.expect(manager.sound(fixtures.chirp) != null);
+}
+
 test "a scene requested without blocking reads a nested prefab once the prefab nesting it is read" {
     var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
     defer arena_state.deinit();
@@ -386,7 +416,7 @@ test "a scene requested without blocking reads a nested prefab once the prefab n
     var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
     defer manager.deinit();
 
-    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), fixtures.lamps);
+    var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), null, fixtures.lamps);
     defer load.deinit();
     const level = while (true) {
         if (try load.poll()) |level| break level;
@@ -411,7 +441,7 @@ test "a scene requested without blocking fails its poll with a prefab's or an as
         var manager = try Manager(.{}).init(testing.allocator, testing.io, {}, null, root);
         defer manager.deinit();
 
-        var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), fixtures.placed);
+        var load = try engine.scene2d.SceneLoad.start(testing.allocator, manager.assets(), null, fixtures.placed);
         defer load.deinit();
         const failed = while (true) {
             if (load.poll()) |ready| {

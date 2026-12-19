@@ -1116,10 +1116,10 @@ sprite. What an entity *means* — roles, rules, input — stays the app's, in i
     assets or be named in `names_none` (`scene2d/dependencies.zig`), so a component added later cannot
     be forgotten. `tests/world/world2d.zig` checks the lists against what `World2D.init` loads: no entry
     of the manager is added by a world made from a ready load.
-  - **A scene's sounds are loaded with it**, a source's like a sprite's atlas, so a `SceneLoad` of a
-    scene with sources needs an `Assets` with audio (`error.AssetNeedsAudio` otherwise). A world given
-    no audio ignores its sources and loads none of their sounds; one whose scene came ready from a
-    load holds them as the load did.
+  - **A scene's sounds are loaded with it only for a world that plays them**: `SceneLoad.start` takes
+    the `?core.Audio` its world will be given, and with none starts no sound — as a world given none
+    loads none — so a scene authored with sources loads silent for an app declaring no audio, never
+    refused for want of it (`error.AssetNeedsAudio`).
   - **Not listed by the build into the manifest**: the build cannot import the engine, so it would
     hold a second copy of what each component loads, and the editor serves scenes from their sources,
     which no manifest lists. The steps that run one after another are small JSON reads.

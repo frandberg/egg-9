@@ -79,6 +79,14 @@ pub const slab_parts: asset.CollisionMeshLayout.Parts = .{
 pub const quad_positions: []const [3]f32 = &.{ .{ 0, 0, 0 }, .{ 1, 0, 0 }, .{ 1, 1, 0 }, .{ 0, 1, 0 } };
 pub const quad_indices: []const u32 = &.{ 0, 1, 2, 2, 3, 0 };
 
+/// A scene of one entity playing the sound `chirp` from where it is.
+pub const chiming_bytes =
+    \\{"format":"egg9.scene2d","version":2,"entities":[
+    \\  {"uuid":"00000000-0000-4000-8000-000000000051","components":{"tag":"bell",
+    \\    "transform":{"position":{"x":0,"y":0,"z":0}},"source":{"sound":"1b8c9d0e-f2a3-4b4c-9d5e-7f8091a2b3c4","looping":true}}}
+    \\]}
+;
+
 /// A sound: a tenth of a second of mono frames at 8 kHz, every sample half of full scale.
 pub const chirp_samples: [800]i16 = @splat(16384);
 /// The same sound in stereo, every sample a quarter of full scale: what a later build may make of it.
@@ -105,7 +113,8 @@ const registry_json =
     \\ {"name":"torn","uuid":"f6a7b8c9-d0e1-4f2a-9b3c-5d6e7f8091a2","source_path":"models/torn.glb","metadata":{"mesh":{}}},
     \\ {"name":"chunked","uuid":"0a7b8c9d-e1f2-4a3b-8c4d-6e7f8091a2b3","source_path":"models/chunked.glb","metadata":{"mesh":{}}},
     \\ {"name":"chirp","uuid":"1b8c9d0e-f2a3-4b4c-9d5e-7f8091a2b3c4","source_path":"sounds/chirp.wav","metadata":{"sound":{}}},
-    \\ {"name":"cracked","uuid":"2c9d0e1f-a3b4-4c5d-8e6f-8091a2b3c4d5","source_path":"sounds/cracked.wav","metadata":{"sound":{}}}]
+    \\ {"name":"cracked","uuid":"2c9d0e1f-a3b4-4c5d-8e6f-8091a2b3c4d5","source_path":"sounds/cracked.wav","metadata":{"sound":{}}},
+    \\ {"name":"chiming","uuid":"3d0e1f2a-b4c5-4d6e-9f70-91a2b3c4d5e6","source_path":"scenes/chiming.json","metadata":{"scene":{}}}]
 ;
 
 /// An artifact root holding `manifest.json` (relative paths, as a packaged install has them) and the
@@ -125,6 +134,7 @@ pub fn makeArtifactRoot(arena: std.mem.Allocator, tmp: *std.testing.TmpDir) ![]c
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/nowhere.json", .data = nowhere_bytes });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/lit_hud.json", .data = lit_hud_bytes });
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/deep.json", .data = deep_bytes });
+    try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "scenes/chiming.json", .data = chiming_bytes });
     try tmp.dir.createDirPath(std.testing.io, "tilemaps");
     try tmp.dir.writeFile(std.testing.io, .{ .sub_path = "tilemaps/ground.json", .data = tilemap_bytes });
     try tmp.dir.createDirPath(std.testing.io, "prefabs");
@@ -325,6 +335,8 @@ pub const deep: asset.SceneHandle = .fromInt(0x125634c3_1ad7_4c28_815f_b35cf71f0
 /// A shader the manifest names and no file holds: a test writes the artifact it needs.
 pub const tint: asset.ShaderHandle = .fromInt(0xb2c3d4e5_f6a7_4b8c_9d0e_1f2a3b4c5d6e);
 
+/// `chiming_bytes`: a scene whose one entity plays `chirp`.
+pub const chiming: asset.SceneHandle = .fromInt(0x3d0e1f2a_b4c5_4d6e_9f70_91a2b3c4d5e6);
 /// `chirp_samples`, a sound.
 pub const chirp: asset.SoundHandle = .fromInt(0x1b8c9d0e_f2a3_4b4c_9d5e_7f8091a2b3c4);
 /// A sound whose file is a sample short.

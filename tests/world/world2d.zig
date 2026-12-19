@@ -1171,7 +1171,7 @@ test "a world made from a scene requested without blocking loads nothing it did 
     var manager = try GpuManager.init(std.testing.allocator, io, backend.gpuContext(), null, try std.fs.path.join(arena, &.{ ".zig-cache", "tmp", &tmp.sub_path }));
     defer manager.deinit();
 
-    var load = try engine.scene2d.SceneLoad.start(std.testing.allocator, manager.assets(), scene_handle);
+    var load = try engine.scene2d.SceneLoad.start(std.testing.allocator, manager.assets(), null, scene_handle);
     defer load.deinit();
     const scene = while (true) {
         if (try load.poll()) |scene| break scene;
