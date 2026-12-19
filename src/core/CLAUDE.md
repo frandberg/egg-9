@@ -238,7 +238,10 @@ Key pieces:
     `asset`'s own (`format/Tilemap.zig`, pure `std`), so `core` can read it and the build has already
     validated it, where a scene's belongs to `engine`. Headless like scenes. The tileset atlas it
     names is *not* loaded with it — whoever draws the tilemap loads that through an `AssetSet`, which
-    owns the atlas's lifetime.
+    owns the atlas's lifetime. **Rigs and rig clips are the same** (`loadRig`/`rig`,
+    `loadRigClip`/`rigClip`): `asset`'s own formats, parsed and handed back, headless; a rig's atlases
+    and a clip's rig are not loaded with them, nor is a clip checked against its rig here — whatever
+    plays it does both.
   - **`revision()` says when what is loaded was replaced** — a reload after a build, which only an
     app declaring `reload_assets` gets (`src/application/CLAUDE.md`). What an accessor hands out — a
     texture's handle, an atlas's layout, a scene's bytes — is valid until it moves; a tilemap's

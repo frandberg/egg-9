@@ -205,6 +205,22 @@ const test_registry_json =
     \\    "metadata": {
     \\      "sound": {}
     \\    }
+    \\  },
+    \\  {
+    \\    "name": "hero",
+    \\    "uuid": "4b1c9e2a-6d3f-4a8b-9c7e-2f1a0b3c4d5e",
+    \\    "source_path": "rigs/hero.json",
+    \\    "metadata": {
+    \\      "rig": {}
+    \\    }
+    \\  },
+    \\  {
+    \\    "name": "hero_attack",
+    \\    "uuid": "7e6d5c4b-3a29-4180-9f8e-7d6c5b4a3928",
+    \\    "source_path": "rigs/hero_attack.json",
+    \\    "metadata": {
+    \\      "rig_clip": {}
+    \\    }
     \\  }
     \\]
 ;
@@ -216,7 +232,7 @@ test "registry round-trips through json byte-for-byte" {
     defer arena.deinit();
 
     var registry = try Registry.parse(arena.allocator(), test_registry_json);
-    try std.testing.expectEqual(@as(usize, 6), registry.entries.items.len);
+    try std.testing.expectEqual(@as(usize, 8), registry.entries.items.len);
 
     var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
     defer out.deinit();
@@ -288,6 +304,14 @@ test "entry kind and handle follow the metadata tag" {
     try std.testing.expectEqual(format.Kind.sound, sound_entry.kind());
     try std.testing.expectEqual(format.Kind.sound, sound_entry.handle().kind());
     try std.testing.expect(sound_entry.handle().sound.eql(sound_entry.uuid.as(handles.SoundHandle)));
+
+    const rig_entry = registry.find("hero") orelse return error.AssetNotFound;
+    try std.testing.expectEqual(format.Kind.rig, rig_entry.handle().kind());
+    try std.testing.expect(rig_entry.handle().rig.eql(rig_entry.uuid.as(handles.RigHandle)));
+
+    const clip_entry = registry.find("hero_attack") orelse return error.AssetNotFound;
+    try std.testing.expectEqual(format.Kind.rig_clip, clip_entry.handle().kind());
+    try std.testing.expect(clip_entry.handle().rig_clip.eql(clip_entry.uuid.as(handles.RigClipHandle)));
 }
 
 test "metadata defaults fill in for omitted fields" {
@@ -392,7 +416,8 @@ test "add and remove preserve file order" {
     };
     try registry.add(arena.allocator(), added);
     try std.testing.expectEqualStrings("jump", registry.entries.items[4].name);
-    try std.testing.expectEqualStrings("triangle_vert", registry.entries.items[5].name);
+    try std.testing.expectEqualStrings("hero_attack", registry.entries.items[6].name);
+    try std.testing.expectEqualStrings("triangle_vert", registry.entries.items[7].name);
 
     try std.testing.expectError(error.AssetNameTaken, registry.add(arena.allocator(), added));
 }

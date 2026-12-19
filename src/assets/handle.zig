@@ -33,6 +33,8 @@ pub const AnimatorHandle = utils.Uuid(.animator_asset);
 pub const MeshHandle = utils.Uuid(.mesh_asset);
 pub const CollisionMeshHandle = utils.Uuid(.collision_mesh_asset);
 pub const SoundHandle = utils.Uuid(.sound_asset);
+pub const RigHandle = utils.Uuid(.rig_asset);
+pub const RigClipHandle = utils.Uuid(.rig_clip_asset);
 
 /// An authored entity's identity in a scene file, and how authored data refers to an entity — in
 /// memory and on disk. Not an asset, but the scene format's own vocabulary, as `Uuid` is the
@@ -74,6 +76,35 @@ pub const Trigger = struct {
     index: u8,
 };
 
+/// A bone of a rig: the rig, and the bone's place in its `bones`. What the generated
+/// `asset_names.<rig>_bones` names, so a game finds a bone — where a hand is — without a name or a
+/// search; the rig it carries is checked where it is used.
+pub const RigBone = struct {
+    rig: RigHandle,
+    index: u16,
+};
+
+/// A slot of a rig, its place in its `slots`, as `RigBone` is a bone: what `<rig>_slots` names.
+pub const RigSlot = struct {
+    rig: RigHandle,
+    index: u16,
+};
+
+/// An attachment of a rig — a part — its place in its `attachments`, as `RigBone` is a bone: what
+/// `<rig>_attachments` names.
+pub const RigAttachment = struct {
+    rig: RigHandle,
+    index: u16,
+};
+
+/// An event of a rig clip: the clip, and the event's place among its names, each once in the order
+/// they first appear (`RigClip.listEventNames`). What the generated `asset_names.<clip>_events` names,
+/// so a game tells which event playback passed without comparing text.
+pub const RigEvent = struct {
+    clip: RigClipHandle,
+    index: u16,
+};
+
 /// Any asset's handle, its kind the active tag — how the manifest keys its entries, so a lookup of the
 /// wrong kind misses.
 pub const Handle = union(Kind) {
@@ -88,6 +119,8 @@ pub const Handle = union(Kind) {
     mesh: MeshHandle,
     collision_mesh: CollisionMeshHandle,
     sound: SoundHandle,
+    rig: RigHandle,
+    rig_clip: RigClipHandle,
 
     pub fn fromUuid(asset_kind: Kind, asset_uuid: Uuid) Handle {
         return switch (asset_kind) {
@@ -102,6 +135,8 @@ pub const Handle = union(Kind) {
             .mesh => .{ .mesh = .{ .value = asset_uuid.value } },
             .collision_mesh => .{ .collision_mesh = .{ .value = asset_uuid.value } },
             .sound => .{ .sound = .{ .value = asset_uuid.value } },
+            .rig => .{ .rig = .{ .value = asset_uuid.value } },
+            .rig_clip => .{ .rig_clip = .{ .value = asset_uuid.value } },
         };
     }
 

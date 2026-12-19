@@ -5,7 +5,7 @@
 //! `install_root.zig` beside it says where an installation keeps its artifacts.
 //!
 //! Loading is explicit and counted: `loadTexture`/`loadShader`/`loadAtlas`/`loadFont`/`loadMesh`/`loadScene`/
-//! `loadPrefab`/`loadTilemap`/`loadSound` do the work on the first load and take one more reference on every later one, `unload` drops a
+//! `loadPrefab`/`loadTilemap`/`loadRig`/`loadRigClip`/`loadSound` do the work on the first load and take one more reference on every later one, `unload` drops a
 //! reference and frees the asset at zero, and access (`texture`, `shaderCode`, …) never loads — see
 //! `src/core/CLAUDE.md`. A load that fails keeps its error, which `wait` and `status` report, until
 //! its last unload.
@@ -96,7 +96,7 @@ const Loaded = union(asset.Kind) {
     /// like shader code: `Scene.parse` copies everything out, so an app done with the bytes unloads
     /// them, and one that wants to parse them again keeps them.
     scene: []const u8,
-    tilemap: LoadedTilemap,
+    tilemap: Parsed(asset.Tilemap),
     /// A prefab file as authored — a scene file of its entities — kept as a scene's bytes are.
     prefab: []const u8,
     font: LoadedFont,
@@ -106,16 +106,20 @@ const Loaded = union(asset.Kind) {
     collision_mesh: LoadedCollisionMesh,
     /// The mixer's sound, destroyed with the asset.
     sound: core.Assets.Sound,
+    rig: Parsed(asset.Rig),
+    rig_clip: Parsed(asset.RigClip),
 };
 
-/// A parsed tilemap and the arena its strings and cells live in — per tilemap, like an atlas layout,
-/// so unloading reclaims it.
-const LoadedTilemap = struct {
-    arena: std.heap.ArenaAllocator,
-    /// Its own allocation, outside the arena, so the pointer `tilemap()` hands out stays valid when the
-    /// map rehashes.
-    map: *asset.Tilemap,
-};
+/// A file of one of `asset`'s own formats parsed — a tilemap, a rig, a rig clip — and the arena its
+/// strings and slices live in, per asset like an atlas layout, so unloading reclaims it.
+fn Parsed(comptime T: type) type {
+    return struct {
+        arena: std.heap.ArenaAllocator,
+        /// Its own allocation, outside the arena, so the pointer its accessor hands out stays valid
+        /// when the map of loaded assets rehashes, and through a reload, which replaces what it holds.
+        value: *T,
+    };
+}
 
 /// The format's filter as the device names it.
 fn toSamplerFilter(filter: asset.texture.Filter) Gpu.Sampler.Filter {
@@ -139,11 +143,11 @@ pub fn Manager(comptime config: Config) type {
         /// and out of memory.
         pub const StartError = std.mem.Allocator.Error || error{AssetNotFound};
         /// What a load fails with once started, as `wait` and `status` report it: reading the artifact
-        /// (whole, or a shader's words), a handle the manifest lacks, a shader, a tilemap or a sound that
-        /// is malformed — and with a device, uploading and decoding an image, an atlas's, a font's or a
+        /// (whole, or a shader's words), a handle the manifest lacks, a shader, a tilemap, a rig, a rig
+        /// clip or a sound that is malformed — and with a device, uploading and decoding an image, an atlas's, a font's or a
         /// mesh's layout and pages, and a mesh's buffer; without one, `AssetNeedsGpu` for what must be
         /// uploaded.
-        pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, ShaderArtifactInvalid, TilemapInvalid } || asset.SoundClip.ParseError || (if (config.hasGpu())
+        pub const LoadError = std.Io.Dir.ReadFileAllocError || std.Io.File.Reader.SizeError || std.Io.Reader.Error || error{ AssetNotFound, ShaderArtifactInvalid, TilemapInvalid, RigInvalid, RigClipInvalid } || asset.SoundClip.ParseError || (if (config.hasGpu())
             Gpu.Context.Error || asset.TextureImage.ParseError || asset.MeshLayout.BufferError || error{ TextureImageFormatMismatch, AtlasLayoutInvalid, AtlasLayoutUnreadable, FontLayoutInvalid, FontLayoutUnreadable, MeshLayoutInvalid, MeshLayoutUnreadable, AtlasNormalPageSizeMismatch }
         else
             error{AssetNeedsGpu}) || asset.CollisionMeshLayout.BufferError || error{ CollisionMeshLayoutInvalid, CollisionMeshLayoutUnreadable };
@@ -390,10 +394,10 @@ pub fn Manager(comptime config: Config) type {
                     arena.deinit();
                 },
                 .scene, .prefab, .animator => |bytes| self.allocator.free(bytes),
-                .tilemap => |loaded_tilemap| {
-                    var arena = loaded_tilemap.arena;
+                inline .tilemap, .rig, .rig_clip => |parsed| {
+                    var arena = parsed.arena;
                     arena.deinit();
-                    self.allocator.destroy(loaded_tilemap.map);
+                    self.allocator.destroy(parsed.value);
                 },
                 .sound => |loaded| self.destroySound(loaded.handle),
             }
@@ -520,7 +524,7 @@ pub fn Manager(comptime config: Config) type {
                     .normal_map = if (metadata.normal_map) |normal_map| try self.allocator.dupe(u8, normal_map) else null,
                 } },
                 .shader => |metadata| .{ .shader = try self.allocator.dupeSentinel(u8, metadata.entry_point, 0) },
-                .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh, .sound => .none,
+                .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh, .sound, .rig, .rig_clip => .none,
             } };
         }
 
@@ -545,7 +549,9 @@ pub fn Manager(comptime config: Config) type {
                 .scene => .{ .ready = .{ .scene = try readSceneFile(allocator, io, job) } },
                 .prefab => .{ .ready = .{ .prefab = try readSceneFile(allocator, io, job) } },
                 .animator => .{ .ready = .{ .animator = try readSceneFile(allocator, io, job) } },
-                .tilemap => .{ .ready = .{ .tilemap = try readTilemap(allocator, io, job.path) } },
+                .tilemap => .{ .ready = .{ .tilemap = try readParsed(asset.Tilemap, allocator, io, job.path) } },
+                .rig => .{ .ready = .{ .rig = try readParsed(asset.Rig, allocator, io, job.path) } },
+                .rig_clip => .{ .ready = .{ .rig_clip = try readParsed(asset.RigClip, allocator, io, job.path) } },
                 .collision_mesh => .{ .ready = .{ .collision_mesh = try readCollisionMesh(allocator, io, job.path) } },
                 .sound => try readSound(allocator, io, job.path),
             };
@@ -970,7 +976,7 @@ pub fn Manager(comptime config: Config) type {
                 .atlas => |loaded_atlas| @max(loaded_atlas.page.upload_ticket, if (loaded_atlas.normal_page) |normal_page| normal_page.upload_ticket else 0),
                 .font => |loaded_font| loaded_font.page.upload_ticket,
                 .mesh => |loaded_mesh| loaded_mesh.upload_ticket,
-                .shader, .scene, .tilemap, .prefab, .animator, .collision_mesh, .sound => null,
+                .shader, .scene, .tilemap, .prefab, .animator, .collision_mesh, .sound, .rig, .rig_clip => null,
             };
         }
 
@@ -1313,32 +1319,64 @@ pub fn Manager(comptime config: Config) type {
             try self.loadCounted(.{ .tilemap = handle });
         }
 
-        fn readTilemap(allocator: std.mem.Allocator, io: std.Io, path: []const u8) !LoadedTilemap {
+        /// A file of one of `asset`'s own formats read and parsed: `T` is `asset.Tilemap`, `asset.Rig` or
+        /// `asset.RigClip`, and a file it refuses is that kind's `…Invalid`, logged with the file and the
+        /// format's own error.
+        fn readParsed(comptime T: type, allocator: std.mem.Allocator, io: std.Io, path: []const u8) !Parsed(T) {
+            const what = comptime if (T == asset.Tilemap) "tilemap" else if (T == asset.Rig) "rig" else if (T == asset.RigClip) "rig clip" else unreachable;
             var arena: std.heap.ArenaAllocator = .init(allocator);
             errdefer arena.deinit();
             const bytes = std.Io.Dir.cwd().readFileAlloc(io, path, arena.allocator(), .limited(asset.max_source_bytes)) catch |err| {
-                if (err != error.OutOfMemory and err != error.Canceled) log.warn("tilemap '{s}': {t}", .{ path, err });
+                if (err != error.OutOfMemory and err != error.Canceled) log.warn(what ++ " '{s}': {t}", .{ path, err });
                 return err;
             };
             // The build validated it already; this catches an artifact edited behind the build's back.
-            const parsed = asset.Tilemap.parse(arena.allocator(), bytes) catch |err| switch (err) {
+            const parsed = T.parse(arena.allocator(), bytes) catch |err| switch (err) {
                 error.OutOfMemory => |e| return e,
                 else => {
-                    log.warn("tilemap '{s}' is malformed: {t}", .{ path, err });
-                    return error.TilemapInvalid;
+                    log.warn(what ++ " '{s}' is malformed: {t}", .{ path, err });
+                    if (T == asset.Tilemap) return error.TilemapInvalid;
+                    if (T == asset.Rig) return error.RigInvalid;
+                    return error.RigClipInvalid;
                 },
             };
-            const map = try allocator.create(asset.Tilemap);
-            errdefer allocator.destroy(map);
-            map.* = parsed;
-            return .{ .arena = arena, .map = map };
+            const value = try allocator.create(T);
+            errdefer allocator.destroy(value);
+            value.* = parsed;
+            return .{ .arena = arena, .value = value };
         }
 
         /// The loaded tilemap, or null if it has not been loaded. Never loads and never fails. The pointer
         /// is valid until the tilemap is unloaded.
         pub fn tilemap(self: *const Self, handle: asset.TilemapHandle) ?*const asset.Tilemap {
             const loaded = self.findResource(.{ .tilemap = handle }) orelse return null;
-            return loaded.tilemap.map;
+            return loaded.tilemap.value;
+        }
+
+        /// Reads and parses a rig. Counted, like `loadTexture`, and works without a GPU. The atlases its
+        /// parts name are not loaded here — whoever draws the rig loads them, and owns their lifetime.
+        pub fn loadRig(self: *Self, handle: asset.RigHandle) StartError!void {
+            try self.loadCounted(.{ .rig = handle });
+        }
+
+        /// The loaded rig, or null if it has not been loaded. Never loads and never fails. The pointer is
+        /// valid until the rig is unloaded; a reload replaces what it holds.
+        pub fn rig(self: *const Self, handle: asset.RigHandle) ?*const asset.Rig {
+            const loaded = self.findResource(.{ .rig = handle }) orelse return null;
+            return loaded.rig.value;
+        }
+
+        /// Reads and parses a rig clip. Counted, like `loadTexture`, and works without a GPU. Its rig is
+        /// not loaded here, nor is the clip checked against it: whoever plays it does both.
+        pub fn loadRigClip(self: *Self, handle: asset.RigClipHandle) StartError!void {
+            try self.loadCounted(.{ .rig_clip = handle });
+        }
+
+        /// The loaded rig clip, or null if it has not been loaded. Never loads and never fails. The
+        /// pointer is valid until the clip is unloaded; a reload replaces what it holds.
+        pub fn rigClip(self: *const Self, handle: asset.RigClipHandle) ?*const asset.RigClip {
+            const loaded = self.findResource(.{ .rig_clip = handle }) orelse return null;
+            return loaded.rig_clip.value;
         }
 
         /// Drops one reference, and frees the asset when that was the last. A no-op for something not
@@ -1402,8 +1440,8 @@ pub fn Manager(comptime config: Config) type {
         }
 
         /// Read the manifest again, and read again each loaded asset whose files or metadata changed,
-        /// in place: its count kept, its old resource released. A tilemap keeps its pointer, its
-        /// contents replaced. An asset whose load failed is read again whatever changed: the build may
+        /// in place: its count kept, its old resource released. A tilemap, a rig and a rig clip keep
+        /// their pointers, their contents replaced. An asset whose load failed is read again whatever changed: the build may
         /// have mended it. The revision moves when anything was replaced. How many were.
         ///
         /// **Changed is decided by content, not by path.** A default build's artifacts are one directory
@@ -1503,8 +1541,9 @@ pub fn Manager(comptime config: Config) type {
             return replaced;
         }
 
-        /// `handle`'s resource made `resource`, its count kept, or a failed load mended. A tilemap's map
-        /// stays where it was — the pointer `tilemap` hands out — its contents replaced.
+        /// `handle`'s resource made `resource`, its count kept, or a failed load mended. A tilemap, a rig
+        /// and a rig clip stay where they were — the pointer `tilemap`, `rig` and `rigClip` hand out —
+        /// their contents replaced.
         fn replace(self: *Self, handle: asset.Handle, resource: Loaded) void {
             const counted = self.loaded.getPtr(handle).?;
             const old = switch (counted.state) {
@@ -1516,13 +1555,13 @@ pub fn Manager(comptime config: Config) type {
                 .loading => unreachable,
             };
             switch (resource) {
-                .tilemap => |fresh| {
-                    const kept = old.tilemap;
-                    kept.map.* = fresh.map.*;
-                    self.allocator.destroy(fresh.map);
+                inline .tilemap, .rig, .rig_clip => |fresh, kind| {
+                    const kept = @field(old, @tagName(kind));
+                    kept.value.* = fresh.value.*;
+                    self.allocator.destroy(fresh.value);
                     var retired = kept.arena;
                     retired.deinit();
-                    counted.state = .{ .ready = .{ .tilemap = .{ .arena = fresh.arena, .map = kept.map } } };
+                    counted.state = .{ .ready = @unionInit(Loaded, @tagName(kind), .{ .arena = fresh.arena, .value = kept.value }) };
                 },
                 else => {
                     self.release(old);
@@ -1548,7 +1587,7 @@ pub fn Manager(comptime config: Config) type {
                     for (loaded_mesh.layout.textures) |page| if (!try self.isSamePage(old, new, page.page)) return false;
                 },
                 .collision_mesh => |loaded| if (!try self.isSamePage(old, new, loaded.layout.buffer)) return false,
-                .texture, .shader, .scene, .prefab, .tilemap, .animator, .sound => {},
+                .texture, .shader, .scene, .prefab, .tilemap, .animator, .sound, .rig, .rig_clip => {},
             }
             return true;
         }
@@ -1649,6 +1688,10 @@ pub fn Manager(comptime config: Config) type {
                 .sceneBytes = &Adapter.sceneBytes,
                 .loadTilemap = &Adapter.loadTilemap,
                 .tilemap = &Adapter.tilemap,
+                .loadRig = &Adapter.loadRig,
+                .rig = &Adapter.rig,
+                .loadRigClip = &Adapter.loadRigClip,
+                .rigClip = &Adapter.rigClip,
                 .loadPrefab = &Adapter.loadPrefab,
                 .prefabBytes = &Adapter.prefabBytes,
                 .loadAnimator = &Adapter.loadAnimator,
@@ -1742,6 +1785,18 @@ pub fn Manager(comptime config: Config) type {
             fn tilemap(ctx: *anyopaque, handle: asset.TilemapHandle) ?*const asset.Tilemap {
                 return from(ctx).tilemap(handle);
             }
+            fn loadRig(ctx: *anyopaque, handle: asset.RigHandle) !void {
+                return from(ctx).loadRig(handle);
+            }
+            fn rig(ctx: *anyopaque, handle: asset.RigHandle) ?*const asset.Rig {
+                return from(ctx).rig(handle);
+            }
+            fn loadRigClip(ctx: *anyopaque, handle: asset.RigClipHandle) !void {
+                return from(ctx).loadRigClip(handle);
+            }
+            fn rigClip(ctx: *anyopaque, handle: asset.RigClipHandle) ?*const asset.RigClip {
+                return from(ctx).rigClip(handle);
+            }
             fn unload(ctx: *anyopaque, handle: asset.Handle) void {
                 from(ctx).unload(handle);
             }
@@ -1828,6 +1883,10 @@ comptime {
     _ = &Headless.loadSound;
     _ = &Headless.sound;
     _ = &Headless.tilemap;
+    _ = &Headless.loadRig;
+    _ = &Headless.rig;
+    _ = &Headless.loadRigClip;
+    _ = &Headless.rigClip;
     _ = &Headless.unload;
     _ = &Headless.wait;
     _ = &Headless.status;

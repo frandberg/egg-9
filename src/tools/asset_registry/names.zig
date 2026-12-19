@@ -1,8 +1,9 @@
 //! `names`: the generated `asset_names.zig` — every registry asset as a kind-typed handle, every
 //! atlas's sprites and animations as indices, every scene's named entities as uuids and every
-//! prefab's as `asset.PrefabEntity`, each scene's collections as arrays and each animator's
-//! parameters typed by kind — which an app `@import`s so a renamed or removed asset, sprite, entity
-//! or parameter breaks its build.
+//! prefab's as `asset.PrefabEntity`, each scene's collections as arrays, each animator's
+//! parameters typed by kind, each rig's bones, slots and attachments and each rig clip's events —
+//! which an app `@import`s so a renamed or removed asset, sprite, entity, parameter or part breaks its
+//! build. A rig clip is checked against its rig here, where the registry's uuids are.
 //!
 //! Its own file, apart from `main.zig`, which is the command line: this is a generator.
 
@@ -47,6 +48,8 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
             .mesh => "MeshHandle",
             .collision_mesh => "CollisionMeshHandle",
             .sound => "SoundHandle",
+            .rig => "RigHandle",
+            .rig_clip => "RigClipHandle",
         };
         try writer.writeAll("pub const ");
         try writer.print("{f}", .{std.zig.fmtId(entry.name)});
@@ -111,23 +114,79 @@ pub fn renderNames(ctx: Context, writer: *std.Io.Writer, registry: asset.Registr
                     return fail("animator '{s}' ({s}): two parameters are named '{s}'", .{ entry.name, path, taken });
                 }
             },
+            .rig => {
+                const path = sources.rigs.find(entry.name) orelse
+                    return fail("no --rig-source given for rig '{s}'", .{entry.name});
+                const rig = try readRig(ctx, entry.name, path);
+                try renderRigParts(ctx.allocator, writer, entry.name, entry.uuid.as(asset.RigHandle), rig);
+            },
+            .rig_clip => {
+                const path = sources.rig_clips.find(entry.name) orelse
+                    return fail("no --rig-clip-source given for rig clip '{s}'", .{entry.name});
+                const bytes = try ops.readFile(ctx, path);
+                const clip = asset.RigClip.parse(ctx.allocator, bytes) catch |err| {
+                    return fail("unable to read rig clip '{s}' ({s}): {t}", .{ entry.name, path, err });
+                };
+                const rig_entry = switch (findClipRig(registry, clip)) {
+                    .rig => |rig_entry| rig_entry,
+                    .missing => return fail("rig clip '{s}' ({s}) names the rig {s}, which the registry has no asset of", .{ entry.name, path, clip.rig }),
+                    .other => |other| return fail("rig clip '{s}' ({s}) names the rig {s}, which is the {t} '{s}', not a rig", .{ entry.name, path, clip.rig, other.kind(), other.name }),
+                };
+                const rig_path = sources.rigs.find(rig_entry.name) orelse
+                    return fail("no --rig-source given for rig '{s}'", .{rig_entry.name});
+                const rig = try readRig(ctx, rig_entry.name, rig_path);
+                if (clip.checkAgainst(rig)) |mismatch| switch (mismatch.what) {
+                    .draw_order => return fail("rig clip '{s}' ({s}) has a draw order that does not name each slot of its rig '{s}' once: '{s}'", .{ entry.name, path, rig_entry.name, mismatch.name }),
+                    else => |what| return fail("rig clip '{s}' ({s}) names the {t} '{s}', which its rig '{s}' has none of", .{ entry.name, path, what, mismatch.name, rig_entry.name }),
+                };
+                try renderRigEvents(ctx.allocator, writer, entry.name, entry.uuid.as(asset.RigClipHandle), clip);
+            },
             else => {},
         }
     }
 }
 
+/// A rig from its source, or the step failed naming it.
+fn readRig(ctx: Context, name: []const u8, path: []const u8) !asset.Rig {
+    const bytes = try ops.readFile(ctx, path);
+    return asset.Rig.parse(ctx.allocator, bytes) catch |err| {
+        return fail("unable to read rig '{s}' ({s}): {t}", .{ name, path, err });
+    };
+}
+
+/// What a clip's rig uuid names in the registry: a rig, nothing, or an asset of another kind.
+const ClipRig = union(enum) {
+    rig: *const asset.Registry.Entry,
+    missing,
+    other: *const asset.Registry.Entry,
+};
+
+/// The registry entry `clip` names as its rig, by uuid.
+fn findClipRig(registry: asset.Registry, clip: asset.RigClip) ClipRig {
+    // `RigClip.validate` checked the text is a version-4 uuid, which is all `parse` checks.
+    const wanted = asset.RigHandle.parse(clip.rig) catch unreachable;
+    for (registry.entries.items) |*entry| {
+        if (!entry.uuid.as(asset.RigHandle).eql(wanted)) continue;
+        return if (entry.kind() == .rig) .{ .rig = entry } else .{ .other = entry };
+    }
+    return .missing;
+}
+
 /// The files the build hands over, each paired with its asset's name: every atlas's layout, every
-/// scene's, prefab's and animator's source, and each scene's collections file it has one.
+/// scene's, prefab's, animator's, rig's and rig clip's source, and each scene's collections file it
+/// has one.
 pub const Sources = struct {
     atlases: Pairs = .{},
     scenes: Pairs = .{},
     prefabs: Pairs = .{},
     collections: Pairs = .{},
     animators: Pairs = .{},
+    rigs: Pairs = .{},
+    rig_clips: Pairs = .{},
 
     /// Asset names and their files, by index: `--atlas`/`--atlas-source`, `--scene`/`--scene-source`,
     /// `--prefab`/`--prefab-source`, `--collections`/`--collections-source`, `--animator`/
-    /// `--animator-source`.
+    /// `--animator-source`, `--rig`/`--rig-source`, `--rig-clip`/`--rig-clip-source`.
     pub const Pairs = struct {
         names: []const []const u8 = &.{},
         paths: []const []const u8 = &.{},
@@ -287,6 +346,68 @@ fn renderParameters(
     }
     try writer.writeAll("};\n");
     return null;
+}
+
+/// Three namespaces per rig — its bones, its slots and its attachments, each an id carrying the rig
+/// and the part's index in the file — so code reaches a hand or swaps a sword by a name the build
+/// checks:
+///
+///     pub const hero_bones = struct { pub const arm_r: asset.RigBone = .{ .rig = .fromInt(0x…), .index = 2 }; };
+///
+/// `Rig.validate` refuses a name two parts of one list share, so there is nothing to refuse here.
+fn renderRigParts(
+    allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
+    name: []const u8,
+    rig: asset.RigHandle,
+    parts: asset.Rig,
+) !void {
+    inline for (.{
+        .{ "bones", "RigBone", "bones" },
+        .{ "slots", "RigSlot", "slots" },
+        .{ "attachments", "RigAttachment", "attachments (its parts)" },
+    }) |list| {
+        try writer.print("/// The " ++ list[2] ++ " of the rig `{s}`, in the order its file lists them.\n", .{name});
+        try writer.writeAll("pub const ");
+        const namespace = try std.fmt.allocPrint(allocator, "{s}_" ++ list[0], .{name});
+        defer allocator.free(namespace);
+        try writer.print("{f}", .{std.zig.fmtId(namespace)});
+        try writer.writeAll(" = struct {\n");
+        for (@field(parts, list[0]), 0..) |part, index| {
+            try writer.writeAll("    pub const ");
+            try writer.print("{f}", .{std.zig.fmtId(part.name)});
+            try writer.print(": asset." ++ list[1] ++ " = .{{ .rig = .fromInt(0x{x:0>32}), .index = {d} }};\n", .{ rig.value, index });
+        }
+        try writer.writeAll("};\n");
+    }
+}
+
+/// A namespace per rig clip, one id per event name, each once in the order it first appears
+/// (`RigClip.listEventNames`), carrying the clip — so code tells which event playback passed by a name
+/// the build checks:
+///
+///     pub const hero_attack_events = struct { pub const hit: asset.RigEvent = .{ .clip = .fromInt(0x…), .index = 0 }; };
+fn renderRigEvents(
+    allocator: std.mem.Allocator,
+    writer: *std.Io.Writer,
+    name: []const u8,
+    clip_handle: asset.RigClipHandle,
+    clip: asset.RigClip,
+) !void {
+    const event_names = try clip.listEventNames(allocator);
+    defer allocator.free(event_names);
+    try writer.print("/// The events of the rig clip `{s}`, each name once, in the order they first appear.\n", .{name});
+    try writer.writeAll("pub const ");
+    const namespace = try std.fmt.allocPrint(allocator, "{s}_events", .{name});
+    defer allocator.free(namespace);
+    try writer.print("{f}", .{std.zig.fmtId(namespace)});
+    try writer.writeAll(" = struct {\n");
+    for (event_names, 0..) |event, index| {
+        try writer.writeAll("    pub const ");
+        try writer.print("{f}", .{std.zig.fmtId(event)});
+        try writer.print(": asset.RigEvent = .{{ .clip = .fromInt(0x{x:0>32}), .index = {d} }};\n", .{ clip_handle.value, index });
+    }
+    try writer.writeAll("};\n");
 }
 
 /// A namespace of sprite indices per atlas, so an app names a sprite the way it names an asset and
@@ -547,4 +668,71 @@ test "an animator's parameters become ids typed by kind, carrying the animator, 
     });
     try std.testing.expectEqualStrings("speed", twice.?);
     try std.testing.expectEqualStrings("", refused.written());
+}
+
+test "a rig's bones, slots and attachments become ids carrying the rig, quoted where they are not identifiers" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const rig = try asset.Rig.parse(arena.allocator(),
+        \\{"format": "egg9.rig", "version": 1, "bones": [{"name": "root"}, {"name": "arm r", "parent": "root"}],
+        \\ "slots": [{"name": "hand", "bone": "arm r", "attachment": "sword"}],
+        \\ "attachments": [{"name": "shield", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "shield"},
+        \\                 {"name": "sword", "atlas": "00000000-0000-4000-8000-000000000001", "sprite": "sword"}]}
+    );
+    try renderRigParts(std.testing.allocator, &out.writer, "hero", .fromInt(0x99999999999949998999999999999999), rig);
+    try std.testing.expectEqualStrings(
+        \\/// The bones of the rig `hero`, in the order its file lists them.
+        \\pub const hero_bones = struct {
+        \\    pub const root: asset.RigBone = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 0 };
+        \\    pub const @"arm r": asset.RigBone = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 1 };
+        \\};
+        \\/// The slots of the rig `hero`, in the order its file lists them.
+        \\pub const hero_slots = struct {
+        \\    pub const hand: asset.RigSlot = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 0 };
+        \\};
+        \\/// The attachments (its parts) of the rig `hero`, in the order its file lists them.
+        \\pub const hero_attachments = struct {
+        \\    pub const shield: asset.RigAttachment = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 0 };
+        \\    pub const sword: asset.RigAttachment = .{ .rig = .fromInt(0x99999999999949998999999999999999), .index = 1 };
+        \\};
+        \\
+    , out.written());
+}
+
+test "a rig clip's events become ids carrying the clip, each name once in the order it first appears" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    var out: std.Io.Writer.Allocating = .init(std.testing.allocator);
+    defer out.deinit();
+    const clip = try asset.RigClip.parse(arena.allocator(),
+        \\{"format": "egg9.rig_clip", "version": 1, "rig": "00000000-0000-4000-8000-0000000000a1", "duration": 1,
+        \\ "events": [{"time": 0.1, "name": "step"}, {"time": 0.4, "name": "hit"}, {"time": 0.6, "name": "step"}]}
+    );
+    try renderRigEvents(std.testing.allocator, &out.writer, "hero_attack", .fromInt(0x88888888888848888888888888888888), clip);
+    try std.testing.expectEqualStrings(
+        \\/// The events of the rig clip `hero_attack`, each name once, in the order they first appear.
+        \\pub const hero_attack_events = struct {
+        \\    pub const step: asset.RigEvent = .{ .clip = .fromInt(0x88888888888848888888888888888888), .index = 0 };
+        \\    pub const hit: asset.RigEvent = .{ .clip = .fromInt(0x88888888888848888888888888888888), .index = 1 };
+        \\};
+        \\
+    , out.written());
+}
+
+test "a rig clip's rig is found by the uuid in its file, in either case, and is a rig, another kind or none" {
+    var arena: std.heap.ArenaAllocator = .init(std.testing.allocator);
+    defer arena.deinit();
+    const registry = try asset.Registry.parse(arena.allocator(),
+        \\[{"name": "hero", "uuid": "11111111-1111-4111-8111-11111111111a", "source_path": "rigs/hero.json", "metadata": {"rig": {}}},
+        \\ {"name": "tiles", "uuid": "22222222-2222-4222-8222-222222222222", "source_path": "atlases/tiles.json", "metadata": {"atlas": {}}}]
+    );
+    const head = "{\"format\": \"egg9.rig_clip\", \"version\": 1, \"duration\": 1, \"rig\": ";
+    const found = findClipRig(registry, try asset.RigClip.parse(arena.allocator(), head ++ "\"11111111-1111-4111-8111-11111111111A\"}"));
+    try std.testing.expectEqualStrings("hero", found.rig.name);
+    const other = findClipRig(registry, try asset.RigClip.parse(arena.allocator(), head ++ "\"22222222-2222-4222-8222-222222222222\"}"));
+    try std.testing.expectEqualStrings("tiles", other.other.name);
+    const missing = findClipRig(registry, try asset.RigClip.parse(arena.allocator(), head ++ "\"33333333-3333-4333-8333-333333333333\"}"));
+    try std.testing.expect(missing == .missing);
 }

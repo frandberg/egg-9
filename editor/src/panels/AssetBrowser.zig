@@ -1,6 +1,6 @@
 //! The Assets panel: the game's scenes, to open with a double-click, its atlases, textures,
 //! tilemaps, prefabs, fonts and meshes, to drag into the scene, and the rest of what it has — animators,
-//! collision meshes, sounds — to drag onto the fields that name them. A sound is heard from its row
+//! collision meshes, sounds, rigs and rig clips — to drag onto the fields that name them. A sound is heard from its row
 //! (`SoundPreview`).
 //!
 //! **Dragged, not clicked into place.** A sprite, a texture, a tilemap, a prefab or a font dragged onto
@@ -151,6 +151,8 @@ pub fn show(self: *AssetBrowser, allocator: std.mem.Allocator, io: std.Io, regis
         _ = listDraggable(RegistryIndex.Mesh, "Meshes", registry_index.meshes, payload_kinds.mesh, null, "Drag into a 3D scene's Viewport to place it where it lands, or onto a mesh's Mesh");
         _ = listDraggable(RegistryIndex.CollisionMesh, "Collision meshes", registry_index.collision_meshes, payload_kinds.collision_mesh, null, "Drag onto a static body's mesh shape: the triangles it collides as");
         try self.listSounds(registry_index.sounds, audio, owned);
+        _ = listDraggable(RegistryIndex.Rig, "Rigs", registry_index.rigs, payload_kinds.rig, null, "Drag onto a rig field");
+        _ = listDraggable(RegistryIndex.RigClip, "Rig clips", registry_index.rig_clips, payload_kinds.rig_clip, null, "Drag onto a rig clip field");
         self.listUnregistered();
         if (ig.beginPopupContextWindowEx("##make", .{ .mouse_button_right = true, .no_open_over_items = true })) {
             defer ig.endPopup();
@@ -267,6 +269,8 @@ fn kindLabel(kind: asset.Kind) [:0]const u8 {
         .mesh => "Mesh",
         .collision_mesh => "Collision mesh",
         .sound => "Sound",
+        .rig => "Rig",
+        .rig_clip => "Rig clip",
     };
 }
 
@@ -319,7 +323,7 @@ fn showRegistrationForm(self: *AssetBrowser, index: usize) ?Request {
     switch (kind) {
         .scene, .prefab, .tilemap, .animator => ig.textDisabled("Used at once: the editor reads it from its file."),
         .texture, .atlas, .font, .shader, .mesh, .collision_mesh => ig.textWrapped("Built by the next build: drawn after it, and a restart of the editor."),
-        .sound => ig.textWrapped("Built by the next build."),
+        .sound, .rig, .rig_clip => ig.textWrapped("Built by the next build."),
     }
     if (!ig.button(icons.add ++ "  Register")) return null;
     return .{ .register = .{ .source_path = candidate.source_path, .name = self.form.chosenName(), .metadata = self.form.value } };

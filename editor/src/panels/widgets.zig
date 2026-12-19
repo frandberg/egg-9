@@ -12,6 +12,7 @@
 
 const std = @import("std");
 const engine = @import("egg-9");
+const asset = @import("asset");
 const imgui = @import("imgui_integration");
 const RegistryIndex = @import("../assets/RegistryIndex.zig");
 const payload_kinds = @import("../ui/payload_kinds.zig");
@@ -69,7 +70,8 @@ pub const Widgets = struct {
         return T == engine.renderer2d.sprite.Sprite or T == engine.renderer2d.sprite.SpriteRef or
             T == engine.renderer2d.tilemap.Tilemap or T == engine.physics2d.tilemap.TilemapCollider or
             T == engine.asset.PrefabHandle or T == engine.asset.FontHandle or T == engine.asset.TextureHandle or
-            T == engine.asset.AnimatorHandle or T == engine.asset.MeshHandle or T == engine.asset.CollisionMeshHandle or T == engine.asset.SoundHandle or T == Animator or T == Animator.State or T == Animator.Transition or
+            T == engine.asset.AnimatorHandle or T == engine.asset.MeshHandle or T == engine.asset.CollisionMeshHandle or T == engine.asset.SoundHandle or
+            T == asset.RigHandle or T == asset.RigClipHandle or T == Animator or T == Animator.State or T == Animator.Transition or
             T == Animator.Condition or T == Animator.Direction or T == engine.physics2d.BodyDesc or T == engine.physics3d.BodyDesc;
     }
 
@@ -83,6 +85,8 @@ pub const Widgets = struct {
             engine.asset.MeshHandle => return pickAsset(RegistryIndex.Mesh, label orelse "Mesh", self.registry_index.meshes, payload_kinds.mesh, value),
             engine.asset.CollisionMeshHandle => return pickAsset(RegistryIndex.CollisionMesh, label orelse "Collision mesh", self.registry_index.collision_meshes, payload_kinds.collision_mesh, value),
             engine.asset.SoundHandle => return pickAsset(RegistryIndex.Sound, label orelse "Sound", self.registry_index.sounds, payload_kinds.sound, value),
+            asset.RigHandle => return pickAsset(RegistryIndex.Rig, label orelse "Rig", self.registry_index.rigs, payload_kinds.rig, value),
+            asset.RigClipHandle => return pickAsset(RegistryIndex.RigClip, label orelse "Rig clip", self.registry_index.rig_clips, payload_kinds.rig_clip, value),
             // The integration's panel, which opens its own group, with the fit above it.
             engine.physics2d.BodyDesc => return self.editBody2D(label, value),
             // Reflection's, with the fit above it.

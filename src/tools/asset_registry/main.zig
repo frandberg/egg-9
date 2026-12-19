@@ -115,6 +115,10 @@ fn usageFor(comptime command: Command) []const u8 {
             "    --prefab-source <str>...  Source file for the preceding --prefab.\n" ++
             "    --animator <str>...    Name of an animator, paired with the --animator-source after it.\n" ++
             "    --animator-source <str>...  Source file for the preceding --animator.\n" ++
+            "    --rig <str>...         Name of a rig, paired with the --rig-source after it.\n" ++
+            "    --rig-source <str>...  Source file for the preceding --rig.\n" ++
+            "    --rig-clip <str>...    Name of a rig clip, paired with the --rig-clip-source after it.\n" ++
+            "    --rig-clip-source <str>...  Source file for the preceding --rig-clip.\n" ++
             "    --collections <str>... Name of a scene with collections, paired with the --collections-source after it.\n" ++
             "    --collections-source <str>...  Collections file for the preceding --collections.\n" ++
             "    -o, --output <str>     Where to write asset_names.zig.\n",
@@ -248,6 +252,20 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
         });
     }
 
+    if (parsed.rig.len != parsed.@"rig-source".len) {
+        return fail("each --rig needs exactly one --rig-source ({d} vs {d})", .{
+            parsed.rig.len,
+            parsed.@"rig-source".len,
+        });
+    }
+
+    if (parsed.@"rig-clip".len != parsed.@"rig-clip-source".len) {
+        return fail("each --rig-clip needs exactly one --rig-clip-source ({d} vs {d})", .{
+            parsed.@"rig-clip".len,
+            parsed.@"rig-clip-source".len,
+        });
+    }
+
     if (parsed.collections.len != parsed.@"collections-source".len) {
         return fail("each --collections needs exactly one --collections-source ({d} vs {d})", .{
             parsed.collections.len,
@@ -264,6 +282,8 @@ fn writeNames(ctx: Context, parsed: anytype) !void {
         .prefabs = .{ .names = parsed.prefab, .paths = parsed.@"prefab-source" },
         .collections = .{ .names = parsed.collections, .paths = parsed.@"collections-source" },
         .animators = .{ .names = parsed.animator, .paths = parsed.@"animator-source" },
+        .rigs = .{ .names = parsed.rig, .paths = parsed.@"rig-source" },
+        .rig_clips = .{ .names = parsed.@"rig-clip", .paths = parsed.@"rig-clip-source" },
     });
     try ops.writeFile(ctx, output, rendered.written());
 }

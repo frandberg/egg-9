@@ -3,7 +3,7 @@ const std = @import("std");
 const kind = @import("kind.zig");
 
 /// A sanity bound on reading one of the pipeline's JSON files — a registry, a manifest, a layout, a
-/// tilemap, a scene, a prefab, an animator, a scene's collections: hand-authored or tool-written. Not a
+/// tilemap, a rig, a rig clip, a scene, a prefab, an animator, a scene's collections: hand-authored or tool-written. Not a
 /// budget: a scene's entities are a few hundred bytes each, so this is hundreds of thousands of them,
 /// and a file past it is far more likely the wrong file. One constant because the build reads them at
 /// configure time, `asset_registry` at make time, the asset manager at load and an editor as it edits,
@@ -45,7 +45,7 @@ pub fn makeDefaultName(
             }
             return name;
         },
-        .texture, .atlas, .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh, .sound => {
+        .texture, .atlas, .scene, .tilemap, .prefab, .font, .animator, .mesh, .collision_mesh, .sound, .rig, .rig_clip => {
             return allocator.dupe(u8, std.fs.path.stem(basename));
         },
     }

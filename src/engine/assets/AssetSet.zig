@@ -9,7 +9,7 @@
 //!   once, so a later call — once every other owner has given its own back — tries again. A load
 //!   `start`ed without waiting is recorded at once, its failure `status`'s to report, and given back
 //!   in `deinit` with the rest.
-//! - **The getters (`texture`, `atlas`, `font`, `mesh`, `collisionMesh`, `tilemap`, `sound`) answer for what this set holds, never for
+//! - **The getters (`texture`, `atlas`, `font`, `mesh`, `collisionMesh`, `tilemap`, `rig`, `rigClip`, `sound`) answer for what this set holds, never for
 //!   what is loaded.** What another owner loaded can be unloaded under you; `null` means this set has
 //!   not loaded it.
 //!
@@ -97,6 +97,19 @@ pub fn loadTilemap(self: *AssetSet, handle: asset.TilemapHandle) core.Assets.Err
     return self.assets.tilemap(handle) orelse error.AssetNotLoaded;
 }
 
+/// The rig, loading it if this set has not. Headless: a rig is data. The atlases its parts name are
+/// this set's to load as well, by whoever draws it.
+pub fn loadRig(self: *AssetSet, handle: asset.RigHandle) core.Assets.Error!*const asset.Rig {
+    try self.take(.{ .rig = handle });
+    return self.assets.rig(handle) orelse error.AssetNotLoaded;
+}
+
+/// The rig clip, loading it if this set has not. Headless, as a rig is. Its rig is not loaded with it.
+pub fn loadRigClip(self: *AssetSet, handle: asset.RigClipHandle) core.Assets.Error!*const asset.RigClip {
+    try self.take(.{ .rig_clip = handle });
+    return self.assets.rigClip(handle) orelse error.AssetNotLoaded;
+}
+
 /// The font, loading it and waiting for its page if this set has not.
 pub fn loadFont(self: *AssetSet, handle: asset.FontHandle) core.Assets.Error!core.Assets.Font {
     try self.take(.{ .font = handle });
@@ -164,6 +177,18 @@ pub fn tilemap(self: *const AssetSet, handle: asset.TilemapHandle) ?*const asset
     return self.assets.tilemap(handle);
 }
 
+/// The rig if this set holds it, else `null`.
+pub fn rig(self: *const AssetSet, handle: asset.RigHandle) ?*const asset.Rig {
+    if (!self.holds(.{ .rig = handle })) return null;
+    return self.assets.rig(handle);
+}
+
+/// The rig clip if this set holds it, else `null`.
+pub fn rigClip(self: *const AssetSet, handle: asset.RigClipHandle) ?*const asset.RigClip {
+    if (!self.holds(.{ .rig_clip = handle })) return null;
+    return self.assets.rigClip(handle);
+}
+
 /// Load `handle` and wait for it unless this set already holds it, recording the reference only once
 /// the load succeeded, and giving it back when it failed. One started and held is waited for.
 fn take(self: *AssetSet, handle: asset.Handle) !void {
@@ -197,5 +222,7 @@ fn load(self: *AssetSet, handle: asset.Handle) core.Assets.Error!void {
         .mesh => |mesh_handle| try self.assets.loadMesh(mesh_handle),
         .collision_mesh => |collision_mesh_handle| try self.assets.loadCollisionMesh(collision_mesh_handle),
         .sound => |sound_handle| try self.assets.loadSound(sound_handle),
+        .rig => |rig_handle| try self.assets.loadRig(rig_handle),
+        .rig_clip => |rig_clip_handle| try self.assets.loadRigClip(rig_clip_handle),
     }
 }

@@ -74,10 +74,10 @@ fn artifactName(asset_kind: kind.Kind, source_path: []const u8) ArtifactName {
         .sound => .{ .base = std.fs.path.stem(basename), .suffix = SoundClip.file_extension },
         // Baked: the image's name, then what it became — so `hero.png` and `hero.jpg` stay two files.
         .texture => .{ .base = basename, .suffix = TextureImage.file_extension },
-        // A scene, a prefab and a tilemap are copied as authored (a tilemap once the build has parsed
-        // it). An atlas's is its *layout*: its page is named by `meta.image` inside the layout rather
+        // A scene, a prefab, a tilemap, a rig and a rig clip are copied as authored (a tilemap, a rig
+        // and a clip once the build has parsed them). An atlas's is its *layout*: its page is named by `meta.image` inside the layout rather
         // than derived here, and baked beside it (`makeAtlasPagePath`), where the loader looks for it.
-        .atlas, .scene, .tilemap, .prefab, .animator => .{ .base = basename, .suffix = "" },
+        .atlas, .scene, .tilemap, .prefab, .animator, .rig, .rig_clip => .{ .base = basename, .suffix = "" },
     };
 }
 
@@ -94,6 +94,8 @@ fn kindDirectory(asset_kind: kind.Kind) []const u8 {
         .mesh => "meshes",
         .collision_mesh => "collision_meshes",
         .sound => "sounds",
+        .rig => "rigs",
+        .rig_clip => "rig_clips",
     };
 }
 
@@ -168,6 +170,14 @@ test "artifact paths follow the per-kind scheme" {
     const prefab = try makeArtifactPath(allocator, .prefab, "prefabs/coin.json");
     defer allocator.free(prefab);
     try std.testing.expectEqualStrings("prefabs/coin.json", prefab);
+
+    const rig = try makeArtifactPath(allocator, .rig, "rigs/hero.json");
+    defer allocator.free(rig);
+    try std.testing.expectEqualStrings("rigs/hero.json", rig);
+
+    const rig_clip = try makeArtifactPath(allocator, .rig_clip, "rigs/hero_attack.json");
+    defer allocator.free(rig_clip);
+    try std.testing.expectEqualStrings("rig_clips/hero_attack.json", rig_clip);
 
     // A font's artifact is what was baked from it, named for the source's stem.
     const font = try makeArtifactPath(allocator, .font, "fonts/Inter-Regular.ttf");

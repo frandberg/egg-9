@@ -248,7 +248,8 @@ in `std.json.Value` calls.
     a scene — retagging an entity — regenerates the constants; a tag two entities share, or an empty
     one, fails the step, naming the entities. The tool reads only the envelope and the tags
     (`asset.scene.readEntityTags`). Each prefab's named entities likewise (`coin_entities`), its
-    source a file argument too (`asset.scene.readPrefabEntityNames`).
+    source a file argument too (`asset.scene.readPrefabEntityNames`). Each animator's, rig's and rig
+    clip's source is one as well, for their parameters, parts and events.
 - `addArtifacts` uses **plain build primitives, one per entry**: a shader is a
   `Run` of the compiler and one of the converter, its MSL beside its SPIR-V (`makeShaderMslPath`), a
   texture one of the baker (`asset_baker texture`), an atlas its layout copied and a bake per page —
@@ -271,8 +272,11 @@ in `std.json.Value` calls.
   a changed buffer or image re-bakes it; a file argument alone would track the model and nothing it
   names, and the mesh would go stale with no error. Read under `gltf.max_model_bytes`, since a `.glb`
   carries its buffer and perhaps its images.
-- **A tilemap is parsed at configure time** (`checkTilemap`), so a malformed one fails the artifacts
-  with the format's own error rather than the app at load: its format is pure `std`. A scene's and a
+- **A tilemap, a rig and a rig clip are parsed at configure time** (`checkSource`), so a malformed one
+  fails the artifacts with the format's own error rather than the app at load: their formats are pure
+  `std`. What one names by uuid — a clip its rig — is not resolved here, since the build never handles
+  a uuid: a clip is checked against its rig by `asset_registry names`, whose step fails naming the
+  clip, the rig and the name (`src/tools/asset_registry/CLAUDE.md`). A scene's and a
   prefab's are the engine's, which the build cannot import, so those are copied as authored and
   checked where they are read.
 - **`registryCommand` is the one step with side effects, and the one with nothing to cache.**
@@ -404,7 +408,7 @@ in `std.json.Value` calls.
 
 - **Configure is cached, so configure-time file reads are declared.** The configure phase's output
   is serialized and reused while its inputs are unchanged. `readRegistry`, `readAtlasLayout`,
-  `readModelFiles` and `checkTilemap` read source files during `build()`, so each calls
+  `readModelFiles` and `checkSource` read source files during `build()`, so each calls
   `b.dependOnFileContents` on what it reads — without it, `zig build asset-reg -- add …` would edit
   `registry.json` and the next build would keep the stale artifact graph.
   - **Declared once read, never before**: a declared file that does not exist fails the whole
