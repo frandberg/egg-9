@@ -59,10 +59,28 @@ pub const Desc = struct {
 
 /// What `onUpdate` asks of whoever runs the app. The app asks; its host decides what it means — the
 /// runtime ends the program, the editor stops playing.
-pub const Request = enum {
+pub const Request = union(enum) {
     none,
     /// The app is finished: Escape, a quit menu, the last level won, a confirmed close.
     quit,
+    /// Write the next frame presented on the app's first declared canvas to a PNG: what a script
+    /// driving the app, or an agent that cannot see its window, reviews.
+    capture: Capture,
+
+    /// A frame to be written as a PNG, `.{ .capture = .{ .path = "shots/menu.png" } }`.
+    ///
+    /// The frame is the next one its host presents on the app's **first declared canvas** — choosing
+    /// among several canvases is not supported — read at that canvas's size in pixels, written as 8-bit
+    /// sRGB RGBA, top row first, whole or not at all. A capture its host cannot make — a path it cannot
+    /// write, memory it does not have — is logged as a warning, and the app runs on. An app that asks
+    /// for several before a frame is presented has that one frame written to each path. A host
+    /// presenting nothing — a window off screen — captures nothing until it presents again.
+    pub const Capture = struct {
+        /// Where the PNG is written: absolute, or relative to the program's working directory; a
+        /// file there is replaced. The host copies it when `onUpdate` returns, so it need stay valid
+        /// only until the host next calls the app — a buffer in the app's own state will do.
+        path: []const u8,
+    };
 };
 
 /// What closing a canvas's window means.

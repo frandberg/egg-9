@@ -1,6 +1,7 @@
 //! The contract between an app and whatever runs it. An app is a struct type that declares what it
 //! needs (`Declaration`), is handed it in `onInit` (`Context`), and asks its host for things through
-//! what `onUpdate` returns (`Request`). Hosts run it as a `Hosted`: the runtime runs a program's app,
+//! what `onUpdate` returns (`Request`) — to quit, or to have the next frame written as a PNG
+//! (`Request.capture`). Hosts run it as a `Hosted`: the runtime runs a program's app,
 //! and the editor runs the game it plays in the same way. A game is written once for both.
 //!
 //! An app is these declarations on its type; `check` names any that is missing or mistyped, with the
@@ -59,6 +60,9 @@ pub const CanvasName = interface.CanvasName;
 pub const Context = interface.Context;
 /// What `onUpdate` asks of the app's host.
 pub const Request = interface.Request;
+/// What a host does with `Request.capture`: `capture.Captures`, the paths asked for, and
+/// `capture.writePng`, a frame read back written as a PNG.
+pub const capture = @import("capture.zig");
 /// An app as something runs it: the app, the input it reads, and when that input's edges are cleared.
 pub const Hosted = @import("hosted.zig").Hosted;
 /// Whether a type is an app, as a sentence; `validate` as a compile error.
@@ -81,4 +85,5 @@ test {
     _ = @import("paths.zig");
     _ = @import("library.zig");
     _ = @import("state_layout.zig");
+    _ = @import("capture.zig");
 }

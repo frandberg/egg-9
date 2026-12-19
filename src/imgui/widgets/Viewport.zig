@@ -77,7 +77,8 @@ pub fn applyResize(self: *Viewport) Gpu.Context.Error!void {
     if (wanted.width == 0 or wanted.height == 0) return;
     if (self.target != null and wanted.width == self.size.width and wanted.height == self.size.height) return;
     // The replacement before the old one goes, so a failure leaves the view at its old size.
-    const replacement = try self.gpu.createOffscreenTarget(.{ .size = wanted, .format = .{ .color = self.format }, .sampled = true });
+    // Readable, so a host can copy out what an app hosted here drew — a capture it asked for.
+    const replacement = try self.gpu.createOffscreenTarget(.{ .size = wanted, .format = .{ .color = self.format }, .sampled = true, .readable = true });
     if (self.target) |old| self.gpu.destroyOffscreenTarget(old);
     self.target = replacement;
     self.size = wanted;

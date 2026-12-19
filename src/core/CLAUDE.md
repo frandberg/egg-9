@@ -120,6 +120,14 @@ Key pieces:
     backend's uploads read too) — checked at target creation, so an unsupported format fails when the
     target is made rather than at the first screenshot. Exists for screenshots and for
     `zig build test-golden`.
+    - **What a frame presents is copied the same way** (`CommandBuffer.copySurfaceToBuffer`): the
+      surface's image for the recording frame, in the surface's format, its order and encoding as
+      they are (`Format.Color.rgba8Order` reorders an 8-bit one to RGBA). On the recorder, since the
+      image is the frame's; refused by name when the frame has none (`AttachmentUnavailable`, as a pass
+      naming it is) or drew none into it (`SurfaceNeverRendered`), whose contents are undefined. Not a
+      `readable` flag on the surface: every backend can make its surface's images copyable when it
+      makes the surface, and a surface is the host's, never a game's to configure. What a host
+      captures with (`application.Request.capture`, `src/application/CLAUDE.md`).
   - **A texture has `mip_levels`, and one write fills a chain** (`UploadDesc.chain`): `WriteDesc.levels`
     holds a slice per level, each tight, written as rows like level 0. `Texture.computeLevelSize` and
     `countLevels` are the one statement of a chain's sizes. One write rather than one per level, so an

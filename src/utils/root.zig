@@ -31,6 +31,8 @@ pub const TrackingAllocator = @import("TrackingAllocator.zig");
 pub const file = @import("file.zig");
 /// A time step as fractional seconds, for per-second rates. See `time.zig`.
 pub const time = @import("time.zig");
+/// Images written as PNG: `png.writeRgba8`.
+pub const png = @import("png.zig");
 
 test {
     _ = @import("uuid.zig");
@@ -42,4 +44,5 @@ test {
     _ = @import("distinct_int.zig");
     _ = @import("TrackingAllocator.zig");
     _ = @import("file.zig");
+    _ = @import("png.zig");
 }

@@ -82,6 +82,8 @@ pub const TestRoots = struct {
     /// `tests/shaders/committed.zig`: each of the engine's committed shaders against its source compiled
     /// here (`shaders.Internal`).
     committed_shaders: *std.Build.Module,
+    /// `tests/png/png.zig`: `utils.png`'s images read back by a decoder, which `utils` cannot see.
+    png: *std.Build.Module,
     /// `bench/physics.zig`, the physics benchmark's root.
     bench_physics: *std.Build.Module,
     /// `bench/render3d.zig`, the 3D renderer's benchmark's root, on Metal: `null` until darwin-zig is
@@ -218,7 +220,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         .root_source_file = b.path("src/application/root.zig"),
         .target = target,
         .optimize = optimize,
-        .imports = &.{ core_import, config_import, asset_import },
+        .imports = &.{ core_import, config_import, asset_import, math_import, utils_import },
     });
     const application_import = std.Build.Module.Import{ .name = "application", .module = application };
 
@@ -342,7 +344,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .optimize = optimize,
             // No `egg-9`: the runtime never names the engine, and neither do its tests. What crosses from
             // the engine into the manager is `asset_set_tests`, under `tests/`.
-            .imports = &.{ core_import, asset_import, math_import, config_import },
+            .imports = &.{ core_import, asset_import, math_import, config_import, application_import },
         });
 
         // The asset manager alone, rooted at its own file, for a test outside `src/runtime/` to reach —
@@ -404,6 +406,13 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
         const committed_shaders_options = b.addOptions();
         committed_shaders_options.addOption([]const []const u8, "paths", committed_paths.items);
         committed_shaders_tests.addImport("shaders", committed_shaders_options.createModule());
+
+        const png_tests = b.createModule(.{
+            .root_source_file = b.path("tests/png/png.zig"),
+            .target = target,
+            .optimize = optimize,
+            .imports = &.{ utils_import, zigimg_import },
+        });
 
         const bench_physics = b.createModule(.{
             .root_source_file = b.path("bench/physics.zig"),
@@ -481,6 +490,7 @@ pub fn createModules(b: *std.Build, target: std.Build.ResolvedTarget, optimize: 
             .asset_pipeline = asset_pipeline_tests,
             .asset_set = asset_set_tests,
             .committed_shaders = committed_shaders_tests,
+            .png = png_tests,
             .bench_physics = bench_physics,
             .bench_render3d = bench_render3d,
             .gpu = device_roots.items,

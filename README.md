@@ -134,6 +134,22 @@ From the editor, **Game → Run** (Cmd+R) and **File → Export** do the same. T
 editor keeps the game and its assets built while a project is open, rebuilding them as their sources
 change, and loads each rebuild.
 
+### Capturing frames
+
+A running game writes what it presents to PNGs — for reviewing gameplay and UI without watching the
+window. With no code, from the environment it is started with:
+
+```sh
+EGG9_CAPTURE_DIR=shots EGG9_CAPTURE_EVERY=30 ./zig-out/bin/MyGame
+```
+
+writes every 30th frame presented to `shots/frame-000001.png`, `frame-000002.png`, …, the directory
+made if it is not there. From the game itself, at the moments it chooses — a script feeding it input,
+say — `onUpdate` returns `.{ .capture = .{ .path = "shots/menu.png" } }`, and the next frame
+presented is written there. Either is the game's first window at its size in pixels, 8-bit sRGB RGBA;
+playing in the editor, a capture the game asks for is its viewport. Only frames presented are
+captured: none while the window is off screen — minimized, or the screen locked.
+
 ## The examples
 
 [egg9-examples](https://github.com/frandberg/egg9-examples) is one project made the same way, and the

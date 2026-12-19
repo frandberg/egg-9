@@ -75,7 +75,9 @@ At the root:
   - **`math`, `utils`**: vectors, matrices, transforms and their composition and their blends — the
     turn the short way, a flip at once, a quaternion's arc at an even speed — the one rotation, the
     grid, boxes, an affine matrix's largest scale, color from sRGB; the bounded containers, the slot map, uuids, a step in seconds, the log ring,
-    an atomic write, and the tracking allocator's count and its free of what was left;
+    an atomic write, the tracking allocator's count and its free of what was left, and a PNG's chunks
+    and out of memory while writing one — and, in `tests/png/`, the PNG read back by a decoder, every
+    pixel as it was written;
   - **`cocoa_api`**: a key by its code — each where its code puts it, no two codes one key —
     the modifiers, which characters are text, and an event there is no memory for reported by the next
     poll;
@@ -124,9 +126,13 @@ At the root:
     input fold's edges and focus rules; an app initialized where it lives, at its fields' defaults, its declaration checked —
     `onInit` against its start scene, a program's start scene against its app — and started on the
     scene its host names, the settings directory in Application Support, a game behind its library api — the description of its own components carried — started
-    in the host's memory, on the scene lent or refused without one,
+    in the host's memory, on the scene lent or refused without one, a capture's path crossing as the
+    game's own memory,
     its state carried on under rebuilt code of the same layout, and the layout hash seeing a change
-    anywhere the state reaches;
+    anywhere the state reaches; a capture's paths copied from the app's, each written the next frame
+    read back — a BGRA readback as the PNG of its pixels in RGBA order — a format with no 8-bit RGBA
+    form refused by name, a path not writable a warning and the rest written, and out of memory a
+    capture not taken; an 8-bit format's channel order;
   - **`engine`**: what a scene needs loaded, listed by each component that names an asset; the sprite pass's draw order, quad packing and view culling — in clip space,
     through a perspective matrix too — the camera and its controllers, a camera's answers through its
     union, a camera blended between two, a perspective camera's frustum corners on clip space's, a pixel through its focus plane and
@@ -187,6 +193,9 @@ At the root:
     100 ms dropped, the fraction of a step a frame is past the last, frames at a display's pace each at
     their own, and a time before the latest owing nothing — and the loop driver's waits: a frame shown
     followed no sooner than nine tenths of the display's period, one no window showed once a step is owed;
+    and the captures' schedule — a run asked by `EGG9_CAPTURE_DIR` and `EGG9_CAPTURE_EVERY` together,
+    its directory made, none and a warning for one alone or a count that is no whole number from 1, a
+    frame due every Nth presented or when the app asked, written to each, its files numbered from 1;
   - **`tests/assets/`**: the asset pipeline end to end on its own fixtures (the real
     `createArtifacts` and `createManifest`, every entry opened and its bytes checked — a font baked
     from Inter, its glyphs, a kerning pair, its page five mip levels deep and its field read back; each texture baked from its image, every
@@ -215,7 +224,8 @@ At the root:
     prefabs served from source, the unregistered files found and the registration form, the grid, framing, picking's ranking, lights' handles and a scene lit by a white ambient with the rest of its environment kept, shapes picked and bounded by their rectangle, a screen entity shown at the viewport's corner, picked over the world and dragged in points, and the tile caches, tile edits and the overlays
     that serve them, the animators edited — read, undone, saved to their files and reverted, one left
     alone left as it was, served as edited, read from source — the play session — a game started on the scene being edited, refused one the
-    registry lacks — carrying an edit across a selection, a scene's collections — opened with it, what
+    registry lacks, a capture it asks for kept as the session's own copy of its path and dropped with
+    play, one from a game drawing no canvas not kept — carrying an edit across a selection, a scene's collections — opened with it, what
     they list that it lacks dropped, a deleted entity leaving them and undo bringing it back, a
     duplicate joining after its original and a paste joining none, the first save writing them and
     recording their file — what the editor returns itself refused by name: a game needing a device or a canvas
@@ -275,7 +285,8 @@ At the root:
   frame-slot index at depths 1/3/4), per-slot buffer GPU addresses, readback, the device's limits —
   its sampler table, anisotropy and constants — texture uploads (a mip chain in one write, staging
   offsets aligned, a chain the texture cannot hold refused, a second write refused), the
-  frame-scoped-write rejections, offscreen frames headless with every slot reused, a canceled frame
+  frame-scoped-write rejections, a surface on a layer no window shows read back as its frame presents
+  it — in its own order, sRGB-encoded, every pixel — and each refusal by name, offscreen frames headless with every slot reused, a canceled frame
   and a refused render pass leaving their targets as the last submitted frame left them, a depth target written by a pass with no color and sampled by the next at frame depths 1
   and 3, a static index buffer written and bound with 32-bit indices, a sampler asking more anisotropy than
   the device allows held to it, stencil targets refused at creation, a target of four samples resolved
@@ -1282,7 +1293,9 @@ live`).
   step, what closing means and whether it starts on a scene its host names; any host provides them
   through `Context` and `onInit` and runs it as a `Hosted`, stepping it at its step and drawing it at
   the display's pace, each frame at the fraction of a step it is past the last — which the engine's
-  worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). The
+  worlds draw what moved by, blended (`src/engine/CLAUDE.md`, `world2d/`). An app asks its host to quit
+  or to write its next frame as a PNG (`Request.capture`); the runtime also captures every Nth frame
+  when its environment says so (`EGG9_CAPTURE_DIR`, `EGG9_CAPTURE_EVERY`). The
   runtime is one host (`src/runtime/CLAUDE.md`), the editor another.
 - **Game UI** (`src/engine/CLAUDE.md`, `ui/`): `engine.ui.Ui`, immediate-mode on the screen layer in
   the game's font and sliced art — windows anchored to the canvas, labels kept at points of the world,
